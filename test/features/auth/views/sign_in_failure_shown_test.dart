@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
@@ -124,6 +126,62 @@ void main() {
         find.textContaining('Your account has been archived'),
         onNewServer ? findsNothing : findsOneWidget,
       );
+
+      await harness.unmount(tester);
+    });
+  }
+
+  // Which account is in use can take a while to read. The form is usable
+  // meanwhile: the late answer adds the message and leaves the rest alone.
+  for (final (error, shown) in [
+    (openWebUiAccountArchivedMessage, 'Your account has been archived'),
+    // Opens on the token's form when it is known at once.
+    ('apiKeyNotSupported', 'API key'),
+  ]) {
+    testWidgets('"$error" told while the user types leaves the form as it is', (
+      tester,
+    ) async {
+      debugIsWebViewSupportedOverride = false;
+      addTearDown(() => debugIsWebViewSupportedOverride = null);
+      final held = Completer<void>();
+      final savedRead = Completer<void>();
+      final harness =
+          AdaptiveAuthHarness(
+              server: server,
+              // Its form is the one whose fields the page focuses.
+              platform: TargetPlatform.iOS,
+              authState: AuthState(
+                status: AuthStatus.credentialError,
+                error: error,
+              ),
+            )
+            ..activeServerHeld = held
+            ..savedSignInHeld = savedRead;
+      addTearDown(harness.dispose);
+
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.authentication),
+      );
+      await tester.pumpAndSettle();
+      // The saved sign-in is read once the form shows, as on a device.
+      savedRead.complete();
+      await tester.pumpAndSettle();
+      final username = find.byType(EditableText).first;
+      bool usernameFocused() =>
+          tester.widget<EditableText>(username).focusNode.hasFocus;
+      final focusedAtOnce = usernameFocused();
+      await tester.enterText(username, 'riley@ex');
+      await tester.pumpAndSettle();
+      expect(find.textContaining(shown), findsNothing);
+
+      held.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('credentials_form')), findsOneWidget);
+      expect(find.text('riley@ex'), findsOneWidget);
+      expect(usernameFocused(), isTrue);
+      expect(find.textContaining(shown), findsOneWidget);
+      expect(focusedAtOnce, isTrue);
 
       await harness.unmount(tester);
     });

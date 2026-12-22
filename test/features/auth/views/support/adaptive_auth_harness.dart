@@ -191,6 +191,9 @@ class AdaptiveAuthHarness {
   /// The account in use, when it is not the one [server] adds.
   final ServerConfig? activeServer;
 
+  /// When set, reading the account in use waits for it.
+  Completer<void>? activeServerHeld;
+
   /// The device storage, for a test to see what was saved.
   OptimizedStorageService get storage => _storage;
   final _MockOptimizedStorageService _storage = _MockOptimizedStorageService();
@@ -312,7 +315,10 @@ class AdaptiveAuthHarness {
           openWebUiAccountsControllerProvider.overrideWithValue(
             accountsController!,
           ),
-        activeServerProvider.overrideWith((_) async => activeServer ?? server),
+        activeServerProvider.overrideWith((_) async {
+          await activeServerHeld?.future;
+          return activeServer ?? server;
+        }),
         if (browserSupported) ...[
           browserAuthPortProvider.overrideWithValue(
             const _SupportedBrowserAuthPort(),

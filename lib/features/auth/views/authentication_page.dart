@@ -226,9 +226,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         if (!mounted) return;
         await _loadSavedCredentials();
       } finally {
-        final ownError = await _signsInToActiveServer();
         if (mounted) {
-          if (ownError) _checkAuthStateError();
+          _showCarriedError();
           _focusFirstEmptyField();
         }
       }
@@ -324,7 +323,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     AuthMode.sso => true,
   };
 
-  void _checkAuthStateError() {
+  /// Shows the auth state's error. Told [late], once the form is in use, it
+  /// keeps the method the user may be typing in.
+  void _checkAuthStateError({bool late = false}) {
     final authState = ref.read(authStateManagerProvider).asData?.value;
     _fieldTexts = _currentFieldTexts;
     // The notice says why the start's refusal came: it stays.
@@ -337,7 +338,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
           if (_signInOptions.tokenRetired) {
             _loginError = AppLocalizations.of(context)!
                 .openWebUiPastedTokenRetired;
-          } else {
+          } else if (!late) {
             _authMode = AuthMode.token;
           }
         }
