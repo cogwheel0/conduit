@@ -376,9 +376,7 @@ void main() {
     held.complete();
     await hears((e) => e.event == ConduitEvents.turnFinished);
     // By the id the server gave it.
-    await appIdle(
-      owui.chats.stored.keys.firstWhere((id) => id != 'chat-glaze'),
-    );
+    await appIdle(owui.chats.stored.keys.firstWhere((id) => id != 'chat-glaze'));
     expect(owui.chats.completions.last['model'], 'harbor-model');
   });
 
@@ -688,66 +686,64 @@ void main() {
     ('why, the account\'s session renewed meanwhile', false, true),
     ('the app opened another chat, once it has', true, false),
   ]) {
-    test(
-      'a first message that fails before its answer shows says $said',
-      () async {
-        final app = runtime.container;
-        await glazeChatOpenInApp();
-        final other = app.read(activeConversationProvider)!;
-        app.read(activeConversationProvider.notifier).clear();
-        await pickScriptedModel();
-        final clearing = app.listen<List<ChatMessage>>(chatMessagesProvider, (
-          _,
-          next,
-        ) {
-          if (next.isEmpty ||
-              app.read(activeConversationProvider)?.id == other.id) {
-            return;
-          }
-          app.read(chatMessagesProvider.notifier).clearMessages();
-        });
-        addTearDown(clearing.close);
-        final made = <String>[];
-        final opening = app.listen<Conversation?>(activeConversationProvider, (
-          _,
-          next,
-        ) {
-          if (next == null || next.id == other.id) return;
-          made.add(next.id);
-          if (leaves) {
-            app.read(activeConversationProvider.notifier).set(other);
-          }
-          if (renews) {
-            app.invalidate(openWebUiAuthSessionEpochProvider);
-            app.read(openWebUiAuthSessionEpochProvider);
-          }
-        });
-        addTearDown(opening.close);
+    test('a first message that fails before its answer shows says $said',
+        () async {
+      final app = runtime.container;
+      await glazeChatOpenInApp();
+      final other = app.read(activeConversationProvider)!;
+      app.read(activeConversationProvider.notifier).clear();
+      await pickScriptedModel();
+      final clearing = app.listen<List<ChatMessage>>(chatMessagesProvider, (
+        _,
+        next,
+      ) {
+        if (next.isEmpty ||
+            app.read(activeConversationProvider)?.id == other.id) {
+          return;
+        }
+        app.read(chatMessagesProvider.notifier).clearMessages();
+      });
+      addTearDown(clearing.close);
+      final made = <String>[];
+      final opening = app.listen<Conversation?>(activeConversationProvider, (
+        _,
+        next,
+      ) {
+        if (next == null || next.id == other.id) return;
+        made.add(next.id);
+        if (leaves) {
+          app.read(activeConversationProvider.notifier).set(other);
+        }
+        if (renews) {
+          app.invalidate(openWebUiAuthSessionEpochProvider);
+          app.read(openWebUiAuthSessionEpochProvider);
+        }
+      });
+      addTearDown(opening.close);
 
-        await check(
-          turns.send(const SendTurn(text: 'And then?', openChat: true)),
-        ).throws<RpcError>((it) {
+      await check(
+        turns.send(const SendTurn(text: 'And then?', openChat: true)),
+      ).throws<RpcError>((it) {
+        it
+            .has((e) => e.code, 'code')
+            .equals(
+              leaves
+                  ? ConduitErrorCodes.conflict
+                  : ConduitErrorCodes.serverError,
+            );
+        it
+            .has((e) => e.args['reason'], 'reason')
+            .equals(leaves ? 'closed' : null);
+        if (!leaves) {
           it
-              .has((e) => e.code, 'code')
-              .equals(
-                leaves
-                    ? ConduitErrorCodes.conflict
-                    : ConduitErrorCodes.serverError,
-              );
-          it
-              .has((e) => e.args['reason'], 'reason')
-              .equals(leaves ? 'closed' : null);
-          if (!leaves) {
-            it
-                .has((e) => e.args['detail'], 'detail')
-                .equals('Direct conversation owner is no longer available.');
-          }
-        });
-        check(made).length.equals(1);
-        check(app.read(activeConversationProvider)?.id)
-            .equals(leaves ? other.id : made.single);
-      },
-    );
+              .has((e) => e.args['detail'], 'detail')
+              .equals('Direct conversation owner is no longer available.');
+        }
+      });
+      check(made).length.equals(1);
+      check(app.read(activeConversationProvider)?.id)
+          .equals(leaves ? other.id : made.single);
+    });
   }
 
   test('a comparison in the app\'s open chat that names the tray its page '
