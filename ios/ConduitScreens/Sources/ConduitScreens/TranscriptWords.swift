@@ -151,6 +151,7 @@ public struct TranscriptWords {
     let limit = limit ?? 0
     switch reason {
     case "imagesNotTaken": return strings.fileRefusalImagesNotTaken
+    case "modelReadsNoImages": return strings.fileRefusalModelReadsNoImages
     case "pdfNotTaken": return strings.fileRefusalPdfNotTaken
     case "tooManyImages": return strings.fileRefusalTooManyImages(count: limit)
     case "tooManyFiles": return strings.fileRefusalTooManyFiles(count: limit)

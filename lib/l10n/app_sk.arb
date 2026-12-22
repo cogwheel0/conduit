@@ -7645,6 +7645,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes prijíma súbory len vo svojich vlastných chatoch.",
   "hermesFilesOnlyForHermesModels": "Súbory pridané pre Hermes idú len do Hermes. Vyberte model Hermes alebo ich odstráňte.",
   "fileRefusalImagesNotTaken": "Tento server Hermes nedokáže čítať obrázky. Odstráňte ich, aby sa správa dala odoslať.",
+  "fileRefusalModelReadsNoImages": "Tento model nečíta obrázky. Odstráňte obrázok alebo vyberte model, ktorý ich číta.",
   "fileRefusalPdfNotTaken": "Tento server Hermes nedokáže čítať PDF. Priložte namiesto toho textový súbor alebo DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Môžete priložiť 1 obrázok.} few{Môžete priložiť najviac {count} obrázky.} many{Môžete priložiť najviac {count} obrázka.} other{Môžete priložiť najviac {count} obrázkov.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Môžete priložiť 1 súbor.} few{Môžete priložiť najviac {count} súbory.} many{Môžete priložiť najviac {count} súboru.} other{Môžete priložiť najviac {count} súborov.}}",

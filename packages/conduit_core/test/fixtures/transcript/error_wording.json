@@ -52,6 +52,11 @@
       "expected": "fileRefused"
     },
     {
+      "name": "a server's text like it, with a number no limit has",
+      "error": { "content": "You can attach up to 99999999999999999999999 images." },
+      "expected": "serverText"
+    },
+    {
       "name": "Direct: a file named in the sentence",
       "error": { "content": "tides.pdf is larger than 8 MB. Attach a smaller file." },
       "expected": "fileRefused"

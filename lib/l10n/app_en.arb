@@ -12580,6 +12580,10 @@
   "@fileRefusalImagesNotTaken": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no images. 'Hermes' is a product name; keep it."
   },
+  "fileRefusalModelReadsNoImages": "This model doesn't read pictures. Remove the picture, or choose a model that reads them.",
+  "@fileRefusalModelReadsNoImages": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures."
+  },
   "fileRefusalPdfNotTaken": "This Hermes server can't read PDFs. Attach a text or DOCX file instead.",
   "@fileRefusalPdfNotTaken": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it."

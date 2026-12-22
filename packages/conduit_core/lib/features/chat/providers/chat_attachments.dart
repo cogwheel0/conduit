@@ -246,7 +246,7 @@ void ensureDirectMessagesCompatibleWithModel({
   );
   if (containsImage) {
     throw const DirectFileRefusedException(
-      FileRefusal(FileRefusalReason.fileUnsupported),
+      FileRefusal(FileRefusalReason.modelReadsNoImages),
     );
   }
 }
@@ -410,15 +410,7 @@ Future<_PreparedDirectDocuments> _prepareDirectDocuments(
   var aggregatePdfBytes = 0;
   for (final entry in pdfStates.entries) {
     final state = entry.value;
-    final projectedBytes = aggregatePdfBytes + await state.file.length();
-    if (projectedBytes > _kDirectMaxAggregatePdfBytes) {
-      throw DirectFileRefusedException(
-        FileRefusal.over(
-          FileRefusalReason.tooLargeTogether,
-          _kDirectMaxAggregatePdfBytes,
-        ),
-      );
-    }
+    // Its own limit first: over that, what goes with it does not matter.
     final bytes = await _readBoundedDirectPdf(state);
     aggregatePdfBytes += bytes.length;
     if (aggregatePdfBytes > _kDirectMaxAggregatePdfBytes) {

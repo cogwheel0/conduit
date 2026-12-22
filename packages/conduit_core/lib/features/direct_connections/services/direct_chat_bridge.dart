@@ -666,17 +666,9 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
       );
     }
     final remainingBytes = maxDecodedImageBytes - decodedImageBytes;
-    if (remainingBytes <= 0) {
-      if (!required) {
-        omit();
-        return null;
-      }
-      throw DirectFileRefusedException(
-        FileRefusal.over(
-          FileRefusalReason.tooLargeTogether,
-          maxDecodedImageBytes,
-        ),
-      );
+    if (remainingBytes <= 0 && !required) {
+      omit();
+      return null;
     }
     if (!value.startsWith('data:image/')) {
       final resolver = resolveImage;
@@ -685,15 +677,15 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
           FileRefusal(FileRefusalReason.fileUnreadable),
         );
       }
-      // A replayed image is fetched against the whole image budget, so a
-      // missing result still means the image is gone rather than that it
-      // was larger than what this request had left.
-      value =
-          (await resolver(
-            value,
-            required ? remainingBytes : maxDecodedImageBytes,
-          ))?.trim() ??
-          '';
+      // Fetched against the whole image budget: one over that is too large
+      // by itself, whatever this request had left.
+      try {
+        value = (await resolver(value, maxDecodedImageBytes))?.trim() ?? '';
+      } on DirectFileRefusedException catch (error) {
+        if (required || !error.isTooLarge) rethrow;
+        omit();
+        return null;
+      }
       if (value.isEmpty || !value.startsWith('data:image/')) {
         throw const DirectFileRefusedException(
           FileRefusal(FileRefusalReason.fileUnreadable),
@@ -706,8 +698,7 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
     try {
       bytes = decodedImageByteLength(
         value,
-        maxDecodedBytes: required ? remainingBytes : maxDecodedImageBytes,
-        limitBytes: maxDecodedImageBytes,
+        maxDecodedBytes: maxDecodedImageBytes,
       );
     } on DirectFileRefusedException catch (error) {
       if (required || !error.isTooLarge) rethrow;
@@ -715,6 +706,14 @@ Future<List<DirectChatMessage>> buildDirectChatMessages({
       return null;
     }
     if (bytes > remainingBytes) {
+      if (required) {
+        throw DirectFileRefusedException(
+          FileRefusal.over(
+            FileRefusalReason.tooLargeTogether,
+            maxDecodedImageBytes,
+          ),
+        );
+      }
       omit();
       return null;
     }

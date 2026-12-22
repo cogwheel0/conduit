@@ -320,7 +320,15 @@ void main() {
         otherImageBytes: 5,
         maxDecodedImageBytes: 10,
       ),
-      throwsA(isA<DirectChatInputException>()),
+      _refusedFor(FileRefusalReason.tooLargeTogether),
+    );
+    expect(
+      () => validatePreparedDirectImageDataUrl(
+        'data:image/png;base64,AQIDBAUG',
+        otherImageBytes: 5,
+        maxDecodedImageBytes: 5,
+      ),
+      _refusedFor(FileRefusalReason.fileTooLarge),
     );
     expect(
       validatePreparedDirectImageDataUrl(
@@ -4428,6 +4436,14 @@ void main() {
     });
   });
 }
+
+Matcher _refusedFor(FileRefusalReason reason) => throwsA(
+  isA<DirectFileRefusedException>().having(
+    (error) => error.refusal.reason,
+    'reason',
+    reason,
+  ),
+);
 
 ProviderContainer _directContainer({
   required DirectImageDataUrlEncoder encoder,

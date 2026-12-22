@@ -4,9 +4,12 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_in
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 
-/// What a [file] in the message box that failed says.
+/// What a [file] in the message box that failed says, beside its name: a
+/// refusal leaves the name out.
 String failedFileText(AppLocalizations l10n, FileUploadState file) {
-  if (file.refusal case final refusal?) return fileRefusalText(l10n, refusal);
+  if (file.refusal case FileRefusal(:final reason, :final limit)) {
+    return fileRefusalText(l10n, FileRefusal(reason, limit: limit));
+  }
   final error = file.error?.trim() ?? '';
   return switch (error) {
     // A share, a shortcut or a retry refused for Hermes here.
@@ -23,6 +26,7 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
   final limit = refusal.limit ?? 0;
   return switch (refusal.reason) {
     FileRefusalReason.imagesNotTaken => l10n.fileRefusalImagesNotTaken,
+    FileRefusalReason.modelReadsNoImages => l10n.fileRefusalModelReadsNoImages,
     FileRefusalReason.pdfNotTaken => l10n.fileRefusalPdfNotTaken,
     FileRefusalReason.tooManyImages => l10n.fileRefusalTooManyImages(limit),
     FileRefusalReason.tooManyFiles => l10n.fileRefusalTooManyFiles(limit),

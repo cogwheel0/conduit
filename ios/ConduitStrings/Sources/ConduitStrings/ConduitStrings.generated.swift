@@ -600,6 +600,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Žádný výstup"),
         "thread": .text("Vlákno"),
         "fileRefusalImagesNotTaken": .text("Tento server Hermes neumí číst obrázky. Odeberte je, ať lze zprávu odeslat."),
+        "fileRefusalModelReadsNoImages": .text("Tento model nečte obrázky. Odeberte obrázek, nebo vyberte model, který je čte."),
         "fileRefusalPdfNotTaken": .text("Tento server Hermes neumí číst PDF. Přiložte místo toho textový soubor nebo DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Můžete přiložit 1 obrázek.", .few: "Můžete přiložit nejvýše %1$ld obrázky.", .many: "Můžete přiložit nejvýše %1$ld obrázku.", .other: "Můžete přiložit nejvýše %1$ld obrázků."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Můžete přiložit 1 soubor.", .few: "Můžete přiložit nejvýše %1$ld soubory.", .many: "Můžete přiložit nejvýše %1$ld souboru.", .other: "Můžete přiložit nejvýše %1$ld souborů."])]),
@@ -1206,6 +1207,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Keine Ausgabe"),
         "thread": .text("Thread"),
         "fileRefusalImagesNotTaken": .text("Dieser Hermes-Server kann keine Bilder lesen. Entferne sie, um deine Nachricht zu senden."),
+        "fileRefusalModelReadsNoImages": .text("Dieses Modell liest keine Bilder. Entferne das Bild oder wähle ein Modell, das Bilder liest."),
         "fileRefusalPdfNotTaken": .text("Dieser Hermes-Server kann keine PDFs lesen. Hänge stattdessen eine Text- oder DOCX-Datei an."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Du kannst 1 Bild anhängen.", .other: "Du kannst bis zu %1$ld Bilder anhängen."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Du kannst 1 Datei anhängen.", .other: "Du kannst bis zu %1$ld Dateien anhängen."])]),
@@ -1812,6 +1814,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Sin salida"),
         "thread": .text("Hilo"),
         "fileRefusalImagesNotTaken": .text("Este servidor de Hermes no puede leer imágenes. Quítalas para enviar tu mensaje."),
+        "fileRefusalModelReadsNoImages": .text("Este modelo no lee imágenes. Quita la imagen o elige un modelo que las lea."),
         "fileRefusalPdfNotTaken": .text("Este servidor de Hermes no puede leer PDF. Adjunta un archivo de texto o DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Puedes adjuntar 1 imagen.", .many: "Puedes adjuntar hasta %1$ld imágenes.", .other: "Puedes adjuntar hasta %1$ld imágenes."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Puedes adjuntar 1 archivo.", .many: "Puedes adjuntar hasta %1$ld archivos.", .other: "Puedes adjuntar hasta %1$ld archivos."])]),
@@ -2418,6 +2421,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Aucune sortie"),
         "thread": .text("Fil"),
         "fileRefusalImagesNotTaken": .text("Ce serveur Hermes ne peut pas lire les images. Retirez-les pour envoyer votre message."),
+        "fileRefusalModelReadsNoImages": .text("Ce modèle ne lit pas les images. Retirez l'image ou choisissez un modèle qui les lit."),
         "fileRefusalPdfNotTaken": .text("Ce serveur Hermes ne peut pas lire les PDF. Joignez plutôt un fichier texte ou DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Vous pouvez joindre 1 image.", .many: "Vous pouvez joindre jusqu’à %1$ld images.", .other: "Vous pouvez joindre jusqu’à %1$ld images."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Vous pouvez joindre 1 fichier.", .many: "Vous pouvez joindre jusqu’à %1$ld fichiers.", .other: "Vous pouvez joindre jusqu’à %1$ld fichiers."])]),
@@ -3024,6 +3028,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Nessun output"),
         "thread": .text("Thread"),
         "fileRefusalImagesNotTaken": .text("Questo server Hermes non può leggere le immagini. Rimuovile per inviare il messaggio."),
+        "fileRefusalModelReadsNoImages": .text("Questo modello non legge immagini. Rimuovi l'immagine o scegli un modello che le legge."),
         "fileRefusalPdfNotTaken": .text("Questo server Hermes non può leggere i PDF. Allega invece un file di testo o DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Puoi allegare 1 immagine.", .many: "Puoi allegare fino a %1$ld immagini.", .other: "Puoi allegare fino a %1$ld immagini."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Puoi allegare 1 file.", .many: "Puoi allegare fino a %1$ld file.", .other: "Puoi allegare fino a %1$ld file."])]),
@@ -3630,6 +3635,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("出力なし"),
         "thread": .text("スレッド"),
         "fileRefusalImagesNotTaken": .text("この Hermes サーバーは画像を読み取れません。メッセージを送信するには画像を削除してください。"),
+        "fileRefusalModelReadsNoImages": .text("このモデルは画像を読み込めません。画像を削除するか、画像を読み込めるモデルを選んでください。"),
         "fileRefusalPdfNotTaken": .text("この Hermes サーバーは PDF を読み取れません。代わりにテキストまたは DOCX ファイルを添付してください。"),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "添付できる画像は %1$ld 枚までです。"])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "添付できるファイルは %1$ld 件までです。"])]),
@@ -4236,6 +4242,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("출력 없음"),
         "thread": .text("스레드"),
         "fileRefusalImagesNotTaken": .text("이 Hermes 서버는 이미지를 읽을 수 없습니다. 메시지를 보내려면 이미지를 제거하세요."),
+        "fileRefusalModelReadsNoImages": .text("이 모델은 이미지를 읽지 않습니다. 이미지를 제거하거나 이미지를 읽는 모델을 선택하세요."),
         "fileRefusalPdfNotTaken": .text("이 Hermes 서버는 PDF를 읽을 수 없습니다. 대신 텍스트 또는 DOCX 파일을 첨부하세요."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "이미지는 최대 %1$ld개까지 첨부할 수 있습니다."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "파일은 최대 %1$ld개까지 첨부할 수 있습니다."])]),
@@ -4842,6 +4849,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Geen uitvoer"),
         "thread": .text("Thread"),
         "fileRefusalImagesNotTaken": .text("Deze Hermes-server kan geen afbeeldingen lezen. Verwijder ze om je bericht te versturen."),
+        "fileRefusalModelReadsNoImages": .text("Dit model leest geen afbeeldingen. Verwijder de afbeelding of kies een model dat ze leest."),
         "fileRefusalPdfNotTaken": .text("Deze Hermes-server kan geen pdf's lezen. Voeg in plaats daarvan een tekst- of DOCX-bestand toe."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Je kunt 1 afbeelding toevoegen.", .other: "Je kunt maximaal %1$ld afbeeldingen toevoegen."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Je kunt 1 bestand toevoegen.", .other: "Je kunt maximaal %1$ld bestanden toevoegen."])]),
@@ -5448,6 +5456,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Brak wyjścia"),
         "thread": .text("Wątek"),
         "fileRefusalImagesNotTaken": .text("Ten serwer Hermes nie odczytuje obrazów. Usuń je, aby wysłać wiadomość."),
+        "fileRefusalModelReadsNoImages": .text("Ten model nie odczytuje obrazów. Usuń obraz lub wybierz model, który je odczytuje."),
         "fileRefusalPdfNotTaken": .text("Ten serwer Hermes nie odczytuje plików PDF. Załącz zamiast tego plik tekstowy lub DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Możesz załączyć 1 obraz.", .few: "Możesz załączyć maksymalnie %1$ld obrazy.", .many: "Możesz załączyć maksymalnie %1$ld obrazów.", .other: "Możesz załączyć maksymalnie %1$ld obrazu."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Możesz załączyć 1 plik.", .few: "Możesz załączyć maksymalnie %1$ld pliki.", .many: "Możesz załączyć maksymalnie %1$ld plików.", .other: "Możesz załączyć maksymalnie %1$ld pliku."])]),
@@ -6054,6 +6063,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Нет вывода"),
         "thread": .text("Ветка"),
         "fileRefusalImagesNotTaken": .text("Этот сервер Hermes не умеет читать изображения. Удалите их, чтобы отправить сообщение."),
+        "fileRefusalModelReadsNoImages": .text("Эта модель не читает изображения. Удалите изображение или выберите модель, которая их читает."),
         "fileRefusalPdfNotTaken": .text("Этот сервер Hermes не умеет читать PDF. Приложите вместо него текстовый файл или DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Можно приложить не более %1$ld изображения.", .few: "Можно приложить не более %1$ld изображений.", .many: "Можно приложить не более %1$ld изображений.", .other: "Можно приложить не более %1$ld изображения."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Можно приложить не более %1$ld файла.", .few: "Можно приложить не более %1$ld файлов.", .many: "Можно приложить не более %1$ld файлов.", .other: "Можно приложить не более %1$ld файла."])]),
@@ -6660,6 +6670,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Žiadny výstup"),
         "thread": .text("Vlákno"),
         "fileRefusalImagesNotTaken": .text("Tento server Hermes nedokáže čítať obrázky. Odstráňte ich, aby sa správa dala odoslať."),
+        "fileRefusalModelReadsNoImages": .text("Tento model nečíta obrázky. Odstráňte obrázok alebo vyberte model, ktorý ich číta."),
         "fileRefusalPdfNotTaken": .text("Tento server Hermes nedokáže čítať PDF. Priložte namiesto toho textový súbor alebo DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Môžete priložiť 1 obrázok.", .few: "Môžete priložiť najviac %1$ld obrázky.", .many: "Môžete priložiť najviac %1$ld obrázka.", .other: "Môžete priložiť najviac %1$ld obrázkov."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Môžete priložiť 1 súbor.", .few: "Môžete priložiť najviac %1$ld súbory.", .many: "Môžete priložiť najviac %1$ld súboru.", .other: "Môžete priložiť najviac %1$ld súborov."])]),
@@ -7266,6 +7277,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("无输出"),
         "thread": .text("话题串"),
         "fileRefusalImagesNotTaken": .text("此 Hermes 服务器无法读取图片。请移除图片后再发送消息。"),
+        "fileRefusalModelReadsNoImages": .text("此模型无法读取图片。请移除图片，或选择能读取图片的模型。"),
         "fileRefusalPdfNotTaken": .text("此 Hermes 服务器无法读取 PDF。请改为附加文本或 DOCX 文件。"),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "最多可以附加 %1$ld 张图片。"])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "最多可以附加 %1$ld 个文件。"])]),
@@ -7872,6 +7884,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("無輸出"),
         "thread": .text("討論串"),
         "fileRefusalImagesNotTaken": .text("此 Hermes 伺服器無法讀取圖片。請移除圖片後再傳送訊息。"),
+        "fileRefusalModelReadsNoImages": .text("此模型無法讀取圖片。請移除圖片，或選擇能讀取圖片的模型。"),
         "fileRefusalPdfNotTaken": .text("此 Hermes 伺服器無法讀取 PDF。請改為附加文字或 DOCX 檔案。"),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "最多可以附加 %1$ld 張圖片。"])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "最多可以附加 %1$ld 個檔案。"])]),
@@ -8478,6 +8491,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("No output"),
         "thread": .text("Thread"),
         "fileRefusalImagesNotTaken": .text("This Hermes server can't read images. Remove them to send your message."),
+        "fileRefusalModelReadsNoImages": .text("This model doesn't read pictures. Remove the picture, or choose a model that reads them."),
         "fileRefusalPdfNotTaken": .text("This Hermes server can't read PDFs. Attach a text or DOCX file instead."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "You can attach 1 image.", .other: "You can attach up to %1$ld images."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "You can attach 1 file.", .other: "You can attach up to %1$ld files."])]),
@@ -9031,6 +9045,7 @@ extension ConduitStrings {
     ("commandNoOutput", \.commandNoOutput),
     ("thread", \.thread),
     ("fileRefusalImagesNotTaken", \.fileRefusalImagesNotTaken),
+    ("fileRefusalModelReadsNoImages", \.fileRefusalModelReadsNoImages),
     ("fileRefusalPdfNotTaken", \.fileRefusalPdfNotTaken),
     ("fileRefusalTooMuchText", \.fileRefusalTooMuchText),
     ("fileRefusalTooMuchChatPdfText", \.fileRefusalTooMuchChatPdfText),
@@ -12084,6 +12099,11 @@ extension ConduitStrings {
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no images. 'Hermes' is a product name; keep it.
   public var fileRefusalImagesNotTaken: String { self.table.text("fileRefusalImagesNotTaken") }
+
+  /// This model doesn't read pictures. Remove the picture, or choose a model that reads them.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures.
+  public var fileRefusalModelReadsNoImages: String { self.table.text("fileRefusalModelReadsNoImages") }
 
   /// This Hermes server can't read PDFs. Attach a text or DOCX file instead.
   ///

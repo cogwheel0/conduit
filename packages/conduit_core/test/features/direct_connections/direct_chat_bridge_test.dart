@@ -422,7 +422,7 @@ void main() {
           maxDecodedBytes: 1,
         ),
         throwsA(
-          isA<DirectFileRefusedException>().having((error) => error.refusal,'refusal',const FileRefusal(FileRefusalReason.tooLargeTogether, limit: 1),),
+          isA<DirectFileRefusedException>().having((error) => error.refusal,'refusal',const FileRefusal(FileRefusalReason.fileTooLarge, limit: 1),),
         ),
       );
     });

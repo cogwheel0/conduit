@@ -2,6 +2,7 @@
   "about": "Shared cases for what each UI says of a file not taken for a message (the core's FileRefusal; over the protocol, args.refusal, args.name and args.limit). A case gives the reason (FileRefusalReason), the file's name and the limit, where its sentence has them. Expected is the sentence in English. Every reason has a case, which the core's own test checks. The file names are invented.",
   "cases": [
     {"name": "no images", "reason": "imagesNotTaken", "expected": "This Hermes server can't read images. Remove them to send your message."},
+    {"name": "a model that reads no images", "reason": "modelReadsNoImages", "expected": "This model doesn't read pictures. Remove the picture, or choose a model that reads them."},
     {"name": "no PDFs", "reason": "pdfNotTaken", "expected": "This Hermes server can't read PDFs. Attach a text or DOCX file instead."},
     {"name": "more images than one", "reason": "tooManyImages", "limit": 1, "expected": "You can attach 1 image."},
     {"name": "more images than several", "reason": "tooManyImages", "limit": 10, "expected": "You can attach up to 10 images."},

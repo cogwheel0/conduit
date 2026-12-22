@@ -705,6 +705,7 @@ thread
 # Why a file was not taken for a message
 # (ios/ConduitScreens/Sources/ConduitScreens/TranscriptWords.swift).
 fileRefusalImagesNotTaken
+fileRefusalModelReadsNoImages
 fileRefusalPdfNotTaken
 fileRefusalTooManyImages
 fileRefusalTooManyFiles

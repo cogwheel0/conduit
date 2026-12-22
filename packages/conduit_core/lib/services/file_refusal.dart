@@ -8,6 +8,9 @@ enum FileRefusalReason {
   /// The Hermes server reads no images.
   imagesNotTaken,
 
+  /// The Direct model reads no images.
+  modelReadsNoImages,
+
   /// The Hermes server reads no PDFs.
   pdfNotTaken,
 
@@ -111,6 +114,8 @@ String fileRefusalStoredText(FileRefusal refusal) {
   final limit = refusal.limit ?? 0;
   return switch (refusal.reason) {
     FileRefusalReason.imagesNotTaken => words.fileRefusalImagesNotTaken,
+    FileRefusalReason.modelReadsNoImages =>
+      words.fileRefusalModelReadsNoImages,
     FileRefusalReason.pdfNotTaken => words.fileRefusalPdfNotTaken,
     FileRefusalReason.tooManyImages => words.fileRefusalTooManyImages(limit),
     FileRefusalReason.tooManyFiles => words.fileRefusalTooManyFiles(limit),
@@ -168,7 +173,8 @@ String? _namedIn(RegExpMatch match) {
   return name == CoreStrings.of('en').attachmentLabel ? null : name;
 }
 
-/// Each sentence [fileRefusalStoredText] makes, as the pattern of it.
+/// Each sentence [fileRefusalStoredText] makes, as the pattern of it. The text
+/// matched may be a server's, so a number no limit has is no match.
 final List<(FileRefusal, RegExp)> _storedPatterns = () {
   const name = '\u0001';
   const limit = 987654;
@@ -192,7 +198,7 @@ final List<(FileRefusal, RegExp)> _storedPatterns = () {
               limit: sentence.contains('$number') ? number : null,
             ),
             RegExp(
-              '^${RegExp.escape(sentence).replaceFirst(name, '(?<name>.+)').replaceFirst('$limit', r'(?<limit>\d+)')}\$',
+              '^${RegExp.escape(sentence).replaceFirst(name, '(?<name>.+)').replaceFirst('$limit', r'(?<limit>\d{1,9})')}\$',
             ),
           );
         }(),

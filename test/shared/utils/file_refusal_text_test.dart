@@ -69,6 +69,21 @@ void main() {
       said('kept', const FileRefusal(FileRefusalReason.pdfNotTaken)),
       l10n.fileRefusalPdfNotTaken,
     );
+    // Its name is beside it.
+    expect(
+      said(
+        'kept',
+        const FileRefusal(
+          FileRefusalReason.fileTooLarge,
+          name: 'tides.txt',
+          limit: 8,
+        ),
+      ),
+      fileRefusalText(
+        l10n,
+        const FileRefusal(FileRefusalReason.fileTooLarge, limit: 8),
+      ),
+    );
     expect(
       said(
         const DirectChatInputException(kDirectModelUnavailableMessage)

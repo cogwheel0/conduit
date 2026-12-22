@@ -5507,6 +5507,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes neemt alleen bestanden aan in zijn eigen chats.",
   "hermesFilesOnlyForHermesModels": "Bestanden die voor Hermes zijn toegevoegd, gaan alleen naar Hermes. Kies een Hermes-model of verwijder ze.",
   "fileRefusalImagesNotTaken": "Deze Hermes-server kan geen afbeeldingen lezen. Verwijder ze om je bericht te versturen.",
+  "fileRefusalModelReadsNoImages": "Dit model leest geen afbeeldingen. Verwijder de afbeelding of kies een model dat ze leest.",
   "fileRefusalPdfNotTaken": "Deze Hermes-server kan geen pdf's lezen. Voeg in plaats daarvan een tekst- of DOCX-bestand toe.",
   "fileRefusalTooManyImages": "{count, plural, one{Je kunt 1 afbeelding toevoegen.} other{Je kunt maximaal {count} afbeeldingen toevoegen.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Je kunt 1 bestand toevoegen.} other{Je kunt maximaal {count} bestanden toevoegen.}}",

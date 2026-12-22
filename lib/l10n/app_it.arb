@@ -5508,6 +5508,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes accetta file solo nelle proprie chat.",
   "hermesFilesOnlyForHermesModels": "I file aggiunti per Hermes vanno solo a Hermes. Scegli un modello Hermes o rimuovili.",
   "fileRefusalImagesNotTaken": "Questo server Hermes non può leggere le immagini. Rimuovile per inviare il messaggio.",
+  "fileRefusalModelReadsNoImages": "Questo modello non legge immagini. Rimuovi l'immagine o scegli un modello che le legge.",
   "fileRefusalPdfNotTaken": "Questo server Hermes non può leggere i PDF. Allega invece un file di testo o DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Puoi allegare 1 immagine.} many{Puoi allegare fino a {count} immagini.} other{Puoi allegare fino a {count} immagini.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Puoi allegare 1 file.} many{Puoi allegare fino a {count} file.} other{Puoi allegare fino a {count} file.}}",

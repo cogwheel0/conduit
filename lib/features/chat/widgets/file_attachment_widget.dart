@@ -161,8 +161,6 @@ class _FileAttachmentCard extends ConsumerWidget {
               style: AppTypography.labelSmallStyle.copyWith(
                 color: context.conduitTheme.error,
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
             ),
           ],
         ],

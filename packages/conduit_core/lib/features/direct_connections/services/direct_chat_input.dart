@@ -43,16 +43,14 @@ String? directShownFileName(Object? name) =>
     : null;
 
 /// Returns the decoded byte size without allocating or copying the payload.
+/// Refused when the image is damaged or over [maxDecodedBytes] by itself; what
+/// a message's images may be together is the caller's to check.
 int decodedImageByteLength(
   String dataUrl, {
   int maxDecodedBytes = kDirectMaxDecodedImageBytes,
-  int? limitBytes,
 }) {
   final tooLarge = DirectFileRefusedException(
-    FileRefusal.over(
-      FileRefusalReason.tooLargeTogether,
-      limitBytes ?? maxDecodedBytes,
-    ),
+    FileRefusal.over(FileRefusalReason.fileTooLarge, maxDecodedBytes),
   );
   const damaged = DirectFileRefusedException(
     FileRefusal(FileRefusalReason.fileUnreadable),

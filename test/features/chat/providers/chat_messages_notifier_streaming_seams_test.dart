@@ -5337,8 +5337,8 @@ void main() {
           final failed = container.read(chatMessagesProvider).last;
           check(failed.id).equals(previousAssistant.id);
           check(failed.isStreaming).isFalse();
-          check(assistantErrorWording(failed.error!))
-              .equals(AssistantErrorWording.fileRefused);
+          check(fileRefusalOfStoredText(failed.error?.content)?.reason)
+              .equals(FileRefusalReason.notRegenerated);
           check(failed.versions).single
               .has((version) => version.content, 'content')
               .equals(previousAssistant.content);

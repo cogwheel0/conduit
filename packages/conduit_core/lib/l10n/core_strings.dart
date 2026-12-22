@@ -959,6 +959,11 @@ abstract base class CoreStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no images. 'Hermes' is a product name; keep it.
   String get fileRefusalImagesNotTaken;
 
+  /// This model doesn't read pictures. Remove the picture, or choose a model that reads them.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures.
+  String get fileRefusalModelReadsNoImages;
+
   /// This Hermes server can't read PDFs. Attach a text or DOCX file instead.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it.
@@ -1602,6 +1607,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get fileRefusalImagesNotTaken => 'This Hermes server can\'t read images. Remove them to send your message.';
 
   @override
+  String get fileRefusalModelReadsNoImages => 'This model doesn\'t read pictures. Remove the picture, or choose a model that reads them.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'This Hermes server can\'t read PDFs. Attach a text or DOCX file instead.';
 
   @override
@@ -2210,6 +2218,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get fileRefusalImagesNotTaken => 'Tento server Hermes neumí číst obrázky. Odeberte je, ať lze zprávu odeslat.';
+
+  @override
+  String get fileRefusalModelReadsNoImages => 'Tento model nečte obrázky. Odeberte obrázek, nebo vyberte model, který je čte.';
 
   @override
   String get fileRefusalPdfNotTaken => 'Tento server Hermes neumí číst PDF. Přiložte místo toho textový soubor nebo DOCX.';
@@ -2822,6 +2833,9 @@ final class _CoreStringsDe extends CoreStrings {
   String get fileRefusalImagesNotTaken => 'Dieser Hermes-Server kann keine Bilder lesen. Entferne sie, um deine Nachricht zu senden.';
 
   @override
+  String get fileRefusalModelReadsNoImages => 'Dieses Modell liest keine Bilder. Entferne das Bild oder wähle ein Modell, das Bilder liest.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Dieser Hermes-Server kann keine PDFs lesen. Hänge stattdessen eine Text- oder DOCX-Datei an.';
 
   @override
@@ -3430,6 +3444,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get fileRefusalImagesNotTaken => 'Este servidor de Hermes no puede leer imágenes. Quítalas para enviar tu mensaje.';
+
+  @override
+  String get fileRefusalModelReadsNoImages => 'Este modelo no lee imágenes. Quita la imagen o elige un modelo que las lea.';
 
   @override
   String get fileRefusalPdfNotTaken => 'Este servidor de Hermes no puede leer PDF. Adjunta un archivo de texto o DOCX.';
@@ -4042,6 +4059,9 @@ final class _CoreStringsFr extends CoreStrings {
   String get fileRefusalImagesNotTaken => 'Ce serveur Hermes ne peut pas lire les images. Retirez-les pour envoyer votre message.';
 
   @override
+  String get fileRefusalModelReadsNoImages => 'Ce modèle ne lit pas les images. Retirez l\'image ou choisissez un modèle qui les lit.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Ce serveur Hermes ne peut pas lire les PDF. Joignez plutôt un fichier texte ou DOCX.';
 
   @override
@@ -4650,6 +4670,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get fileRefusalImagesNotTaken => 'Questo server Hermes non può leggere le immagini. Rimuovile per inviare il messaggio.';
+
+  @override
+  String get fileRefusalModelReadsNoImages => 'Questo modello non legge immagini. Rimuovi l\'immagine o scegli un modello che le legge.';
 
   @override
   String get fileRefusalPdfNotTaken => 'Questo server Hermes non può leggere i PDF. Allega invece un file di testo o DOCX.';
@@ -5262,6 +5285,9 @@ final class _CoreStringsJa extends CoreStrings {
   String get fileRefusalImagesNotTaken => 'この Hermes サーバーは画像を読み取れません。メッセージを送信するには画像を削除してください。';
 
   @override
+  String get fileRefusalModelReadsNoImages => 'このモデルは画像を読み込めません。画像を削除するか、画像を読み込めるモデルを選んでください。';
+
+  @override
   String get fileRefusalPdfNotTaken => 'この Hermes サーバーは PDF を読み取れません。代わりにテキストまたは DOCX ファイルを添付してください。';
 
   @override
@@ -5870,6 +5896,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get fileRefusalImagesNotTaken => '이 Hermes 서버는 이미지를 읽을 수 없습니다. 메시지를 보내려면 이미지를 제거하세요.';
+
+  @override
+  String get fileRefusalModelReadsNoImages => '이 모델은 이미지를 읽지 않습니다. 이미지를 제거하거나 이미지를 읽는 모델을 선택하세요.';
 
   @override
   String get fileRefusalPdfNotTaken => '이 Hermes 서버는 PDF를 읽을 수 없습니다. 대신 텍스트 또는 DOCX 파일을 첨부하세요.';
@@ -6482,6 +6511,9 @@ final class _CoreStringsNl extends CoreStrings {
   String get fileRefusalImagesNotTaken => 'Deze Hermes-server kan geen afbeeldingen lezen. Verwijder ze om je bericht te versturen.';
 
   @override
+  String get fileRefusalModelReadsNoImages => 'Dit model leest geen afbeeldingen. Verwijder de afbeelding of kies een model dat ze leest.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Deze Hermes-server kan geen pdf\'s lezen. Voeg in plaats daarvan een tekst- of DOCX-bestand toe.';
 
   @override
@@ -7090,6 +7122,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get fileRefusalImagesNotTaken => 'Ten serwer Hermes nie odczytuje obrazów. Usuń je, aby wysłać wiadomość.';
+
+  @override
+  String get fileRefusalModelReadsNoImages => 'Ten model nie odczytuje obrazów. Usuń obraz lub wybierz model, który je odczytuje.';
 
   @override
   String get fileRefusalPdfNotTaken => 'Ten serwer Hermes nie odczytuje plików PDF. Załącz zamiast tego plik tekstowy lub DOCX.';
@@ -7702,6 +7737,9 @@ final class _CoreStringsRu extends CoreStrings {
   String get fileRefusalImagesNotTaken => 'Этот сервер Hermes не умеет читать изображения. Удалите их, чтобы отправить сообщение.';
 
   @override
+  String get fileRefusalModelReadsNoImages => 'Эта модель не читает изображения. Удалите изображение или выберите модель, которая их читает.';
+
+  @override
   String get fileRefusalPdfNotTaken => 'Этот сервер Hermes не умеет читать PDF. Приложите вместо него текстовый файл или DOCX.';
 
   @override
@@ -8310,6 +8348,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get fileRefusalImagesNotTaken => 'Tento server Hermes nedokáže čítať obrázky. Odstráňte ich, aby sa správa dala odoslať.';
+
+  @override
+  String get fileRefusalModelReadsNoImages => 'Tento model nečíta obrázky. Odstráňte obrázok alebo vyberte model, ktorý ich číta.';
 
   @override
   String get fileRefusalPdfNotTaken => 'Tento server Hermes nedokáže čítať PDF. Priložte namiesto toho textový súbor alebo DOCX.';
@@ -8922,6 +8963,9 @@ final class _CoreStringsZh extends CoreStrings {
   String get fileRefusalImagesNotTaken => '此 Hermes 服务器无法读取图片。请移除图片后再发送消息。';
 
   @override
+  String get fileRefusalModelReadsNoImages => '此模型无法读取图片。请移除图片，或选择能读取图片的模型。';
+
+  @override
   String get fileRefusalPdfNotTaken => '此 Hermes 服务器无法读取 PDF。请改为附加文本或 DOCX 文件。';
 
   @override
@@ -9530,6 +9574,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get fileRefusalImagesNotTaken => '此 Hermes 伺服器無法讀取圖片。請移除圖片後再傳送訊息。';
+
+  @override
+  String get fileRefusalModelReadsNoImages => '此模型無法讀取圖片。請移除圖片，或選擇能讀取圖片的模型。';
 
   @override
   String get fileRefusalPdfNotTaken => '此 Hermes 伺服器無法讀取 PDF。請改為附加文字或 DOCX 檔案。';

@@ -198,8 +198,7 @@ int validatePreparedDirectImageDataUrl(
 }) {
   final decodedBytes = decodedImageByteLength(
     dataUrl,
-    maxDecodedBytes: maxDecodedImageBytes - otherImageBytes,
-    limitBytes: maxDecodedImageBytes,
+    maxDecodedBytes: maxDecodedImageBytes,
   );
   if (otherImageBytes + decodedBytes > maxDecodedImageBytes) {
     throw DirectFileRefusedException(

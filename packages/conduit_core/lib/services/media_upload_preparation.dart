@@ -86,8 +86,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     }
 
     if (!selectedModelSupportsImages) {
-      throw DirectFileRefusedException(
-        FileRefusal(FileRefusalReason.fileUnsupported, name: shownName),
+      throw const DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.modelReadsNoImages),
       );
     }
 
@@ -116,11 +116,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
               ? attachment!.fileId
               : null);
       final bytes = preparedDataUrl != null
-          ? decodedImageByteLength(
-              preparedDataUrl,
-              maxDecodedBytes: kDirectMaxDecodedImageBytes - settledImageBytes,
-              limitBytes: kDirectMaxDecodedImageBytes,
-            )
+          ? decodedImageByteLength(preparedDataUrl)
           : await File(path).length();
       _throwIfOperationNotActive(filePath, inflight);
       if (preparedDataUrl == null &&

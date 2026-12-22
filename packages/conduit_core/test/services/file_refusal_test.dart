@@ -67,7 +67,13 @@ void main() {
   }
 
   test('any other text is not a refusal', () {
-    for (final text in [null, '', 'HTTP 500: overloaded']) {
+    for (final text in [
+      null,
+      '',
+      'HTTP 500: overloaded',
+      // A server's own text: no limit has a number like it.
+      'You can attach up to ${'9' * 30} images.',
+    ]) {
       expect(fileRefusalOfStoredText(text), isNull);
     }
   });
