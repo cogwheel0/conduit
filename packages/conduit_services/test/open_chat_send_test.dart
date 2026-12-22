@@ -362,12 +362,13 @@ void main() {
     });
     await glazeChatOpenInApp(savedModels: ['retired-model']);
 
-    final accepted = await turns.send(const SendTurn(text: 'Ask Conduit'));
+    await turns.send(const SendTurn(text: 'Ask Conduit'));
     // Accepted while the open chat's model is still not known.
     expect(held.isCompleted, isFalse);
     held.complete();
     await hears((e) => e.event == ConduitEvents.turnFinished);
-    await appIdle(accepted.chatId);
+    // By the id the server gave it.
+    await appIdle(owui.chats.stored.keys.firstWhere((id) => id != 'chat-glaze'));
     expect(owui.chats.completions.last['model'], 'harbor-model');
   });
 
