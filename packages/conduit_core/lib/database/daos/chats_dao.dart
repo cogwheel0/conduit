@@ -294,6 +294,36 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _localTurnVersions[chatId] = localTurnVersion(chatId) + 1;
   }
 
+  int _observationClock = 0;
+  final _latestShareLinks = <String, ({int at, String? link})>{};
+
+  /// Starts a read of a chat on the server, and says when, for
+  /// [mergeServerChat] to order it by. Open WebUI keeps the chat's date when
+  /// its share link changes, so nothing in the copies tells which is newer.
+  int beginServerRead() => ++_observationClock;
+
+  /// The link to store for chat [chatId] from a copy read at [readAt] with
+  /// [read] in it: the latest one known, whether this device wrote it or a
+  /// pull read it. Known only for a chat whose link this device has changed
+  /// ([updateEnvelope]); any other takes [read]. A copy that does not say
+  /// when it was read is older than what is known. Called in the chat's lock.
+  String? _latestShareLink(String chatId, int? readAt, String? read) {
+    final known = _latestShareLinks[chatId];
+    return known == null || (readAt != null && readAt >= known.at)
+        ? read
+        : known.link;
+  }
+
+  /// A copy of chat [chatId] read at [readAt] was stored with [link]: the
+  /// latest one known, unless a later one is. Called once the write has
+  /// committed, still in the chat's lock: a copy the merge refused says
+  /// nothing of the link.
+  void _noteShareLinkRead(String chatId, int? readAt, String? link) {
+    final known = _latestShareLinks[chatId];
+    if (known == null || readAt == null || readAt < known.at) return;
+    _latestShareLinks[chatId] = (at: readAt, link: link);
+  }
+
   int _titleClock = 0;
   final _titleWrittenAt = <String, int>{};
   final _titlesWrittenHere = <String, String>{};
@@ -709,8 +739,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// leaves the outbox, and its question's words are kept for the chat's
   /// draft ([_settleDroppedTurns]), so nothing waits behind a request no row
   /// shows.
+  ///
+  /// [readAt] is what [beginServerRead] gave before [server] was asked for;
+  /// without it, [shareId] is stored only for a chat whose link this device
+  /// has not changed.
   Future<ChatMergeWriteResult> mergeServerChat({
     required ChatRows server,
+    int? readAt,
     String? shareId,
     String? userId,
     Map<String, dynamic>? meta,
@@ -718,21 +753,27 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     int? readStateSince,
     bool refreshWhenClean = false,
     bool readBeforeLocalWrite = false,
-  }) => transaction(() async {
-    final queued = await _queuedTurnWords(server.chat.id);
-    final result = await _mergeServerChatRows(
-      server: server,
-      shareId: shareId,
-      userId: userId,
-      meta: meta,
-      listLastReadAt: listLastReadAt,
-      readStateSince: readStateSince,
-      refreshWhenClean: refreshWhenClean,
-      readBeforeLocalWrite: readBeforeLocalWrite,
-    );
-    await _settleDroppedTurns(server.chat.id, queued);
+  }) async {
+    String? link;
+    final result = await transaction(() async {
+      link = _latestShareLink(server.chat.id, readAt, shareId);
+      final queued = await _queuedTurnWords(server.chat.id);
+      final merged = await _mergeServerChatRows(
+        server: server,
+        shareId: link,
+        userId: userId,
+        meta: meta,
+        listLastReadAt: listLastReadAt,
+        readStateSince: readStateSince,
+        refreshWhenClean: refreshWhenClean,
+        readBeforeLocalWrite: readBeforeLocalWrite,
+      );
+      await _settleDroppedTurns(server.chat.id, queued);
+      return merged;
+    });
+    if (!result.staleRead) _noteShareLinkRead(server.chat.id, readAt, link);
     return result;
-  });
+  }
 
   Future<ChatMergeWriteResult> _mergeServerChatRows({
     required ChatRows server,
@@ -1359,14 +1400,18 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   Future<void> refreshServerEnvelope(
     String chatId, {
     required Map<String, dynamic> meta,
+    int? readAt,
     String? shareId,
-  }) {
-    return transaction(() async {
+  }) async {
+    String? link;
+    final stored = await transaction(() async {
       final existing = await getChat(chatId);
-      if (existing != null) {
-        await _refreshEnvelopeIfChanged(existing, meta, shareId);
-      }
+      if (existing == null) return false;
+      link = _latestShareLink(chatId, readAt, shareId);
+      await _refreshEnvelopeIfChanged(existing, meta, link);
+      return true;
     });
+    if (stored) _noteShareLinkRead(chatId, readAt, link);
   }
 
   static Map<String, dynamic> _decodeMeta(String stored) {
@@ -1837,6 +1882,12 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     bool keepTitleWrittenHere = false,
   }) async {
     noteEnvelopeChanged(chatId);
+    if (shareId.present) {
+      _latestShareLinks[chatId] = (
+        at: ++_observationClock,
+        link: shareId.value,
+      );
+    }
     var keptTitle = title;
     if (keepTitleWrittenHere && title.present) {
       final stored = await getChat(chatId);
@@ -2743,6 +2794,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// After the server removed every share link of [accountId]: clears the
   /// stored `share_id` of each reached row. Returns the rows changed.
   Future<int> clearServerWideShareLinks(String accountId) {
+    // The latest known of each, so an older read landing after one that found
+    // a link made elsewhere since does not undo it.
+    final at = ++_observationClock;
+    _latestShareLinks.updateAll((_, _) => (at: at, link: null));
     return customUpdate(
       'UPDATE chats SET share_id = NULL '
       'WHERE share_id IS NOT NULL AND $_serverWideReach',

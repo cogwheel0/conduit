@@ -9,6 +9,8 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/fake_time.dart';
+
 class _Store extends ComposerDraftStore {
   _Store(super.database);
 
@@ -433,6 +435,26 @@ void main() {
       expect(store.values['birch'], snapshot('Latest edit'));
     },
   );
+
+  fakeTimeTest('a save that still fails is said again once its notice is long '
+      'gone, not on every edit', () async {
+    await binding.bind(context('birch'));
+    store.failWrite = true;
+    for (var second = 0; second < 20; second++) {
+      controller.text = 'Edit $second';
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    expect(failures, hasLength(1));
+
+    await Future<void>.delayed(const Duration(seconds: 15));
+    controller.text = 'A later edit';
+    await tick();
+    expect(failures, hasLength(2));
+    store.failWrite = false;
+    failures.last.retry();
+    await tick();
+    expect(store.values['birch'], snapshot('A later edit'));
+  });
 
   test(
     'temporary mode clears disk but retains isolated in-memory inputs',
