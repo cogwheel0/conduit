@@ -73,11 +73,11 @@ class AppDatabase extends _$AppDatabase {
   Future<void>? _draftCloseFuture;
 
   /// Includes queued input edits in account-switch/logout database draining.
-  Future<void> trackComposerDraftWrite(Future<void> Function() operation) {
+  Future<T> trackComposerDraftWrite<T>(Future<T> Function() operation) {
     if (_draftCloseFuture != null) {
-      return Future<void>.error(StateError('The draft database is closing'));
+      return Future<T>.error(StateError('The draft database is closing'));
     }
-    final write = Future<void>.sync(operation);
+    final write = Future<T>.sync(operation);
     final observed = write.then<void>(
       (_) {},
       onError: (Object _, StackTrace _) {},

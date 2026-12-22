@@ -94,6 +94,11 @@ class ComposerRecordingStore {
   Stream<List<ComposerRecording>> watch(String scope, String chatId) =>
       _database.composerRecordingsDao.watch(scope, chatId);
 
+  /// The recordings draft [scope]/[chatId] holds at the time of the call: one
+  /// begun later is left out, even when it is saved before this answers.
+  Future<List<String>> savedIds(String scope, String chatId) =>
+      _database.composerRecordingsDao.savedIds(scope, chatId);
+
   Future<ComposerRecordingWriter> begin({
     required String id,
     required String scope,
@@ -140,7 +145,8 @@ class ComposerRecordingWriter {
     });
   }
 
-  final Future<void> Function(Uint8List) _append;
+  /// Stores audio and returns how many bytes of it were kept.
+  final Future<int> Function(Uint8List) _append;
   final void Function() onFailure;
   final _pending = <Uint8List>[];
   Future<void> _tail = Future<void>.value();
@@ -167,9 +173,8 @@ class ComposerRecordingWriter {
         bytes.add(chunk);
       }
       try {
-        final pcm = bytes.takeBytes();
-        await _append(pcm);
-        _savedBytes += pcm.length;
+        final kept = await _append(bytes.takeBytes());
+        _savedBytes += kept;
         _pending.removeRange(0, count);
         _failed = false;
       } catch (_) {
