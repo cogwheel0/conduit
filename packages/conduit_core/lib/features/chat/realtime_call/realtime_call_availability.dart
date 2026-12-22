@@ -4,7 +4,10 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/token_validator.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show UsesModel, chatModelNow, chatOwnsSelection;
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -119,6 +122,19 @@ Future<RealtimeCallRoute> resolveRealtimeCallRoute(
   if (temporary ||
       (active != null && isTemporaryChat(active.id) && !hermesSession)) {
     return _blocked(RealtimeCallBlock.temporaryChat);
+  }
+  // The voice hears all that is said: in the open chat, only its own model's.
+  // As a Standard call, each turn asks for that model, or is refused.
+  if (active != null && chatOwnsSelection(ref.read)) {
+    final own = switch (chatModelNow(ref.read, active)) {
+      UsesModel(:final model) => model,
+      _ => null,
+    };
+    // Two services can have a model of the same id.
+    if (own?.id != model.id ||
+        ModelService.of(own!) != ModelService.of(model)) {
+      return _blocked(RealtimeCallBlock.unsupportedBackend);
+    }
   }
   // Hermes keeps the OpenAI key and opens GPT-Live calls itself, from its
   // Desktop Gateway; the Responses API server has no voice.

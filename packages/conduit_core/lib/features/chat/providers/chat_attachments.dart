@@ -252,17 +252,16 @@ void ensureDirectMessagesCompatibleWithModel({
 }
 
 /// Raised when a Hermes run would silently discard composer attachments.
-class HermesAttachmentsUnsupportedException implements Exception {
+class HermesAttachmentsUnsupportedException implements FileRefusalException {
   const HermesAttachmentsUnsupportedException([
-    this.message =
-        'Hermes cannot use this attachment. Select a local image, text file, '
-        'or DOCX document instead.',
+    this.refusal = const FileRefusal(FileRefusalReason.attachedElsewhere),
   ]);
 
-  final String message;
+  @override
+  final FileRefusal refusal;
 
   @override
-  String toString() => message;
+  String toString() => '$refusal';
 }
 
 /// Rejects attachment identities that cannot be resolved locally by Conduit.

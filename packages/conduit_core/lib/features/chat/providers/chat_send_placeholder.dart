@@ -510,6 +510,8 @@ Future<void> durableSend(
   }
 
   final db = _readAppDatabaseOrNull(ref);
+  final turnModel = chatTurnModel(ref, activeAtSendStart);
+  if (turnModel is Future) await turnModel;
   final selectedModel = ref.read(selectedModelProvider);
   final trustedDirectBinding = selectedModel == null
       ? null
@@ -752,6 +754,7 @@ Future<void> durableSend(
         title: title,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
+        model: selectedModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,
         chatParams: draftChatParams,
@@ -887,19 +890,17 @@ Future<void> durableSend(
           .removeTaken(sentContextAttachments);
     }
 
-    // Drive only the database that owns this write. If the user switched
-    // server or auth session while attachments/rows were being persisted, its
-    // pending outbox remains durable and will drain when that context returns.
-    if (openWebUiCompletionContextIsCurrent(ref, durableContextOwner)) {
-      await capturedSyncEngine.drainNowForDatabase(db);
-    }
+    // Begun before the drain, for which it waits: the call's scope may close
+    // meanwhile, and [ref] with it. The exchange is saved by now, so the send
+    // must not fail for that.
     final created = voiceCreatedChat;
-    if (created != null) {
-      unawaited(
+    final session = sendMutationOwner.openWebUiAuthSessionEpoch;
+    if (created != null && session != null) {
+      ref.read(voiceChatMetadataDetachedProvider)(
         _generateVoiceChatMetadata(
           ref,
-          owner: durableContextOwner,
-          authSnapshot: sendMutationOwner.openWebUiAuthSnapshot,
+          db: db,
+          session: session,
           syncEngine: capturedSyncEngine,
           localChatId: created.id,
           userMessageId: userMessageId,
@@ -908,6 +909,13 @@ Future<void> durableSend(
           initialTitle: created.title,
         ),
       );
+    }
+
+    // Drive only the database that owns this write. If the user switched
+    // server or auth session while attachments/rows were being persisted, its
+    // pending outbox remains durable and will drain when that context returns.
+    if (openWebUiCompletionContextIsCurrent(ref, durableContextOwner)) {
+      await capturedSyncEngine.drainNowForDatabase(db);
     }
   } finally {
     await databaseLease?.release();

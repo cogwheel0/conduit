@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use conduit_protocol::ModelList;
+use conduit_protocol::{ModelList, QueueState};
 
 use crate::l10n::L10n;
 use crate::stores::chat::ChatAction;
@@ -11,7 +11,8 @@ use crate::stores::composer::find_model;
 
 /// The send's refusal `args`: a comparison the core refused names its
 /// models (`models`, ids) as the picker does, from `models`; files held for
-/// a Hermes agent say where they may go; anything else is
+/// a Hermes agent say where they may go; a file not taken says why; anything
+/// else is
 /// [`super::failure_text`]'s.
 pub fn send_failure_text(
     args: &BTreeMap<String, String>,
@@ -51,8 +52,73 @@ pub fn send_failure_text(
             Some("notAHermesModel") => l10n.hermes_files_only_for_hermes_models(),
             _ => l10n.hermes_files_only_in_hermes_chats(),
         },
+        Some("fileRefused") => file_refusal_text(args, l10n)
+            .unwrap_or_else(|| super::failure_text(ChatAction::Send, reason, l10n)),
         _ => super::failure_text(ChatAction::Send, reason, l10n),
     }
+}
+
+/// What the window says when the chat's `action` failed: a send in the words
+/// above, any other that a file stopped (Regenerate) by that file's reason,
+/// else [`super::failure_text`]'s.
+pub fn action_failure_text(
+    action: ChatAction,
+    reason: Option<&str>,
+    args: &BTreeMap<String, String>,
+    models: Option<&ModelList>,
+    l10n: &L10n,
+) -> String {
+    match (action, reason) {
+        (ChatAction::Send, _) => Some(send_failure_text(args, models, l10n)),
+        (_, Some("fileRefused")) => file_refusal_text(args, l10n),
+        _ => None,
+    }
+    .unwrap_or_else(|| super::failure_text(action, reason, l10n))
+}
+
+/// Why a queue's batch was refused: in the app's words for a reason it knows
+/// (`QueueState::refusal_args`), else the send's own.
+pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
+    queue
+        .refusal_args
+        .as_ref()
+        .filter(|args| args.get("reason").map(String::as_str) == Some("fileRefused"))
+        .and_then(|args| file_refusal_text(args, l10n))
+        .or_else(|| queue.refusal.clone())
+        .unwrap_or_else(|| l10n.queued_drafts_send_failed())
+}
+
+/// Why a file was not taken: `args.refusal` is the core's
+/// `FileRefusalReason`, `name` the file's own and `limit` a count, or
+/// megabytes. `None` for a reason this build does not know.
+fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
+    let name = args
+        .get("name")
+        .cloned()
+        .unwrap_or_else(|| l10n.attachment_label());
+    let limit = args
+        .get("limit")
+        .and_then(|l| l.parse::<i64>().ok())
+        .unwrap_or_default();
+    Some(match args.get("refusal")?.as_str() {
+        "imagesNotTaken" => l10n.file_refusal_images_not_taken(),
+        "pdfNotTaken" => l10n.file_refusal_pdf_not_taken(),
+        "tooManyImages" => l10n.file_refusal_too_many_images(limit),
+        "tooManyFiles" => l10n.file_refusal_too_many_files(limit),
+        "tooLargeTogether" => l10n.file_refusal_too_large_together(limit),
+        "fileTooLarge" => l10n.file_refusal_file_too_large(&name, limit),
+        "fileUnreadable" => l10n.file_refusal_file_unreadable(&name),
+        "fileEmpty" => l10n.file_refusal_file_empty(&name),
+        "fileUnsupported" => l10n.file_refusal_file_unsupported(&name),
+        "tooManyPages" => l10n.file_refusal_too_many_pages(&name, limit),
+        "unpacksTooLarge" => l10n.file_refusal_unpacks_too_large(&name, limit),
+        "notUtf8" => l10n.file_refusal_not_utf8(&name),
+        "fileLocked" => l10n.file_refusal_file_locked(&name),
+        "tooMuchText" => l10n.file_refusal_too_much_text(),
+        "attachedElsewhere" => l10n.file_refusal_attached_elsewhere(),
+        "notRegenerated" => l10n.file_refusal_not_regenerated(),
+        _ => return None,
+    })
 }
 
 /// `ids` (comma-separated) by their names in `models`, an unlisted one by
@@ -82,4 +148,74 @@ fn model_names(ids: Option<&str>, models: Option<&ModelList>, l10n: &L10n) -> (S
         None => String::new(),
     };
     (listed, count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stores::chat::empty_queue;
+
+    /// The core's shared cases, as the daemon carries a refusal.
+    #[test]
+    fn the_core_shared_file_refusal_cases() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+        const FILE: &str = "transcript/file_refusals.json";
+        let l10n = L10n::new("en");
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let f = case.take(&["reason", "file", "limit", "expected"]);
+                let mut args = BTreeMap::from([
+                    ("reason".to_string(), "fileRefused".to_string()),
+                    (
+                        "refusal".to_string(),
+                        str_at(f, "reason").unwrap().to_string(),
+                    ),
+                ]);
+                if let Some(name) = str_at(f, "file") {
+                    args.insert("name".into(), name.into());
+                }
+                if let Some(limit) = f.get("limit") {
+                    args.insert("limit".into(), limit.to_string());
+                }
+                (
+                    case.name.clone(),
+                    same(
+                        send_failure_text(&args, None, &l10n),
+                        str_at(f, "expected").unwrap().to_string(),
+                    ),
+                )
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+    }
+
+    #[test]
+    fn a_queues_refused_file_is_said_here_and_an_unknown_reason_in_the_sends_words() {
+        let l10n = L10n::new("pl");
+        let said = |args: &[(&str, &str)]| {
+            let mut queue = empty_queue("c1".into());
+            queue.refusal = Some("Sent as text".into());
+            queue.refusal_args = Some(
+                args.iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+            );
+            queue_refusal_text(&queue, &l10n)
+        };
+        assert_eq!(
+            said(&[
+                ("reason", "fileRefused"),
+                ("refusal", "fileTooLarge"),
+                ("name", "tides.txt"),
+                ("limit", "8"),
+            ]),
+            l10n.file_refusal_file_too_large("tides.txt", 8)
+        );
+        assert_eq!(
+            said(&[("reason", "fileRefused"), ("refusal", "aLaterReason")]),
+            "Sent as text"
+        );
+        assert_eq!(said(&[("reason", "aLaterKind")]), "Sent as text");
+    }
 }

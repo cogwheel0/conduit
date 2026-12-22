@@ -77,6 +77,7 @@ FileUploadState _file(String name, String id, {File? file}) => FileUploadState(
 /// A message's files are checked before the folder's draft gives way to a new
 /// chat: a refusal leaves the user in the folder with the words and files.
 void hermesFileTests() {
+  final l10n = lookupAppLocalizations(const Locale('en'));
   String path() =>
       NavigationService.router.routerDelegate.currentConfiguration.uri.path;
 
@@ -140,20 +141,19 @@ void hermesFileTests() {
       'one on another server',
       true,
       _file('tides.txt', 'server-file'),
-      const HermesAttachmentsUnsupportedException().message,
+      l10n.fileRefusalAttachedElsewhere,
     ),
     (
       'a PDF this Hermes does not take',
       true,
       _file('tides.pdf', 'hermes-local:pdf'),
-      "Hermes can't read PDF attachments over this connection. "
-          'Attach text or DOCX files instead.',
+      l10n.fileRefusalPdfNotTaken,
     ),
     (
       'one gone from the device',
       true,
       _file('tides.txt', 'hermes-local:gone'),
-      'tides.txt could not be read.',
+      l10n.fileRefusalFileUnreadable('tides.txt'),
     ),
   ]) {
     testWidgets('a send refused for its file stays in the folder: $name', (
@@ -295,7 +295,7 @@ void hermesFileTests() {
           settings ? FolderProjectSettingsSheet : ModelSelectorSheet,
         );
         expect(open, findsOneWidget);
-        final reason = find.textContaining('contains no extractable text');
+        final reason = find.text(l10n.fileRefusalFileEmpty('tides.txt'));
 
         // Longer than a notice stays.
         reading.finish();
@@ -372,7 +372,10 @@ void hermesFileTests() {
         expect(await reading.sent, isNull);
         expect(path(), at);
         expect(
-          find.textContaining('no extractable text', skipOffstage: false),
+          find.text(
+            l10n.fileRefusalFileEmpty('tides.txt'),
+            skipOffstage: false,
+          ),
           findsNothing,
         );
         expect(reading.container.read(chatMessagesProvider), isEmpty);

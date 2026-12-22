@@ -20,6 +20,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     as chat;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiAccountChangedException;
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatPageMoreItem;
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
@@ -953,6 +955,8 @@ Future<void> _generateConversationTitleOnce(
       case ConversationTitleOutcome.kept:
         break;
     }
+  } on OpenWebUiAccountChangedException {
+    // Not the account in charge now, which has nothing to hear of it.
   } catch (_) {
     message = l10n.generateTitleFailed;
   }

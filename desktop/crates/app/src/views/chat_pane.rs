@@ -1146,7 +1146,7 @@ impl ChatPane {
                 self.composer.update(cx, |c, cx| {
                     c.new_chat = true;
                     c.temporary = temporary;
-                    c.streaming = false;
+                    (c.streaming, c.waits) = (false, false);
                     c.queue_offer = false;
                     c.message_pair = false;
                     cx.notify();
@@ -1570,13 +1570,16 @@ impl ChatPane {
                         .chat_list
                         .update(cx, |c, _| c.note_answered(&id));
                 }
+                let waits = store.read(cx).answer_waits();
                 let offer = store.read(cx).queue_offered();
                 let pair = store.read(cx).can_branch() && store.read(cx).abilities().branch;
                 let started = this.composer.update(cx, |c, cx| {
                     let started = streaming && !c.streaming;
-                    if c.streaming != streaming || c.queue_offer != offer || c.message_pair != pair
+                    if (c.streaming, c.waits) != (streaming, waits)
+                        || c.queue_offer != offer
+                        || c.message_pair != pair
                     {
-                        c.streaming = streaming;
+                        (c.streaming, c.waits) = (streaming, waits);
                         c.queue_offer = offer;
                         c.message_pair = pair;
                         cx.notify();
@@ -1615,12 +1618,14 @@ impl ChatPane {
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                             }
-                            let text = if *action == ChatAction::Send {
-                                let models = this.composer_store.read(cx).models.clone();
-                                send_refusal::send_failure_text(args, models.as_ref(), &l10n)
-                            } else {
-                                failure_text(*action, reason.as_deref(), &l10n)
-                            };
+                            let models = this.composer_store.read(cx).models.clone();
+                            let text = send_refusal::action_failure_text(
+                                *action,
+                                reason.as_deref(),
+                                args,
+                                models.as_ref(),
+                                &l10n,
+                            );
                             this.toast(NoticeLevel::Warning, text, cx);
                         }
                         // Gone (deleted elsewhere): the files its message
@@ -1681,7 +1686,7 @@ impl ChatPane {
         self.composer.update(cx, |c, cx| {
             c.new_chat = false;
             c.temporary = false;
-            c.streaming = false;
+            (c.streaming, c.waits) = (false, false);
             c.message_pair = false;
             cx.notify();
         });
@@ -1717,7 +1722,7 @@ impl ChatPane {
             }
             ConnectionEvent::Gap => {
                 if let Some(chat) = &self.chat {
-                    chat.store.update(cx, |s, cx| s.fetch(cx));
+                    chat.store.update(cx, |s, cx| s.on_gap(cx));
                 }
             }
             ConnectionEvent::Daemon(event) => {
@@ -3257,7 +3262,7 @@ impl ChatPane {
     fn stop_turn(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
-                if s.is_streaming() {
+                if s.is_streaming() && !s.answer_waits() {
                     s.stop(cx)
                 }
             });
@@ -6188,6 +6193,7 @@ mod tests {
         mod live_escape;
         mod picker;
         mod reading_order;
+        mod waiting_answer;
         use conduit_protocol::methods;
         use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 

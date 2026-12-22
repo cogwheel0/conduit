@@ -93,7 +93,8 @@ class ToggleTile extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: enabled ? handleTap : null,
-            child: Padding(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: TouchTarget.minimum),
               padding: const EdgeInsets.symmetric(
                 horizontal: Spacing.xs,
                 vertical: Spacing.xs + Spacing.xxs,

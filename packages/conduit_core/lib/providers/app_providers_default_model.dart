@@ -8,7 +8,7 @@ Future<Model?> defaultModel(Ref ref) async {
   while (true) {
     final reviewerAtStart = ref.read(reviewerModeProvider);
     final selectedAtStart = ref.read(selectedModelProvider);
-    final manualAtStart = ref.read(isManualModelSelectionProvider);
+    final manualAtStart = _pickedElsewhere(ref);
     final apiAtStart = ref.read(apiServiceProvider);
     final ownerAtStart = apiAtStart == null
         ? null
@@ -36,14 +36,14 @@ Future<Model?> defaultModel(Ref ref) async {
         ref.read(activeServerProvider).value?.id ==
             ownerAtStart.activeServerId &&
         identical(ref.read(selectedModelProvider), selectedAtStart) &&
-        !ref.read(isManualModelSelectionProvider)) {
+        !_pickedElsewhere(ref)) {
       ownerRetries++;
       continue;
     }
 
     if (ref.read(reviewerModeProvider) != reviewerAtStart) {
       final latestSelected = ref.read(selectedModelProvider);
-      final latestManual = ref.read(isManualModelSelectionProvider);
+      final latestManual = _pickedElsewhere(ref);
       final hasNewManualSelection =
           latestSelected != null &&
           latestManual &&
@@ -70,8 +70,21 @@ Future<Model?> defaultModel(Ref ref) async {
   ref.watch(_modelAuthReadinessProvider);
   ref.watch(reviewerModeProvider);
   ref.watch(modelsProvider);
+  ref.watch(appSettingsProvider.select((settings) => settings.defaultModel));
   return resolved;
 }
+
+/// Whether a model picked by hand, and not for the open chat, is selected:
+/// the default leaves it. A chat's own is no default, and takes none.
+bool _pickedElsewhere(Ref ref) =>
+    ref.read(isManualModelSelectionProvider) &&
+    (ref.read(reviewerModeProvider) || !chatOwnsSelection(ref.container.read));
+
+/// Whether nothing else was selected since [selected]. What the open chat
+/// uses changes by itself, and does not concern the default.
+bool _selectionStands(Ref ref, Model? selected) =>
+    chatOwnsSelection(ref.container.read) ||
+    identical(ref.read(selectedModelProvider), selected);
 
 Future<Model?> _resolveDefaultModel(Ref ref) async {
   DebugLogger.log('provider-called', scope: 'models/default');
@@ -85,7 +98,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
   final preferredBackend = ref.read(preferredBackendProvider);
   final reviewerMode = ref.read(reviewerModeProvider);
   final selectedAtResolutionStart = ref.read(selectedModelProvider);
-  final manualAtResolutionStart = ref.read(isManualModelSelectionProvider);
+  final manualAtResolutionStart = _pickedElsewhere(ref);
   final restoreOwnerIsCurrent = ref.read(defaultModelRestoreGuardProvider);
   bool restoreIsCurrent() => restoreOwnerIsCurrent?.call() ?? true;
 
@@ -101,7 +114,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
   Future<Model?>? reviewerRedirectAfterAwait() {
     if (ref.read(reviewerModeProvider) == reviewerMode) return null;
     final latestSelected = ref.read(selectedModelProvider);
-    final latestManual = ref.read(isManualModelSelectionProvider);
+    final latestManual = _pickedElsewhere(ref);
     if (isGenuinelyNewManualSelection(latestSelected, latestManual)) {
       return Future<Model?>.value(latestSelected);
     }
@@ -134,7 +147,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     final reviewerRedirect = reviewerRedirectAfterAwait();
     if (reviewerRedirect != null) return await reviewerRedirect;
     final latestSelected = ref.read(selectedModelProvider);
-    final latestManual = ref.read(isManualModelSelectionProvider);
+    final latestManual = _pickedElsewhere(ref);
     if (isGenuinelyNewManualSelection(latestSelected, latestManual)) {
       return latestSelected;
     }
@@ -146,7 +159,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     if (models.isNotEmpty) {
       final defaultModel = models.first;
       if (!isManualSelection) {
-        ref.read(selectedModelProvider.notifier).set(defaultModel);
+        ref.read(selectedModelProvider.notifier).offer(defaultModel);
         DebugLogger.log(
           'auto-select',
           scope: 'models/default',
@@ -204,18 +217,19 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     }
 
     final currentSelected = ref.read(selectedModelProvider);
-    final configuredDefaultId = _accountlessDefaultModelId(
-      ref,
-      currentSelected,
-    );
+    // The default does not follow what the open chat uses.
+    final current = chatOwnsSelection(ref.container.read)
+        ? null
+        : currentSelected;
+    final configuredDefaultId = _accountlessDefaultModelId(ref, current);
     final Model? standalone;
     // Read again: the active connection may have changed during the auth wait,
     // and the synthetic model carries its name.
     final hermesAtSelection = ref.read(hermesConfigProvider);
     if (preferredBackend == PreferredBackend.hermes) {
       standalone = hermesAtSelection.isUsable
-          ? (currentSelected != null && isHermesModel(currentSelected)
-                ? currentSelected
+          ? (current != null && isHermesModel(current)
+                ? current
                 : hermesSyntheticModel(name: hermesAtSelection.name))
           : null;
     } else if (preferredBackend == PreferredBackend.direct) {
@@ -228,7 +242,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         models: discovery.models.where(
           (model) => registry.resolve(model) != null,
         ),
-        current: currentSelected,
+        current: current,
         preferredBackend: preferredBackend,
         preferredModelId: configuredDefaultId,
       );
@@ -239,7 +253,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       if (reviewerRedirect != null) return await reviewerRedirect;
       standalone = accountlessSelection(
         models: models,
-        current: currentSelected,
+        current: current,
         preferredBackend: preferredBackend,
         preferredModelId: configuredDefaultId,
       );
@@ -274,7 +288,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         !authStillAllowsAccountless ||
         !hermesSnapshotIsCurrent ||
         !directBindingIsCurrent ||
-        !identical(latestSelected, currentSelected)) {
+        !_selectionStands(ref, currentSelected)) {
       return latestSelected;
     }
     // Without a Hermes selection, SelectedModel has nothing to follow a
@@ -285,10 +299,11 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       return _resolveDefaultModel(ref);
     }
     if (!identical(currentSelected, standalone)) {
-      if (currentSelected?.id != standalone?.id) {
+      if (currentSelected?.id != standalone?.id &&
+          !chatOwnsSelection(ref.container.read)) {
         ref.read(isManualModelSelectionProvider.notifier).set(false);
       }
-      ref.read(selectedModelProvider.notifier).set(standalone);
+      ref.read(selectedModelProvider.notifier).offer(standalone);
     }
     if (standalone != null) return standalone;
     DebugLogger.warning('no-accountless-model', scope: 'models/default');
@@ -329,12 +344,12 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         ) &&
         identical(ref.read(apiServiceProvider), apiSnapshot) &&
         ref.read(preferredBackendProvider) == preferredBackend &&
-        identical(ref.read(selectedModelProvider), selectionSnapshot);
+        _selectionStands(ref, selectionSnapshot);
   }
 
   if (api == null) {
     final manuallySelected = ref.read(selectedModelProvider);
-    if (ref.read(isManualModelSelectionProvider) &&
+    if (_pickedElsewhere(ref) &&
         manuallySelected != null &&
         _matchesPreferredBackend(manuallySelected, preferredBackend) &&
         (isHermesModel(manuallySelected) ||
@@ -354,8 +369,8 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     final standalone =
         _modelForPreferredBackend(models, preferredBackend) ??
         models.firstOrNull;
-    if (standalone != null && !ref.read(isManualModelSelectionProvider)) {
-      ref.read(selectedModelProvider.notifier).set(standalone);
+    if (standalone != null && !_pickedElsewhere(ref)) {
+      ref.read(selectedModelProvider.notifier).offer(standalone);
       return standalone;
     }
     DebugLogger.warning('no-api', scope: 'models/default');
@@ -366,7 +381,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
 
   try {
     // Respect manual selection if present
-    if (ref.read(isManualModelSelectionProvider)) {
+    if (_pickedElsewhere(ref)) {
       final current = ref.read(selectedModelProvider);
       if ((current != null && !current.isHidden) || !restoreIsCurrent()) {
         return current;
@@ -403,8 +418,8 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
           availableModels
               .where((model) => model.id == storedDefaultId)
               .firstOrNull;
-      if (availableMatch != null && !ref.read(isManualModelSelectionProvider)) {
-        ref.read(selectedModelProvider.notifier).set(availableMatch);
+      if (availableMatch != null && !_pickedElsewhere(ref)) {
+        ref.read(selectedModelProvider.notifier).offer(availableMatch);
         if (!isLocallyMintedDirectModel(availableMatch) &&
             !isHermesModel(availableMatch) &&
             !isLibreChatModel(availableMatch)) {
@@ -439,8 +454,8 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
         return await Future<Model?>.value(ref.read(selectedModelProvider));
       }
-      if (cachedMatch != null && !ref.read(isManualModelSelectionProvider)) {
-        ref.read(selectedModelProvider.notifier).set(cachedMatch);
+      if (cachedMatch != null && !_pickedElsewhere(ref)) {
+        ref.read(selectedModelProvider.notifier).offer(cachedMatch);
         unawaited(
           storage.saveLocalDefaultModel(cachedMatch).catchError((_) {}),
         );
@@ -470,8 +485,8 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         availableModels,
         preferredBackend,
       );
-      if (preferred != null && !ref.read(isManualModelSelectionProvider)) {
-        ref.read(selectedModelProvider.notifier).set(preferred);
+      if (preferred != null && !_pickedElsewhere(ref)) {
+        ref.read(selectedModelProvider.notifier).offer(preferred);
         return preferred;
       }
     }
@@ -520,8 +535,8 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       if (!authenticatedResolutionIsCurrent(selectionSnapshot)) {
         return await Future<Model?>.value(ref.read(selectedModelProvider));
       }
-      if (resolved != null && !ref.read(isManualModelSelectionProvider)) {
-        ref.read(selectedModelProvider.notifier).set(resolved);
+      if (resolved != null && !_pickedElsewhere(ref)) {
+        ref.read(selectedModelProvider.notifier).offer(resolved);
         if (!isLocallyMintedDirectModel(resolved) &&
             !isHermesModel(resolved) &&
             !isLibreChatModel(resolved)) {
@@ -556,7 +571,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       return await Future<Model?>.value(ref.read(selectedModelProvider));
     }
     try {
-      if (cached != null && !ref.read(isManualModelSelectionProvider)) {
+      if (cached != null && !_pickedElsewhere(ref)) {
         final cachedMatch = await selectCachedModel(storage, cached.id);
         if (!ref.mounted) return null;
         reviewerRedirect = reviewerRedirectAfterAwait();
@@ -573,7 +588,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
             return await Future<Model?>.value(ref.read(selectedModelProvider));
           }
         } else {
-          ref.read(selectedModelProvider.notifier).set(cachedMatch);
+          ref.read(selectedModelProvider.notifier).offer(cachedMatch);
           DebugLogger.log(
             'cached-default',
             scope: 'models/default',
@@ -625,8 +640,8 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       DebugLogger.warning('no-models', scope: 'models/default');
       return null;
     }
-    if (!ref.read(isManualModelSelectionProvider)) {
-      ref.read(selectedModelProvider.notifier).set(selectedModel);
+    if (!_pickedElsewhere(ref)) {
+      ref.read(selectedModelProvider.notifier).offer(selectedModel);
       if (!isLocallyMintedDirectModel(selectedModel) &&
           !isHermesModel(selectedModel) &&
           !isLibreChatModel(selectedModel)) {
@@ -678,8 +693,11 @@ Model? _modelForPreferredBackend(
 String? _accountlessDefaultModelId(Ref ref, Model? current) =>
     accountlessDefaultModelId(
       current: current,
-      manual: current != null && ref.read(isManualModelSelectionProvider),
-      open: ref.read(preferredBackendProvider) == PreferredBackend.libreChat
+      manual: current != null && _pickedElsewhere(ref),
+      // One with a model of its own needs no default of its own.
+      open:
+          ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
+              !chatOwnsSelection(ref.container.read)
           ? ref.read(activeConversationProvider)
           : null,
       configured: ref.read(appSettingsProvider).defaultModel,

@@ -74,6 +74,7 @@ class NativeSttEvent {
     required this.type,
     this.text,
     this.isFinal = false,
+    this.stillCaption = false,
     this.engine,
     this.code,
     this.message,
@@ -83,6 +84,7 @@ class NativeSttEvent {
   final String type;
   final String? text;
   final bool isFinal;
+  final bool stillCaption;
   final String? engine;
   final String? code;
   final String? message;
@@ -93,6 +95,7 @@ class NativeSttEvent {
       type: (map['type'] as String?) ?? 'unknown',
       text: map['text'] as String?,
       isFinal: map['final'] == true,
+      stillCaption: map['stillCaption'] == true,
       engine: map['engine'] as String?,
       code: map['code'] as String?,
       message: map['message'] as String?,
