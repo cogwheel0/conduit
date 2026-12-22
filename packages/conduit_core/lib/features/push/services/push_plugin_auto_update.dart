@@ -228,11 +228,16 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
     }
     final updater = backend as PushPluginUpdatable;
     _attempts['$scope|$carried'] = now;
-    // Asked as the write is about to go: a sign-out or removal throws, and
-    // the switch or a turn started since holds it back. Neither is a try.
+    // Asked as the write is about to go, each time it is sent: a sign-out,
+    // a removal, the switch or a turn started since holds it back, which is
+    // no try. It never throws, into a transport about to send.
     bool mayWrite() {
       _attempts.remove('$scope|$carried');
-      checkpoint();
+      try {
+        checkpoint();
+      } on Exception {
+        return false;
+      }
       if (!state.automatic || _busy(target)) return false;
       _attempts['$scope|$carried'] = now;
       return true;

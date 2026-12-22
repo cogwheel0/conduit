@@ -56,7 +56,8 @@ final class PushServerSubscription {
 abstract interface class PushPluginUpdatable {
   /// Replaces the server's Conduit plugin with [carried], only if, read again
   /// right before the write, it is still there, on, the Conduit one, and
-  /// strictly older ([pushPluginOlder]), and [mayWrite], asked last, says so.
+  /// strictly older ([pushPluginOlder]), and [mayWrite], asked last and
+  /// before every send, says so.
   /// Answers the version now installed, as the server confirms it; null when
   /// it wrote nothing because what it read, or [mayWrite], ruled it out.
   /// Throws [PushBackendException]: `update_refused` when the server refuses

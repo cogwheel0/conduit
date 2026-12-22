@@ -8,7 +8,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart'
     show kConduitHermesPluginName;
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart'
-    show HermesDashboardUnavailable;
+    show HermesDashboardRequestWithdrawn, HermesDashboardUnavailable;
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart'
     show kMaxHermesJsonResponseBytes, kMaxHermesJsonResponseCharacters;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -110,11 +110,14 @@ String? pushStatusCategory(int status) {
 
 /// What the Hermes dashboard REST surface needs to look like for push setup.
 abstract interface class HermesDashboardClient {
+  /// [beforeSend] is asked right before each send, a retry's too: false
+  /// withdraws the request with [HermesDashboardRequestWithdrawn].
   Future<HermesDashboardResponse> request(
     String method,
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
   });
 
   /// Whether the gateway behind the dashboard is running.
@@ -134,7 +137,14 @@ final class HermesDesktopDashboardClient implements HermesDashboardClient {
     String path, {
     Object? body,
     Map<String, dynamic>? query,
-  }) => _service.dashboardRequest(method, path, body: body, query: query);
+    bool Function()? beforeSend,
+  }) => _service.dashboardRequest(
+    method,
+    path,
+    body: body,
+    query: query,
+    beforeSend: beforeSend,
+  );
 
   @override
   Future<bool> gatewayRunning() async {
@@ -485,10 +495,20 @@ final class HermesDashboardPushBackend extends HermesPushBackend
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
   }) async {
     try {
-      return await _client.request(method, path, body: body, query: query);
-    } on DioException {
+      return await _client.request(
+        method,
+        path,
+        body: body,
+        query: query,
+        beforeSend: beforeSend,
+      );
+    } on HermesDashboardRequestWithdrawn {
+      rethrow;
+    } on Exception {
+      // Dio's errors, and a cookie session's own (a TimeoutException).
       throw const PushBackendException(
         PushFailure(PushFailureReason.serverUnreachable),
       );
@@ -762,17 +782,22 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         !pushPluginOlder(row['version']?.toString(), carried)) {
       return null;
     }
-    if (!mayWrite()) return null;
-    final response = await _request(
-      'POST',
-      '/api/dashboard/agent-plugins/install',
-      body: {
-        'identifier': kConduitHermesPluginRepo,
-        'ref': _pluginRef,
-        'enable': true,
-        'force': true,
-      },
-    );
+    final HermesDashboardResponse response;
+    try {
+      response = await _request(
+        'POST',
+        '/api/dashboard/agent-plugins/install',
+        body: {
+          'identifier': kConduitHermesPluginRepo,
+          'ref': _pluginRef,
+          'enable': true,
+          'force': true,
+        },
+        beforeSend: mayWrite,
+      );
+    } on HermesDashboardRequestWithdrawn {
+      return null;
+    }
     final json = HermesPushBackend._json(response.body);
     final detail = json['detail'];
     if (json['consent_required'] == true ||

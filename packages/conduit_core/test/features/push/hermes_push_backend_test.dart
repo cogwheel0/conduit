@@ -6,7 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart'
     show kMaxHermesJsonResponseBytes;
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart'
-    show HermesDashboardUnavailable;
+    show HermesDashboardRequestWithdrawn, HermesDashboardUnavailable;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
@@ -431,6 +431,48 @@ void main() {
         ..has((f) => f.detail, 'detail').equals('dashboard_unavailable');
     });
 
+    // A cookie session's own deadline, which is no Dio error.
+    test('a request that times out is a server that cannot be reached', () async {
+      const install = '/api/dashboard/agent-plugins/install';
+      const unreachable = PushFailure(PushFailureReason.serverUnreachable);
+      dashboard.timesOut = '/api/plugins/conduit/v1/hello';
+      check((await backend.probe()).failure).equals(unreachable);
+
+      for (final (path, row, call) in [
+        (
+          '/api/plugins/conduit/v1/events',
+          null,
+          () => backend.subscribe(_subscription),
+        ),
+        (install, null, backend.install),
+        (
+          '/api/dashboard/agent-plugins/conduit/enable',
+          {'name': 'conduit', 'runtime_status': 'inactive'},
+          backend.install,
+        ),
+        (
+          install,
+          _row('1.0.0'),
+          () => backend.updatePlugin('1.2.0', () => true),
+        ),
+      ]) {
+        dashboard
+          ..timesOut = path
+          ..hubRow = row;
+        check(because: path, (await _backendError(call())).failure)
+            .equals(unreachable);
+      }
+
+      // The restart after a one-tap install stays best effort.
+      dashboard
+        ..timesOut = '/api/gateway/restart'
+        ..hubRow = null
+        ..gatewayIsRunning = true;
+      await backend.install();
+      check(dashboard.calls.last)
+          .equals('POST /api/gateway/restart?profile=default');
+    });
+
     test('ops go to the events route for the profile', () async {
       final backend = HermesDashboardPushBackend(
         client: dashboard,
@@ -818,6 +860,9 @@ final class _Dashboard implements HermesDashboardClient {
   bool unavailable = false;
   bool gatewayIsRunning = false;
 
+  /// The path whose request runs into its session's deadline.
+  String? timesOut;
+
   /// The profile `/api/profiles/active` says the dashboard serves.
   String? servedProfile = 'default';
   int profilesStatus = 200;
@@ -843,6 +888,7 @@ final class _Dashboard implements HermesDashboardClient {
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
   }) async {
     if (signedOut) throw StateError('Hermes sign-in is required.');
     if (unavailable) {
@@ -851,7 +897,11 @@ final class _Dashboard implements HermesDashboardClient {
     final suffix = query == null || query.isEmpty
         ? ''
         : '?${query.entries.map((e) => '${e.key}=${e.value}').join('&')}';
+    if (beforeSend?.call() == false) {
+      throw const HermesDashboardRequestWithdrawn();
+    }
     calls.add('$method $path$suffix');
+    if (path == timesOut) throw TimeoutException('deadline');
     if (body != null) bodies.add(body);
     if (statusHangs && path == '/api/status') {
       return Completer<HermesDashboardResponse>().future;

@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart'
+    show HermesDashboardRequestWithdrawn;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show HermesDashboardResponse;
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
@@ -243,6 +245,68 @@ void main() {
       });
     });
 
+    test('that outlives its request is unfinished, the setup goes on with '
+        'what the server says, and is done once the disk shows it', () {
+      fakeAsync((async) {
+        PushProbe? probe;
+        dashboard.installTimesOut = true;
+        updates().probe(target, backend, () {}).then((it) => probe = it);
+        async.elapse(const Duration(minutes: 1));
+        check(dashboard.calls.last).not((it) => it.contains('install'));
+        check(probe).isNotNull()
+          ..has((it) => it.isReady, 'ready').isTrue()
+          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.0.0');
+        check(container.read(pushPluginUpdatesProvider).failures).deepEquals({
+          target.scope: const PushPluginUpdateFailure(
+            version: '1.2.0',
+            installed: '1.0.0',
+          ),
+        });
+
+        // Hermes finished it meanwhile.
+        async.elapse(const Duration(minutes: 2));
+        updates().probe(target, backend, () {}).then((it) => probe = it);
+        async.elapse(const Duration(minutes: 1));
+        check(probe?.installedPluginVersion).equals('1.2.0');
+        check(container.read(pushPluginUpdatesProvider).failures).isEmpty();
+        check(dashboard.installs).equals(1);
+      });
+    });
+
+    for (final removed in [false, true]) {
+      test('${removed ? 'a connection removed' : 'the switch turned off'} as '
+          'its request is about to go sends nothing, and is no try', () {
+        fakeAsync((async) {
+          var gone = false;
+          Object? error;
+          void checkpoint() {
+            if (gone) throw const FormatException('overtaken');
+          }
+
+          dashboard.onSend = () => removed
+              ? gone = true
+              : unawaited(updates().setAutomatic(false));
+          updates()
+              .probe(target, backend, checkpoint)
+              .then<void>((_) {}, onError: (Object e) => error = e);
+          async.elapse(const Duration(minutes: 1));
+          check(dashboard.installs).equals(0);
+          check(container.read(pushPluginUpdatesProvider).failures).isEmpty();
+          // The setup ends as overtaken, not as a failed update.
+          removed
+              ? check(error).isA<FormatException>()
+              : check(error).isNull();
+
+          dashboard.onSend = null;
+          gone = false;
+          updates().setAutomatic(true);
+          updates().probe(target, backend, checkpoint);
+          async.elapse(const Duration(minutes: 1));
+          check(dashboard.installs).equals(1);
+        });
+      });
+    }
+
     test('is never followed by a gateway restart, and installs once: later '
         'checks and app runs go by the disk', () {
       fakeAsync((async) {
@@ -316,6 +380,13 @@ final class _Dashboard implements HermesDashboardClient {
   bool helloFailsAfterInstall = false;
   bool hubFailsAfterInstall = false;
   void Function()? onProfileRead;
+
+  /// Runs as the install request is about to be sent.
+  void Function()? onSend;
+
+  /// The install outlives its request, and finishes on the server later.
+  bool installTimesOut = false;
+  int installs = 0;
   HermesDashboardResponse? installAnswer;
   bool _installedNow = false;
   int _hubReads = 0;
@@ -326,6 +397,7 @@ final class _Dashboard implements HermesDashboardClient {
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
   }) async {
     calls.add('$method $path');
     switch (path) {
@@ -358,6 +430,18 @@ final class _Dashboard implements HermesDashboardClient {
         onProfileRead?.call();
         return const HermesDashboardResponse(200, '{"current":"default"}');
       case '/api/dashboard/agent-plugins/install':
+        // The transport's own wait, such as a renewed sign-in.
+        await Future<void>.delayed(const Duration(seconds: 1));
+        onSend?.call();
+        if (beforeSend?.call() == false) {
+          throw const HermesDashboardRequestWithdrawn();
+        }
+        installs++;
+        if (installTimesOut) {
+          Timer(const Duration(minutes: 2), () => installed = '1.2.0');
+          await Future<void>.delayed(const Duration(seconds: 30));
+          throw TimeoutException('deadline');
+        }
         await Future<void>.delayed(const Duration(seconds: 20));
         if (installAnswer case final answer?) return answer;
         installed = '1.2.0';

@@ -30,12 +30,15 @@ const Duration kHermesDashboardBodyDeadline = Duration(seconds: 30);
 extension _HermesDesktopRawRest on HermesDesktopApiService {
   /// [method] [path] with the dashboard's own authentication, answering any
   /// status instead of throwing. Sign-in problems still throw, as they do for
-  /// every other dashboard request.
+  /// every other dashboard request. [beforeSend] is asked right before each
+  /// send, a retry's too: false withdraws the request unsent, with
+  /// [HermesDashboardRequestWithdrawn].
   Future<HermesDashboardResponse> _rawRequest(
     String method,
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
     int retry = 0,
   }) async {
     final uri = _uri(path, query == null || query.isEmpty ? null : query);
@@ -62,6 +65,7 @@ extension _HermesDesktopRawRest on HermesDesktopApiService {
         method,
         uri,
         body: body == null ? null : jsonEncode(body),
+        beforeSend: beforeSend,
       );
       if (response.body.length > kMaxHermesDesktopFrameCharacters) {
         throw const HermesResponseTooLargeException();
@@ -73,6 +77,7 @@ extension _HermesDesktopRawRest on HermesDesktopApiService {
           path,
           body: body,
           query: query,
+          beforeSend: beforeSend,
           retry: retry + 1,
         );
       }
@@ -81,13 +86,18 @@ extension _HermesDesktopRawRest on HermesDesktopApiService {
     // Dio's response stream doesn't pass a cancel on to the connection, so
     // stopping at the limit cancels the request itself.
     final cancel = CancelToken();
+    // They can wait for a status read or a token renewal.
+    final headers = await _headers(authenticated: true);
+    if (beforeSend?.call() == false) {
+      throw const HermesDashboardRequestWithdrawn();
+    }
     final response = await _dio.request<ResponseBody>(
       uri.toString(),
       data: body,
       cancelToken: cancel,
       options: Options(
         method: method,
-        headers: await _headers(authenticated: true),
+        headers: headers,
         // Read as a stream and stopped at the limit, so a huge body is never
         // held whole.
         responseType: ResponseType.stream,
@@ -103,7 +113,14 @@ extension _HermesDesktopRawRest on HermesDesktopApiService {
       final previous = _nativeTokens;
       final refreshed = await _validNativeTokens(forceRefresh: true);
       if (hermesNativeRefreshAllowsRetry(previous, refreshed)) {
-        return _rawRequest(method, path, body: body, query: query, retry: 1);
+        return _rawRequest(
+          method,
+          path,
+          body: body,
+          query: query,
+          beforeSend: beforeSend,
+          retry: 1,
+        );
       }
     }
     return HermesDashboardResponse(
