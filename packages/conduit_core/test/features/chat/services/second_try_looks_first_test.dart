@@ -628,6 +628,27 @@ void main() {
     });
   }
 
+  secondTry('a server that gives the chat but no tasks for five minutes fails '
+      'the send in sight', (app, web) async {
+    await app.send(['a1']);
+    web
+      ..write('a1', begun)
+      ..onTasks = () => throw DioException.badResponse(
+        statusCode: 503,
+        requestOptions: RequestOptions(),
+        response: Response<void>(
+          requestOptions: RequestOptions(),
+          statusCode: 503,
+        ),
+      );
+    await app.engine.drainNow();
+    await Future<void>.delayed(const Duration(minutes: 4));
+    check((await app.ops()).single.status).equals(OutboxStatus.pending);
+    await Future<void>.delayed(const Duration(minutes: 2));
+    check((await app.ops()).single.status).equals(OutboxStatus.failed);
+    check(web.asked).equals(1);
+  });
+
   secondTry('a server out of reach in between does not use up the five '
       'minutes', (app, web) async {
     await app.send(['a1']);

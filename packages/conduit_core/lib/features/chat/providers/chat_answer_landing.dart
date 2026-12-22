@@ -292,8 +292,12 @@ Future<SentTurn> lookForSentTurn(
     if (!openWebUiCompletionContextIsCurrent(ref, owner)) throw later;
   }
 
-  // Null when the server answers without saying.
-  Future<T?> ask<T>(Future<T?> Function() request) async {
+  // Null when the server answers without saying. A server error is no answer
+  // about the chat; once the chat [wasRead], it is one that does not say.
+  Future<T?> ask<T>(
+    Future<T?> Function() request, {
+    bool wasRead = false,
+  }) async {
     requireOwner();
     T? answer;
     try {
@@ -301,7 +305,8 @@ Future<SentTurn> lookForSentTurn(
     } catch (error) {
       if (tailscaleRefusalIn(error) != null) rethrow;
       final status = error is DioException ? error.response?.statusCode : null;
-      final refused = status != null && status >= 400 && status < 500;
+      final refused =
+          status != null && status >= 400 && (wasRead || status < 500);
       if (!refused &&
           error is! SyncTerminalException &&
           error is! FormatException &&
@@ -370,7 +375,10 @@ Future<SentTurn> lookForSentTurn(
     final ours = runsOf(first.begun);
     for (var look = 0; look < (begun ? 2 : 1); look++) {
       if (look > 0) await Future<void>.delayed(delay);
-      final tasks = await ask(() => _serverTasks(owner, api));
+      final tasks = await ask(
+        () => _serverTasks(owner, api),
+        wasRead: true,
+      );
       if (tasks == null) waits.deferUntold(owner, answerIds, readable: true);
       if (tasks.any(ours.contains)) return SentTurn.taken;
       // Another reply's, or this one's on a server that does not say.
