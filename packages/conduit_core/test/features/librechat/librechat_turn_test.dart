@@ -498,6 +498,66 @@ void main() {
         ..has((it) => it.parts.single['text'], 'text').equals('So far');
     });
 
+    for (final byStatus in [false, true]) {
+      test('a snapshot from the ${byStatus ? 'status' : 'stream'} brings new '
+          'ids and a new title though the text stays, each once', () async {
+        final snapshot = {
+          'responseMessageId': 'r1',
+          'userMessage': {'messageId': 'u1', 'text': 'Hi'},
+          'aggregatedContent': <Object>[],
+          'titleEvent': {
+            'data': {'title': 'Harbour'},
+          },
+        };
+        var subscriptions = 0;
+        fake.on('GET', '/api/agents/chat/stream/c1', (request, match) {
+          return _sse(
+            [
+              if (++subscriptions == 1) ...[
+                {
+                  'event': 'on_run_step',
+                  'data': {'id': 's1', 'index': 0},
+                },
+                {
+                  'event': 'on_message_delta',
+                  'data': {
+                    'id': 's1',
+                    'delta': {
+                      'content': [
+                        {'type': 'text', 'text': 'So far'},
+                      ],
+                    },
+                  },
+                },
+              ] else if (!byStatus)
+                {'sync': true, 'resumeState': snapshot, 'pendingEvents': []},
+            ].map((it) => 'event: message\ndata: ${jsonEncode(it)}\n\n').join(),
+          );
+        });
+        statusAnswers([
+          for (var i = 0; i < 2; i++)
+            FakeLibreChatResponse.json({
+              'active': true,
+              'createdAt': 7,
+              if (byStatus) 'resumeState': snapshot,
+            }),
+          status(active: false),
+        ]);
+        final updates = await runner.run(request).toList();
+        check(
+          updates.whereType<LibreChatTurnProgress>().map(
+            (update) => update.responseMessageId,
+          ),
+        ).deepEquals([null, 'r1']);
+        check(
+          updates.whereType<LibreChatTurnCreated>().first.userMessage,
+        )['messageId'].equals('u1');
+        check(
+          updates.whereType<LibreChatTurnTitled>().map((it) => it.title),
+        ).deepEquals(['Harbour']);
+      });
+    }
+
     for (final cancels in [false, true]) {
       test('the wait between two tries ends when the turn is '
           '${cancels ? 'cancelled' : 'to be read now'}', () async {

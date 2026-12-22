@@ -193,11 +193,15 @@ final class LibreChatTurnRunner {
           resume: resumeNext,
           cancelToken: _cancelToken,
         )) {
+          if (event is LibreChatStreamSync) {
+            yield* Stream.fromIterable(_snapshot(reducer, event));
+            continue;
+          }
           final changed = reducer.apply(event);
           // Only the reply moving on earns back the retry budget: a resume
           // snapshot comes first on every reconnect, so a stream that sends
           // one and drops would otherwise retry forever.
-          if (changed && event is! LibreChatStreamSync) failures = 0;
+          if (changed) failures = 0;
           switch (event) {
             case LibreChatStreamCreated(:final userMessage):
               yield LibreChatTurnCreated(userMessage);
@@ -221,17 +225,6 @@ final class LibreChatTurnRunner {
                 illegalRequest: event.isIllegalRequest,
               );
               return;
-            case LibreChatStreamSync():
-              final userMessage = reducer.userMessage;
-              if (userMessage != null) yield LibreChatTurnCreated(userMessage);
-              if (reducer.pendingAction != null) {
-                yield LibreChatTurnPaused(reducer.pendingAction!);
-              } else {
-                yield const LibreChatTurnPauseCleared();
-              }
-              final title = reducer.title;
-              if (title != null) yield LibreChatTurnTitled(title);
-              if (changed) yield _progress(reducer);
             default:
               if (changed) yield _progress(reducer);
           }
@@ -301,40 +294,51 @@ final class LibreChatTurnRunner {
           );
           return;
         }
-        // The stream may never get as far as its snapshot, and the run
-        // waits for the user: the status carries the same one. The reply it
-        // names comes first, for the pause to go on. Said once per pause.
-        final paused = status['pendingAction'];
-        final shown = reducer.pendingAction;
+        // The stream may never get as far as its snapshot, and the run may
+        // wait for the user: the status carries the same one.
         final snapshot = status['resumeState'];
-        if (snapshot is Map &&
-            reducer.apply(
-              LibreChatStreamSync(
-                resumeState: {
-                  ...Map<String, dynamic>.from(snapshot),
-                  'pendingAction': shown,
-                },
-                pendingEvents: const [],
-              ),
-            )) {
-          final userMessage = reducer.userMessage;
-          if (userMessage != null) yield LibreChatTurnCreated(userMessage);
-          yield _progress(reducer);
-        }
-        if (paused is Map) {
-          if (paused['actionId'] != shown?['actionId']) {
-            final action = Map<String, dynamic>.from(paused);
-            reducer.pendingAction = action;
-            yield LibreChatTurnPaused(action);
-          }
-        } else if (shown != null) {
-          reducer.clearPendingAction();
-          yield const LibreChatTurnPauseCleared();
-        }
+        yield* Stream.fromIterable(
+          _snapshot(
+            reducer,
+            LibreChatStreamSync(
+              resumeState: {
+                if (snapshot is Map) ...Map<String, dynamic>.from(snapshot),
+                'pendingAction': status['pendingAction'],
+              },
+              pendingEvents: const [],
+            ),
+          ),
+        );
       }
       await _wait(Duration(milliseconds: 500 * (1 << (failures - 1))));
       if (_cancelled) return;
       resumeNext = true;
+    }
+  }
+
+  /// What [sync], from the stream or a status, tells anew. A pause, a title
+  /// and the reply are passed on only when they changed: the same ones come
+  /// with every try, and the user may have answered or renamed since.
+  static Iterable<LibreChatTurnUpdate> _snapshot(
+    LibreChatStreamReducer reducer,
+    LibreChatStreamSync sync,
+  ) sync* {
+    final replyId = reducer.responseMessageId;
+    final titled = reducer.title;
+    final paused = reducer.pendingAction;
+    final changed = reducer.apply(sync);
+    final userMessage = reducer.userMessage;
+    if (userMessage != null) yield LibreChatTurnCreated(userMessage);
+    final action = reducer.pendingAction;
+    if (action != null && action['actionId'] != paused?['actionId']) {
+      yield LibreChatTurnPaused(action);
+    } else if (action == null && paused != null) {
+      yield const LibreChatTurnPauseCleared();
+    }
+    final title = reducer.title;
+    if (title != null && title != titled) yield LibreChatTurnTitled(title);
+    if (changed || reducer.responseMessageId != replyId) {
+      yield _progress(reducer);
     }
   }
 

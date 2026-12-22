@@ -548,11 +548,14 @@ void main() {
 
   /// Sends a message in a new chat whose reply stops to ask a question.
   Future<({Future<void> send})> asked() async {
+    final opened = chat.nextStream;
     final send = sendMessageWithContainer(container, 'Plan a trip', null);
-    await _until(() => chat.streams.isNotEmpty);
+    await opened;
     chat.emit(_question);
-    await _until(
-      () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
+    await _reaches(
+      container,
+      chatMessagesProvider,
+      (messages) => messages.last.metadata?[kLibreChatPendingActionKey] is Map,
     );
     return (send: send);
   }
