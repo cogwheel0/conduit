@@ -1113,16 +1113,17 @@ Future<void> _finishSubmittedOpenWebUiCompletionHeadlessly(
     }
   }
 
-  final landed = await _pullSubmittedOpenWebUiCompletion(
+  final end = await _pullSubmittedOpenWebUiCompletion(
     ref,
     owner: owner,
     assistantMessageId: assistantMessageId,
     viaTether: viaTether,
     attempts: recoveryAttempts,
     delay: recoveryDelay,
+    outbox: requireDurableSubmittedMarker,
   );
-  if (landed == true) return;
-  if (landed == null && drainFailure == null) return;
+  if (end == _LandingEnd.landed || end == _LandingEnd.unsettled) return;
+  if (end == _LandingEnd.ownerChanged && drainFailure == null) return;
 
   await _markHeadlessCompletionRecoveryFailed(
     ref,
@@ -1147,91 +1148,20 @@ Future<void> recoverSubmittedOpenWebUiCompletion(
   int recoveryAttempts = 6,
   Duration recoveryDelay = const Duration(seconds: 2),
 }) async {
-  final landed = await _pullSubmittedOpenWebUiCompletion(
+  final end = await _pullSubmittedOpenWebUiCompletion(
     ref,
     owner: owner,
     assistantMessageId: assistantMessageId,
     attempts: recoveryAttempts,
     delay: recoveryDelay,
+    outbox: true,
   );
-  if (landed == true) return;
-  if (landed == null) return;
+  if (end != _LandingEnd.missing) return;
   await _markHeadlessCompletionRecoveryFailed(
     ref,
     owner: owner,
     assistantMessageId: assistantMessageId,
   );
-}
-
-Future<bool?> _pullSubmittedOpenWebUiCompletion(
-  dynamic ref, {
-  required OpenWebUiCompletionOwner owner,
-  required String assistantMessageId,
-  bool viaTether = false,
-  int attempts = 6,
-  Duration delay = const Duration(seconds: 2),
-}) async {
-  final chatId = owner.chatId;
-  if (!openWebUiCompletionContextIsCurrent(ref, owner)) {
-    DebugLogger.log(
-      'headless-completion-pull-deferred-backend-changed',
-      scope: 'chat/completion',
-      data: {'chatId': chatId, 'assistantMessageId': assistantMessageId},
-    );
-    return null;
-  }
-  // Pull the chat (bounded) until the server-persisted assistant reply lands
-  // locally. The Phase 3 merge applies it under the chat lock. Both transport
-  // flows persist the assistant message ASYNCHRONOUSLY (the server defaults
-  // ENABLE_REALTIME_CHAT_SAVE=False, so even after the HTTP byte stream drains
-  // to EOF the final upsert can trail the stream close), so BOTH paths poll
-  // with a short backoff rather than trusting a single immediate pull. If it
-  // still hasn't landed within the window the content is safe on the server and
-  // the next sync cycle collects it — this only tightens the latency.
-  final engine = ref.read(syncEngineProvider.notifier);
-  for (var attempt = 0; attempt < attempts; attempt++) {
-    if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
-    if (attempt > 0) {
-      if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
-      await Future<void>.delayed(delay);
-      if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
-    }
-    if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
-    Conversation? convo;
-    try {
-      convo = await engine.pullChatNow(chatId);
-      if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'headless-completion-pull-failed',
-        scope: 'chat/completion',
-        error: error,
-        stackTrace: stackTrace,
-        data: {'chatId': chatId, 'attempt': attempt},
-      );
-      continue;
-    }
-    final asst = convo?.messages
-        .where((m) => m.id == assistantMessageId)
-        .firstOrNull;
-    if (asst != null && _headlessAssistantLanded(asst)) {
-      if (viaTether && !answerViaTether(asst)) {
-        await _recordLandedTetherAnswer(ref, owner: owner, answerId: asst.id);
-      }
-      DebugLogger.log(
-        'headless-completion-landed',
-        scope: 'chat/completion',
-        data: {'chatId': chatId, 'attempt': attempt},
-      );
-      return true;
-    }
-  }
-  DebugLogger.log(
-    'headless-completion-not-yet-landed',
-    scope: 'chat/completion',
-    data: {'chatId': chatId},
-  );
-  return false;
 }
 
 /// Whether the answer [answerId] among [messages] records that its request
@@ -1316,23 +1246,6 @@ Future<void> finishSubmittedOpenWebUiCompletionHeadlesslyForTest(
     viaTether: viaTether,
   );
 }
-
-bool _headlessAssistantLanded(ChatMessage message) {
-  if (message.content.trim().isNotEmpty) return true;
-  if (message.output?.isNotEmpty == true) return true;
-  if (message.files?.isNotEmpty == true) return true;
-  if (message.embeds?.isNotEmpty == true) return true;
-  if (message.sources.isNotEmpty) return true;
-  if (message.codeExecutions.isNotEmpty) return true;
-  if (message.followUps.isNotEmpty) return true;
-  if (message.error != null) return true;
-
-  return false;
-}
-
-@visibleForTesting
-bool headlessAssistantLandedForTest(ChatMessage message) =>
-    _headlessAssistantLanded(message);
 
 class _QueuedCompletionDeferred implements OutboxDeferralException {
   const _QueuedCompletionDeferred(this.message);

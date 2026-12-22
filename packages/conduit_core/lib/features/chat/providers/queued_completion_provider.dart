@@ -380,6 +380,9 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
 /// [blockedBy] is an earlier op of the same chat that is stuck the same way
 /// (see [queuedCompletionDisplaysOf]): a pending op behind it shows too, as
 /// waiting for what holds it up.
+///
+/// A pending op the server has accepted never shows: its answer is being
+/// written there, and Retry and Cancel are for one still to go out.
 QueuedCompletionDisplay? queuedCompletionDisplayOf(
   OutboxOp op, {
   required bool isOnline,
@@ -391,8 +394,8 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
       ? QueuedCompletionPhase.failed
       : QueuedCompletionPhase.pending;
   if (phase == QueuedCompletionPhase.pending &&
-      !_queuedOpIsStuck(op, isOnline: isOnline) &&
-      blockedBy == null) {
+      ((!_queuedOpIsStuck(op, isOnline: isOnline) && blockedBy == null) ||
+          requestCompletionSubmitted(op.payload))) {
     return null;
   }
   final frozen = phase == QueuedCompletionPhase.failed
