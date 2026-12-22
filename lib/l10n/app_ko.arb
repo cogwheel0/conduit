@@ -147,6 +147,7 @@
   "loginFailed": "로그인 실패",
   "invalidCredentials": "사용자 이름 또는 비밀번호가 잘못되었습니다. 다시 시도해주세요.",
   "signInAccountPendingApproval": "계정이 관리자 승인을 기다리고 있습니다. 승인된 후 다시 시도하세요.",
+  "signInAccountArchived": "계정이 보관 처리되었습니다. 액세스를 복원하려면 관리자에게 문의하세요.",
   "signInTwoStepVerificationRequired": "이 계정은 2단계 인증을 사용합니다. 다시 로그인한 다음 인증 앱의 코드를 입력하세요.",
   "twoStepVerifyTitle": "로그인 확인",
   "twoStepEnrollTitle": "인증 앱 설정",

@@ -106,6 +106,7 @@
   "loginFailed": "Inloggen mislukt",
   "invalidCredentials": "Ongeldige gebruikersnaam of wachtwoord. Probeer het opnieuw.",
   "signInAccountPendingApproval": "Je account wacht op goedkeuring door een beheerder. Probeer het opnieuw zodra het is goedgekeurd.",
+  "signInAccountArchived": "Je account is gearchiveerd. Neem contact op met een beheerder om de toegang te herstellen.",
   "signInTwoStepVerificationRequired": "Dit account gebruikt verificatie in twee stappen. Log opnieuw in en voer daarna de code uit je authenticator-app in.",
   "twoStepVerifyTitle": "Bevestig je aanmelding",
   "twoStepEnrollTitle": "Stel je authenticator in",

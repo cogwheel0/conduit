@@ -106,6 +106,7 @@
   "loginFailed": "Anmeldung fehlgeschlagen",
   "invalidCredentials": "Ungültiger Benutzername oder Passwort. Bitte erneut versuchen.",
   "signInAccountPendingApproval": "Dein Konto wartet auf die Freigabe durch einen Administrator. Versuche es erneut, sobald es freigegeben ist.",
+  "signInAccountArchived": "Dein Konto wurde archiviert. Wende dich an einen Administrator, um den Zugriff wiederherzustellen.",
   "signInTwoStepVerificationRequired": "Dieses Konto verwendet die Bestätigung in zwei Schritten. Melde dich erneut an und gib dann den Code aus deiner Authenticator-App ein.",
   "twoStepVerifyTitle": "Anmeldung bestätigen",
   "twoStepEnrollTitle": "Authenticator einrichten",

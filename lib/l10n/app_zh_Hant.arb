@@ -106,6 +106,7 @@
   "loginFailed": "登錄失敗",
   "invalidCredentials": "無效的用戶名或密碼。請重試。",
   "signInAccountPendingApproval": "你的帳戶正在等待管理員核准。核准後請再試一次。",
+  "signInAccountArchived": "你的帳戶已被封存。請聯絡管理員恢復存取權。",
   "signInTwoStepVerificationRequired": "此帳戶使用兩步驟驗證。請重新登入，然後輸入驗證器應用程式中的驗證碼。",
   "twoStepVerifyTitle": "驗證登入",
   "twoStepEnrollTitle": "設定驗證器",

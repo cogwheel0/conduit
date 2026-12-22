@@ -106,6 +106,7 @@
   "loginFailed": "Accesso non riuscito",
   "invalidCredentials": "Nome utente o password non validi. Riprova.",
   "signInAccountPendingApproval": "Il tuo account è in attesa dell'approvazione di un amministratore. Riprova quando sarà approvato.",
+  "signInAccountArchived": "Il tuo account è stato archiviato. Contatta un amministratore per ripristinare l'accesso.",
   "signInTwoStepVerificationRequired": "Questo account usa la verifica in due passaggi. Accedi di nuovo, poi inserisci il codice della tua app di autenticazione.",
   "twoStepVerifyTitle": "Conferma l'accesso",
   "twoStepEnrollTitle": "Configura l'autenticatore",

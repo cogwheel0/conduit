@@ -106,6 +106,7 @@
   "loginFailed": "Error al iniciar sesión",
   "invalidCredentials": "Usuario o contraseña inválidos. Por favor, inténtalo de nuevo.",
   "signInAccountPendingApproval": "Tu cuenta está esperando la aprobación de un administrador. Vuelve a intentarlo cuando se apruebe.",
+  "signInAccountArchived": "Tu cuenta ha sido archivada. Contacta con un administrador para recuperar el acceso.",
   "signInTwoStepVerificationRequired": "Esta cuenta usa la verificación en dos pasos. Vuelve a iniciar sesión e introduce el código de tu aplicación de autenticación.",
   "twoStepVerifyTitle": "Verifica tu inicio de sesión",
   "twoStepEnrollTitle": "Configura tu autenticador",
