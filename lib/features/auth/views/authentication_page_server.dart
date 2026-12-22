@@ -47,6 +47,46 @@ extension _SignInServer on _AuthenticationPageState {
     }
   }
 
+  /// Shows the auth state's error when it is this page's to show. The state
+  /// names no account: what it says is of the active one, as the core
+  /// replaces it whenever another becomes active. A server just added is not
+  /// active until its first sign-in begins; a page opened with none is the
+  /// active one's.
+  ///
+  /// Said at once when the active server is known, before the first field is
+  /// focused; else once it is read, when the form may be in use already.
+  void _showCarriedError() {
+    final server = _serverConfig;
+    if (server == null) return _checkAuthStateError();
+    final active = ref.read(activeServerProvider);
+    if (active.isLoading) {
+      unawaited(_showCarriedErrorOnceRead(server));
+    } else if (active.value?.id == server.id) {
+      _checkAuthStateError();
+    }
+  }
+
+  Future<void> _showCarriedErrorOnceRead(ServerConfig server) async {
+    try {
+      final active = await ref.read(activeServerProvider.future);
+      // A sign-in begun here meanwhile says itself how it went.
+      if (!mounted ||
+          active?.id != server.id ||
+          _isSigningIn ||
+          _serverConfigSaved ||
+          _loginError != null) {
+        return;
+      }
+      _checkAuthStateError();
+    } catch (error) {
+      DebugLogger.warning(
+        'sign-in-active-server-unread',
+        scope: 'auth/page',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+  }
+
   /// Whether what this sign-in signs in to is still selected. Cancel, or
   /// Back, while it is prepared ends the addition and makes the account it
   /// began from active again; a sign-in then would save this user's session

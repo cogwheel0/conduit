@@ -106,6 +106,7 @@
   "loginFailed": "登录失败",
   "invalidCredentials": "无效的用户名或密码。请重试。",
   "signInAccountPendingApproval": "你的账户正在等待管理员批准。批准后请重试。",
+  "signInAccountArchived": "你的账户已被归档。请联系管理员恢复访问权限。",
   "signInTwoStepVerificationRequired": "此账户使用两步验证。请重新登录，然后输入身份验证器应用中的验证码。",
   "twoStepVerifyTitle": "验证登录",
   "twoStepEnrollTitle": "设置身份验证器",

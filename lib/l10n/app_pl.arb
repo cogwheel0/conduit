@@ -641,6 +641,10 @@
   "@signInAccountPendingApproval": {
     "description": "Sign-in error when the Open WebUI account still waits for an administrator to approve it."
   },
+  "signInAccountArchived": "Twoje konto zostało zarchiwizowane. Skontaktuj się z administratorem, aby przywrócić dostęp.",
+  "@signInAccountArchived": {
+    "description": "Sign-in error when an administrator archived the Open WebUI account: it cannot sign in until it is restored."
+  },
   "signInTwoStepVerificationRequired": "To konto używa weryfikacji dwuetapowej. Zaloguj się ponownie, a następnie wpisz kod z aplikacji uwierzytelniającej.",
   "@signInTwoStepVerificationRequired": {
     "description": "Sign-in error when saved credentials met Open WebUI's two-step verification, which needs a code typed in."

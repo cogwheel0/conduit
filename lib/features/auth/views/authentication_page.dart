@@ -217,6 +217,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     ]) {
       controller.addListener(_resetTransientLogin);
     }
+    _fieldTexts = _currentFieldTexts;
     _authMode = _signInOptions.initial;
     // Hydrate programmatic field values before surfacing auth errors so the
     // controller listeners cannot immediately clear the message.
@@ -227,7 +228,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         await _loadSavedCredentials();
       } finally {
         if (mounted) {
-          _checkAuthStateError();
+          _showCarriedError();
           _focusFirstEmptyField();
         }
       }
@@ -296,6 +297,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   /// clear the message before the user has changed anything.
   String _fieldTexts = '';
 
+  /// Whether the user has typed in a field, not the page filling one in.
+  bool _typed = false;
+
   String get _currentFieldTexts => [
     _usernameController.text,
     _passwordController.text,
@@ -308,6 +312,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     final texts = _currentFieldTexts;
     if (texts == _fieldTexts) return;
     _fieldTexts = texts;
+    _typed = true;
     if (!mounted || _isSigningIn) return;
     setState(() => _loginError = null);
   }
@@ -331,12 +336,13 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (authState?.error != null && authState!.error!.isNotEmpty) {
       setState(() {
         _loginError = _formatLoginError(authState.error!);
-        // Switch to token tab if the error is about API keys
+        // Switch to token tab if the error is about API keys, unless the
+        // user is already using another
         if (authState.error!.contains('apiKey')) {
           if (_signInOptions.tokenRetired) {
             _loginError = AppLocalizations.of(context)!
                 .openWebUiPastedTokenRetired;
-          } else {
+          } else if (!_typed && !_authModeChosen) {
             _authMode = AuthMode.token;
           }
         }
@@ -360,7 +366,9 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     if (!mounted) return;
     setState(() {
       if (savedCredentials != null) {
+        final typed = _typed;
         _usernameController.text = savedCredentials['username'] ?? '';
+        _typed = typed;
       }
       if (pastedToken) {
         _pastedTokenNotice = true;

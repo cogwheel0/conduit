@@ -183,7 +183,7 @@ files:
   test/core/services/socket_service_test.dart: 1947
   test/core/services/streaming_helper_transport_test.dart: 6793
   test/core/sync/sync_engine_test.dart: 1811
-  test/features/auth/views/adaptive_auth_flow_test.dart: 1594
+  test/features/auth/views/adaptive_auth_flow_test.dart: 1536
   test/features/channels/views/channel_page_test.dart: 1811
   test/features/chat/providers/chat_messages_notifier_remote_sync_test.dart: 2713
   test/features/chat/providers/chat_messages_notifier_streaming_seams_test.dart: 8896

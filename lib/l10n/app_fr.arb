@@ -106,6 +106,7 @@
   "loginFailed": "Échec de la connexion",
   "invalidCredentials": "Nom d'utilisateur ou mot de passe invalide. Réessayez.",
   "signInAccountPendingApproval": "Votre compte attend l'approbation d'un administrateur. Réessayez une fois qu'il aura été approuvé.",
+  "signInAccountArchived": "Votre compte a été archivé. Contactez un administrateur pour rétablir l'accès.",
   "signInTwoStepVerificationRequired": "Ce compte utilise la validation en deux étapes. Reconnectez-vous, puis saisissez le code de votre application d'authentification.",
   "twoStepVerifyTitle": "Confirmez votre connexion",
   "twoStepEnrollTitle": "Configurez votre authentificateur",
