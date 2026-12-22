@@ -1,6 +1,5 @@
-import 'dart:convert';
+import 'dart:async';
 
-import 'package:crypto/crypto.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -14,38 +13,31 @@ import 'package:conduit_core/features/push/services/push_settings_store.dart';
 
 /// An update of a server's push plugin that did not finish: Conduit tried
 /// [version] while [installed] kept running. A [refused] one (Hermes
-/// blocked it or asked for consent) is not tried again by itself. [server]
-/// is a hash of the connection's server and profile, when it has one: a
-/// connection moved elsewhere starts afresh.
+/// blocked it or asked for consent) is not tried again by itself.
 final class PushPluginUpdateFailure {
   const PushPluginUpdateFailure({
     required this.version,
     required this.installed,
     this.refused = false,
-    this.server,
   });
 
   final String version;
   final String? installed;
   final bool refused;
-  final String? server;
 
   Map<String, Object?> toJson() => {
     'version': version,
     'installed': ?installed,
     if (refused) 'refused': true,
-    'server': ?server,
   };
 
   static PushPluginUpdateFailure? fromJson(Object? json) {
     if (json is! Map || json['version'] is! String) return null;
     final installed = json['installed'];
-    final server = json['server'];
     return PushPluginUpdateFailure(
       version: json['version'] as String,
       installed: installed is String ? installed : null,
       refused: json['refused'] == true,
-      server: server is String ? server : null,
     );
   }
 
@@ -54,11 +46,10 @@ final class PushPluginUpdateFailure {
       other is PushPluginUpdateFailure &&
       other.version == version &&
       other.installed == installed &&
-      other.refused == refused &&
-      other.server == server;
+      other.refused == refused;
 
   @override
-  int get hashCode => Object.hash(version, installed, refused, server);
+  int get hashCode => Object.hash(version, installed, refused);
 }
 
 /// Why Conduit leaves a server's plugin as it is this time.
@@ -164,8 +155,8 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
 
   /// Turns automatic updates on or off for every account.
   Future<void> setAutomatic(bool value) async {
-    await _settings.setAutoUpdatePlugins(value);
     state = state.copyWith(automatic: value);
+    await _settings.setAutoUpdatePlugins(value);
   }
 
   /// Whether [scope] has an update that did not finish and was not tried in
@@ -178,15 +169,29 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
         !_attempts.keys.any((key) => key.startsWith('$scope|'));
   }
 
+  /// [scope]'s connection was moved to another server, profile or key, or
+  /// removed: nothing about its old server holds for it.
+  void moved(String scope) {
+    _attempts.removeWhere((key, _) => key.startsWith('$scope|'));
+    final failed = state.failures.containsKey(scope);
+    if (!failed && !state.updatedTo.containsKey(scope)) return;
+    state = state.copyWith(
+      updatedTo: {...state.updatedTo}..remove(scope),
+      failures: {...state.failures}..remove(scope),
+    );
+    if (failed) unawaited(_saveFailures(state.failures));
+  }
+
   /// [target]'s probe through [backend], after updating its plugin first
   /// when [pushPluginUpdateSkip] allows: the probe then says what runs
   /// after. Runs inside the target's setup, under its scope lock;
   /// [checkpoint] throws once a removal or sign-out overtook the setup.
   ///
-  /// An update counts only once the server confirms the new version, and a
-  /// probe after it that fails does not fail the setup: it goes on with what
-  /// is known. A Hermes dashboard runs its old copy until Hermes restarts,
-  /// which is never done from here.
+  /// An update counts only once the server confirms the new version. After
+  /// a try, whatever came of it, the server is asked again and its answer
+  /// stands; only when it gives none does the setup go on with what is
+  /// known. A Hermes dashboard runs its old copy until Hermes restarts, which
+  /// is never done from here.
   Future<PushProbe> probe(
     PushTarget target,
     PushBackend backend,
@@ -196,17 +201,15 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
     checkpoint();
     if (!probe.isReady) return probe;
     final scope = target.scope;
-    final server = _serverOf(target);
     final carried = probe.bundledVersion;
     final now = ref.read(pushClockProvider)();
     final onServer = probe.installedPluginVersion ?? probe.pluginVersion;
     // Not older any more (updated here, by the Update button, or by the
-    // server's admin), or another server now: nothing is left unfinished.
+    // server's admin): nothing is left unfinished.
     final stored = state.failures[scope];
     if (stored != null &&
-        (stored.server != server ||
-            (pushPluginVersionParts(onServer) != null &&
-                !pushPluginOlder(onServer, stored.version)))) {
+        pushPluginVersionParts(onServer) != null &&
+        !pushPluginOlder(onServer, stored.version)) {
       await _forget(scope);
       checkpoint();
     }
@@ -218,55 +221,70 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
       busy: _busy(target),
       now: now,
       failure: state.failures[scope],
-      lastAttempt: _attempts['$scope|$server|$carried'],
+      lastAttempt: _attempts['$scope|$carried'],
     );
     if (skip != null || carried == null || backend is! PushPluginUpdatable) {
       return probe;
     }
     final updater = backend as PushPluginUpdatable;
-    _attempts['$scope|$server|$carried'] = now;
-    final String? installed;
+    _attempts['$scope|$carried'] = now;
+    // Asked as the write is about to go: a sign-out or removal throws, and
+    // the switch or a turn started since holds it back. Neither is a try.
+    bool mayWrite() {
+      _attempts.remove('$scope|$carried');
+      checkpoint();
+      if (!state.automatic || _busy(target)) return false;
+      _attempts['$scope|$carried'] = now;
+      return true;
+    }
+
+    String? installed;
     try {
-      installed = await updater.updatePlugin(carried);
+      installed = await updater.updatePlugin(carried, mayWrite);
     } on PushBackendException catch (error) {
+      checkpoint();
       await _failed(
         scope,
         PushPluginUpdateFailure(
           version: carried,
           installed: onServer,
           refused: error.failure.detail == 'update_refused',
-          server: server,
         ),
       );
-      checkpoint();
-      return await _probeAgain(backend, checkpoint) ?? probe;
     }
     checkpoint();
-    if (installed == null) return probe;
-    await _finished(scope, installed);
-    checkpoint();
-    return await _probeAgain(backend, checkpoint) ??
-        PushProbe.ready(
-          serverVersion: probe.serverVersion,
-          pluginVersion: backend is HermesDashboardPushBackend
-              ? probe.pluginVersion
-              : installed,
-          installedPluginVersion: backend is HermesDashboardPushBackend
-              ? installed
-              : null,
-          bundledVersion: carried,
-        );
+    if (installed != null) {
+      await _finished(scope, installed);
+      checkpoint();
+    }
+    final again = await _askAgain(backend, checkpoint);
+    if (installed == null) return again ?? probe;
+    final hermes = backend is HermesDashboardPushBackend;
+    if (again != null &&
+        (!again.isReady || !hermes || again.installedPluginVersion != null)) {
+      return again;
+    }
+    // What the update confirmed, where the server didn't say it again.
+    return PushProbe.ready(
+      serverVersion: again?.serverVersion ?? probe.serverVersion,
+      pluginVersion: hermes
+          ? again?.pluginVersion ?? probe.pluginVersion
+          : installed,
+      installedPluginVersion: hermes ? installed : null,
+      bundledVersion: carried,
+    );
   }
 
-  /// The probe again, or null when it isn't ready or fails.
-  Future<PushProbe?> _probeAgain(
+  /// What the server says now, or null when it didn't say (no answer, or an
+  /// error of its own): being switched off or signed out of is an answer.
+  Future<PushProbe?> _askAgain(
     PushBackend backend,
     void Function() checkpoint,
   ) async {
     try {
       final again = await backend.probe();
       checkpoint();
-      return again.isReady ? again : null;
+      return again.outcome == PushProbeOutcome.failed ? null : again;
     } on PushBackendException {
       return null;
     }
@@ -279,12 +297,6 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
   bool _busy(PushTarget target) =>
       target is HermesPushTarget &&
       ref.read(hermesRunRegistryProvider).hasActiveRuns;
-
-  static String? _serverOf(PushTarget target) =>
-      switch (target.serverIdentity) {
-        final identity? => sha256.convert(utf8.encode(identity)).toString(),
-        null => null,
-      };
 
   Future<void> _finished(String scope, String version) async {
     final failures = {...state.failures}..remove(scope);

@@ -550,7 +550,7 @@ class PushCoordinator extends _$PushCoordinator {
     _targets = next;
     _watchClients.retainOnly(next);
     final current = {for (final t in next) t.scope: t};
-    _retireMovedHermesTargets(previous.values, current);
+    _retireMovedHermesTargets(previous.values, current, ref);
     _publishTargets();
     _scheduleDisplayConfig();
 
@@ -966,6 +966,7 @@ class PushCoordinator extends _$PushCoordinator {
     return runner.lock.synchronized(() async {
       if (!ref.mounted || runner.generation != generation) return;
       runner.lastAttempt = _now();
+      runner.setUps++;
       try {
         await _pipeline(
           target,
@@ -1024,7 +1025,8 @@ class PushCoordinator extends _$PushCoordinator {
     void checkpoint() {
       if (!ref.mounted ||
           runner.generation != generation ||
-          runner.endpointEpoch != endpointEpoch) {
+          runner.endpointEpoch != endpointEpoch ||
+          _target(target.scope)?.serverIdentity != target.serverIdentity) {
         throw const _Aborted();
       }
     }
@@ -2335,11 +2337,8 @@ class PushCoordinator extends _$PushCoordinator {
         events: record.events ?? const <String>[],
         serverVersion: _version(probe, probe?.serverVersion, t.serverVersion),
         pluginVersion: _version(probe, probe?.pluginVersion, t.pluginVersion),
-        installedPluginVersion: _version(
-          probe,
-          probe?.installedPluginVersion,
-          t.installedPluginVersion,
-        ),
+        installedPluginVersion:
+            probe?.installedPluginVersion ?? t.installedPluginVersion,
         bundledVersion: probe?.bundledVersion ?? t.bundledVersion,
       ),
     );
@@ -2550,6 +2549,7 @@ final class _ScopeRunner {
   /// setup started before it stops too, so it cannot save the old endpoint.
   int endpointEpoch = 0;
   DateTime? lastAttempt;
+  int setUps = 0;
 
   /// The removals under way, settled whatever their outcome. A setup waits
   /// for them before it starts.

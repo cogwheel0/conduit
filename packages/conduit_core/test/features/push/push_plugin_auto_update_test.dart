@@ -13,6 +13,7 @@ import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:conduit_core/features/push/services/push_plugin_auto_update.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -203,32 +204,42 @@ void main() {
       });
     });
 
-    test('an update that did not finish does not follow a connection moved '
-        'to another server', () {
+    test(
+      'keeps the version it confirmed when the disk cannot be read again',
+      () {
+        fakeAsync((async) {
+          PushProbe? probe;
+          dashboard.hubFailsAfterInstall = true;
+          updates().probe(target, backend, () {}).then((it) => probe = it);
+          async.elapse(const Duration(minutes: 2));
+          check(probe).isNotNull()
+            ..has((it) => it.pluginVersion, 'running').equals('1.0.0')
+            ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
+        });
+      },
+    );
+
+    test('is held by a turn that starts while it reads, and tried at the '
+        'next check', () {
       fakeAsync((async) {
-        dashboard.installAnswer = const HermesDashboardResponse(
-          400,
-          '{"detail":"Clone failed: network unreachable"}',
+        final runs = container.read(hermesRunRegistryProvider);
+        final run = hermesRunKey(
+          ownerConversationId: 'chat-1',
+          assistantMessageId: 'reply-1',
         );
+        late final CancelToken token;
+        dashboard.onProfileRead = () =>
+            token = runs.registerPending(run, onCancelled: () {});
         updates().probe(target, backend, () {});
         async.elapse(const Duration(minutes: 1));
-        check(container.read(pushPluginUpdatesProvider).failures).isNotEmpty();
+        check(dashboard.installed).equals('1.0.0');
+        check(container.read(pushPluginUpdatesProvider).failures).isEmpty();
 
-        const moved = HermesPushTarget(
-          connectionId: 'conn-1',
-          label: 'Hermes',
-          baseUrl: 'https://other-hermes.test',
-          mode: HermesBackendMode.desktopGateway,
-        );
-        updates().probe(moved, backend, () {});
+        dashboard.onProfileRead = null;
+        runs.complete(run, cancelToken: token);
+        updates().probe(target, backend, () {});
         async.elapse(const Duration(minutes: 1));
-        // Tried afresh on the new server, not held back by the old one's
-        // record or its attempt in this run.
-        check(
-          dashboard.calls
-              .where((c) => c == 'POST /api/dashboard/agent-plugins/install')
-              .length,
-        ).equals(2);
+        check(dashboard.installed).equals('1.2.0');
       });
     });
 
@@ -303,8 +314,11 @@ final class _Dashboard implements HermesDashboardClient {
   final calls = <String>[];
   String installed = '1.0.0';
   bool helloFailsAfterInstall = false;
+  bool hubFailsAfterInstall = false;
+  void Function()? onProfileRead;
   HermesDashboardResponse? installAnswer;
   bool _installedNow = false;
+  int _hubReads = 0;
 
   @override
   Future<HermesDashboardResponse> request(
@@ -324,15 +338,24 @@ final class _Dashboard implements HermesDashboardClient {
           '{"ok":true,"plugin":"conduit","version":"1.0.0","proto":1}',
         );
       case '/api/dashboard/plugins/hub':
+        // The first read after the install confirms it.
+        if (hubFailsAfterInstall && _installedNow && _hubReads++ > 0) {
+          return const HermesDashboardResponse(502, '');
+        }
         return HermesDashboardResponse(
           200,
           jsonEncode({
             'plugins': [
-              {'name': 'conduit', 'version': installed},
+              {
+                'name': 'conduit',
+                'version': installed,
+                'runtime_status': 'enabled',
+              },
             ],
           }),
         );
       case '/api/profiles/active':
+        onProfileRead?.call();
         return const HermesDashboardResponse(200, '{"current":"default"}');
       case '/api/dashboard/agent-plugins/install':
         await Future<void>.delayed(const Duration(seconds: 20));

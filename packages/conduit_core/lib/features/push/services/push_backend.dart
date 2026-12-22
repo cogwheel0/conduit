@@ -56,11 +56,13 @@ final class PushServerSubscription {
 abstract interface class PushPluginUpdatable {
   /// Replaces the server's Conduit plugin with [carried], only if, read again
   /// right before the write, it is still there, on, the Conduit one, and
-  /// strictly older ([pushPluginOlder]). Answers the version now installed,
-  /// as the server confirms it; null when it found nothing to replace and
-  /// wrote nothing. Throws [PushBackendException]: `update_refused` when the
-  /// server refuses this version for good, anything else to try again later.
-  Future<String?> updatePlugin(String carried);
+  /// strictly older ([pushPluginOlder]), and [mayWrite], asked last, says so.
+  /// Answers the version now installed, as the server confirms it; null when
+  /// it wrote nothing because what it read, or [mayWrite], ruled it out.
+  /// Throws [PushBackendException]: `update_refused` when the server refuses
+  /// this version for good, anything else (a read that failed too) to try
+  /// again later.
+  Future<String?> updatePlugin(String carried, bool Function() mayWrite);
 }
 
 /// What a probe found on the server.
@@ -125,8 +127,8 @@ final class PushProbe {
   final String? pluginVersion;
 
   /// The version on the server's disk, where it is read apart from the one
-  /// it runs (a Hermes dashboard behind this app's): newer than
-  /// [pluginVersion] until Hermes restarts.
+  /// it runs (a Hermes dashboard): newer than [pluginVersion] until Hermes
+  /// restarts. Null when it wasn't or couldn't be read.
   final String? installedPluginVersion;
   final String? bundledVersion;
 

@@ -231,20 +231,28 @@ void _pluginUpdateTests() {
       });
     });
 
-    test('opening its page reads both versions of a Hermes dashboard again, '
-        'as after a relaunch, and a failed read changes nothing', () {
-      const desk = HermesPushTarget(
-        connectionId: 'conn-2',
-        label: 'Desk Hermes',
-        baseUrl: 'https://desk.example',
-        mode: HermesBackendMode.desktopGateway,
-      );
+    const desk = HermesPushTarget(
+      connectionId: 'conn-2',
+      label: 'Desk Hermes',
+      baseUrl: 'https://desk.example',
+      mode: HermesBackendMode.desktopGateway,
+    );
+    PushProbe hermesRuns(String version, {String? onDisk}) => PushProbe.ready(
+      serverVersion: '1.0.4',
+      pluginVersion: version,
+      installedPluginVersion: onDisk,
+      bundledVersion: '1.2.0',
+    );
+    void openPage(FakeAsync async, _Harness h) => async
+      ..run((_) => unawaited(h.coordinator.readPluginVersions(desk.scope)))
+      ..elapse(const Duration(seconds: 1));
+
+    test('opening its page reads the versions of a Hermes dashboard as its '
+        'turns do: known after a relaunch, kept when not read, with the '
+        'subscription following the one that runs', () {
       onFakeClock((async, run) {
         var h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
-        h.server(desk).probe = const PushProbe.ready(
-          pluginVersion: '1.1.2',
-          installedPluginVersion: '1.2.0',
-        );
+        h.server(desk).probe = hermesRuns('1.0.0', onDisk: '1.2.0');
         run(h.coordinator.setEnabled(true));
         final platform = h.platform;
         h.dispose();
@@ -258,25 +266,208 @@ void _pluginUpdateTests() {
         );
         check(h.target(desk.scope).installedPluginVersion).isNull();
 
-        h.server(desk).probe = const PushProbe.ready(
-          pluginVersion: '1.1.2',
-          installedPluginVersion: '1.2.0',
-        );
-        async
-          ..run((_) => unawaited(h.coordinator.readPluginVersions(desk.scope)))
-          ..elapse(const Duration(seconds: 1));
+        h.server(desk).probe = hermesRuns('1.0.0', onDisk: '1.2.0');
+        openPage(async, h);
         check(h.target(desk.scope))
-          ..has((it) => it.status, 'status').equals(PushStatus.on)
-          ..has((it) => it.pluginVersion, 'running').equals('1.1.2')
-          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
+          ..has((it) => it.pluginVersion, 'running').equals('1.0.0')
+          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0')
+          ..has((it) => it.bundledVersion, 'carried').equals('1.2.0');
 
-        h.server(desk).probe = const PushProbe(PushProbeOutcome.failed);
-        async
-          ..run((_) => unawaited(h.coordinator.readPluginVersions(desk.scope)))
-          ..elapse(const Duration(seconds: 1));
-        check(h.target(desk.scope))
-          ..has((it) => it.status, 'status').equals(PushStatus.on)
-          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
+        // The disk not read, then nothing read.
+        for (final answer in [
+          hermesRuns('1.0.0'),
+          const PushProbe(PushProbeOutcome.failed),
+        ]) {
+          h.server(desk).probe = answer;
+          openPage(async, h);
+          check(h.target(desk.scope))
+            ..has((it) => it.status, 'status').equals(PushStatus.on)
+            ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
+        }
+
+        // Hermes restarted: it runs the new one, which pushes `waiting`.
+        h.server(desk).probe = hermesRuns('1.2.0', onDisk: '1.2.0');
+        openPage(async, h);
+        check(h.server(desk).subscriptions.values.single.events)
+            .contains('waiting');
+        check(h.target(desk.scope).events).contains('waiting');
+      });
+    });
+
+    test('a read a setup overlapped gives way to the setup', () {
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
+        run(h.coordinator.setEnabled(true));
+
+        final held = Completer<void>();
+        h.server(desk).probeGate = held;
+        openPage(async, h);
+        h.server(desk)
+          ..probeGate = null
+          ..probe = hermesRuns('1.1.2', onDisk: '1.2.0');
+        run(h.coordinator.retry(desk.scope));
+        held.complete();
+        async.elapse(const Duration(seconds: 1));
+        check(h.target(desk.scope).installedPluginVersion).equals('1.2.0');
+        check(h.target(desk.scope).events).contains('waiting');
+      });
+    });
+
+    // Switched off, opted out: the write is still to come.
+    for (final (name, stop) in <(String, Future<void> Function(_Harness))>[
+      (
+        'automatic updates turned off',
+        (h) => h.container
+            .read(pushPluginUpdatesProvider.notifier)
+            .setAutomatic(false),
+      ),
+      (
+        "the account's push turned off",
+        (h) => h.coordinator.setTargetOptedOut(_owui.scope, true),
+      ),
+    ]) {
+      test('$name while it reads stops it before the write', () {
+        onFakeClock((async, run) {
+          final h = run(
+            _Harness.start(targets: [_owui], clock: clockOf(async)),
+          );
+          final held = Completer<void>();
+          h.server(_owui)
+            ..probe = older
+            ..probeAfterInstall = current
+            ..updateGate = held;
+          async
+            ..run((_) => unawaited(h.coordinator.setEnabled(true)))
+            ..elapse(const Duration(seconds: 1))
+            ..run((_) => unawaited(stop(h)))
+            ..elapse(const Duration(seconds: 1));
+          held.complete();
+          async.elapse(const Duration(seconds: 5));
+          check(h.server(_owui).installs).equals(0);
+          check(updates(h).failures).isEmpty();
+          check(updates(h).updatedTo).isEmpty();
+        });
+      });
+    }
+
+    // The server's word after a try stands, whatever came of the try.
+    for (final (outcome, status) in [
+      (PushProbeOutcome.signInNeeded, PushStatus.signInNeeded),
+      (PushProbeOutcome.pluginsDisabled, PushStatus.pluginsDisabled),
+      (PushProbeOutcome.canInstall, PushStatus.canInstall),
+      (PushProbeOutcome.needsAdminSetup, PushStatus.needsAdminSetup),
+      // It gave none: push goes on with what is known.
+      (PushProbeOutcome.failed, null),
+    ]) {
+      for (final tried in ['updated', 'declined', 'failed']) {
+        test('${outcome.name} right after an update that $tried', () {
+          onFakeClock((async, run) {
+            final h = run(
+              _Harness.start(targets: [_owui], clock: clockOf(async)),
+            );
+            final held = Completer<void>();
+            h.server(_owui)
+              ..probe = older
+              ..updateGate = held
+              ..updateAnswers = '1.5.1'
+              ..updateDeclines = tried == 'declined'
+              ..installError = tried == 'failed'
+                  ? const PushBackendException(
+                      PushFailure(PushFailureReason.installFailed),
+                    )
+                  : null;
+            async
+              ..run((_) => unawaited(h.coordinator.setEnabled(true)))
+              ..elapse(const Duration(seconds: 1));
+            h.server(_owui).probe = PushProbe(outcome);
+            held.complete();
+            async.elapse(const Duration(seconds: 1));
+            check(h.status(_owui.scope)).equals(
+              status ??
+                  (tried == 'updated'
+                      ? PushStatus.on
+                      : PushStatus.updateAvailable),
+            );
+          });
+        });
+      }
+    }
+
+    test('nothing about its plugin updates follows a connection moved to '
+        'another server', () {
+      const moved = HermesPushTarget(
+        connectionId: 'conn-2',
+        label: 'Desk Hermes',
+        baseUrl: 'https://other.example',
+        mode: HermesBackendMode.desktopGateway,
+      );
+      for (final refused in [false, true]) {
+        onFakeClock((async, run) {
+          final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+          h.server(desk)
+            ..probe = const PushProbe.ready(
+              pluginVersion: '1.1.2',
+              bundledVersion: '1.2.0',
+              pluginUpdatable: true,
+            )
+            ..updateAnswers = '1.2.0'
+            ..installError = refused
+                ? const PushBackendException(
+                    PushFailure(
+                      PushFailureReason.installFailed,
+                      detail: 'update_refused',
+                    ),
+                  )
+                : null;
+          run(h.coordinator.setEnabled(true));
+          check(
+            updates(h).failures.containsKey(desk.scope) ||
+                updates(h).updatedTo.containsKey(desk.scope),
+          ).isTrue();
+
+          h.setTargets([moved]);
+          async.elapse(const Duration(seconds: 1));
+          check(updates(h).failures).isEmpty();
+          check(updates(h).updatedTo).isEmpty();
+          check(const PushSettingsStore().pluginUpdateFailures()).isEmpty();
+          check(h.target(desk.scope).installedPluginVersion).isNull();
+        });
+      }
+    });
+
+    // Neither server can refuse a write by version, so an older app's update
+    // read before can land after a newer app's.
+    test('a newer version an older app overwrote is put back at the next '
+        'daily check', () {
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+        const mine = PushProbe.ready(
+          pluginVersion: '1.6.0',
+          bundledVersion: '1.6.0',
+        );
+        h.server(_owui)
+          ..probe = const PushProbe.ready(
+            updateAvailable: true,
+            pluginVersion: '1.4.0',
+            bundledVersion: '1.6.0',
+            pluginUpdatable: true,
+          )
+          ..probeAfterInstall = mine;
+        run(h.coordinator.setEnabled(true));
+        check(updates(h).updatedTo).deepEquals({_owui.scope: '1.6.0'});
+
+        h.server(_owui).probe = const PushProbe.ready(
+          updateAvailable: true,
+          pluginVersion: '1.5.1',
+          bundledVersion: '1.6.0',
+          pluginUpdatable: true,
+        );
+        async.elapse(const Duration(hours: 25));
+        h.lifecycle.resume();
+        async.elapse(const Duration(seconds: 5));
+        check(h.server(_owui).installs).equals(2);
+        check(h.server(_owui).probe).equals(mine);
       });
     });
   });

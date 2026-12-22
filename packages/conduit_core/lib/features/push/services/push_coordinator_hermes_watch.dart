@@ -89,10 +89,12 @@ extension on PushCoordinator {
 
   /// Forgets what each Hermes connection moved to another server, profile
   /// or key (or removed) learned from its old one: its watches, its wire and
-  /// its versions. A watch or version read still in flight is ignored.
+  /// its versions, plugin updates included. A watch or version read still in
+  /// flight is ignored.
   void _retireMovedHermesTargets(
     Iterable<Object?> previous,
     Map<String, PushTarget> current,
+    Ref ref,
   ) {
     for (final before in _watchClients.retireMoved(
       previous,
@@ -101,6 +103,7 @@ extension on PushCoordinator {
     )) {
       _setUpEnded(before.scope);
       _setTarget(before.scope, (t) => t.copyWith(versionsExactly: true));
+      ref.read(pushPluginUpdatesProvider.notifier).moved(before.scope);
     }
   }
 
@@ -142,13 +145,19 @@ extension on PushCoordinator {
 
   Future<void> _readHermesPluginVersion(
     HermesPushTarget target,
-    HermesPushBackend backend,
+    PushBackend backend,
     bool Function() stale,
   ) async {
     // Whether this read shows the plugin and Hermes still push `waiting`.
     var waiting = false;
+    // A setup running during the read has the newer answer, or will.
+    final runner = _runner(target.scope);
+    final setUps = runner.setUps;
+    var superseded = runner.lock.locked;
     try {
       final probe = await backend.probe();
+      superseded |= runner.lock.locked || runner.setUps != setUps;
+      if (superseded) return;
       final version = probe.pluginVersion;
       final hermes = probe.serverVersion;
       if (version == null || stale()) return;
@@ -160,8 +169,10 @@ extension on PushCoordinator {
         (t) => t.copyWith(
           versionsExactly: true,
           pluginVersion: _version(probe, version, t.pluginVersion),
-          installedPluginVersion: probe.installedPluginVersion,
+          installedPluginVersion:
+              probe.installedPluginVersion ?? t.installedPluginVersion,
           serverVersion: _version(probe, hermes, t.serverVersion),
+          bundledVersion: probe.bundledVersion,
         ),
       );
       final events = _eventsFor(target);
@@ -186,7 +197,7 @@ extension on PushCoordinator {
         // A rollback, or a read that failed, stops a waiting chat counting
         // as pushed at once, not when the subscription is next set up: the
         // plugin may no longer send it.
-        if (!waiting) {
+        if (!waiting && !superseded) {
           _setTarget(
             target.scope,
             (t) => t.copyWith(
@@ -236,10 +247,10 @@ extension PushCoordinatorHermesUnwatch on PushCoordinator {
 }
 
 extension PushCoordinatorPluginVersions on PushCoordinator {
-  /// Reads again which plugin version [scope]'s Hermes dashboard runs and
-  /// which is on its disk, for the page that shows them: neither is stored,
-  /// and an account whose push is on is otherwise checked once a day. It
-  /// never throws, and a read that fails changes nothing.
+  /// Reads [scope]'s plugin version again, as its turns do
+  /// ([_readHermesPluginVersion]), for the page that shows it: no version is
+  /// stored, and an account whose push is on is otherwise checked once a
+  /// day. It never throws.
   Future<void> readPluginVersions(String scope) async {
     final target = _target(scope);
     if (target is! HermesPushTarget ||
@@ -248,24 +259,16 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
       return;
     }
     final generation = _watchClients.generation(scope);
+    bool stale() => _watchClients.generation(scope) != generation;
+    _hermesWatches.readingVersion(target.connectionId, reading: true);
     try {
       final backend = await _watchClients.forTarget(target);
-      final probe = await backend.probe();
-      if (!probe.isReady || _watchClients.generation(scope) != generation) {
-        return;
-      }
-      _setTarget(
-        scope,
-        (t) => t.copyWith(
-          versionsExactly: true,
-          pluginVersion: probe.pluginVersion,
-          installedPluginVersion: probe.installedPluginVersion,
-          serverVersion: probe.serverVersion,
-          bundledVersion: probe.bundledVersion,
-        ),
-      );
+      await _readHermesPluginVersion(target, backend, stale);
     } catch (error) {
       PushCoordinator._log('push-plugin-versions-read-failed', error);
+      if (!stale()) {
+        _hermesWatches.readingVersion(target.connectionId, reading: false);
+      }
     }
   }
 }

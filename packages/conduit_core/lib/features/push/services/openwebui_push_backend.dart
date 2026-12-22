@@ -300,17 +300,18 @@ final class OpenWebUiPushBackend implements PushBackend, PushPluginUpdatable {
 
   /// Updates the function only: never creates, re-enables or downgrades it.
   /// A function an admin deleted, switched off or replaced with a version
-  /// that is not older since the probe is left as it is. Between this read
-  /// and the write another client can still write first: Open WebUI has no
-  /// conditional update.
+  /// that is not older since the probe is left as it is. Open WebUI has no
+  /// conditional update, so another app's newer write can still land between
+  /// this read and the write; that app updates again at its next check.
   @override
-  Future<String?> updatePlugin(String carried) async {
+  Future<String?> updatePlugin(String carried, bool Function() mayWrite) async {
     final bundled = await _loadBundled();
     if (bundled == null || bundled.version != carried) return null;
     try {
       final existing = await _installedFunction();
       if (existing == null || existing['is_active'] != true) return null;
       if (!pushPluginOlder(_manifestVersion(existing), carried)) return null;
+      if (!mayWrite()) return null;
       final updated = _map(
         (await _dio.post(
           '$_function/update',

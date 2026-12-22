@@ -546,6 +546,20 @@ final class HermesDashboardPushBackend extends HermesPushBackend
       query: _hubQuery,
     );
     if (response.status == 404) return null;
+    _checkRead(response);
+    final plugins = HermesPushBackend._json(response.body)['plugins'];
+    if (plugins is List) {
+      for (final row in plugins) {
+        if (row is Map && row['name'] == kConduitHermesPluginName) {
+          return Map<String, Object?>.from(row);
+        }
+      }
+    }
+    return const {};
+  }
+
+  /// Throws unless [response] answers what was read.
+  static void _checkRead(HermesDashboardResponse response) {
     if (response.status == 401 || response.status == 403) {
       throw const PushBackendException(
         PushFailure(PushFailureReason.hermesAuthFailed),
@@ -560,15 +574,17 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         ),
       );
     }
-    final plugins = HermesPushBackend._json(response.body)['plugins'];
-    if (plugins is List) {
-      for (final row in plugins) {
-        if (row is Map && row['name'] == kConduitHermesPluginName) {
-          return Map<String, Object?>.from(row);
-        }
-      }
+  }
+
+  /// [_hubRow] for a probe: null when it can't be read in time, or for a
+  /// profile that isn't the dashboard's own, whose copy it doesn't run.
+  Future<Map<String, Object?>?> _rowIfRead() async {
+    if (!isDefaultHermesProfile(profile)) return null;
+    try {
+      return await _hubRow().timeout(HermesPushBackend.versionReadDeadline);
+    } on Object {
+      return null;
     }
-    return const {};
   }
 
   /// The version the dashboard reports on its public `GET /api/status`, or
@@ -596,18 +612,17 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         final loaded = json['version']?.toString();
         // The dashboard keeps the copy it loaded until Hermes restarts, and
         // it is the one this app talks to; an update replaces the copy on
-        // disk, whose manifest the hub reads.
-        final behind =
-            canInstallInOneTap &&
-            pushPluginOlder(loaded, kConduitHermesPluginVersion);
-        final installed = behind ? await _installedVersion() : null;
+        // disk, which the hub reads.
+        final (row, hermes) = await (_rowIfRead(), _hermesVersion()).wait;
+        final installed = row?['version']?.toString();
         return PushProbe.ready(
           pluginVersion: loaded,
           installedPluginVersion: installed,
-          serverVersion: await _hermesVersion(),
+          serverVersion: hermes,
           bundledVersion: kConduitHermesPluginVersion,
           pluginUpdatable:
-              behind &&
+              canInstallInOneTap &&
+              (row == null || row['runtime_status'] == 'enabled') &&
               pushPluginOlder(installed ?? loaded, kConduitHermesPluginVersion),
         );
       }
@@ -726,22 +741,28 @@ final class HermesDashboardPushBackend extends HermesPushBackend
   /// `hermes plugins install … --force --ref` does: Hermes clones that
   /// commit from GitHub, keeps the plugin's state (its subscriptions and
   /// watches live outside the plugin), scans it, and swaps it in. Only for
-  /// a dashboard serving the default profile, and only if the plugin on
-  /// disk is, read right before, strictly older than [carried]: another
-  /// client can still install between that read and Hermes's own lock,
-  /// since the install route takes no expected version. With `force`,
+  /// a dashboard serving the default profile, and only if the plugin's row,
+  /// read right before, is enabled and strictly older than [carried]:
+  /// another client can still install between that read and Hermes's own
+  /// lock, since the install route takes no expected version. With `force`,
   /// Hermes accepts a "caution" scan verdict; a "dangerous" one never
   /// installs. A blocked scan or a consent request throws `update_refused`.
   ///
   /// Hermes is never restarted for it: a gateway no service manages comes
   /// back without the address and session token it was started with.
   @override
-  Future<String?> updatePlugin(String carried) async {
+  Future<String?> updatePlugin(String carried, bool Function() mayWrite) async {
     if (!canInstallInOneTap || carried != kConduitHermesPluginVersion) {
       return null;
     }
     if (await _servedProfile() != 'default') return null;
-    if (!pushPluginOlder(await _installedVersion(), carried)) return null;
+    final row = await _hubRow();
+    if (row == null ||
+        row['runtime_status'] != 'enabled' ||
+        !pushPluginOlder(row['version']?.toString(), carried)) {
+      return null;
+    }
+    if (!mayWrite()) return null;
     final response = await _request(
       'POST',
       '/api/dashboard/agent-plugins/install',
@@ -764,7 +785,7 @@ final class HermesDashboardPushBackend extends HermesPushBackend
       );
     }
     _checkInstalled(response);
-    final installed = await _installedVersion();
+    final installed = (await _rowIfRead())?['version']?.toString();
     if (pushPluginVersionParts(installed) == null ||
         pushPluginOlder(installed, carried)) {
       throw const PushBackendException(
@@ -782,18 +803,10 @@ final class HermesDashboardPushBackend extends HermesPushBackend
   /// or null when it doesn't say.
   Future<String?> _servedProfile() async {
     final response = await _request('GET', '/api/profiles/active');
-    if (!response.ok) return null;
+    if (response.status == 404) return null;
+    _checkRead(response);
     final current = HermesPushBackend._json(response.body)['current'];
     return current is String ? current : null;
-  }
-
-  /// The plugin's version on disk, from the hub; null when it can't be read.
-  Future<String?> _installedVersion() async {
-    try {
-      return (await _hubRow())?['version']?.toString();
-    } on PushBackendException {
-      return null;
-    }
   }
 
   /// Throws unless [response] says the plugin was installed (or enabled):

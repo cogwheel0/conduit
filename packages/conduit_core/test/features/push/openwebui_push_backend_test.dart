@@ -222,7 +222,7 @@ void main() {
     test('updates an older active function, and answers the version the '
         'server confirms', () async {
       server.function = _function(version: '1.0.0');
-      check(await backend.updatePlugin('1.2.0')).equals('1.2.0');
+      check(await backend.updatePlugin('1.2.0', () => true)).equals('1.2.0');
       check(server.paths(write: true))
           .deepEquals(['/api/v1/functions/id/conduit_push/update']);
     });
@@ -242,16 +242,38 @@ void main() {
     ]) {
       test('writes nothing for $name', () async {
         server.function = function;
-        check(await backend.updatePlugin('1.2.0')).isNull();
+        check(await backend.updatePlugin('1.2.0', () => true)).isNull();
         check(server.paths(write: true)).isEmpty();
       });
     }
+
+    test('asks last whether it may write', () async {
+      server.function = _function(version: '1.0.0');
+      var asked = 0;
+      final answer = await backend.updatePlugin('1.2.0', () {
+        asked++;
+        return false;
+      });
+      check(answer).isNull();
+      check(asked).equals(1);
+      check(server.paths(write: true)).isEmpty();
+    });
+
+    test('fails, to be tried again, when the function cannot be read', () async {
+      server
+        ..function = _function(version: '1.0.0')
+        ..authFailure = true;
+      final error = await _backendError(
+        backend.updatePlugin('1.2.0', () => true),
+      );
+      check(error.failure.reason).equals(PushFailureReason.installFailed);
+    });
 
     test('one the server does not confirm is not taken as done', () async {
       server
         ..function = _function(version: '1.0.0')
         ..updateKeepsVersion = true;
-      final error = await _backendError(backend.updatePlugin('1.2.0'));
+      final error = await _backendError(backend.updatePlugin('1.2.0', () => true));
       check(error.failure.detail).equals('not_confirmed');
     });
   });
