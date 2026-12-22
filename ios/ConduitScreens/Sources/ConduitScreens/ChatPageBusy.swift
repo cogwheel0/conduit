@@ -148,6 +148,18 @@ extension ComposerRules {
       uploading: files.contains { $0.status != .completed }, voiceCall: voiceCall)
   }
 
+  /// `busyActions` for the open page: the core's `queue` state for its chat
+  /// (nil until read), what the app says of the page, `refused` when the
+  /// services refused a send for a reply the app does not show, and the
+  /// field's `text`. A call is offered wherever the composer shows, as
+  /// Flutter's chat page offers it: where one cannot run, the app says why.
+  public static func busyActions(
+    _ queue: QueueState?, page: ChatPageFacts, refused: Bool, text: String
+  ) -> BusyActions {
+    busyActions(
+      BusyFacts(queue, pageAnswering: page.answering || refused), text: text, tray: page.tray, voiceCall: true)
+  }
+
   /// The composer for `actions`. `callOut`: a queue or steer call for the
   /// last words is out, so nothing that takes words goes until it answers.
   /// `redirect`: the gateway offers Redirect, in Steer's menu.
@@ -214,13 +226,9 @@ extension ComposerRules {
   /// The page's composer while an answer runs, and its queue: what the busy
   /// rule offers is done here, and the queue's line and sheet are shown.
   extension ChatPageContentController {
-    /// What the busy rule offers for the field and the tray now. A call is
-    /// offered wherever the composer shows, as Flutter's chat page offers
-    /// it: where one cannot run, the app says why.
+    /// What the busy rule offers for the field and the tray now.
     var busyActions: BusyActions {
-      ComposerRules.busyActions(
-        BusyFacts(queue?.state, pageAnswering: answering), text: composer.text, tray: facts.tray,
-        voiceCall: true)
+      ComposerRules.busyActions(queue?.state, page: facts, refused: refusedAsRunning, text: composer.text)
     }
 
     /// Words queued or handed to Hermes are on their way, or a saved

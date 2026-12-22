@@ -50,7 +50,8 @@ final class ChatPageStateTests: XCTestCase {
   func testAnAnswerWaitingToGoOutKeepsTheBoxBusyWithoutResponding() {
     let facts = ChatPageFacts(answering: true, responding: false)
     XCTAssertNil(ChatPageContent(facts, strings: english).status)
-    XCTAssertEqual(BusyFacts(nil, pageAnswering: facts.answering), BusyFacts(answering: true, stop: true))
+    let actions = ComposerRules.busyActions(nil, page: facts, refused: false, text: "")
+    XCTAssertEqual(ComposerRules.face(actions).disc, .stop)
   }
 
   func testThePageKnowsItsDirectionAndShade() {

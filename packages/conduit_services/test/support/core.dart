@@ -5,6 +5,9 @@ import 'dart:isolate';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show isChatStreamingProvider;
+import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/ports.dart';
@@ -306,4 +309,23 @@ Future<AppDatabase> signedInOpenWebUiDatabase(CoreRuntime runtime) async {
   final database = await opened.future;
   await database.customSelect('SELECT 1').get();
   return database;
+}
+
+/// Holds what the phone app holds for the chat it has open, over a service
+/// that follows that chat (`followsAppChat`): from its start, the listener
+/// that moves the open chat to the id the server gives it, and from its chat
+/// page, whether an answer is being written. Without the first, a chat
+/// started from the app's empty page keeps its `local:` id, and its answer,
+/// which the server does write, never reaches the page.
+void holdAppChat(CoreRuntime runtime) {
+  final remaps = runtime.container.listen<void>(
+    remapRouteSyncProvider,
+    (_, _) {},
+  );
+  addTearDown(remaps.close);
+  final page = runtime.container.listen<bool>(
+    isChatStreamingProvider,
+    (_, _) {},
+  );
+  addTearDown(page.close);
 }

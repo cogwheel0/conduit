@@ -9,7 +9,11 @@ import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show openWebUiChatSettingsAccessProvider;
+    show
+        chatMessagesProvider,
+        durableSend,
+        isChatStreamingProvider,
+        openWebUiChatSettingsAccessProvider;
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show queuedCompletionMutationAdmissionProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
@@ -329,5 +333,69 @@ void main() {
     expect(removed, const OkResult(ok: true));
     expect(queued.wasQueued(chatId, answerId), isFalse);
     expect(turns.isRunning(chatId), isFalse);
+  });
+
+  // As the phone runs it: New Chat, the app's own composer, then the page.
+  test('a chat started from the app\'s empty page takes the id the server '
+      'gives it, its first answer finishes, and the next message goes '
+      'there', () async {
+    final app = runtime.container;
+    holdAppChat(runtime);
+    app
+        .read(selectedModelProvider.notifier)
+        .set((await app.read(modelsProvider.future)).single);
+    final service = TurnsService(
+      app,
+      events,
+      now: clock.now,
+      pause: clock.pause,
+      queued: queued,
+      followsAppChat: true,
+    );
+    addTearDown(service.dispose);
+    events.attach('probe', (envelope) {
+      if (envelope.event == ConduitEvents.turnCompleted) {
+        completed.add(TurnCompleted.fromJson(envelope.payload).messageId);
+      }
+    });
+    expect(app.read(activeConversationProvider), isNull);
+
+    await clock.during(durableSend(app, 'Herons?', null));
+    // Its request is done once the outbox lets go of it. Before that, a
+    // stored copy from while it was written can show it running again.
+    final db = app.read(appDatabaseProvider)!;
+    await clock.during(
+      db.select(db.outboxOps).watch().firstWhere((ops) => ops.isEmpty),
+    );
+    final idle = Completer<void>();
+    void check() {
+      if (!idle.isCompleted &&
+          app.read(chatMessagesProvider).last.content == owui.chats.answer &&
+          !app.read(isChatStreamingProvider)) {
+        idle.complete();
+      }
+    }
+
+    for (final watch in [
+      app.listen(chatMessagesProvider, (_, _) => check()),
+      app.listen(isChatStreamingProvider, (_, _) => check()),
+    ]) {
+      addTearDown(watch.close);
+    }
+    check();
+    await clock.during(idle.future);
+
+    final id = owui.chats.stored.keys.single;
+    expect(app.read(activeConversationProvider)!.id, id);
+
+    subscribeWindow(events, service, 'probe', <String>[id]);
+    final next = await clock.during(
+      service.send(
+        SendTurn(chatId: id, text: 'And egrets?', openChat: true),
+      ),
+    );
+    await until(() => completed.contains(next.assistantMessageId));
+    expect(owui.chats.completions.map((asked) => asked['chat_id']), [id, id]);
+    expect(owui.chats.stored.keys, [id]);
   });
 }

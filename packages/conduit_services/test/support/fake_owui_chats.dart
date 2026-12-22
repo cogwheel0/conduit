@@ -1336,7 +1336,8 @@ final class FakeOwuiChats {
 
   /// The answer [id] to [question], in [chatId]'s stored history, as Open
   /// WebUI adds them when it takes the completion; null for a chat it does
-  /// not keep.
+  /// not keep. Only an answer the chat did not have becomes its current
+  /// message (`upsert_message_to_history` in Open WebUI's `models/chats.py`).
   Map<String, dynamic>? _answerIn(
     String chatId, {
     required String id,
@@ -1358,11 +1359,12 @@ final class FakeOwuiChats {
         ...question!,
         ...?messages[questionId] as Map<String, dynamic>?,
       };
-      asked['childrenIds'] = <Object?>[
+      asked['childrenIds'] = <Object?>{
         ...asked['childrenIds'] as List? ?? const [],
         id,
-      ];
+      }.toList();
     }
+    final known = messages.containsKey(id);
     final message = messages[id] = <String, dynamic>{
       'id': id,
       'parentId': questionId,
@@ -1377,7 +1379,7 @@ final class FakeOwuiChats {
     };
     history
       ..['messages'] = messages
-      ..['currentId'] = id;
+      ..['currentId'] = known ? history['currentId'] : id;
     chat['history'] = history;
     return message;
   }

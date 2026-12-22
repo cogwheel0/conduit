@@ -1,0 +1,885 @@
+part of 'chat_providers.dart';
+
+/// How the open chat finishes an answer whose end it did not see: one the
+/// server stopped in the middle of, or one still running when the chat was
+/// opened again.
+extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
+  /// Checks again whether an earlier turn's answers a restart cut off can be
+  /// finished, for each new copy of the open chat: a check this visit made
+  /// may have failed, or found a task that has since ended, such as the
+  /// reply to a later prompt, which the copy now holds. A reply of this
+  /// account's still streaming at the end is the task monitor's to follow.
+  /// Another person's runs under a task this account's list never shows, so
+  /// it does not hold the check up.
+  void _recheckEarlierAnswers() {
+    final active = _ref.read(activeConversationProvider);
+    if (active == null) return;
+    final tail = _messages.lastOrNull;
+    final userId = _ref.read(currentUserProvider2)?.id;
+    if (tail != null && tail.isStreaming && tail.isWrittenBy(userId)) return;
+    unawaited(_finishEarlierAnswersWithoutTask(active));
+  }
+
+  /// Whether the visible tail can be recovered through OpenWebUI's task API.
+  ///
+  /// Storage and transport are independent: a Hermes/direct turn may live in
+  /// an OpenWebUI-backed chat, but its lifecycle remains owned by that provider
+  /// and must never start an OpenWebUI task poll. A null transport marker is a
+  /// normal OpenWebUI preseed/resume shape and therefore remains eligible.
+  /// Finishes the answers of this account that the server still reports as
+  /// not done while it runs no task of the account's for the chat.
+  ///
+  /// Open WebUI 0.12.5 marks a reply `done: false` itself when it starts and
+  /// done when it ends, so a reply cut off by a server restart is never done.
+  /// Its web client takes such replies as finished once no task runs, and so
+  /// does this: a multi-model answer would otherwise show as still being
+  /// written for good. Another person's reply in a shared chat may be running
+  /// under their task, which this account's task list does not show.
+  ///
+  /// [ids] are the answers the task lookup was made for; an answer that shows
+  /// up while it is answered may run under a task that started since, and
+  /// waits for the next check.
+  void _finishAnswersWithoutTask([Iterable<String>? ids]) {
+    // Still this account's now: a copy that came in meanwhile may name
+    // another owner for an answer that named no author.
+    final current = _answersThisAccountRuns();
+    _answersFinishedWithoutTask.addAll(
+      ids == null ? current : ids.where(current.toSet().contains),
+    );
+    final next = _withoutAnswersFinishedHere(_messages);
+    if (!identical(next, _messages)) _messages = next;
+  }
+
+  /// The answers the server reports as not done that ran under this
+  /// account's tasks, so that none running means they are finished. In a
+  /// shared chat another person's answer may run under their task, which
+  /// this account's list omits: each answer goes by its own author.
+  ///
+  /// With [inMessage], only that message's comparison. With
+  /// [beforeLastTurn], only the turns before the answers that end the list.
+  List<String> _answersThisAccountRuns({
+    String? inMessage,
+    bool beforeLastTurn = false,
+  }) {
+    final userId = _ref.read(currentUserProvider2)?.id;
+    // A message that names no author is the chat owner's, as the web client
+    // takes it.
+    final owner = _ref.read(activeConversationProvider)?.userId;
+    var end = _messages.length;
+    if (beforeLastTurn) {
+      while (end > 0 && _messages[end - 1].role == 'assistant') {
+        end -= 1;
+      }
+    }
+    return <String>[
+      for (final message in _messages.take(end))
+        if (inMessage == null || message.id == inMessage)
+          if (message.metadata?[kMessageUnfinishedAnswersMetadataKey]
+              case final List<Object?> unfinished)
+            for (final id in unfinished.whereType<String>())
+              if (_isThisAccounts(_answerAuthor(message, id, owner), userId))
+                id,
+    ];
+  }
+
+  /// Who wrote answer [id] of [message]'s comparison: the list names only
+  /// the authors the server gave, and another answer that names none is the
+  /// owner's, whoever wrote the one shown.
+  static String? _answerAuthor(ChatMessage message, String id, String? owner) {
+    final authors =
+        message.metadata?[kMessageUnfinishedAnswerAuthorsMetadataKey];
+    final named = authors is Map ? authors[id] : null;
+    if (named is String) return named;
+    return id == message.id ? message.authorUserId ?? owner : owner;
+  }
+
+  static bool _isThisAccounts(String? author, String? userId) =>
+      author == null || userId == null || author == userId;
+
+  /// Whether [answer] is this account's, an answer that names no author
+  /// being the chat owner's, as in [_answersThisAccountRuns]: only then does
+  /// no task of this account's mean the server stopped in the middle of it.
+  bool _isThisAccountsAnswer(ChatMessage answer) => _isThisAccounts(
+    _answerAuthor(
+      answer,
+      answer.id,
+      _ref.read(activeConversationProvider)?.userId,
+    ),
+    _ref.read(currentUserProvider2)?.id,
+  );
+
+  /// Finishes answers of an earlier turn that the server still reports as
+  /// not done once the chat runs no task of this account's: a chat whose
+  /// last message is not an answer, say a prompt sent after a comparison a
+  /// server restart cut off, has nothing for [_detectActiveOnOpen] to resume.
+  /// The chat's tasks are asked for only when such answers show.
+  Future<void> _finishEarlierAnswersWithoutTask(
+    Conversation conversation,
+  ) async {
+    // A copy of the chat that arrives while its tasks are asked for is
+    // checked once that ask is done, whatever it finds.
+    if (_earlierAnswersCheckFor == conversation.id) {
+      _earlierAnswersRecheckQueued = true;
+      return;
+    }
+    // Asked only for answers this account's tasks ran: another person's in a
+    // shared chat stays as the server has it whatever this account runs.
+    // While a reply streams at the end, its turn is the task monitor's: an
+    // answer of this account's in it may have started on another client and
+    // be stored before its task is listed. Only earlier turns are asked about.
+    final eligible = _answersThisAccountRuns(
+      beforeLastTurn: _messages.lastOrNull?.isStreaming ?? false,
+    );
+    if (!_conversationUsesOpenWebUiContext(conversation) ||
+        this._shouldProtectLocalStreamingState ||
+        eligible.isEmpty) {
+      return;
+    }
+    final chatId = conversation.id;
+    // The chat's listing as active is not asked: it may be another person's
+    // task in a shared chat, or one a missed event left behind, and the
+    // server's list of this account's own tasks is what decides for its own
+    // answers.
+    final api = _readApiServiceOrNull(_ref);
+    if (api is! ApiService) return;
+    final owner = captureOpenWebUiCompletionOwner(
+      _ref,
+      chatId: chatId,
+      api: api,
+    );
+    if (activeOpenWebUiChatIdForMutation(_ref, owner) == null) return;
+    _earlierAnswersCheckFor = chatId;
+    _earlierAnswersRecheckQueued = false;
+    try {
+      final List<String> taskIds;
+      try {
+        taskIds = await api.getTaskIdsByChat(chatId);
+      } catch (_) {
+        // Unknown: the answers stay as the server has them until the chat's
+        // next copy checks again.
+        return;
+      }
+      if (taskIds.isNotEmpty ||
+          _disposed ||
+          activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
+          this._shouldProtectLocalStreamingState) {
+        return;
+      }
+      _finishAnswersWithoutTask(eligible);
+    } finally {
+      if (_earlierAnswersCheckFor == chatId) {
+        _earlierAnswersCheckFor = null;
+        if (_earlierAnswersRecheckQueued && !_disposed) {
+          _earlierAnswersRecheckQueued = false;
+          _recheckEarlierAnswers();
+        }
+      }
+    }
+  }
+
+  /// [messages] with the answers finished here no longer listed as
+  /// unfinished; [messages] itself when none was.
+  List<ChatMessage> _withoutAnswersFinishedHere(List<ChatMessage> messages) {
+    if (_answersFinishedWithoutTask.isEmpty) return messages;
+    var changed = false;
+    final next = <ChatMessage>[
+      for (final message in messages)
+        switch (message.metadata?[kMessageUnfinishedAnswersMetadataKey]) {
+          final List<Object?> unfinished
+              when unfinished.any(_answersFinishedWithoutTask.contains) =>
+            () {
+              changed = true;
+              final left = [
+                for (final id in unfinished)
+                  if (!_answersFinishedWithoutTask.contains(id)) id,
+              ];
+              return message.copyWith(
+                // The answer shown is finished too when it is one of these;
+                // another person's live answer runs on.
+                isStreaming:
+                    !_answersFinishedWithoutTask.contains(message.id) &&
+                    message.isStreaming,
+                metadata: <String, dynamic>{...message.metadata!}
+                  ..remove(kMessageUnfinishedAnswersMetadataKey)
+                  ..addAll({
+                    if (left.isNotEmpty)
+                      kMessageUnfinishedAnswersMetadataKey: left,
+                  }),
+              );
+            }(),
+          _ => message,
+        },
+    ];
+    return changed ? next : messages;
+  }
+
+  bool _hasOpenWebUiTaskRecoverableTail(
+    Conversation? conversation, {
+    bool requireStreaming = true,
+  }) {
+    if (_messages.isEmpty ||
+        _messages.last.role != 'assistant' ||
+        (requireStreaming && !_messages.last.isStreaming) ||
+        !_conversationUsesOpenWebUiContext(conversation)) {
+      return false;
+    }
+    final transport = _messages.last.metadata?['transport'];
+    return transport != kDirectTransport && transport != kHermesTransport;
+  }
+
+  bool get _isReopenedStreamingTail =>
+      _reopenedStreamingMessageId != null &&
+      _messages.isNotEmpty &&
+      _messages.last.role == 'assistant' &&
+      _messages.last.isStreaming &&
+      (_messages.last.id == _reopenedStreamingMessageId ||
+          _messages.last.id == _boundRemoteMessageId);
+
+  /// When a chat is opened that is still generating on the server, mark its
+  /// last assistant message as streaming so the typing indicator + remote-task
+  /// monitor engage. The server never sends `isStreaming`, so a reopened
+  /// in-flight chat would otherwise render as an empty/partial response.
+  Future<void> _detectActiveOnOpen(Conversation conversation) async {
+    final chatId = conversation.id;
+    if (_disposed || isTemporaryChat(chatId)) return;
+    if (!_hasOpenWebUiTaskRecoverableTail(
+      conversation,
+      requireStreaming: false,
+    )) {
+      await _finishEarlierAnswersWithoutTask(conversation);
+      return;
+    }
+    // A genuine local stream owns this chat. A restored `isStreaming` value,
+    // however, is only a crash/switch checkpoint and must be verified.
+    if (this._shouldProtectLocalStreamingState || _messages.isEmpty) {
+      return;
+    }
+    final openedTail = _messages.last;
+    if (openedTail.role != 'assistant') return;
+    final openedMessageId = openedTail.id;
+    final openedAsStreaming = openedTail.isStreaming;
+
+    // Fast path: the active-chats set (populated by ActiveChatsSync) may already
+    // know. Otherwise ask the server's task registry directly. Either way we
+    // try to capture an active task id so the resumed message carries stoppable
+    // task metadata (stop/delete can then cancel the server task, not just the
+    // local subscription).
+    final apiValue = _readApiServiceOrNull(_ref);
+    if (apiValue is! ApiService) return;
+    final api = apiValue;
+    final owner = captureOpenWebUiCompletionOwner(
+      _ref,
+      chatId: chatId,
+      api: api,
+    );
+    if (activeOpenWebUiChatIdForMutation(_ref, owner) == null) return;
+    String? resumeTaskId;
+    // The answers the lookup below is for: one that shows up meanwhile may
+    // run under a task that started since.
+    final eligible = _answersThisAccountRuns();
+    var isActive = _ref.read(activeChatIdsProvider).contains(chatId);
+    if (!isActive) {
+      try {
+        final taskIds = await api.getTaskIdsByChat(chatId);
+        if (activeOpenWebUiChatIdForMutation(_ref, owner) == null) return;
+        isActive = taskIds.isNotEmpty;
+        resumeTaskId = taskIds.isNotEmpty ? taskIds.first : null;
+      } catch (_) {
+        // Keep a restored checkpoint recoverable while offline. A later monitor
+        // poll will retry both the task registry and authoritative transcript.
+        if (openedAsStreaming &&
+            _stillOwnsReopenedTail(owner, openedMessageId)) {
+          _engageReopenedTailMonitor(openedMessageId);
+        }
+        return;
+      }
+    } else {
+      // Already known-active; best-effort task-id fetch for stoppable metadata.
+      try {
+        final taskIds = await api.getTaskIdsByChat(chatId);
+        if (activeOpenWebUiChatIdForMutation(_ref, owner) == null) return;
+        resumeTaskId = taskIds.isNotEmpty ? taskIds.first : null;
+      } catch (_) {
+        // Best-effort only; resume still proceeds without a task id.
+      }
+    }
+
+    if (_disposed ||
+        !_stillOwnsReopenedTail(owner, openedMessageId) ||
+        this._shouldProtectLocalStreamingState) {
+      return;
+    }
+
+    if (!isActive) {
+      // An answer of this account's that the server keeps not done, with no
+      // task, shown finished because nothing marked it running: the server
+      // stopped in the middle of it, and the final fetch below settles it as
+      // cut off. One waiting on a saved prompt is not.
+      final cutOffAsOpened =
+          !openedAsStreaming &&
+          _isThisAccountsAnswer(openedTail) &&
+          openedTail.metadata?[kMessageServerUnfinishedMetadataKey] == true &&
+          findPendingOpenWebUiToolPrompt([openedTail]) == null;
+      final settlesThroughFetch = openedAsStreaming || cutOffAsOpened;
+      // A restored streaming tail settles through the final fetch below:
+      // finished first, it would leave nothing to retry that fetch should it
+      // fail. Its answers are finished once the fetch succeeds.
+      _finishAnswersWithoutTask(
+        settlesThroughFetch
+            ? eligible.where((id) => id != openedMessageId)
+            : eligible,
+      );
+      if (!settlesThroughFetch) {
+        _reopenedStreamingMessageId = null;
+        _stopRemoteTaskMonitor();
+        return;
+      }
+
+      // The app may have closed after the server task completed but before the
+      // local checkpoint was finalized. Zero tasks is therefore a terminal
+      // signal for an already-streaming restored tail: fetch the final branch
+      // instead of waiting forever for a task this process never observed.
+      // Another person's reply runs under a task this account's list never
+      // shows: it runs on, or is done, as the server's copy of it says.
+      final othersReply = !openedTail.isWrittenBy(
+        _ref.read(currentUserProvider2)?.id,
+      );
+      final reconciled = await _refreshReopenedStreamFromServer(
+        api: api,
+        owner: owner,
+        expectedLocalMessageId: openedMessageId,
+        streaming: othersReply ? null : false,
+        source: 'cold-open completion',
+        persist: true,
+      );
+      if (reconciled && othersReply && _hasStreamingAssistant) {
+        // The reply that runs may be a newer one of theirs that the copy ends
+        // on: the monitor follows the reply shown.
+        _engageReopenedTailMonitor(_messages.last.id);
+        return;
+      }
+      if (reconciled) {
+        final reopenedRemoteId = _boundRemoteMessageId;
+        _cancelMessageStream();
+        // The reopened answer itself; the rest of its comparison, which the
+        // final copy may first show, is checked by a fresh lookup, since an
+        // answer in it may have started after this one.
+        _finishAnswersWithoutTask(<String>{
+          ...eligible,
+          openedMessageId,
+          ?reopenedRemoteId,
+        });
+        _recheckEarlierAnswers();
+      } else if (_stillOwnsReopenedTail(owner, openedMessageId) &&
+          (_hasStreamingAssistant || cutOffAsOpened)) {
+        // Its copy could not be read: it is read again on the task checks'
+        // schedule, as an answer restored running is, rather than settled
+        // with this device's copy, which may hold less than the server's.
+        if (!_hasStreamingAssistant) {
+          _messages = [
+            ..._messages.sublist(0, _messages.length - 1),
+            _messages.last.copyWith(isStreaming: true),
+          ];
+        }
+        _engageReopenedTailMonitor(openedMessageId);
+      }
+      return;
+    }
+
+    // Rebase the entire active branch before attaching live deltas. Copying
+    // only the assistant body leaves stale/missing user and assistant turns
+    // around it after a DB-first reopen.
+    _reopenedStreamingMessageId = openedMessageId;
+    final rebaselined = await _refreshReopenedStreamFromServer(
+      api: api,
+      owner: owner,
+      expectedLocalMessageId: openedMessageId,
+      streaming: true,
+      source: 'active-open baseline',
+      persist: true,
+    );
+    if (!rebaselined) {
+      if (openedAsStreaming && _stillOwnsReopenedTail(owner, openedMessageId)) {
+        // Keep a durable checkpoint recoverable without attaching live socket
+        // deltas to an assistant branch that the server snapshot could not
+        // identify. The owner-fenced monitor can retry reconciliation later.
+        _engageReopenedTailMonitor(openedMessageId);
+      } else {
+        _reopenedStreamingMessageId = null;
+      }
+      return;
+    }
+
+    if (_disposed ||
+        activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
+        _messages.isEmpty ||
+        _messages.last.role != 'assistant' ||
+        this._shouldProtectLocalStreamingState) {
+      return;
+    }
+
+    final currentConversation = _ref.read(activeConversationProvider);
+    if (!_hasOpenWebUiTaskRecoverableTail(
+      currentConversation,
+      requireStreaming: false,
+    )) {
+      return;
+    }
+
+    final last = _messages.last;
+    if (!last.isStreaming) {
+      _messages = [
+        ..._messages.sublist(0, _messages.length - 1),
+        last.copyWith(isStreaming: true),
+      ];
+    }
+    _reopenedStreamingMessageId = _messages.last.id;
+    // Pre-seed so the monitor's tasksDone finalization resolves once the server
+    // task disappears (otherwise tasksDone could never become true).
+    _observedRemoteTask = true;
+    // Arm the authoritative fallback before socket attachment. The connection
+    // can drop between the optimistic connected check and transport binding,
+    // which may otherwise leave this chat without deltas or polling while the
+    // socket reconnect attempt waits.
+    _engageReopenedTailMonitor(_messages.last.id);
+    // Attach a socket resume stream so deltas render token-by-token (mirroring
+    // Open WebUI) instead of waiting on the recovery poll. The poll stays armed
+    // as a safety-net fallback below. When no connected socket is available the
+    // attach is a no-op and behaviour is identical to today's poll-only resume.
+    await _attachResumeSocketStream(
+      currentConversation ?? conversation,
+      _messages.last,
+      taskId: resumeTaskId,
+    );
+    if (_disposed ||
+        activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
+        !_hasStreamingAssistant) {
+      return;
+    }
+    if (this._shouldProtectLocalStreamingState) {
+      // One fetch immediately after attachment and one on the next tick close
+      // the emit-before-DB-write window in Open WebUI's event emitter. Beyond
+      // that, full snapshots are only needed when socket activity stalls.
+      _reopenedSocketCatchUpPollsRemaining =
+          ChatMessagesNotifier._reopenedSocketCatchUpPolls;
+      _awaitingFirstReopenedSocketActivity = true;
+      _lastStreamingActivity = DateTime.now();
+    }
+    _engageReopenedTailMonitor(_messages.last.id);
+  }
+
+  /// Whether the reply at the end is another person's, in a chat shared with
+  /// Allow replies. It runs under their task, which this account's task list
+  /// never shows, so that list says nothing of whether it is done.
+  bool get _tailIsAnotherPersons {
+    final tail = _messages.lastOrNull;
+    return tail != null &&
+        tail.role == 'assistant' &&
+        !tail.isWrittenBy(_ref.read(currentUserProvider2)?.id);
+  }
+
+  /// Whether the server's copy [message] says it is still running: a
+  /// checkpoint a Conduit client keeps while it writes, or `done: false`,
+  /// which Open WebUI's web client keeps instead (on the answer itself, or in
+  /// the list of its comparison's unfinished answers).
+  static bool _serverReportsRunning(ChatMessage message) {
+    if (message.isStreaming) return true;
+    if (message.metadata?[kMessageServerUnfinishedMetadataKey] == true) {
+      return true;
+    }
+    final unfinished = message.metadata?[kMessageUnfinishedAnswersMetadataKey];
+    return unfinished is List && unfinished.contains(message.id);
+  }
+
+  /// [messages] with the reply at the end shown running when it is another
+  /// person's and the server reports it still running. A reply written in Open
+  /// WebUI's web client keeps no `isStreaming`; it is running while its copy is
+  /// not done, as the web client takes it. [messages] itself otherwise.
+  List<ChatMessage> _withOthersRunningReply(List<ChatMessage> messages) {
+    final tail = messages.lastOrNull;
+    if (tail == null ||
+        tail.role != 'assistant' ||
+        tail.isStreaming ||
+        tail.isWrittenBy(_ref.read(currentUserProvider2)?.id) ||
+        !_serverReportsRunning(tail)) {
+      return messages;
+    }
+    final transport = tail.metadata?['transport'];
+    if (transport == kDirectTransport || transport == kHermesTransport) {
+      return messages;
+    }
+    return List<ChatMessage>.unmodifiable(<ChatMessage>[
+      ...messages.sublist(0, messages.length - 1),
+      tail.copyWith(isStreaming: true),
+    ]);
+  }
+
+  void _engageReopenedTailMonitor(String messageId) {
+    _reopenedStreamingMessageId = messageId;
+    _ensureRemoteTaskMonitor();
+    // `_ensureRemoteTaskMonitor` may retire a monitor left by an earlier probe
+    // and clear the recovery owner while it re-arms.
+    _reopenedStreamingMessageId = messageId;
+  }
+
+  bool _stillOwnsReopenedTail(
+    OpenWebUiCompletionOwner owner,
+    String expectedMessageId,
+  ) {
+    if (_disposed ||
+        activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
+        _messages.isEmpty ||
+        _messages.last.role != 'assistant') {
+      return false;
+    }
+    return _messages.last.id == expectedMessageId ||
+        _messages.last.id == _boundRemoteMessageId;
+  }
+
+  /// With [streaming] null, the reply is left running or finished as the
+  /// server's copy of it says (see [_serverReportsRunning]).
+  Future<bool> _refreshReopenedStreamFromServer({
+    required ApiService api,
+    required OpenWebUiCompletionOwner owner,
+    required String expectedLocalMessageId,
+    required bool? streaming,
+    required String source,
+    bool persist = false,
+  }) async {
+    try {
+      _lastReopenedSnapshotAt = DateTime.now();
+      final serverConversation = await api.getConversation(owner.chatId);
+      if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
+        return false;
+      }
+      final adopted = _reconcileReopenedServerSnapshot(
+        _withoutAnswersFinishedHere(serverConversation.messages),
+        expectedLocalMessageId: expectedLocalMessageId,
+        streaming: streaming,
+        source: source,
+      );
+      if (adopted && persist) {
+        schedulePullChatNow(_ref, owner.chatId);
+      }
+      return adopted;
+    } catch (error) {
+      DebugLogger.log(
+        'Reopened stream snapshot failed: $error',
+        scope: 'chat/resume',
+      );
+      return false;
+    }
+  }
+
+  bool _reconcileReopenedServerSnapshot(
+    List<ChatMessage> serverMessages, {
+    required String expectedLocalMessageId,
+    required bool? streaming,
+    required String source,
+  }) {
+    if (serverMessages.isEmpty || _messages.isEmpty) return false;
+
+    if (_hasStreamingAssistant) {
+      // Socket chunks may still be waiting in the coalescing buffer. Fold them
+      // into the comparison state before deciding whether the server snapshot
+      // is newer.
+      _readStreamingMessageComparisonSnapshot(_messages.last.id);
+    }
+    if (_messages.isEmpty || _messages.last.role != 'assistant') return false;
+
+    final localTail = _messages.last;
+    var remoteId = _boundRemoteMessageId;
+    var serverIndex = serverMessages.lastIndexWhere(
+      (message) =>
+          message.role == 'assistant' &&
+          (message.id == localTail.id ||
+              message.id == expectedLocalMessageId ||
+              (remoteId != null && message.id == remoteId)),
+    );
+    if (serverIndex < 0) {
+      final inferredIndex = _inferReopenedRemoteAssistantIndex(
+        serverMessages,
+        localTail: localTail,
+      );
+      if (inferredIndex != null) {
+        remoteId = serverMessages[inferredIndex].id;
+        recordResumeBoundRemoteMessageId(localTail.id, remoteId);
+        serverIndex = inferredIndex;
+      }
+    }
+    if (serverIndex < 0) return false;
+    final live =
+        streaming ?? _serverReportsRunning(serverMessages[serverIndex]);
+    // Open WebUI advances history.currentId on every streamed upsert. The
+    // assistant being resumed must therefore be the fetched active-branch tip;
+    // never mark an older assistant and the current tip as streaming together.
+    if (live && serverIndex != serverMessages.length - 1) return false;
+
+    final authoritativeServerTail = serverMessages[serverIndex];
+    // No task runs for the answer, yet the server's copy is not done: Open
+    // WebUI marks an answer done before its task ends, also when it is
+    // stopped, so the server itself stopped in the middle of it (a restart,
+    // a crash). It never finishes that copy, and keeps no more text than it
+    // had stored, often none.
+    // An answer waiting for a saved tool approval or an `ask_user` answer is
+    // also kept not done with no task, and is not cut off.
+    // Another person's answer runs under a task this account's list never
+    // shows.
+    final cutOff =
+        streaming == false &&
+        _isThisAccountsAnswer(authoritativeServerTail) &&
+        _serverReportsRunning(authoritativeServerTail) &&
+        findPendingOpenWebUiToolPrompt([authoritativeServerTail]) == null &&
+        findPendingOpenWebUiToolPrompt([localTail]) == null;
+    // A cut-off copy is no catching-up frame of what streamed here: whichever
+    // holds more is kept, whether or not one begins as the other does.
+    final keepsLocalText = cutOff
+        ? answerHoldsMoreThan(
+            localTail.content,
+            localTail.output,
+            authoritativeServerTail.content,
+            authoritativeServerTail.output,
+          )
+        : _shouldPreserveLocalAssistantContent(
+            localTail,
+            authoritativeServerTail,
+          );
+    // A failed answer is final however little text it has. Waiting for more
+    // would keep it running, its error unshown, for as long as each poll
+    // brings the same copy.
+    if (!live &&
+        !cutOff &&
+        authoritativeServerTail.error == null &&
+        (authoritativeServerTail.content.trim().isEmpty || keepsLocalText)) {
+      DebugLogger.log(
+        'Deferring reopened completion until the authoritative assistant '
+        'body catches up',
+        scope: 'chat/resume',
+        data: {
+          'messageId': localTail.id,
+          'serverLength': authoritativeServerTail.content.length,
+          'localLength': localTail.content.length,
+        },
+      );
+      return false;
+    }
+
+    final mergedServerMessages = _preserveFreshLocalMessageState(
+      serverMessages,
+    );
+    var serverTail = mergedServerMessages[serverIndex];
+    final foreignLiveBinding =
+        live &&
+        remoteId != null &&
+        serverTail.id == remoteId &&
+        serverTail.id != localTail.id;
+    if (foreignLiveBinding) {
+      // Keep the local widget/transport identity until completion; every live
+      // callback is scoped to it. The final settled snapshot may adopt the
+      // server id once transport ownership is released.
+      serverTail = serverTail.copyWith(id: localTail.id);
+    }
+    serverTail = serverTail.copyWith(isStreaming: live);
+    if (cutOff) {
+      final metadata = <String, dynamic>{...?serverTail.metadata}
+        ..remove(kMessageServerUnfinishedMetadataKey);
+      // Text and output go together: the stored text is read from the output
+      // when there is one.
+      final kept = keepsLocalText ? localTail : authoritativeServerTail;
+      serverTail = serverTail.copyWith(
+        content: kept.content,
+        output: kept.output,
+        error:
+            serverTail.error ??
+            const ChatMessageError(
+              content: TemporaryChatResume.connectionLostMessage,
+            ),
+        metadata: metadata.isEmpty ? null : metadata,
+      );
+    }
+
+    final reconciled = List<ChatMessage>.from(mergedServerMessages);
+    reconciled[serverIndex] = serverTail;
+    // Following another person's reply as the server's copy has it: a newer
+    // reply of theirs that the copy ends on, and reports still running,
+    // shows running too, as on open. That is read from the copy itself, as
+    // `live` is: the merge with local state above may keep a marker the copy
+    // has dropped. (`_withOthersRunningReply` returns the list it is given
+    // when the tail does not run.)
+    final othersNewerReplyRuns =
+        streaming == null &&
+        serverIndex != serverMessages.length - 1 &&
+        !identical(_withOthersRunningReply(serverMessages), serverMessages);
+    if (othersNewerReplyRuns) {
+      reconciled[reconciled.length - 1] = reconciled.last.copyWith(
+        isStreaming: true,
+      );
+    }
+    _messages = List<ChatMessage>.unmodifiable(reconciled);
+    // Stored finished, with the error, so the chat opens on it with Retry,
+    // and the server's copy is given what streamed here when it has less.
+    if (cutOff) {
+      final target = _endedAnswersTarget([serverTail]);
+      if (target != null) unawaited(_storeEndedAnswers(target));
+    }
+
+    if ((live || othersNewerReplyRuns) && _messages.last.role == 'assistant') {
+      _streamingContentTimer?.cancel();
+      _streamingContentTimer = null;
+      _streamingBuffer = StringBuffer(_messages.last.content);
+      _markStreamingBufferChanged();
+      _ref
+          .read(streamingContentProvider.notifier)
+          .set(_messages.last.content.isEmpty ? null : _messages.last.content);
+      _syncStreamingProfileWithState();
+    } else {
+      _clearStreamingBuffer();
+      _clearStreamingContent();
+      _syncStreamingProfileWithState();
+    }
+
+    DebugLogger.log(
+      'Reconciled reopened chat from $source '
+      '(${serverMessages.length} authoritative messages)',
+      scope: 'chat/resume',
+    );
+    return true;
+  }
+
+  int? _inferReopenedRemoteAssistantIndex(
+    List<ChatMessage> serverMessages, {
+    required ChatMessage localTail,
+  }) {
+    final localTailIndex = _messages.length - 1;
+    final localParentId = _durableBranchParentId(_messages, localTailIndex);
+    if (localParentId == null || localParentId.isEmpty) return null;
+
+    int? match;
+    for (var index = 0; index < serverMessages.length; index++) {
+      final message = serverMessages[index];
+      if (message.role != 'assistant' ||
+          message.id == localTail.id ||
+          _durableBranchParentId(serverMessages, index) != localParentId) {
+        continue;
+      }
+      // Ambiguous siblings must wait for a socket binding or an exact ID. A
+      // single assistant with the same durable user-parent is the only safe
+      // foreign-ID mapping after process-local socket state has been lost.
+      if (match != null) return null;
+      match = index;
+    }
+    return match;
+  }
+
+  String? _durableBranchParentId(List<ChatMessage> messages, int messageIndex) {
+    final metadataParent = messages[messageIndex].metadata?['parentId']
+        ?.toString();
+    if (metadataParent != null && metadataParent.isNotEmpty) {
+      return metadataParent;
+    }
+    if (messageIndex <= 0) return null;
+    return messages[messageIndex - 1].id;
+  }
+
+  /// Feature C: subscribe the reopened, server-active chat to the shared
+  /// Socket.IO `events` stream so token deltas render in real time, reusing the
+  /// full `dispatchChatTransport` callback wiring via `isResume: true`.
+  ///
+  /// This is best-effort: it only attaches when a connected socket is present.
+  /// Offline / disconnected opens fall through to the 1s task poll unchanged.
+  /// Registering the socket subscriptions makes [_shouldProtectLocalStreamingState]
+  /// true for the resumed message, which demotes the poll's content-adoption to
+  /// a pure fallback (the socket owns content).
+  Future<void> _attachResumeSocketStream(
+    Conversation conversation,
+    ChatMessage last, {
+    String? taskId,
+  }) async {
+    if (_disposed ||
+        isTemporaryChat(conversation.id) ||
+        !_hasOpenWebUiTaskRecoverableTail(conversation)) {
+      return;
+    }
+    // A genuine local stream already owns this chat — never overwrite it.
+    if (this._shouldProtectLocalStreamingState) {
+      return;
+    }
+    if (last.role != 'assistant') {
+      return;
+    }
+
+    final api = _ref.read(apiServiceProvider);
+    if (api == null) {
+      return;
+    }
+    final socketService = _readOpenWebUiSocketForApi(_ref, api);
+    if (socketService == null || !socketService.isConnected) {
+      // No live socket — rely on the poll fallback (today's behaviour).
+      return;
+    }
+
+    // Resolve a model item for watchdog timing / logging only — resume content
+    // arrives over the socket, so the exact model item is non-critical.
+    final selectedModel = _ref.read(selectedModelProvider);
+    final resolvedModelId = (last.model != null && last.model!.isNotEmpty)
+        ? last.model!
+        : (conversation.model ?? selectedModel?.id ?? '');
+    final modelItem =
+        (selectedModel != null && selectedModel.id == resolvedModelId)
+        ? _buildLocalModelItem(selectedModel)
+        : <String, dynamic>{'id': resolvedModelId, 'name': resolvedModelId};
+
+    DebugLogger.log(
+      'Attaching socket resume stream for in-flight chat',
+      scope: 'chat/resume',
+      data: {'chatId': conversation.id, 'messageId': last.id},
+    );
+
+    final session = ChatCompletionSession.resumeSocket(
+      messageId: last.id,
+      conversationId: conversation.id,
+      // Carry the discovered task id so dispatchChatTransport writes stoppable
+      // task metadata onto the resumed message (stop/delete can cancel the
+      // server task, not just the local socket subscription).
+      taskId: taskId,
+    );
+    final resumeOwner = captureOpenWebUiCompletionOwner(
+      _ref,
+      chatId: conversation.id,
+      api: api,
+    );
+
+    try {
+      await dispatchChatTransport(
+        ref: _ref,
+        session: session,
+        assistantMessageId: last.id,
+        modelId: resolvedModelId,
+        modelItem: modelItem,
+        activeConversationId: conversation.id,
+        api: api,
+        socketService: socketService,
+        workerManager: _ref.read(workerManagerProvider),
+        webSearchEnabled: false,
+        imageGenerationEnabled: false,
+        isBackgroundFlow: false,
+        modelUsesReasoning: _modelUsesReasoning(resolvedModelId),
+        toolsEnabled: false,
+        isTemporary: false,
+        isResume: true,
+        messageNotifier: this,
+        ownsActiveConversation: () =>
+            activeOpenWebUiChatIdForMutation(_ref, resumeOwner) != null,
+        ownsPendingPlaceholder: () =>
+            _hasStreamingAssistant &&
+            _stillOwnsReopenedTail(resumeOwner, last.id),
+        viaTether: answerViaTether(last),
+      );
+    } catch (error) {
+      DebugLogger.log(
+        'Socket resume attachment failed: $error',
+        scope: 'chat/resume',
+      );
+    }
+  }
+}
