@@ -197,15 +197,53 @@ final class CalendarWire implements HttpClientAdapter {
   /// Holds agenda reads until completed, as on a slow connection.
   Completer<void>? holdAgenda;
 
-  /// Fails every agenda read, as when the server cannot be reached.
+  /// Fails every agenda read (not a tapped alert's lookup), as when the
+  /// server cannot be reached.
   bool failAgenda = false;
 
   /// Fails the one-minute reads that find a tapped alert's occurrence, as
   /// when the connection drops once the agenda has loaded.
   bool failLookups = false;
 
-  /// Holds those reads until completed.
+  /// Holds those reads until completed; completed with an error, it fails
+  /// them.
   Completer<void>? holdLookups;
+
+  /// How many of those reads were answered, failed ones included, and who
+  /// waits for a count.
+  int lookupsAnswered = 0;
+
+  /// How many of those reads reached the wire.
+  int lookupsAsked = 0;
+  final _lookupWaiters = <({int count, Completer<void> done})>[];
+
+  /// Completes once [count] of those reads were answered.
+  Future<void> lookupAnswered(int count) {
+    if (lookupsAnswered >= count) return Future.value();
+    final done = Completer<void>();
+    _lookupWaiters.add((count: count, done: done));
+    return done.future;
+  }
+
+  /// Runs the frame that starts a lookup and the fake time its answer
+  /// takes, then checks that exactly [count] were answered.
+  Future<void> answerLookups(WidgetTester tester, int count) async {
+    var answered = false;
+    unawaited(lookupAnswered(count).then((_) => answered = true));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(answered, isTrue, reason: 'occurrence reads answered');
+    expect(lookupsAnswered, count);
+  }
+
+  void _answerLookup() {
+    lookupsAnswered++;
+    _lookupWaiters.removeWhere((waiter) {
+      if (waiter.count > lookupsAnswered) return false;
+      waiter.done.complete();
+      return true;
+    });
+  }
 
   /// Holds reads of an event's own record until completed.
   Completer<void>? holdEventReads;
@@ -276,13 +314,26 @@ final class CalendarWire implements HttpClientAdapter {
     }
     if (path == '/api/v1/calendars/events') {
       await holdAgenda?.future;
-      if (failAgenda) return _json({'detail': 'Unavailable'}, 500);
       final query = options.uri.queryParameters;
-      if (DateTime.parse(query['end']!)
+      final lookup =
+          DateTime.parse(query['end']!)
               .difference(DateTime.parse(query['start']!)) <=
-          const Duration(minutes: 1)) {
-        await holdLookups?.future;
-        if (failLookups) return _json({'detail': 'Unavailable'}, 500);
+          const Duration(minutes: 1);
+      if (failAgenda && !lookup) {
+        return _json({'detail': 'Unavailable'}, 500);
+      }
+      if (lookup) {
+        lookupsAsked++;
+        try {
+          try {
+            await holdLookups?.future;
+          } catch (_) {
+            return _json({'detail': 'Unavailable'}, 500);
+          }
+          if (failLookups) return _json({'detail': 'Unavailable'}, 500);
+        } finally {
+          _answerLookup();
+        }
       }
       final ids = options.uri.queryParameters['calendar_ids']?.split(',');
       final listed = [

@@ -43,6 +43,10 @@ enum SignInFailure {
   /// The account waits for an administrator's approval.
   accountPendingApproval,
 
+  /// An administrator archived the account (Open WebUI 0.14.1 and later):
+  /// it cannot sign in until it is restored.
+  accountArchived,
+
   /// An API key (`sk-…`) was given where a session token is needed.
   apiKeyNotSupported,
 
@@ -94,6 +98,24 @@ const String openWebUiAppSessionsDisabledMessage =
 /// older than its few minutes allow.
 const String openWebUiSignInTooOldMessage = 'openWebUiSignInTooOld';
 
+/// The message the manager gives a sign-in Open WebUI refused because an
+/// administrator archived the account.
+const String openWebUiAccountArchivedMessage = 'accountArchived';
+
+/// Open WebUI's `ERROR_MESSAGES.ACCESS_PROHIBITED` (`constants.py`), which
+/// its password and LDAP sign-in answer (403) for an archived account only
+/// (`create_signin_response`, `ldap_auth`, 0.14.1 and later). Other routes
+/// answer it for other refusals, such as an API key kept from a route.
+const String _openWebUiAccessProhibited =
+    'You do not have permission to access this resource. Please contact your '
+    'administrator for assistance.';
+
+/// The routes whose 403 [_openWebUiAccessProhibited] is an archived account.
+const List<String> _passwordSignInPaths = [
+  '/api/v1/auths/signin',
+  '/api/v1/auths/ldap',
+];
+
 /// Reads a failed sign-in's [error]: an `AuthState.error`, or the text of
 /// the exception a sign-in threw (a raw `SocketException` or timeout reads
 /// as the manager's own phrase for it would).
@@ -118,6 +140,9 @@ SignInFailure classifySignInFailure(String error) {
   }
   if (error.contains('accountPendingApproval')) {
     return SignInFailure.accountPendingApproval;
+  }
+  if (error.contains(openWebUiAccountArchivedMessage)) {
+    return SignInFailure.accountArchived;
   }
   if (error.contains('apiKeyNotSupported')) {
     return SignInFailure.apiKeyNotSupported;
@@ -187,6 +212,12 @@ String safeLoginFailureMessage(Object error, {bool credentialRequest = false}) {
   }
   if (statusCode == 403 && responseDetail == 'reauthentication_required') {
     return openWebUiSignInTooOldMessage;
+  }
+  if (statusCode == 403 &&
+      responseDetail == _openWebUiAccessProhibited &&
+      error is DioException &&
+      _passwordSignInPaths.any(error.requestOptions.uri.path.endsWith)) {
+    return openWebUiAccountArchivedMessage;
   }
   if (text.contains('twostepverificationrequired')) {
     return 'twoStepVerificationRequired';

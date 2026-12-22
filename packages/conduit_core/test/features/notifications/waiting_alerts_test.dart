@@ -595,13 +595,61 @@ void main() {
         pending.setAll(const {});
         async.elapse(const Duration(minutes: 1));
         check(withdrawn).isEmpty();
-        pending.setAll({'chat-old', 'chat-1'}, since: pending.mark());
+        // A prompt opens before any list comes, and a second clear follows:
+        // it answers nothing either.
+        pending.set('chat-2', pending: true);
+        async.elapse(WaitingAlerts.defaultGrace);
+        check(raised).length.equals(2);
+        // An event that changes nothing comes in between.
+        pending.set('chat-gone', pending: false);
+        pending.setAll(const {});
         async.elapse(const Duration(minutes: 1));
-        check(raised).length.equals(1);
+        check(withdrawn).isEmpty();
+        pending.setAll({'chat-old', 'chat-1', 'chat-2'}, since: pending.mark());
+        async.elapse(const Duration(minutes: 1));
+        check(raised).length.equals(2);
         check(withdrawn).isEmpty();
 
         pending.setAll(const {});
         pending.setAll({'chat-old'}, since: pending.mark());
+        check(
+          withdrawn,
+        ).unorderedEquals([for (final alert in raised) alert.dedupKey]);
+      });
+    });
+
+    test('a prompt held across a clear ends when the server says again that '
+        'it waits and then that it is answered', () {
+      fakeAsync((async) {
+        final (:raised, :withdrawn) = alerting();
+        final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+        pending.setAll({'chat-old'}, since: pending.mark());
+        pending.set('chat-1', pending: true);
+        async.elapse(WaitingAlerts.defaultGrace);
+        pending.setAll(const {});
+        check(withdrawn).isEmpty();
+
+        pending.set('chat-1', pending: true);
+        check(withdrawn).isEmpty();
+        pending.set('chat-1', pending: false);
+        check(withdrawn).deepEquals([raised.single.dedupKey]);
+      });
+    });
+
+    // Open WebUI 0.13's `chat:active` with `pending_approval: false` after a
+    // clear: the list already left the chat out, so only the event says.
+    test('a prompt held across a clear ends when the server says only that '
+        'it is answered', () {
+      fakeAsync((async) {
+        final (:raised, :withdrawn) = alerting();
+        final pending = container.read(pendingApprovalChatIdsProvider.notifier);
+        pending.setAll({'chat-old'}, since: pending.mark());
+        pending.set('chat-1', pending: true);
+        async.elapse(WaitingAlerts.defaultGrace);
+        pending.setAll(const {});
+        check(withdrawn).isEmpty();
+
+        pending.set('chat-1', pending: false);
         check(withdrawn).deepEquals([raised.single.dedupKey]);
       });
     });

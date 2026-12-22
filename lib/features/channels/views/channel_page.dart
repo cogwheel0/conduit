@@ -190,8 +190,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     bool invalidateThread = true,
   }) {
     _operationGeneration += 1;
-    // A thread read for the channel or owner being left opens nothing.
-    _threadTargetGeneration += 1;
+    // What was open or asked for in the channel or owner left shows nothing.
+    _forgetThreadTargets();
     final threadParent = _threadParent;
     if (invalidateThread && threadParent != null) {
       ref.invalidate(threadMessagesProvider(channelId, threadParent.id));

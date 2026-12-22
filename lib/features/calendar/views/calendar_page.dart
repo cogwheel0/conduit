@@ -236,13 +236,23 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
   bool _openedEvent = false;
   bool _openingEvent = false;
 
+  /// Whether a reason to read [_CalendarAgenda.openEvent] again came while
+  /// a read was out: run once that read fails.
+  bool _retryEvent = false;
+
   /// Opens [_CalendarAgenda.openEvent], read from the server for its own
-  /// account whatever range or calendars the agenda shows. A read that
-  /// fails is tried again with the next agenda, or when the connection comes
-  /// back.
+  /// account whatever range or calendars the agenda shows, without waiting
+  /// for the agenda. A read that fails is tried again with the next agenda,
+  /// or when the connection comes back, even when either came while it was
+  /// out.
   Future<void> _openRequestedEvent() async {
     final request = widget.openEvent;
-    if (request == null || _openedEvent || _openingEvent) return;
+    if (request == null || _openedEvent) return;
+    if (_openingEvent) {
+      _retryEvent = true;
+      return;
+    }
+    _retryEvent = false;
     final owner = _notifier.captureOwner();
     if (owner == null) return;
     if (owner.accountId != request.accountId) {
@@ -265,9 +275,12 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     } on CalendarOwnerChangedException {
       _openedEvent = true;
     } catch (_) {
-      // Tried again by the next build.
+      // Tried again by the next build, or now when one asked meanwhile.
     } finally {
       _openingEvent = false;
+    }
+    if (_retryEvent && !_openedEvent && mounted) {
+      unawaited(_openRequestedEvent());
     }
   }
 
@@ -278,7 +291,7 @@ class _CalendarAgendaState extends ConsumerState<_CalendarAgenda> {
     ref.watch(calendarClockProvider);
     final state = ref.watch(calendarAgendaProvider);
     final data = state.asData?.value;
-    if (data != null && widget.openEvent != null && !_openedEvent) {
+    if (widget.openEvent != null && !_openedEvent) {
       ref.watch(isOnlineProvider);
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => unawaited(_openRequestedEvent()),

@@ -150,6 +150,10 @@ abstract final class ConduitErrorCodes {
   /// session, an API key), and the one it has is older: sign in again.
   static const String signInTooOld = 'auth.signInTooOld';
   static const String pendingApproval = 'auth.pendingApproval';
+
+  /// An administrator archived the account (Open WebUI 0.14.1 and later): it
+  /// cannot sign in until it is restored.
+  static const String accountArchived = 'auth.accountArchived';
   static const String apiKeyNotSupported = 'auth.apiKeyNotSupported';
   static const String apiKeyNoLongerSupported = 'auth.apiKeyNoLongerSupported';
   static const String tokenTooShort = 'auth.tokenTooShort';

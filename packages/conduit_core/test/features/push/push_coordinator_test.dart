@@ -26,12 +26,14 @@ import 'package:conduit_core/ports/push_platform_port.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 part 'support/push_coordinator_harness.dart';
 part 'support/push_coordinator_watch_tests.dart';
 part 'support/push_coordinator_waiting_tests.dart';
+part 'support/push_coordinator_lost_keys_tests.dart';
 
 void main() {
   late _Harness h;
@@ -1828,6 +1830,7 @@ void main() {
 
   _hermesWatchClientTests();
   _hermesWaitingTests();
+  _lostKeysTests();
 
   group('Hermes', () {
     test('nothing is watched while push is off', () async {

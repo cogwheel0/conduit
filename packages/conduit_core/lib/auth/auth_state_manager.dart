@@ -5277,6 +5277,7 @@ class AuthStateManager extends _$AuthStateManager {
           _logAuthenticationFailure('wipe-session-read-failed', error);
         }
       }
+      _takeUpWipedRenewal(ending, logoutApi, wipedAccountId);
       // Fence restoration durably before the remote request. The live client
       // keeps its credentials long enough to call the server logout endpoint,
       // but a process death from this point onward restarts signed out.
@@ -5292,21 +5293,20 @@ class AuthStateManager extends _$AuthStateManager {
         Error.throwWithStackTrace(error, stackTrace);
       }
 
-      // Call server logout if possible. A client holding no bearer sends
-      // nothing (its interceptor refuses the request): the saved token, if
-      // storage keeps one, is sent through `tellServerOnce` instead.
-      if (logoutApi != null && logoutToken != null && logoutToken.isNotEmpty) {
+      // The client ends the session only with its newest token; otherwise
+      // `tellServerOnce` does (the order: see `_takeUpWipedRenewal`).
+      if (_wipeEndsWithClient(ending, logoutApi, logoutToken)) {
         try {
           // Once dispatched, the server may revoke the session even if the
           // client times out, is disposed, or never receives the response.
           // Treat this exact bearer as possibly revoked from this point on.
           remoteLogoutAttempted = true;
           _recentlyRevokedTokens.remove(logoutToken);
-          _recentlyRevokedTokens.add(logoutToken);
+          _recentlyRevokedTokens.add(logoutToken!);
           if (_recentlyRevokedTokens.length > 8) {
             _recentlyRevokedTokens.removeAt(0);
           }
-          await logoutApi
+          await logoutApi!
               .logout(authSnapshot: logoutAuthSnapshot)
               .timeout(_signOutServerLimit);
         } catch (e) {
@@ -5350,6 +5350,7 @@ class AuthStateManager extends _$AuthStateManager {
         }
       }
     } finally {
+      if (endedSession() != null) await tellServerOnce();
       if (tailscaleStoppedForWipe && !tailscaleWiped) {
         unawaited(
           ref

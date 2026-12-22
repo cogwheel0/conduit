@@ -11,6 +11,8 @@ import 'package:conduit_core/features/hermes/services/hermes_json_guard.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
+import '../../support/on_fake_time.dart';
+
 const _chunkSize = 64 * 1024;
 
 /// A gateway answering every request with [status] and a body of [chunks]
@@ -20,11 +22,15 @@ final class _ChunkedGateway implements HttpClientAdapter {
     this.status = 200,
     required this.chunks,
     this.text,
+    this.chunkGap = Duration.zero,
+    this.chunkSize = _chunkSize,
   });
 
   final int status;
   final int chunks;
   final String? text;
+  final Duration chunkGap;
+  final int chunkSize;
   int sent = 0;
 
   /// Whether the client cancelled the request.
@@ -46,9 +52,9 @@ final class _ChunkedGateway implements HttpClientAdapter {
       for (var i = 0; i < chunks && !cancelled; i++) {
         // As a network would: a chunk at a time, so a reader that stops
         // stops the rest.
-        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(chunkGap);
         sent++;
-        yield Uint8List(_chunkSize)..fillRange(0, _chunkSize, 0x61);
+        yield Uint8List(chunkSize)..fillRange(0, chunkSize, 0x61);
       }
     }
 
@@ -120,6 +126,22 @@ void main() {
     check(gateway.cancelled).isTrue();
     await Future<void>.delayed(const Duration(milliseconds: 20));
     check(gateway.sent).isLessThan(gateway.chunks);
+  });
+
+  test('a body that trickles in is given up and its download cancelled', () {
+    onFakeTime(() async {
+      final gateway = _ChunkedGateway(
+        chunks: 1 << 30,
+        chunkGap: const Duration(seconds: 1),
+        chunkSize: 1,
+      );
+      final service = _tokenService(gateway);
+      await check(
+        service.dashboardRequest('GET', '/api/x'),
+      ).throws<DioException>();
+      await pumpEventQueue();
+      check(gateway.cancelled).isTrue();
+    });
   });
 
   test('a body through the dashboard sign-in has the limit too', () async {
