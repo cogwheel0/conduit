@@ -103,6 +103,120 @@ void main() {
         .equals(SignInFailure.failed);
   });
 
+  // Open WebUI 0.14.1 and later refuse an archived account's sign-in with
+  // a 403 whose detail is its stock "access prohibited" sentence: on the
+  // password and LDAP routes nothing else answers that. Every other route
+  // answers an archived account as it answers a bad token, and stays so.
+  test('reads each route\'s answer as Open WebUI words it', () {
+    const prohibited =
+        'You do not have permission to access this resource. Please contact '
+        'your administrator for assistance.';
+    const invalidCred =
+        'The email or password provided is incorrect. Please check for typos '
+        'and try logging in again.';
+    const invalidToken =
+        'Your session has expired or the token is invalid. Please sign in '
+        'again.';
+    const restricted =
+        'The requested action has been restricted as a security measure.';
+    for (final (path, status, detail, credentials, failure) in [
+      // Archived, the right password or a directory that knows them.
+      (
+        '/api/v1/auths/signin',
+        403,
+        prohibited,
+        true,
+        SignInFailure.accountArchived,
+      ),
+      (
+        '/api/v1/auths/ldap',
+        403,
+        prohibited,
+        true,
+        SignInFailure.accountArchived,
+      ),
+      // Under a server's own path.
+      (
+        '/owui/api/v1/auths/signin',
+        403,
+        prohibited,
+        true,
+        SignInFailure.accountArchived,
+      ),
+      // A wrong password, archived or not.
+      (
+        '/api/v1/auths/signin',
+        400,
+        invalidCred,
+        true,
+        SignInFailure.invalidCredentials,
+      ),
+      // Password sign-in turned off.
+      (
+        '/api/v1/auths/signin',
+        403,
+        restricted,
+        true,
+        SignInFailure.invalidCredentials,
+      ),
+      // A pasted token or API key, archived or not.
+      (
+        '/api/v1/auths/',
+        401,
+        invalidToken,
+        false,
+        SignInFailure.invalidCredentials,
+      ),
+      // An API key kept from a route it may not use: not archived.
+      (
+        '/api/v1/auths/',
+        403,
+        prohibited,
+        false,
+        SignInFailure.invalidCredentials,
+      ),
+      (
+        '/api/v1/auths/',
+        403,
+        prohibited,
+        true,
+        SignInFailure.invalidCredentials,
+      ),
+      // A session's renewal or a browser sign-in's code, archived or not.
+      (
+        '/api/v1/sessions/refresh',
+        401,
+        'Sign in again.',
+        true,
+        SignInFailure.invalidCredentials,
+      ),
+      (
+        '/api/v1/sessions/exchange',
+        401,
+        'Sign in again.',
+        true,
+        SignInFailure.invalidCredentials,
+      ),
+    ]) {
+      final refused = DioException(
+        requestOptions: RequestOptions(path: path),
+        response: Response(
+          requestOptions: RequestOptions(path: path),
+          statusCode: status,
+          data: {'detail': detail},
+        ),
+      );
+      final words = safeLoginFailureMessage(
+        refused,
+        credentialRequest: credentials,
+      );
+      check(
+        because: '$path $status $detail',
+        classifySignInFailure('Exception: $words'),
+      ).equals(failure);
+    }
+  });
+
   group('jwtSignInTokenProblem', () {
     test('asks for a token when none was given', () {
       check(jwtSignInTokenProblem(null)).equals(JwtTokenProblem.missing);

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 
@@ -322,6 +323,7 @@ final class OpenWebUiPushBackend implements PushBackend {
               item is Map &&
               item['sid'] == subscription.sid &&
               item['endpoint'] == subscription.endpoint &&
+              _sameEvents(item['events'], subscription.events) &&
               (testNonce == null ||
                   (item['test'] is Map && item['test']['nonce'] == testNonce)),
         );
@@ -333,6 +335,10 @@ final class OpenWebUiPushBackend implements PushBackend {
     });
     return testNonce == null ? null : const PushTestDispatch();
   }
+
+  static bool _sameEvents(Object? stored, List<String> wanted) =>
+      stored is List &&
+      const SetEquality<Object?>().equals(stored.toSet(), wanted.toSet());
 
   @override
   Future<void> unsubscribe(String sid) => _guard(() async {

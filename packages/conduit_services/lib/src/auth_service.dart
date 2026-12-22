@@ -546,6 +546,7 @@ final class AuthService {
     SignInFailure.apiKeyNoLongerSupported =>
       ConduitErrorCodes.apiKeyNoLongerSupported,
     SignInFailure.ldapNotEnabled => ConduitErrorCodes.ldapNotEnabled,
+    SignInFailure.accountArchived => ConduitErrorCodes.accountArchived,
     SignInFailure.invalidCredentials => ConduitErrorCodes.invalidCredentials,
     SignInFailure.serverRedirect => ConduitErrorCodes.serverRedirect,
     SignInFailure.tailscaleAlwaysNotConnected ||
@@ -1054,7 +1055,8 @@ final class AuthService {
           when failure == SignInFailure.browserSignInSessionExpired ||
               failure == SignInFailure.openWebUiSessionEnded ||
               failure == SignInFailure.openWebUiAppSessionsDisabled ||
-              failure == SignInFailure.openWebUiSignInTooOld =>
+              failure == SignInFailure.openWebUiSignInTooOld ||
+              failure == SignInFailure.accountArchived =>
         _signInFailureCode(failure),
       _ => ConduitErrorCodes.invalidCredentials,
     },

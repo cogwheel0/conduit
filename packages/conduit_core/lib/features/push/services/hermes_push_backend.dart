@@ -144,6 +144,10 @@ final class HermesDesktopDashboardClient implements HermesDashboardClient {
 
 /// Push through the Hermes `conduit` plugin.
 sealed class HermesPushBackend implements PushBackend {
+  /// How long reading Hermes's own version may take, body included: a
+  /// probe runs under its connection's setup lock.
+  static const Duration versionReadDeadline = Duration(seconds: 15);
+
   /// The `hermes plugins install` command for this connection, or null
   /// when its profile is not one a command can name.
   String? get installCommand;
@@ -279,20 +283,31 @@ final class HermesApiPushBackend extends HermesPushBackend {
   String? get installCommand =>
       hermesPluginInstallCommand(profile: hermesApiProfile(_root));
 
+  /// How long an op may take, its answer's body included: setup sends them
+  /// under its connection's lock.
+  static const Duration opDeadline = Duration(seconds: 30);
+
   Future<(int, Map<String, Object?>)> _post(Map<String, Object?> body) async {
+    // An answer too slow or past the size limit stops downloading.
+    final cancel = CancelToken();
     try {
-      final response = await _dio.post<ResponseBody>(
-        '$_root/api/platforms/conduit/events',
-        data: jsonEncode(body),
-        options: Options(contentType: Headers.jsonContentType),
-      );
-      return (
-        response.statusCode ?? 0,
-        HermesPushBackend._json(await _readBounded(response.data)),
-      );
+      return await () async {
+        final response = await _dio.post<ResponseBody>(
+          '$_root/api/platforms/conduit/events',
+          data: jsonEncode(body),
+          cancelToken: cancel,
+          options: Options(contentType: Headers.jsonContentType),
+        );
+        return (
+          response.statusCode ?? 0,
+          HermesPushBackend._json(await _readBounded(response.data)),
+        );
+      }().timeout(opDeadline);
     } on PushBackendException {
+      if (!cancel.isCancelled) cancel.cancel();
       rethrow;
     } on Exception {
+      if (!cancel.isCancelled) cancel.cancel();
       // Dio's errors, and the connection failing while the body comes in.
       throw const PushBackendException(
         PushFailure(PushFailureReason.serverUnreachable),
@@ -320,21 +335,25 @@ final class HermesApiPushBackend extends HermesPushBackend {
   }
 
   /// The version Hermes reports on `GET /health` (mirrored under a
-  /// `/p/<profile>` prefix), or null when it can't be read.
+  /// `/p/<profile>` prefix), or null when it can't be read within
+  /// [HermesPushBackend.versionReadDeadline]: a probe runs under its connection's setup lock.
   Future<String?> _hermesVersion() async {
-    // A body nobody reads, refused or past the size limit, stops downloading.
+    // A body nobody reads, refused, past the size limit or too slow, stops
+    // downloading.
     final cancel = CancelToken();
     try {
-      final response = await _dio.get<ResponseBody>(
-        '$_root/health',
-        cancelToken: cancel,
-      );
-      if ((response.statusCode ?? 0) != 200) {
-        cancel.cancel();
-        return null;
-      }
-      final json = HermesPushBackend._json(await _readBounded(response.data));
-      return json['version']?.toString();
+      return await () async {
+        final response = await _dio.get<ResponseBody>(
+          '$_root/health',
+          cancelToken: cancel,
+        );
+        if ((response.statusCode ?? 0) != 200) {
+          cancel.cancel();
+          return null;
+        }
+        final json = HermesPushBackend._json(await _readBounded(response.data));
+        return json['version']?.toString();
+      }().timeout(HermesPushBackend.versionReadDeadline);
     } on Object {
       if (!cancel.isCancelled) cancel.cancel();
       return null;
@@ -547,10 +566,14 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
   }
 
   /// The version the dashboard reports on its public `GET /api/status`, or
-  /// null when it can't be read.
+  /// null when it can't be read within
+  /// [HermesPushBackend.versionReadDeadline].
   Future<String?> _hermesVersion() async {
     try {
-      final status = await _request('GET', '/api/status');
+      final status = await _request(
+        'GET',
+        '/api/status',
+      ).timeout(HermesPushBackend.versionReadDeadline);
       if (!status.ok) return null;
       return HermesPushBackend._json(status.body)['version']?.toString();
     } on Object {

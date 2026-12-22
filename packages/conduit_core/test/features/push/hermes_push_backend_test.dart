@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart'
@@ -12,6 +13,8 @@ import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
+
+import '../../support/on_fake_time.dart';
 
 const _subscription = PushServerSubscription(
   sid: 'AAAAAAAAAAAAAAAAAAAAAA',
@@ -149,6 +152,29 @@ void main() {
       check(gateway.healthCancelled).isTrue();
     });
 
+    test('a health answer that trickles in is given up and cancelled', () {
+      onFakeTime(() async {
+        gateway.healthTrickles = true;
+        final probe = await backend.probe();
+        check(probe.isReady).isTrue();
+        check(probe.serverVersion).isNull();
+        await pumpEventQueue();
+        check(gateway.healthCancelled).isTrue();
+      });
+    });
+
+    test('an op answer that trickles in is given up and cancelled', () {
+      onFakeTime(() async {
+        gateway.opTrickles = true;
+        final probe = await backend.probe();
+        check(probe.outcome).equals(PushProbeOutcome.failed);
+        check(probe.failure?.reason)
+            .equals(PushFailureReason.serverUnreachable);
+        await pumpEventQueue();
+        check(gateway.opCancelled).isTrue();
+      });
+    });
+
     test('hello: 503 means the plugin is missing or not loaded', () async {
       gateway.status = 503;
       gateway.code = 'platform_unavailable';
@@ -282,6 +308,15 @@ void main() {
       check(probe.serverVersion).equals('0.21.6');
       check(dashboard.calls)
           .deepEquals(['GET /api/plugins/conduit/v1/hello', 'GET /api/status']);
+    });
+
+    test("a Hermes version that doesn't come is given up", () {
+      onFakeTime(() async {
+        dashboard.statusHangs = true;
+        final probe = await backend.probe();
+        check(probe.isReady).isTrue();
+        check(probe.serverVersion).isNull();
+      });
     });
 
     test(
@@ -520,6 +555,14 @@ final class _Gateway implements HttpClientAdapter {
   int healthStatus = 200;
   bool healthCancelled = false;
 
+  /// Whether `/health` sends its body a byte a second, without end.
+  bool healthTrickles = false;
+
+  /// Whether an op's answer comes a byte a second, without end, and whether
+  /// its request was cancelled.
+  bool opTrickles = false;
+  bool opCancelled = false;
+
   List<String> get ops => [for (final body in bodies) body['op'] as String];
 
   @override
@@ -537,10 +580,31 @@ final class _Gateway implements HttpClientAdapter {
     }
     if (options.method == 'GET' && options.path.endsWith('/health')) {
       unawaited(cancelFuture?.then((_) => healthCancelled = true));
+      if (healthTrickles) {
+        Stream<Uint8List> body() async* {
+          while (!healthCancelled) {
+            await Future<void>.delayed(const Duration(seconds: 1));
+            yield Uint8List.fromList(' '.codeUnits);
+          }
+        }
+
+        return ResponseBody(body(), 200);
+      }
       return _json({'status': 'ok', 'version': '0.21.6'}, healthStatus);
     }
     final body = jsonDecode(options.data as String) as Map<String, dynamic>;
     bodies.add(body);
+    if (opTrickles) {
+      unawaited(cancelFuture?.then((_) => opCancelled = true));
+      Stream<Uint8List> trickle() async* {
+        while (!opCancelled) {
+          await Future<void>.delayed(const Duration(seconds: 1));
+          yield Uint8List.fromList(' '.codeUnits);
+        }
+      }
+
+      return ResponseBody(trickle(), 200);
+    }
     if (plainBody != null) return ResponseBody.fromString(plainBody!, status);
     if (status != 200) {
       return _json({
@@ -590,6 +654,9 @@ final class _Dashboard implements HermesDashboardClient {
   bool signedOut = false;
   bool unavailable = false;
   bool gatewayIsRunning = false;
+
+  /// Whether `/api/status` never answers.
+  bool statusHangs = false;
   HermesDashboardResponse installResponse = const HermesDashboardResponse(
     200,
     '{"ok":true,"plugin_name":"conduit","enabled":true}',
@@ -615,6 +682,9 @@ final class _Dashboard implements HermesDashboardClient {
         : '?${query.entries.map((e) => '${e.key}=${e.value}').join('&')}';
     calls.add('$method $path$suffix');
     if (body != null) bodies.add(body);
+    if (statusHangs && path == '/api/status') {
+      return Completer<HermesDashboardResponse>().future;
+    }
     return switch (path) {
       '/api/plugins/conduit/v1/hello' => hello,
       '/api/status' => const HermesDashboardResponse(
