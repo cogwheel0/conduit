@@ -91,7 +91,8 @@ FileRefusal? fileRefusalOf(Object error) =>
 
 /// [refusal] in English, for what has room for text alone: an answer's stored
 /// error, which Open WebUI's own pages show too, and a queue told over the
-/// protocol. A UI words a refusal itself, in the app's language.
+/// protocol beside its
+/// code. A UI words a refusal itself, in the app's language.
 String fileRefusalStoredText(FileRefusal refusal) {
   final words = CoreStrings.of('en');
   final name = refusal.name ?? words.attachmentLabel;

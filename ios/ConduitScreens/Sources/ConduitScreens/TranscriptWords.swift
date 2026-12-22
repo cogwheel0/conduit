@@ -137,6 +137,13 @@ public struct TranscriptWords {
     }
   }
 
+  /// Why a queue's batch was refused (`QueueState.refusalArgs`): in the app's
+  /// words for a reason it knows, else `text`, the send's own.
+  public func queueRefusal(args: [String: String]?, text: String?) -> String? {
+    guard let args, args["reason"] == "fileRefused" else { return text }
+    return fileRefusal(args["refusal"] ?? "", name: args["name"], limit: args["limit"].flatMap(Int.init)) ?? text
+  }
+
   /// Why a file was not taken, by the core's `FileRefusalReason`; nil for a
   /// reason this build does not know.
   public func fileRefusal(_ reason: String, name: String? = nil, limit: Int? = nil) -> String? {

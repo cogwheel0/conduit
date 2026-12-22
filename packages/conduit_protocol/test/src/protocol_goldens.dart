@@ -6743,6 +6743,38 @@ const Map<String, String> protocolGoldens = <String, String>{
   "firstInSession": false
 }''',
 
+  'queueStateFileRefused': r'''
+{
+  "chatId": "chat-7c1f0b2a",
+  "drafts": [
+    {
+      "id": "draft-4",
+      "text": "And the west side?",
+      "files": [],
+      "context": [],
+      "frozen": false,
+      "attachments": [],
+      "readiness": "ready"
+    }
+  ],
+  "phase": "idle",
+  "admissionFailed": true,
+  "refusal": "tides.txt is larger than 8 MB. Attach a smaller file.",
+  "refusalArgs": {
+    "reason": "fileRefused",
+    "refusal": "fileTooLarge",
+    "name": "tides.txt",
+    "limit": "8"
+  },
+  "held": false,
+  "sendNowOffered": false,
+  "offer": false,
+  "answering": false,
+  "stop": false,
+  "hermes": "none",
+  "firstInSession": false
+}''',
+
   'queueAdd': r'''
 {
   "chatId": "chat-7c1f0b2a",

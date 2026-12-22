@@ -39,7 +39,8 @@ string, on every platform, to draw a page it knows nothing about.
 - A refused file is worded from the same table, in English only
   (`fileRefusalStoredText`), where there is room for text and nothing else: an
   answer's stored error, which Open WebUI's own pages show too, and a queue's
-  refusal in the protocol. The app words both itself wherever it has the code.
+  refusal in the protocol, beside its code, for a UI that does not know the
+  code. A UI words both itself wherever it can.
 - Do not widen the exception. Errors, questions and everything outside
   `settingsPages.*` still travel as keys and codes.
 

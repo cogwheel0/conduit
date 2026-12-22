@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use conduit_protocol::ModelList;
+use conduit_protocol::{ModelList, QueueState};
 
 use crate::l10n::L10n;
 use crate::stores::chat::ChatAction;
@@ -56,6 +56,18 @@ pub fn send_failure_text(
             .unwrap_or_else(|| super::failure_text(ChatAction::Send, reason, l10n)),
         _ => super::failure_text(ChatAction::Send, reason, l10n),
     }
+}
+
+/// Why a queue's batch was refused: in the app's words for a reason it knows
+/// (`QueueState::refusal_args`), else the send's own.
+pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
+    queue
+        .refusal_args
+        .as_ref()
+        .filter(|args| args.get("reason").map(String::as_str) == Some("fileRefused"))
+        .and_then(|args| file_refusal_text(args, l10n))
+        .or_else(|| queue.refusal.clone())
+        .unwrap_or_else(|| l10n.queued_drafts_send_failed())
 }
 
 /// Why a file was not taken: `args.refusal` is the core's
@@ -115,4 +127,39 @@ fn model_names(ids: Option<&str>, models: Option<&ModelList>, l10n: &L10n) -> (S
         None => String::new(),
     };
     (listed, count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stores::chat::empty_queue;
+
+    #[test]
+    fn a_queues_refused_file_is_said_here_and_an_unknown_reason_in_the_sends_words() {
+        let l10n = L10n::new("pl");
+        let said = |args: &[(&str, &str)]| {
+            let mut queue = empty_queue("c1".into());
+            queue.refusal = Some("Sent as text".into());
+            queue.refusal_args = Some(
+                args.iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+            );
+            queue_refusal_text(&queue, &l10n)
+        };
+        assert_eq!(
+            said(&[
+                ("reason", "fileRefused"),
+                ("refusal", "fileTooLarge"),
+                ("name", "tides.txt"),
+                ("limit", "8"),
+            ]),
+            l10n.file_refusal_file_too_large("tides.txt", 8)
+        );
+        assert_eq!(
+            said(&[("reason", "fileRefused"), ("refusal", "aLaterReason")]),
+            "Sent as text"
+        );
+        assert_eq!(said(&[("reason", "aLaterKind")]), "Sent as text");
+    }
 }

@@ -384,8 +384,10 @@ public final class ChatQueueModel {
 /// messages", by the queue's state.
 public enum QueueLine: Equatable, Sendable {
   case sending
-  /// The batch was refused: in the send's own words when it has them.
-  case refused(String?)
+  /// The batch was refused: `args` names why where the core has a reason,
+  /// and `text` says it in the send's own words, when it has them
+  /// (`TranscriptWords.queueRefusal`).
+  case refused(args: [String: String]?, text: String?)
   /// The answer it waited for failed: it waits for Send.
   case held
   /// The first message's text, or its files' names.
@@ -395,7 +397,7 @@ public enum QueueLine: Equatable, Sendable {
     if state.phase != .idle {
       self = .sending
     } else if state.admissionFailed {
-      self = .refused(state.refusal)
+      self = .refused(args: state.refusalArgs, text: state.refusal)
     } else if state.held {
       self = .held
     } else {

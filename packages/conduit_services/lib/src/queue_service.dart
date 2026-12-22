@@ -375,6 +375,12 @@ extension TurnsQueue on TurnsService {
       },
       admissionFailed: queue.admissionFailed,
       refusal: queue.admissionFailed ? queue.refusal : null,
+      refusalArgs: switch (queue.fileRefusal) {
+        final refusal? when queue.admissionFailed => OpenChatSend.fileRefused(
+          refusal,
+        ).args,
+        _ => null,
+      },
       held: queue.held,
       sendNowOffered: chatDraftSendNowOffered(
         queue,

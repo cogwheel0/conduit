@@ -25,6 +25,7 @@ use gpui_kit::{
 
 use crate::l10n::ActiveL10n as _;
 use crate::views::chat_pane::ChatPane;
+use crate::views::chat_pane::send_refusal::queue_refusal_text;
 
 /// A queued message being edited in place: its id and the field.
 pub struct QueueEditing {
@@ -49,13 +50,7 @@ pub fn queue_panel(
     let m = t.metrics;
     let total = queue.drafts.len();
     let status = if queue.admission_failed {
-        Some((
-            queue
-                .refusal
-                .clone()
-                .unwrap_or_else(|| l10n.queued_drafts_send_failed()),
-            true,
-        ))
+        Some((queue_refusal_text(queue, &l10n), true))
     } else if queue.held {
         // The answer they waited for failed: they wait for Send. The error
         // is on the answer; this is only why they wait.

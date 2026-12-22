@@ -70,7 +70,8 @@
       detail.text =
         switch line {
         case .sending: strings.queuedDraftsSending
-        case .refused(let words): words ?? strings.queuedDraftsSendFailed
+        case .refused(let args, let text):
+          TranscriptWords(strings).queueRefusal(args: args, text: text) ?? strings.queuedDraftsSendFailed
         case .held: strings.queuedDraftsHeldAfterFailure
         case .preview(let words): words
         }
@@ -279,7 +280,9 @@
         content.text = state.admissionFailed ? strings.queuedDraftsSendFailed : strings.queuedDraftsHeldAfterFailure
         content.textProperties.font = .preferredFont(forTextStyle: .subheadline)
         content.textProperties.color = state.admissionFailed ? .systemRed : .secondaryLabel
-        content.secondaryText = state.admissionFailed ? state.refusal : nil
+        content.secondaryText =
+          state.admissionFailed
+          ? TranscriptWords(strings).queueRefusal(args: state.refusalArgs, text: state.refusal) : nil
         content.secondaryTextProperties.color = .secondaryLabel
       } else {
         content.text = state.admissionFailed ? strings.retry : strings.send
