@@ -1603,6 +1603,7 @@ final class ChatsService {
         failed.add(id);
       }
     }
+    account.require('the last chat was changed');
     return BulkChatsResult(list: await _refresh(), failed: failed);
   }
 

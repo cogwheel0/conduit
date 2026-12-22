@@ -30,6 +30,15 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
 
   OutboxDao get _outboxDao => attachedDatabase.outboxDao;
 
+  final _deletedHere = <String>{};
+
+  /// This device deleted [folderIds] on the server, which took their chats
+  /// out of them. A copy of a chat read before can still name one, and lands
+  /// any time after; an id never comes back, so its age does not matter.
+  void noteDeletedHere(Set<String> folderIds) => _deletedHere.addAll(folderIds);
+
+  bool isDeletedHere(String? folderId) => _deletedHere.contains(folderId);
+
   /// WHERE deleted=false ORDER BY name ASC (existing provider sort still
   /// applies downstream).
   Stream<List<FolderRow>> watchFolders() {
