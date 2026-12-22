@@ -55,7 +55,13 @@ class VoiceCallRefusedNotice extends StatelessWidget {
   }) {
     TextPainter layOut(TextStyle style, String text, double maxWidth) =>
         TextPainter(
-          text: TextSpan(text: text, style: style),
+          // As `Text` draws it under Bold Text.
+          text: TextSpan(
+            text: text,
+            style: MediaQuery.boldTextOf(context)
+                ? style.copyWith(fontWeight: FontWeight.bold)
+                : style,
+          ),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
         )..layout(maxWidth: math.max(0, maxWidth));

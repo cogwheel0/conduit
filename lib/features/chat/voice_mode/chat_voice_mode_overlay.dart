@@ -200,6 +200,7 @@ class _VoiceIslandMetrics {
     final refusalStyle = Theme.of(context).textTheme.bodySmall!;
     final key = (
       scaler,
+      MediaQuery.boldTextOf(context),
       direction,
       l10n.localeName,
       labelStyle,
