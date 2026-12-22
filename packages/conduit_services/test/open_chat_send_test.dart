@@ -313,12 +313,21 @@ void main() {
     expect(runtime.container.read(chatMessagesProvider), hasLength(2));
   });
 
-  test('a message for a new chat of its own does not depend on the open '
+  test('a message for a new chat of its own does not wait for the open '
       'chat\'s model', () async {
-    await glazeChatOpenInApp(
-      savedModels: [DirectModelId.encode('gone', 'sample')],
-    );
+    // The open chat's model is hidden or gone: the server is asked, and has
+    // not answered.
+    final held = owui.holdModels = Completer<void>();
+    owui.modelsAsked = Completer<void>();
+    addTearDown(() {
+      if (!held.isCompleted) held.complete();
+    });
+    await glazeChatOpenInApp(savedModels: ['retired-model']);
+    await owui.modelsAsked.future;
+
     final accepted = await turns.send(const SendTurn(text: 'Ask Conduit'));
+    expect(held.isCompleted, isFalse);
+    held.complete();
     await hears((e) => e.event == ConduitEvents.turnFinished);
     await appIdle(accepted.chatId);
     expect(owui.chats.completions.last['model'], 'harbor-model');
