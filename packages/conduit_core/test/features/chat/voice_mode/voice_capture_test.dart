@@ -8,6 +8,7 @@ import 'package:conduit_core/features/notes/services/audio_recording_service.dar
 import 'package:conduit_core/voice/capture_ports.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/voice/voice_capture.dart';
+import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
@@ -17,6 +18,7 @@ typedef _Row = Map<String, dynamic>;
 
 class _Speech extends Fake implements NativeSpeechPort {
   Object? startError;
+  bool available = true;
 
   @override
   bool get isSupportedPlatform => true;
@@ -24,7 +26,7 @@ class _Speech extends Fake implements NativeSpeechPort {
   Future<NativeSttAvailability> checkAvailability({
     String? localeId,
     bool allowOnlineFallback = false,
-  }) async => const NativeSttAvailability(available: true);
+  }) async => NativeSttAvailability(available: available);
   @override
   Future<NativeSttLocales> getLocales({String? deviceLocaleId}) async =>
       const NativeSttLocales(locales: []);
@@ -141,6 +143,32 @@ void main() {
     await capture.beginListening();
     expect(capture.isListening, isTrue);
   });
+
+  for (final unavailable in [false, true]) {
+    test('a call or a dictation whose recognizer '
+        '${unavailable ? 'is missing' : 'is refused as it starts'} is told so, '
+        'not that nothing was heard', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      final refused = StateError('Speech recognition was not granted');
+      capture.speech
+        ..available = !unavailable
+        ..startError = refused;
+      final reason = unavailable
+          ? isA<VoiceInputUnavailableException>()
+          : same(refused);
+
+      await expectLater(capture.beginListeningEvents(), throwsA(reason));
+      await expectLater(
+        await capture.beginListening(),
+        emitsInOrder([emitsError(reason), emitsDone]),
+      );
+      expect(capture.isListening, isFalse);
+      expect(container.read(recorderOwnershipProvider).use, isNull);
+    });
+  }
 
   test(
     'cancel rolls back its own draft write and preserves later edits',

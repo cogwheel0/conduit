@@ -207,6 +207,20 @@ void main() {
       tester.widget<AdaptiveButton>(button).onPressed!();
       expect(voice.settingsOpened, 1);
 
+      // The recognizer asked for speech recognition itself.
+      voice.refused = VoiceInputRefusal.speechRecognition;
+      controller.update(
+        ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.error,
+          startedAt: DateTime.utc(2026, 1, 1, 0, 3),
+          errorMessage: 'NativeSttException: not granted',
+          errorKind: ChatVoiceModeError.other,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.speechRecognitionPermissionDenied), findsOneWidget);
+      expect(button, findsOneWidget);
+
       controller.update(
         const ChatVoiceModeSnapshot(
           phase: ChatVoiceModePhase.error,

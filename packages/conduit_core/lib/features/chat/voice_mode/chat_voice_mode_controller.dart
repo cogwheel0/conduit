@@ -71,6 +71,7 @@ final class _ChatVoiceModeFailure implements Exception {
 ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
   _ChatVoiceModeFailure(:final kind) => kind,
   VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
+  VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
   _ => ChatVoiceModeError.other,
 };
 

@@ -109,6 +109,9 @@ abstract class VoiceCapture implements VoiceModeInput {
   Future<void>? _startingLocalStt;
   Future<Stream<String>>? _startListeningInFlight;
 
+  /// Why the last start never listened ([_NativeRecognition._failStart]).
+  Object? _startFailure;
+
   /// Counts stops asked for through [stopListening]. A start asked for
   /// before the latest of them is cancelled rather than opened.
   int _stopRequests = 0;
@@ -632,6 +635,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       return const Stream<String>.empty();
     }
     final listenGeneration = ++_listenGeneration;
+    _startFailure = null;
     _discardOnStop = false;
     _recording = recording;
 
@@ -681,11 +685,7 @@ abstract class VoiceCapture implements VoiceModeInput {
         if (!_isListening) {
           return _textStreamController?.stream ?? const Stream<String>.empty();
         }
-        _reportRecognitionError(error);
-        await _stopListening();
-        // Nobody listens to the streams this start opened yet, and they are
-        // closed: the caller gets the failure from what it is handed.
-        return Stream<String>.error(error);
+        return _failStart(error);
       }
     } else if (shouldUseServer) {
       _usingServerStt = true;
@@ -724,20 +724,13 @@ abstract class VoiceCapture implements VoiceModeInput {
         }
       });
     } else {
-      final Exception error;
-      if (prefersDeviceOnly) {
-        error = Exception(
-          'On-device speech recognition required but unavailable',
-        );
-      } else if (prefersServerOnly) {
-        error = Exception('Server speech-to-text is not configured');
-      } else {
-        error = Exception('Speech recognition not available on this device');
-      }
-      Future.microtask(() {
-        _reportRecognitionError(error);
-        unawaited(_stopListening());
-      });
+      return _failStart(
+        VoiceInputUnavailableException(
+          prefersServerOnly
+              ? 'Server speech-to-text is not configured'
+              : 'On-device speech recognition required but unavailable',
+        ),
+      );
     }
 
     return _textStreamController?.stream ?? const Stream<String>.empty();
@@ -812,6 +805,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       nativeAccumulateResults: false,
       holdServerRecorderForResponseWait: holdsServerRecorderForResponseWait,
     );
+    if (_startFailure case final error?) throw error;
     return transcriptEvents;
   }
 

@@ -23,7 +23,8 @@ import 'voice_input_permissions.dart';
 export 'package:conduit_core/voice/voice_capture.dart'
     show LocaleName, VoiceInputRecording;
 
-export 'package:conduit_core/voice/voice_events.dart' show VoiceTranscriptEvent;
+export 'package:conduit_core/voice/voice_events.dart'
+    show VoiceInputUnavailableException, VoiceTranscriptEvent;
 
 export 'voice_input_permissions.dart';
 

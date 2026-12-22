@@ -27,6 +27,17 @@ final class VoiceInputPowerSaveException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when neither this device nor the chat's server can recognize
+/// speech with the current settings.
+final class VoiceInputUnavailableException implements Exception {
+  const VoiceInputUnavailableException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Base class for all text-to-speech events.
 sealed class TtsEvent {
   const TtsEvent();

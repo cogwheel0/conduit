@@ -336,17 +336,22 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     final expandPowerSaveError =
         !onGlass &&
         snapshot.errorKind == ChatVoiceModeError.onDeviceSttPowerSave;
-    final opensSettings =
-        snapshot.errorKind == ChatVoiceModeError.microphoneDenied &&
-        (voiceInputRefusalNotice(
-              l10n,
-              ref.watch(_callRefusalProvider(snapshot.startedAt)).value,
-            )?.opensSettings ??
-            false);
+    // The call knows a refused microphone by its kind. Speech recognition is
+    // asked for by the recognizer itself, whose failure names nothing.
+    final unnamed = snapshot.errorKind == ChatVoiceModeError.other;
+    final refusal =
+        unnamed || snapshot.errorKind == ChatVoiceModeError.microphoneDenied
+        ? ref.watch(_callRefusalProvider(snapshot.startedAt)).value
+        : null;
+    final refused = unnamed && refusal != VoiceInputRefusal.speechRecognition
+        ? null
+        : voiceInputRefusalNotice(l10n, refusal);
+    final opensSettings = refused?.opensSettings ?? false;
     final errorText = snapshot.errorMessage == null
         ? null
         : Text(
-            voiceModeErrorText(
+            refused?.message ??
+                voiceModeErrorText(
                   l10n,
                   kind: snapshot.errorKind,
                   message: snapshot.errorMessage,

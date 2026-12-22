@@ -568,6 +568,18 @@ void main() {
     expect(find.byIcon(Icons.mic), findsOneWidget);
   });
 
+  testWidgets('with nothing to recognize speech, dictation says it is not '
+      'available', (tester) async {
+    final service = _RefusedRecognizerInput(missing: true);
+    addTearDown(service.dispose);
+    await pump(tester, service: service);
+    await tester.tap(find.byIcon(Icons.mic));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Voice input is not available'), findsOneWidget);
+    expect(find.byIcon(Icons.mic), findsOneWidget);
+  });
+
   testWidgets('the microphone declined once says so, without Open Settings: '
       'the next press asks again', (tester) async {
     await pump(tester);
@@ -609,9 +621,12 @@ void main() {
   });
 }
 
-/// The app's own service, over a recognizer iOS refuses.
+/// The app's own service, over a recognizer iOS refuses, or with none.
 class _RefusedRecognizerInput extends VoiceInputService {
-  _RefusedRecognizerInput() : super(nativeStt: _RefusedRecognizer());
+  _RefusedRecognizerInput({this.missing = false})
+    : super(nativeStt: _RefusedRecognizer(missing: missing));
+
+  final bool missing;
 
   @override
   PhoneVoiceHost get host => PhoneVoiceHost.ios;
@@ -619,10 +634,14 @@ class _RefusedRecognizerInput extends VoiceInputService {
   Future<bool> checkPermissions() async => true;
   @override
   Future<VoiceInputRefusal?> refusal() async =>
-      VoiceInputRefusal.speechRecognition;
+      missing ? null : VoiceInputRefusal.speechRecognition;
 }
 
 class _RefusedRecognizer extends Fake implements NativeSttService {
+  _RefusedRecognizer({required this.missing});
+
+  final bool missing;
+
   @override
   bool get isSupportedPlatform => true;
   @override
@@ -631,7 +650,7 @@ class _RefusedRecognizer extends Fake implements NativeSttService {
   Future<NativeSttAvailability> checkAvailability({
     String? localeId,
     bool allowOnlineFallback = false,
-  }) async => const NativeSttAvailability(available: true);
+  }) async => NativeSttAvailability(available: !missing);
   @override
   Future<NativeSttLocales> getLocales({String? deviceLocaleId}) async =>
       const NativeSttLocales(locales: []);
