@@ -528,6 +528,7 @@ async fn daemon_unavailable_gives_up_after_its_budget() {
 async fn events_arrive_and_gaps_are_reported() {
     let fake = FakeDaemon::start("conduit.v1", standard(|_, _| Reply::Result(json!({})))).await;
     let (client, mut rx) = RpcClient::start(fast_config(), &tokio::runtime::Handle::current());
+    client.subscribe(&["shell.openUrl"], &[]);
     client.set_endpoint(Some(fake.port));
     wait_state(&mut rx, connected).await;
     let event = |seq: u64| {
@@ -538,7 +539,7 @@ async fn events_arrive_and_gaps_are_reported() {
     fake.push(event(1));
     fake.push(event(3));
     let mut got = vec![];
-    while got.len() < 3 {
+    while got.len() < 4 {
         match next_event(&mut rx).await.expect("client alive") {
             ClientEvent::State(_) => {}
             other => got.push(other),
@@ -558,6 +559,9 @@ async fn events_arrive_and_gaps_are_reported() {
         }
     );
     assert!(matches!(&got[2], ClientEvent::Event(e) if e.seq == 3));
+    // What is still open was asked for again.
+    assert_eq!(got[3], ClientEvent::CaughtUp);
+    assert_eq!(fake.requests("events.subscribe").len(), 2);
     client.shutdown();
 }
 
