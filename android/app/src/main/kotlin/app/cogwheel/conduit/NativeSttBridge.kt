@@ -53,6 +53,12 @@ class NativeSttBridge internal constructor(
     private var recognitionJob: kotlinx.coroutines.Job? = null
     private var platformRestartJob: kotlinx.coroutines.Job? = null
     private var platformStopRequested = false
+    private var platformEndsStillCaptions = false
+    private var platformCaption = ""
+    private var platformCaptionJob: kotlinx.coroutines.Job? = null
+    private var platformListener: PlatformListener? = null
+    // The one whose turn ended on its caption, until it can be destroyed.
+    private var endedPlatformRecognizer: AndroidSpeechRecognizer? = null
     private var platformEmitPartialResults = true
     private var platformAccumulateResults = true
     private var platformAllowOnlineFallback = true
@@ -316,7 +322,8 @@ class NativeSttBridge internal constructor(
                         emitPartialResults,
                         accumulateResults,
                         allowOnlineFallback,
-                        languageSwitch
+                        languageSwitch,
+                        endStillCaptions = voiceCall
                     )
                     pcmSource?.start(scope)
                     val engineName = if (usePlatformLanguageSwitch) {
@@ -686,9 +693,11 @@ class NativeSttBridge internal constructor(
         emitPartialResults: Boolean,
         accumulateResults: Boolean,
         allowOnlineFallback: Boolean,
-        languageSwitch: PlatformLanguageSwitch?
+        languageSwitch: PlatformLanguageSwitch?,
+        endStillCaptions: Boolean
     ) {
         platformStopRequested = false
+        platformEndsStillCaptions = endStillCaptions
         platformEmitPartialResults = emitPartialResults
         platformAccumulateResults = accumulateResults
         platformAllowOnlineFallback = allowOnlineFallback
@@ -709,11 +718,14 @@ class NativeSttBridge internal constructor(
         // ERROR_SERVER_DISCONNECTED before it hears anything.
         val recognizer = languageSwitch?.recognizer
             ?: createPlatformRecognizer(allowOnlineFallback)
-        activePlatformRecognizer = recognizer.also {
-            it.setRecognitionListener(platformRecognitionListener)
-            it.startListening(platformRecognizerIntent())
-        }
+        activatePlatformRecognizer(recognizer)
+        recognizer.startListening(platformRecognizerIntent())
         emitStatus("listening", platformEngineName)
+    }
+
+    private fun activatePlatformRecognizer(recognizer: AndroidSpeechRecognizer) {
+        platformListener = PlatformListener().also(recognizer::setRecognitionListener)
+        activePlatformRecognizer = recognizer
     }
 
     private fun createPlatformRecognizer(allowOnlineFallback: Boolean): AndroidSpeechRecognizer {
@@ -748,8 +760,16 @@ class NativeSttBridge internal constructor(
         )
     }
 
-    private val platformRecognitionListener = object : RecognitionListener {
+    /**
+     * Hears one recognizer until it is [over]. A recognizer hands what it
+     * says late to whichever listener is set by then, so only one of its own
+     * can tell its words from the next recognizer's.
+     */
+    private inner class PlatformListener : RecognitionListener {
+        var over = false
+
         override fun onReadyForSpeech(params: Bundle?) {
+            if (over) return
             emitStatus("listening", platformEngineName)
         }
 
@@ -762,7 +782,7 @@ class NativeSttBridge internal constructor(
         override fun onEndOfSpeech() {}
 
         override fun onPartialResults(partialResults: Bundle?) {
-            if (!platformEmitPartialResults) return
+            if (over || !platformEmitPartialResults) return
             val text = firstRecognitionText(partialResults) ?: return
             val emitted = if (platformAccumulateResults) {
                 mergeText(platformCommittedText, text)
@@ -770,9 +790,12 @@ class NativeSttBridge internal constructor(
                 text.trim()
             }
             emitResult(emitted, false, platformEngineName)
+            watchPlatformCaption(emitted)
         }
 
         override fun onResults(results: Bundle?) {
+            if (over) return
+            forgetPlatformCaption()
             val text = firstRecognitionText(results)
             if (text != null) {
                 val emitted = if (platformAccumulateResults) {
@@ -787,10 +810,12 @@ class NativeSttBridge internal constructor(
         }
 
         override fun onError(error: Int) {
+            if (over) return
             if (platformStopRequested || activePlatformRecognizer == null) {
                 emitDone(platformEngineName)
                 return
             }
+            forgetPlatformCaption()
             if (isRestartablePlatformError(error)) {
                 restartPlatformRecognizerIfActive(delayMs = 300L)
                 return
@@ -802,6 +827,57 @@ class NativeSttBridge internal constructor(
         }
 
         override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
+
+    /**
+     * Ends a call's turn once its caption has not changed for
+     * [STILL_CAPTION_MS]. A recognizer fed the call's microphone can go on
+     * without ever reporting a final result, and a call sends nothing else.
+     * The recognizer is dropped with the turn, or its next caption would
+     * repeat the words just sent.
+     */
+    private fun watchPlatformCaption(caption: String) {
+        if (!platformEndsStillCaptions || caption == platformCaption) return
+        platformCaption = caption
+        platformCaptionJob?.cancel()
+        platformCaptionJob = scope.launch {
+            delay(STILL_CAPTION_MS)
+            val recognizer = activePlatformRecognizer
+            if (recognizer == null || platformStopRequested) return@launch
+            Log.i(TAG, "Call turn ended on its caption: the recognizer sent no final result")
+            platformCaption = ""
+            emitResult(caption, true, platformEngineName, stillCaption = true)
+            replacePlatformRecognizer(recognizer)
+        }
+    }
+
+    /**
+     * Listens on a new recognizer, fed by the same microphone, and ends [old].
+     * [old] is destroyed only a turn later, or when listening stops: Android
+     * drops its connection to the recognition service when the only
+     * recognizer registered there goes, and one that is just starting fails
+     * with it (#762).
+     */
+    private fun replacePlatformRecognizer(old: AndroidSpeechRecognizer) {
+        platformListener?.over = true
+        runCatching { old.cancel() }
+        endedPlatformRecognizer?.let { runCatching { it.destroy() } }
+        endedPlatformRecognizer = old
+        try {
+            activatePlatformRecognizer(createPlatformRecognizer(platformAllowOnlineFallback))
+        } catch (error: Throwable) {
+            Log.w(TAG, "Unable to create Android recognizer for the next turn", error)
+            activePlatformRecognizer = null
+            finishPlatformError(AndroidSpeechRecognizer.ERROR_CLIENT)
+            return
+        }
+        restartPlatformRecognizerIfActive()
+    }
+
+    private fun forgetPlatformCaption() {
+        platformCaptionJob?.cancel()
+        platformCaptionJob = null
+        platformCaption = ""
     }
 
     private fun finishPlatformError(error: Int) {
@@ -1080,18 +1156,24 @@ class NativeSttBridge internal constructor(
     }
 
     private suspend fun stopInternal(emitDone: Boolean, awaitCompletion: Boolean) {
+        // Before the microphone is waited for: a stopped call sends nothing.
+        platformEndsStillCaptions = false
+        forgetPlatformCaption()
         val source = pcmSource
         source?.stop()
         val platformRecognizer = activePlatformRecognizer
+        val endedRecognizer = endedPlatformRecognizer
         activePlatformRecognizer = null
+        endedPlatformRecognizer = null
         platformStopRequested = true
         platformRestartJob?.cancel()
         platformRestartJob = null
-        if (platformRecognizer != null) {
-            withContext(Dispatchers.Main.immediate) {
+        withContext(Dispatchers.Main.immediate) {
+            if (platformRecognizer != null) {
                 runCatching { platformRecognizer.cancel() }
                 runCatching { platformRecognizer.destroy() }
             }
+            endedRecognizer?.let { runCatching { it.destroy() } }
         }
 
         val recognizer = activeMlKitRecognizer
@@ -1280,8 +1362,14 @@ class NativeSttBridge internal constructor(
         emit(mapOf("type" to "status", "message" to message, "engine" to engine))
     }
 
-    private fun emitResult(text: String, isFinal: Boolean, engine: String) {
-        emit(mapOf("type" to "result", "text" to text, "final" to isFinal, "engine" to engine))
+    private fun emitResult(text: String, isFinal: Boolean, engine: String, stillCaption: Boolean = false) {
+        emit(mapOf(
+            "type" to "result",
+            "text" to text,
+            "final" to isFinal,
+            "stillCaption" to stillCaption,
+            "engine" to engine,
+        ))
     }
 
     private fun emitError(code: String, message: String, engine: String) {
@@ -1303,6 +1391,9 @@ class NativeSttBridge internal constructor(
         private const val METHOD_CHANNEL = "app.cogwheel.conduit/native_stt"
         private const val EVENT_CHANNEL = "app.cogwheel.conduit/native_stt/events"
         private const val STOP_GRACE_PERIOD_MS = 1500L
+        // Longer than the pause recognizers end an utterance on themselves, up
+        // to about two seconds, so their own final result comes first.
+        private const val STILL_CAPTION_MS = 2500L
         private const val STALE_GENERATION_CHECK_MS = 50L
         private const val PLATFORM_SUPPORT_CHECK_TIMEOUT_MS = 1200L
     }

@@ -18,6 +18,7 @@ typedef _Row = Map<String, dynamic>;
 
 class _Speech extends Fake implements NativeSpeechPort {
   Object? startError;
+  final events = StreamController<NativeSttEvent>.broadcast();
   bool available = true;
 
   @override
@@ -40,7 +41,7 @@ class _Speech extends Fake implements NativeSpeechPort {
     bool emitAudio = false,
   }) async {
     if (startError case final error?) throw error;
-    return StreamController<NativeSttEvent>.broadcast().stream;
+    return events.stream;
   }
   @override
   Future<void> stopListening() async {}
@@ -142,6 +143,29 @@ void main() {
     capture.speech.startError = null;
     await capture.beginListening();
     expect(capture.isListening, isTrue);
+  });
+
+  test('a call is told which turns ended only on a still caption', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    final heard = <(String, bool)>[];
+    (await capture.beginListeningEvents()).listen(
+      (event) => heard.add((event.text, event.stillCaption)),
+    );
+    for (final still in [true, false]) {
+      capture.speech.events.add(
+        NativeSttEvent.fromMap({
+          'type': 'result',
+          'text': 'two blue kites',
+          'final': true,
+          'stillCaption': still,
+        }),
+      );
+    }
+    await pumpEventQueue();
+    expect(heard, [('two blue kites', true), ('two blue kites', false)]);
   });
 
   for (final unavailable in [false, true]) {
