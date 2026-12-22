@@ -1388,22 +1388,22 @@ Future<void> recoverSubmittedOpenWebUiComparison(
   int recoveryAttempts = 6,
   Duration recoveryDelay = const Duration(seconds: 2),
 }) async {
-  final missing = await _pullSubmittedOpenWebUiComparison(
+  if (assistantMessageIds.isEmpty) return; // All settled already.
+  final (:end, :missing) = await _awaitLanding(
     ref,
     owner: owner,
-    assistantMessageIds: assistantMessageIds,
+    answerIds: assistantMessageIds,
     attempts: recoveryAttempts,
     delay: recoveryDelay,
+    outbox: true,
   );
-  // The backend changed under us: the next drain owns recovery.
-  if (missing == null || missing.isEmpty) return;
-  // An answer the bounded wait did not find may simply still be running: a
-  // short polling window is not the server saying it failed. While the server
-  // lists tasks for the chat the answers stay as they are, keeping their
-  // accepted markers, for a later pull to collect.
-  if (await _serverStillRunsTasks(owner)) return;
-  // The list was read for the session that asked; if another account has
-  // signed in since, its answer says nothing about this work.
+  _deferUnsettled(ref, owner, end);
+  // Another end needs nothing: all landed; the backend changed under us, and
+  // the next drain owns recovery; or the answers stay as they are, keeping
+  // their accepted markers, for a later pull to collect.
+  if (end != _LandingEnd.missing) return;
+  // If another account has signed in since, what was read says nothing about
+  // this work.
   for (final id in missing) {
     if (!openWebUiCompletionContextIsCurrent(ref, owner)) return;
     await _markHeadlessCompletionRecoveryFailed(
@@ -1412,75 +1412,6 @@ Future<void> recoverSubmittedOpenWebUiComparison(
       assistantMessageId: id,
     );
   }
-}
-
-/// Whether the server still reports a running task for the owner's chat. A
-/// server that cannot say is taken to have none, as recovery always has.
-Future<bool> _serverStillRunsTasks(OpenWebUiCompletionOwner owner) async {
-  final api = owner.api;
-  if (api is! ApiService) return false;
-  try {
-    return (await api.getTaskIdsByChat(owner.chatId)).isNotEmpty;
-  } catch (_) {
-    return false;
-  }
-}
-
-/// Whether the stored alternative holds an answer, or the reason it has none.
-bool _comparisonVersionLanded(ChatMessageVersion version) =>
-    version.content.trim().isNotEmpty ||
-    version.output?.isNotEmpty == true ||
-    version.error != null ||
-    version.files?.isNotEmpty == true;
-
-/// The ids of [assistantMessageIds] that had not landed after the bounded
-/// wait; empty when all did; null when the backend changed.
-Future<List<String>?> _pullSubmittedOpenWebUiComparison(
-  dynamic ref, {
-  required OpenWebUiCompletionOwner owner,
-  required List<String> assistantMessageIds,
-  required int attempts,
-  required Duration delay,
-}) async {
-  final chatId = owner.chatId;
-  if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
-  final engine = ref.read(syncEngineProvider.notifier);
-  var waiting = List<String>.of(assistantMessageIds);
-  for (var attempt = 0; attempt < attempts && waiting.isNotEmpty; attempt++) {
-    if (attempt > 0) {
-      await Future<void>.delayed(delay);
-    }
-    if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
-    Conversation? conversation;
-    try {
-      conversation = await engine.pullChatNow(chatId);
-      if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
-    } catch (error, stackTrace) {
-      DebugLogger.error(
-        'comparison-pull-failed',
-        scope: 'chat/completion',
-        error: error,
-        stackTrace: stackTrace,
-        data: {'chatId': chatId, 'attempt': attempt},
-      );
-      continue;
-    }
-    if (conversation == null) continue;
-    // Every answer of the turn, whichever one is the chat's current branch:
-    // the pulled messages hold the current one, its siblings sit in versions.
-    final landed = <String>{
-      for (final message in conversation.messages) ...[
-        if (_headlessAssistantLanded(message)) message.id,
-        for (final version in message.versions)
-          if (_comparisonVersionLanded(version)) version.id,
-      ],
-    };
-    waiting = [
-      for (final id in waiting)
-        if (!landed.contains(id)) id,
-    ];
-  }
-  return waiting;
 }
 
 // ---------------------------------------------------------------------------
