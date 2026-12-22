@@ -363,6 +363,45 @@ AttachmentRoute attachmentRouteForChat(
   );
 }
 
+/// Waits, before a send reads anything, for a sign-in that has not opened the
+/// account's store yet: without one a new chat is made straight on the server,
+/// and nothing here can tell that chat for the one the send began. Null when
+/// there is nothing to wait for, so that a send shows its message at once, and
+/// for a message that store does not keep. Throws [ChatSendNotSent] when the
+/// account or the chat changed meanwhile.
+Future<void>? _accountStoreOpened(dynamic ref) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  final facts = chatSendRouteFactsFor(ref, chat: chat);
+  final api = _readApiServiceOrNull(ref);
+  if (facts.hasDatabase ||
+      facts.reviewerMode ||
+      facts.temporaryChatEnabled ||
+      chatSendRoute(facts) != ChatSendRoute.notDurable ||
+      api == null ||
+      !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool)) {
+    return null;
+  }
+  final session = _readOpenWebUiAuthSessionEpoch(ref);
+  final isolation =
+      ref.read(openWebUiAccountStorageIsolationProvider.notifier)
+          as OpenWebUiAccountStorageIsolation;
+  return () async {
+    // One that begins while another is waited for is waited for too.
+    Future<void>? settled;
+    while (!identical(settled, isolation.settled)) {
+      await (settled = isolation.settled);
+    }
+    if (!identical(_readApiServiceOrNull(ref), api) ||
+        !identical(_readOpenWebUiAuthSessionEpoch(ref), session) ||
+        (ref.read(activeConversationProvider) as Conversation?)?.id !=
+            chat?.id) {
+      throw ChatSendNotSent(
+        'The conversation changed while preparing the message.',
+      );
+    }
+  }();
+}
+
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
@@ -431,6 +470,7 @@ Future<void> durableSend(
   final sentStates =
       attachmentStates ??
       ref.read(attachedFilesProvider) as List<FileUploadState>;
+  if (_accountStoreOpened(ref) case final opened?) await opened;
   Future<void> inlineSend() {
     if (onAdmissionCommitted != null) {
       throw const ChatAdmissionNotDurableException();
