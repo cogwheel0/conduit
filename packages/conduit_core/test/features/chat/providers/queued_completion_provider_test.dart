@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:conduit_core/sync/chat_update_edits.dart';
 import 'package:conduit_core/sync/sync_api_client.dart' show kStaleParentError;
 import 'package:test/test.dart';
 
@@ -393,6 +394,40 @@ void main() {
     final op = await db.outboxDao.opBySeq(blocker);
     check(op?.status).equals(OutboxStatus.pending);
     check(await db.outboxDao.completionTried(chatId, 'a0')).isNull();
+  });
+
+  test('Retry on an answer behind a failed change of its chat leaves that '
+      'change as it was asked for', () async {
+    const chatId = 'c1';
+    final change = await db.transaction(
+      () => db.outboxDao.enqueue(
+        kind: OutboxKind.updateChat,
+        chatId: chatId,
+        payload: const {'v': 2, 'titleEdit': true},
+      ),
+    );
+    await enqueueCompletion(chatId, 'a1');
+    await db.outboxDao.markParked(change, error: 'Bad request');
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        isOnlineProvider.overrideWith((ref) => true),
+        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(activeConversationProvider.notifier).set(conv(chatId));
+    final info = await firstInfo(container, 'a1');
+    check(info)
+        .isNotNull()
+        .has((i) => i.blockedBySeq, 'blockedBySeq')
+        .equals(change);
+
+    await container.read(queuedCompletionActionsProvider).retry(info!);
+
+    final op = await db.outboxDao.opBySeq(change);
+    check(op?.status).equals(OutboxStatus.pending);
+    check(ChatUpdateEdits.decode(op!.payload).title).isTrue();
   });
 
   test('Retry read before the server refused a request for its gone parent '

@@ -101,7 +101,11 @@ extension OutboxCompletionTries on OutboxDao {
   /// to no longer holds it back. One that only waits keeps what is known.
   Future<void> forgetFailedTry(int seq) => transaction(() async {
     final op = await opBySeq(seq);
-    if (op == null || op.status != OutboxStatus.failed) return;
+    if (op == null ||
+        op.status != OutboxStatus.failed ||
+        op.kind != OutboxKind.requestCompletion.name) {
+      return;
+    }
     final payload = jsonDecode(op.payload);
     if (payload is Map<String, dynamic>) await _setTried(op, payload, false);
   });
