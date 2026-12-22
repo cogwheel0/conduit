@@ -1406,7 +1406,7 @@ final class ChatsService {
       return _refresh();
     }
     // Refused while signed out, as the other Open WebUI writes here are.
-    final api = _api;
+    _api;
     final bool current;
     try {
       // In the chat's lock, so a save of the chat under way cannot put back
@@ -1420,7 +1420,7 @@ final class ChatsService {
       );
     }
     // Renamed in an account signed out of since: not one of these chats.
-    if (current) await _afterEnvelopeChange(id, account: api);
+    if (current) await _afterEnvelopeChange(id);
     return _refresh();
   }
 

@@ -222,9 +222,10 @@ final class OpenWebUiAccountChangedException implements Exception {
 /// Returns whether the account renamed in is still the signed-in one, by its
 /// auth session: a new route or new proxy cookies rebuild the client within
 /// one, and the rename goes through the client in use once the chat is free.
-/// When the account changed during the request, the rename stands and is stored with that
-/// account's chats, and the caller leaves the new account's alone. [ref] is
-/// read after the request: pass one that outlives the caller's page.
+/// When the account changed during the request, the rename stands and is
+/// stored with that account's chats, and the caller leaves the new account's
+/// alone. [ref] is read after the request: pass one that outlives the
+/// caller's page.
 Future<bool> renameOpenWebUiConversation(
   dynamic ref,
   String conversationId,
