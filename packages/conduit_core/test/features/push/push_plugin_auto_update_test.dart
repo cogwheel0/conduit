@@ -251,6 +251,25 @@ void main() {
       });
     });
 
+    test('that did not finish is forgotten once the version is on disk, '
+        'before Hermes runs it', () {
+      fakeAsync((async) {
+        dashboard.installAnswer = const HermesDashboardResponse(
+          400,
+          '{"detail":"Clone failed: network unreachable"}',
+        );
+        updates().probe(target, backend, () {});
+        async.elapse(const Duration(minutes: 1));
+        check(container.read(pushPluginUpdatesProvider).failures).isNotEmpty();
+
+        // Someone ran the install command on the server.
+        dashboard.installed = '1.2.0';
+        updates().probe(target, backend, () {});
+        async.elapse(const Duration(minutes: 1));
+        check(container.read(pushPluginUpdatesProvider).failures).isEmpty();
+      });
+    });
+
     // Hermes swaps the plugin's modules in its running gateway as it
     // installs, and the plugin keeps a running turn's reply in them.
     test('waits while a turn of this app runs, not for a watch left out '
