@@ -71,6 +71,20 @@ OpenWebUiWebSignInFailure? _webSignInFailureFrom(Object error) {
   };
 }
 
+/// Whether [error], met by a request to a server the account kept a proxy
+/// session for, is that proxy turning it away: a redirect, a web page, or a
+/// refusal without the `detail` Open WebUI gives with each of its own.
+bool _turnedAwayByProxy(Object error) {
+  final response = error is DioException ? error.response : null;
+  final status = response?.statusCode;
+  if (response == null || status == null) return false;
+  if (status >= 300 && status < 400) return true;
+  if (answeredWithWebPage(response.headers)) return status < 500;
+  final data = response.data;
+  return (status == 401 || status == 403) &&
+      !(data is Map && data.containsKey('detail'));
+}
+
 extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// The session this app renews, opened with [signInToken], which a
   /// sign-in just returned for [user], or null when the token names no
@@ -404,9 +418,16 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// answers its approval page, asking [provider]'s sign-in at once when
   /// given, and the callback a web view catches. Replaces any sign-in of
   /// this kind still waiting.
+  ///
+  /// When the account's sign-in proxy turns the request away it fails with
+  /// [OpenWebUiWebSignInFailure.proxySignInRequired]. The host then signs in
+  /// at the proxy and begins again with [proxyCookies], all the cookies that
+  /// left for the server's address: this sign-in goes through them, and the
+  /// account keeps them only once it is signed in ([withFreshProxyCookies]).
   Future<({Uri approvalUrl, String callbackPrefix})> beginOpenWebUiWebSignIn({
     String? accountId,
     String? provider,
+    Map<String, String> proxyCookies = const {},
   }) async {
     final proxyPort = _ref.read(tailscaleControllerProvider.exists)
         ? _ref.read(tailscaleControllerProvider).status.proxyPort
@@ -472,12 +493,14 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       _completingWebSignIns[this]?.ended = true;
       _webSignIns[this] = request;
       request.server = config;
+      final through = withFreshProxyCookies(config, proxyCookies);
+      if (through != config) request.through = through;
       // The server's version first: what it says now, else what the app
       // kept for it. One from before 0.14.2 has no web sign-in to ask for.
       await _noteKeptServerVersion(config);
       stillOwned();
       final api = _ref.read(savedCredentialAuthApiFactoryProvider)(
-        serverConfig: config,
+        serverConfig: through,
         workerManager: _ref.read(workerManagerProvider),
       );
       try {
@@ -498,6 +521,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         request.sessionId = sessionId;
       } catch (error) {
         if (error is OpenWebUiWebSignInException) rethrow;
+        if (webSignInProxyCookies(config).isNotEmpty &&
+            _turnedAwayByProxy(error)) {
+          throw OpenWebUiWebSignInException(
+            OpenWebUiWebSignInFailure.proxySignInRequired,
+            cause: error,
+          );
+        }
         final failure = _webSignInFailureFrom(error);
         if (failure == null) rethrow;
         throw OpenWebUiWebSignInException(failure);
@@ -626,8 +656,18 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       superseded();
     }
 
+    // With fresh proxy cookies, everything asked of the server from here goes
+    // through them, on a client of its own.
+    final through = request.through;
+    final client = through == null
+        ? api
+        : _ref.read(savedCredentialAuthApiFactoryProvider)(
+            serverConfig: through,
+            workerManager: _ref.read(workerManagerProvider),
+          );
     try {
       final storage = _ref.read(optimizedStorageServiceProvider);
+      final sessionRevision = storage.sessionRevocationRevision;
       // The code and verifier go only to the server the request was made
       // to: the account, still the one in use, must still be stored with
       // the server it was begun against, and the client the one it is
@@ -651,7 +691,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       }
       final Map<String, dynamic> answer;
       try {
-        answer = await api.exchangeWebSignIn(
+        answer = await client.exchangeWebSignIn(
           sessionId: sessionId,
           code: code,
           codeVerifier: request.verifier,
@@ -678,16 +718,29 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       // leaves it to expire: on 0.14.3 ending it would drop every live
       // connection of the user's, for a session nobody else asked to end.
       var committed = false;
+      Future<bool> Function()? putCookiesBack;
       try {
         _acceptFreshlyIssuedServerToken(renewal.token, source: 'web-sign-in');
-        final user = await _validateIssuedToken(api, renewal.token);
+        final user = await _validateIssuedToken(client, renewal.token);
         // Approved as another user than the account was proved to be: the
         // user chose who to sign in as, and the account follows them, as a
         // password sign-in's does (storage isolation keeps the data apart).
         if (user.id != renewal.session.userId) superseded();
+        if (through != null) {
+          if (stale()) superseded();
+          putCookiesBack = await _keepProxyCookies(
+            storage,
+            from: begunOn,
+            to: through,
+            sessionRevision: sessionRevision,
+          );
+          // The route changed, or a sign-out revoked its cookies: nothing
+          // was written.
+          if (putCookiesBack == null) superseded();
+        }
         final ownership = await _captureLoginServerOwnership(
           storage,
-          api,
+          client,
           requireActive: true,
         );
         if (stale()) superseded();
@@ -698,6 +751,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           user: user,
           attemptRevision: attemptRevision,
           canCommit: () => !request.ended,
+          invalidateServerProviders: through != null,
           rememberedCredentials: renewal.session.credentials(
             serverId: ownership.serverConfig.id,
             username: user.email,
@@ -710,13 +764,53 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         );
         return committed;
       } finally {
-        if (!committed && stale()) {
-          await _endUnwantedWebSignInSession(begunOn, renewal);
+        if (!committed) {
+          await putCookiesBack?.call();
+          if (stale()) {
+            await _endUnwantedWebSignInSession(through ?? begunOn, renewal);
+          }
         }
       }
     } finally {
+      if (!identical(client, api)) client.dispose();
       _endReplacing(attemptRevision);
     }
+  }
+
+  /// Files the proxy cookies of [to] on the route [from] was read from, just
+  /// before the session they belong to commits, and answers how to put the
+  /// earlier ones back should it not. Null, with nothing written, when the
+  /// route or its cookies are no longer [from]'s, or a sign-out came since
+  /// [sessionRevision].
+  Future<Future<bool> Function()?> _keepProxyCookies(
+    OptimizedStorageService storage, {
+    required ServerConfig from,
+    required ServerConfig to,
+    required int sessionRevision,
+  }) async {
+    final route = await storage.routeCarrying(from);
+    if (route == null) return null;
+    Future<bool> swap(ServerConfig expected, ServerConfig next) async {
+      final swapped = await storage.replaceEndpointSessionHeaders(
+        accountId: from.id,
+        route: route,
+        expected: expected.customHeaders,
+        headers: next.customHeaders,
+        sessionRevision: sessionRevision,
+      );
+      if (_ref.mounted) {
+        _ref.invalidate(serverConfigsProvider);
+        _ref.invalidate(activeServerProvider);
+      }
+      return swapped;
+    }
+
+    if (!await swap(from, to)) return null;
+    // Its refusals were of the session just replaced.
+    _ref
+        .read(openWebUiRouteResolverProvider.notifier)
+        .proxySessionRenewed(route.id);
+    return () => swap(to, from);
   }
 
   /// Ends [issued], a session the server at [server] gave a web sign-in

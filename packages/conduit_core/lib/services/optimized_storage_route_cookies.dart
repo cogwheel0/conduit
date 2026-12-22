@@ -3,6 +3,19 @@ part of 'optimized_storage_service.dart';
 /// A route's captured session headers, replaced only by whoever last saw
 /// them: a proxy renewal's every write is one of these.
 extension RouteSessionHeaderSwap on OptimizedStorageService {
+  /// The route [account], a projection of the registry, was read from, for
+  /// [replaceEndpointSessionHeaders]; null once no route carries it.
+  Future<OpenWebUiEndpoint?> routeCarrying(ServerConfig account) async {
+    final registry = await getOpenWebUiRegistryStrict();
+    final saved = registry.account(account.id);
+    final server = saved == null ? null : registry.server(saved.serverId);
+    final route = server?.routeForConnection(
+      account,
+      selectedEndpointId: endpointSelection[server.id],
+    );
+    return route != null && route.carries(account) ? route : null;
+  }
+
   /// Replaces the session headers [accountId] captured on [route] with
   /// those of [headers], and returns true, only while every one of these
   /// still holds when the write runs, under storage's locks:

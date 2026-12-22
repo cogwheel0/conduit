@@ -831,7 +831,7 @@ final class AuthService {
         callbackPrefix: started.callbackPrefix,
       );
     } on OpenWebUiWebSignInException catch (error) {
-      throw _webSignInError(error.failure);
+      throw _webSignInError(error);
     } on RpcError {
       rethrow;
     } catch (error) {
@@ -848,7 +848,7 @@ final class AuthService {
       );
       if (!committed) throw _signInAgain();
     } on OpenWebUiWebSignInException catch (error) {
-      throw _webSignInError(error.failure);
+      throw _webSignInError(error);
     } on RpcError {
       rethrow;
     } catch (error) {
@@ -876,19 +876,27 @@ final class AuthService {
 
   /// A web sign-in that did not finish, as a code: another account in charge
   /// is `auth.sessionExpired`, as `auth.completeExternal` says it.
-  static RpcError _webSignInError(OpenWebUiWebSignInFailure failure) =>
-      RpcError(
-        code: switch (failure) {
-          OpenWebUiWebSignInFailure.disabled => ConduitErrorCodes.signInDisabled,
-          OpenWebUiWebSignInFailure.superseded =>
-            ConduitErrorCodes.sessionExpired,
-          OpenWebUiWebSignInFailure.expired ||
-          OpenWebUiWebSignInFailure.unexpectedAnswer ||
-          OpenWebUiWebSignInFailure.unsupported ||
-          OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
-        },
-        args: <String, String>{'reason': failure.name},
-      );
+  static RpcError _webSignInError(OpenWebUiWebSignInException error) {
+    final failure = error.failure;
+    // Told as the refused request it is, until the window signs in at the
+    // proxy first, as the phone's page does (docs/parity/desktop.md).
+    if (failure == OpenWebUiWebSignInFailure.proxySignInRequired) {
+      return _signInError(error.cause ?? error);
+    }
+    return RpcError(
+      code: switch (failure) {
+        OpenWebUiWebSignInFailure.disabled => ConduitErrorCodes.signInDisabled,
+        OpenWebUiWebSignInFailure.superseded =>
+          ConduitErrorCodes.sessionExpired,
+        OpenWebUiWebSignInFailure.expired ||
+        OpenWebUiWebSignInFailure.unexpectedAnswer ||
+        OpenWebUiWebSignInFailure.unsupported ||
+        OpenWebUiWebSignInFailure.proxySignInRequired ||
+        OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
+      },
+      args: <String, String>{'reason': failure.name},
+    );
+  }
 
   /// A capture that can no longer be kept as it was made: the window signs
   /// in again.

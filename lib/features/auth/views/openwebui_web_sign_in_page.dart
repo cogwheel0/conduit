@@ -7,6 +7,7 @@ import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/webview_origin.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -19,6 +20,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import 'proxy_auth_page.dart';
 
 /// SSO, a trusted header or a sign-in proxy on Open WebUI 0.14.2 and later,
 /// through the server's own page: the core asks the server for a sign-in
@@ -26,6 +28,10 @@ import '../../../shared/widgets/platform_ui/platform_ui.dart';
 /// wiped before and after, and hands the navigation the core's rule calls
 /// the callback back to the core, which trades its code for a session the
 /// app renews. Nothing here reads a token, a cookie or the page's text.
+///
+/// When the account's sign-in proxy turns the request away, the proxy's own
+/// page ([ProxyAuthPage]) opens first, and the sign-in begins again with the
+/// cookies it left. They stay in memory until the core has signed in.
 class OpenWebUiWebSignInPage extends ConsumerStatefulWidget {
   const OpenWebUiWebSignInPage({
     super.key,
@@ -130,7 +136,9 @@ class _OpenWebUiWebSignInPageState
     if (_ownsStore) unawaited(_wipeStore());
   }
 
-  Future<void> _start() async {
+  /// Starts the sign-in; with [proxyCookies], what the proxy's page just
+  /// left, goes through them.
+  Future<void> _start({Map<String, String>? proxyCookies}) async {
     // Left (a Retry tapped while the page animates away): nothing starts.
     if (!mounted || _left) return;
     final attempt = ++_attempt;
@@ -147,7 +155,10 @@ class _OpenWebUiWebSignInPageState
       _loading = true;
       _finishing = false;
     });
-    final server = widget.serverConfig;
+    final server = withFreshProxyCookies(
+      widget.serverConfig,
+      proxyCookies ?? const {},
+    );
     final gate = _gate ??= TailscaleWebViewGate(
       server.url,
       server.tailscaleRouting,
@@ -167,6 +178,7 @@ class _OpenWebUiWebSignInPageState
     try {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: server.id,
+        proxyCookies: proxyCookies ?? const {},
       );
       begun = started.callbackPrefix;
       void cancel() => _manager.cancelOpenWebUiWebSignIn(
@@ -207,6 +219,12 @@ class _OpenWebUiWebSignInPageState
           onUnsupported != null) {
         return onUnsupported();
       }
+      // Once for each start: turned away with fresh cookies too, the page
+      // says so, and Retry opens the proxy again.
+      if (error.failure == OpenWebUiWebSignInFailure.proxySignInRequired &&
+          proxyCookies == null) {
+        return _signInAtProxy(attempt);
+      }
       _fail(error.failure);
     } catch (error) {
       DebugLogger.error(
@@ -219,6 +237,28 @@ class _OpenWebUiWebSignInPageState
       }
       if (mounted && attempt == _attempt) _fail(null);
     }
+  }
+
+  /// Opens the proxy's own sign-in page over this one, and goes on with what
+  /// it leaves. Not awaited: a router refresh leaves a push's future
+  /// unanswered, so the page answers through its config.
+  void _signInAtProxy(int attempt) {
+    unawaited(
+      context.pushNamed<ProxyAuthResult>(
+        RouteNames.proxyAuth,
+        extra: ProxyAuthConfig(
+          serverConfig: widget.serverConfig,
+          onFinished: (result) {
+            if (!mounted || _left || attempt != _attempt) return;
+            final cookies = result?.cookies ?? const <String, String>{};
+            if (result == null || !result.success || cookies.isEmpty) {
+              return _fail(null);
+            }
+            unawaited(_start(proxyCookies: cookies));
+          },
+        ),
+      ),
+    );
   }
 
   void _fail(OpenWebUiWebSignInFailure? failure) {
@@ -460,7 +500,7 @@ class _OpenWebUiWebSignInPageState
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: Spacing.xl),
-            ConduitButton(text: l10n.retry, onPressed: _start),
+            ConduitButton(text: l10n.retry, onPressed: () => _start()),
             const SizedBox(height: Spacing.md),
             ConduitButton(
               text: l10n.back,
