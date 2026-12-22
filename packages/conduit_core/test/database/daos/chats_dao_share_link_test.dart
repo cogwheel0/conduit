@@ -10,8 +10,6 @@ void main() {
   setUp(() => db = AppDatabase(NativeDatabase.memory()));
   tearDown(() => db.close());
 
-  // Each way a list row is read: whole, a page at a time, by folder and
-  // on its own.
   test('sets and clears the share link every list read carries', () async {
     await db.chatsDao.upsertEnvelopeStub(
       id: 'env-share',
