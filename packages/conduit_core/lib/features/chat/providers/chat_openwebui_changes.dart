@@ -77,14 +77,14 @@ Future<T> _changeOpenWebUiChat<T>(
 }) async {
   _requireNotLibreChat(conversationId);
   _requireNotOnDevice(conversationId);
+  var rawId = ChatStorageIdentity.parse(conversationId).rawId;
   final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   if (_readProvider(ref, apiServiceProvider) == null) {
-    await untilOpenWebUiClientBack(ref, session);
+    rawId = await untilOpenWebUiClientBack(ref, session, rawId);
   }
   if (_readProvider(ref, apiServiceProvider) == null) {
     throw Exception('No API service available');
   }
-  final rawId = ChatStorageIdentity.parse(conversationId).rawId;
   // A chat of another store can have the same id.
   final scopedId = ChatStorageIdentity(
     rawId: rawId,
