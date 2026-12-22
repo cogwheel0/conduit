@@ -1397,7 +1397,7 @@ Future<void> recoverSubmittedOpenWebUiComparison(
     delay: recoveryDelay,
     outbox: true,
   );
-  _deferUnsettled(ref, assistantMessageIds, end);
+  _deferUnsettled(ref, owner, end);
   // Another end needs nothing: all landed; the backend changed under us, and
   // the next drain owns recovery; or the answers stay as they are, keeping
   // their accepted markers, for a later pull to collect.

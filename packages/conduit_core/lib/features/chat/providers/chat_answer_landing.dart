@@ -23,13 +23,14 @@ enum _LandingEnd {
 /// [outbox] the look ends as soon as the server says it is still writing, so
 /// the outbox's worker is free meanwhile ([_LandingWaits]).
 ///
-/// Words are not completion. Open WebUI writes `done: false` on an answer as
-/// it starts (0.9.0 on), its copy of the chat holds the words so far, and
-/// `done: true` comes at the end. An answer a server restart cut off never
-/// gets it, and an older server writes neither. So an answer that does not say
-/// it is done lands only in a copy read after the server said it runs no task
-/// for the chat; without such a copy it is neither landed nor missing. An
-/// older server that cannot say is taken at its words.
+/// An answer lands from what the server said of that answer, in a copy that was
+/// stored ([tookMessage]), and words are not completion. Open WebUI writes
+/// `done: false` on an answer as it starts (0.9.0 on), its copy of the chat
+/// holds the words so far, and `done: true` comes at the end. An answer a
+/// server restart cut off never gets it, and an older server writes neither. So
+/// an answer that does not say it is done lands only from a copy read after the
+/// server said it runs no task for the chat; until then it is neither landed
+/// nor missing. An older server that cannot say is taken at its words.
 ///
 /// What the server last said of its tasks stands until it says otherwise,
 /// from one look of the outbox to the next too.
@@ -44,16 +45,18 @@ Future<({_LandingEnd end, Set<String> missing})> _awaitLanding(
   bool current() => openWebUiCompletionContextIsCurrent(ref, owner);
   final missing = answerIds.toSet();
   final waits = ref.read(_landingWaitsProvider) as _LandingWaits;
-  final before = outbox ? waits.last(answerIds) : null;
+  final before = outbox ? waits.last(owner, answerIds) : null;
   var running = before?.running;
-  var everRead = before?.read ?? false;
-  var readSinceStopped = false;
+  // The answers taken from the server, and those taken since it stopped. The
+  // words of any other are this device's own, streamed before it was cut off.
+  final given = {...?before?.given};
+  final settled = <String>{};
   ({_LandingEnd end, Set<String> missing}) ended(_LandingEnd end) {
     if (outbox) {
       if (end == _LandingEnd.unsettled) {
-        waits.note(answerIds, running: running, read: everRead);
+        waits.note(owner, answerIds, running: running, given: given);
       } else {
-        waits.forget(answerIds);
+        waits.forget(owner);
       }
     }
     return (end: end, missing: missing);
@@ -62,26 +65,30 @@ Future<({_LandingEnd end, Set<String> missing})> _awaitLanding(
   for (var left = attempts; ; left--) {
     final copy = await _pullOwnedChat(ref, owner);
     if (!current()) return ended(_LandingEnd.ownerChanged);
-    everRead = everRead || copy != null;
-    readSinceStopped = running == false && (readSinceStopped || copy != null);
+    final taken = [
+      for (final id in missing)
+        if (copy != null && tookMessage(copy, id)) id,
+    ];
+    given.addAll(taken);
+    if (running == false) settled.addAll(taken);
     final stored = {
       for (final id in missing) id: await _storedAnswer(ref, owner, id, copy),
     };
-    // Before any copy was read, the words are this device's own, streamed
-    // before it was cut off.
     bool hasWords(String id) =>
-        everRead &&
-        stored[id] != null &&
-        _headlessAssistantLanded(stored[id]!.answer);
+        stored[id] != null && _headlessAssistantLanded(stored[id]!.answer);
     missing.removeWhere(
-      (id) => hasWords(id) && (stored[id]!.done == true || readSinceStopped),
+      (id) =>
+          hasWords(id) && (stored[id]!.done == true || settled.contains(id)),
     );
     if (missing.isEmpty) return ended(_LandingEnd.landed);
 
     running = await _serverRunsTasks(owner) ?? running;
     if (!current()) return ended(_LandingEnd.ownerChanged);
+    if (running == true) settled.clear();
     if (running == null) {
-      missing.removeWhere((id) => hasWords(id) && stored[id]!.done == null);
+      missing.removeWhere(
+        (id) => given.contains(id) && hasWords(id) && stored[id]!.done == null,
+      );
       if (missing.isEmpty) return ended(_LandingEnd.landed);
     }
     if (running == true && (outbox || left <= 1)) {
@@ -89,18 +96,17 @@ Future<({_LandingEnd end, Set<String> missing})> _awaitLanding(
     }
     if (left <= 1) {
       final open = missing.any(
-        (id) => stored[id]?.done == false || hasWords(id),
+        (id) =>
+            !settled.contains(id) &&
+            (stored[id]?.done == false || given.contains(id) && hasWords(id)),
       );
-      return ended(
-        open && !readSinceStopped ? _LandingEnd.unsettled : _LandingEnd.missing,
-      );
+      return ended(open ? _LandingEnd.unsettled : _LandingEnd.missing);
     }
     await Future<void>.delayed(delay);
   }
 }
 
-/// Pulls the owner's chat, and returns the copy the server gave: null when it
-/// gave none, or one older than what is stored, which was not taken.
+/// Pulls the owner's chat. Null when that fails, or gives none.
 Future<Conversation?> _pullOwnedChat(
   dynamic ref,
   OpenWebUiCompletionOwner owner,
@@ -108,8 +114,7 @@ Future<Conversation?> _pullOwnedChat(
   if (!openWebUiCompletionContextIsCurrent(ref, owner)) return null;
   try {
     final engine = ref.read(syncEngineProvider.notifier);
-    final copy = await engine.pullChatNow(owner.chatId) as Conversation?;
-    return copy == null || isStaleRead(copy) ? null : copy;
+    return await engine.pullChatNow(owner.chatId) as Conversation?;
   } catch (error, stackTrace) {
     DebugLogger.error(
       'completion-pull-failed',
@@ -124,8 +129,8 @@ Future<Conversation?> _pullOwnedChat(
 
 /// The stored answer [answerId] and its `done` mark, by its own id: it may be
 /// a comparison's other answer, or on a branch the chat no longer shows. A
-/// chat the server keeps without a history stores no rows, and only [copy],
-/// just read, has its answer.
+/// chat the server keeps without a history stores its plain list of messages
+/// instead of rows. Of a chat not stored, only [copy], just read, has it.
 Future<({ChatMessage answer, bool? done})?> _storedAnswer(
   dynamic ref,
   OpenWebUiCompletionOwner owner,
@@ -135,11 +140,11 @@ Future<({ChatMessage answer, bool? done})?> _storedAnswer(
   final db = owner.database;
   final chat = await db?.chatsDao.getChat(owner.chatId);
   final row = await db?.messagesDao.getMessage(owner.chatId, answerId);
-  final read = chat == null || row == null
+  final read = chat == null
       ? copy
       : await assembleConversationGuarded(
-          chat.copyWith(currentMessageId: Value(answerId)),
-          [row],
+          row == null ? chat : chat.copyWith(currentMessageId: Value(answerId)),
+          [?row],
           offload: (envelope) => ref
               .read(workerManagerProvider)
               .schedule(
@@ -150,9 +155,15 @@ Future<({ChatMessage answer, bool? done})?> _storedAnswer(
         );
   final answer = read?.messages.where((m) => m.id == answerId).firstOrNull;
   if (answer == null) return null;
-  final done = row == null
-      ? null
-      : (jsonDecode(row.payload) as Map<String, dynamic>)['done'];
+  Object? done;
+  if (row != null) {
+    done = decodeJsonMap(row.payload)['done'];
+  } else if (decodeJsonMap(chat?.rawExtra ?? '{}')['messages']
+      case final List list) {
+    for (final entry in list) {
+      if (entry is Map && entry['id'] == answerId) done = entry['done'];
+    }
+  }
   return (
     answer: answer,
     done: done is bool
@@ -222,61 +233,76 @@ Future<_LandingEnd> _pullSubmittedOpenWebUiCompletion(
     scope: 'chat/completion',
     data: {'chatId': owner.chatId, 'assistantMessageId': assistantMessageId},
   );
-  if (outbox) _deferUnsettled(ref, [assistantMessageId], end);
+  if (outbox) _deferUnsettled(ref, owner, end);
   return end;
 }
 
-/// Defers the outbox operation of [answerIds] when a look left them
+/// Defers the outbox operation of [owner]'s chat when a look left its answers
 /// unsettled, by throwing; returns once they have been come back to for
 /// [kLandingLimit].
-void _deferUnsettled(dynamic ref, List<String> answerIds, _LandingEnd end) {
+void _deferUnsettled(
+  dynamic ref,
+  OpenWebUiCompletionOwner owner,
+  _LandingEnd end,
+) {
   if (end != _LandingEnd.unsettled) return;
-  (ref.read(_landingWaitsProvider) as _LandingWaits).defer(answerIds);
+  (ref.read(_landingWaitsProvider) as _LandingWaits).defer(owner);
 }
 
 final _landingWaitsProvider = Provider<_LandingWaits>(_LandingWaits.new);
 
-/// What the last look at an accepted answer left to know: since when it is
-/// looked for, what the server last said of its tasks, and whether a copy of
-/// the chat was ever read.
-typedef _LandingWait = ({int since, bool? running, bool read});
+/// What the last look at accepted answers left to know: which they were, since
+/// when they are looked for, what the server last said of its tasks, and which
+/// of them a copy of the chat had.
+typedef _LandingWait = ({
+  Set<String> ids,
+  int since,
+  bool? running,
+  Set<String> given,
+});
 
-/// The accepted answers the outbox comes back to. Kept in memory: after a
-/// restart the wait starts over.
+/// The accepted answers the outbox comes back to, one operation at a time in
+/// each account's chat. Kept in memory: after a restart the wait starts over.
 final class _LandingWaits {
   _LandingWaits(this._ref);
 
   final Ref _ref;
-  final Map<String, _LandingWait> _waits = <String, _LandingWait>{};
+  final _waits = <(AppDatabase?, String), _LandingWait>{};
 
   int get _now => _ref.read(syncClockProvider).nowEpochSeconds();
 
-  /// Of [answerIds], whose wait began first: the others of a comparison may
-  /// have landed since, but every one of them was noted with it.
-  _LandingWait? last(Iterable<String> answerIds) => answerIds
-      .map((id) => _waits[id])
-      .nonNulls
-      .fold(null, (a, b) => a == null || b.since < a.since ? b : a);
-
-  void note(
-    Iterable<String> answerIds, {
-    required bool? running,
-    required bool read,
-  }) {
-    final since = last(answerIds)?.since ?? _now;
-    for (final id in answerIds) {
-      _waits[id] = (since: since, running: running, read: read);
-    }
+  /// The wait for [answerIds]: those of a comparison that have landed since
+  /// are no longer asked for.
+  _LandingWait? last(
+    OpenWebUiCompletionOwner owner,
+    Iterable<String> answerIds,
+  ) {
+    final wait = _waits[(owner.database, owner.chatId)];
+    return wait != null && wait.ids.containsAll(answerIds) ? wait : null;
   }
 
-  void forget(Iterable<String> answerIds) => answerIds.forEach(_waits.remove);
+  void note(
+    OpenWebUiCompletionOwner owner,
+    Iterable<String> answerIds, {
+    required bool? running,
+    required Set<String> given,
+  }) => _waits[(owner.database, owner.chatId)] = (
+    ids: answerIds.toSet(),
+    since: last(owner, answerIds)?.since ?? _now,
+    running: running,
+    given: given,
+  );
 
-  /// Throws the deferral of the operation of [answerIds]. Past
+  void forget(OpenWebUiCompletionOwner owner) =>
+      _waits.remove((owner.database, owner.chatId));
+
+  /// Throws the deferral of the operation [owner]'s chat waits for. Past
   /// [kLandingLimit] it returns: the chat's later changes wait behind the
   /// operation, and a task the server never ends would hold them for good.
-  void defer(List<String> answerIds) {
-    final waited = _now - (last(answerIds)?.since ?? _now);
-    if (waited >= kLandingLimit.inSeconds) return forget(answerIds);
+  void defer(OpenWebUiCompletionOwner owner) {
+    final since = _waits[(owner.database, owner.chatId)]?.since ?? _now;
+    final waited = _now - since;
+    if (waited >= kLandingLimit.inSeconds) return forget(owner);
     // Each look downloads the chat: often at first, then four a minute.
     throw _AnswerStillWritten(Duration(seconds: waited < 15 ? 3 : 15));
   }

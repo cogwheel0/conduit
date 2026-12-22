@@ -301,14 +301,41 @@ class _ChangedItem {
   final int? createdAt;
 }
 
-final Expando<bool> _staleReads = Expando<bool>();
+final Expando<Set<String>> _taken = Expando<Set<String>>();
 
-/// Whether [chat], as [PullSync.pullChat] returned it, is the stored copy: the
-/// server's was older than a change already pushed, and was not taken.
-bool isStaleRead(Conversation chat) => _staleReads[chat] ?? false;
+/// Whether the read that returned [chat] from [PullSync.pullChat] stored what
+/// the server says of message [id]. It did not when the server's copy was
+/// older than what is stored, or lacks the message, or where the stored row
+/// kept other words.
+bool tookMessage(Conversation chat, String id) =>
+    _taken[chat]?.contains(id) ?? true;
 
+/// Notes for [tookMessage] what [response] gave the [stored] rows; with no
+/// response, nothing.
 @visibleForTesting
-void markStaleRead(Conversation chat) => _staleReads[chat] = true;
+void noteTaken(
+  Conversation chat, [
+  Map<String, dynamic>? response,
+  List<MessageRow> stored = const [],
+]) {
+  final words = {for (final row in stored) row.id: row.content};
+  final Map<Object?, Object?> given = switch (response?['chat']) {
+    {'history': {'messages': final Map messages}} => messages,
+    {'messages': final List list} => {
+      for (final entry in list.whereType<Map>()) entry['id']: entry,
+    },
+    _ => const {},
+  };
+  _taken[chat] = {
+    for (final MapEntry(key: id, value: message) in given.entries)
+      if (id is String &&
+          (words[id] == null ||
+              message is! Map ||
+              message['content'] is! String ||
+              message['content'] == words[id]))
+        id,
+  };
+}
 
 /// Watermark-delta pull (CDT-RFC-001 §7.1 + Q-03 archived sub-loop).
 ///
@@ -820,10 +847,9 @@ class PullSync {
           // Parsed under the lock, as the stored chat is assembled: an
           // account-wide change waits for it.
           if (merged.staleRead && !chat.bodySynced) {
-            return (
-              readAgain: false,
-              conversation: await _parseWithoutDeletes(id, resp),
-            );
+            final parsed = await _parseWithoutDeletes(id, resp);
+            noteTaken(parsed);
+            return (readAgain: false, conversation: parsed);
           }
           final messages = await _db.messagesDao.getForChat(id);
           final stored = await assembleConversationGuarded(
@@ -831,7 +857,7 @@ class PullSync {
             messages,
             offload: _parseOffload,
           );
-          if (merged.staleRead) markStaleRead(stored);
+          noteTaken(stored, merged.staleRead ? null : resp, messages);
           return (readAgain: false, conversation: stored);
         });
       } on StaleServerReadException {

@@ -14,6 +14,8 @@ import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -47,6 +49,25 @@ class _Runner implements RequestCompletionRunner {
   }
 }
 
+/// Answers the first question of when an op put off is due three seconds late.
+class _LateFirstAnswer extends QueryInterceptor {
+  bool _asked = false;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    if (!_asked && statement.contains('MIN(')) {
+      _asked = true;
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
+    return rows;
+  }
+}
+
 // Nothing else in the outbox comes back to an op as it comes due.
 void main() {
   void engineTest(
@@ -55,11 +76,15 @@ void main() {
       AppDatabase db,
       (ProviderContainer, SyncEngine) Function(_Runner runner) open,
     )
-    body,
-  ) => test(
+    body, {
+    QueryInterceptor? interceptor,
+  }) => test(
     name,
     () => onFakeTime(() async {
-      final db = AppDatabase(NativeDatabase.memory());
+      final memory = NativeDatabase.memory();
+      final db = AppDatabase(
+        interceptor == null ? memory : memory.interceptWith(interceptor),
+      );
       final opened = <ProviderContainer>[];
       try {
         await db.outboxDao.enqueue(
@@ -108,6 +133,24 @@ void main() {
         await db.close();
       }
     }),
+  );
+
+  engineTest(
+    'the late word of a drainer no longer in use leaves the wait alone',
+    interceptor: _LateFirstAnswer(),
+    (db, open) async {
+      final op = (await db.select(db.outboxOps).get()).single;
+      await db.delete(db.outboxOps).go();
+      final runner = _Runner(4);
+      final (container, engine) = open(runner);
+      unawaited(engine.drainOutbox());
+      await Future<void>.delayed(const Duration(seconds: 1));
+      container.invalidate(syncApiClientProvider);
+      await db.into(db.outboxOps).insert(op);
+      await container.read(syncEngineProvider.notifier).drainOutbox();
+      await Future<void>.delayed(const Duration(seconds: 60));
+      check(runner.ran.length).equals(4);
+    },
   );
 
   Future<void> seconds(int n) => Future<void>.delayed(Duration(seconds: n));

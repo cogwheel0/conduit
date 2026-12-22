@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -132,6 +133,41 @@ void main() {
       check(scope.queuedResponses).equals(1);
     },
   );
+
+  test('one that was stopped no longer counts as running', () async {
+    await db.chatsDao.cancelPendingCompletion('c1');
+    check(await stopped(accepted)).equals(true);
+    final scope = await db.chatsDao.serverWideScope('user-ada');
+    check(scope.runningResponses).equals(0);
+    check(scope.queuedResponses).equals(1);
+  });
+
+  test('a server copy that lists its answer, with no history, shows the '
+      "server's", () async {
+    await db.chatsDao.mergeServerChat(
+      refreshWhenClean: true,
+      server: ChatBlobMapper.blobToRows(
+        chatId: 'c1',
+        title: 'Herons',
+        createdAt: 1,
+        updatedAt: 2,
+        blob: const {
+          'title': 'Herons',
+          'messages': [
+            {'id': 'u1', 'role': 'user', 'content': 'Question u1'},
+            {'id': 'a1', 'role': 'assistant', 'content': 'Grey.', 'done': true},
+          ],
+        },
+      ),
+    );
+
+    final shown = assembleConversation(
+      (await db.chatsDao.getChat('c1'))!,
+      await db.messagesDao.getForChat('c1'),
+    );
+    check(shown.messages.map((m) => m.content))
+        .deepEquals(['Question u1', 'Grey.']);
+  });
 
   test('a server copy with no history leaves it and its turn in place, as one '
       'being sent', () async {

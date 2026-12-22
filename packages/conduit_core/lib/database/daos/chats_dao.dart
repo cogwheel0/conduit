@@ -1180,7 +1180,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// turn whose request is being sent, as they are: the drainer owns that
   /// request, and once it settles the next pull keeps or settles the turn.
   /// A held turn's answers and those whose delete waits stay out, as in
-  /// [_withQueuedTurns].
+  /// [_withQueuedTurns], and so does an accepted turn's answer that the copy's
+  /// plain list of messages has: the stored row would hide it.
   Future<ChatRows> _withTurnsInFlight(
     ChatRows server, {
     required Set<String> unsentDeletes,
@@ -1198,12 +1199,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     final kept = <MessageRow>[];
     for (final op in ops) {
       if (_decodeJsonObject(op.payload)['held'] == true) continue;
-      if (op.status == OutboxStatus.pending &&
-          !requestCompletionSubmitted(op.payload)) {
-        continue;
-      }
+      final accepted = requestCompletionSubmitted(op.payload);
+      if (op.status == OutboxStatus.pending && !accepted) continue;
       for (final answerId in _requestCompletionAssistantIds(op.payload)) {
         if (unsentDeletes.contains(answerId)) continue;
+        if (accepted && server.messagesListIds.contains(answerId)) continue;
         final answer = await attachedDatabase.messagesDao.getMessage(
           chatId,
           answerId,

@@ -882,7 +882,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     final drainerBackoff = backoff;
     final drainerCompletion = completion;
     final drainerRemapper = _remapper;
-    return _drainer = OutboxDrainer(
+    late final OutboxDrainer drainer;
+    return _drainer = drainer = OutboxDrainer(
       db: db,
       clock: clock,
       backoff: backoff,
@@ -908,15 +909,15 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
           ref.read(isOnlineProvider),
       completion: completion,
       adapters: adapters,
-      onTimedWait: _wakeOutboxIn,
+      onTimedWait: (wait) => _wakeOutboxIn(drainer, wait),
       testGate: ref.read(outboxDrainGateProvider),
     );
   }
 
-  void _wakeOutboxIn(Duration? wait) {
+  void _wakeOutboxIn(OutboxDrainer drainer, Duration? wait) {
+    if (!identical(_drainer, drainer) || _closed || !ref.mounted) return;
     _outboxWake?.cancel();
-    if (wait == null || _closed || !ref.mounted) return;
-    _outboxWake = Timer(wait, () => drainOutbox().ignore());
+    if (wait != null) _outboxWake = Timer(wait, () => drainOutbox().ignore());
   }
 
   void _clearStaleDrainerIfIdle(OutboxDrainer drainer) {

@@ -85,7 +85,7 @@ Future<ServerChatBulkScope> readServerWideBulkScope(
         final status = row.read<String>('status');
         if (status == OutboxStatus.inFlight ||
             (status == OutboxStatus.pending &&
-                requestCompletionSubmitted(payload))) {
+                requestCompletionSubmitted(payload, unstopped: true))) {
           running.add(id);
         }
       } else {

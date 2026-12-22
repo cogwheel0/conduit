@@ -20,7 +20,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
-import 'package:conduit_core/sync/pull_sync.dart' show markStaleRead;
+import 'package:conduit_core/sync/pull_sync.dart' show noteTaken;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
@@ -69,6 +69,12 @@ class _Server extends ApiService {
   /// The chat is kept as a plain list of messages, with no history.
   bool plainList = false;
 
+  /// The chat's copy has none of the answers yet.
+  bool lacksAnswers = false;
+
+  /// What one chat's task list does instead of [running].
+  Map<String, bool?> runningIn = {};
+
   /// Each read is older than a change already pushed, and is not taken.
   bool stale = false;
 
@@ -83,8 +89,9 @@ class _Server extends ApiService {
   @override
   Future<List<String>> getTaskIdsByChat(String chatId) async {
     await Future<void>.delayed(takes);
-    if (running == null) throw StateError('no task list');
-    return [if (running!) 'task-1'];
+    final runs = runningIn.containsKey(chatId) ? runningIn[chatId] : running;
+    if (runs == null) throw StateError('no task list');
+    return [if (runs) 'task-1'];
   }
 
   Future<Conversation?> read(String chatId) async {
@@ -94,7 +101,7 @@ class _Server extends ApiService {
     if (reads == false) return null;
     if (stale) {
       final stored = await _stored(chatId);
-      markStaleRead(stored);
+      noteTaken(stored);
       return stored;
     }
     Map<String, dynamic> message(
@@ -102,6 +109,48 @@ class _Server extends ApiService {
       String? parent,
       Map<String, dynamic> rest,
     ) => {'id': id, 'parentId': parent, 'timestamp': 1, ...rest};
+    final answers = lacksAnswers ? const <String, _Answer>{} : this.answers;
+    final blob = <String, dynamic>{
+      'title': 'Herons',
+      if (plainList)
+        'messages': [
+          message('u1', null, {'role': 'user', 'content': 'Herons?'}),
+          for (final MapEntry(:key, :value) in answers.entries)
+            message(key, 'u1', {
+              'role': 'assistant',
+              'content': value.text,
+              'done': ?value.done,
+            }),
+        ]
+      else
+        'history': <String, dynamic>{
+          'currentId': elsewhere ? 'u2' : answers.keys.firstOrNull ?? 'u1',
+          'messages': <String, dynamic>{
+            'u1': message('u1', null, {
+              'role': 'user',
+              'content': 'Herons?',
+              'childrenIds': answers.keys.toList(),
+            }),
+            for (final (slot, MapEntry(:key, :value))
+                in answers.entries.indexed)
+              key: message(key, 'u1', {
+                'role': 'assistant',
+                'content': value.text,
+                'childrenIds': <String>[],
+                'model': 'model-$slot',
+                'modelIdx': slot,
+                'done': ?value.done,
+                if (keepsPushedMark) 'isStreaming': true,
+              }),
+            if (elsewhere)
+              'u2': message('u2', null, {
+                'role': 'user',
+                'content': 'Egrets?',
+                'childrenIds': <String>[],
+              }),
+          },
+        },
+    };
     await db.chatsDao.mergeServerChat(
       refreshWhenClean: true,
       server: ChatBlobMapper.blobToRows(
@@ -109,50 +158,12 @@ class _Server extends ApiService {
         title: 'Herons',
         createdAt: 1,
         updatedAt: 1 + readCount,
-        blob: <String, dynamic>{
-          'title': 'Herons',
-          if (plainList)
-            'messages': [
-              message('u1', null, {'role': 'user', 'content': 'Herons?'}),
-              for (final MapEntry(:key, :value) in answers.entries)
-                message(key, 'u1', {
-                  'role': 'assistant',
-                  'content': value.text,
-                  'done': ?value.done,
-                }),
-            ]
-          else
-            'history': <String, dynamic>{
-              'currentId': elsewhere ? 'u2' : answers.keys.first,
-              'messages': <String, dynamic>{
-                'u1': message('u1', null, {
-                  'role': 'user',
-                  'content': 'Herons?',
-                  'childrenIds': answers.keys.toList(),
-                }),
-                for (final (slot, MapEntry(:key, :value))
-                    in answers.entries.indexed)
-                  key: message(key, 'u1', {
-                    'role': 'assistant',
-                    'content': value.text,
-                    'childrenIds': <String>[],
-                    'model': 'model-$slot',
-                    'modelIdx': slot,
-                    'done': ?value.done,
-                    if (keepsPushedMark) 'isStreaming': true,
-                  }),
-                if (elsewhere)
-                  'u2': message('u2', null, {
-                    'role': 'user',
-                    'content': 'Egrets?',
-                    'childrenIds': <String>[],
-                  }),
-              },
-            },
-        },
+        blob: blob,
       ),
     );
-    return _stored(chatId);
+    final stored = await _stored(chatId);
+    noteTaken(stored, {'chat': blob}, await db.messagesDao.getForChat(chatId));
+    return stored;
   }
 
   Future<Conversation> _stored(String chatId) async => assembleConversation(
@@ -410,6 +421,9 @@ void main() {
                   createdAt: 1,
                   updatedAt: 1,
                   bodySynced: const Value(true),
+                  blobMeta: const Value(
+                    '{"blobHadHistory":true,"historyHadMessages":true}',
+                  ),
                 ),
               );
           for (final MapEntry(key: id, value: text) in rows.entries) {
@@ -849,6 +863,77 @@ void main() {
       check(await l.failed()).deepEquals(['a1']);
     },
   );
+
+  landing(
+    'words this device streamed itself are not taken for the answer when the '
+    'copy read has no such answer',
+    rows: {'a1': 'Gr'},
+    (l) async {
+      l.server
+        ..answers = written
+        ..lacksAnswers = true
+        ..running = null;
+      await l.collect();
+      check(await l.failed()).deepEquals(['a1']);
+    },
+  );
+
+  landing(
+    'what is known of an answer in one chat is not taken for the same id in '
+    'another',
+    chats: ['chat-heron', 'chat-egret'],
+    (l) async {
+      l.server
+        ..answers = {'a1': (text: '', done: null)}
+        ..runningIn = {'chat-heron': true, 'chat-egret': null};
+      await l.queue(['a1']);
+      l.drain();
+      await _seconds(1);
+      await l.queue(['a1'], chatId: 'chat-egret');
+      l.drain();
+      await _seconds(60);
+      // Nothing says the server is at work in the second.
+      check((await l.ops()).map((op) => op.chatId)).deepEquals([_chatId]);
+    },
+  );
+
+  landing(
+    'a finished answer in a chat kept as a plain list is taken when first '
+    'read',
+    rows: const {},
+    (l) async {
+      l.server
+        ..answers = done
+        ..plainList = true
+        ..at(1, () => l.server.reads = null);
+      await l.inline();
+      check(l.server.readCount).equals(1);
+    },
+  );
+
+  for (final (name, payload, failed) in [
+    (
+      'already marked done is taken',
+      '{"id":"a1","role":"assistant","content":"Grey.","done":true}',
+      false,
+    ),
+    ('whose row cannot be read counts as unmarked', '[', true),
+  ]) {
+    landing('an answer $name, though every read fails', rows: {'a1': 'Grey.'}, (
+      l,
+    ) async {
+      await (l.db.update(l.db.messages)..where((t) => t.id.equals('a1'))).write(
+        MessagesCompanion(payload: Value(payload)),
+      );
+      l.server.reads = null;
+      await recoverSubmittedOpenWebUiCompletion(
+        l.container,
+        owner: captureOpenWebUiCompletionOwner(l.container, chatId: _chatId),
+        assistantMessageId: 'a1',
+      );
+      check(await l.failed()).deepEquals([if (failed) 'a1']);
+    });
+  }
 
   // An inline send has no row until a pull writes one, and does not wait for
   // a long answer.
