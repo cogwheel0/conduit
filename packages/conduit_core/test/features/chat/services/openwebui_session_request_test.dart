@@ -127,7 +127,9 @@ void main() {
         time.flushMicrotasks();
         expect(sentTo, isEmpty);
 
-        time.elapse(const Duration(seconds: 11));
+        time.elapse(const Duration(seconds: 6));
+        expect(sentTo, isEmpty);
+        time.elapse(const Duration(seconds: 5));
 
         expect(sentTo, ['https://home.test']);
       });
@@ -177,7 +179,9 @@ void main() {
         refused = error;
       });
 
-      time.elapse(const Duration(seconds: 11));
+      time.elapse(const Duration(seconds: 6));
+      expect(refused, isNull);
+      time.elapse(const Duration(seconds: 5));
 
       expect(refused, isA<OpenWebUiAccountChangedException>());
       expect(sentTo, isEmpty);
