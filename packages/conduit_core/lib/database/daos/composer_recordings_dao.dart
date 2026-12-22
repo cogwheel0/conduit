@@ -54,10 +54,10 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
         .watch();
   }
 
-  /// Adds [pcm] to recording [id], or as much of it as fits. An error is worth
-  /// trying again: audio that can never be kept is dropped instead, so that a
-  /// recording can always be closed.
-  Future<void> append(String id, Uint8List pcm) =>
+  /// Adds [pcm] to recording [id], or as much of it as fits, and returns how
+  /// many bytes were kept. An error is worth trying again: audio that can never
+  /// be kept is dropped instead, so that a recording can always be closed.
+  Future<int> append(String id, Uint8List pcm) =>
       attachedDatabase.transaction(() async {
         if (pcm.isEmpty || pcm.length.isOdd) {
           throw ArgumentError('PCM must contain complete 16-bit samples');
@@ -66,9 +66,9 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
           composerRecordings,
         )..where((r) => r.id.equals(id))).getSingleOrNull();
         // Discard or chat deletion wins over an already queued capture chunk.
-        if (row == null || await _chatGone(row.scope, row.chatId)) return;
+        if (row == null || await _chatGone(row.scope, row.chatId)) return 0;
         final kept = math.min(pcm.length, _maxBytes - row.byteCount);
-        if (kept <= 0) return;
+        if (kept <= 0) return 0;
         await into(composerRecordingChunks).insert(
           ComposerRecordingChunksCompanion.insert(
             recordingId: id,
@@ -81,6 +81,7 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
             byteCount: Value(row.byteCount + kept),
           ),
         );
+        return kept;
       });
 
   Future<Uint8List> readPcm(String id) async {

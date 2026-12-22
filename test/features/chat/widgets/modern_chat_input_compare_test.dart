@@ -360,6 +360,23 @@ void main() {
         },
       );
       await recording(tester, container, 'sent-recording');
+      // The look-up may answer after the tap on Send, with a recording begun
+      // in between.
+      await pumpDatabaseOperation(tester, () async {
+        final owner = container.read(composerDraftContextProvider);
+        await db.composerRecordingsDao.create(
+          id: 'begun-after-send',
+          scope: owner.scope,
+          chatId: owner.chatId,
+          createdAt: DateTime.now()
+              .add(const Duration(hours: 1))
+              .millisecondsSinceEpoch,
+        );
+        await db.composerRecordingsDao.append(
+          'begun-after-send',
+          Uint8List.fromList([3, 0]),
+        );
+      });
       await tester.enterText(find.byType(TextField), 'Send the first input');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
@@ -382,6 +399,13 @@ void main() {
           () => db.composerRecordingsDao.readPcm('new-recording'),
         ),
         [1, 0, 2, 0],
+      );
+      expect(
+        await pumpDatabaseOperation(
+          tester,
+          () => db.composerRecordingsDao.readPcm('begun-after-send'),
+        ),
+        [3, 0],
       );
     },
   );

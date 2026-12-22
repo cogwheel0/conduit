@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
-import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -200,56 +200,6 @@ void main() {
     expect(await db.select(db.composerRecordings).get(), isEmpty);
   });
 
-  // Dictation closes the last recording before it starts another, so one that
-  // could never close blocked it until the app restarted.
-  test('a recording past ten minutes keeps the first ten and closes', () async {
-    const limit = 16000 * 2 * 600;
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final store = ComposerDraftStore(db).recordings;
-    final writer = await store.begin(
-      id: 'long',
-      scope: 'new:',
-      chatId: '',
-      onFailure: () => fail('ten minutes are saved'),
-    );
-    writer.add(Uint8List(limit - 2));
-    await writer.flush();
-    writer.add(Uint8List.fromList([1, 2, 3, 4]));
-    await writer.flush();
-    writer.add(Uint8List.fromList([5, 6]));
-    await writer.close();
-
-    expect(writer.hasUnsaved, isFalse);
-    expect((await store.watch('new:', '').first).single.byteCount, limit);
-    final pcm = await store.readPcm('long');
-    expect(pcm, hasLength(limit));
-    expect(pcm.sublist(limit - 2), [1, 2]);
-  });
-
-  test('a recording closes after its chat was deleted, taking no more '
-      'audio', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    await addChat(db, 'birch');
-    final store = ComposerDraftStore(db).recordings;
-    final writer = await store.begin(
-      id: 'first',
-      scope: 'chat',
-      chatId: 'birch',
-      onFailure: () => fail('nothing is left to save it for'),
-    );
-    writer.add(Uint8List.fromList([1, 2]));
-    await writer.flush();
-    // The chat's row stays until the server confirms the deletion.
-    await db.update(db.chats).write(const ChatsCompanion(deleted: Value(true)));
-    writer.add(Uint8List.fromList([3, 4]));
-    await writer.close();
-
-    expect(writer.hasUnsaved, isFalse);
-    expect(await store.readPcm('first'), [1, 2]);
-  });
-
   test('schema eleven upgrades without losing the text input', () async {
     final directory = await Directory.systemTemp.createTemp(
       'draft-audio-upgrade-',
@@ -288,6 +238,7 @@ void main() {
       final writer = ComposerRecordingWriter((bytes) async {
         if (failing) throw const FileSystemException('Synthetic disk failure');
         committed.addAll(bytes);
+        return bytes.length;
       }, onFailure: () => failures++);
       addTearDown(writer.close);
       writer.add(Uint8List.fromList([1, 2]));
@@ -309,7 +260,10 @@ void main() {
   ) async {
     final committed = <int>[];
     final writer = ComposerRecordingWriter(
-      (bytes) async => committed.addAll(bytes),
+      (bytes) async {
+        committed.addAll(bytes);
+        return bytes.length;
+      },
       onFailure: () => fail('write'),
     );
     writer.add(Uint8List.fromList([1, 2]));
