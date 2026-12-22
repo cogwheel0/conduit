@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_network_feed.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -57,5 +58,24 @@ void main() {
     networks.addError(StateError('refused'));
     await opened;
     check(networks.hasListener).isFalse();
+  });
+
+  test('a start fails when no list ever comes, and can be tried again', () {
+    fakeAsync((async) {
+      Object? failure;
+      unawaited(feed.open().catchError((Object error) => failure = error));
+      async.elapse(const Duration(seconds: 4));
+      check(failure).isNull();
+      async.elapse(const Duration(seconds: 1));
+      check(failure).isA<TimeoutException>();
+      check(networks.hasListener).isFalse();
+
+      var ready = false;
+      unawaited(feed.open().then((_) => ready = true));
+      networks.add('wifi');
+      async.elapse(const Duration(minutes: 1));
+      check(ready).isTrue();
+      check(networks.hasListener).isTrue();
+    });
   });
 }

@@ -14,7 +14,8 @@ final class TailscaleNetworkFeed {
   String? _latest;
 
   /// Completes once the library has the first list, which a node needs to
-  /// start.
+  /// start. Fails when none comes: an event channel with nothing behind it
+  /// never answers its stream.
   Future<void> open() async {
     final first = Completer<void>();
     _subscription = _networks.listen(
@@ -28,7 +29,7 @@ final class TailscaleNetworkFeed {
       },
     );
     try {
-      await first.future;
+      await first.future.timeout(const Duration(seconds: 5));
     } catch (_) {
       close();
       rethrow;
