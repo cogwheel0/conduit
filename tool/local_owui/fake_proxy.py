@@ -114,6 +114,17 @@ def respond(conn, status, reason, headers=(), body=b''):
     conn.sendall('\r\n'.join(lines).encode('latin-1') + body)
 
 
+def read_body(conn, headers, rest):
+    """Reads what is left of a request's body. Closed with some of it unread,
+    the connection is reset and the client can lose the answer."""
+    left = int(header(headers, 'content-length') or 0) - len(rest)
+    while left > 0:
+        chunk = conn.recv(min(left, 65536))
+        if not chunk:
+            return
+        left -= len(chunk)
+
+
 def pipe(src, dst):
     try:
         while True:
@@ -171,6 +182,7 @@ def handle_proxy(conn, args):
         with STATE.lock:
             allowed = not STATE.guarded or (sid is not None and sid in STATE.sessions)
         if not allowed:
+            read_body(conn, headers, rest)
             back = urllib.parse.quote(target, safe='')
             location = (f'http://localhost:{args.sign_in_port}/sign-in?rd={back}'
                         f'&port={args.port}')
