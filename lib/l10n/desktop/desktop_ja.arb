@@ -1870,6 +1870,7 @@
   "desktopServerNamePlaceholder": "自宅サーバー",
   "desktopPrivateKeyPassword": "秘密鍵のパスワード",
   "desktopOptional": "任意",
+  "desktopSignInAccountArchived": "アカウントはアーカイブされています。アクセスを復元するには、管理者にお問い合わせください。",
   "desktopSignInFailed": "サインインできませんでした。サインイン情報とサーバーのアドレスを確認してください。",
   "desktopCouldntReachServer": "サーバーに接続できませんでした。接続状況と、サーバーが稼働していることを確認してください。",
   "desktopNotOpenWebUi": "これは Open WebUI サーバーではないようです。",

@@ -1870,6 +1870,7 @@
   "desktopServerNamePlaceholder": "홈 서버",
   "desktopPrivateKeyPassword": "개인 키 비밀번호",
   "desktopOptional": "선택 사항",
+  "desktopSignInAccountArchived": "계정이 보관 처리되었습니다. 액세스를 복원하려면 관리자에게 문의하세요.",
   "desktopSignInFailed": "로그인할 수 없습니다. 로그인 정보와 서버 주소를 확인하세요.",
   "desktopCouldntReachServer": "서버에 연결할 수 없습니다. 연결 상태와 서버가 실행 중인지 확인하세요.",
   "desktopNotOpenWebUi": "Open WebUI 서버가 아닌 것 같습니다.",
