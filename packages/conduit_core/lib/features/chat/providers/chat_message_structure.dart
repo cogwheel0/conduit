@@ -192,30 +192,53 @@ bool _messagesAreStreaming(List<ChatMessage> messages) {
   return false;
 }
 
-/// Whether a reply is being written in the open chat, as its "Responding"
-/// label says: [isChatStreamingProvider], less the answers of a request
-/// waiting in the outbox (shown queued), which write nothing until it goes.
-/// Stop, the message queue, the account guards and the outbox runner read
-/// [isChatStreamingProvider], where a queued answer still counts.
-final isChatRespondingProvider = Provider<bool>((ref) {
-  // With nothing streaming the outbox is not read (nor what it watches).
-  if (!ref.watch(isChatStreamingProvider)) return false;
-  final queued = ref.watch(
-    queuedCompletionInfoByMessageProvider.select(
-      (infos) => <String>{
-        for (final info in infos.value?.values ?? <QueuedCompletionInfo>[]) ...{
-          info.assistantMessageId,
-          ...info.answerIds,
-        },
-      },
+/// The outbox of every chat with an answer still to be asked for. All are
+/// followed, so that what waits is known as a chat opens, and as a new one gets
+/// its ids.
+final _chatQueuesProvider = StreamProvider<List<OutboxOp>>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  return db == null
+      ? Stream.value(const [])
+      : db.outboxDao.watchChatQueuesWithCompletions();
+});
+
+/// The open chat's answers that show as queued ([queuedAnswerIds]), or null
+/// until the outbox was read. Only an Open WebUI chat has any.
+Set<String>? _readWaitingAnswers(Ref ref) {
+  final queues = ref.watch(_chatQueuesProvider);
+  final chatId = ref.watch(
+    activeConversationProvider.select(
+      (chat) => conversationUsesOpenWebUiStorage(chat) ? chat?.id : null,
     ),
   );
+  if (chatId == null ||
+      ref.watch(appDatabaseProvider) == null ||
+      queues.hasError) {
+    return const {};
+  }
+  if (queues.isLoading) return null;
+  final ops = queues.value ?? const [];
+  if (ops.isEmpty) return const {};
+  final isOnline = ref.watch(isOnlineProvider);
+  return queuedAnswerIds(ops, isOnline: isOnline)[chatId] ?? const {};
+}
+
+/// Whether a reply is being written in the open chat, as its "Responding"
+/// label says: [isChatStreamingProvider], less the answers that show as
+/// queued, which write nothing until their request goes. The message queue, the
+/// account guards and the outbox runner read [isChatStreamingProvider], where
+/// such an answer still counts.
+final isChatRespondingProvider = Provider<bool>(_isChatResponding);
+
+bool _isChatResponding(Ref ref) {
+  final waiting = _readWaitingAnswers(ref);
+  if (waiting == null || !ref.watch(isChatStreamingProvider)) return false;
   return ref.watch(
     chatMessagesProvider.select(
-      (messages) => _answersStreamingBesides(messages, queued),
+      (messages) => _answersStreamingBesides(messages, waiting),
     ),
   );
-});
+}
 
 /// [_messagesAreStreaming], leaving out the answers [skipped].
 bool _answersStreamingBesides(List<ChatMessage> messages, Set<String> skipped) {
@@ -237,21 +260,28 @@ bool _isChatStreaming(Ref ref) {
   return ref.watch(chatMessagesProvider.select(_messagesAreStreaming));
 }
 
-/// Whether the newest reply streaming at the end of [messages], the one Stop
-/// stops, is someone other than [userId]'s, in a chat [ownerId] owns.
-bool _onlyOthersAreStreaming(
+/// Whether the newest reply being written at the end of [messages], the one
+/// Stop stops, is [userId]'s, in a chat [ownerId] owns. The answers [waiting]
+/// to go out are not being written.
+bool _ownAnswerIsStreaming(
   List<ChatMessage> messages,
   String? userId,
   String? ownerId,
+  Set<String> waiting,
 ) {
+  var anyWaits = false;
   for (var index = messages.length - 1; index >= 0; index -= 1) {
     final message = messages[index];
     if (message.role != 'assistant') break;
     if (!message.isStreaming) continue;
-    return !message.isWrittenBy(userId) &&
-        !_runsAnswerOf(message, userId, ownerId);
+    if (waiting.contains(message.id)) {
+      anyWaits = true;
+      continue;
+    }
+    return message.isWrittenBy(userId) ||
+        _runsAnswerOf(message, userId, ownerId);
   }
-  return false;
+  return !anyWaits;
 }
 
 /// Whether another of [message]'s comparison answers still running is
@@ -261,8 +291,7 @@ bool _onlyOthersAreStreaming(
 bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
   final unfinished = message.metadata?[kMessageUnfinishedAnswersMetadataKey];
   if (unfinished is! List || userId == null) return false;
-  final authors =
-      message.metadata?[kMessageUnfinishedAnswerAuthorsMetadataKey];
+  final authors = message.metadata?[kMessageUnfinishedAnswerAuthorsMetadataKey];
   for (final id in unfinished.whereType<String>()) {
     if (id == message.id) continue;
     final named = authors is Map ? authors[id] : null;
@@ -273,20 +302,22 @@ bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
 }
 
 /// Whether a reply this account asked for is streaming, the one the composer
-/// offers to stop. In a chat shared with Allow replies another person's reply
-/// can be running; it streams here too, but only they can stop it, so
-/// Open WebUI's web client shows no Stop for it, and neither does Conduit.
+/// offers to stop; not one still waiting to go out. In a chat shared with
+/// Allow replies another person's reply can be running; it streams here too,
+/// but only they can stop it, so Open WebUI's web client shows no Stop for it,
+/// and neither does Conduit.
 final isOwnChatStreamingProvider = Provider<bool>(_isOwnChatStreaming);
 
 bool _isOwnChatStreaming(Ref ref) {
-  if (!ref.watch(isChatStreamingProvider)) return false;
+  final waiting = _readWaitingAnswers(ref);
+  if (waiting == null || !ref.watch(isChatStreamingProvider)) return false;
   final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
   final ownerId = ref.watch(
     activeConversationProvider.select((conversation) => conversation?.userId),
   );
-  return !ref.watch(
+  return ref.watch(
     chatMessagesProvider.select(
-      (messages) => _onlyOthersAreStreaming(messages, userId, ownerId),
+      (messages) => _ownAnswerIsStreaming(messages, userId, ownerId, waiting),
     ),
   );
 }
