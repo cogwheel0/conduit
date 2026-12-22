@@ -4145,7 +4145,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .lastOrNull;
     if (answer == null) return null;
     queued.followed(chatId, answer.id);
-    return _startFollowed(session, answer, messages, clientOwned: false);
+    return _startFollowed(
+      session,
+      answer,
+      messages,
+      clientOwned: false,
+      // One request asks for every column of a comparison.
+      companions: _comparisonColumns(
+        messages,
+        answer,
+      ).where((column) => column.id != answer.id),
+    );
   }
 
   /// Follows [answer], streaming in [session] though no request here
