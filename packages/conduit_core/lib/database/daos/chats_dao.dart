@@ -1236,13 +1236,17 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
               (t) =>
                   t.chatId.equals(chatId) &
                   t.kind.equals(OutboxKind.requestCompletion.name) &
-                  t.status.equals(OutboxStatus.inFlight),
+                  t.status.equals(OutboxStatus.failed).not(),
             ))
             .get();
     final have = {for (final m in server.messages) m.id};
     final kept = <MessageRow>[];
     for (final op in ops) {
       if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      if (op.status == OutboxStatus.pending &&
+          !requestCompletionSubmitted(op.payload)) {
+        continue;
+      }
       for (final answerId in _requestCompletionAssistantIds(op.payload)) {
         if (unsentDeletes.contains(answerId)) continue;
         final answer = await attachedDatabase.messagesDao.getMessage(
@@ -1313,7 +1317,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   );
 
   /// Each response request of chat [chatId] queued here (not held, not
-  /// being sent): its answers, and its question's words.
+  /// being sent or accepted): its answers, and its question's words.
   Future<Map<int, ({List<String> answers, String words})>> _queuedTurnWords(
     String chatId,
   ) async {
@@ -1328,6 +1332,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     final queued = <int, ({List<String> answers, String words})>{};
     for (final op in ops) {
       if (_decodeJsonObject(op.payload)['held'] == true) continue;
+      if (op.status == OutboxStatus.pending &&
+          requestCompletionSubmitted(op.payload)) {
+        continue;
+      }
       final answers = _requestCompletionAssistantIds(op.payload).toList();
       String? words;
       for (final answerId in answers) {
@@ -3045,22 +3053,32 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// [chatId] so a turn the user stopped is not re-driven by the next drain.
   /// It also removes the matching empty assistant placeholder before the
   /// co-enqueued `updateChat` drains, so the update reconstructs a blob without
-  /// a permanent empty assistant bubble. An `inFlight` requestCompletion is
-  /// kept but marked stopped ([RequestCompletionPayload.stopped]): its attempt
-  /// may still be preparing, may fail and come back, or may be resumed after a
-  /// restart, and every attempt reads the mark and never sends. Caller holds
-  /// the chat lock. Returns the number of requestCompletion ops removed.
+  /// a permanent empty assistant bubble. An `inFlight` requestCompletion, or
+  /// one the server has accepted and still answers, is kept but marked
+  /// stopped ([RequestCompletionPayload.stopped]): its attempt may still be
+  /// preparing, may fail and come back, or may be resumed after a restart,
+  /// and every attempt reads the mark and never sends. Caller holds the chat
+  /// lock. Returns the number of requestCompletion ops removed.
   Future<int> cancelPendingCompletion(String chatId) {
     return transaction(() async {
-      final inFlight =
+      final live =
           await (select(_outboxDao.outboxOps)..where(
                 (t) =>
                     t.chatId.equals(chatId) &
                     t.kind.equals(OutboxKind.requestCompletion.name) &
-                    t.status.equals(OutboxStatus.inFlight),
+                    t.status.isIn(const [
+                      OutboxStatus.inFlight,
+                      OutboxStatus.pending,
+                    ]),
               ))
               .get();
-      for (final op in inFlight) {
+      final pending = <OutboxOp>[];
+      for (final op in live) {
+        if (op.status == OutboxStatus.pending &&
+            !requestCompletionSubmitted(op.payload)) {
+          pending.add(op);
+          continue;
+        }
         final payload = jsonDecode(op.payload);
         if (payload is! Map<String, dynamic> || payload['stopped'] == true) {
           continue;
@@ -3073,14 +3091,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           ),
         );
       }
-      final pending =
-          await (select(_outboxDao.outboxOps)..where(
-                (t) =>
-                    t.chatId.equals(chatId) &
-                    t.kind.equals(OutboxKind.requestCompletion.name) &
-                    t.status.equals(OutboxStatus.pending),
-              ))
-              .get();
       if (pending.isEmpty) return 0;
 
       final assistantIds = <String>{};
@@ -3099,12 +3109,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
                 .get();
 
       final removedOps =
-          await (delete(_outboxDao.outboxOps)..where(
-                (t) =>
-                    t.chatId.equals(chatId) &
-                    t.kind.equals(OutboxKind.requestCompletion.name) &
-                    t.status.equals(OutboxStatus.pending),
-              ))
+          await (delete(_outboxDao.outboxOps)
+                ..where((t) => t.seq.isIn([for (final op in pending) op.seq])))
               .go();
 
       if (placeholders.isNotEmpty) {
@@ -3540,10 +3546,14 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
       // A comparison is one turn: dismissing any of its answers dismisses the
       // op that owns them all, and with it every sibling placeholder.
+      // One the server has accepted waits only for its answer: there is
+      // nothing left to take back.
       final matchingOps = [
         for (final op in queued)
           if (_requestCompletionAssistantIds(op.payload)
-              .contains(assistantMessageId))
+                  .contains(assistantMessageId) &&
+              (op.status == OutboxStatus.failed ||
+                  !requestCompletionSubmitted(op.payload)))
             op,
       ];
       if (matchingOps.isEmpty) return 0;

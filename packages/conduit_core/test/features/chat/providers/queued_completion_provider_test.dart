@@ -1195,6 +1195,24 @@ void main() {
       check(shown).isEmpty();
     });
 
+    test('an answer the server has accepted is not shown as queued while its '
+        'request waits to look for it again, offline too', () {
+      final waiting = op(
+        OutboxKind.requestCompletion,
+        answer: 'a1',
+        lastError: 'offline',
+      );
+      check(queuedCompletionDisplaysOf([waiting], isOnline: false))
+          .containsKey('a1');
+      final accepted = waiting.copyWith(
+        payload: jsonEncode({
+          ...jsonDecode(waiting.payload) as Map<String, dynamic>,
+          'submitted': true,
+        }),
+      );
+      check(queuedCompletionDisplaysOf([accepted], isOnline: false)).isEmpty();
+    });
+
     test('an answer whose request is being sent now is not shown as queued, '
         'however it fared before', () {
       // Retry and Cancel only reach a pending op: shown, they would do
