@@ -19,6 +19,7 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
     AssistantErrorWording.directToolLoopNoAnswer => l10n.directToolLoopNoAnswer,
     AssistantErrorWording.heldReplyStillRunning => l10n.heldReplyStillRunning,
     AssistantErrorWording.channelSendError => l10n.channelSendError,
+    AssistantErrorWording.settingsUnreadNotSent => l10n.settingsUnreadNotSent,
     AssistantErrorWording.tetherRelayInterrupted => l10n.tetherRelayInterrupted,
     AssistantErrorWording.tetherRelayUnavailable => l10n.tetherRelayUnavailable,
     AssistantErrorWording.tetherRelayBusy => l10n.tetherRelayBusy,

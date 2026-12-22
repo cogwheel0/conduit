@@ -15,9 +15,16 @@ final class ChatSendNotSent extends StateError {
   ChatSendNotSent(super.message);
 }
 
+/// A turn refused because the account's settings, which hold a tool server or
+/// terminal picked for it, could not be read. Nothing was sent.
+final class ChatSettingsUnread extends StateError {
+  ChatSettingsUnread() : super(kSettingsUnreadMessage);
+}
+
 /// Returns a user-friendly error description based on the exception.
 String chatErrorContentForException(Object e) {
   if (e is ChatSendNotSent) return kMessageNotSentMessage;
+  if (e is ChatSettingsUnread) return kSettingsUnreadMessage;
   if (tailscaleAlwaysRefusalMessage(e) case final refused?) return refused;
   if (e is _DirectConversationOwnerUnavailable) {
     return 'This conversation is no longer available.';

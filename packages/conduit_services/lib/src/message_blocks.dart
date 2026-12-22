@@ -31,6 +31,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
+        isSettingsUnreadError,
         isTailscaleNotConnectedError,
         isTailscaleNotInBuildError;
 import 'package:conduit_core/services/structured_output.dart'
@@ -307,6 +308,8 @@ final class MessageBlocks {
           // A message its send refused while preparing it.
           : isMessageNotSentError(block.text)
           ? 'messageNotSent'
+          : isSettingsUnreadError(block.text)
+          ? 'settingsUnread'
           // A server set to Always that Tailscale could not reach (#1860).
           // A file not taken. Only a reason whose sentence names nothing: a
           // block has no place for a file's name or a limit.

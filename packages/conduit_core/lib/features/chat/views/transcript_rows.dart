@@ -10,6 +10,7 @@ import '../../../services/chat_completion_transport.dart'
     show
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
+        isSettingsUnreadError,
         isTailscaleNotConnectedError,
         isTailscaleNotInBuildError,
         isReplyStillRunningError;
@@ -490,6 +491,9 @@ enum AssistantErrorWording {
   /// A send refused while it was prepared, before anything went out.
   channelSendError,
 
+  /// The account's settings could not be read, so nothing went out.
+  settingsUnreadNotSent,
+
   /// A Tether relay broke after the request went out.
   tetherRelayInterrupted,
 
@@ -540,6 +544,9 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   }
   if (isMessageNotSentError(content)) {
     return AssistantErrorWording.channelSendError;
+  }
+  if (isSettingsUnreadError(content)) {
+    return AssistantErrorWording.settingsUnreadNotSent;
   }
   if (isTailscaleNotConnectedError(content)) {
     return AssistantErrorWording.tailscaleAlwaysNotConnected;

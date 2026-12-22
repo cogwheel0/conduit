@@ -782,6 +782,7 @@ Future<void> runComparisonCompletion(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    toolIds: toolIds,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -888,17 +889,14 @@ Future<void> runComparisonCompletion(
     );
   }
 
-  List<Map<String, dynamic>>? toolServers;
   final admittedToolServers = <PersonalToolAdmission>[];
-  try {
-    toolServers = await _resolveToolServersForRequest(
-      api: api,
-      userSettings: userSettingsData,
-      selectedToolIds: toolIds,
-      personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-      admitted: admittedToolServers,
-    );
-  } catch (_) {}
+  final toolServers = await _resolveToolServersForRequest(
+    ref: ref,
+    api: api,
+    userSettings: userSettingsData,
+    selectedToolIds: toolIds,
+    admitted: admittedToolServers,
+  );
   requireOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(

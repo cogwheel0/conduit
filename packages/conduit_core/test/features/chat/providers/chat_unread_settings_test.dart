@@ -9,6 +9,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show isAuthenticatedProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -17,6 +18,8 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show kSettingsUnreadMessage;
 import 'package:conduit_core/services/location_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -49,6 +52,7 @@ class _Server implements HttpClientAdapter {
 
   final List<Future<Object?> Function()> settings;
   int settingsReads = 0;
+  final secondRead = Completer<void>();
   final completions = <Map<String, dynamic>>[];
   final asked = Completer<void>();
 
@@ -69,7 +73,9 @@ class _Server implements HttpClientAdapter {
   ) async {
     switch (options.path) {
       case '/api/v1/users/user/settings':
-        return _json(await settings[settingsReads++]());
+        final read = settings[settingsReads++];
+        if (settingsReads == 2) secondRead.complete();
+        return _json(await read());
       case '/api/chat/completions':
         completions.add(
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
@@ -189,38 +195,45 @@ final _turns =
       ({
         String name,
         List<ChatMessage> messages,
-        Future<void> Function(ProviderContainer container) run,
+        Future<void> Function(ProviderContainer container, List<String> tools)
+        run,
         Map<String, bool> tasks,
+        // Whether a refusal is said on the answer, not only to the caller.
+        bool onAnswer,
       })
     >[
       (
         name: 'a queued answer',
         messages: _waiting,
-        run: (container) => runQueuedCompletion(
+        run: (container, tools) => runQueuedCompletion(
           container,
           chatId: _chatId,
           assistantMessageId: _answerId,
           model: 'model-1',
+          toolIds: tools,
         ),
         tasks: _allOn,
+        onAnswer: false,
       ),
       (
         name: 'an answer in a chat that is not open',
         messages: _waiting,
-        run: (container) => runHeadlessCompletion(
+        run: (container, tools) => runHeadlessCompletion(
           container,
           chatId: _chatId,
           assistantMessageId: _answerId,
           messages: _waiting,
           conversation: _chat(_waiting),
           model: 'model-1',
+          toolIds: tools,
         ),
         tasks: _allOn,
+        onAnswer: false,
       ),
       (
         name: 'a comparison',
         messages: _waiting,
-        run: (container) => runComparisonCompletion(
+        run: (container, tools) => runComparisonCompletion(
           container,
           chatId: _chatId,
           group: const ComparisonGroupSnapshot(
@@ -241,30 +254,58 @@ final _turns =
           messages: _waiting,
           conversation: _chat(_waiting),
           live: false,
+          toolIds: tools,
           recoveryAttempts: 1,
           recoveryDelay: Duration.zero,
         ),
         tasks: _allOn,
+        onAnswer: false,
       ),
       (
         name: 'Regenerate',
         messages: _finished,
-        run: (container) => container.read(regenerateLastMessageProvider)(),
+        run: (container, tools) =>
+            container.read(regenerateLastMessageProvider)(),
         tasks: _allOn,
+        onAnswer: true,
       ),
       (
         name: 'Continue',
         messages: _finished,
-        run: (container) => continueOpenWebUiAnswer(container, _answerId),
+        run: (container, tools) =>
+            continueOpenWebUiAnswer(container, _answerId),
         tasks: const {'follow_up_generation': true},
+        onAnswer: false,
       ),
       (
         name: 'a message sent in the open chat',
         messages: _finished,
-        run: (container) => sendMessageWithContainer(container, 'And?', null),
+        run: (container, tools) =>
+            sendMessageWithContainer(container, 'And?', null, tools),
         tasks: const {'follow_up_generation': true},
+        onAnswer: true,
       ),
     ];
+
+/// A tool server of the account's own, picked in the composer.
+const _picked = ['direct_server:weather'];
+final _withTool = {
+  'ui': {
+    'toolServers': [
+      {
+        'url': 'https://tools.example',
+        'spec_type': 'json',
+        'spec': jsonEncode({
+          'openapi': '3.1.0',
+          'info': {'title': 'Weather', 'version': '1'},
+          'paths': <String, dynamic>{},
+        }),
+        'config': {'enable': true},
+        'info': {'id': 'weather', 'name': 'Weather'},
+      },
+    ],
+  },
+};
 
 Future<Object?> _unreachable() async => throw StateError('unreachable');
 
@@ -288,34 +329,22 @@ void main() {
 
   tearDown(() => db.close());
 
-  /// The tasks [turn] asks for on [server]. With [atTheLast], that runs once
-  /// everything but the request itself is prepared, and the request waits for
-  /// it, as it does for a Stop under way in its chat.
-  Future<Object?> tasksOf(
-    ({
-      String name,
-      List<ChatMessage> messages,
-      Future<void> Function(ProviderContainer container) run,
-      Map<String, bool> tasks,
-    })
-    turn,
-    _Server server, {
-    Future<void> Function()? atTheLast,
-  }) async {
+  /// The app with [messages] open, on [server].
+  Future<ProviderContainer> open(
+    List<ChatMessage> messages,
+    _Server server,
+  ) async {
     final api = ApiService(
       serverConfig: _server,
       workerManager: WorkerManager(),
     );
     api.dio.httpClientAdapter = server;
     api.dio.interceptors.clear();
-    final location = _Location();
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         activeServerProvider.overrideWith((ref) async => _server),
-        activeConversationProvider.overrideWith(
-          () => _Active(_chat(turn.messages)),
-        ),
+        activeConversationProvider.overrideWith(() => _Active(_chat(messages))),
         chatMessagesProvider.overrideWith(_Messages.new),
         // The composer's switches read the settings too, for themselves.
         rawUserSettingsProvider.overrideWith((ref) async => const {}),
@@ -326,7 +355,7 @@ void main() {
         ),
         reviewerModeProvider.overrideWithValue(false),
         socketServiceProvider.overrideWithValue(_Socket()),
-        locationServiceProvider.overrideWithValue(location),
+        locationServiceProvider.overrideWithValue(_Location()),
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
         selectedTerminalIdProvider.overrideWithValue(null),
         syncEngineProvider.overrideWith(_Quiet.new),
@@ -334,23 +363,47 @@ void main() {
     );
     addTearDown(container.dispose);
     await container.read(activeServerProvider.future);
-    container.read(chatMessagesProvider.notifier).setMessages(turn.messages);
+    container.read(chatMessagesProvider.notifier).setMessages(messages);
+    return container;
+  }
+
+  /// The tasks [turn] asks for on [server]. With [atTheLast], that runs once
+  /// everything but the request itself is prepared, and the request waits for
+  /// it, as it does for a Stop under way in its chat.
+  Future<Object?> tasksOf(
+    ({
+      String name,
+      List<ChatMessage> messages,
+      Future<void> Function(ProviderContainer container, List<String> tools)
+      run,
+      Map<String, bool> tasks,
+      bool onAnswer,
+    })
+    turn,
+    _Server server, {
+    Future<void> Function()? atTheLast,
+  }) async {
+    final container = await open(turn.messages, server);
 
     if (atTheLast != null) {
+      final location = container.read(locationServiceProvider) as _Location;
       unawaited(
-        api.holdingChatCompletions(_chatId, () async {
-          await location.asked.future;
-          await pumpEventQueue();
-          check(server.completions).isEmpty();
-          await atTheLast();
-          await pumpEventQueue();
-        }),
+        container.read(apiServiceProvider)!.holdingChatCompletions(
+          _chatId,
+          () async {
+            await location.asked.future;
+            await pumpEventQueue();
+            check(server.completions).isEmpty();
+            await atTheLast();
+            await pumpEventQueue();
+          },
+        ),
       );
     }
 
     // How the answer lands is not what is asked here, but a turn that ends
     // before it asked for one fails the test.
-    await Future.any([server.asked.future, turn.run(container)]);
+    await Future.any([server.asked.future, turn.run(container, const [])]);
     await pumpEventQueue();
     return server.completions.single['background_tasks'];
   }
@@ -384,6 +437,52 @@ void main() {
           atTheLast: () async => again.complete(choices(true)),
         );
         check(tasks).isA<Map<String, dynamic>>().deepEquals(turn.tasks);
+      });
+
+      test('keeps a personal tool and does not go out without it', () async {
+        final server = _Server([_unreachable, _unreachable]);
+        final container = await open(turn.messages, server);
+        container.read(selectedToolIdsProvider.notifier).set(_picked);
+
+        Object? refusal;
+        try {
+          await turn.run(container, _picked);
+        } catch (error) {
+          refusal = error;
+        }
+
+        check(container.read(selectedToolIdsProvider)).deepEquals(_picked);
+        check(container.read(personalSelectionNoticeProvider)).isEmpty();
+        check(server.completions).isEmpty();
+        check(container.read(chatMessagesProvider).last.error?.content)
+            .equals(turn.onAnswer ? kSettingsUnreadMessage : null);
+        if (refusal != null || !turn.onAnswer) {
+          check(chatErrorContentForException(refusal!))
+              .equals(kSettingsUnreadMessage);
+        }
+      });
+
+      test('waits for the second read with a personal tool', () async {
+        final read = Completer<Object?>();
+        final server = _Server([_unreachable, () => read.future]);
+        final container = await open(turn.messages, server);
+        container.read(selectedToolIdsProvider.notifier).set(_picked);
+
+        final run = turn.run(container, _picked);
+        await server.secondRead.future;
+        await pumpEventQueue();
+        check(server.completions).isEmpty();
+
+        read.complete(_withTool);
+        await Future.any([server.asked.future, run]);
+        await pumpEventQueue();
+        check(server.completions.single['tool_servers'])
+            .isA<List<dynamic>>()
+            .single
+            .isA<Map<String, dynamic>>()['url']
+            .equals('https://tools.example');
+        check(container.read(selectedToolIdsProvider)).deepEquals(_picked);
+        check(container.read(personalSelectionNoticeProvider)).isEmpty();
       });
     });
   }

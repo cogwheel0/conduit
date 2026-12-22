@@ -413,6 +413,7 @@ pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
         // A message the send refused while preparing it: nothing went out,
         // and the question stays in the chat for Try Again.
         Some("messageNotSent") => Some(l10n.desktop_channel_send_failed()),
+        Some("settingsUnread") => Some(l10n.settings_unread_not_sent()),
         // A relay to one of the user's Tether devices that failed.
         Some("tetherInterrupted") => Some(l10n.tether_relay_interrupted()),
         Some("tetherUnavailable") => Some(l10n.tether_relay_unavailable()),

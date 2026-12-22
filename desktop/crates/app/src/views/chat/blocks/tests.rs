@@ -99,6 +99,9 @@ fn the_core_shared_error_wording_cases() {
                     l10n.held_reply_still_running(),
                 ),
                 "channelSendError" => (Some("messageNotSent"), l10n.desktop_channel_send_failed()),
+                "settingsUnreadNotSent" => {
+                    (Some("settingsUnread"), l10n.settings_unread_not_sent())
+                }
                 "tetherRelayInterrupted" => {
                     (Some("tetherInterrupted"), l10n.tether_relay_interrupted())
                 }

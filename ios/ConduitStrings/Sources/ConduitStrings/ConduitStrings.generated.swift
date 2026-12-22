@@ -227,6 +227,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Tento model neumí používat nástroje, a proto nemůže vyhledávat na webu. Vypněte vyhledávání na webu a všechny nástroje a zkuste to znovu."),
         "heldReplyStillRunning": .text("Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli."),
         "channelSendError": .text("Zprávu se nepodařilo odeslat"),
+        "settingsUnreadNotSent": .text("Nepodařilo se načíst vaše nastavení na serveru, proto nebylo nic odesláno. Zkuste to znovu."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení."),
         "tetherRelayInterrupted": .text("Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte."),
@@ -834,6 +835,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Dieses Modell kann keine Werkzeuge verwenden und deshalb nicht im Web suchen. Schalte die Websuche und alle Werkzeuge aus und versuche es erneut."),
         "heldReplyStillRunning": .text("Der Server arbeitet noch an dieser Antwort. Öffne diesen Chat später erneut, um sie zu sehen."),
         "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
+        "settingsUnreadNotSent": .text("Deine Einstellungen auf dem Server konnten nicht gelesen werden, deshalb wurde nichts gesendet. Versuche es erneut."),
         "tailscaleAlwaysNotConnected": .text("Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden."),
         "tailscaleAlwaysNotInBuild": .text("Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist."),
         "tetherRelayInterrupted": .text("Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst."),
@@ -1441,6 +1443,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Este modelo no puede usar herramientas, así que no puede buscar en la web. Desactiva la búsqueda web y cualquier herramienta y vuelve a intentarlo."),
         "heldReplyStillRunning": .text("El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla."),
         "channelSendError": .text("No se pudo enviar el mensaje"),
+        "settingsUnreadNotSent": .text("No se pudieron leer tus ajustes en el servidor, así que no se envió nada. Inténtalo de nuevo."),
         "tailscaleAlwaysNotConnected": .text("Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado."),
         "tailscaleAlwaysNotInBuild": .text("Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación."),
         "tetherRelayInterrupted": .text("Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo."),
@@ -2048,6 +2051,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Ce modèle ne peut pas utiliser d'outils et ne peut donc pas effectuer de recherche sur le Web. Désactivez la recherche Web et tous les outils, puis réessayez."),
         "heldReplyStillRunning": .text("Le serveur travaille encore sur cette réponse. Rouvrez ce chat plus tard pour la voir."),
         "channelSendError": .text("Impossible d'envoyer le message"),
+        "settingsUnreadNotSent": .text("Impossible de lire vos réglages sur le serveur, rien n'a donc été envoyé. Réessayez."),
         "tailscaleAlwaysNotConnected": .text("Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté."),
         "tailscaleAlwaysNotInBuild": .text("Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version."),
         "tetherRelayInterrupted": .text("La connexion à votre appareil a été interrompue. L'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer."),
@@ -2655,6 +2659,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Questo modello non può usare strumenti, quindi non può cercare sul web. Disattiva la ricerca web e gli strumenti, poi riprova."),
         "heldReplyStillRunning": .text("Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla."),
         "channelSendError": .text("Impossibile inviare il messaggio"),
+        "settingsUnreadNotSent": .text("Impossibile leggere le tue impostazioni sul server, quindi non è stato inviato nulla. Riprova."),
         "tailscaleAlwaysNotConnected": .text("Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso."),
         "tailscaleAlwaysNotInBuild": .text("Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build."),
         "tetherRelayInterrupted": .text("La connessione al tuo dispositivo si è interrotta. L'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare."),
@@ -3262,6 +3267,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("このモデルはツールを使用できないため、Web 検索を実行できません。Web 検索とツールをすべてオフにしてから、もう一度お試しください。"),
         "heldReplyStillRunning": .text("サーバーはまだこの回答を作成しています。後でこのチャットをもう一度開いて確認してください。"),
         "channelSendError": .text("メッセージの送信に失敗しました"),
+        "settingsUnreadNotSent": .text("サーバー上の設定を読み込めなかったため、何も送信されませんでした。もう一度お試しください。"),
         "tailscaleAlwaysNotConnected": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。"),
         "tailscaleAlwaysNotInBuild": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。"),
         "tetherRelayInterrupted": .text("デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。"),
@@ -3869,6 +3875,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("이 모델은 도구를 사용할 수 없어 웹을 검색할 수 없습니다. 웹 검색과 모든 도구를 끈 후 다시 시도하세요."),
         "heldReplyStillRunning": .text("서버가 아직 이 답변을 작성하고 있습니다. 나중에 이 채팅을 다시 열어 확인하세요."),
         "channelSendError": .text("메시지를 보내지 못했습니다"),
+        "settingsUnreadNotSent": .text("서버에서 설정을 읽을 수 없어 아무것도 보내지 않았습니다. 다시 시도하세요."),
         "tailscaleAlwaysNotConnected": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다."),
         "tailscaleAlwaysNotInBuild": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다."),
         "tetherRelayInterrupted": .text("기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요."),
@@ -4476,6 +4483,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Dit model kan geen hulpmiddelen gebruiken en kan dus niet op het web zoeken. Zet webzoeken en alle hulpmiddelen uit en probeer het opnieuw."),
         "heldReplyStillRunning": .text("De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien."),
         "channelSendError": .text("Bericht kon niet worden verzonden"),
+        "settingsUnreadNotSent": .text("Je instellingen op de server konden niet worden gelezen, dus er is niets verzonden. Probeer het opnieuw."),
         "tailscaleAlwaysNotConnected": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden."),
         "tailscaleAlwaysNotInBuild": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit."),
         "tetherRelayInterrupted": .text("De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert."),
@@ -5083,6 +5091,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Ten model nie może używać narzędzi, więc nie może przeszukiwać sieci. Wyłącz wyszukiwanie w sieci i wszystkie narzędzia, a następnie spróbuj ponownie."),
         "heldReplyStillRunning": .text("Serwer wciąż pracuje nad tą odpowiedzią. Otwórz ten czat ponownie później, aby ją zobaczyć."),
         "channelSendError": .text("Nie udało się wysłać wiadomości"),
+        "settingsUnreadNotSent": .text("Nie udało się odczytać Twoich ustawień na serwerze, więc nic nie zostało wysłane. Spróbuj ponownie."),
         "tailscaleAlwaysNotConnected": .text("Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony."),
         "tailscaleAlwaysNotInBuild": .text("Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji."),
         "tetherRelayInterrupted": .text("Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą."),
@@ -5690,6 +5699,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Эта модель не умеет использовать инструменты, поэтому не может искать в интернете. Отключите веб-поиск и все инструменты, затем повторите попытку."),
         "heldReplyStillRunning": .text("Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его."),
         "channelSendError": .text("Не удалось отправить сообщение"),
+        "settingsUnreadNotSent": .text("Не удалось прочитать ваши настройки на сервере, поэтому ничего не отправлено. Повторите попытку."),
         "tailscaleAlwaysNotConnected": .text("Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён."),
         "tailscaleAlwaysNotInBuild": .text("Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку."),
         "tetherRelayInterrupted": .text("Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять."),
@@ -6297,6 +6307,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("Tento model nevie používať nástroje, a preto nemôže vyhľadávať na webe. Vypnite vyhľadávanie na webe a všetky nástroje a skúste to znova."),
         "heldReplyStillRunning": .text("Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli."),
         "channelSendError": .text("Správu sa nepodarilo odoslať"),
+        "settingsUnreadNotSent": .text("Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nič neodoslalo. Skúste to znova."),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy."),
         "tetherRelayInterrupted": .text("Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte."),
@@ -6904,6 +6915,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("此模型无法使用工具，因此无法搜索网页。请关闭网页搜索和所有工具后重试。"),
         "heldReplyStillRunning": .text("服务器仍在处理此回复。请稍后重新打开此对话查看。"),
         "channelSendError": .text("无法发送消息"),
+        "settingsUnreadNotSent": .text("无法读取你在服务器上的设置，因此没有发送任何内容。请重试。"),
         "tailscaleAlwaysNotConnected": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。"),
         "tailscaleAlwaysNotInBuild": .text("此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。"),
         "tetherRelayInterrupted": .text("与您设备的连接已中断。操作可能已经完成，请在重试前先确认。"),
@@ -7511,6 +7523,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("此模型無法使用工具，因此無法搜索網頁。請關閉網頁搜索和所有工具後重試。"),
         "heldReplyStillRunning": .text("伺服器仍在處理此回覆。請稍後重新開啟此對話查看。"),
         "channelSendError": .text("無法傳送訊息"),
+        "settingsUnreadNotSent": .text("無法讀取你在伺服器上的設定，因此沒有傳送任何內容。請再試一次。"),
         "tailscaleAlwaysNotConnected": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。"),
         "tailscaleAlwaysNotInBuild": .text("此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。"),
         "tetherRelayInterrupted": .text("與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。"),
@@ -8118,6 +8131,7 @@ extension ConduitStrings {
         "directModelToolsUnsupported": .text("This model can't use tools, so it can't search the web. Turn off web search and any tools, then try again."),
         "heldReplyStillRunning": .text("The server is still working on this reply. Open this chat again later to see it."),
         "channelSendError": .text("Failed to send message"),
+        "settingsUnreadNotSent": .text("Couldn't read your settings on the server, so nothing was sent. Try again."),
         "tailscaleAlwaysNotConnected": .text("This server is set to always use Tailscale, and Tailscale isn't connected."),
         "tailscaleAlwaysNotInBuild": .text("This server is set to always use Tailscale, which isn't included in this build."),
         "tetherRelayInterrupted": .text("The connection to your device was interrupted. It may have finished anyway, so check before you try again."),
@@ -8706,6 +8720,7 @@ extension ConduitStrings {
     ("directModelToolsUnsupported", \.directModelToolsUnsupported),
     ("heldReplyStillRunning", \.heldReplyStillRunning),
     ("channelSendError", \.channelSendError),
+    ("settingsUnreadNotSent", \.settingsUnreadNotSent),
     ("tailscaleAlwaysNotConnected", \.tailscaleAlwaysNotConnected),
     ("tailscaleAlwaysNotInBuild", \.tailscaleAlwaysNotInBuild),
     ("tetherRelayInterrupted", \.tetherRelayInterrupted),
@@ -10166,6 +10181,11 @@ extension ConduitStrings {
   ///
   /// Error message when a channel message fails to send
   public var channelSendError: String { self.table.text("channelSendError") }
+
+  /// Couldn't read your settings on the server, so nothing was sent. Try again.
+  ///
+  /// Error shown on an answer when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so sent nothing. Shown for a new message and for Regenerate.
+  public var settingsUnreadNotSent: String { self.table.text("settingsUnreadNotSent") }
 
   /// This server is set to always use Tailscale, and Tailscale isn't connected.
   ///

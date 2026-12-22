@@ -1016,6 +1016,7 @@ Future<void> _sendMessageInternal(
       ref,
       session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api.getUserSettings(),
+      toolIds: toolIds ?? const <String>[],
     );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
@@ -1426,19 +1427,16 @@ Future<void> _sendMessageInternal(
       requireOpenWebUiPreflightOwner();
     }
 
-    List<Map<String, dynamic>>? toolServers;
     final admittedToolServers = <PersonalToolAdmission>[];
-    try {
-      toolServers = await _resolveToolServersForRequest(
-        api: api,
-        userSettings: userSettingsData,
-        selectedToolIds: selectedToolIds,
-        personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-        onUnresolvedSelections: (ids) =>
-            _clearUnresolvedPersonalToolSelections(ref, ids),
-        admitted: admittedToolServers,
-      );
-    } catch (_) {}
+    final toolServers = await _resolveToolServersForRequest(
+      ref: ref,
+      api: api,
+      userSettings: userSettingsData,
+      selectedToolIds: selectedToolIds,
+      onUnresolvedSelections: (ids) =>
+          _clearUnresolvedPersonalToolSelections(ref, ids),
+      admitted: admittedToolServers,
+    );
     requireOpenWebUiPreflightOwner();
     final terminalIdForApi = terminalIdForModelRequest(
       selectedModel,

@@ -1305,6 +1305,7 @@ Future<void> regenerateMessage(
       ref,
       session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api!.getUserSettings(),
+      toolIds: ref.read(selectedToolIdsProvider) as List<String>,
     );
     final userSettingsData = turnUserSettings.values;
     final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -1527,19 +1528,16 @@ Future<void> regenerateMessage(
       return;
     }
 
-    List<Map<String, dynamic>>? toolServers;
     final admittedToolServers = <PersonalToolAdmission>[];
-    try {
-      toolServers = await _resolveToolServersForRequest(
-        api: api,
-        userSettings: userSettingsData,
-        selectedToolIds: selectedToolIds,
-        personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-        onUnresolvedSelections: (ids) =>
-            _clearUnresolvedPersonalToolSelections(ref, ids),
-        admitted: admittedToolServers,
-      );
-    } catch (_) {}
+    final toolServers = await _resolveToolServersForRequest(
+      ref: ref,
+      api: api,
+      userSettings: userSettingsData,
+      selectedToolIds: selectedToolIds,
+      onUnresolvedSelections: (ids) =>
+          _clearUnresolvedPersonalToolSelections(ref, ids),
+      admitted: admittedToolServers,
+    );
     if (!ownsLiveRegenerationPlaceholder()) {
       _clearOpenWebUiRegenerationAttemptMarker(
         ref,

@@ -182,23 +182,31 @@ final class _TurnUserSettings {
 
   /// Reads them with [first]. When that fails they are read once more as
   /// [session], through the client in use by then. This does not wait for that
-  /// read, so the answer does not either; [settled] does.
+  /// read, so the answer does not either; [settled] does. Only a turn whose
+  /// [toolIds] name a personal tool server waits: the settings hold it.
   static Future<_TurnUserSettings> read(
     dynamic ref, {
     required Object session,
     required Future<Map<String, dynamic>> Function() first,
+    Iterable<String> toolIds = const <String>[],
   }) async {
+    final needsPersonalTools =
+        _namesPersonalToolServer(toolIds) && _personalConnectionsAvailable(ref);
     try {
       return _TurnUserSettings._(await first());
     } catch (_) {
       final unread = _TurnUserSettings._(null);
       unread.settled = unread._readAgain(ref, session);
+      if (needsPersonalTools) {
+        await unread.settled;
+        unread.values = unread._readLater;
+      }
       return unread;
     }
   }
 
-  /// What the first read gave; null when it failed.
-  final Map<String, dynamic>? values;
+  /// What the turn goes out with; null when they could not be read.
+  Map<String, dynamic>? values;
   Map<String, dynamic>? _readLater;
 
   /// Ends once no read is under way, and never fails.
@@ -549,6 +557,9 @@ bool _isDirectServerToolSelection(String id) {
       id.startsWith(kDirectMcpToolIdPrefix);
 }
 
+bool _namesPersonalToolServer(Iterable<String> toolIds) =>
+    toolIds.any((id) => id.startsWith(kDirectServerSelectionPrefix));
+
 List<String> _extractToolIdsForApi(Iterable<String> selectedToolIds) {
   return selectedToolIds
       .where(
@@ -648,59 +659,75 @@ void _clearUnresolvedPersonalToolSelections(
 bool _personalConnectionsAvailable(dynamic ref) =>
     ref.read(personalConnectionsOfferedProvider) as bool;
 
+/// The personal tool servers and terminals a request carries; null for none,
+/// and when they could not be put together.
+///
+/// Throws [ChatSettingsUnread] when [selectedToolIds] name a personal tool server
+/// and [userSettings] could not be read: nothing says it was removed, and the
+/// answer would come without it.
 Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest({
+  required dynamic ref,
   required dynamic api,
   required Map<String, dynamic>? userSettings,
   required List<String> selectedToolIds,
-  required bool personalConnectionsAvailable,
   void Function(List<String> unresolvedIds)? onUnresolvedSelections,
   List<PersonalToolAdmission>? admitted,
 }) async {
-  // Their specs are not fetched either: an unreachable server would only
-  // hold the request up.
-  if (!personalConnectionsAvailable) return null;
-  final configuredToolServers = _extractConfiguredToolServers(userSettings);
-  final unresolved = resolvePersonalToolSelections(
-    configuredToolServers,
-    selectedToolIds,
-  ).unresolvedIds;
-  if (unresolved.isNotEmpty) {
-    onUnresolvedSelections?.call(unresolved);
-  }
-  final selectedRawToolServers = _filterSelectedConfiguredToolServers(
-    configuredToolServers,
-    selectedToolIds,
-  );
-  final directTerminalServers = _filterEnabledDirectTerminalServers(
-    _extractConfiguredTerminalServers(userSettings),
-  );
+  try {
+    // Their specs are not fetched either: an unreachable server would only
+    // hold the request up.
+    if (!_personalConnectionsAvailable(ref)) return null;
+    if (userSettings == null) {
+      if (!_namesPersonalToolServer(selectedToolIds)) return null;
+      throw ChatSettingsUnread();
+    }
+    final configuredToolServers = _extractConfiguredToolServers(userSettings);
+    final unresolved = resolvePersonalToolSelections(
+      configuredToolServers,
+      selectedToolIds,
+    ).unresolvedIds;
+    if (unresolved.isNotEmpty) {
+      onUnresolvedSelections?.call(unresolved);
+    }
+    final selectedRawToolServers = _filterSelectedConfiguredToolServers(
+      configuredToolServers,
+      selectedToolIds,
+    );
+    final directTerminalServers = _filterEnabledDirectTerminalServers(
+      _extractConfiguredTerminalServers(userSettings),
+    );
 
-  if (selectedRawToolServers.isEmpty && directTerminalServers.isEmpty) {
+    if (selectedRawToolServers.isEmpty && directTerminalServers.isEmpty) {
+      return null;
+    }
+
+    final resolved = <Map<String, dynamic>>[];
+    if (selectedRawToolServers.isNotEmpty) {
+      resolved.addAll(
+        await _resolveToolServers(
+          selectedRawToolServers,
+          api,
+          admitted: admitted,
+        ),
+      );
+    }
+    if (directTerminalServers.isNotEmpty) {
+      resolved.addAll(
+        await _resolveToolServers(
+          directTerminalServers,
+          api,
+          terminal: true,
+          admitted: admitted,
+        ),
+      );
+    }
+
+    return resolved.isEmpty ? null : resolved;
+  } on ChatSettingsUnread {
+    rethrow;
+  } catch (_) {
     return null;
   }
-
-  final resolved = <Map<String, dynamic>>[];
-  if (selectedRawToolServers.isNotEmpty) {
-    resolved.addAll(
-      await _resolveToolServers(
-        selectedRawToolServers,
-        api,
-        admitted: admitted,
-      ),
-    );
-  }
-  if (directTerminalServers.isNotEmpty) {
-    resolved.addAll(
-      await _resolveToolServers(
-        directTerminalServers,
-        api,
-        terminal: true,
-        admitted: admitted,
-      ),
-    );
-  }
-
-  return resolved.isEmpty ? null : resolved;
 }
 
 /// Builds the chat-completion request `messages` for both the foreground
