@@ -97,7 +97,7 @@ offers the update instead.
 The same switch covers the `conduit` plugin of a Hermes you reach through its
 dashboard, on the default profile. Conduit has Hermes reinstall the plugin from
 GitHub at the version this app pins, keeping its subscriptions, and **never
-restarts Hermes**. The part that sends notifications reloads during the install;
+restarts Hermes**. A plugin you disabled is left alone. The part that sends notifications reloads during the install;
 the dashboard keeps the version it had loaded until you restart Hermes yourself.
 Until then push keeps working, and the connection's push page says that the
 installed version takes full effect the next time Hermes restarts. The install
