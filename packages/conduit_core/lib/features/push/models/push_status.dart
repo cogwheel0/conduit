@@ -229,6 +229,7 @@ final class PushTargetState {
     this.pluginVersion,
     this.installedPluginVersion,
     this.bundledVersion,
+    this.hermesUpdateCommand,
     this.events = const <String>[],
   });
 
@@ -271,6 +272,10 @@ final class PushTargetState {
   /// The version of the function bundled with this app (Open WebUI only).
   final String? bundledVersion;
 
+  /// The command that updates a working Hermes plugin older than this app's
+  /// that this app can't update itself.
+  final String? hermesUpdateCommand;
+
   /// The kinds the server pushes here, as last subscribed.
   final List<String> events;
 
@@ -299,6 +304,7 @@ final class PushTargetState {
     String? installedPluginVersion,
     bool versionsExactly = false,
     String? bundledVersion,
+    String? hermesUpdateCommand,
     List<String>? events,
   }) => PushTargetState(
     target: target ?? this.target,
@@ -315,7 +321,8 @@ final class PushTargetState {
     notificationsOff: notificationsOff ?? this.notificationsOff,
     verifiedAt: clearVerifiedAt ? null : verifiedAt ?? this.verifiedAt,
     transport: clearTransport ? null : transport ?? this.transport,
-    // With [versionsExactly], the versions are those given, null included.
+    // With [versionsExactly], the versions, and the command that follows from
+    // them, are those given, null included.
     serverVersion: versionsExactly
         ? serverVersion
         : serverVersion ?? this.serverVersion,
@@ -326,6 +333,9 @@ final class PushTargetState {
         ? installedPluginVersion
         : installedPluginVersion ?? this.installedPluginVersion,
     bundledVersion: bundledVersion ?? this.bundledVersion,
+    hermesUpdateCommand: versionsExactly
+        ? hermesUpdateCommand
+        : hermesUpdateCommand ?? this.hermesUpdateCommand,
     events: events ?? this.events,
   );
 
@@ -347,6 +357,7 @@ final class PushTargetState {
       other.pluginVersion == pluginVersion &&
       other.installedPluginVersion == installedPluginVersion &&
       other.bundledVersion == bundledVersion &&
+      other.hermesUpdateCommand == hermesUpdateCommand &&
       const ListEquality<String>().equals(other.events, events);
 
   @override
@@ -366,6 +377,7 @@ final class PushTargetState {
     pluginVersion,
     installedPluginVersion,
     bundledVersion,
+    hermesUpdateCommand,
     Object.hashAll(events),
   );
 

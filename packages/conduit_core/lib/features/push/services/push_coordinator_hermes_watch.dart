@@ -187,6 +187,7 @@ extension on PushCoordinator {
           installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
           serverVersion: _version(probe, hermes, t.serverVersion),
           bundledVersion: probe.bundledVersion,
+          hermesUpdateCommand: probe.hermesUpdateCommand,
         ),
       );
       final events = _eventsFor(target);
@@ -275,7 +276,6 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
   Future<void> readPluginVersions(String scope) async {
     final target = _target(scope);
     if (target is! HermesPushTarget ||
-        target.mode != HermesBackendMode.desktopGateway ||
         !_isOn(scope) ||
         !_hermesWatches.readingVersion(target.connectionId, reading: true)) {
       return;

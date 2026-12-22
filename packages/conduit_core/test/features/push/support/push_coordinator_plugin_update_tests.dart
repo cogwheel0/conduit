@@ -299,6 +299,51 @@ void _pluginUpdateTests() {
       });
     });
 
+    test('opening the page of a gateway the app cannot update reads its '
+        'version after a relaunch, and offers the update until it is made', () {
+      onFakeClock((async, run) {
+        const old = PushProbe.ready(
+          pluginVersion: '1.0.0',
+          bundledVersion: '1.2.0',
+          hermesUpdateCommand: 'hermes plugins install x',
+        );
+        var h = run(_Harness.start(targets: [_hermes], clock: clockOf(async)));
+        h.server(_hermes).probe = old;
+        run(h.coordinator.setEnabled(true));
+        check(h.target(_hermes.scope).hermesUpdateCommand).isNotNull();
+        final platform = h.platform;
+        h.dispose();
+        h = run(
+          _Harness.start(
+            targets: [_hermes],
+            keepPreferences: true,
+            platform: platform,
+            clock: clockOf(async),
+          ),
+        );
+        void open() => async
+          ..run(
+            (_) => unawaited(h.coordinator.readPluginVersions(_hermes.scope)),
+          )
+          ..elapse(const Duration(seconds: 1));
+
+        h.server(_hermes).probe = old;
+        open();
+        check(h.target(_hermes.scope))
+          ..has((it) => it.pluginVersion, 'version').equals('1.0.0')
+          ..has((it) => it.bundledVersion, 'carried').equals('1.2.0')
+          ..has((it) => it.hermesUpdateCommand, 'command')
+              .equals('hermes plugins install x');
+
+        h.server(_hermes).probe = const PushProbe.ready(
+          pluginVersion: '1.2.0',
+          bundledVersion: '1.2.0',
+        );
+        open();
+        check(h.target(_hermes.scope).hermesUpdateCommand).isNull();
+      });
+    });
+
     test('versions are read once at a time, and a turn counts on them only '
         'once that read ends', () {
       onFakeClock((async, run) {
