@@ -1,4 +1,6 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/utils/profile_avatar.dart'
+    show extractAvatarInitials;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_extensions.dart';
@@ -102,7 +104,8 @@ class BrandService {
     return iconWidget;
   }
 
-  /// Creates a branded avatar with the hub icon
+  /// Creates a branded avatar: the initials of [fallbackText], which may be a
+  /// whole name or initials already, or the hub icon without one.
   static Widget createBrandAvatar({
     double size = 40,
     Color? backgroundColor,
@@ -144,7 +147,11 @@ class BrandService {
       child: fallbackText != null && fallbackText.isNotEmpty
           ? Center(
               child: Text(
-                fallbackText.toUpperCase(),
+                extractAvatarInitials(fallbackText),
+                maxLines: 1,
+                softWrap: false,
+                // The circle does not grow with the text size.
+                textScaler: TextScaler.noScaling,
                 style: TextStyle(
                   color: iColor,
                   fontSize: size * 0.4,
