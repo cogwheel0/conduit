@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         archiveConversation,
         archiveOpenWebUiConversation,
+        changeOpenWebUiChatOnServer,
         copyLibreChatConversation,
         pinConversation,
         OpenWebUiAccountChangedException,
@@ -82,14 +83,11 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
         OpenWebUiNotConnectedException,
         openChatAskedFor,
         openWebUiAccountGone,
-        sendInOpenWebUiSession,
-        untilOpenWebUiClientBack;
+        sendInOpenWebUiSession;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
-import 'package:conduit_core/database/database_manager.dart'
-    show DatabaseLifetimeLease;
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart'
     show requestCompletionSubmitted;
 import 'package:conduit_core/database/database_provider.dart';
@@ -1328,18 +1326,20 @@ final class ChatsService {
         debugMessage: 'a tag needs a name, and not "none"',
       );
     }
-    final tags = await _api.addChatTag(edit.chatId, name);
-    await _afterEnvelopeChange(edit.chatId);
-    return TagList(tags: _tagsFrom(tags));
+    return _changeTags(
+      edit.chatId,
+      (api, id) => api.addChatTag(id, name),
+    );
   }
 
   Future<TagList> removeTag(ChatTagEdit edit) async {
     if (_moved(edit.chatId) case final moved?) {
       edit = edit.copyWith(chatId: await moved);
     }
-    final tags = await _api.removeChatTag(edit.chatId, edit.name.trim());
-    await _afterEnvelopeChange(edit.chatId);
-    return TagList(tags: _tagsFrom(tags));
+    return _changeTags(
+      edit.chatId,
+      (api, id) => api.removeChatTag(id, edit.name.trim()),
+    );
   }
 
   /// Pulls one chat after a change Open WebUI makes without moving its
@@ -1436,7 +1436,7 @@ final class ChatsService {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
       final session = _container.read(openWebUiAuthSessionEpochProvider);
-      final sentAs = await _onServer(
+      final (id: sentAs, answer: _) = await _onServer(
         id,
         'the chat was pinned',
         (api, id) => api.pinConversation(id, value),
@@ -1476,11 +1476,12 @@ final class ChatsService {
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     var sentAs = id;
     await archiveOpenWebUiConversation(_container, id, value, () async {
-      return sentAs = await _onServer(
+      final sent = await _onServer(
         id,
         'the chat was archived',
         (api, id) => api.archiveConversation(id, value),
       );
+      return sentAs = sent.id;
     });
     if (!value) {
       _onOpenChat(
@@ -1545,9 +1546,11 @@ final class ChatsService {
     } else if (_isLibreChat(id)) {
       await mutations.deleteConversation(_container, _libreChatScoped(id));
     } else {
-      // Refused while signed out, as the other Open WebUI writes here are.
-      final _ = _api;
-      await mutations.deleteConversation(_container, id);
+      _refuseSignedOut();
+      await _asSession(
+        'the chat was deleted',
+        () => mutations.deleteConversation(_container, id),
+      );
     }
     await directFiles?.releaseChat(id);
   }
@@ -2767,8 +2770,8 @@ final class ChatsService {
   /// Makes a folder named [CreateFolder.name], at the top level or in
   /// [CreateFolder.parentId].
   Future<FolderCreated> createFolder(CreateFolder request) async {
-    final account = AccountScope.capture(_container);
     final name = _folderName(request.name);
+    final account = await _connectedAccount('the folder was made');
     if (!_container.read(foldersAvailableProvider)) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -2795,11 +2798,14 @@ final class ChatsService {
       }
     }
     _refuseTakenName(folders, name: name, parentId: parentId);
-    final created = await _api.createFolder(name: name, parentId: parentId);
-    account.require('storing the new folder');
-    final folder = Folder.fromJson(Map<String, dynamic>.from(created));
-    _container.read(foldersProvider.notifier).upsertFolderFromRemote(folder);
-    _afterFolderChange();
+    final folder = await _asSession(
+      'the folder was made',
+      () => _container
+          .read(foldersProvider.notifier)
+          .createFolder(name, parentId: parentId),
+    );
+    account.require('listing the new folder');
+    _folderChanged();
     final updated = await list();
     account.require('returning the new folder');
     return FolderCreated(folder: folderSummaryOf(folder), list: updated);
@@ -2826,7 +2832,7 @@ final class ChatsService {
 
   /// Deletes a folder and its subfolders; their chats stay unfiled.
   Future<ChatList> deleteFolder(String folderId) async {
-    final account = captureAccount();
+    final account = await _connectedAccount('the folder was deleted');
     await _folderAction((folders) => folders.deleteFolder(folderId));
     account.require('listing the chats kept after folder deletion');
     // Drift may not have published the transaction to the live list yet.
@@ -2853,7 +2859,10 @@ final class ChatsService {
   /// other `folders.*` methods answer with.
   Future<T> _folderAction<T>(Future<T> Function(Folders folders) run) async {
     try {
-      return await run(_container.read(foldersProvider.notifier));
+      return await _asSession(
+        'the folder was changed',
+        () => run(_container.read(foldersProvider.notifier)),
+      );
     } on FolderActionException catch (error) {
       throw switch (error.reason) {
         FolderActionFailure.unavailable => const RpcError(
@@ -2920,13 +2929,6 @@ final class ChatsService {
         debugMessage: 'a folder named "$name" is already there',
       );
     }
-  }
-
-  /// After a folder write: the core refreshes what it caches (a pull, and
-  /// each open folder's chats), and every window lists again.
-  void _afterFolderChange() {
-    refreshConversationsCache(_container, includeFolders: true);
-    _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged());
   }
 
   /// After a folder action of the core, which refreshed what it caches:

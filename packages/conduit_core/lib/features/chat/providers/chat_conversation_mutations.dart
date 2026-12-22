@@ -252,7 +252,7 @@ Future<bool> renameOpenWebUiConversation(
     // it.
     await titleLocks.runExclusive(
       rawId,
-      () => chatLocks.runExclusive(rawId, () async {
+      () => _inLockOfChat(chatLocks, database, rawId, (rawId) async {
         await sendInOpenWebUiSession(
           ref,
           session,
@@ -890,7 +890,8 @@ Future<void> deleteConversation(
   final wasOpen = isDeleted(_readProvider(ref, activeConversationProvider));
   final libreChat = _isLibreChatSelection(conversationId, named);
   final libreChatAccount = _readProvider(ref, activeLibreChatAccountProvider);
-  await _deleteStoredConversation(
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final deletedAs = await _deleteStoredConversation(
     ref,
     conversationId,
     conversation: conversation,
@@ -900,8 +901,25 @@ Future<void> deleteConversation(
           libreChatAccount?.id) {
     return;
   }
+  // Another Open WebUI account's chats, one of the same id too, are its own.
+  if (deletedAs != null &&
+      !identical(
+        session,
+        _readProvider(ref, openWebUiAuthSessionEpochProvider),
+      )) {
+    return;
+  }
   final active = _readProvider(ref, activeConversationProvider);
-  if ((wasOpen && active == null) || isDeleted(active)) {
+  final shown = deletedAs == null
+      ? isDeleted(active)
+      : openChatAskedFor(
+              ref,
+              session,
+              asked: conversationId,
+              now: deletedAs,
+            ) !=
+            null;
+  if ((wasOpen && active == null) || shown) {
     clearSelectedFiltersForConversationBoundary(ref);
     _readProvider(ref, activeConversationProvider.notifier).clear();
     _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
@@ -923,7 +941,9 @@ Future<void> deleteConversation(
   }
 }
 
-Future<void> _deleteStoredConversation(
+/// Gives the id an Open WebUI chat was deleted by on its server; null for a
+/// chat kept elsewhere.
+Future<String?> _deleteStoredConversation(
   dynamic ref,
   String conversationId, {
   Conversation? conversation,
@@ -938,14 +958,13 @@ Future<void> _deleteStoredConversation(
           identity.rawId.startsWith('direct-local:')) ||
       isDirectLocalConversation(chat)) {
     await deleteDirectLocalConversation(ref, conversationId);
-    return;
+    return null;
   }
   if (_isLibreChatSelection(conversationId, chat)) {
     await deleteLibreChatConversation(ref, conversationId);
-    return;
+    return null;
   }
-  final api = _readProvider(ref, apiServiceProvider);
-  if (api == null) throw Exception('No API service available');
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   // Revoke first: a thrown DELETE can still mean the server committed and
   // only its response was lost. A crash must not leave replayable proof for
   // a remotely deleted conversation. Do not restore proof based on an HTTP
@@ -953,25 +972,39 @@ Future<void> _deleteStoredConversation(
   // response may come from an intermediary after an ambiguous upstream
   // outcome. Losing safe continuity is preferable to authorizing replay
   // against a deleted or later-reused conversation id.
-  await forgetMixedHermesConversationProvenance(
+  Future<void> revoke(String rawId) => forgetMixedHermesConversationProvenance(
     ref,
-    conversation:
-        chat ??
-        withChatStorageProvenance(
-          Conversation(
-            id: identity.rawId,
-            title: '',
-            createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-            updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    conversation: chat != null && chat.id == rawId
+        ? chat
+        : withChatStorageProvenance(
+            Conversation(
+              id: rawId,
+              title: '',
+              createdAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+              updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+            ),
+            ChatStorageKind.openWebUi,
           ),
-          ChatStorageKind.openWebUi,
-        ),
   );
-  await api.deleteConversation(identity.rawId);
-  _readProvider(
+  final (:id, answer: _) = await changeOpenWebUiChatOnServer(
     ref,
-    conversationsProvider.notifier,
-  ).removeConversation(conversationId);
+    conversationId,
+    (api, rawId) => api.deleteConversation(rawId),
+    before: revoke,
+    taken: (database, rawId) => database.chatsDao.hardDelete(rawId),
+  );
+  if (identical(
+    session,
+    _readProvider(ref, openWebUiAuthSessionEpochProvider),
+  )) {
+    _readProvider(ref, conversationsProvider.notifier).removeConversation(
+      ChatStorageIdentity(
+        rawId: id,
+        storage: ChatStorageKind.openWebUi,
+      ).scopedId,
+    );
+  }
+  return id;
 }
 
 Conversation? _openConversationFor(dynamic ref, String conversationId) {
@@ -1194,7 +1227,6 @@ Future<void> archiveConversation(
 ) async {
   final identity = ChatStorageIdentity.parse(conversationId);
   final rawId = identity.rawId;
-  final api = _readProvider(ref, apiServiceProvider);
   final activeConversation = _readProvider(ref, activeConversationProvider);
   final listedConversation = _listedConversationForSelection(
     ref,
@@ -1237,23 +1269,33 @@ Future<void> archiveConversation(
   }
 
   try {
-    if (api == null) throw Exception('No API service available');
-
+    final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+    var sentAs = rawId;
     await archiveOpenWebUiConversation(
       ref,
       conversationId,
       archived,
-      () async {
-        await api.archiveConversation(rawId, archived);
-        return rawId;
-      },
+      () async => sentAs = (await changeOpenWebUiChatOnServer(
+        ref,
+        conversationId,
+        (api, rawId) => api.archiveConversation(rawId, archived),
+      )).id,
     );
+    if (!identical(
+      session,
+      _readProvider(ref, openWebUiAuthSessionEpochProvider),
+    )) {
+      return;
+    }
 
     _readProvider(
       ref,
       conversationsProvider.notifier,
     ).updateConversationFromRemote(
-      conversationId,
+      ChatStorageIdentity(
+        rawId: sentAs,
+        storage: ChatStorageKind.openWebUi,
+      ).scopedId,
       (conversation) => conversation.copyWith(archived: archived),
     );
 

@@ -76,6 +76,9 @@ void main() {
         foldersProvider.overrideWith(NoFolders.new),
         modelsProvider.overrideWith(NoModels.new),
         currentUserProvider2.overrideWithValue(null),
+        foldersAvailableProvider.overrideWith(
+          (ref) => ref.watch(apiServiceProvider) != null,
+        ),
         selectedModelProvider.overrideWithValue(
           const Model(id: 'picked', name: 'Picked'),
         ),
@@ -202,6 +205,9 @@ void main() {
     ('pin', (id) => chats.setPinned(id, value: true)),
     ('archive', (id) => chats.setArchived(id, value: true)),
     ('generated title', (id) => chats.generateTitle(id)),
+    ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
+    ('untag', (id) => chats.removeTag(ChatTagEdit(chatId: id, name: 'garden'))),
+    ('delete', (id) => chats.delete(id)),
   ]) {
     for (final (label, id) in [
       ('', 'srv-chat'),
@@ -237,13 +243,28 @@ void main() {
           // A generated title goes to the server as a rename.
           final sent = name == 'generated title' ? 'rename' : name;
           expect(rebuilt.toggles, ['$sent srv-chat']);
-          // A pin and an archive fetch nothing after.
-          final fetched = name != 'pin' && name != 'archive';
+          // These fetch nothing after.
+          final fetched = !['pin', 'archive', 'delete'].contains(name);
           expect(told, [if (fetched) 'srv-chat']);
         },
       );
     }
   }
+
+  test('a new folder asked for while a route change reads the configuration '
+      'is made through the client it brings', () async {
+    loseClient();
+
+    final making = chats.createFolder(const CreateFolder(name: 'Beds'));
+    await pumpEventQueue();
+    rebuild();
+    configRead.complete(null);
+    final made = await making;
+
+    expect(asked.toggles, isEmpty);
+    expect(rebuilt.toggles, ['new folder Beds']);
+    expect(made.folder.name, 'Beds');
+  });
 
   for (final (name, change) in <(String, Future<void> Function())>[
     ('pin', () => chats.setPinned('srv-chat', value: true)),
@@ -452,6 +473,7 @@ void main() {
     ('generated title', (id) => chats.generateTitle(id)),
     ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('delete', (id) => chats.delete(id)),
+    ('new folder', (_) => chats.createFolder(const CreateFolder(name: 'Beds'))),
   ];
 
   // Without a client the account may be out of reach or signed out of.

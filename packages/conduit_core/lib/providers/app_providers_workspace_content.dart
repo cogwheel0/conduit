@@ -378,12 +378,11 @@ class Folders extends _$Folders {
   /// Throws [FolderActionException] before sending anything when it cannot be
   /// done; a refusal from the server is rethrown as it came.
   Future<bool> renameFolder(String id, String name) async {
-    final api = _requireFoldersAvailable();
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw const FolderActionException(FolderActionFailure.emptyName);
     }
-    final folders = await future;
+    final (:folders, :send) = await _foldersToChange();
     final folder = _ownFolder(folders, id);
     if (folder.name == trimmed) return false;
     _refuseTakenName(
@@ -392,7 +391,7 @@ class Folders extends _$Folders {
       parentId: folder.parentId,
       except: id,
     );
-    await api.updateFolder(id, name: trimmed);
+    await send((api) => api.updateFolder(id, name: trimmed));
     await _storeConfirmed(
       id,
       (current) => current.copyWith(name: trimmed),
@@ -411,9 +410,8 @@ class Folders extends _$Folders {
   /// each is refused here with [FolderActionException] before anything is
   /// sent.
   Future<bool> moveFolder(String id, String? parentId) async {
-    final api = _requireFoldersAvailable();
     final target = parentId == null || parentId.isEmpty ? null : parentId;
-    final folders = await future;
+    final (:folders, :send) = await _foldersToChange();
     final folder = _ownFolder(folders, id);
     final current = folder.parentId == null || folder.parentId!.isEmpty
         ? null
@@ -432,7 +430,7 @@ class Folders extends _$Folders {
       }
     }
     _refuseTakenName(folders, name: folder.name, parentId: target, except: id);
-    await api.updateFolderParent(id, target);
+    await send((api) => api.updateFolderParent(id, target));
     await _storeConfirmed(
       id,
       (current) => current.copyWith(parentId: target),
@@ -478,18 +476,65 @@ class Folders extends _$Folders {
   /// Throws [FolderActionException] before sending anything when it cannot be
   /// done.
   Future<void> deleteFolder(String id) async {
-    _requireFoldersAvailable();
-    _ownFolder(await future, id);
+    final (:folders, send: _) = await _foldersToChange();
+    _ownFolder(folders, id);
     await deleteFolderKeepingContents(id);
   }
 
-  /// The signed-in Open WebUI account's API, when its folders can be edited.
-  ApiService _requireFoldersAvailable() {
-    final api = ref.read(apiServiceProvider);
-    if (api == null || !ref.read(foldersAvailableProvider)) {
+  /// Makes a folder named [name] on the server, at the top level or in
+  /// [parentId], and lists it here.
+  ///
+  /// Throws [OpenWebUiAccountChangedException] when the account changed
+  /// meanwhile: the next one does not list the folder.
+  Future<Folder> createFolder(String name, {String? parentId}) async {
+    final container = ref.container;
+    final session = container.read(openWebUiAuthSessionEpochProvider);
+    final created = await sendInOpenWebUiSession(
+      container,
+      session,
+      (api) => api.createFolder(name: name, parentId: parentId),
+    );
+    if (!identical(
+      session,
+      container.read(openWebUiAuthSessionEpochProvider),
+    )) {
+      throw const OpenWebUiAccountChangedException();
+    }
+    final folder = Folder.fromJson(Map<String, dynamic>.from(created));
+    await container.read(foldersProvider.future);
+    upsertFolderFromRemote(folder);
+    refreshConversationsCache(container, includeFolders: true);
+    return folder;
+  }
+
+  /// The signed-in Open WebUI account's folders, and what sends a change of
+  /// them as that account ([sendInOpenWebUiSession]). Without a client the
+  /// folders are away too, so it waits for the one on its way.
+  Future<
+    ({
+      List<Folder> folders,
+      Future<T> Function<T>(Future<T> Function(ApiService api) request) send,
+    })
+  >
+  _foldersToChange() async {
+    // This notifier's own [ref] ends when the client comes back.
+    final container = ref.container;
+    final session = container.read(openWebUiAuthSessionEpochProvider);
+    Future<T> send<T>(Future<T> Function(ApiService api) request) =>
+        sendInOpenWebUiSession(container, session, request);
+    if (container.read(apiServiceProvider) == null &&
+        !openWebUiAccountGone(container)) {
+      await send((_) async {});
+    }
+    _requireFoldersAvailable();
+    return (folders: await container.read(foldersProvider.future), send: send);
+  }
+
+  void _requireFoldersAvailable() {
+    if (ref.read(apiServiceProvider) == null ||
+        !ref.read(foldersAvailableProvider)) {
       throw const FolderActionException(FolderActionFailure.unavailable);
     }
-    return api;
   }
 
   static Folder _ownFolder(List<Folder> folders, String id) {

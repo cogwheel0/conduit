@@ -52,6 +52,81 @@ void _requireNotOnDevice(String conversationId) {
   }
 }
 
+/// Makes [change], a change of Open WebUI chat [conversationId] on its server,
+/// and notes it, under the chat's lock: a pull that read the server before
+/// then writes nothing over the chat. Noted even when the request fails, which
+/// may be after the server took it.
+///
+/// It goes as the account that asked, by its auth session, through the client
+/// in use once the chat is free ([sendInOpenWebUiSession]), and waits for one
+/// that is on its way. [before] runs first, still under the lock; [taken] then
+/// writes what the server took to that account's database, which a lease keeps
+/// open through an account switch until it has.
+///
+/// Gives the server's answer and the id the chat went by.
+Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
+  dynamic ref,
+  String conversationId,
+  Future<T> Function(ApiService api, String rawId) change, {
+  Future<void> Function(String rawId)? before,
+  Future<void> Function(AppDatabase database, String rawId)? taken,
+}) async {
+  var rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  if (_readProvider(ref, apiServiceProvider) == null) {
+    rawId = await untilOpenWebUiClientBack(ref, session, rawId);
+  }
+  final AppDatabase? database = _readProvider(ref, appDatabaseProvider);
+  final lease = database == null
+      ? null
+      : _readProvider(ref, databaseManagerProvider).tryAcquireLease(database);
+  try {
+    return await _inLockOfChat(
+      _readProvider(ref, chatLocksProvider),
+      database,
+      rawId,
+      (rawId) async {
+        await before?.call(rawId);
+        final answer = await sendInOpenWebUiSession(ref, session, (api) async {
+          try {
+            final answer = await change(api, rawId);
+            if (database != null) await taken?.call(database, rawId);
+            return answer;
+          } finally {
+            database?.chatsDao.noteEnvelopeChanged(rawId);
+          }
+        });
+        return (id: rawId, answer: answer);
+      },
+    );
+  } finally {
+    await lease?.release();
+  }
+}
+
+/// Runs [action] in the lock of the Open WebUI chat [rawId], with the id the
+/// chat has once its turn comes: its creation may have reached the server
+/// while it waited. The server's id has a lock of its own, which pulls take, so
+/// the action then waits for that one instead.
+Future<T> _inLockOfChat<T>(
+  ChatLocks locks,
+  AppDatabase? database,
+  String rawId,
+  Future<T> Function(String rawId) action,
+) async {
+  while (true) {
+    String? moved;
+    final done = await locks.runExclusive(rawId, () async {
+      if (database != null && rawId.startsWith('local:')) {
+        moved = await committedChatRemapTarget(database, rawId);
+      }
+      return moved == null ? (await action(rawId),) : null;
+    });
+    if (done != null) return done.$1;
+    rawId = moved!;
+  }
+}
+
 /// Makes [request], a change of Open WebUI chat [conversationId] on its
 /// server, then stores its answer with [store] and shows it with [show], in
 /// the same turn of the chat's lock: what writes the chat next shows its own.
@@ -82,11 +157,6 @@ Future<T> _changeOpenWebUiChat<T>(
   if (_readProvider(ref, apiServiceProvider) == null) {
     rawId = await untilOpenWebUiClientBack(ref, session, rawId);
   }
-  // A chat of another store can have the same id.
-  final scopedId = ChatStorageIdentity(
-    rawId: rawId,
-    storage: ChatStorageKind.openWebUi,
-  ).scopedId;
   bool current() =>
       identical(session, _readProvider(ref, openWebUiAuthSessionEpochProvider));
   void notStored(Object error, StackTrace stackTrace) => DebugLogger.error(
@@ -116,7 +186,12 @@ Future<T> _changeOpenWebUiChat<T>(
     }
   }
 
-  Future<T> change() async {
+  Future<T> change(String rawId) async {
+    // A chat of another store can have the same id.
+    final scopedId = ChatStorageIdentity(
+      rawId: rawId,
+      storage: ChatStorageKind.openWebUi,
+    ).scopedId;
     final answer = await sendInOpenWebUiSession(
       ref,
       session,
@@ -147,7 +222,9 @@ Future<T> _changeOpenWebUiChat<T>(
 
   final T answer;
   try {
-    answer = await (locks?.runExclusive(rawId, change) ?? change());
+    answer = locks == null
+        ? await change(rawId)
+        : await _inLockOfChat(locks, db, rawId, change);
   } catch (error) {
     DebugLogger.log(
       'Error changing a chat on its server: $error',
