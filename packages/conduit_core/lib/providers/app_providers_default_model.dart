@@ -82,22 +82,18 @@ Future<Model?> defaultModel(Ref ref) async {
 Future<Model?> _resolveDefaultModel(Ref ref) async {
   DebugLogger.log('provider-called', scope: 'models/default');
 
-  // The open chat's own model comes before any default. Only one that is no
-  // longer offered leaves the choice to what follows.
   final openChat = ref.read(openChatModelProvider);
   if (openChat.settle() case final settling?) {
     try {
       await settling;
-    } catch (_) {
-      return ref.mounted ? ref.read(selectedModelProvider) : null;
-    }
+    } catch (_) {}
     if (!ref.mounted) return null;
   }
   final openedChat = openChat.openedChat;
-  if (openChat.refuses) return null;
   final selectedNow = ref.read(selectedModelProvider);
-  if (openChat.keeps(selectedNow) ||
-      (!ref.read(reviewerModeProvider) && openChat.held(selectedNow) != null)) {
+  if (openChat.decides ||
+      (!ref.read(reviewerModeProvider) &&
+          openChat.among(const <Model>[], selectedNow) != null)) {
     return selectedNow;
   }
 
@@ -707,11 +703,7 @@ Model? _modelForPreferredBackend(
 String? _accountlessDefaultModelId(Ref ref, Model? current) =>
     accountlessDefaultModelId(
       current: current,
-      // The open chat's own model is followed by its id, as a pick is.
-      manual:
-          current != null &&
-          (ref.read(isManualModelSelectionProvider) ||
-              ref.read(openChatModelProvider).keeps(current)),
+      manual: current != null && ref.read(isManualModelSelectionProvider),
       open: ref.read(preferredBackendProvider) == PreferredBackend.libreChat
           ? ref.read(activeConversationProvider)
           : null,

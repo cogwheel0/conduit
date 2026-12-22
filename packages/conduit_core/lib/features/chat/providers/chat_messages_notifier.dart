@@ -275,7 +275,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         }
 
         final openChatModel = ref.read(openChatModelProvider);
-        if (isSameStoredConversation(previous, next)) {
+        if (next != null && isSameStoredConversation(previous, next)) {
           openChatModel.settle()?.ignore();
         } else {
           openChatModel.chatOpened();

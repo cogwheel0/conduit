@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -6,13 +7,16 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -20,10 +24,13 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:riverpod/legacy.dart' show StateProvider;
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -90,6 +97,16 @@ final class _Hermes extends HermesConfigController {
   HermesConfig build() => const HermesConfig();
 }
 
+final class _Gateway extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    baseUrl: 'https://hermes.example',
+    mode: HermesBackendMode.desktopGateway,
+    apiKey: 'synthetic',
+  );
+}
+
 /// The Direct connections, answered when the test says.
 final class _Discovery extends DirectModelDiscoveryController {
   final first = Completer<DirectModelDiscoveryState>();
@@ -144,7 +161,11 @@ void main() {
     [DirectRemoteModel(id: 'sample')],
   ).single;
 
-  Future<_App> start({required bool signedIn}) async {
+  Future<_App> start({
+    required bool signedIn,
+    PreferredBackend? primary,
+    List<Override> overrides = const [],
+  }) async {
     final workers = WorkerManager();
     final api = signedIn ? _Api(workers) : null;
     final discovery = _Discovery();
@@ -154,7 +175,8 @@ void main() {
         reviewerModeProvider.overrideWithValue(false),
         preferredBackendProvider.overrideWith(
           () => _Preferred(
-            signedIn ? PreferredBackend.owui : PreferredBackend.direct,
+            primary ??
+                (signedIn ? PreferredBackend.owui : PreferredBackend.direct),
           ),
         ),
         isAuthenticatedProvider2.overrideWithValue(signedIn),
@@ -172,9 +194,12 @@ void main() {
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
         ...openWebUiStorageOpenOverrides(),
         activeConversationProvider.overrideWith(_OpenChat.new),
-        hermesConfigProvider.overrideWith(_Hermes.new),
+        hermesConfigProvider.overrideWith(
+          primary == PreferredBackend.hermes ? _Gateway.new : _Hermes.new,
+        ),
         directModelRegistryProvider.overrideWithValue(registry),
         directModelDiscoveryProvider.overrideWith(() => discovery),
+        ...overrides,
       ],
     );
     addTearDown(() {
@@ -348,6 +373,93 @@ void main() {
       });
     });
   }
+
+  test(
+    'a chat on its Direct model takes what its connection now says of it',
+    () async {
+      final app = await start(signedIn: false);
+      app.discovery.list([mint(app, 'cloud'), mint(app, 'local')]);
+      await pumpEventQueue();
+      open(app, _chat(localId));
+      await pumpEventQueue();
+      // Read again, unchanged but that it now takes pictures: the same binding.
+      final seeing = app.registry.replaceProfileModels(_profile('local'), [
+        DirectRemoteModel(id: 'sample', isMultimodal: true),
+      ]).single;
+      app.discovery.list([mint(app, 'cloud'), seeing]);
+      await pumpEventQueue();
+      check(selected(app)).identicalTo(seeing);
+    },
+  );
+
+  test('a chat whose Hermes gateway takes its model away goes to another of '
+      'the gateway\'s', () async {
+    final kept = hermesDesktopModel(modelId: 'a', name: 'A', provider: 'p');
+    final taken = hermesDesktopModel(modelId: 'b', name: 'B', provider: 'p');
+    final offered = StateProvider<List<Model>>((ref) => [kept, taken]);
+    final app = await start(
+      signedIn: false,
+      primary: PreferredBackend.hermes,
+      overrides: [
+        hermesDesktopModelsProvider.overrideWith(
+          (ref) async => ref.watch(offered),
+        ),
+      ],
+    );
+    app.discovery.list([mint(app, 'cloud')]);
+    await pumpEventQueue();
+    app.container.read(selectedModelProvider.notifier).set(taken);
+    open(app, markNativeHermesConversation(_chat(taken.id, id: 'local:h')));
+    await pumpEventQueue();
+    check(selected(app)).identicalTo(taken);
+
+    app.container.read(offered.notifier).state = [kept];
+    await pumpEventQueue();
+    check(selected(app)).isNotNull()
+      ..has(isHermesModel, 'is Hermes').isTrue()
+      ..has((model) => model.id, 'id').not((it) => it.equals(taken.id));
+  });
+
+  test('a file attached before the Direct connections are read stays on this '
+      'device', () async {
+    var askedServer = false;
+    final uploads = Provider(
+      (ref) => MediaUploadCoordinator(
+        ref,
+        convertImage: (_) async => null,
+        encodeImage: (_) async => null,
+        imageSize: (_) async => null,
+        cacheImage: (_, _, _, _) {},
+      ),
+    );
+    final app = await start(
+      signedIn: true,
+      overrides: [
+        attachmentUploadQueueProvider.overrideWith((ref) {
+          askedServer = true;
+          return null;
+        }),
+      ],
+    );
+    await pumpEventQueue();
+    check(selected(app)?.id).equals(_accountDefault.id);
+    final folder = Directory.systemTemp.createTempSync('lost-direct-model');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final note = File('${folder.path}/note.txt')..writeAsStringSync('Hello');
+    open(app, _chat(localId));
+    app.container.read(attachedFilesProvider.notifier).addFiles([
+      LocalAttachment(file: note, displayName: 'note.txt'),
+    ]);
+    final upload = app.container
+        .read(uploads)
+        .upload(filePath: note.path, fileName: 'note.txt')
+        .then((_) => true, onError: (_) => false);
+    await pumpEventQueue();
+    check(askedServer).isFalse();
+    app.discovery.list([mint(app, 'local')]);
+    check(await upload).isTrue();
+    check(askedServer).isFalse();
+  });
 
   test('regenerating and editing in a chat whose Direct model is gone are '
       'refused before the transcript changes', () async {

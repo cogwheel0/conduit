@@ -192,6 +192,22 @@ bool historicalRegenerationStateMatchesForTesting({
 /// [columnAnswerId]: in a comparison, the answer shown when it is another
 /// column's, kept among [assistantMessageId]'s alternatives; that column is
 /// the one regenerated.
+/// Whether the answer is a comparison's, regenerated on its column's model
+/// whatever the composer has.
+bool _answersOnItsColumn(dynamic ref, String messageId, String? answerId) {
+  final target = resolveAssistantRegenerationTarget(
+    ref.read(chatMessagesProvider) as List<ChatMessage>,
+    messageId,
+  );
+  return target != null &&
+      comparisonColumnModelId(
+            question: target.userMessage,
+            answer: target.assistantMessage,
+            answerId: answerId,
+          ) !=
+          null;
+}
+
 Future<void> regenerateHistoricalMessageById(
   dynamic ref,
   String assistantMessageId, {
@@ -213,9 +229,11 @@ Future<void> regenerateHistoricalMessageById(
       isLibreChatReplyRunning(ref, openChat)) {
     throw const LibreChatReplyRunningException();
   }
-  if (settleOpenChatModel(ref) case final settling?) {
-    await settling;
-    if (ref.read(isChatStreamingProvider)) return;
+  if (!_answersOnItsColumn(ref, assistantMessageId, columnAnswerId)) {
+    if (settleOpenChatModel(ref) case final settling?) {
+      await settling;
+      if (ref.read(isChatStreamingProvider)) return;
+    }
   }
   // Before the answer is archived: a backend that cannot take the turn
   // leaves the transcript as it was. Asked of the model that answers, which

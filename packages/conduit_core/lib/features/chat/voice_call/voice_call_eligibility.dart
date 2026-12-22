@@ -214,9 +214,9 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
 
     final model = ref.read(selectedModelProvider);
     final preferredBackend = ref.read(preferredBackendProvider);
-    // The open chat's own model is gone: a call may not choose another.
-    final refused = ref.read(openChatModelProvider).refuses;
-    if (!refused &&
+    // None selected in a chat that has its own: a call may not choose one.
+    final chatDecides = ref.read(openChatModelProvider).decides;
+    if (!chatDecides &&
         model == null &&
         preferredBackend == PreferredBackend.hermes) {
       if (!ref.read(hermesConfigProvider).isUsable) {
@@ -255,7 +255,7 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
       }
       continue;
     }
-    if (!refused &&
+    if (!chatDecides &&
         model == null &&
         preferredBackend == PreferredBackend.direct) {
       final restored = await _restorePreferredDeviceDirectModel(

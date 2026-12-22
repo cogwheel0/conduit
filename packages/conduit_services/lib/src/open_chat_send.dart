@@ -54,7 +54,6 @@ extension OpenChatSend on TurnsService {
   /// Has the app's open chat on its own model before a turn that names none
   /// reads the app's selection ([settleOpenChatModel]).
   Future<void> _settleAppChatModel() async {
-    if (!_followsAppChat) return;
     try {
       await settleOpenChatModel(_container);
     } on ChatBackendNotReadyException {

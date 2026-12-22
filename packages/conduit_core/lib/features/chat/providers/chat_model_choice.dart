@@ -12,6 +12,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
     show directModelDiscoveryProvider, directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesDesktopModelsProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
     show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -91,17 +93,23 @@ Future<Model?> _offeredModel(
   }
   // Not in the list is no answer while its connection is still being read. A
   // picker's list, which does not wait for LibreChat, does not wait here.
-  final userDirect = isUserDirectModelId(modelId);
-  if (userDirect && waitForLibreChat) {
+  final onDevice = DirectModelId.decode(modelId) != null;
+  if (onDevice && waitForLibreChat) {
     await read(_directConnectionsReadProvider)();
     if (!current()) return null;
+  }
+  if (modelId.startsWith(kHermesModelIdPrefix) && waitForLibreChat) {
+    final offered = await read(hermesDesktopModelsProvider.future);
+    if (!current()) return null;
+    final model = offered.where((model) => model.id == modelId).firstOrNull;
+    if (model != null) return model;
   }
   final List<Model> visible = await read(modelsProvider.future);
   if (!current()) return null;
   final listed = listedIn(visible);
   // A locally minted direct model lives only in the list and is never
   // replaced by an untrusted server object with the same id.
-  if (listed != null || api == null || userDirect) return listed;
+  if (listed != null || api == null || onDevice) return listed;
   final lookups = read(_hiddenModelLookupsProvider);
   final known = lookups[modelId];
   if (known != null && identical(known.listed, visible)) return known.model;

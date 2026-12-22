@@ -434,8 +434,11 @@ Future<void> restoreDefaultModel(
   bool mounted() => ref is! Ref || ref.mounted;
   if (!mounted() || !(isCurrent?.call() ?? true)) return;
 
-  // Mark that this is not a manual selection
-  ref.read(isManualModelSelectionProvider.notifier).set(false);
+  // Mark that this is not a manual selection. A pick in a saved chat stays:
+  // the default is for the chats started next.
+  if (!(ref.read(openChatModelProvider) as OpenChatModel).decides) {
+    ref.read(isManualModelSelectionProvider.notifier).set(false);
+  }
 
   // Invalidate and re-read to force defaultModelProvider to use settings priority
   final guard = ref.read(defaultModelRestoreGuardProvider.notifier);

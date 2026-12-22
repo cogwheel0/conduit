@@ -1,156 +1,169 @@
 part of 'chat_providers.dart';
 
-/// Keeps the open chat on the model it was saved with, until the user picks
-/// another by hand in it. An automatic choice (the default model, a new model
-/// list) asks here before it selects anything, and a send waits here, so the
-/// chat's own model wins whichever of them comes first.
+/// Which model the open chat uses, and whether it may send: its own (the one
+/// it was saved with) until the user picks another by hand in it. Automatic
+/// choices (the default model, a new model list) ask here before they select
+/// anything, and sends wait here, so the chat's own model wins whichever of
+/// them comes first.
 ///
-/// A chat whose own model was a Direct connection's and is gone has none: no
-/// other is selected for it, and its sends are refused until the model is
-/// listed again or the user picks one.
+/// Its own model counts while its backend offers it: listed, or hidden from
+/// the picker. A list still on its way does not count against it. Once gone,
+/// the automatic choice decides, except for a Direct connection's model: any
+/// other would send the chat to another provider, so nothing is selected for
+/// it and its sends are refused until the model is back or the user picks.
 final openChatModelProvider = Provider<OpenChatModel>(OpenChatModel.new);
 
-final class _SavedChatModel {
-  _SavedChatModel(this.owner, this.chatId, this.modelId);
+final class _OwnModel {
+  _OwnModel(this.owner, this.chatId, this.savedId);
 
   final ChatMutationOwnerToken owner;
   final String chatId;
-  final String modelId;
 
-  /// Under way while the model is looked for.
+  /// As the chat stores it: Open WebUI stores a Direct model by its
+  /// provider-facing id, so [model], once found, has another.
+  final String savedId;
+
+  late String id = savedId;
+  late bool userDirect = isUserDirectModelId(savedId);
+  Model? model;
+  bool gone = false;
+
+  /// The list it was last looked past, and the lookup under way.
+  List<Model>? lookedPast;
   Future<void>? lookup;
 
-  /// What the last finished lookup found, once [answered]: null when the
-  /// model is no longer offered.
-  Model? found;
-  bool answered = false;
-
-  /// Whether the model is a Direct connection's ([isUserDirectModel]). One
-  /// Open WebUI stores by its provider-facing id is known by the model found.
-  late bool userDirect = isUserDirectModelId(modelId);
-
-  bool get lost => userDirect && answered && found == null;
+  bool get isAgent => isTerminalAgentModelId(savedId);
 }
 
 class OpenChatModel {
   OpenChatModel(this._ref);
 
   final Ref _ref;
-  _SavedChatModel? _saved;
+  _OwnModel? _own;
 
   /// Whether the selection was emptied for a chat whose model is gone.
   bool _emptied = false;
 
   bool get _picked => _ref.read(isManualModelSelectionProvider);
 
-  /// The open chat's saved model as the chat was opened, or as it was first
-  /// known. Later copies of the chat do not change it: another device's pick
-  /// or a comparison's list applies when the chat is opened again.
-  _SavedChatModel? _current() {
-    final saved = _saved;
-    if (saved != null && chatMutationTokenStillActive(_ref, saved.owner)) {
-      return saved;
+  /// The saved model as the chat was opened, or as it was first known. Later
+  /// copies of the chat do not change it: another device's pick, or a
+  /// comparison's list, applies when the chat is opened again.
+  _OwnModel? _current() {
+    final own = _own;
+    if (own != null && chatMutationTokenStillActive(_ref, own.owner)) {
+      return own;
     }
     final chat = _ref.read(activeConversationProvider);
-    final modelId = chat?.model?.trim() ?? '';
-    return _saved = modelId.isEmpty
+    final id = chat?.model?.trim() ?? '';
+    return _own = id.isEmpty
         ? null
-        : _SavedChatModel(
-            captureChatMutationOwner(_ref, chat),
-            chat!.id,
-            modelId,
-          );
+        : _OwnModel(captureChatMutationOwner(_ref, chat), chat!.id, id);
   }
 
-  bool _runsOn(_SavedChatModel saved, Model? model) {
-    if (model == null) return false;
-    if (identical(model, saved.found)) return true;
-    final registry = _ref.read(directModelRegistryProvider);
-    final binding = registry.resolve(model);
-    if (binding?.source == DirectModelSource.openWebUi &&
-        binding?.openWebUiModelId == saved.modelId) {
-      // Still the chat's once its connection stops listing it.
-      saved
-        ..found = model
-        ..userDirect = true;
-      return true;
-    }
-    return model.id == saved.modelId &&
-        !registry.hasOpenWebUiWireModel(saved.modelId);
-  }
-
-  /// Which opened chat has a saved model, by identity: a choice that waited
-  /// tells from it whether another chat was opened meanwhile. Null for none.
+  /// The chat as it is open now, by identity; null without a saved model.
   Object? get openedChat => _current();
 
-  /// Whether [model], if selected, stays: it is the open chat's own, or was
-  /// picked by hand in it.
-  bool keeps(Model? model) {
-    final saved = _current();
-    return model != null && saved != null && (_picked || _runsOn(saved, model));
+  /// Whether the open chat, not an automatic choice, says what is selected.
+  bool get decides {
+    final own = _current();
+    return own != null && (_picked || !own.gone || own.userDirect);
   }
 
-  /// What [current] stays, whichever list lacks it, when it is a Direct
-  /// connection's model the user picked by hand (in a new chat too) or the
-  /// open chat's own: the object [listed] now offers under its id, else
-  /// [current] itself. A list may be older than the model. Where the model
-  /// is gone, [current] resolves to no connection, so what is sent on it is
-  /// refused rather than sent to another provider. Null for any other model.
-  Model? held(Model? current, [Iterable<Model> listed = const <Model>[]]) {
-    if (current == null ||
-        !isUserDirectModel(current) ||
-        !(_picked || keeps(current))) {
-      return null;
-    }
+  /// Whether the open chat's own model is a Direct connection's and gone.
+  bool get refuses {
+    final own = _current();
+    return own != null && own.gone && own.userDirect && !_picked;
+  }
+
+  bool _isOwn(_OwnModel own, Model? model) {
+    if (model == null) return false;
+    if (own.model != null) return model.id == own.id;
     final registry = _ref.read(directModelRegistryProvider);
-    return listed
-            .where(
-              (model) =>
-                  model.id == current.id && registry.resolve(model) != null,
-            )
-            .firstOrNull ??
-        current;
+    return registry.resolve(model)?.openWebUiModelId == own.savedId ||
+        (model.id == own.savedId &&
+            !registry.hasOpenWebUiWireModel(own.savedId));
   }
 
-  /// Whether the open chat's own model is gone and nothing may stand in for
-  /// it: nothing is selected, and its sends are refused.
-  bool get refuses => !_picked && (_current()?.lost ?? false);
+  Model _found(_OwnModel own, Model model) {
+    own
+      ..model = model
+      ..id = model.id
+      ..userDirect = isUserDirectModel(model)
+      ..gone = false;
+    return model;
+  }
 
-  /// Whether an automatic choice must leave [selected] alone: the open chat
-  /// [keeps] it, its own model is not known yet, or none may stand in for it.
-  bool decidesOver(Model? selected) {
-    final saved = _current();
-    return saved != null && (!saved.answered || refuses || keeps(selected));
+  /// The model that is to be selected, given what the backends [listed]: the
+  /// open chat's own, or the one picked in it. Also a Direct model picked by
+  /// hand in a new chat. As listed, so a model read again brings what is new
+  /// about it; a Direct one the list lacks stays as it is (the list may be
+  /// older than the model, and a gone one resolves to no connection, so a
+  /// send on it is refused). Null when [listed] settles nothing.
+  Model? among(Iterable<Model> listed, Model? selected) {
+    final own = _current();
+    final registry = _ref.read(directModelRegistryProvider);
+    Model? usable(String id) => listed
+        .where(
+          (model) =>
+              model.id == id &&
+              (!isLocallyMintedDirectModel(model) ||
+                  registry.resolve(model) != null),
+        )
+        .firstOrNull;
+    if (own != null && !_picked) {
+      final model =
+          registry.resolveOpenWebUiWireModel(listed, own.savedId) ??
+          usable(own.id);
+      if (model != null) return _found(own, model);
+      return own.userDirect && _isOwn(own, selected) ? selected : null;
+    }
+    if (selected == null || !_picked) return null;
+    final direct = isUserDirectModel(selected);
+    if (own == null && !direct) return null;
+    return usable(selected.id) ?? (direct ? selected : null);
+  }
+
+  /// Notes that the settled lists of the app's own transports, which hide
+  /// nothing, lack [selected]. Whether it was the open chat's model, whose
+  /// place an automatic choice then takes.
+  bool lost(Model? selected) {
+    final own = _current();
+    if (_picked) return selected != null;
+    if (own == null || !_isOwn(own, selected)) return false;
+    return own.gone = true;
+  }
+
+  /// Lets go of [agent], a coding agent whose terminal was left or is gone.
+  void release(Model agent) {
+    final own = _current();
+    if (own != null && own.savedId == agent.id) own.gone = true;
+    _ref.read(isManualModelSelectionProvider.notifier).set(false);
   }
 
   /// Another chat was opened, or none is open now.
   void chatOpened() {
-    _saved = null;
+    _own = null;
     if (_emptied) {
       _emptied = false;
-      unawaited(Future<void>(_restoreDefault));
+      unawaited(Future<void>(_fillEmptied));
     }
-    final saved = _current();
-    if (saved == null || _runsOn(saved, _ref.read(selectedModelProvider))) {
+    final own = _current();
+    if (own == null) return;
+    final selected = _ref.read(selectedModelProvider);
+    if (_isOwn(own, selected)) {
+      _found(own, selected!);
       return;
     }
     // A pick made before this chat was opened is not a pick in it.
     final pickedBefore = _picked;
     _ref.read(isManualModelSelectionProvider.notifier).set(false);
-    unawaited(
-      _lookUp(saved, pickedBefore: pickedBefore).catchError((Object error) {
-        DebugLogger.warning(
-          'saved-model-lookup-failed',
-          scope: 'chat/model',
-          data: {'error': error.runtimeType.toString()},
-        );
-      }),
-    );
+    _lookUp(own, pickedBefore: pickedBefore).ignore();
   }
 
-  /// Selects the default again after a chat that had none selected, unless
-  /// what came next chose for itself.
-  void _restoreDefault() {
+  /// Selects the default after a chat that had none selected, unless what
+  /// came next chose for itself.
+  void _fillEmptied() {
     if (!_ref.mounted ||
         _ref.read(selectedModelProvider) != null ||
         _ref.read(pendingFolderIdProvider) != null ||
@@ -158,126 +171,162 @@ class OpenChatModel {
         refuses) {
       return;
     }
-    _ref.invalidate(defaultModelProvider);
-    _ref.read(defaultModelProvider.future).ignore();
+    _selectDefault().ignore();
   }
 
-  /// Selects the open chat's saved model where the selection is another the
-  /// user did not pick in it. A model no longer offered leaves the selection
-  /// as it is, or empties it when it was a Direct connection's ([refuses]);
-  /// one that could not be looked for throws. Null when there is
-  /// nothing to wait for.
+  Future<void> _selectDefault() {
+    _ref.invalidate(defaultModelProvider);
+    return _ref.read(defaultModelProvider.future);
+  }
+
+  /// Makes sure of the selection: the open chat's own model, checked against
+  /// the current list, unless one was picked in it. Throws when the model
+  /// could not be looked for. Null when there is nothing to wait for.
   Future<void>? settle() {
-    final saved = _current();
-    // A Direct model whose connection was read again is another object.
-    final selected = _ref.read(selectedModelProvider);
+    final own = _current();
+    final registry = _ref.read(directModelRegistryProvider);
+    var selected = _ref.read(selectedModelProvider);
     if (selected != null &&
         isUserDirectModel(selected) &&
-        _ref.read(directModelRegistryProvider).resolve(selected) == null) {
-      final listed =
-          _ref.read(directModelDiscoveryProvider).value?.models ??
-          const <Model>[];
-      final now = held(selected, listed);
-      if (now != null && !identical(now, selected)) {
-        _ref.read(selectedModelProvider.notifier).set(now);
-      }
+        registry.resolve(selected) == null) {
+      // Its connection was read again: the same model is another object.
+      final listed = _ref.read(directModelDiscoveryProvider).value?.models;
+      _select(among(listed ?? const <Model>[], selected));
+      selected = _ref.read<Model?>(selectedModelProvider);
     }
-    if (saved == null ||
-        _picked ||
-        _runsOn(saved, _ref.read(selectedModelProvider))) {
+    if (own == null || _picked) return null;
+    if (own.lookup case final lookup?) return lookup;
+    final isSelected = _isOwn(own, selected);
+    // A Direct model's connection, not a list, says whether it is offered.
+    if (isSelected && registry.resolve(selected!) != null) return null;
+    // An agent is in no list, and is asked for once: selecting it selects its
+    // terminal, which the user may have left since.
+    if (own.isAgent && (isSelected || own.gone || own.model != null)) {
       return null;
     }
-    // A coding agent is asked for once: selecting it selects its terminal,
-    // which the user may have left since.
-    if (saved.answered && isTerminalAgentModelId(saved.modelId)) return null;
-    return saved.lookup ?? _lookUp(saved);
+    final list = _ref.read(modelsProvider);
+    final listed = list.isLoading ? null : list.value;
+    if (isSelected && (listed == null || _awaitsGateway(own))) return null;
+    if (listed != null) {
+      if (identical(listed, own.lookedPast) && (isSelected || own.gone)) {
+        return null;
+      }
+      if (isSelected && among(listed, null) != null) return null;
+    }
+    return _lookUp(own);
   }
 
-  Future<void> _lookUp(_SavedChatModel saved, {bool pickedBefore = false}) =>
-      saved.lookup = _select(
-        saved,
-        pickedBefore: pickedBefore,
-      ).whenComplete(() => saved.lookup = null);
+  /// Whether the Desktop gateway's list, which joins the others late, is
+  /// still on its way.
+  bool _awaitsGateway(_OwnModel own) =>
+      own.savedId.startsWith(kHermesModelIdPrefix) &&
+      _ref.read(hermesDesktopModelsProvider).isLoading;
 
-  Future<void> _select(
-    _SavedChatModel saved, {
-    required bool pickedBefore,
-  }) async {
+  Future<void> _lookUp(_OwnModel own, {bool pickedBefore = false}) =>
+      own.lookup = _look(
+        own,
+        pickedBefore: pickedBefore,
+      ).whenComplete(() => own.lookup = null);
+
+  Future<void> _look(_OwnModel own, {required bool pickedBefore}) async {
     bool wanted() =>
         _ref.mounted &&
-        identical(_saved, saved) &&
-        chatMutationTokenStillActive(_ref, saved.owner) &&
+        identical(_own, own) &&
+        chatMutationTokenStillActive(_ref, own.owner) &&
         !_picked;
-    final agent = isTerminalAgentModelId(saved.modelId);
-    final model = agent
-        ? await resolveTerminalAgentModel(
-            _ref,
-            saved.modelId,
-            chatId: saved.chatId,
-          )
-        : await modelSavedWithChat(_ref.read, saved.modelId, isCurrent: wanted);
+    final model = own.isAgent
+        ? await resolveTerminalAgentModel(_ref, own.savedId, chatId: own.chatId)
+        : await modelSavedWithChat(_ref.read, own.savedId, isCurrent: wanted);
     if (!wanted()) return;
-    saved
-      ..found = model
-      ..answered = true;
-    if (saved.lost) {
-      if (_ref.read(selectedModelProvider) != null) {
+    own.lookedPast = _ref.read(modelsProvider).value;
+    if (model != null) {
+      _found(own, model);
+      if (own.isAgent) {
+        _ref
+            .read(selectedTerminalIdProvider.notifier)
+            .set(terminalAgentTerminalId(model));
+      }
+      _select(model);
+      return;
+    }
+    own.gone = true;
+    if (own.userDirect) {
+      if (!_isOwn(own, _ref.read(selectedModelProvider))) {
         _ref.read(selectedModelProvider.notifier).clear();
+        _emptied = true;
       }
-      _emptied = true;
+    } else if (pickedBefore) {
+      _ref.read(isManualModelSelectionProvider.notifier).set(true);
+    }
+  }
+
+  void _select(Model? model) {
+    if (model == null || identical(_ref.read(selectedModelProvider), model)) {
       return;
     }
-    if (model == null) {
-      if (pickedBefore) {
-        _ref.read(isManualModelSelectionProvider.notifier).set(true);
+    _ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
+  }
+
+  /// Waits until the open chat may send with what is selected. A chat left
+  /// and opened again meanwhile is waited for as it is open now.
+  Future<void>? _ready() {
+    bool replaces() {
+      final own = _current();
+      return own != null &&
+          own.gone &&
+          !_picked &&
+          _isOwn(own, _ref.read(selectedModelProvider));
+    }
+
+    if (settle() == null && !refuses && !replaces()) return null;
+    final chat = captureChatMutationOwner(
+      _ref,
+      _ref.read(activeConversationProvider),
+    );
+    return () async {
+      while (true) {
+        final opened = openedChat;
+        var failed = false;
+        try {
+          await settle();
+        } catch (_) {
+          failed = true;
+        }
+        if (!_ref.mounted || !chatMutationTokenStillActive(_ref, chat)) {
+          throw ChatSendNotSent(
+            'The conversation changed while preparing the message.',
+          );
+        }
+        if (!identical(opened, openedChat)) continue;
+        final own = _current();
+        // Not found out: only what is the chat's already may go on.
+        if (refuses ||
+            failed &&
+                !_picked &&
+                own != null &&
+                !_isOwn(own, _ref.read(selectedModelProvider))) {
+          throw const ChatBackendNotReadyException(
+            ChatBackendNotReady.modelUnavailable,
+          );
+        }
+        if (replaces()) {
+          try {
+            await _selectDefault();
+          } catch (_) {}
+        }
+        return;
       }
-      return;
-    }
-    if (agent) {
-      _ref
-          .read(selectedTerminalIdProvider.notifier)
-          .set(terminalAgentTerminalId(model));
-    }
-    if (!identical(_ref.read(selectedModelProvider), model)) {
-      _ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
-    }
+    }();
   }
 }
 
-/// Waits until the open chat's own model is selected ([OpenChatModel.settle]),
-/// before a turn reads the selection. Throws [ChatBackendNotReadyException]
-/// when that model could not be looked for or is a Direct connection's and
-/// gone, rather than let the turn go to another, and [ChatSendNotSent] when
-/// the chat was left meanwhile. Null when there is nothing to wait for.
-Future<void>? settleOpenChatModel(dynamic ref) {
-  final openChat = ref.read(openChatModelProvider) as OpenChatModel;
-  final settling = openChat.settle();
-  if (settling == null) return null;
-  final chat = captureChatMutationOwner(
-    ref,
-    ref.read(activeConversationProvider) as Conversation?,
-  );
-  return () async {
-    var failed = false;
-    try {
-      await settling;
-    } catch (_) {
-      failed = true;
-    }
-    if (!chatMutationTokenStillActive(ref, chat)) {
-      throw ChatSendNotSent(
-        'The conversation changed while preparing the message.',
-      );
-    }
-    // A model picked by hand meanwhile needs no lookup.
-    if (openChat.refuses ||
-        failed && ref.read(isManualModelSelectionProvider) != true) {
-      throw const ChatBackendNotReadyException(
-        ChatBackendNotReady.modelUnavailable,
-      );
-    }
-  }();
-}
+/// Waits until the open chat's model is selected, before a turn or a file
+/// reads the selection. Throws [ChatBackendNotReadyException] when the chat
+/// has no model to send with, or it could not be looked for, and
+/// [ChatSendNotSent] when the chat was left meanwhile. Null when there is
+/// nothing to wait for.
+Future<void>? settleOpenChatModel(dynamic ref) =>
+    (ref.read(openChatModelProvider) as OpenChatModel)._ready();
 
 /// What a send or an edit keeps to before it writes or cuts anything. The
 /// open chat's own model is selected first ([settleOpenChatModel]). Where

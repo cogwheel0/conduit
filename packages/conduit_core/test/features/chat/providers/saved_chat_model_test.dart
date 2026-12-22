@@ -10,9 +10,18 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/settings_pages/chat_model_settings_pages.dart';
+import 'package:conduit_core/features/settings_pages/models/settings_page.dart';
+import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show selectedTerminalIdProvider;
+import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -61,16 +70,19 @@ final class _Api extends ApiService {
   _Api(WorkerManager workers)
     : super(serverConfig: _server, workerManager: workers);
 
+  /// The server's models, those hidden from the picker, and what their answer waits for.
+  static List<Model> visible = const [_accountDefault, _chatModel, _picked];
+  static List<Model> hidden = const [_hidden];
+  static Completer<void>? hiddenHeld;
+
   @override
   Future<List<Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => [
-    _accountDefault,
-    _chatModel,
-    _picked,
-    if (includeHidden) _hidden,
-  ];
+  }) async {
+    if (includeHidden) await hiddenHeld?.future;
+    return [...visible, if (includeHidden) ...hidden];
+  }
 }
 
 /// The model list, which arrives and changes when the test says.
@@ -94,6 +106,11 @@ final class _Settings extends AppSettingsNotifier {
   AppSettings build() => AppSettings(defaultModel: _accountDefault.id);
 
   void change(String id) => state = state.copyWith(defaultModel: id);
+
+  /// Kept off device storage.
+  @override
+  Future<void> setDefaultModel(String? modelId) async =>
+      state = state.copyWith(defaultModel: modelId);
 }
 
 final class _Preferred extends PreferredBackendController {
@@ -144,6 +161,9 @@ void main() {
     ({ProviderContainer container, Completer<List<Model>> list, _Models models})
   >
   signedIn({List<Override> overrides = const []}) async {
+    _Api.visible = listed;
+    _Api.hidden = const [_hidden];
+    _Api.hiddenHeld = null;
     final workers = WorkerManager();
     final api = _Api(workers);
     final list = Completer<List<Model>>();
@@ -331,6 +351,178 @@ void main() {
     );
     await pumpEventQueue();
     check(selected(app.container)).equals(_picked.id);
+  });
+
+  for (final model in [_chatModel, _hidden]) {
+    test('${model.id}: a chat whose model the server takes away while it is '
+        'open sends with the default', () async {
+      final app = await signedIn();
+      app.list.complete(listed);
+      await pumpEventQueue();
+      open(app.container, _chat(model.id));
+      await pumpEventQueue();
+      check(selected(app.container)).equals(model.id);
+
+      _Api.hidden = const [];
+      app.models.show(_Api.visible = const [_accountDefault, _picked]);
+      await prepareChatTurnBackend(app.container);
+      check(selected(app.container)).equals(_accountDefault.id);
+    });
+  }
+
+  test('a send waits for the model of the chat as it is open now, though it '
+      'was left and opened again meanwhile', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    final held = _Api.hiddenHeld = Completer<void>();
+    open(app.container, _chat(_hidden.id));
+    var ready = false;
+    final preparing = prepareChatTurnBackend(app.container)!
+        .then((_) => ready = true);
+    await pumpEventQueue();
+    open(app.container, _chat(_picked.id, id: 'other'));
+    await pumpEventQueue();
+    _Api.hiddenHeld = Completer<void>();
+    open(app.container, _chat(_hidden.id));
+    held.complete();
+    await pumpEventQueue();
+    check(ready).isFalse();
+    _Api.hiddenHeld!.complete();
+    await preparing;
+    check(selected(app.container)).equals(_hidden.id);
+  });
+
+  test('a changed default leaves a model picked in the chat, from the settings '
+      'page too', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat(_chatModel.id));
+    await pumpEventQueue();
+    app.container.read(isManualModelSelectionProvider.notifier).set(true);
+    app.container.read(selectedModelProvider.notifier).set(_picked);
+    final page = Provider(
+      (ref) =>
+          (String row) => actOnChatModelSettingsPage(
+            ref,
+            settingsDefaultModelPageId,
+            settingsDefaultModelPageId,
+            SettingsText(row),
+          ),
+    );
+    await app.container.read(page)('model:${_chatModel.id}');
+    await pumpEventQueue();
+    check(app.container.read(appSettingsProvider).defaultModel)
+        .equals(_chatModel.id);
+    check(selected(app.container)).equals(_picked.id);
+    check(app.container.read(isManualModelSelectionProvider)).isTrue();
+  });
+
+  for (final terminal in ['t2', null]) {
+    test('a chat saved with a coding agent leaves it for the default once '
+        '${terminal ?? 'no'} terminal is selected', () async {
+      const agent = Model(id: 'agent:t1:codex:gpt', name: 'Codex');
+      final offered = [
+        for (final id in ['t1', 't2'])
+          TerminalServerInfo(
+            kind: TerminalServerKind.system,
+            selectionId: id,
+            systemServerId: id,
+            baseUrl: Uri.parse('https://owui.example/$id'),
+          ),
+      ];
+      final app = await signedIn(
+        overrides: [
+          terminalAvailableServersProvider.overrideWith((ref) async => offered),
+          terminalServiceProvider.overrideWithValue(null),
+        ],
+      );
+      app.list.complete(listed);
+      await pumpEventQueue();
+      app.container.read(selectedTerminalIdProvider.notifier).set('t1');
+      app.container
+          .read(selectedModelProvider.notifier)
+          .set(agent, allowHidden: true);
+      open(app.container, _chat(agent.id));
+      app.container.listen(terminalAgentSelectionGuardProvider, (_, _) {});
+      await pumpEventQueue();
+      check(selected(app.container)).equals(agent.id);
+
+      app.container.read(selectedTerminalIdProvider.notifier).set(terminal);
+      await pumpEventQueue();
+      check(selected(app.container)).equals(_accountDefault.id);
+      app.models.show([...listed]);
+      await prepareChatTurnBackend(app.container);
+      check(selected(app.container)).equals(_accountDefault.id);
+    });
+  }
+
+  test('a new comparison\'s chat is on the first model compared, not the one '
+      'the composer had', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_accountDefault.id);
+    durableCompareSend(
+      app.container,
+      'Hello',
+      null,
+      models: const [_chatModel, _picked],
+    ).ignore();
+    await pumpEventQueue();
+    check(app.container.read(activeConversationProvider)?.model)
+        .equals(_chatModel.id);
+  });
+
+  test('regenerating a comparison\'s column does not wait for the composer\'s '
+      'model', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    _Api.hiddenHeld = Completer<void>()
+      ..future.ignore()
+      ..completeError(StateError('offline'));
+    final at = DateTime.utc(2026);
+    ChatMessage answer(String id, Model model, int slot) => ChatMessage(
+      id: id,
+      role: 'assistant',
+      content: id,
+      timestamp: at,
+      model: model.id,
+      metadata: {'parentId': 'q', kMessageModelIdxMetadataKey: slot},
+    );
+    open(
+      app.container,
+      withChatStorageProvenance(
+        _chat(_hidden.id).copyWith(
+          messages: [
+            ChatMessage(
+              id: 'q',
+              role: 'user',
+              content: 'q',
+              timestamp: at,
+              metadata: {
+                'models': [_chatModel.id, _picked.id],
+              },
+            ),
+            answer('a', _chatModel, 0),
+            answer('b', _picked, 1),
+          ],
+        ),
+        ChatStorageKind.openWebUi,
+      ),
+    );
+    await pumpEventQueue();
+    Object? refusal;
+    unawaited(
+      regenerateHistoricalMessageById(
+        app.container,
+        'b',
+      ).catchError((Object error) => refusal = error),
+    );
+    await pumpEventQueue();
+    check(refusal).not((it) => it.isA<ChatBackendNotReadyException>());
   });
 
   test('a chat started here keeps the model it was started on before any copy '

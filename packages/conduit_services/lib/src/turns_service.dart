@@ -1286,6 +1286,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
+      inAppChat: request.chatId != null && request.chatId == _appChatId(),
     );
     account.require('the model was read');
     final hermes = isHermesModel(model);
@@ -1835,6 +1836,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ??
             column ??
             (session.root ? null : await selectedNow?.call()),
+        inAppChat: session.root,
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),
@@ -2043,7 +2045,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the edited text is the same as the original',
         );
       }
-      final model = await _resolveModel(request.model);
+      final model = await _resolveModel(
+        request.model,
+        inAppChat: session.root,
+      );
       await _requireBackendFor(model);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
       _choose(
@@ -6133,7 +6138,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The request wins when it names one, as the composer's picker does.
   /// Otherwise the account's selection or default ([currentModel]), and
   /// failing that the core's [modelForUnpickedSend], as on mobile.
-  Future<Model> _resolveModel(String? requested) async {
+  /// [inAppChat]: the turn runs in the app's open chat, whose own model the
+  /// selection is then.
+  Future<Model> _resolveModel(
+    String? requested, {
+    bool inAppChat = false,
+  }) async {
     final account = AccountScope.capture(_container);
     List<Model> models;
     try {
@@ -6189,7 +6199,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       return Model(id: id, name: id);
     }
-    await _settleAppChatModel();
+    if (inAppChat) await _settleAppChatModel();
     final current = await currentModel(_container);
     if (current != null) return current;
     Model? unpicked;

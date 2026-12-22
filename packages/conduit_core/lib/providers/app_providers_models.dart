@@ -490,11 +490,18 @@ class Models extends _$Models {
     final currentSelected = ref.read(selectedModelProvider);
     final modelAuth = ref.read(_modelAuthReadinessProvider);
     final openChat = ref.read(openChatModelProvider);
-    if (openChat.held(currentSelected, models) case final held?) {
-      if (!identical(held, currentSelected)) {
-        ref.read(selectedModelProvider.notifier).set(held);
+    final isLocalTransport =
+        currentSelected != null &&
+        (isHermesModel(currentSelected) ||
+            isLibreChatModel(currentSelected) ||
+            isLocallyMintedDirectModel(currentSelected));
+    if (!modelAuth.authenticated || isLocalTransport) {
+      if (openChat.among(models, currentSelected) case final model?) {
+        if (!identical(model, currentSelected)) {
+          ref.read(selectedModelProvider.notifier).set(model);
+        }
+        return models;
       }
-      return models;
     }
     if (!modelAuth.authenticated) {
       final shouldReconcile = _shouldUseAccountlessModelSelection(
@@ -512,9 +519,9 @@ class Models extends _$Models {
         return models;
       }
 
-      if (openChat.refuses ||
-          _keepsLocalModel(ref, currentSelected) ||
-          _awaitsHermesDesktopList(currentSelected)) {
+      if (_keepsLocalModelBesideLibreChat(ref, currentSelected) ||
+          _awaitsHermesDesktopList(currentSelected) ||
+          (openChat.decides && !openChat.lost(currentSelected))) {
         return models;
       }
       final replacement = accountlessSelection(
@@ -544,11 +551,6 @@ class Models extends _$Models {
       return models;
     }
 
-    final isLocalTransport =
-        currentSelected != null &&
-        (isHermesModel(currentSelected) ||
-            isLibreChatModel(currentSelected) ||
-            isLocallyMintedDirectModel(currentSelected));
     if (currentSelected == null || !isLocalTransport) {
       return models;
     }
@@ -575,6 +577,7 @@ class Models extends _$Models {
       }
       return models;
     }
+    if (openChat.decides && !openChat.lost(currentSelected)) return models;
 
     final replacement = replacementForUnavailableLocalModel(
       models: models,
@@ -830,7 +833,6 @@ class Models extends _$Models {
         // switched or the server stops offering it.
         if (currentSelected.isHidden ||
             isTerminalAgentModel(currentSelected) ||
-            ref.read(openChatModelProvider).held(currentSelected) != null ||
             _awaitsHermesDesktopList(currentSelected)) {
           return;
         }
@@ -852,6 +854,12 @@ class Models extends _$Models {
             );
           }
         } catch (_) {
+          // The open chat's own may be hidden now: the resolver looks for it.
+          final openChat = ref.read(openChatModelProvider);
+          if ((openChat.decides && !ref.read(isManualModelSelectionProvider)) ||
+              openChat.among(freshModels, currentSelected) != null) {
+            return;
+          }
           final replacement = replacementForUnavailableLocalModel(
             models: freshModels,
             current: currentSelected,
@@ -984,17 +992,16 @@ bool _localModelStillSends(Ref ref, Model model) =>
         ref.read(directModelRegistryProvider).resolve(model) != null) ||
     (isHermesModel(model) && ref.read(hermesConfigProvider).isUsable);
 
-/// Whether [current], a Direct or Hermes model, stays selected while it can
-/// still send: as the open chat's own, whichever backend is primary, or
-/// beside LibreChat's models, where one the user chose or an open chat's
-/// stays on offer.
-bool _keepsLocalModel(Ref ref, Model? current) =>
+/// Whether [current], a Direct or Hermes model, stays selected while
+/// LibreChat owns the Chats tab: they stay on offer beside LibreChat's
+/// models, so one the user chose, or the open chat's, stays while it can
+/// still send.
+bool _keepsLocalModelBesideLibreChat(Ref ref, Model? current) =>
     current != null &&
+    ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
     _localModelStillSends(ref, current) &&
-    (ref.read(openChatModelProvider).keeps(current) ||
-        (ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
-            (ref.read(isManualModelSelectionProvider) ||
-                ref.read(activeConversationProvider) != null)));
+    (ref.read(isManualModelSelectionProvider) ||
+        ref.read(activeConversationProvider) != null);
 
 @visibleForTesting
 Model? replacementForUnavailableLocalModel({
@@ -1150,19 +1157,20 @@ class SelectedModel extends _$SelectedModel {
       return (shouldReconcile: false, model: null);
     }
 
+    // The open chat's model, or a Direct one picked by hand: over the latter
+    // another primary backend, just chosen, takes precedence.
     final openChat = ref.read(openChatModelProvider);
-    if (openChat.refuses || _keepsLocalModel(ref, current)) {
-      return (shouldReconcile: true, model: current);
-    }
-    // Another primary backend, just chosen, takes over from a pick made
-    // before it, but not from the open chat's model.
-    if (!_accountlessBackendReconciliationPending || openChat.keeps(current)) {
+    if (openChat.decides || !_accountlessBackendReconciliationPending) {
       final listed = ref.read(directModelDiscoveryProvider).value?.models;
-      if (openChat.held(current, listed ?? const []) case final held?) {
-        return (shouldReconcile: true, model: held);
+      final model = openChat.among(listed ?? const <Model>[], current);
+      if (openChat.decides || model != null) {
+        return (shouldReconcile: true, model: model ?? current);
       }
     }
     if (preferredBackend == PreferredBackend.libreChat) {
+      if (_keepsLocalModelBesideLibreChat(ref, current)) {
+        return (shouldReconcile: true, model: current);
+      }
       final catalog = ref.read(libreChatModelCatalogProvider);
       if (!catalog.hasValue) return (shouldReconcile: false, model: null);
       return (
@@ -1205,7 +1213,10 @@ class SelectedModel extends _$SelectedModel {
         models: trustedModels,
         current: current,
         preferredBackend: preferredBackend,
-        preferredModelId: _accountlessDefaultModelId(ref, current),
+        preferredModelId:
+            current != null && ref.read(isManualModelSelectionProvider)
+            ? null
+            : ref.read(appSettingsProvider).defaultModel,
       ),
     );
   }

@@ -313,6 +313,17 @@ void main() {
     expect(runtime.container.read(chatMessagesProvider), hasLength(2));
   });
 
+  test('a message for a new chat of its own does not depend on the open '
+      'chat\'s model', () async {
+    await glazeChatOpenInApp(
+      savedModels: [DirectModelId.encode('gone', 'sample')],
+    );
+    final accepted = await turns.send(const SendTurn(text: 'Ask Conduit'));
+    await hears((e) => e.event == ConduitEvents.turnFinished);
+    await appIdle(accepted.chatId);
+    expect(owui.chats.completions.last['model'], 'harbor-model');
+  });
+
   test('a send that names no model asks for the one the open chat was saved '
       'with, not a default the app selected since', () async {
     final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
