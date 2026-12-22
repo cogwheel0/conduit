@@ -129,7 +129,8 @@ final class PushProbe {
 
   /// The version on the server's disk, where it is read apart from the one
   /// it runs (a Hermes dashboard): newer than [pluginVersion] until Hermes
-  /// restarts. Null when it wasn't or couldn't be read.
+  /// restarts, and [pluginVersion] itself when a restart would load none.
+  /// Null when it wasn't or couldn't be read.
   final String? installedPluginVersion;
   final String? bundledVersion;
 

@@ -634,7 +634,9 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         // it is the one this app talks to; an update replaces the copy on
         // disk, which the hub reads.
         final (row, hermes) = await (_rowIfRead(), _hermesVersion()).wait;
-        final installed = row?['version']?.toString();
+        // A copy removed or switched off is none a restart would load.
+        final gone = row != null && row['runtime_status'] != 'enabled';
+        final installed = gone ? loaded : row?['version']?.toString();
         return PushProbe.ready(
           pluginVersion: loaded,
           installedPluginVersion: installed,
@@ -642,7 +644,7 @@ final class HermesDashboardPushBackend extends HermesPushBackend
           bundledVersion: kConduitHermesPluginVersion,
           pluginUpdatable:
               canInstallInOneTap &&
-              (row == null || row['runtime_status'] == 'enabled') &&
+              !gone &&
               pushPluginOlder(installed ?? loaded, kConduitHermesPluginVersion),
         );
       }

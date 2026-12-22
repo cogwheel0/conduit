@@ -450,11 +450,16 @@ void main() {
           {'name': 'conduit', 'runtime_status': 'inactive'},
           backend.install,
         ),
-        (
+        for (final step in [
+          '/api/profiles/active',
+          '/api/dashboard/plugins/hub',
           install,
-          _row('1.0.0'),
-          () => backend.updatePlugin('1.2.0', () => true),
-        ),
+        ])
+          (
+            step,
+            _row('1.0.0'),
+            () => backend.updatePlugin('1.2.0', () => true),
+          ),
       ]) {
         dashboard
           ..timesOut = path
@@ -531,6 +536,15 @@ void main() {
       // An admin's off stays off.
       dashboard.hubRow = {..._row('1.0.0'), 'runtime_status': 'disabled'};
       check((await backend.probe()).pluginUpdatable).isFalse();
+
+      // Nor does a restart load a copy that is off, or gone.
+      for (final row in [
+        {..._row('1.2.0'), 'runtime_status': 'disabled'},
+        null,
+      ]) {
+        dashboard.hubRow = row;
+        check((await backend.probe()).installedPluginVersion).equals('1.0.0');
+      }
 
       // Not read is unknown, not none.
       dashboard.hubStatus = 500;

@@ -299,6 +299,66 @@ void _pluginUpdateTests() {
       });
     });
 
+    test('versions are read once at a time, and a turn counts on them only '
+        'once that read ends', () {
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
+        run(h.coordinator.setEnabled(true));
+        final watches = h.container.read(hermesPushWatchesProvider);
+        bool settled() {
+          watches.startTurn('conn-2', 's-1');
+          return watches.versionSettledForTurn('conn-2', 's-1');
+        }
+
+        String? onDisk() => h.target(desk.scope).installedPluginVersion;
+
+        check(settled()).isTrue();
+        final held = Completer<void>();
+        h.server(desk).probeGate = held;
+        openPage(async, h);
+        // The page opened again, and a turn with a read due of its own.
+        h.server(desk)
+          ..probeGate = null
+          ..probe = hermesRuns('1.1.2', onDisk: '1.2.0');
+        openPage(async, h);
+        async
+          ..run((_) => h.coordinator.watchHermesSession('conn-2', 's-1'))
+          ..elapse(const Duration(seconds: 1));
+        check(onDisk()).equals('1.1.2');
+        check(settled()).isFalse();
+
+        held.complete();
+        async.elapse(const Duration(seconds: 1));
+        check(settled()).isTrue();
+        openPage(async, h);
+        check(onDisk()).equals('1.2.0');
+      });
+    });
+
+    // The version it carries is one on disk, not one that runs.
+    for (final (outcome, onDisk) in [
+      (PushProbeOutcome.restartHermes, '1.2.0'),
+      (PushProbeOutcome.needsHermesPlugin, null),
+    ]) {
+      test('${outcome.name} as its page opens: no version runs, so none '
+          'counts for a reply', () {
+        onFakeClock((async, run) {
+          final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+          h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.2.0');
+          run(h.coordinator.setEnabled(true));
+          h.server(desk).probe = PushProbe(outcome, pluginVersion: '1.2.0');
+          openPage(async, h);
+          check(h.target(desk.scope))
+            ..has((it) => it.pluginVersion, 'running').isNull()
+            ..has((it) => it.installedPluginVersion, 'on disk').equals(onDisk);
+
+          run(h.coordinator.retry(desk.scope));
+          check(h.target(desk.scope).installedPluginVersion).equals(onDisk);
+        });
+      });
+    }
+
     test('a read a setup overlapped gives way to the setup', () {
       onFakeClock((async, run) {
         final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));

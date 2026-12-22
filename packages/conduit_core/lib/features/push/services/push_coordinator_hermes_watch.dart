@@ -115,10 +115,9 @@ extension on PushCoordinator {
     bool stale() => _watchClients.generation(target.scope) != generation;
     // Decided before anything is awaited, so a turn starting its run from
     // here on doesn't count on a version the plugin may have rolled back.
-    final readVersion = _watchClients.versionReadDue(target.scope, _now());
-    if (readVersion) {
-      _hermesWatches.readingVersion(target.connectionId, reading: true);
-    }
+    final readVersion =
+        _watchClients.versionReadDue(target.scope, _now()) &&
+        _hermesWatches.readingVersion(target.connectionId, reading: true);
     var reading = false;
     try {
       final backend = await _watchClients.sendWatch(
@@ -157,10 +156,26 @@ extension on PushCoordinator {
     try {
       final probe = await backend.probe();
       superseded |= runner.lock.locked || runner.setUps != setUps;
-      if (superseded) return;
+      if (superseded || stale()) return;
+      if (!probe.isReady) {
+        // Unless it gave no answer, Hermes doesn't run the plugin: nothing
+        // counts as pushed by the version known before.
+        if (probe.outcome != PushProbeOutcome.failed &&
+            probe.outcome != PushProbeOutcome.signInNeeded) {
+          _setTarget(
+            target.scope,
+            (t) => t.copyWith(
+              versionsExactly: true,
+              serverVersion: t.serverVersion,
+              installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
+            ),
+          );
+        }
+        return;
+      }
       final version = probe.pluginVersion;
       final hermes = probe.serverVersion;
-      if (version == null || stale()) return;
+      if (version == null) return;
       final record = _record(target.scope);
       // Replies count on the plugin's version whatever Hermes's own read did;
       // only `waiting` needs both read now.
@@ -169,8 +184,7 @@ extension on PushCoordinator {
         (t) => t.copyWith(
           versionsExactly: true,
           pluginVersion: _version(probe, version, t.pluginVersion),
-          installedPluginVersion:
-              probe.installedPluginVersion ?? t.installedPluginVersion,
+          installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
           serverVersion: _version(probe, hermes, t.serverVersion),
           bundledVersion: probe.bundledVersion,
         ),
@@ -222,6 +236,13 @@ extension on PushCoordinator {
 String? _version(PushProbe? probe, String? read, String? stored) =>
     probe != null && probe.isReady ? read : read ?? stored;
 
+/// The version on the server's disk after [probe], over the [stored] one: kept
+/// when it wasn't read, none once the plugin has to be installed or enabled.
+String? _onDisk(PushProbe? probe, String? stored) =>
+    probe?.outcome == PushProbeOutcome.needsHermesPlugin
+    ? null
+    : probe?.installedPluginVersion ?? stored;
+
 /// A voice call's turn in a watched session: its reply is heard in the call.
 extension PushCoordinatorHermesUnwatch on PushCoordinator {
   /// Asks [connectionId]'s Hermes plugin to end [sessionId]'s watch: one
@@ -250,17 +271,17 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
   /// Reads [scope]'s plugin version again, as its turns do
   /// ([_readHermesPluginVersion]), for the page that shows it: no version is
   /// stored, and an account whose push is on is otherwise checked once a
-  /// day. It never throws.
+  /// day. A read already running answers for this one. It never throws.
   Future<void> readPluginVersions(String scope) async {
     final target = _target(scope);
     if (target is! HermesPushTarget ||
         target.mode != HermesBackendMode.desktopGateway ||
-        !_isOn(scope)) {
+        !_isOn(scope) ||
+        !_hermesWatches.readingVersion(target.connectionId, reading: true)) {
       return;
     }
     final generation = _watchClients.generation(scope);
     bool stale() => _watchClients.generation(scope) != generation;
-    _hermesWatches.readingVersion(target.connectionId, reading: true);
     try {
       final backend = await _watchClients.forTarget(target);
       await _readHermesPluginVersion(target, backend, stale);
