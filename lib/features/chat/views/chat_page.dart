@@ -6389,11 +6389,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 }
 
-/// The SF Symbol for the Temporary Chat toggle in the chat header.
-@visibleForTesting
-String temporaryChatToolbarSymbol({required bool isTemporary}) =>
-    isTemporary ? 'circle.dashed.inset.filled' : 'circle.dashed';
-
 /// The composer's placeholder for a chat: "Ask" and the name of the model
 /// (or Hermes bot) it talks to, on one line and cut short past
 /// [kChatComposerPlaceholderMaxNameLength] characters. Null when there is

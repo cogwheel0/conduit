@@ -154,3 +154,8 @@ extension _ChatPageMoreMenu on _ChatPageState {
     }
   }
 }
+
+/// The SF Symbol for the Temporary Chat toggle in the chat header.
+@visibleForTesting
+String temporaryChatToolbarSymbol({required bool isTemporary}) =>
+    isTemporary ? 'circle.dashed.inset.filled' : 'circle.dashed';
