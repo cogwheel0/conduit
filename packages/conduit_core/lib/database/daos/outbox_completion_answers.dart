@@ -41,6 +41,17 @@ bool requestCompletionSubmitted(String rawPayload, {bool unstopped = false}) {
   }
 }
 
+/// Whether a Stop reached the turn of a stored `requestCompletion` op's
+/// [rawPayload]. False when unreadable.
+bool requestCompletionStopped(String rawPayload) {
+  try {
+    final decoded = jsonDecode(rawPayload);
+    return decoded is Map && decoded['stopped'] == true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// What is known of a request made for an op that has no reply yet. [queued]:
 /// one asked the server to hold its question. [listed]: each had a socket
 /// session, without which the server runs the request and lists no task for it.

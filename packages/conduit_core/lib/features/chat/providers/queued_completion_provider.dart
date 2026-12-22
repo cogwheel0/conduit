@@ -380,7 +380,8 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
 ///
 /// [blockedBy] is an earlier op of the same chat that is stuck the same way
 /// (see [queuedCompletionDisplaysOf]): a pending op behind it shows too, as
-/// waiting for what holds it up.
+/// waiting for what holds it up. So does one [behind] an earlier request of the
+/// chat, whatever that one does: it goes out once that answer has ended.
 ///
 /// A pending op the server has accepted never shows: its answer is being
 /// written there, and Retry and Cancel are for one still to go out.
@@ -388,6 +389,7 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
   OutboxOp op, {
   required bool isOnline,
   OutboxOp? blockedBy,
+  bool behind = false,
 }) {
   final id = _assistantMessageIdFromPayload(op.payload);
   if (id == null) return null;
@@ -395,7 +397,9 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
       ? QueuedCompletionPhase.failed
       : QueuedCompletionPhase.pending;
   if (phase == QueuedCompletionPhase.pending &&
-      ((!_queuedOpIsStuck(op, isOnline: isOnline) && blockedBy == null) ||
+      ((!_queuedOpIsStuck(op, isOnline: isOnline) &&
+              blockedBy == null &&
+              !behind) ||
           requestCompletionSubmitted(op.payload))) {
     return null;
   }
@@ -441,23 +445,48 @@ Map<String, QueuedCompletionDisplay> queuedCompletionDisplaysOf(
   return displays;
 }
 
-/// The answers in [ops], by chat, that show as queued
-/// ([queuedCompletionDisplaysOf]), every column of a comparison among them:
-/// Cancel takes them back, and there is nothing to stop.
-Map<String, Set<String>> queuedAnswerIds(
+/// What an answer with a request in the outbox is at.
+enum AnswerState {
+  /// Its request waits to be sent, and it shows as queued
+  /// ([queuedCompletionDisplaysOf]): nothing writes it, there is nothing to
+  /// stop, and Cancel takes it back.
+  waiting,
+
+  /// Its request is on its way, or the server has it: it is being written, and
+  /// Stop ends it.
+  written,
+}
+
+/// The one answer to whether an unfinished answer waits or is being written, by
+/// chat and answer, from the requests in [ops], every column of a comparison
+/// among them. An answer that is not here has no request: it is being written
+/// if its message says so. One stopped is neither.
+Map<String, Map<String, AnswerState>> answerStates(
   Iterable<OutboxOp> ops, {
   required bool isOnline,
 }) {
-  final queued = <String, Set<String>>{};
-  for (final (:op, shown: _, blocker: _) in _queuedCompletionDisplayEntries(
-    ops,
-    isOnline: isOnline,
-  )) {
-    if (op.chatId case final chatId?) {
-      (queued[chatId] ??= {}).addAll(requestCompletionAnswerIds(op.payload));
+  final waiting = {
+    for (final (:op, shown: _, blocker: _) in _queuedCompletionDisplayEntries(
+      ops,
+      isOnline: isOnline,
+    ))
+      op.seq,
+  };
+  final states = <String, Map<String, AnswerState>>{};
+  for (final op in ops) {
+    final chatId = op.chatId;
+    if (chatId == null || op.kind != OutboxKind.requestCompletion.name) {
+      continue;
+    }
+    final waits = waiting.contains(op.seq);
+    if (!waits && requestCompletionStopped(op.payload)) continue;
+    for (final id in requestCompletionAnswerIds(op.payload)) {
+      (states[chatId] ??= {})[id] = waits
+          ? AnswerState.waiting
+          : AnswerState.written;
     }
   }
-  return queued;
+  return states;
 }
 
 /// Each request-completion in [ops] that shows, with what it shows and the
@@ -469,6 +498,7 @@ _queuedCompletionDisplayEntries(
   required bool isOnline,
 }) sync* {
   final stuck = <String, OutboxOp>{};
+  final asked = <String>{};
   for (final op in ops) {
     final chatId = op.chatId;
     final blocker = chatId == null ? null : stuck[chatId];
@@ -477,6 +507,7 @@ _queuedCompletionDisplayEntries(
         op,
         isOnline: isOnline,
         blockedBy: blocker,
+        behind: chatId != null && !asked.add(chatId),
       );
       if (shown != null) yield (op: op, shown: shown, blocker: blocker);
     }

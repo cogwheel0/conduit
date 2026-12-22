@@ -320,7 +320,8 @@ class _App {
 
   /// Whether the answers wait in sight: shown as queued, with Cancel.
   Future<bool> shown() async =>
-      queuedAnswerIds(await ops(), isOnline: true).isNotEmpty;
+      answerStates(await ops(), isOnline: true)[_chat]?['a1'] ==
+      AnswerState.waiting;
 
   Future<String> text(String id) async =>
       (await db.messagesDao.getMessage(_chat, id))!.content;

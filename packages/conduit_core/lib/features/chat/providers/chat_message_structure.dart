@@ -202,9 +202,9 @@ final _chatQueuesProvider = StreamProvider<List<OutboxOp>>((ref) {
       : db.outboxDao.watchChatQueuesWithCompletions();
 });
 
-/// The open chat's answers that show as queued ([queuedAnswerIds]), or null
-/// until the outbox was read. Only an Open WebUI chat has any.
-Set<String>? _readWaitingAnswers(Ref ref) {
+/// The open chat's answers with a request in the outbox ([answerStates]), or
+/// null until the outbox was read. Only an Open WebUI chat has any.
+Map<String, AnswerState>? _readAnswerStates(Ref ref) {
   final queues = ref.watch(_chatQueuesProvider);
   final chatId = ref.watch(
     activeConversationProvider.select(
@@ -220,7 +220,16 @@ Set<String>? _readWaitingAnswers(Ref ref) {
   final ops = queues.value ?? const [];
   if (ops.isEmpty) return const {};
   final isOnline = ref.watch(isOnlineProvider);
-  return queuedAnswerIds(ops, isOnline: isOnline)[chatId] ?? const {};
+  return answerStates(ops, isOnline: isOnline)[chatId] ?? const {};
+}
+
+Set<String>? _readWaitingAnswers(Ref ref) {
+  final states = _readAnswerStates(ref);
+  if (states == null) return null;
+  return {
+    for (final MapEntry(:key, :value) in states.entries)
+      if (value == AnswerState.waiting) key,
+  };
 }
 
 /// Whether a reply is being written in the open chat, as its "Responding"
