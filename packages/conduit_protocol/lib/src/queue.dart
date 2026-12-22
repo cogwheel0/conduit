@@ -174,8 +174,9 @@ abstract class QueueState with _$QueueState {
     /// `composerBusyActions` (`busy_composer.json`).
     @Default(false) bool answering,
 
-    /// That reply is this account's to stop (`turns.stop`): not another
-    /// person's in a shared chat.
+    /// That reply is this account's to stop (`turns.stop`), and is being
+    /// written: not another person's in a shared chat, nor an answer that
+    /// waits in the outbox.
     @Default(false) bool stop,
 
     /// What a Hermes Desktop Gateway takes while it works.

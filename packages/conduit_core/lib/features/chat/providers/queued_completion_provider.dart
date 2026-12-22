@@ -440,6 +440,25 @@ Map<String, QueuedCompletionDisplay> queuedCompletionDisplaysOf(
   return displays;
 }
 
+/// The answers in [ops], by chat, that show as queued
+/// ([queuedCompletionDisplaysOf]), every column of a comparison among them:
+/// Cancel takes them back, and there is nothing to stop.
+Map<String, Set<String>> queuedAnswerIds(
+  Iterable<OutboxOp> ops, {
+  required bool isOnline,
+}) {
+  final queued = <String, Set<String>>{};
+  for (final (:op, shown: _, blocker: _) in _queuedCompletionDisplayEntries(
+    ops,
+    isOnline: isOnline,
+  )) {
+    if (op.chatId case final chatId?) {
+      (queued[chatId] ??= {}).addAll(requestCompletionAnswerIds(op.payload));
+    }
+  }
+  return queued;
+}
+
 /// Each request-completion in [ops] that shows, with what it shows and the
 /// earlier op of its chat that holds it up, if any, in order
 /// ([queuedCompletionDisplaysOf]).

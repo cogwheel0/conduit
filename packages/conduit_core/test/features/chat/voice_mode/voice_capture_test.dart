@@ -16,6 +16,8 @@ import 'package:test/test.dart';
 typedef _Row = Map<String, dynamic>;
 
 class _Speech extends Fake implements NativeSpeechPort {
+  Object? startError;
+
   @override
   bool get isSupportedPlatform => true;
   @override
@@ -34,18 +36,23 @@ class _Speech extends Fake implements NativeSpeechPort {
     bool accumulateResults = true,
     bool allowOnlineFallback = false,
     bool emitAudio = false,
-  }) async => StreamController<NativeSttEvent>.broadcast().stream;
+  }) async {
+    if (startError case final error?) throw error;
+    return StreamController<NativeSttEvent>.broadcast().stream;
+  }
   @override
   Future<void> stopListening() async {}
 }
 
 class _Capture extends VoiceCapture {
-  _Capture(Ref ref)
+  _Capture(Ref ref) : this._(ref, _Speech());
+  _Capture._(Ref ref, this.speech)
     : super(
         ref: ref,
-        nativeStt: _Speech(),
+        nativeStt: speech,
         vadHandlerFactory: () => fail('unexpected server capture'),
       );
+  final _Speech speech;
   final requested = Completer<void>();
   Future<bool>? permission;
 
@@ -114,6 +121,26 @@ void main() {
       expect(ownership.use, isNull);
     },
   );
+
+  test('a recognizer refused as it starts says so to whoever listens to what '
+      'it returned, and leaves nothing running', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    final refused = StateError('Speech recognition permission was not granted');
+    capture.speech.startError = refused;
+
+    await expectLater(
+      await capture.beginListening(),
+      emitsInOrder([emitsError(refused), emitsDone]),
+    );
+    expect(capture.isListening, isFalse);
+    expect(container.read(recorderOwnershipProvider).use, isNull);
+    capture.speech.startError = null;
+    await capture.beginListening();
+    expect(capture.isListening, isTrue);
+  });
 
   test(
     'cancel rolls back its own draft write and preserves later edits',
