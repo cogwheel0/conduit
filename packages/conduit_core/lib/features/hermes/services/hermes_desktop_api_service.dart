@@ -41,6 +41,7 @@ import 'package:conduit_core/features/hermes/models/hermes_side_task.dart';
 import 'package:conduit_core/features/hermes/models/hermes_slash_command.dart';
 import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/hermes/services/hermes_http_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_access.dart';

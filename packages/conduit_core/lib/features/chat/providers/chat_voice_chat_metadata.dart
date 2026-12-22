@@ -4,20 +4,34 @@ part of 'chat_providers.dart';
 /// is titled; offline any longer, it keeps the title from its first words.
 const _voiceChatServerIdWait = Duration(minutes: 2);
 
+/// The root container, where a provider nothing overrides is made: it
+/// outlives the scope or the page of the call that asks for a title.
+final _accountContainerProvider = Provider<ProviderContainer>(
+  (ref) => ref.container,
+);
+
+/// What the send does with the titling and tagging of a voice chat: it goes on
+/// without them. A test waits for their end here.
+@visibleForTesting
+final voiceChatMetadataDetachedProvider =
+    Provider<void Function(Future<void> run)>((ref) => unawaited);
+
 /// Titles and tags the chat a realtime call's first exchange created.
 ///
 /// The voice answered that exchange itself, so no chat completion ran to
 /// generate them. Mirrors Open WebUI 0.12.1's web client
 /// (`generateVoiceChatMetadata` in `Chat.svelte`): a generated title replaces
 /// the one from the first words unless the chat was renamed meanwhile, and
-/// generated tags are added, each as the user's settings allow. Every request
-/// carries [authSnapshot], the session that sent, so a sign-in change on the
-/// way cancels the rest instead of sending the words with another account's
-/// credentials. Stops quietly when anything fails.
+/// generated tags are added, each as the user's settings allow, and neither
+/// while those cannot be read: the user may have turned them off. Every request
+/// goes as [session], the one that sent, through the client in use then
+/// ([sendAuthorizedInOpenWebUiSession]), so a sign-in change on the way ends
+/// the rest instead of sending the words with another account's credentials.
+/// Stops quietly when anything fails.
 Future<void> _generateVoiceChatMetadata(
   dynamic ref, {
-  required OpenWebUiCompletionOwner owner,
-  required ApiAuthSnapshot? authSnapshot,
+  required AppDatabase db,
+  required Object session,
   required SyncEngine syncEngine,
   required String localChatId,
   required String userMessageId,
@@ -25,9 +39,12 @@ Future<void> _generateVoiceChatMetadata(
   required String content,
   required String initialTitle,
 }) async {
-  final api = owner.api;
-  final db = owner.database;
-  if (api is! ApiService || db == null) return;
+  final ProviderContainer account = ref.read(_accountContainerProvider);
+  bool current() =>
+      identical(session, account.read(openWebUiAuthSessionEpochProvider));
+  Future<T> send<T>(
+    Future<T> Function(ApiService api, ApiAuthSnapshot authSnapshot) request,
+  ) => sendAuthorizedInOpenWebUiSession(account, session, request);
   final titleLocks = ref.read(chatTitleLocksProvider) as ChatTitleLocks;
   // The locks of the chat's own database, whichever account is signed in by
   // the time the title is written.
@@ -42,10 +59,16 @@ Future<void> _generateVoiceChatMetadata(
       userMessageId: userMessageId,
     );
     if (chatId == null) return;
-    Map<String, dynamic>? userSettings;
+    Future<Map<String, dynamic>> readSettings() => send(
+      (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+    );
+    Map<String, dynamic> userSettings;
     try {
-      userSettings = await api.getUserSettings(authSnapshot: authSnapshot);
-    } catch (_) {}
+      userSettings = await readSettings();
+    } catch (_) {
+      // Once more: the client it went through may have been replaced.
+      userSettings = await readSettings();
+    }
     final tasks = _buildOpenWebUiBackgroundTasks(
       userSettings: userSettings,
       shouldGenerateTitle: true,
@@ -54,11 +77,13 @@ Future<void> _generateVoiceChatMetadata(
       <String, dynamic>{'role': 'user', 'content': content},
     ];
     if (tasks['title_generation'] == true) {
-      final title = (await api.generateChatTitle(
-        model: modelId,
-        messages: messages,
-        chatId: chatId,
-        authSnapshot: authSnapshot,
+      final title = (await send(
+        (api, authSnapshot) => api.generateChatTitle(
+          model: modelId,
+          messages: messages,
+          chatId: chatId,
+          authSnapshot: authSnapshot,
+        ),
       ))?.trim();
       // Leased as a rename is: an account switch to another server keeps
       // the database open for the title, and one closing already is not
@@ -78,22 +103,24 @@ Future<void> _generateVoiceChatMetadata(
           await titleLocks.runExclusive(
             chatId,
             () => chatLocks.runExclusive(chatId, () async {
-              final saved = await api.getConversation(
-                chatId,
-                authSnapshot: authSnapshot,
+              final saved = await send(
+                (api, authSnapshot) =>
+                    api.getConversation(chatId, authSnapshot: authSnapshot),
               );
               if (saved.title != initialTitle) return;
-              await api.updateConversation(
-                chatId,
-                title: title,
-                authSnapshot: authSnapshot,
+              await send(
+                (api, authSnapshot) => api.updateConversation(
+                  chatId,
+                  title: title,
+                  authSnapshot: authSnapshot,
+                ),
               );
               db.chatsDao.noteTitleWritten(chatId, title);
               final stored = await db.chatsDao.updateServerGeneratedTitle(
                 chatId,
                 title,
               );
-              if (openWebUiCompletionContextIsCurrent(ref, owner)) {
+              if (current()) {
                 chats.showTitle(chatId, stored ?? title);
               }
             }),
@@ -104,17 +131,22 @@ Future<void> _generateVoiceChatMetadata(
       }
     }
     if (tasks['tags_generation'] == true) {
-      final tags = await api.generateChatTags(
-        model: modelId,
-        messages: messages,
-        chatId: chatId,
-        authSnapshot: authSnapshot,
+      final tags = await send(
+        (api, authSnapshot) => api.generateChatTags(
+          model: modelId,
+          messages: messages,
+          chatId: chatId,
+          authSnapshot: authSnapshot,
+        ),
       );
       for (final tag in tags) {
-        await api.addChatTag(chatId, tag, authSnapshot: authSnapshot);
+        await send(
+          (api, authSnapshot) =>
+              api.addChatTag(chatId, tag, authSnapshot: authSnapshot),
+        );
       }
-      if (tags.isNotEmpty && openWebUiCompletionContextIsCurrent(ref, owner)) {
-        refreshConversationsCache(ref);
+      if (tags.isNotEmpty && current()) {
+        refreshConversationsCache(account);
       }
     }
   } catch (error, stackTrace) {

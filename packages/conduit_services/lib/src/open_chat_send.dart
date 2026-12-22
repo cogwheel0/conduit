@@ -51,6 +51,46 @@ extension OpenChatSend on TurnsService {
     }
   }
 
+  /// The app's open chat, if it is [chatId].
+  Conversation? _openIfNamed(String? chatId) {
+    if (chatId == null || chatId != _appChatId()) return null;
+    return _container.read(activeConversationProvider);
+  }
+
+  /// The model [chat], the app's open one, sends with ([chatTurnModel]).
+  Future<Model?> _appChatModel(Conversation chat) async {
+    try {
+      try {
+        return await chatTurnModel(_container, chat);
+      } on ChatBackendNotReadyException {
+        // The Hermes connection the chat's session is on may still offer it:
+        // the switch to it is offered before the turn is refused.
+        await prepareChatTurnBackend(_container);
+        return await chatTurnModel(_container, chat);
+      }
+    } on ChatBackendNotReadyException catch (error) {
+      final gone = error.reason == ChatBackendNotReady.modelUnavailable;
+      throw RpcError(
+        code: gone
+            ? ConduitErrorCodes.notFound
+            : ConduitErrorCodes.unauthenticated,
+        args: <String, String>{
+          if (gone)
+            'model': chat.model ?? ''
+          else
+            'backend': isLibreChatConversation(chat) ? 'libreChat' : 'hermes',
+        },
+        debugMessage: 'the chat has no model to send with',
+      );
+    } on ChatSendNotSent {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'closed'},
+        debugMessage: 'the app has another chat open',
+      );
+    }
+  }
+
   /// `composer.setTemporary`: the app composer's temporary chat switch, set
   /// as its bar's switch sets it, and only where the bar offers the switch
   /// ([chatBarActions]). Refused while the open chat's first send has read
@@ -281,6 +321,20 @@ extension OpenChatSend on TurnsService {
         },
         debugMessage: 'the comparison was refused: ${error.reason.name}',
       );
+
+  /// A file not taken for a message: its reason and what the sentence names,
+  /// for the windows to say (`fileRefusal…` in the ARB files). `limit` is a
+  /// count, or megabytes.
+  static RpcError fileRefused(FileRefusal refusal) => RpcError(
+    code: ConduitErrorCodes.invalidParams,
+    args: <String, String>{
+      'reason': 'fileRefused',
+      'refusal': refusal.reason.name,
+      'name': ?refusal.name,
+      if (refusal.limit case final limit?) 'limit': '$limit',
+    },
+    debugMessage: '$refusal',
+  );
 
   /// The tray's files refused as read for Hermes, outside a Hermes chat.
   static RpcError _hermesFilesRefused(HermesFilesRefusedException error) =>

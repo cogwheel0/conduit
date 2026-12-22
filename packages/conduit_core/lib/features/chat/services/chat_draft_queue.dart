@@ -25,6 +25,7 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
@@ -1143,6 +1144,7 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
             refusalReason: () => error is ChatContextNotTakenException
                 ? ChatDraftRefusalReason.contextNotTaken
                 : null,
+            fileRefusal: fileRefusalOf(error),
           ),
         );
       }

@@ -28,6 +28,20 @@ final Map<String, Object> queueFixtures = <String, Object>{
     refusal: 'This model takes at most 4 pictures in one message.',
     held: true,
   ),
+  'queueStateFileRefused': const QueueState(
+    chatId: 'chat-7c1f0b2a',
+    drafts: <QueuedDraftDto>[
+      QueuedDraftDto(id: 'draft-4', text: 'And the west side?'),
+    ],
+    admissionFailed: true,
+    refusal: 'tides.txt is larger than 8 MB. Attach a smaller file.',
+    refusalArgs: <String, String>{
+      'reason': 'fileRefused',
+      'refusal': 'fileTooLarge',
+      'name': 'tides.txt',
+      'limit': '8',
+    },
+  ),
   'queueAdd': const QueueAdd(
     chatId: 'chat-7c1f0b2a',
     text: 'And the north side?',

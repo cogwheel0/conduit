@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -16,6 +17,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/streaming_response_controller.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -1331,12 +1333,9 @@ void main() {
         sendMessageWithContainer(container, 'inspect this', ['file-1']),
         throwsA(
           isA<HermesAttachmentsUnsupportedException>().having(
-            (error) => error.message,
-            'message',
-            allOf(
-              contains('cannot use this attachment'),
-              isNot(contains('PDF')),
-            ),
+            (error) => error.refusal.reason,
+            'reason',
+            FileRefusalReason.attachedElsewhere,
           ),
         ),
       );
@@ -3028,9 +3027,9 @@ void main() {
         ),
         throwsA(
           isA<HermesChatInputException>().having(
-            (error) => error.message,
-            'message',
-            kHermesApiServerTooManyFilesMessage,
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(FileRefusalReason.tooManyFiles, limit: 4),
           ),
         ),
       );
@@ -5338,7 +5337,8 @@ void main() {
           final failed = container.read(chatMessagesProvider).last;
           check(failed.id).equals(previousAssistant.id);
           check(failed.isStreaming).isFalse();
-          check(failed.error?.content ?? '').contains('cannot be regenerated');
+          check(assistantErrorWording(failed.error!))
+              .equals(AssistantErrorWording.fileRefusalNotRegenerated);
           check(failed.versions).single
               .has((version) => version.content, 'content')
               .equals(previousAssistant.content);

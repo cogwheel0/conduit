@@ -39,6 +39,7 @@ import 'package:conduit_core/utils/source_reference_helper.dart';
 import 'package:conduit_core/utils/structured_json.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'apple_models_service.dart' show appleErrorType;
@@ -307,7 +308,9 @@ final class MessageBlocks {
           : isMessageNotSentError(block.text)
           ? 'messageNotSent'
           // A server set to Always that Tailscale could not reach (#1860).
-          : tailscaleAlwaysErrorType(block.text) ??
+          // Files Hermes does not have, or Regenerate cannot send.
+          : fileRefusalOfStoredText(block.text)?.name ??
+                tailscaleAlwaysErrorType(block.text) ??
                 switch (block.relayFailure) {
                   TetherRelayFailure.interrupted => 'tetherInterrupted',
                   TetherRelayFailure.unavailable => 'tetherUnavailable',

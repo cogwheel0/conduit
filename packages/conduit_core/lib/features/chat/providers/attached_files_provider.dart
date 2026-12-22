@@ -8,6 +8,7 @@ library;
 
 import 'dart:io';
 
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as path;
 import 'package:riverpod/riverpod.dart';
@@ -116,6 +117,10 @@ class FileUploadState {
   final FileUploadStatus status;
   final String? fileId;
   final String? error;
+
+  /// Why it was refused, where the app has words for that; [error] then
+  /// holds none for the user.
+  final FileRefusal? refusal;
   final bool? isImage;
 
   /// For images: stores the base64 data URL (e.g., "data:image/png;base64,...")
@@ -130,6 +135,7 @@ class FileUploadState {
     required this.status,
     this.fileId,
     this.error,
+    this.refusal,
     this.isImage,
     this.base64DataUrl,
   });

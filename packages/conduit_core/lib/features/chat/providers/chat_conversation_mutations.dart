@@ -228,9 +228,6 @@ Future<bool> renameOpenWebUiConversation(
   if (_readProvider(ref, apiServiceProvider) == null) {
     rawId = await untilOpenWebUiClientBack(ref, session, rawId);
   }
-  if (_readProvider(ref, apiServiceProvider) == null) {
-    throw StateError('No Open WebUI account is signed in.');
-  }
   final database = _readProvider(ref, appDatabaseProvider);
   final ChatLocks titleLocks = _readProvider(ref, chatTitleLocksProvider);
   final ChatLocks chatLocks = _readProvider(ref, chatLocksProvider);
@@ -1164,7 +1161,7 @@ bool _libreChatInCharge(dynamic ref) =>
     PrimaryAccountKind.libreChat;
 
 /// Archives (or unarchives) the Open WebUI chat [conversationId] by [send],
-/// the server's write, and leaves the chat on screen once the server has
+/// the server's write, which gives the id the chat went by, and leaves the chat on screen once the server has
 /// taken an archive: the open chat stays until then, so a refused one is left
 /// as it was, picks and all, with nothing to put back and no blank composer
 /// standing in for it meanwhile. Another chat opened or started meanwhile,
@@ -1175,15 +1172,15 @@ Future<void> archiveOpenWebUiConversation(
   dynamic ref,
   String conversationId,
   bool archived,
-  Future<void> Function() send,
+  Future<String> Function() send,
 ) async {
-  final shown = _readProvider(ref, activeConversationProvider);
-  final ChatMutationOwnerToken? owner =
-      archived && _activeConversationMatchesSelection(shown, conversationId)
-      ? captureChatMutationOwner(ref, shown)
-      : null;
-  await send();
-  if (owner == null || !chatMutationTokenStillActive(ref, owner)) return;
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final sentAs = await send();
+  if (!archived ||
+      openChatAskedFor(ref, session, asked: conversationId, now: sentAs) ==
+          null) {
+    return;
+  }
   clearSelectedFiltersForConversationBoundary(ref);
   _readProvider(ref, activeConversationProvider.notifier).clear();
   _readProvider(ref, chatMessagesProvider.notifier).clearMessages();
@@ -1246,7 +1243,10 @@ Future<void> archiveConversation(
       ref,
       conversationId,
       archived,
-      () => api.archiveConversation(rawId, archived),
+      () async {
+        await api.archiveConversation(rawId, archived);
+        return rawId;
+      },
     );
 
     _readProvider(

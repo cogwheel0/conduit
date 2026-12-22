@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart'
     show LocalAttachment;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
@@ -147,6 +148,28 @@ void main() {
       );
       check(accepted).isTrue();
       check(uploadedAtCleanup).isNotNull().deepEquals(['shore.jpg']);
+    });
+
+    test('a chat whose model is gone says so once for the pick, and its files '
+        'stay', () async {
+      final said = <ChatBackendNotReady>[];
+      final accepted = await acceptPickedAttachments(
+        [await picked('tides.txt', 12), await picked('shore.png', 30)],
+        convertImages: false,
+        owns: () => true,
+        addFiles: (attachments) =>
+            added.addAll(attachments.map((a) => a.displayName)),
+        upload: (_, _) async => throw const ChatBackendNotReadyException(
+          ChatBackendNotReady.modelUnavailable,
+        ),
+        discardStaged: (path) async => discarded.add(path),
+        onNotReady: said.add,
+      );
+      await pumpEventQueue();
+      check(accepted).isTrue();
+      check(said).deepEquals([ChatBackendNotReady.modelUnavailable]);
+      check(added).deepEquals(['tides.txt', 'shore.png']);
+      check(discarded).isEmpty();
     });
 
     test('photos are converted first when the picker did not', () async {
