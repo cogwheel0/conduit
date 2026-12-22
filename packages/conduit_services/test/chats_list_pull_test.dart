@@ -801,6 +801,31 @@ void main() {
       check(await readAt(openWebUi, 'chat')).isNull();
     });
 
+    // The Mac's and the iPhone page's pin and archive reach Open WebUI's
+    // server and store only the flag, as the server keeps the chat's date:
+    // a read chat stays read. A chat on the device takes the core's own
+    // (envelope_changes_keep_read_test).
+    test('a pin or archive made here and undone keeps a read Open WebUI chat '
+        'read', () async {
+      await openWebUi.chatsDao.setLastReadAt('chat', 50);
+      final chats = service(PrimaryAccountKind.openWebUi);
+
+      await chats.setPinned('chat', value: true);
+      await chats.setPinned('chat', value: false);
+      await chats.setArchived('chat', value: true);
+      await chats.setArchived('chat', value: false);
+
+      check(owui.toggles).deepEquals([
+        'pin chat',
+        'pin chat',
+        'archive chat',
+        'archive chat',
+      ]);
+      final row = (await openWebUi.chatsDao.getChat('chat'))!;
+      check(row.updatedAt).equals(50);
+      check(row.lastReadAt).equals(50);
+    });
+
     // Which store each account's command reads is the core's
     // (chat_conversation_mutations_test); here, what the list offers.
     test('the list offers it for an Open WebUI or a LibreChat account', () async {

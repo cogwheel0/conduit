@@ -588,8 +588,8 @@ void main() {
 
         final row = await directDb.chatsDao.getChat('chat-a');
         expect(row!.title, 'New title');
-        // The device clock advances the row's updatedAt (epoch seconds).
-        expect(row.updatedAt, greaterThan(100));
+        // A new title adds nothing to read: the chat keeps its date.
+        expect(row.updatedAt, 100);
         // Local-only envelope writes never dirty the row or enqueue sync work.
         expect(row.dirty, isFalse);
         expect(await directDb.outboxDao.pendingForChat('chat-a'), isEmpty);

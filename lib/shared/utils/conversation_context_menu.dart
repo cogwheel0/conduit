@@ -912,8 +912,7 @@ void _showConversationTitle(
       .read(conversationsProvider.notifier)
       .updateConversationFromRemote(
         conversationId,
-        (conversation) =>
-            conversation.copyWith(title: title, updatedAt: DateTime.now()),
+        (conversation) => conversation.copyWith(title: title),
       );
   refreshConversationsCache(container);
   final active = container.read(activeConversationProvider);
