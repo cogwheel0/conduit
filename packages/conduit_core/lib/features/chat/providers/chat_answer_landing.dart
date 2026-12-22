@@ -28,9 +28,11 @@ enum _LandingEnd {
 /// `done: false` on an answer as it starts (0.9.0 on), its copy of the chat
 /// holds the words so far, and `done: true` comes at the end. An answer a
 /// server restart cut off never gets it, and an older server writes neither. So
-/// an answer that does not say it is done lands only from a copy read after the
-/// server said it runs no task for the chat; until then it is neither landed
-/// nor missing. An older server that cannot say is taken at its words.
+/// an answer that does not say it is done lands only when the server says it
+/// runs no task for the chat both before and after the read that brought its
+/// words: a question it held back begins in the gap after the turn before it.
+/// Until then the answer is neither landed nor missing. An older server that
+/// cannot say is taken at its words.
 ///
 /// What the server last said of its tasks stands until it says otherwise,
 /// from one look of the outbox to the next too.
@@ -76,29 +78,30 @@ Future<({_LandingEnd end, Set<String> missing})> _awaitLanding(
     };
     bool hasWords(String id) =>
         stored[id] != null && _headlessAssistantLanded(stored[id]!.answer);
-    missing.removeWhere(
-      (id) =>
-          hasWords(id) && (stored[id]!.done == true || settled.contains(id)),
-    );
+    missing.removeWhere((id) => hasWords(id) && stored[id]!.done == true);
     if (missing.isEmpty) return ended(_LandingEnd.landed);
 
-    running = await _serverRunsTasks(owner) ?? running;
+    final runs = await _serverRunsTasks(owner);
     if (!current()) return ended(_LandingEnd.ownerChanged);
+    running = runs ?? running;
     if (running == true) settled.clear();
-    if (running == null) {
-      missing.removeWhere(
-        (id) => given.contains(id) && hasWords(id) && stored[id]!.done == null,
-      );
-      if (missing.isEmpty) return ended(_LandingEnd.landed);
-    }
+    missing.removeWhere(
+      (id) =>
+          hasWords(id) &&
+          (runs == false && settled.contains(id) ||
+              running == null &&
+                  given.contains(id) &&
+                  stored[id]!.done == null),
+    );
+    if (missing.isEmpty) return ended(_LandingEnd.landed);
     if (running == true && (outbox || left <= 1)) {
       return ended(_LandingEnd.unsettled);
     }
     if (left <= 1) {
       final open = missing.any(
         (id) =>
-            !settled.contains(id) &&
-            (stored[id]?.done == false || given.contains(id) && hasWords(id)),
+            given.contains(id) && hasWords(id) ||
+            stored[id]?.done == false && !settled.contains(id),
       );
       return ended(open ? _LandingEnd.unsettled : _LandingEnd.missing);
     }

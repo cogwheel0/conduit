@@ -676,6 +676,23 @@ void main() {
     )['stopped'].equals(true);
   });
 
+  // A question the server held back begins once the turn before it has ended:
+  // for a moment no task runs.
+  landing('first words written just after a look found no task are not the '
+      'answer', (l) async {
+    l.server
+      ..answers = wordless
+      ..at(1, () {
+        l.server
+          ..answers = written
+          ..running = true;
+      });
+    finishes(l.server, 60);
+    await l.collect();
+    check(await l.failed()).isEmpty();
+    check(await l.text('a1')).equals('Grey.');
+  });
+
   landing('a task that shows up after a first look found none is waited '
       'for', (l) async {
     l.server
@@ -765,20 +782,30 @@ void main() {
     check(await l.text('a1')).equals('Grey.');
   });
 
-  landing('that the server had stopped is known at the next look, when only '
-      'the chat can be read', (l) async {
+  landing('that the server had stopped is known at the next look, so one more '
+      'read is enough', (l) async {
+    var before = 0;
     l.server
       ..answers = written
       ..at(1, () => l.server.reads = null)
       // Between two looks.
       ..at(24, () {
-        l.server
-          ..reads = true
-          ..running = null;
+        before = l.server.readCount;
+        l.server.reads = true;
       });
-    final took = await l.collect();
+    await l.collect();
     check(await l.text('a1')).equals('Gr');
-    check(took).isLessOrEqual(const Duration(seconds: 45));
+    check(l.server.readCount - before).equals(1);
+  });
+
+  landing('a task list that cannot be read does not say the server had stopped '
+      'when the words were read', (l) async {
+    l.server
+      ..answers = written
+      ..at(1, () => l.server.running = null);
+    finishes(l.server, 60);
+    await l.collect();
+    check(await l.text('a1')).equals('Grey.');
   });
 
   landing('a finished answer is found on a branch the chat no longer shows', (
