@@ -56,6 +56,8 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/user_avatar.dart';
+import '../../../shared/widgets/sidebar_layout_contract.dart'
+    show SidebarSearchFocusScope;
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
@@ -1170,13 +1172,15 @@ class SidebarSearchAppBarLeading extends ConsumerWidget {
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: controller,
         builder: (context, value, _) {
-          return ConduitGlassSearchField(
-            controller: controller,
-            focusNode: focusNode,
-            hintText: hintText,
-            onChanged: (_) {},
-            query: value.text,
-            onClear: () => controller.clear(),
+          return SidebarSearchFocusScope(
+            child: ConduitGlassSearchField(
+              controller: controller,
+              focusNode: focusNode,
+              hintText: hintText,
+              onChanged: (_) {},
+              query: value.text,
+              onClear: () => controller.clear(),
+            ),
           );
         },
       ),
