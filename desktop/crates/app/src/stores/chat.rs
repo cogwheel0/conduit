@@ -9036,7 +9036,10 @@ mod tests {
             chat("c1", vec![message("u1", "user", "hi"), answer])
         };
         assert!(waits(answer(true), Some(false), cx), "in the outbox");
-        assert!(waits(answer(true), None, cx), "in the outbox, after a restart");
+        assert!(
+            waits(answer(true), None, cx),
+            "in the outbox, after a restart"
+        );
         assert!(!waits(answer(true), Some(true), cx), "going out");
         assert!(!waits(answer(false), Some(true), cx), "being written");
         assert!(

@@ -49,7 +49,9 @@ fn a_gap_in_the_events_reads_what_there_is_to_stop_again(cx: &mut TestAppContext
     };
     assert!(!waits(vcx));
     daemon.returns::<methods::QueueGet>(queue(false));
-    pane.update(vcx, |p, cx| p.on_connection(&ConnectionEvent::Gap, cx));
+    pane.update(vcx, |p, cx| {
+        p.on_connection(&crate::stores::connection::ConnectionEvent::Gap, cx)
+    });
     vcx.run_until_parked();
     assert!(waits(vcx));
 }
