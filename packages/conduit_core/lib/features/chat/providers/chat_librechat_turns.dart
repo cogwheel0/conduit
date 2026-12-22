@@ -78,6 +78,8 @@ final class LibreChatRun {
   /// Lets go of the run's hold on the app's running generations; once.
   void Function()? _releaseGeneration;
   void Function()? _settleLocally;
+  /// Has the runner read the stream now, if it waits to try again.
+  void Function()? _endWait;
   StreamSubscription<LibreChatTurnUpdate>? _subscription;
 
   /// Cancels the run's requests in flight: its start and its stream.
@@ -318,6 +320,7 @@ final class LibreChatRunRegistry {
             conversationId,
             generationCreatedAt: run.generationCreatedAt,
           );
+          run._endWait?.call();
         } on LibreChatApiException catch (error) {
           DebugLogger.warning(
             'abort-failed',
@@ -777,6 +780,7 @@ Future<void> _runLibreChatTurn(
     sleep: sleep,
     cancelToken: run._requests,
   );
+  run._endWait = runner.endWait;
   registry._add(run);
   owner.draftMessageId ??= () => run.userMessageId;
   // The account the turn runs for: a chat the server names is listed in its

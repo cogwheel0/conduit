@@ -373,6 +373,7 @@ void main() {
   late AppDatabase directDb;
   late ProviderContainer container;
   late List<Duration> sleeps;
+  Completer<void>? sleepGate;
   late List<_Wait> pollWaits;
   var stopFallback = const Duration(seconds: 8);
 
@@ -389,6 +390,7 @@ void main() {
     fake = FakeLibreChatServer()..addUser();
     chat = _ScriptedChat(fake);
     sleeps = <Duration>[];
+    sleepGate = null;
     pollWaits = <_Wait>[];
     libreChatDb = AppDatabase(NativeDatabase.memory());
     owuiDb = AppDatabase(NativeDatabase.memory());
@@ -416,6 +418,7 @@ void main() {
         ),
         libreChatTurnSleepProvider.overrideWithValue((delay) async {
           sleeps.add(delay);
+          await sleepGate?.future;
         }),
         libreChatStopFallbackProvider.overrideWith((ref) => stopFallback),
         libreChatAnsweringPollTimerProvider.overrideWithValue((
@@ -497,6 +500,38 @@ void main() {
           visible().every((message) => !message.isStreaming) &&
           visible().last.id == 'a-srv',
     );
+  }
+
+  /// Sends a message in a new chat and shows its reply under way.
+  Future<({Future<void> send})> writing() async {
+    final send = sendMessageWithContainer(container, 'Write a lot', null);
+    await _until(() => chat.streams.isNotEmpty);
+    chat
+      ..created('u-srv', 'Write a lot')
+      ..text('a-srv', 'Once');
+    await _until(() => shown().contains('Once'));
+    return (send: send);
+  }
+
+  /// Sends a message in a new chat whose reply stops to ask a question.
+  Future<({Future<void> send})> asked() async {
+    final send = sendMessageWithContainer(container, 'Plan a trip', null);
+    await _until(() => chat.streams.isNotEmpty);
+    chat.emit({
+      'event': 'on_pending_action',
+      'data': {
+        'actionId': 'act_q',
+        'payload': {
+          'type': 'ask_user_question',
+          'question': {'question': 'Which city?'},
+          'tool_call_id': 'call_q',
+        },
+      },
+    });
+    await _until(
+      () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
+    );
+    return (send: send);
   }
 
   test('the catalog joins the picker while LibreChat is primary', () async {
@@ -644,12 +679,7 @@ void main() {
   });
 
   test('stop aborts on the server and the reply settles', () async {
-    final send = sendMessageWithContainer(container, 'Write a lot', null);
-    await _until(() => chat.streams.isNotEmpty);
-    chat
-      ..created('u-srv', 'Write a lot')
-      ..text('a-srv', 'Once');
-    await _until(() => shown().contains('Once'));
+    final (:send) = await writing();
 
     container.read(stopGenerationProvider)();
     await _until(() => chat.aborts.isNotEmpty);
@@ -661,14 +691,30 @@ void main() {
     check(visible().last.content).contains('Stopped here');
   });
 
+  test('stop reads the end of a reply that waits to be picked up again',
+      () async {
+    final (:send) = await writing();
+    await send;
+    sleepGate = Completer<void>();
+    addTearDown(sleepGate!.complete);
+    fake.on(
+      'POST',
+      '/api/agents/chat/abort',
+      (request, match) => FakeLibreChatResponse.json({'success': true}),
+    );
+    await chat.streams.last.close();
+    await _until(() => sleeps.isNotEmpty);
+
+    container.read(stopGenerationProvider)();
+    await _until(() => chat.streams.length == 2);
+    chat.finish('a-srv', 'Once, then stopped');
+    await _until(() => !visible().last.isStreaming);
+    check(visible().last.content).equals('Once, then stopped');
+  });
+
   test('a reply of the account just left never shows in another account\'s '
       'chat with the same id', () async {
-    final send = sendMessageWithContainer(container, 'Write a lot', null);
-    await _until(() => chat.streams.isNotEmpty);
-    chat
-      ..created('u-srv', 'Write a lot')
-      ..text('a-srv', 'Once');
-    await _until(() => shown().contains('Once'));
+    final (:send) = await writing();
     final sameId = active()!;
     container.read(activeConversationProvider.notifier).set(null);
     await _until(() => visible().isEmpty);
@@ -701,12 +747,7 @@ void main() {
   });
 
   test('leaving the account stops replies in chats not open', () async {
-    final send = sendMessageWithContainer(container, 'Write a lot', null);
-    await _until(() => chat.streams.isNotEmpty);
-    chat
-      ..created('u-srv', 'Write a lot')
-      ..text('a-srv', 'Once');
-    await _until(() => shown().contains('Once'));
+    final (:send) = await writing();
     // Another chat is opened; the reply runs on.
     container.read(activeConversationProvider.notifier).set(null);
     await _until(() => visible().isEmpty);
@@ -947,12 +988,7 @@ void main() {
 
   test('another account\'s chat of the same id is followed while the old '
       'account\'s reply runs on', () async {
-    final send = sendMessageWithContainer(container, 'Write a lot', null);
-    await _until(() => chat.streams.isNotEmpty);
-    chat
-      ..created('u-srv', 'Write a lot')
-      ..text('a-srv', 'Once');
-    await _until(() => shown().contains('Once'));
+    final (:send) = await writing();
     await send;
 
     // Another account, on a copy of the server, has a chat of the same id
@@ -1000,12 +1036,7 @@ void main() {
       '/api/agents/chat/abort',
       (request, match) => Completer<FakeLibreChatResponse>().future,
     );
-    final send = sendMessageWithContainer(container, 'Write a lot', null);
-    await _until(() => chat.streams.isNotEmpty);
-    chat
-      ..created('u-srv', 'Write a lot')
-      ..text('a-srv', 'Once');
-    await _until(() => shown().contains('Once'));
+    final (:send) = await writing();
 
     container.read(stopGenerationProvider)();
     await send;
@@ -2264,22 +2295,7 @@ void main() {
         await answered.future;
         return FakeLibreChatResponse.json({'status': 'resumed'});
       });
-      final send = sendMessageWithContainer(container, 'Plan a trip', null);
-      await _until(() => chat.streams.isNotEmpty);
-      chat.emit({
-        'event': 'on_pending_action',
-        'data': {
-          'actionId': 'act_q',
-          'payload': {
-            'type': 'ask_user_question',
-            'question': {'question': 'Which city?'},
-            'tool_call_id': 'call_q',
-          },
-        },
-      });
-      await _until(
-        () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
-      );
+      final (:send) = await asked();
       final replyId = visible().last.id;
 
       final first = resolveLibreChatPendingAction(
@@ -2358,22 +2374,7 @@ void main() {
         page.closed = true;
         return FakeLibreChatResponse.json({'status': 'resumed'});
       });
-      final send = sendMessageWithContainer(container, 'Plan a trip', null);
-      await _until(() => chat.streams.isNotEmpty);
-      chat.emit({
-        'event': 'on_pending_action',
-        'data': {
-          'actionId': 'act_q',
-          'payload': {
-            'type': 'ask_user_question',
-            'question': {'question': 'Which city?'},
-            'tool_call_id': 'call_q',
-          },
-        },
-      });
-      await _until(
-        () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
-      );
+      final (:send) = await asked();
       await resolveLibreChatPendingAction(
         page,
         visible().last.id,
@@ -2479,22 +2480,7 @@ void main() {
         resumes.add(Map<String, dynamic>.from(request.data as Map));
         return FakeLibreChatResponse.json({'status': 'resumed'});
       });
-      final send = sendMessageWithContainer(container, 'Plan a trip', null);
-      await _until(() => chat.streams.isNotEmpty);
-      chat.emit({
-        'event': 'on_pending_action',
-        'data': {
-          'actionId': 'act_q',
-          'payload': {
-            'type': 'ask_user_question',
-            'question': {'question': 'Which city?'},
-            'tool_call_id': 'call_q',
-          },
-        },
-      });
-      await _until(
-        () => visible().last.metadata?[kLibreChatPendingActionKey] is Map,
-      );
+      final (:send) = await asked();
       await resolveLibreChatPendingAction(
         container,
         visible().last.id,

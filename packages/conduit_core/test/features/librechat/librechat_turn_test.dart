@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,6 +7,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
@@ -336,11 +338,22 @@ void main() {
       return () => asked;
     }
 
-    FakeLibreChatResponse status({required bool active, int createdAt = 7}) =>
-        FakeLibreChatResponse.json({
-          'active': active,
-          if (active) 'createdAt': createdAt,
-        });
+    FakeLibreChatResponse status({
+      required bool active,
+      int? createdAt = 7,
+      Map<String, dynamic>? pendingAction,
+    }) => FakeLibreChatResponse.json({
+      'active': active,
+      if (active) 'createdAt': ?createdAt,
+      'pendingAction': ?pendingAction,
+    });
+
+    /// A stream that drops at once, every time.
+    void dropping() => fake.on(
+      'GET',
+      '/api/agents/chat/stream/c1',
+      (request, match) => _sse(''),
+    );
 
     test('a reply the server still writes is picked up again after the tries '
         'ran out', () async {
@@ -367,6 +380,7 @@ void main() {
     for (final (name, answer) in [
       ('says the reply is over', status(active: false)),
       ('runs a newer reply', status(active: true, createdAt: 8)),
+      ('does not say which it runs', status(active: true, createdAt: null)),
       (
         'cannot say',
         FakeLibreChatResponse.json({'code': 'SERVER_NOT_READY'}, statusCode: 503),
@@ -388,13 +402,112 @@ void main() {
       });
     }
 
+    test('a turn whose generation is not known is not taken for the one '
+        'running', () async {
+      dropping();
+      final asked = statusAnswers([status(active: true)]);
+      final updates = await runner.follow('c1').toList();
+      check(asked()).equals(1);
+      check(updates.single).isA<LibreChatTurnFinished>().has(
+        (it) => it.lostTrack,
+        'lostTrack',
+      ).isTrue();
+    });
+
+    test('a status check that is refused fails the turn with the reason',
+        () async {
+      dropping();
+      statusAnswers([
+        FakeLibreChatResponse.json({
+          'message': 'Your account is suspended.',
+        }, statusCode: 403),
+      ]);
+      final updates = await runner.run(request).toList();
+      check(updates.last).isA<LibreChatTurnFailed>().has(
+        (it) => it.message,
+        'message',
+      ).equals('Your account is suspended.');
+    });
+
+    test('a status check that finds the session ended says so', () async {
+      dropping();
+      statusAnswers([
+        for (var i = 0; i < 3; i++)
+          FakeLibreChatResponse.json({'message': 'jwt expired'}, statusCode: 401),
+      ]);
+      fake.on(
+        'POST',
+        '/api/auth/refresh',
+        (request, match) =>
+            FakeLibreChatResponse.json({'message': 'No session'}, statusCode: 401),
+      );
+      await check(
+        runner.run(request).toList(),
+      ).throws<LibreChatSessionExpiredException>();
+    });
+
+    test('a pause only the status tells of is shown once, and cleared once '
+        'answered elsewhere', () async {
+      dropping();
+      FakeLibreChatResponse paused(String id) => status(
+        active: true,
+        pendingAction: {
+          'actionId': id,
+          'payload': {'type': 'tool_approval'},
+        },
+      );
+      statusAnswers([
+        paused('a1'),
+        paused('a1'),
+        paused('a2'),
+        status(active: true),
+        status(active: true),
+        status(active: false),
+      ]);
+      final updates = await runner.run(request).toList();
+      check([
+        for (final update in updates)
+          if (update case LibreChatTurnPaused(:final action))
+            action['actionId']
+          else if (update is LibreChatTurnPauseCleared)
+            'cleared',
+      ]).deepEquals(['a1', 'a2', 'cleared']);
+    });
+
+    for (final cancels in [false, true]) {
+      test('the wait between two tries ends when the turn is '
+          '${cancels ? 'cancelled' : 'to be read now'}', () async {
+        var subscriptions = 0;
+        fake.on(
+          'GET',
+          '/api/agents/chat/stream/c1',
+          (request, match) => _sse(
+            ++subscriptions == 1 ? '' : _fixture('resume_mid_text.sse'),
+          ),
+        );
+        final cancel = CancelToken();
+        final waits = Completer<void>();
+        final waiting = LibreChatTurnRunner(
+          streams,
+          cancelToken: cancel,
+          sleep: (_) {
+            waits.complete();
+            return Completer<void>().future;
+          },
+        );
+        final updates = waiting.run(request).toList();
+        await waits.future;
+        cancels ? cancel.cancel('stopped') : waiting.endWait();
+        check(
+          (await updates).whereType<LibreChatTurnFinished>(),
+        ).length.equals(cancels ? 0 : 1);
+        check(subscriptions).equals(cancels ? 1 : 2);
+      }, timeout: const Timeout(Duration(seconds: 20)));
+    }
+
     test('a cancelled runner stops while it waits on a running reply',
         () async {
-      fake.on(
-        'GET',
-        '/api/agents/chat/stream/c1',
-        (request, match) => _sse(''),
-      );
+      dropping();
       final asked = statusAnswers([status(active: true)]);
       final cancel = CancelToken();
       final stopping = LibreChatTurnRunner(

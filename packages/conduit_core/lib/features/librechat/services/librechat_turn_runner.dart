@@ -111,7 +111,8 @@ final class LibreChatTurnRunner {
     this.maxReconnects = 5,
     Future<void> Function(Duration delay)? sleep,
     CancelToken? cancelToken,
-  }) : _sleep = sleep ?? Future<void>.delayed,
+  }) : assert(maxReconnects > 0),
+       _sleep = sleep ?? Future<void>.delayed,
        _cancelToken = cancelToken;
 
   final LibreChatStreamClient _streams;
@@ -123,6 +124,26 @@ final class LibreChatTurnRunner {
   final CancelToken? _cancelToken;
 
   bool get _cancelled => _cancelToken?.isCancelled ?? false;
+
+  /// Ends the wait under way between two tries.
+  Completer<void>? _waiting;
+
+  /// Tries the stream now if it waits to: the turn was stopped, say, and
+  /// its end is there to read.
+  void endWait() {
+    final waiting = _waiting;
+    if (waiting != null && !waiting.isCompleted) waiting.complete();
+  }
+
+  Future<void> _wait(Duration delay) async {
+    final waiting = _waiting = Completer<void>();
+    await Future.any<void>([
+      _sleep(delay),
+      waiting.future,
+      ?_cancelToken?.whenCancel,
+    ]);
+    _waiting = null;
+  }
 
   /// Starts [request] and follows it to the end. Throws what
   /// [LibreChatStreamClient.start] throws when the server will not take it.
@@ -204,8 +225,6 @@ final class LibreChatTurnRunner {
               if (changed) yield _progress(reducer);
           }
         }
-      } on LibreChatSessionExpiredException {
-        rethrow;
       } on LibreChatApiException catch (error) {
         if (_cancelled) return;
         DebugLogger.warning(
@@ -213,11 +232,8 @@ final class LibreChatTurnRunner {
           scope: 'librechat/turn',
           data: {'status': error.statusCode},
         );
-        // A refusal (a ban, a permission taken away) is not a dropped
-        // connection: asking again only repeats it, and the reply cannot
-        // be shown as finished when it was never followed.
-        if (_isRefusal(error.statusCode)) {
-          yield LibreChatTurnFailed(error.message);
+        if (_refusal(error) case final refused?) {
+          yield refused;
           return;
         }
       } on DioException catch (error) {
@@ -244,43 +260,68 @@ final class LibreChatTurnRunner {
       } else {
         // A long think or tool call sends nothing, and a proxy that drops
         // quiet connections can use up every try while the reply goes on.
-        final running = await _stillRunning(
-          conversationId,
-          generationCreatedAt,
-        );
+        var status = const <String, dynamic>{};
+        try {
+          status = await _streams.status(
+            conversationId,
+            cancelToken: _cancelToken,
+          );
+        } on LibreChatApiException catch (error) {
+          if (_cancelled) return;
+          DebugLogger.warning(
+            'status-failed',
+            scope: 'librechat/turn',
+            data: {'status': error.statusCode},
+          );
+          if (_refusal(error) case final refused?) {
+            yield refused;
+            return;
+          }
+        }
         if (_cancelled) return;
-        if (!running) {
+        // Active proves nothing unless both sides name the generation: it
+        // may be a newer turn's.
+        if (status['active'] != true ||
+            generationCreatedAt == null ||
+            status['createdAt'] != generationCreatedAt) {
           yield LibreChatTurnFinished(
             conversationId: conversationId,
             lostTrack: true,
           );
           return;
         }
+        // The stream may never get as far as its snapshot, and the run
+        // waits for the user. Said once per pause.
+        final paused = status['pendingAction'];
+        final shown = reducer.pendingAction;
+        if (paused is Map) {
+          if (paused['actionId'] != shown?['actionId']) {
+            final action = Map<String, dynamic>.from(paused);
+            reducer.pendingAction = action;
+            yield LibreChatTurnPaused(action);
+          }
+        } else if (shown != null) {
+          reducer.clearPendingAction();
+          yield const LibreChatTurnPauseCleared();
+        }
       }
-      await _sleep(Duration(milliseconds: 500 * (1 << (failures - 1))));
+      await _wait(Duration(milliseconds: 500 * (1 << (failures - 1))));
+      if (_cancelled) return;
       resumeNext = true;
     }
   }
 
-  /// Whether the server says it still runs the generation followed in
-  /// [conversationId]; false when it cannot say.
-  Future<bool> _stillRunning(String conversationId, int? createdAt) async {
-    try {
-      final status = await _streams.status(
-        conversationId,
-        cancelToken: _cancelToken,
-      );
-      final running = status['createdAt'];
-      return status['active'] == true &&
-          (createdAt == null || running is! int || running == createdAt);
-    } on LibreChatApiException catch (error) {
-      DebugLogger.warning(
-        'status-failed',
-        scope: 'librechat/turn',
-        data: {'status': error.statusCode},
-      );
-      return false;
-    }
+  /// How the turn ends when a request that follows it failed with [error],
+  /// or null when asking again can still help. An ended session is thrown.
+  ///
+  /// A refusal (a ban, a permission taken away) is not a dropped connection:
+  /// asking again only repeats it, and the reply cannot be shown as finished
+  /// when it was never followed.
+  static LibreChatTurnFailed? _refusal(LibreChatApiException error) {
+    if (error is LibreChatSessionExpiredException) throw error;
+    return _isRefusal(error.statusCode)
+        ? LibreChatTurnFailed(error.message)
+        : null;
   }
 
   /// A client error the server would give again: any 4xx but 408 (timed
