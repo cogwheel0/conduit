@@ -683,6 +683,9 @@ abstract class VoiceCapture implements VoiceModeInput {
         }
         _reportRecognitionError(error);
         await _stopListening();
+        // Nobody listens to the streams this start opened yet, and they are
+        // closed: the caller gets the failure from what it is handed.
+        return Stream<String>.error(error);
       }
     } else if (shouldUseServer) {
       _usingServerStt = true;
