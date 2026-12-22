@@ -420,6 +420,9 @@ final class _Server {
   /// While set, a probe waits for it before it answers.
   Completer<void>? probeGate;
 
+  /// How often the server was probed.
+  int probes = 0;
+
   /// While set, an update waits for it before it asks to write.
   Completer<void>? updateGate;
 
@@ -476,6 +479,7 @@ final class _Backend implements PushBackend, PushPluginUpdatable {
       }
     }
     // What it read before it was held is what it answers.
+    server.probes++;
     final answer = server.probe;
     await server.probeGate?.future;
     return answer;

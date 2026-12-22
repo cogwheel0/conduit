@@ -22,3 +22,17 @@ Set<String> requestCompletionAnswerIds(String rawPayload) {
   } catch (_) {}
   return ids;
 }
+
+/// Whether the server has accepted the request of a stored `requestCompletion`
+/// op's [rawPayload]; with [unstopped], and no Stop has reached it since.
+/// False when unreadable.
+bool requestCompletionSubmitted(String rawPayload, {bool unstopped = false}) {
+  try {
+    final decoded = jsonDecode(rawPayload);
+    return decoded is Map &&
+        decoded['submitted'] == true &&
+        !(unstopped && decoded['stopped'] == true);
+  } catch (_) {
+    return false;
+  }
+}

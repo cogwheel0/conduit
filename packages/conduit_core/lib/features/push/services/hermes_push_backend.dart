@@ -696,14 +696,13 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         return PushProbe(
           PushProbeOutcome.restartHermes,
           hermesInstallCommand: installCommand,
-          pluginVersion: row['version']?.toString(),
+          installedPluginVersion: row['version']?.toString(),
         );
       }
       return PushProbe(
         PushProbeOutcome.needsHermesPlugin,
         hermesInstallCommand: installCommand,
         canInstallHermesPlugin: canInstallInOneTap,
-        pluginVersion: row['version']?.toString(),
       );
     } on PushBackendException catch (error) {
       if (error.signInNeeded) {

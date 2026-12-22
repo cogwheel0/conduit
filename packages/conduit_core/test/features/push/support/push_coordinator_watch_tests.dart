@@ -137,8 +137,8 @@ void _hermesWatchClientTests() {
       final asked = h.gateway.next('hello');
       final page = h.coordinator.readPluginVersions(_hermes.scope);
       await asked;
-      h.coordinator.watchHermesSession('conn-1', 's-1');
-      await h.until(() => watches.isWatched('conn-1', 's-1'));
+      await h.coordinator.watchHermesSession('conn-1', 's-1');
+      check(watches.isWatched('conn-1', 's-1')).isTrue();
       held.complete();
       await page;
       check(h.target(_hermes.scope).events)
