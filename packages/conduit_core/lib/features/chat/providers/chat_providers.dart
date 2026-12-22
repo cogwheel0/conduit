@@ -59,6 +59,9 @@ export 'package:conduit_core/database/account_storage_isolation.dart'
 // The refusal a send of this library throws when its context is not taken.
 export 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatContextNotTakenException;
+// What a change of an Open WebUI chat here throws once its account changed.
+export 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiAccountChangedException;
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
@@ -66,6 +69,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart'

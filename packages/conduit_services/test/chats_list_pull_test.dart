@@ -88,17 +88,6 @@ final class _Engine extends SyncEngine {
   }
 }
 
-/// Notes the client in use as each chat is pulled.
-final class _ClientEngine extends _Engine {
-  final clients = <ApiService?>[];
-
-  @override
-  Future<Conversation?> pullChatNow(String chatId) {
-    clients.add(ref.read(apiServiceProvider));
-    return super.pullChatNow(chatId);
-  }
-}
-
 /// Fails every read mark's write, as a full disk would.
 final class _FailingReadMarks extends QueryInterceptor {
   @override
@@ -1209,43 +1198,6 @@ void main() {
     expect(scoped.read(activeConversationProvider), isNull);
   });
 
-  test('a chat renamed while its account\'s client was rebuilt is fetched '
-      'again through the new client', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final asked = _OwuiApi();
-    addTearDown(asked.dispose);
-    final rebuilt = _OwuiApi();
-    addTearDown(rebuilt.dispose);
-    var client = asked;
-    final engine = _ClientEngine();
-    final scoped = ProviderContainer(
-      overrides: [
-        syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
-        currentUserProvider2.overrideWithValue(null),
-        primaryAccountKindProvider.overrideWithValue(
-          PrimaryAccountKind.openWebUi,
-        ),
-        appDatabaseProvider.overrideWithValue(db),
-        apiServiceProvider.overrideWith((ref) => client),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
-      ],
-    );
-    addTearDown(scoped.dispose);
-    asked.whileRenaming = () {
-      client = rebuilt;
-      scoped.invalidate(apiServiceProvider);
-    };
-
-    await ChatsService(scoped, now: () => now).rename('srv-chat', 'Seed swap');
-
-    expect(asked.toggles, ['rename srv-chat']);
-    expect(engine.pulled, ['srv-chat']);
-    expect(engine.clients, [same(rebuilt)]);
-  });
-
   // Macroscope 4652079206: a pin that waited for the chat while another
   // account took over went to that account, and was noted in its database.
   test('an Open WebUI pin or archive stays with the account that asked for '
@@ -1349,9 +1301,6 @@ final class _OwuiApi extends ApiService {
   /// Runs while the server takes a pin or archive of chat `id`.
   void Function(String id)? whileWriting;
 
-  /// Runs while the server takes a rename.
-  void Function()? whileRenaming;
-
   /// Thrown by a pin when set.
   Object? pinRefused;
 
@@ -1383,7 +1332,6 @@ final class _OwuiApi extends ApiService {
     List<String>? models,
     ApiAuthSnapshot? authSnapshot,
   }) async {
-    whileRenaming?.call();
     toggles.add('rename $id');
   }
 }

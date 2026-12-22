@@ -200,15 +200,6 @@ void _drainLibreChat(dynamic ref) {
   );
 }
 
-/// A change to an Open WebUI chat that waited for the chat while another
-/// account (or another session of it) took charge: made for no account.
-final class OpenWebUiAccountChangedException implements Exception {
-  const OpenWebUiAccountChangedException();
-
-  @override
-  String toString() => 'The Open WebUI account changed';
-}
-
 /// Renames Open WebUI chat [conversationId] to [title] on its server, and
 /// stores the title as the server's own.
 ///
@@ -221,7 +212,8 @@ final class OpenWebUiAccountChangedException implements Exception {
 ///
 /// Returns whether the account renamed in is still the signed-in one, by its
 /// auth session: a new route or new proxy cookies rebuild the client within
-/// one, and the rename goes through the client in use once the chat is free.
+/// one, and the rename goes through the client in use once the chat is free
+/// ([sendInOpenWebUiSession]).
 /// When the account changed during the request, the rename stands and is
 /// stored with that account's chats, and the caller leaves the new account's
 /// alone. [ref] is read after the request: pass one that outlives the
@@ -232,10 +224,9 @@ Future<bool> renameOpenWebUiConversation(
   String title,
 ) async {
   final rawId = ChatStorageIdentity.parse(conversationId).rawId;
-  ApiService api() =>
-      _readProvider(ref, apiServiceProvider) ??
-      (throw StateError('No Open WebUI account is signed in.'));
-  api();
+  if (_readProvider(ref, apiServiceProvider) == null) {
+    throw StateError('No Open WebUI account is signed in.');
+  }
   final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   final database = _readProvider(ref, appDatabaseProvider);
   final ChatLocks titleLocks = _readProvider(ref, chatTitleLocksProvider);
@@ -262,8 +253,11 @@ Future<bool> renameOpenWebUiConversation(
     await titleLocks.runExclusive(
       rawId,
       () => chatLocks.runExclusive(rawId, () async {
-        if (!current()) throw const OpenWebUiAccountChangedException();
-        await api().updateConversation(rawId, title: title);
+        await sendInOpenWebUiSession(
+          ref,
+          session,
+          (api) => api.updateConversation(rawId, title: title),
+        );
         database?.chatsDao.noteTitleWritten(rawId, title);
         await database?.chatsDao.updateServerGeneratedTitle(
           rawId,

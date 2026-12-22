@@ -124,7 +124,7 @@ final class _SignedInApi extends Notifier<ApiService?> {
 
   void signInElsewhere() => state = _ServerApi(FakeOpenWebUiServer());
 
-  void rebuild(ApiService client) => state = client;
+  void rebuild(ApiService? client) => state = client;
 }
 
 final class _Session extends Notifier<Object> {
@@ -720,6 +720,8 @@ void main() {
     late NotifierProvider<_SignedInDatabase, AppDatabase> signedInDatabase;
     late NotifierProvider<_Session, Object> session;
     late ProviderContainer signedIn;
+    // Holds a read of the account's configuration.
+    late Completer<ServerConfig?> configRead;
 
     // The account's database is opened again once it has closed.
     setUpAll(() {
@@ -732,6 +734,7 @@ void main() {
     });
 
     setUp(() async {
+      configRead = Completer<ServerConfig?>();
       folder = Directory.systemTemp.createTempSync('conduit_rename');
       databases = DatabaseManager(
         databaseDirectory: () async => folder,
@@ -759,6 +762,7 @@ void main() {
           ),
           databaseManagerProvider.overrideWithValue(databases),
           apiServiceProvider.overrideWith((ref) => ref.watch(signedInApi)),
+          activeServerProvider.overrideWith((ref) => configRead.future),
           openWebUiAuthSessionEpochProvider.overrideWith(
             (ref) => ref.watch(session),
           ),
@@ -868,6 +872,27 @@ void main() {
       expect(await renaming, isTrue);
       expect(rebuilt.asked.isCompleted, isTrue);
       expect(api.asked.isCompleted, isFalse);
+      expect(serverTitle(), _renamed);
+    });
+
+    test('a rename whose turn comes while a route change reads the '
+        'configuration goes through the client it brings', () async {
+      final busy = Completer<void>();
+      final save = signedIn
+          .read(chatLocksProvider)
+          .runExclusive(_chatId, () => busy.future);
+      final rebuilt = _ServerApi(server);
+
+      final renaming = renameOpenWebUiConversation(signedIn, _chatId, _renamed);
+      signedIn.read(signedInApi.notifier).rebuild(null);
+      busy.complete();
+      await save;
+      await pumpEventQueue();
+      signedIn.read(signedInApi.notifier).rebuild(rebuilt);
+      configRead.complete(null);
+
+      expect(await renaming, isTrue);
+      expect(rebuilt.asked.isCompleted, isTrue);
       expect(serverTitle(), _renamed);
     });
 
