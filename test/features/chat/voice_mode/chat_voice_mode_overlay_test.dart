@@ -1,3 +1,4 @@
+import 'package:conduit/features/chat/services/voice_input_service.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_overlay.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -163,6 +164,84 @@ void main() {
 
     expect(find.text('The server could not answer.'), findsOneWidget);
   });
+
+  for (final ios26 in [false, true]) {
+    testWidgets('a call refused the microphone offers Open Settings once only '
+        'they can undo it${ios26 ? ', in the iOS 26 island' : ''}', (
+      tester,
+    ) async {
+      if (ios26) useNativeIOS26();
+      final voice = _RefusedVoice();
+      ChatVoiceModeSnapshot failed(int start) => ChatVoiceModeSnapshot(
+        phase: ChatVoiceModePhase.error,
+        startedAt: DateTime.utc(2026, 1, 1, 0, start),
+        errorMessage: 'Microphone permission denied.',
+        errorKind: ChatVoiceModeError.microphoneDenied,
+      );
+      final container = ProviderContainer(
+        overrides: [
+          voiceInputServiceProvider.overrideWithValue(voice),
+          chatVoiceModeControllerProvider.overrideWith(
+            () => _TestVoiceModeController(failed(1)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_buildActiveHarness(container));
+      await tester.pumpAndSettle();
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(ChatVoiceModeOverlay)),
+      )!;
+      final controller = container.read(
+        chatVoiceModeControllerProvider.notifier,
+      ) as _TestVoiceModeController;
+      final button = find.widgetWithText(AdaptiveButton, l10n.openSettings);
+      expect(find.text(l10n.microphonePermissionDenied), findsOneWidget);
+      expect(button, findsNothing, reason: 'the next call asks again');
+
+      voice.refused = VoiceInputRefusal.microphone;
+      controller.update(failed(2));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.microphonePermissionDenied), findsOneWidget);
+      if (ios26) expectOnFloatingIslandGlass(tester, button);
+      tester.widget<AdaptiveButton>(button).onPressed!();
+      expect(voice.settingsOpened, 1);
+
+      // Speech recognition is named only by a call that was refused it: one
+      // that failed otherwise says so, though it is refused as well.
+      voice.refused = VoiceInputRefusal.speechRecognition;
+      for (final (kind, named) in [
+        (ChatVoiceModeError.speechRecognitionDenied, findsOneWidget),
+        (ChatVoiceModeError.other, findsNothing),
+      ]) {
+        controller.update(
+          ChatVoiceModeSnapshot(
+            phase: ChatVoiceModePhase.error,
+            startedAt: DateTime.utc(2026, 1, 1, 0, 3),
+            errorMessage: 'Speech could not start',
+            errorKind: kind,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(l10n.speechRecognitionPermissionDenied), named);
+        expect(button, named);
+      }
+      expect(find.text(l10n.voiceCallFailed), findsOneWidget);
+
+      controller.update(
+        const ChatVoiceModeSnapshot(
+          phase: ChatVoiceModePhase.error,
+          errorMessage: 'Voice services timed out.',
+          errorKind: ChatVoiceModeError.timeout,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(
+      ios26 ? TargetPlatform.iOS : TargetPlatform.android,
+    ));
+  }
 
   testWidgets('reduced motion makes voice surface changes spatially static', (
     tester,
@@ -600,6 +679,20 @@ Widget _buildActiveHarness(
       ),
     ),
   );
+}
+
+class _RefusedVoice extends Fake implements VoiceInputService {
+  VoiceInputRefusal refused = VoiceInputRefusal.microphoneThisTime;
+  int settingsOpened = 0;
+
+  @override
+  Future<VoiceInputRefusal?> refusal() async => refused;
+
+  @override
+  Future<bool> openSystemSettings() async {
+    settingsOpened++;
+    return true;
+  }
 }
 
 class _TestVoiceModeController extends ChatVoiceModeController {

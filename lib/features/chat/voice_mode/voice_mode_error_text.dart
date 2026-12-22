@@ -20,6 +20,8 @@ String? voiceModeErrorText(
   if (kind == null && message == null) return null;
   return switch (kind) {
     ChatVoiceModeError.microphoneDenied => l10n.microphonePermissionDenied,
+    ChatVoiceModeError.speechRecognitionDenied =>
+      l10n.speechRecognitionPermissionDenied,
     ChatVoiceModeError.inputUnavailable => l10n.voiceInputUnavailable,
     ChatVoiceModeError.timeout => l10n.voiceCallStartTimeout,
     ChatVoiceModeError.noSpeech => l10n.voiceCallNoSpeech,

@@ -109,6 +109,9 @@ abstract class VoiceCapture implements VoiceModeInput {
   Future<void>? _startingLocalStt;
   Future<Stream<String>>? _startListeningInFlight;
 
+  /// Why the last start never listened ([_NativeRecognition._failStart]).
+  Object? _startFailure;
+
   /// Counts stops asked for through [stopListening]. A start asked for
   /// before the latest of them is cancelled rather than opened.
   int _stopRequests = 0;
@@ -168,6 +171,10 @@ abstract class VoiceCapture implements VoiceModeInput {
   void onCaptureStarted();
   void onTranscribing(bool value);
   bool isDisposedRecorderError(Object error);
+
+  /// [error] of the device's recognizer as it started, or what the host knows
+  /// it to be ([VoiceInputSpeechRefusedException]).
+  Future<Object> nameStartFailure(Object error) async => error;
   @override
   bool get hasServerStt => _serverSpeech()?.canTranscribe == true;
   bool get recordingRecoverySupported =>
@@ -632,6 +639,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       return const Stream<String>.empty();
     }
     final listenGeneration = ++_listenGeneration;
+    _startFailure = null;
     _discardOnStop = false;
     _recording = recording;
 
@@ -681,11 +689,7 @@ abstract class VoiceCapture implements VoiceModeInput {
         if (!_isListening) {
           return _textStreamController?.stream ?? const Stream<String>.empty();
         }
-        _reportRecognitionError(error);
-        await _stopListening();
-        // Nobody listens to the streams this start opened yet, and they are
-        // closed: the caller gets the failure from what it is handed.
-        return Stream<String>.error(error);
+        return _failStart(await nameStartFailure(error));
       }
     } else if (shouldUseServer) {
       _usingServerStt = true;
@@ -724,20 +728,13 @@ abstract class VoiceCapture implements VoiceModeInput {
         }
       });
     } else {
-      final Exception error;
-      if (prefersDeviceOnly) {
-        error = Exception(
-          'On-device speech recognition required but unavailable',
-        );
-      } else if (prefersServerOnly) {
-        error = Exception('Server speech-to-text is not configured');
-      } else {
-        error = Exception('Speech recognition not available on this device');
-      }
-      Future.microtask(() {
-        _reportRecognitionError(error);
-        unawaited(_stopListening());
-      });
+      return _failStart(
+        VoiceInputUnavailableException(
+          prefersServerOnly
+              ? 'Server speech-to-text is not configured'
+              : 'On-device speech recognition required but unavailable',
+        ),
+      );
     }
 
     return _textStreamController?.stream ?? const Stream<String>.empty();
@@ -787,7 +784,7 @@ abstract class VoiceCapture implements VoiceModeInput {
       if (!prefersServerOnly) {
         final hasMic = await checkPermissions();
         if (!hasMic) {
-          throw Exception('Microphone permission not granted');
+          throw const VoiceInputMicrophoneRefusedException();
         }
       }
       if (request != _stopRequests) return const Stream.empty();
@@ -806,12 +803,17 @@ abstract class VoiceCapture implements VoiceModeInput {
   Future<Stream<VoiceTranscriptEvent>> beginListeningEvents({
     bool iosAudioSessionManagedExternally = false,
   }) async {
+    final request = _stopRequests;
     await _begin(
       use: RecorderUse.call,
       iosAudioSessionManagedExternally: iosAudioSessionManagedExternally,
       nativeAccumulateResults: false,
       holdServerRecorderForResponseWait: holdsServerRecorderForResponseWait,
     );
+    // A start that was cancelled never failed: the failure is an earlier one's.
+    if (_startFailure case final error? when request == _stopRequests) {
+      throw error;
+    }
     return transcriptEvents;
   }
 

@@ -659,6 +659,27 @@ void main() {
       );
     });
 
+    test("leaves an empty recording out of the open chat's list, and only "
+        'there', () async {
+      const trips = RecordingTarget(folderId: 'trips');
+      final empty = (await recordings.begin(trips, sessionId: 'w')).id!;
+      addTearDown(() => recordings.close(RecordingRef(id: empty)));
+      final kept = await record('trips');
+      final discarded = await record('trips');
+      Iterable<String> ids(RecordingList list) =>
+          list.recordings.map((r) => r.id);
+
+      expect(ids(await open.list(const RecordingTarget(openChat: true))), [
+        kept,
+        discarded,
+      ]);
+      expect(ids(await recordings.list(trips)), [empty, kept, discarded]);
+      final after = await open.discard(
+        RecordingRef(id: discarded, openChat: true),
+      );
+      expect(ids(after), [kept]);
+    });
+
     test('a temporary or read-only open chat keeps none', () async {
       final app = runtime.container;
       app.read(temporaryChatEnabledProvider.notifier).set(true);
