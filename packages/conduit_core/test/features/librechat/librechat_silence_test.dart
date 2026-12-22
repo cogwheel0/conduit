@@ -1,0 +1,259 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
+import 'package:conduit_core/features/librechat/services/librechat_turn_runner.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:test/test.dart';
+
+final class _Lifecycle implements AppLifecyclePort {
+  final _changes = StreamController<AppLifecyclePhase>.broadcast(sync: true);
+  @override
+  AppLifecyclePhase? current = AppLifecyclePhase.resumed;
+  @override
+  Stream<AppLifecyclePhase> get changes => _changes.stream;
+  void go(AppLifecyclePhase phase) => _changes.add(current = phase);
+}
+
+/// A reply whose stream says nothing: a long thought, or a dead connection.
+void main() {
+  const server = LibreChatServer(baseUrl: 'https://chat.example.com');
+  late FakeLibreChatServer fake;
+  late LibreChatHttpClient client;
+  late _Lifecycle lifecycle;
+  late List<StreamController<Uint8List>> streams;
+  late List<LibreChatTurnUpdate> updates;
+  late int asked;
+
+  /// What the status route answers; null where the server can't be reached.
+  late Map<String, Object?>? status;
+
+  setUp(() async {
+    fake = FakeLibreChatServer()..addUser();
+    final auth = LibreChatAuthService(server, adapter: fake);
+    final signedIn = await auth.signIn(
+      email: 'dev@example.com',
+      password: 'devpassword',
+    ) as LibreChatSignedIn;
+    client = LibreChatHttpClient(
+      server: server,
+      adapter: fake,
+      session: LibreChatSessionHandle(
+        session: signedIn.session,
+        store: InMemoryLibreChatSessionStore(),
+        renew: auth.renew,
+      ),
+    );
+    lifecycle = _Lifecycle();
+    streams = [];
+    updates = [];
+    asked = 0;
+    fake
+      ..on('GET', '/api/agents/chat/stream/c1', (request, match) {
+        if (status case {'active': false}) {
+          return FakeLibreChatResponse.json({'error': 'gone'}, statusCode: 404);
+        }
+        streams.add(StreamController<Uint8List>());
+        return FakeLibreChatResponse(
+          200,
+          contentType: 'text/event-stream',
+          stream: streams.last.stream,
+        );
+      })
+      ..on('GET', '/api/agents/chat/status/c1', (request, match) {
+        asked++;
+        final answer = status;
+        if (answer == null) {
+          throw const SocketException('Network is unreachable');
+        }
+        return FakeLibreChatResponse.json(answer);
+      });
+  });
+
+  Map<String, Object?> writing(String text, {int createdAt = 7}) => {
+    'active': true,
+    'createdAt': createdAt,
+    'resumeState': {
+      'responseMessageId': 'r1',
+      'aggregatedContent': [
+        {'type': 'text', 'text': text},
+      ],
+    },
+  };
+
+  void send(Map<String, Object?> frame) =>
+      streams.last.add(utf8.encode('data: ${jsonEncode(frame)}\n\n'));
+
+  /// Follows a reply on fake time, with 'So far' written, and then [body].
+  void following(void Function(FakeAsync async) body) => fakeAsync((async) {
+    status = writing('So far');
+    final cancel = CancelToken();
+    LibreChatTurnRunner(
+      LibreChatStreamClient(client),
+      cancelToken: cancel,
+      lifecycle: lifecycle,
+    ).follow('c1', generationCreatedAt: 7).listen(updates.add);
+    async.elapse(Duration.zero);
+    send({
+      'event': 'on_run_step',
+      'data': {'id': 's1', 'runId': 'r1', 'index': 0},
+    });
+    send({
+      'event': 'on_message_delta',
+      'data': {
+        'id': 's1',
+        'delta': {
+          'content': [
+            {'type': 'text', 'text': 'So far'},
+          ],
+        },
+      },
+    });
+    async.elapse(Duration.zero);
+    check(streams).length.equals(1);
+    body(async);
+    // Nothing of the run is left once it is let go.
+    cancel.cancel();
+    async.elapse(Duration.zero);
+    final before = asked;
+    async.elapse(const Duration(hours: 1));
+    check(asked).equals(before);
+    check(async.pendingTimers).isEmpty();
+  });
+
+  const minute = Duration(minutes: 1);
+
+  test('a long thought keeps its stream, asked about once a minute', () {
+    following((async) {
+      async.elapse(const Duration(seconds: 59));
+      check(asked).equals(0);
+      async.elapse(minute * 10);
+      check(asked).equals(10);
+      check(streams).length.equals(1);
+      check(updates.whereType<LibreChatTurnFinished>()).isEmpty();
+      check(updates.whereType<LibreChatTurnReach>()).isEmpty();
+    });
+  });
+
+  test('a reply that speaks is never asked about', () {
+    following((async) {
+      for (var i = 0; i < 20; i++) {
+        async.elapse(const Duration(seconds: 50));
+        send({'event': 'on_context_usage', 'data': <String, Object?>{}});
+        async.elapse(Duration.zero);
+      }
+      check(asked).equals(0);
+    });
+  });
+
+  test('a reply that ended behind a dead connection is over', () {
+    following((async) {
+      status = {'active': false};
+      async.elapse(minute);
+      check(asked).equals(1);
+      check(updates.last).isA<LibreChatTurnFinished>()
+        ..has((it) => it.frame, 'frame').isNull()
+        ..has((it) => it.lostTrack, 'lostTrack').isFalse();
+    });
+  });
+
+  for (final (name, answer) in [
+    ('the server has written more', writing('So far, so good')),
+    ('a newer reply runs', writing('So far', createdAt: 8)),
+    (
+      'a question waits',
+      {...writing('So far'), 'pendingAction': {'actionId': 'a1'}},
+    ),
+  ]) {
+    test('a silent stream is opened again when $name', () {
+      following((async) {
+        status = answer;
+        async.elapse(minute);
+        check(asked).equals(1);
+        check(streams).length.equals(2);
+        check(streams.first.hasListener).isFalse();
+        check(updates.whereType<LibreChatTurnFinished>()).isEmpty();
+        check(
+          fake.requests.last.uri.queryParameters,
+        )['generationCreatedAt'].equals('7');
+      });
+    });
+  }
+
+  test('a silent server is told once, and the reply picked up when it is '
+      'back', () {
+    following((async) {
+      status = null;
+      async.elapse(minute);
+      check(
+        updates.whereType<LibreChatTurnReach>().map((it) => it.reached),
+      ).deepEquals([false]);
+      check(updates.whereType<LibreChatTurnFinished>()).isEmpty();
+
+      status = writing('So far, so good');
+      async.elapse(const Duration(seconds: 8));
+      send({'sync': true, 'resumeState': status!['resumeState']});
+      async.elapse(Duration.zero);
+      check(
+        updates.whereType<LibreChatTurnReach>().map((it) => it.reached),
+      ).deepEquals([false, true]);
+      check(
+        updates.whereType<LibreChatTurnProgress>().last.parts.single['text'],
+      ).equals('So far, so good');
+    });
+  });
+
+  test('a word that comes while the server is asked keeps the stream', () {
+    following((async) {
+      final answer = Completer<void>();
+      fake.on('GET', '/api/agents/chat/status/c1', (request, match) async {
+        await answer.future;
+        return FakeLibreChatResponse.json(writing('So far, so good'));
+      });
+      async.elapse(minute);
+      send({'event': 'on_context_usage', 'data': <String, Object?>{}});
+      async.elapse(Duration.zero);
+      answer.complete();
+      async.elapse(Duration.zero);
+      check(streams).length.equals(1);
+    });
+  });
+
+  test('nothing is asked in the background, and at once on coming back', () {
+    following((async) {
+      async.elapse(const Duration(seconds: 10));
+      lifecycle.go(AppLifecyclePhase.paused);
+      async.elapse(minute * 30);
+      check(asked).equals(0);
+
+      status = {'active': false};
+      lifecycle.go(AppLifecyclePhase.resumed);
+      async.elapse(Duration.zero);
+      check(asked).equals(1);
+      check(updates.last).isA<LibreChatTurnFinished>();
+    });
+  });
+
+  test('going back and forth asks no more than once a minute', () {
+    following((async) {
+      for (var i = 0; i < 12; i++) {
+        lifecycle.go(AppLifecyclePhase.paused);
+        async.elapse(const Duration(seconds: 5));
+        lifecycle.go(AppLifecyclePhase.resumed);
+        async.elapse(const Duration(seconds: 5));
+      }
+      check(asked).equals(2);
+    });
+  });
+}

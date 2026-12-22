@@ -6,8 +6,10 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_silence_watch.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_reducer.dart';
+import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// What a LibreChat turn reports as it runs.
@@ -105,6 +107,8 @@ final class LibreChatTurnFailed extends LibreChatTurnUpdate {
   final bool illegalRequest;
 }
 
+typedef _Asked = ({Map<String, dynamic>? status, LibreChatTurnFailed? refused});
+
 /// Runs LibreChat turns from start to end, across dropped connections.
 ///
 /// A generation runs on the server whether or not anyone listens, so a
@@ -116,17 +120,24 @@ final class LibreChatTurnFailed extends LibreChatTurnUpdate {
 /// reply, so fetching the conversation recovers it. When it cannot be asked
 /// (offline, or the server is down), the reply is neither over nor failed,
 /// and following goes on until it can, or the turn is cancelled.
+///
+/// A stream that says nothing for a minute is asked about the same way while
+/// it stays open ([LibreChatSilenceWatch]): its connection may be dead.
 final class LibreChatTurnRunner {
   LibreChatTurnRunner(
     this._streams, {
     this.maxReconnects = 5,
     Future<void> Function(Duration delay)? sleep,
     CancelToken? cancelToken,
+    this.lifecycle = const StaticAppLifecycle(),
   }) : assert(maxReconnects > 0),
        _sleep = sleep ?? Future<void>.delayed,
        _cancelToken = cancelToken {
     // Once here: a listener added by each wait would stay on the token.
-    cancelToken?.whenCancel.then((_) => endWait());
+    cancelToken?.whenCancel.then((_) {
+      endWait();
+      _stream?.cancel();
+    });
   }
 
   final LibreChatStreamClient _streams;
@@ -136,6 +147,11 @@ final class LibreChatTurnRunner {
   /// Cancels the start and the stream in flight; a cancelled runner stops
   /// rather than reconnecting.
   final CancelToken? _cancelToken;
+
+  final AppLifecyclePort lifecycle;
+
+  /// Closes the stream being followed, alone.
+  CancelToken? _stream;
 
   bool get _cancelled => _cancelToken?.isCancelled ?? false;
 
@@ -202,99 +218,99 @@ final class LibreChatTurnRunner {
     var resumeNext = resume;
     var failures = 0;
     var reached = true;
-    while (true) {
+    // What the server said of a stream closed for its silence.
+    Future<_Asked>? silent;
+    var heard = 0;
+
+    // Never ends the reply itself: a stream opened again names its
+    // generation, and the server tells how that one went on.
+    Future<void> askAboutSilence() async {
+      final stream = _stream;
+      final before = heard;
+      final asking = _ask(conversationId);
+      Map<String, dynamic>? status;
       try {
-        await for (final event in _streams.subscribe(
-          conversationId,
-          generationCreatedAt: generationCreatedAt,
-          resume: resumeNext,
-          cancelToken: _cancelToken,
-        )) {
-          if (!reached) {
-            reached = true;
-            yield const LibreChatTurnReach(reached: true);
-          }
-          if (event is LibreChatStreamSync) {
-            yield* Stream.fromIterable(_snapshot(reducer, event));
-            continue;
-          }
-          final changed = reducer.apply(event);
-          // Only the reply moving on earns back the retry budget: a resume
-          // snapshot comes first on every reconnect, so a stream that sends
-          // one and drops would otherwise retry forever.
-          if (changed) failures = 0;
-          switch (event) {
-            case LibreChatStreamCreated(:final userMessage):
-              yield LibreChatTurnCreated(userMessage);
-            case LibreChatStreamTitle(:final title):
-              if (title.trim().isNotEmpty) yield LibreChatTurnTitled(title);
-            case LibreChatStreamPendingAction(:final action):
-              yield LibreChatTurnPaused(action);
-            case LibreChatStreamFinal():
-              if (!event.reconcile && reducer.parts.isNotEmpty) {
-                yield _progress(reducer);
-              }
-              yield LibreChatTurnFinished(
-                conversationId: conversationId,
-                frame: event.reconcile ? null : event,
-                aborted: event.aborted,
-              );
-              return;
-            case LibreChatStreamFailed(:final message):
-              yield LibreChatTurnFailed(
-                message,
-                illegalRequest: event.isIllegalRequest,
-              );
-              return;
-            default:
-              if (changed) yield _progress(reducer);
-          }
-        }
-      } on LibreChatApiException catch (error) {
-        if (_cancelled) return;
-        DebugLogger.warning(
-          'follow-failed',
-          scope: 'librechat/turn',
-          data: {'status': error.statusCode},
-        );
-        if (_refusal(error) case final refused?) {
-          yield refused;
-          return;
-        }
-      } on DioException catch (error) {
-        // The body broke off after the stream opened.
-        final cause = error.error;
-        if (cause is LibreChatSessionExpiredException) throw cause;
-        DebugLogger.warning(
-          'follow-dropped',
-          scope: 'librechat/turn',
-          data: {'type': error.type.name},
-        );
-      } on IOException catch (error) {
-        DebugLogger.warning(
-          'follow-dropped',
-          scope: 'librechat/turn',
-          data: {'error': error.runtimeType.toString()},
-        );
+        status = (await asking).status;
+      } on LibreChatSessionExpiredException {
+        // Thrown again where the answer is read.
       }
-      if (_cancelled) return;
-      // The subscription ended without a final frame: the connection
-      // dropped, or the server closed a paused stream. Pick it up again.
-      if (failures < maxReconnects) {
-        failures++;
-      } else {
-        // A long think or tool call sends nothing, and a proxy that drops
-        // quiet connections can use up every try while the reply goes on.
-        Map<String, dynamic>? status;
+      if (_cancelled || heard != before || !identical(stream, _stream)) return;
+      final snapshot = status?['resumeState'];
+      final createdAt = status?['createdAt'];
+      if (status != null &&
+          status['active'] == true &&
+          (generationCreatedAt == null || createdAt == generationCreatedAt) &&
+          !reducer.lacks({
+            if (snapshot is Map) ...Map<String, dynamic>.from(snapshot),
+            'pendingAction': status['pendingAction'],
+          })) {
+        return;
+      }
+      silent = asking;
+      stream?.cancel();
+    }
+
+    final watch = LibreChatSilenceWatch(
+      lifecycle,
+      () => unawaited(askAboutSilence()),
+    );
+    try {
+      while (true) {
         try {
-          status = await _streams.status(
+          final stream = _stream = CancelToken();
+          watch.start();
+          await for (final event in _streams.subscribe(
             conversationId,
-            cancelToken: _cancelToken,
-          );
+            generationCreatedAt: generationCreatedAt,
+            resume: resumeNext,
+            cancelToken: stream,
+          )) {
+            heard++;
+            watch.heard();
+            if (!reached) {
+              reached = true;
+              yield const LibreChatTurnReach(reached: true);
+            }
+            if (event is LibreChatStreamSync) {
+              yield* Stream.fromIterable(_snapshot(reducer, event));
+              continue;
+            }
+            final changed = reducer.apply(event);
+            // Only the reply moving on earns back the retry budget: a resume
+            // snapshot comes first on every reconnect, so a stream that sends
+            // one and drops would otherwise retry forever.
+            if (changed) failures = 0;
+            switch (event) {
+              case LibreChatStreamCreated(:final userMessage):
+                yield LibreChatTurnCreated(userMessage);
+              case LibreChatStreamTitle(:final title):
+                if (title.trim().isNotEmpty) yield LibreChatTurnTitled(title);
+              case LibreChatStreamPendingAction(:final action):
+                yield LibreChatTurnPaused(action);
+              case LibreChatStreamFinal():
+                if (!event.reconcile && reducer.parts.isNotEmpty) {
+                  yield _progress(reducer);
+                }
+                yield LibreChatTurnFinished(
+                  conversationId: conversationId,
+                  frame: event.reconcile ? null : event,
+                  aborted: event.aborted,
+                );
+                return;
+              case LibreChatStreamFailed(:final message):
+                yield LibreChatTurnFailed(
+                  message,
+                  illegalRequest: event.isIllegalRequest,
+                );
+                return;
+              default:
+                if (changed) yield _progress(reducer);
+            }
+          }
         } on LibreChatApiException catch (error) {
           if (_cancelled) return;
           DebugLogger.warning(
-            'status-failed',
+            'follow-failed',
             scope: 'librechat/turn',
             data: {'status': error.statusCode},
           );
@@ -302,33 +318,96 @@ final class LibreChatTurnRunner {
             yield refused;
             return;
           }
-        }
-        if (_cancelled) return;
-        if (reached != (status != null)) {
-          reached = !reached;
-          yield LibreChatTurnReach(reached: reached);
-        }
-        // Active proves nothing unless both sides name the generation: it
-        // may be a newer turn's.
-        if (status != null &&
-            (status['active'] != true ||
-                generationCreatedAt == null ||
-                status['createdAt'] != generationCreatedAt)) {
-          yield LibreChatTurnFinished(
-            conversationId: conversationId,
-            lostTrack: true,
+        } on DioException catch (error) {
+          // The body broke off after the stream opened.
+          final cause = error.error;
+          if (cause is LibreChatSessionExpiredException) throw cause;
+          DebugLogger.warning(
+            'follow-dropped',
+            scope: 'librechat/turn',
+            data: {'type': error.type.name},
           );
-          return;
+        } on IOException catch (error) {
+          DebugLogger.warning(
+            'follow-dropped',
+            scope: 'librechat/turn',
+            data: {'error': error.runtimeType.toString()},
+          );
         }
-        // The stream may never get as far as its snapshot, and the run may
-        // wait for the user: the status carries the same one.
-        if (status != null) {
-          yield* Stream.fromIterable(_snapshot(reducer, _syncOf(status)));
+        watch.stop();
+        if (_cancelled) return;
+        final asked = silent;
+        silent = null;
+        // The subscription ended without a final frame: the connection
+        // dropped, or the server closed a paused stream. Pick it up again.
+        if (asked == null && failures < maxReconnects) {
+          failures++;
+        } else {
+          // A long think or tool call sends nothing, and a proxy that drops
+          // quiet connections can use up every try while the reply goes on.
+          final (:status, :refused) = await (asked ?? _ask(conversationId));
+          if (_cancelled) return;
+          if (refused != null) {
+            yield refused;
+            return;
+          }
+          if (reached != (status != null)) {
+            reached = !reached;
+            yield LibreChatTurnReach(reached: reached);
+          }
+          if (asked != null) {
+            if (status != null) {
+              resumeNext = true;
+              continue;
+            }
+            // Each further try could be as silent.
+            failures = maxReconnects;
+          }
+          // Active proves nothing unless both sides name the generation: it
+          // may be a newer turn's.
+          if (status != null &&
+              (status['active'] != true ||
+                  generationCreatedAt == null ||
+                  status['createdAt'] != generationCreatedAt)) {
+            yield LibreChatTurnFinished(
+              conversationId: conversationId,
+              lostTrack: true,
+            );
+            return;
+          }
+          // The stream may never get as far as its snapshot, and the run may
+          // wait for the user: the status carries the same one.
+          if (status != null) {
+            yield* Stream.fromIterable(_snapshot(reducer, _syncOf(status)));
+          }
         }
+        await _wait(Duration(milliseconds: 500 * (1 << (failures - 1))));
+        if (_cancelled) return;
+        resumeNext = true;
       }
-      await _wait(Duration(milliseconds: 500 * (1 << (failures - 1))));
-      if (_cancelled) return;
-      resumeNext = true;
+    } finally {
+      watch.close();
+    }
+  }
+
+  /// Asks the server about the reply it writes in [conversationId]: its
+  /// status, null when it can't be asked, or how it refused to say. An ended
+  /// session is thrown.
+  Future<_Asked> _ask(String conversationId) async {
+    try {
+      final status = await _streams.status(
+        conversationId,
+        cancelToken: _cancelToken,
+      );
+      return (status: status, refused: null);
+    } on LibreChatApiException catch (error) {
+      if (_cancelled) return (status: null, refused: null);
+      DebugLogger.warning(
+        'status-failed',
+        scope: 'librechat/turn',
+        data: {'status': error.statusCode},
+      );
+      return (status: null, refused: _refusal(error));
     }
   }
 

@@ -82,6 +82,34 @@ final class LibreChatStreamReducer {
     }
   }
 
+  /// Whether [state], a snapshot of the reply, holds something this does not:
+  /// more text, another tool or its result, or another pause. The parts are
+  /// not compared as they are: the server words the same one differently.
+  bool lacks(Map<String, dynamic> state) {
+    final content = state['aggregatedContent'];
+    final theirs = _sizeOf(content is List ? content : const []);
+    final ours = _sizeOf(_parts);
+    final action = state['pendingAction'];
+    return theirs.text > ours.text ||
+        theirs.tools > ours.tools ||
+        theirs.results > ours.results ||
+        (action is Map ? action['actionId'] : null) !=
+            pendingAction?['actionId'];
+  }
+
+  static ({int text, int tools, int results}) _sizeOf(List<Object?> parts) {
+    var text = 0, tools = 0, results = 0;
+    for (final part in parts) {
+      if (part is! Map) continue;
+      text += _textOf(part['text']).length + _textOf(part['think']).length;
+      final call = part['tool_call'];
+      if (call is! Map) continue;
+      tools++;
+      if (call['output'] != null) results++;
+    }
+    return (text: text, tools: tools, results: results);
+  }
+
   /// Forgets the pause once the user answered it.
   void clearPendingAction() => pendingAction = null;
 
