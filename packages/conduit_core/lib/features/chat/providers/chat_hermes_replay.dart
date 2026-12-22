@@ -1,6 +1,36 @@
 part of 'chat_providers.dart';
 
-Future<_PreparedHermesTurn> _prepareHermesTurn(
+/// Checks and reads the files of a message to the selected Hermes model, for
+/// a caller that leaves its page to send (a folder's new chat): a refusal is
+/// thrown while it is still there. [durableSend] takes the result, so nothing
+/// is read twice. Null when another backend's model is selected.
+Future<PreparedHermesTurn?> prepareHermesTurn(
+  dynamic ref, {
+  required String text,
+  required List<String>? attachmentIds,
+  required List<FileUploadState> attachmentStates,
+}) async {
+  final model = ref.read(selectedModelProvider) as Model?;
+  if (model == null || !isHermesModel(model)) return null;
+  final prepared = await _prepareHermesTurn(
+    ref,
+    selectedModel: model,
+    text: text,
+    attachmentIds: attachmentIds,
+    attachmentStates: attachmentStates,
+    contextAttachments: ref.read(contextAttachmentsProvider),
+  );
+  if (!identical(prepared.service, ref.read(hermesApiServiceProvider))) {
+    throw _hermesFilesOfAnotherConnection;
+  }
+  return prepared;
+}
+
+const _hermesFilesOfAnotherConnection = HermesChatInputException(
+  'These files were attached for another Hermes connection.',
+);
+
+Future<PreparedHermesTurn> _prepareHermesTurn(
   dynamic ref, {
   required Model selectedModel,
   required String text,
@@ -14,6 +44,7 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
     contextAttachments: contextAttachments,
   );
 
+  final service = ref.read(hermesApiServiceProvider) as HermesBackendService?;
   final attachedStates =
       attachmentStates ??
       ref.read(attachedFilesProvider) as List<FileUploadState>;
@@ -118,7 +149,7 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
     if (desktop || responsesPdf) {
       final remaining = maxAllFileBytes - inputFileBytes;
       final bytes = await _readBoundedHermesFile(
-        state.file,
+        state,
         maxBytes: math.min(maxFileBytes, remaining),
         tooLarge: desktop
             ? kHermesFilesTooLargeMessage
@@ -211,7 +242,8 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
         'content_type': file.mediaType,
       },
   ];
-  return _PreparedHermesTurn(
+  return PreparedHermesTurn._(
+    service: service,
     input: input,
     imageUrls: List.unmodifiable(images),
     files: List.unmodifiable(files),
@@ -223,7 +255,7 @@ Future<_PreparedHermesTurn> _prepareHermesTurn(
 }
 
 Future<Uint8List> _readBoundedHermesFile(
-  File file, {
+  FileUploadState state, {
   required int maxBytes,
   required String tooLarge,
   required String noneLeft,
@@ -231,10 +263,21 @@ Future<Uint8List> _readBoundedHermesFile(
   if (maxBytes <= 0) throw HermesChatInputException(noneLeft);
   final builder = BytesBuilder(copy: false);
   var length = 0;
-  await for (final chunk in file.openRead()) {
-    length += chunk.length;
-    if (length > maxBytes) throw HermesChatInputException(tooLarge);
-    builder.add(chunk);
+  try {
+    await for (final chunk in state.file.openRead()) {
+      length += chunk.length;
+      if (length > maxBytes) throw HermesChatInputException(tooLarge);
+      builder.add(chunk);
+    }
+  } on FileSystemException {
+    // Its own text names the file's path on the device; these are the words a
+    // document read here fails with.
+    final name = sanitizeHermesDocumentFilename(state.fileName);
+    throw HermesLocalDocumentException(
+      code: HermesLocalDocumentError.readFailed,
+      documentName: name,
+      message: '$name could not be read.',
+    );
   }
   return builder.takeBytes();
 }

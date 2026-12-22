@@ -408,6 +408,10 @@ Future<void> durableSend(
   /// throw to refuse the send. Not run by a send that takes none from the
   /// tray: a stored one given [contextAttachments], or a LibreChat one.
   void Function(List<ChatContextAttachment> taken)? onContextTaken,
+
+  /// This message's files as [prepareHermesTurn] read them. A Hermes turn
+  /// over another connection is refused; any other send ignores it.
+  PreparedHermesTurn? preparedHermesTurn,
 }) => _whileNewChatSettingsTaken(ref, () async {
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -438,6 +442,7 @@ Future<void> durableSend(
       onContextTaken,
       filesModelId,
       contextAttachments,
+      preparedHermesTurn,
     );
   }
 

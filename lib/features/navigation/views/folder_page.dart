@@ -717,14 +717,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         }
       }
 
-      final mediaUploadController = container.read(
-        mediaUploadControllerProvider,
-      );
       var retiredSentFiles = false;
       void retireSentFilesOnce() {
         if (retiredSentFiles) return;
         retiredSentFiles = true;
-        _retireSentFiles(mediaUploadController, files);
+        _retireSentFiles(media, files);
       }
 
       final uploadedFileIds = files.attachments
@@ -735,6 +732,15 @@ class _FolderPageState extends ConsumerState<FolderPage> {
           )
           .map((file) => file.fileId!)
           .toList(growable: false);
+      final hermesTurn = await chat.prepareHermesTurn(
+        container,
+        text: text,
+        attachmentIds: uploadedFileIds,
+        attachmentStates: files.attachments,
+      );
+      if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
+        return null;
+      }
       final toolIds = container.read(selectedToolIdsProvider);
       // Asked too before the folder's draft gives way to a new chat, with
       // the files and context the send takes: a refusal leaves the user here.
@@ -746,13 +752,6 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         states: files.attachments,
       );
       chat.refuseContextNotTaken(container, chat: null);
-      if (sendingModel != null) {
-        chat.ensureHermesSendSupportsAttachments(
-          selectedModel: sendingModel,
-          attachments: uploadedFileIds,
-          contextAttachments: const [],
-        );
-      }
       ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
@@ -791,6 +790,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
+        preparedHermesTurn: hermesTurn,
         pendingFolderIdOverride: widget.folderId,
         onAssistantPlaceholderCreated: (handle) {
           pendingSend = handle;
@@ -826,13 +826,15 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       // Hermes or nowhere.
       if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
-    } on chat.HermesAttachmentsUnsupportedException catch (error) {
-      if (mounted) showHermesFileUnsupported(context, error);
-      return null;
     } on ChatContextNotTakenException {
       if (mounted) showChatContextNotTaken(context);
       return null;
     } catch (e, stackTrace) {
+      final refusal = pendingSend == null ? chat.sendFileRefusal(e) : null;
+      if (refusal != null) {
+        if (mounted) showSendFileRefused(context, refusal);
+        return null;
+      }
       // Finishes the optimistic placeholder so it does not stay streaming.
       DebugLogger.error(
         'durable-send-failed',

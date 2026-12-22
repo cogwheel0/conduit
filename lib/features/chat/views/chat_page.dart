@@ -2114,9 +2114,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // Refused before anything was written; the draft and its files stay.
       if (mounted) showHermesFilesRefused(context, error.reason);
       return false;
-    } on HermesAttachmentsUnsupportedException catch (error) {
-      if (mounted) showHermesFileUnsupported(context, error);
-      return false;
     } on ComparisonAdmissionException catch (error) {
       // Refused before anything was written; the composer text is still there
       // for the user to adjust and try again.
@@ -2161,6 +2158,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       }
       return false;
     } catch (e, stackTrace) {
+      // With no turn in the chat, it was refused before anything was written.
+      final refusal = pendingSend == null ? sendFileRefusal(e) : null;
+      if (refusal != null) {
+        if (mounted) showSendFileRefused(context, refusal);
+        return false;
+      }
       // durableSend persists rows + drains synchronously; on failure (DB error,
       // lock failure, …) recover the UI by finishing the streaming placeholder
       // so it does not hang in `isStreaming: true` forever.

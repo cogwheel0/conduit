@@ -839,29 +839,34 @@ void main() {
     expect(container.read(attachedFilesProvider), [same(image)]);
   });
 
-  testPage('a Hermes send with a server file says why, keeping both', (
-    tester,
-  ) async {
-    const done = FileUploadStatus.completed;
-    final file = _upload('pond.txt', status: done, fileId: 'server-file');
-    final container = await compareOnPage(
+  for (final (id, reason) in [
+    ('server-file', const HermesAttachmentsUnsupportedException().message),
+    // Its own error names its path on the device; the notice does not.
+    ('hermes-local:gone', 'pond.txt could not be read.'),
+  ]) {
+    testPage('a Hermes send says why its file is refused, keeping both: $id', (
       tester,
-      ordinarySend: true,
-      newChat: true,
-      model: hermesSyntheticModel(),
-      overrides: [
-        attachedFilesProvider.overrideWith(() => _Tray([file])),
-        hermesConfigProvider.overrideWith(_DesktopHermesConfig.new),
-        hermesApiServiceProvider.overrideWithValue(_NoNewSessionDesktopApi()),
-      ],
-    );
+    ) async {
+      const done = FileUploadStatus.completed;
+      final file = _upload('pond.txt', status: done, fileId: id);
+      final container = await compareOnPage(
+        tester,
+        ordinarySend: true,
+        newChat: true,
+        model: hermesSyntheticModel(),
+        overrides: [
+          attachedFilesProvider.overrideWith(() => _Tray([file])),
+          hermesConfigProvider.overrideWith(_DesktopHermesConfig.new),
+          hermesApiServiceProvider.overrideWithValue(_NoNewSessionDesktopApi()),
+        ],
+      );
 
-    const refused = HermesAttachmentsUnsupportedException();
-    expect(find.text(refused.message), findsOneWidget);
-    expect(composerText(tester), 'compare this');
-    expect(container.read(attachedFilesProvider), [same(file)]);
-    expect(container.read(chatMessagesProvider), isEmpty);
-  });
+      expect(find.text(reason), findsOneWidget);
+      expect(composerText(tester), 'compare this');
+      expect(container.read(attachedFilesProvider), [same(file)]);
+      expect(container.read(chatMessagesProvider), isEmpty);
+    });
+  }
 
   // LibreChat cannot use Open WebUI's notes: the core refuses the send before
   // anything is written. The page said nothing, so Send looked dead.
