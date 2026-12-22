@@ -29,6 +29,26 @@ void main() {
   late AppDatabase directDb;
   late _EnvelopeApi api;
   late ProviderContainer container;
+
+  ProviderContainer signedIn() {
+    final signedIn = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: serverDb),
+        directLocalDatabaseProvider.overrideWithValue(directDb),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        socketServiceProvider.overrideWithValue(null),
+        syncEngineProvider.overrideWith(_IdleSyncEngine.new),
+        reviewerModeProvider.overrideWithValue(false),
+        legacyConversationCachePurgerProvider.overrideWith(
+          (ref) => () async {},
+        ),
+        apiServiceProvider.overrideWithValue(api),
+      ],
+    );
+    addTearDown(signedIn.dispose);
+    return signedIn;
+  }
+
   late bool warned;
 
   setUpAll(() {
@@ -46,21 +66,7 @@ void main() {
     addTearDown(directDb.close);
     api = _EnvelopeApi();
     addTearDown(api.dispose);
-    container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(database: serverDb),
-        directLocalDatabaseProvider.overrideWithValue(directDb),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        socketServiceProvider.overrideWithValue(null),
-        syncEngineProvider.overrideWith(_IdleSyncEngine.new),
-        reviewerModeProvider.overrideWithValue(false),
-        legacyConversationCachePurgerProvider.overrideWith(
-          (ref) => () async {},
-        ),
-        apiServiceProvider.overrideWithValue(api),
-      ],
-    );
-    addTearDown(container.dispose);
+    container = signedIn();
   });
 
   // Read through its last change, a while ago.
@@ -164,19 +170,37 @@ void main() {
           lastReadAt: changedAt,
         );
       }
-      Conversation shown() => container
-          .read(conversationsProvider)
-          .requireValue
-          .firstWhere((c) => conversationMatchesScopedId(c, id));
-      container.listen(conversationsProvider, (_, _) {});
-      await container.read(conversationsProvider.future);
+      // The list, with the Archived section open, as the drawer shows it.
+      Future<Conversation Function()> listed(ProviderContainer c) async {
+        c.listen(conversationsProvider, (_, _) {});
+        await c.read(conversationsProvider.future);
+        await c
+            .read(conversationsProvider.notifier)
+            .setArchivedChatsVisible(true);
+        bool isListed(Conversation chat) =>
+            conversationMatchesScopedId(chat, id);
+        for (var turn = 0; ; turn++) {
+          final chats = c.read(conversationsProvider).value;
+          if (chats != null && chats.any(isListed)) break;
+          if (turn == 50) fail('the list never showed the chat');
+          await pumpEventQueue();
+        }
+        return () =>
+            c.read(conversationsProvider).requireValue.firstWhere(isListed);
+      }
+
+      final shown = await listed(container);
       expect(isConversationUnread(shown()), isFalse);
 
       await change(container);
       // The list's write of the change reaches the database.
       await pumpEventQueue();
 
+      // The chat as the list now shows it, and as a list built from the
+      // store again (the next launch, say) shows it.
       expect(isConversationUnread(shown()), isFalse);
+      final relisted = await listed(signedIn());
+      expect(isConversationUnread(relisted()), isFalse);
       final stored = (await db().chatsDao.getChatMeta('chat-kite'))!;
       expect(stored.updatedAt, changedAt);
     });
