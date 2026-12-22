@@ -70,7 +70,7 @@ enum AdminRefusal {
   notSent,
 
   /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
-  /// person to a group, so a members import sends nothing for them.
+  /// person to a group, so a members import can't add them.
   archived,
 
   /// Any other refusal.

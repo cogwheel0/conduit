@@ -1176,7 +1176,7 @@ public enum AdminRefusal: Codable, Hashable, Sendable {
   /// edit reads it first), so the server never saw it.
   case notSent
   /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
-  /// person to a group, so a members import sends nothing for them.
+  /// person to a group, so a members import can't add them.
   case archived
   /// Any other refusal.
   case other

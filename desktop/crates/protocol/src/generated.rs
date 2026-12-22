@@ -546,7 +546,7 @@ pub enum AdminRefusal {
     #[serde(rename = "notSent")]
     NotSent,
     /// The person is archived: Open WebUI (0.14.1 and later) adds no archived
-    /// person to a group, so a members import sends nothing for them.
+    /// person to a group, so a members import can't add them.
     #[serde(rename = "archived")]
     Archived,
     /// Any other refusal.
