@@ -37,7 +37,8 @@
 //! a sign-out), which drops every answer still out; no other read frees one.
 //! `regen_note` goes when the code is edited, the toggle is used, Manage is
 //! closed or Generate is asked again; `sign_in_first` stays through edits,
-//! until Sign In Again, Cancel, or the pane forgets.
+//! until Sign In Again, Cancel, or the pane forgets; `key_sign_in_first`
+//! until a key change's next answer, Sign In Again, or the pane forgets.
 
 use conduit_components::assets::IconName;
 use conduit_components::views::kit::settings_row;
@@ -113,6 +114,10 @@ pub struct AccountSecurityPane {
     pub regen_note: Option<RegenNote>,
     /// The server wants a recent sign-in first: the line with Sign In Again.
     pub sign_in_first: bool,
+    /// Create API Key was refused for a sign-in too old
+    /// (`auth.signInTooOld`): the key's line with Sign In Again, in this
+    /// window (Settings draws no toasts).
+    pub key_sign_in_first: bool,
     /// A Generate the server made (or may have made) whose codes went to no
     /// sign-in, as another account or a newer sign-in took over meanwhile:
     /// the codes may have been replaced. Set only by this pane, when the
@@ -317,6 +322,7 @@ impl AccountSecurityPane {
             sign_in_busy: false,
             regen_note: None,
             sign_in_first: false,
+            key_sign_in_first: false,
             codes_lost: false,
             replacing: false,
             replace_out: false,
@@ -379,6 +385,7 @@ impl AccountSecurityPane {
         self.sign_in_busy = false;
         self.regen_note = None;
         self.sign_in_first = false;
+        self.key_sign_in_first = false;
         self.codes_lost = false;
         cx.notify();
     }
@@ -858,7 +865,10 @@ impl AccountSecurityPane {
                     }
                     s.sign_in_busy = false;
                     match result {
-                        Ok(_) => s.sign_in_first = false,
+                        Ok(_) => {
+                            s.sign_in_first = false;
+                            s.key_sign_in_first = false;
+                        }
                         Err(e) if e.code.as_str() == "auth.sessionExpired" => {}
                         Err(e) => {
                             log::warn!("profile.signInAgain: {}", e.code.as_str());
@@ -1168,6 +1178,7 @@ impl AccountSecurityPane {
                         return;
                     }
                     s.key_change_out = false;
+                    s.key_sign_in_first = false;
                     match result {
                         Ok(made) => {
                             let text = if made.is_some() {
@@ -1192,9 +1203,13 @@ impl AccountSecurityPane {
                             s.read(Part::Key, cx);
                         }
                         Err(e) if Self::outcome_unknown(&e) => s.changed_unknown(cx),
+                        Err(e) if e.code.as_str() == "auth.signInTooOld" => {
+                            s.key_sign_in_first = true;
+                            s.read(Part::Key, cx);
+                        }
                         Err(e) => {
                             log::warn!("profile.apiKey: {}", e.code.as_str());
-                            let text = crate::views::words::api_key_change_failed(&e, cx.l10n());
+                            let text = cx.l10n().desktop_action_failed();
                             s.toast(NoticeLevel::Error, text, cx);
                             s.read(Part::Key, cx);
                         }
@@ -1670,11 +1685,24 @@ impl AccountSecurityPane {
             cx,
         )
         .into_any_element();
+        let sign_in_first = self.key_sign_in_first.then(|| {
+            let again = Button::new(
+                "account-api-key-sign-in-again",
+                l10n.desktop_two_step_sign_in_again(),
+            )
+            .disabled(self.sign_in_busy || self.regen_busy)
+            .on_click(on(|s, _, cx| s.sign_in_again(cx)));
+            let text = l10n.desktop_account_api_key_sign_in_again();
+            settings_row(None, text, None, again.into_any_element(), cx).into_any_element()
+        });
         Some(
             settings_section(
                 l10n.api_key(),
                 None,
-                std::iter::once(row).chain(note).collect(),
+                std::iter::once(row)
+                    .chain(note)
+                    .chain(sign_in_first)
+                    .collect(),
                 cx,
             )
             .into_any_element(),
