@@ -1,6 +1,9 @@
 import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/services/voice_input_permissions.dart';
 import 'package:conduit/features/notes/services/audio_recording_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:permission_handler_platform_interface/permission_handler_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:record/record.dart';
 
 void main() {
@@ -32,14 +35,51 @@ void main() {
         .toList();
     check(levels).deepEquals(<double>[-30, -6]);
   });
+
+  test('a microphone declined to a note recording is known as that, until it '
+      'is granted', () async {
+    final original = PermissionHandlerPlatform.instance;
+    final permissions = _Permissions();
+    PermissionHandlerPlatform.instance = permissions;
+    // The answer is kept for the app: granted, it is forgotten.
+    addTearDown(() async {
+      permissions.status = PermissionStatus.granted;
+      await ensureMicrophonePermission();
+      PermissionHandlerPlatform.instance = original;
+    });
+    final client = _FakeAudioRecorderClient()..granted = false;
+    final recorder = RecordNoteAudioRecorder.withClient(client);
+
+    check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
+    check(await recorder.hasPermission()).isFalse();
+    check(await readVoiceInputRefusal(deviceRecognizer: false))
+        .equals(VoiceInputRefusal.microphoneThisTime);
+
+    client.granted = true;
+    permissions.status = PermissionStatus.granted;
+    check(await recorder.hasPermission()).isTrue();
+    check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
+  });
+}
+
+class _Permissions extends Fake
+    with MockPlatformInterfaceMixin
+    implements PermissionHandlerPlatform {
+  PermissionStatus status = PermissionStatus.denied;
+
+  @override
+  Future<PermissionStatus> checkPermissionStatus(Permission permission) async =>
+      status;
 }
 
 class _FakeAudioRecorderClient implements AudioRecorderClient {
   RecordConfig? lastConfig;
   String? startedPath;
 
+  bool granted = true;
+
   @override
-  Future<bool> hasPermission() async => true;
+  Future<bool> hasPermission() async => granted;
 
   @override
   Future<void> start(RecordConfig config, {required String path}) async {

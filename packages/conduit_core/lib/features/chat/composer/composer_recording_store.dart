@@ -91,6 +91,7 @@ class ComposerRecordingStore {
     return out.stream;
   }
 
+  /// Every recording stored for draft [scope]/[chatId], empty ones included.
   Stream<List<ComposerRecording>> watch(String scope, String chatId) =>
       _database.composerRecordingsDao.watch(scope, chatId);
 
@@ -98,6 +99,17 @@ class ComposerRecordingStore {
   /// begun later is left out, even when it is saved before this answers.
   Future<List<String>> savedIds(String scope, String chatId) =>
       _database.composerRecordingsDao.savedIds(scope, chatId);
+
+  /// The recordings the app's message box lists: those that hold audio. One
+  /// is stored before the microphone is asked for, and holds nothing until it
+  /// is heard.
+  Stream<List<ComposerRecording>> watchListed(String scope, String chatId) =>
+      watch(scope, chatId).map(
+        (rows) => [
+          for (final row in rows)
+            if (row.byteCount > 0) row,
+        ],
+      );
 
   Future<ComposerRecordingWriter> begin({
     required String id,
