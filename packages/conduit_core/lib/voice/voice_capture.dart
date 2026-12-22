@@ -124,6 +124,10 @@ abstract class VoiceCapture implements VoiceModeInput {
   StreamController<String>? _textStreamController;
   StreamController<VoiceTranscriptEvent>? _transcriptEventController;
   String _currentText = '';
+
+  /// Whether this listen heard any words, though its caption may since have
+  /// been cleared.
+  bool _heardWords = false;
   bool _receivedFinalResult = false;
   bool _completedTranscriptIsSendable = false;
   StreamController<int>? _intensityController;
@@ -647,6 +651,7 @@ abstract class VoiceCapture implements VoiceModeInput {
     _transcriptEventController =
         StreamController<VoiceTranscriptEvent>.broadcast();
     _currentText = '';
+    _heardWords = false;
     _isListening = true;
     _receivedFinalResult = false;
     _completedTranscriptIsSendable = false;

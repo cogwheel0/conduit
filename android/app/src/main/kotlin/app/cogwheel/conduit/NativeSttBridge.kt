@@ -346,8 +346,12 @@ class NativeSttBridge internal constructor(
                         unavailable(
                             error.message ?: "Speech recognition failed to start",
                             // Not the microphone's failure or a refused permission.
-                            code = "ANDROID_SPEECH_START_FAILED".takeIf {
-                                startingRecognizer && error !is SecurityException
+                            code = if (startingRecognizer && error !is SecurityException) {
+                                platformErrorCode(AndroidSpeechRecognizer.ERROR_CLIENT, allowOnlineFallback)
+                                    .takeIf { it == NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE }
+                                    ?: "ANDROID_SPEECH_START_FAILED"
+                            } else {
+                                null
                             },
                         )
                     )
@@ -893,15 +897,20 @@ class NativeSttBridge internal constructor(
         platformStopRequested = true
         platformRestartJob?.cancel()
         platformRestartJob = null
-        val powerManager =
-            activity.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val code = NativeSttLanguagePolicy.platformErrorCode(
-            error = error,
-            usesOnDeviceRecognizer = usesSystemOnDeviceRecognizer(platformAllowOnlineFallback),
-            isPowerSaveMode = powerManager?.isPowerSaveMode == true
-        )
+        val code = platformErrorCode(error, platformAllowOnlineFallback)
         emitError(code, platformSpeechErrorMessage(error), platformEngineName)
         emitDone(platformEngineName)
+    }
+
+    /** [error]'s code, or Power saving's while that may be what stopped an on-device recognizer. */
+    private fun platformErrorCode(error: Int, allowOnlineFallback: Boolean): String {
+        val powerManager =
+            activity.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return NativeSttLanguagePolicy.platformErrorCode(
+            error = error,
+            usesOnDeviceRecognizer = usesSystemOnDeviceRecognizer(allowOnlineFallback),
+            isPowerSaveMode = powerManager?.isPowerSaveMode == true
+        )
     }
 
     private fun recoverUnsupportedPlatformLanguage(): Boolean {

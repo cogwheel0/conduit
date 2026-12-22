@@ -7,6 +7,7 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.speech.RecognitionService
 import android.speech.RecognitionSupport
 import android.speech.RecognizerIntent
@@ -427,6 +428,24 @@ class NativeSttBridgeTest {
         RefusingRecognizer.refusal = IllegalStateException("The service is gone")
         pipeFactory = { throw IllegalStateException("No pipe") }
         assertEquals(null, refusedStart(emitAudio = true)["code"])
+    }
+
+    // The same check an error while listening gets.
+    @Test
+    @Config(sdk = [33], shadows = [RefusingRecognizer::class])
+    fun anOnDeviceRecognizerThatFailsToStartUnderPowerSavingSaysSo() {
+        val power = RuntimeEnvironment.getApplication().getSystemService(PowerManager::class.java)
+        shadowOf(power).setIsPowerSaveMode(true)
+        RefusingRecognizer.refusal = IllegalStateException("The service is gone")
+        // Without the system's on-device recognizer, Power saving is not why.
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(false)
+        assertEquals("ANDROID_SPEECH_START_FAILED", refusedStart()["code"])
+
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
+        assertEquals("ANDROID_SPEECH_POWER_SAVE", refusedStart()["code"])
+
+        RefusingRecognizer.refusal = SecurityException("Not allowed")
+        assertEquals(null, refusedStart()["code"])
     }
 
     private fun refusedStart(emitAudio: Boolean = false): Map<*, *> {

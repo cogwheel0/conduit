@@ -101,7 +101,10 @@ Future<Object> _nativeError(
   final errors = <Object>[];
   (await capture.beginListeningEvents()).listen((_) {}, onError: errors.add);
   if (heard != null) {
-    capture.speech.events.add(NativeSttEvent(type: 'result', text: heard));
+    // Android's recognizers can clear their caption before they fail.
+    for (final text in [heard, '']) {
+      capture.speech.events.add(NativeSttEvent(type: 'result', text: text));
+    }
   }
   capture.speech.events.add(NativeSttEvent(type: 'error', code: code));
   await pumpEventQueue();

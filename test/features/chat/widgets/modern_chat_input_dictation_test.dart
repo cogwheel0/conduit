@@ -57,7 +57,12 @@ void main() {
     voice = _DictatingVoiceInput();
     container = ProviderContainer(
       overrides: [
-        if (draftOwner != null) composerDraftContextProvider.overrideWithValue(draftOwner),
+        if (draftOwner != null) ...[
+          _draftOwner.overrideWith(() => _DraftOwner(draftOwner)),
+          composerDraftContextProvider.overrideWith(
+            (ref) => ref.watch(_draftOwner),
+          ),
+        ],
         if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
         voiceInputServiceProvider.overrideWithValue(service ?? voice),
         voiceInputAvailableProvider.overrideWith((ref) async => true),
@@ -652,6 +657,47 @@ void main() {
     });
   }
 
+  // The failure belongs to the chat dictated in, and so does its advice.
+  for (final whileAsking in [false, true]) {
+    testWidgets('dictation that fails says nothing in the chat switched to '
+        'while ${whileAsking ? 'the permissions are read' : 'its recording closes'}', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final store = ComposerDraftStore(db);
+      ComposerDraftContext chat(String id) => (
+        owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
+        scope: 'chat:$id', chatId: id, store: store, temporary: false,
+      );
+      final service = _FailingRecognizerInput('ANDROID_SPEECH_5', server: true);
+      final asked = service.refusalGate = Completer<void>();
+      if (!whileAsking) asked.complete();
+      try {
+        await pump(tester, draftOwner: chat('one'), service: service);
+        await tester.tap(find.byIcon(Icons.mic));
+        await pumpDatabaseOperation(tester, () => service.started);
+        await tester.pumpAndSettle();
+        service.fail();
+        if (whileAsking) {
+          await pumpDatabaseOperation(tester, () => service.refusalAsked.future);
+        } else {
+          await tester.pump();
+          expect(service.refusalAsked.isCompleted, isFalse);
+        }
+        container.read(_draftOwner.notifier).show(chat('two'));
+        if (whileAsking) asked.complete();
+        await pumpDatabaseOperation(tester, () => service.stopped);
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.textContaining('On-device speech recognition'), findsNothing);
+        expect(find.byIcon(Icons.mic), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpDatabaseOperation(tester, service.dispose);
+        container.dispose();
+        await pumpDatabaseOperation(tester, db.close);
+      }
+    });
+  }
+
   testWidgets('the microphone declined once says so, without Open Settings: '
       'the next press asks again', (tester) async {
     await pump(tester);
@@ -693,6 +739,22 @@ void main() {
   });
 }
 
+/// The chat the composer holds, which a test can switch.
+final _draftOwner = NotifierProvider<_DraftOwner, ComposerDraftContext>(
+  () => throw UnimplementedError(),
+);
+
+class _DraftOwner extends Notifier<ComposerDraftContext> {
+  _DraftOwner(this._first);
+
+  final ComposerDraftContext _first;
+
+  @override
+  ComposerDraftContext build() => _first;
+
+  void show(ComposerDraftContext next) => state = next;
+}
+
 class _TakesSpeech extends Fake implements ServerSpeechProvider {
   @override
   bool get canTranscribe => true;
@@ -714,6 +776,10 @@ class _FailingRecognizerInput extends VoiceInputService {
 
   Future<void> get started => _recognizer.started.future;
 
+  /// Holds the answer about permissions; [refusalAsked] says it was asked.
+  Completer<void>? refusalGate;
+  final refusalAsked = Completer<void>();
+
   /// Until the failed listen is over, its recording closed.
   Future<void> get stopped => textStream.drain<void>().catchError((Object _) {});
 
@@ -726,7 +792,11 @@ class _FailingRecognizerInput extends VoiceInputService {
   @override
   Future<bool> checkPermissions() async => true;
   @override
-  Future<VoiceInputRefusal?> refusal() async => null;
+  Future<VoiceInputRefusal?> refusal() async {
+    if (!refusalAsked.isCompleted) refusalAsked.complete();
+    await refusalGate?.future;
+    return null;
+  }
 }
 
 class _FailingRecognizer extends _RefusedRecognizer {

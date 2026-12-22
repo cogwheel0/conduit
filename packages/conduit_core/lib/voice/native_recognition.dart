@@ -26,7 +26,7 @@ extension _NativeRecognition on VoiceCapture {
           'MLKIT_ERROR_-101', // AICORE_INCOMPATIBLE
     )
         // One that heard words works.
-        when _currentText.isEmpty =>
+        when !_heardWords =>
       VoiceInputDeviceFailedException(
         error.toString(),
         serverTakesSpeech: hasServerStt,
@@ -177,6 +177,7 @@ extension _NativeRecognition on VoiceCapture {
     final prevLen = _currentText.length;
     _currentText = text;
     if (_currentText.isNotEmpty) {
+      _heardWords = true;
       _textStreamController?.add(_currentText);
       _transcriptEventController?.add(
         VoiceTranscriptEvent(
