@@ -276,6 +276,32 @@ class ChatRows {
   /// not overwrite it.
   final Map<String, dynamic> historyExtra;
 
+  /// These rows in [folderId].
+  ChatRows inFolder(String? folderId) => folderId == chat.folderId
+      ? this
+      : ChatRows(
+          chat: ChatRowData(
+            id: chat.id,
+            title: chat.title,
+            folderId: folderId,
+            pinned: chat.pinned,
+            archived: chat.archived,
+            currentMessageId: chat.currentMessageId,
+            createdAt: chat.createdAt,
+            updatedAt: chat.updatedAt,
+            rawExtra: chat.rawExtra,
+          ),
+          messages: messages,
+          unmappableMessages: unmappableMessages,
+          unmappableMessageOrder: unmappableMessageOrder,
+          blobHadTitle: blobHadTitle,
+          blobTitleValue: blobTitleValue,
+          blobHadHistory: blobHadHistory,
+          historyHadMessages: historyHadMessages,
+          historyHadCurrentId: historyHadCurrentId,
+          historyExtra: historyExtra,
+        );
+
   /// These rows without the messages [ids], entries that are not rows
   /// included, and without any mention of them: a row's `childrenIds` drops
   /// them, and a `currentId` naming one moves to its nearest ancestor kept,

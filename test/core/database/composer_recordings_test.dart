@@ -238,6 +238,7 @@ void main() {
       final writer = ComposerRecordingWriter((bytes) async {
         if (failing) throw const FileSystemException('Synthetic disk failure');
         committed.addAll(bytes);
+        return bytes.length;
       }, onFailure: () => failures++);
       addTearDown(writer.close);
       writer.add(Uint8List.fromList([1, 2]));
@@ -259,7 +260,10 @@ void main() {
   ) async {
     final committed = <int>[];
     final writer = ComposerRecordingWriter(
-      (bytes) async => committed.addAll(bytes),
+      (bytes) async {
+        committed.addAll(bytes);
+        return bytes.length;
+      },
       onFailure: () => fail('write'),
     );
     writer.add(Uint8List.fromList([1, 2]));

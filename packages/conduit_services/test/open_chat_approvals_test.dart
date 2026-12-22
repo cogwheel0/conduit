@@ -975,7 +975,7 @@ void main() {
 
       await resolveLibreChatPendingAction(
         runtime.container,
-        pausedAnswer(),
+        pausedAnswer(), 'act-tide',
         decisions: const {
           'call-tide': LibreChatToolDecisionInput(LibreChatToolDecision.reject),
         },
