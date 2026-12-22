@@ -1,6 +1,7 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/utils/file_refusal_text.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/locale_display_formatters.dart';
 
@@ -160,6 +161,11 @@ class _FileAttachmentCard extends ConsumerWidget {
               // A share, a shortcut or a retry refused for Hermes here.
               fileState.error == kHermesFilesOnlyInHermesChatsMessage
                   ? AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats
+                  : fileState.refusal != null
+                  ? fileRefusalText(
+                      AppLocalizations.of(context)!,
+                      fileState.refusal!,
+                    )
                   : fileState.error?.trim().isNotEmpty == true
                   ? fileState.error!.trim()
                   : 'Upload failed',

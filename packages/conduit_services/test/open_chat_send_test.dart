@@ -47,6 +47,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         temporaryChatEnforcedProvider,
         userPermissionsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
@@ -1179,6 +1180,25 @@ void main() {
     test('no source when the core named no conflict', () {
       final error = OpenChatSend.comparisonRefused(refusal(null));
       check(error.args.containsKey('source')).isFalse();
+    });
+
+    test('a file not taken is told by its reason, name and limit', () {
+      final error = OpenChatSend.fileRefused(
+        const FileRefusal(
+          FileRefusalReason.fileTooLarge,
+          name: 'tides.txt',
+          limit: 8,
+        ),
+      );
+      expect(error.code, ConduitErrorCodes.invalidParams);
+      expect(error.args, {
+        'reason': 'fileRefused',
+        'refusal': 'fileTooLarge',
+        'name': 'tides.txt',
+        'limit': '8',
+      });
+      // What is logged leaves the file's name out.
+      expect(error.debugMessage, isNot(contains('tides')));
     });
   });
 

@@ -990,7 +990,7 @@ int decodedImageByteLength(
   if (payloadLength <= 0) {
     throw const DirectChatInputException('A direct image is empty.');
   }
-  if (payloadLength > maxPayloadCharacters || payloadLength % 4 == 1) {
+  if (payloadLength > maxPayloadCharacters) {
     throw DirectChatInputException(tooLargeMessage);
   }
   var padding = 0;
@@ -1009,7 +1009,7 @@ int decodedImageByteLength(
     }
     throw const DirectChatInputException('A direct image is invalid.');
   }
-  if (padding > 0 && payloadLength % 4 != 0) {
+  if (payloadLength % 4 == 1 || (padding > 0 && payloadLength % 4 != 0)) {
     throw const DirectChatInputException('A direct image is invalid.');
   }
   final decodedBytes = (payloadLength * 3 ~/ 4) - padding;

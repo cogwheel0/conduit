@@ -158,7 +158,7 @@ extension _UploadExecution on MediaUploadCoordinator {
         final currentModel = _ref.read(selectedModelProvider);
         if (currentModel == null || !isHermesModel(currentModel)) {
           throw const HermesChatInputException(
-            'The selected backend changed while preparing this attachment.',
+            FileRefusal(FileRefusalReason.attachedElsewhere),
           );
         }
         onLocalOwnershipAcquired?.call(inflight);

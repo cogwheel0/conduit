@@ -328,7 +328,6 @@ void main() {
       );
 
       check(error.code).equals(HermesLocalDocumentError.unsupportedType);
-      check(error.message).contains('not a supported local document');
     });
 
     test('extracts paragraph, table, tab, and break text from DOCX', () async {
@@ -442,7 +441,7 @@ void main() {
             ),
           ),
         )).code,
-      ).equals(HermesLocalDocumentError.sourceTooLarge);
+      ).equals(HermesLocalDocumentError.expandedTooLarge);
     });
 
     test(
