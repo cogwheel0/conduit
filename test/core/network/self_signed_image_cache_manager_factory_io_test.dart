@@ -3,6 +3,8 @@ import 'dart:io';
 // ignore: implementation_imports
 import 'package:cached_network_image_ce/src/cache/default_cache_manager.dart'
     as cached_network_image_ce;
+import 'package:cached_network_image_ce/cached_network_image.dart'
+    show FileInfo;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit/core/network/self_signed_image_cache_manager_factory_io.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -138,6 +140,67 @@ void main() {
       await defaultManager.dispose();
     }
   });
+
+  // Open WebUI answers a picture route with a redirect to the address its
+  // owner chose, on any site.
+  for (final (label, selfSigned) in [('plain', false), ('self-signed', true)]) {
+    test('a picture redirected to another site takes none of the $label '
+        'server\'s own headers there', () async {
+      final overrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = overrides);
+      final asked = <String, HttpHeaders>{};
+      Future<HttpServer> site(void Function(HttpRequest) answer) async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((request) {
+          asked[request.uri.path] = request.headers;
+          answer(request);
+          request.response.close();
+        });
+        return server;
+      }
+
+      final elsewhere = await site((r) => r.response.add([1, 2, 3]));
+      final home = await site((r) {
+        final to = r.uri.path == '/start'
+            ? '/moved'
+            : 'http://127.0.0.1:${elsewhere.port}/picture';
+        r.response
+          ..statusCode = HttpStatus.found
+          ..headers.set(HttpHeaders.locationHeader, to);
+      });
+      final url = 'http://127.0.0.1:${home.port}';
+      final manager = buildSelfSignedImageCacheManager(
+        _server(
+          id: 'home',
+          url: url,
+          allowSelfSignedCertificates: selfSigned,
+          customHeaders: const {'X-Proxy-Key': 'synthetic'},
+        ),
+        cacheDirectoryProvider: () async => tempDir,
+      );
+      addTearDown(() async => manager?.dispose());
+      expect(manager, isNotNull);
+
+      final answers = manager!.getFileStream(
+        '$url/start',
+        headers: const {
+          'X-Proxy-Key': 'synthetic',
+          'Authorization': 'Bearer synthetic',
+          'User-Agent': 'Conduit',
+        },
+      );
+
+      final picture = await answers.first as FileInfo;
+      expect(await picture.file.readAsBytes(), [1, 2, 3]);
+      expect(asked['/moved']!.value('x-proxy-key'), 'synthetic');
+      expect(asked['/moved']!.value('authorization'), 'Bearer synthetic');
+      expect(asked['/picture']!.value('x-proxy-key'), isNull);
+      expect(asked['/picture']!.value('authorization'), isNull);
+      expect(asked['/picture']!.value('user-agent'), 'Conduit');
+    });
+  }
 }
 
 ServerConfig _server({
@@ -146,6 +209,7 @@ ServerConfig _server({
   bool allowSelfSignedCertificates = false,
   String? mtlsCertificateChainPem,
   String? mtlsPrivateKeyPem,
+  Map<String, String> customHeaders = const {},
 }) {
   return ServerConfig(
     id: id,
@@ -154,5 +218,6 @@ ServerConfig _server({
     allowSelfSignedCertificates: allowSelfSignedCertificates,
     mtlsCertificateChainPem: mtlsCertificateChainPem,
     mtlsPrivateKeyPem: mtlsPrivateKeyPem,
+    customHeaders: customHeaders,
   );
 }
