@@ -1,6 +1,15 @@
 part of 'voice_capture.dart';
 
 extension _NativeRecognition on VoiceCapture {
+  /// Ends a start that cannot listen. Nobody listens to the streams it
+  /// opened yet, and they are closed: the caller gets [error] from what it is
+  /// handed.
+  Future<Stream<String>> _failStart(Object error) async {
+    await _stopListening();
+    _startFailure = error;
+    return Stream<String>.error(error);
+  }
+
   void _handleLocalRecognizerError(Object? error) {
     if (!_isListening) {
       return;

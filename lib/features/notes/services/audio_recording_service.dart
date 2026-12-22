@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../../../core/services/background_streaming_handler.dart';
+import '../../chat/services/voice_input_permissions.dart';
 
 export 'package:conduit_core/features/notes/services/audio_recording_service.dart';
 
@@ -59,8 +60,13 @@ class RecordNoteAudioRecorder implements NoteAudioRecorder {
   @override
   String get fileExtension => 'm4a';
 
+  /// A refusal is noted, for the overlay to say what can undo it.
   @override
-  Future<bool> hasPermission() => _recorder.hasPermission();
+  Future<bool> hasPermission() async {
+    final granted = await _recorder.hasPermission();
+    if (!granted) await noteMicrophoneRefused(android: Platform.isAndroid);
+    return granted;
+  }
 
   @override
   Future<void> start(String path) {
