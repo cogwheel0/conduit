@@ -982,15 +982,14 @@ Future<void> _runLibreChatTurn(
     }
     // The history the chat opened with already shows the reply (one
     // followed after reopening the chat): that row becomes the live reply,
-    // as far as the run has it, and the placeholder minted for it goes.
+    // with its saved text until the run has some, and the placeholder goes.
     final live = run.assistant!;
-    // A pause the stream reported first (a resumed run replays it before its
-    // progress) is the live reply's, which the saved row does not have:
-    // without it the question or approval would have no card.
+    // A pause told first (a resumed run replays it before its progress) is
+    // the live reply's: the saved row lacks it, and it would have no card.
     final pause = run.pendingAction;
     run.assistant = _withoutPending(
       existing.copyWith(
-        content: live.content,
+        content: live.content.isEmpty ? existing.content : live.content,
         output: live.output,
         isStreaming: live.isStreaming,
         metadata: pause == null
@@ -1013,6 +1012,7 @@ Future<void> _runLibreChatTurn(
   void progress(LibreChatTurnProgress update) {
     confirmAssistant(update.responseMessageId);
     materialize();
+    if (update.parts.isEmpty) return;
     lastParts = update.parts;
     final items = LibreChatMessageMapper.outputItems(
       update.parts,

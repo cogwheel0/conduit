@@ -1500,9 +1500,14 @@ void main() {
     statusOfLive();
     await open('conv-live');
     await _until(() => chat.streams.isNotEmpty);
-    // The resumed stream names the user message, which shows the reply
-    // under a placeholder until the server names it too, then starts the
-    // reply over.
+    // Named before any of it is told, the reply keeps its saved text.
+    final user = {'messageId': 'u-live', 'text': 'Still going?'};
+    final named = {'responseMessageId': 'a-live', 'userMessage': user};
+    chat.emit({'sync': true, 'resumeState': named});
+    await pumpEventQueue();
+    check(visible().map((it) => '${it.id} ${it.content}').toList())
+        .deepEquals(['u-live Still going?', 'a-live Partial']);
+    // The stream then starts the reply over.
     chat
       ..created('u-live', 'Still going?')
       ..text('a-live', 'Partial answer');

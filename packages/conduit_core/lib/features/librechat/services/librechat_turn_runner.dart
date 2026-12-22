@@ -330,7 +330,9 @@ final class LibreChatTurnRunner {
     final userMessage = reducer.userMessage;
     if (userMessage != null) yield LibreChatTurnCreated(userMessage);
     final action = reducer.pendingAction;
-    if (action != null && action['actionId'] != paused?['actionId']) {
+    final actionId = action?['actionId'];
+    if (action != null &&
+        (actionId == null || actionId != paused?['actionId'])) {
       yield LibreChatTurnPaused(action);
     } else if (action == null && paused != null) {
       yield const LibreChatTurnPauseCleared();

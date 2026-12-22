@@ -498,6 +498,22 @@ void main() {
         ..has((it) => it.parts.single['text'], 'text').equals('So far');
     });
 
+    test('a pause without an id is shown, not taken for the one before',
+        () async {
+      dropping();
+      statusAnswers([
+        status(active: true, pendingAction: {'payload': {'type': 'a'}}),
+        status(active: true, pendingAction: {'payload': {'type': 'b'}}),
+        status(active: false),
+      ]);
+      final updates = await runner.run(request).toList();
+      check(
+        updates.whereType<LibreChatTurnPaused>().map(
+          (it) => (it.action['payload'] as Map)['type'],
+        ),
+      ).deepEquals(['a', 'b']);
+    });
+
     for (final byStatus in [false, true]) {
       test('a snapshot from the ${byStatus ? 'status' : 'stream'} brings new '
           'ids and a new title though the text stays, each once', () async {
