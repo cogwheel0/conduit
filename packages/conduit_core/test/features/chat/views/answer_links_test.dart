@@ -129,12 +129,20 @@ void main() {
       false,
     ),
     (
-      'another type',
+      'another type, whatever its name',
       {
-        'filename': 'tides.pdf',
+        'filename': 'tides.png',
         'meta': {'content_type': 'application/pdf'},
       },
       false,
+    ),
+    (
+      'its name, with a type that says nothing',
+      {
+        'filename': 'chart.png',
+        'meta': {'content_type': 'application/octet-stream'},
+      },
+      true,
     ),
     ('nothing to go by', {'filename': 'png'}, false),
     ('a name the viewer may not draw', {'filename': 'chart.tiff'}, false),
