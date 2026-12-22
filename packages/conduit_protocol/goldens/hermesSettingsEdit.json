@@ -8,5 +8,6 @@
   "desktopAuthKind": "dashboardCookie",
   "allowSelfSignedCertificates": true,
   "tailscaleRouting": "auto",
-  "onboarding": true
+  "onboarding": true,
+  "allowPlainHttp": true
 }
