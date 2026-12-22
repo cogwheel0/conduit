@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/voice/voice_events.dart';
 
 /// Owns the PCM bridge between the microphone and VAD for one session.
 ///
@@ -35,7 +36,7 @@ class ServerVadRecorderSession {
   }) async {
     try {
       if (!await _recorder.hasPermission()) {
-        throw StateError('Microphone permission not granted');
+        throw const VoiceInputMicrophoneRefusedException();
       }
       _throwIfStopping();
       if (iosAudioSessionManagedExternally) {

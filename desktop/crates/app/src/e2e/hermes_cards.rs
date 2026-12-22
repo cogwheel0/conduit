@@ -193,6 +193,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             allow_self_signed_certificates: false,
             tailscale_routing: "auto".into(),
             onboarding: true,
+            allow_plain_http: false,
         })
         .await;
     pass &= ok("Hermes Desktop Gateway saved", saved.is_ok());

@@ -19,6 +19,8 @@ void main() {
     test('says each known failure in the language of the app', () {
       check(text(ChatVoiceModeError.microphoneDenied, 'raw'))
           .equals(en.microphonePermissionDenied);
+      check(text(ChatVoiceModeError.speechRecognitionDenied, 'raw'))
+          .equals(en.speechRecognitionPermissionDenied);
       check(text(ChatVoiceModeError.inputUnavailable, 'raw'))
           .equals(en.voiceInputUnavailable);
       check(text(ChatVoiceModeError.timeout, 'raw'))

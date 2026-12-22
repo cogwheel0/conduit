@@ -62,6 +62,12 @@ abstract class HermesSettingsEdit with _$HermesSettingsEdit {
     /// setup" (saved, turned on and chosen together, or none of them).
     /// Saved from settings, Hermes joins the backend already in use.
     @Default(false) bool onboarding,
+
+    /// The user agreed to send the credentials to [baseUrl] unencrypted,
+    /// asked when the daemon refuses with `invalidParams` and `reason:
+    /// plainHttpConsent`. A save keeps it for that address; a test uses it
+    /// once.
+    @Default(false) bool allowPlainHttp,
   }) = _HermesSettingsEdit;
 
   factory HermesSettingsEdit.fromJson(Map<String, dynamic> json) =>

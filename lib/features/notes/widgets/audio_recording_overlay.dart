@@ -11,6 +11,8 @@ import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../chat/services/voice_input_service.dart';
+import '../../chat/widgets/voice_input_refusal_notice.dart';
 import '../services/audio_recording_service.dart';
 
 /// Full-screen overlay for audio recording in notes.
@@ -46,7 +48,7 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
   bool get _isRecording => _recordingService.isRecording;
   bool get _isProcessing => _handoff.staging;
   bool _hasError = false;
-  bool _busy = false;
+  bool _refused = false;
   bool _cancelling = false;
   Duration _duration = Duration.zero;
   double _amplitude = 0.0;
@@ -101,15 +103,26 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
       });
     } catch (error) {
       if (!mounted || _cancelling) return;
-      _busy = error is RecorderBusy;
+      _refused = error is NoteMicrophoneRefusedException;
       setState(() => _hasError = true);
+      final refusal = _refused
+          ? await readVoiceInputRefusal(deviceRecognizer: false)
+          : null;
+      if (!mounted || _cancelling) return;
+      final voice = ref.read(voiceInputServiceProvider);
       final l10n = AppLocalizations.of(context)!;
+      final opensSettings =
+          voiceInputRefusalNotice(l10n, refusal)?.opensSettings ?? false;
       AdaptiveSnackBar.show(
         context,
-        message: (_busy
-            ? l10n.recordingFailed
-            : l10n.microphonePermissionDenied),
+        message: _refused
+            ? l10n.microphonePermissionDenied
+            : l10n.recordingFailed,
         type: AdaptiveSnackBarType.error,
+        // The first second goes by behind this overlay on Android.
+        duration: Duration(seconds: opensSettings ? 5 : 4),
+        action: opensSettings ? l10n.openSettings : null,
+        onActionPressed: () => unawaited(voice.openSystemSettings()),
       );
       // Delay briefly to show the error message
       await Future.delayed(const Duration(seconds: 1));
@@ -309,9 +322,9 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
                           duration: const Duration(milliseconds: 200),
                           child: Text(
                             _hasError
-                                ? (_busy
-                                      ? l10n.recordingFailed
-                                      : l10n.microphonePermissionDenied)
+                                ? (_refused
+                                      ? l10n.microphonePermissionDenied
+                                      : l10n.recordingFailed)
                                 : (_isRecording
                                       ? l10n.recordingAudio
                                       : l10n.preparingRecording),
