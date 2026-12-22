@@ -160,7 +160,8 @@ fn loads_first_page_again(
 
 /// Whether `rule` applies to `target`'s host, as the web view matches it: a
 /// domain names its host and the hosts under it (a leading `.` only those
-/// under it), and an excluded domain is left out.
+/// under it), an enabled rule that names none names every host, and an
+/// excluded domain is left out.
 fn covers(rule: &TailscaleWebViewProxyDto, target: &str) -> bool {
     let Some(host) = host_key(target) else {
         // A page with no host to tell: kept off, as before.
@@ -173,7 +174,8 @@ fn covers(rule: &TailscaleWebViewProxyDto, target: &str) -> bool {
             None => host == domain || host.ends_with(&format!(".{domain}")),
         }
     };
-    rule.match_domains.iter().any(names) && !rule.excluded_domains.iter().any(names)
+    let every_host = rule.enabled && rule.port > 0 && rule.match_domains.is_empty();
+    (every_host || rule.match_domains.iter().any(names)) && !rule.excluded_domains.iter().any(names)
 }
 
 /// `target`'s host as the daemon names hosts in a rule (`tailscaleHostKey`
@@ -214,6 +216,35 @@ mod tests {
             match_domains: vec!["ai.internal.lan".into()],
             excluded_domains: vec![],
         }
+    }
+
+    /// #1864: while a saved-server list that may hold a server set to
+    /// Always is unread, the daemon's rule names no match domain, which
+    /// WebKit applies to every host. A page shown through it was covered,
+    /// so the rule that follows once the list loads does not load it again
+    /// over what was typed; while it refuses, the first page is kept off;
+    /// and a page shown directly is loaded again through it.
+    #[test]
+    fn a_rule_naming_no_domain_covers_every_host() {
+        let held = |port: i64, username: &str| TailscaleWebViewProxyDto {
+            match_domains: vec![],
+            ..proxy(port, username)
+        };
+        let shown = Shown::opened(Some(held(54321, "u")), true, T).seen(true);
+        assert!(shown.covered);
+        assert!(!shown.loads_again(Some(&proxy(54321, "u")), true, T));
+        assert_eq!(
+            Shown::opened(Some(held(1, "")), true, T).page,
+            Page::KeptOff
+        );
+        let direct = Shown::opened(None, true, T).seen(true);
+        assert!(direct.loads_again(Some(&held(54321, "u")), true, T));
+        let off = TailscaleWebViewProxyDto {
+            enabled: false,
+            port: 0,
+            ..held(0, "")
+        };
+        assert!(!covers(&off, T));
     }
 
     /// A window whose rule refused its first page loads it again once

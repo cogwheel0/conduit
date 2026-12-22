@@ -38,6 +38,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 export 'optimized_storage_exceptions.dart';
 
 part 'optimized_storage_account_facts.dart';
+part 'optimized_storage_cache.dart';
 part 'optimized_storage_route_cookies.dart';
 part 'optimized_storage_sign_out.dart';
 
@@ -4520,7 +4521,10 @@ class OptimizedStorageService {
     if (checkRoutes) {
       _refuseTakenConnection(await _registryForWriteUnlocked(), registry);
     }
-    await _secureCredentialStorage.saveOpenWebUiRegistry(registry.encode());
+    await _secureCredentialStorage.saveOpenWebUiRegistry(
+      registry.encode(),
+      evenIfMarkerFails: !checkRoutes,
+    );
     _registryLeftByWipe = null;
     _registryMigrationSettled = true;
     if (authorizeReads) _serverConfigsReadSuppressed = false;
@@ -6060,23 +6064,6 @@ class OptimizedStorageService {
       return Map<String, dynamic>.from(stored);
     }
     return null;
-  }
-
-  void _cacheRegistry(OpenWebUiRegistry registry) {
-    final configs = registry.projectAll(
-      selectedEndpoints: _endpointSelection(),
-    );
-    _cacheManager.write('server_config_count', configs.length);
-    _cacheManager.write(_registryCacheKey, registry, ttl: _serverConfigsTtl);
-    _cacheManager.write(
-      _serverConfigsCacheKey,
-      List<ServerConfig>.unmodifiable(configs),
-      ttl: _serverConfigsTtl,
-    );
-  }
-
-  void _cacheActiveServerId(String? serverId) {
-    _cacheManager.write(_activeServerIdKey, serverId, ttl: _serverIdTtl);
   }
 
   // ---------------------------------------------------------------------------

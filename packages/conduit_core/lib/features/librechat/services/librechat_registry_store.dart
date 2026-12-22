@@ -6,6 +6,7 @@ import 'package:synchronized/synchronized.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -23,25 +24,64 @@ final class LibreChatRegistryStore {
   Future<LibreChatRegistry> read() => _lock.synchronized(_read);
 
   Future<LibreChatRegistry> _read() async {
-    final raw = await _store.read(key: key);
+    final raw = await SavedServersAlwaysMarker.reading(
+      SavedServerList.libreChat,
+      () => _store.read(key: key),
+    );
     if (raw == null || raw.isEmpty) return const LibreChatRegistry();
+    final Object? decoded;
     try {
-      return LibreChatRegistry.fromJson(jsonDecode(raw));
+      decoded = jsonDecode(raw);
     } on FormatException {
       DebugLogger.warning('registry-unreadable', scope: 'librechat/registry');
-      return const LibreChatRegistry();
+      return SavedServersAlwaysMarker.markReadInPart(
+        LibreChatRegistry(accounts: List.unmodifiable(const [])),
+      );
     }
+    final registry = LibreChatRegistry.fromJson(decoded);
+    final accounts = decoded is Map ? decoded['accounts'] : null;
+    final whole =
+        decoded is Map &&
+        decoded['version'] == LibreChatRegistry.version &&
+        accounts is List &&
+        accounts.length == registry.accounts.length;
+    if (whole) return registry;
+    // A new object: the mark must not reach the shared empty registry.
+    return SavedServersAlwaysMarker.markReadInPart(
+      LibreChatRegistry(
+        accounts: registry.accounts,
+        activeId: registry.activeId,
+      ),
+      alwaysUrls: SavedServersAlwaysMarker.alwaysUrlsIn(raw),
+    );
   }
 
   /// Applies [change] to the saved registry and saves the result, one change
-  /// at a time.
+  /// at a time. One that only removes accounts is saved even when the Always
+  /// marker cannot be raised: a sign-out has cleared the session by then, and
+  /// must not leave the account behind.
   Future<LibreChatRegistry> update(
     LibreChatRegistry Function(LibreChatRegistry current) change,
   ) => _lock.synchronized(() async {
-    final next = change(await _read());
-    await _store.write(key: key, value: jsonEncode(next.toJson()));
+    final current = await _read();
+    final next = change(current);
+    final raw = jsonEncode(next.toJson());
+    await SavedServersAlwaysMarker.storing(
+      SavedServerList.libreChat,
+      raw,
+      () => _store.write(key: key, value: raw),
+      standing: () => _store.read(key: key),
+      evenIfMarkerFails: _onlyRemoves(current, next),
+    );
     return next;
   });
+
+  /// Whether [next] is [current] with accounts gone and no server changed.
+  static bool _onlyRemoves(LibreChatRegistry current, LibreChatRegistry next) =>
+      next.accounts.length < current.accounts.length &&
+      next.accounts.every(
+        (account) => current.byId(account.id)?.server == account.server,
+      );
 
   /// The session store of account [accountId].
   LibreChatSessionStore sessionStore(String accountId) => _GatedSessionStore(
@@ -98,15 +138,20 @@ final class LibreChatRegistryStore {
   void allowSessionWrites() => _sessionWritesBlocked = false;
 
   /// Removes the registry and every LibreChat session, including any left
-  /// behind by an account no longer in the registry.
+  /// behind by an account no longer in the registry. The registry goes even
+  /// when none is found, so its Always marker is lowered: signing out is a
+  /// way out of the hold a lost registry leaves.
   Future<void> deleteAll() => _lock.synchronized(() async {
     final all = await _store.readAll();
     for (final entry in all.keys) {
-      if (entry == key ||
-          entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
+      if (entry.startsWith(SecureLibreChatSessionStore.keyPrefix)) {
         await _store.delete(key: entry);
       }
     }
+    await SavedServersAlwaysMarker.removing(
+      SavedServerList.libreChat,
+      () => _store.delete(key: key),
+    );
   });
 }
 

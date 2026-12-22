@@ -4,6 +4,7 @@ import 'package:conduit_core/conduit_core.dart';
 
 import 'dart:math';
 
+import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Secure credential storage with platform-specific options.
@@ -774,9 +775,14 @@ class SecureCredentialStorage {
   /// their serialized representation must never be placed in preferences.
   Future<void> saveDirectConnectionProfiles(String profilesJson) async {
     try {
-      await _secureStorage.write(
-        key: _directConnectionProfilesKey,
-        value: profilesJson,
+      await SavedServersAlwaysMarker.storing(
+        SavedServerList.direct,
+        profilesJson,
+        () => _secureStorage.write(
+          key: _directConnectionProfilesKey,
+          value: profilesJson,
+        ),
+        standing: () => _secureStorage.read(key: _directConnectionProfilesKey),
       );
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -793,7 +799,10 @@ class SecureCredentialStorage {
   /// Storage failures are surfaced rather than being confused with no config.
   Future<String?> getDirectConnectionProfiles() async {
     try {
-      return await _secureStorage.read(key: _directConnectionProfilesKey);
+      return await SavedServersAlwaysMarker.reading(
+        SavedServerList.direct,
+        () => _secureStorage.read(key: _directConnectionProfilesKey),
+      );
     } catch (error, stackTrace) {
       DebugLogger.error(
         'read-failed',
@@ -807,7 +816,10 @@ class SecureCredentialStorage {
 
   Future<void> deleteDirectConnectionProfiles() async {
     try {
-      await _secureStorage.delete(key: _directConnectionProfilesKey);
+      await SavedServersAlwaysMarker.removing(
+        SavedServerList.direct,
+        () => _secureStorage.delete(key: _directConnectionProfilesKey),
+      );
     } catch (error, stackTrace) {
       DebugLogger.error(
         'delete-failed',
@@ -951,11 +963,26 @@ class SecureCredentialStorage {
   /// Persists the saved Open WebUI servers and accounts. The document holds
   /// custom headers, captured proxy cookies and mTLS keys, so it never goes
   /// to preferences.
-  Future<void> saveOpenWebUiRegistry(String registryJson) async {
+  ///
+  /// [evenIfMarkerFails] stores it when the Always marker cannot be raised,
+  /// for a write that must never be refused: one that only puts back what
+  /// was stored or takes secrets away.
+  Future<void> saveOpenWebUiRegistry(
+    String registryJson, {
+    bool evenIfMarkerFails = false,
+  }) async {
     try {
-      await _secureStorage.write(
-        key: _openWebUiRegistryKey,
-        value: registryJson,
+      await SavedServersAlwaysMarker.storing(
+        SavedServerList.openWebUi,
+        registryJson,
+        () => _secureStorage.write(
+          key: _openWebUiRegistryKey,
+          value: registryJson,
+        ),
+        standing: () => _secureStorage.read(key: _openWebUiRegistryKey),
+        evenIfMarkerFails: evenIfMarkerFails,
+        // Its writes may be rolled back: only a read lowers it.
+        lowers: false,
       );
     } catch (e) {
       DebugLogger.error(
@@ -971,7 +998,10 @@ class SecureCredentialStorage {
   /// evidence that no server is saved.
   Future<String?> getOpenWebUiRegistry() async {
     try {
-      return await _secureStorage.read(key: _openWebUiRegistryKey);
+      return await SavedServersAlwaysMarker.reading(
+        SavedServerList.openWebUi,
+        () => _secureStorage.read(key: _openWebUiRegistryKey),
+      );
     } catch (e) {
       DebugLogger.error(
         'read-registry-failed',
@@ -982,8 +1012,13 @@ class SecureCredentialStorage {
     }
   }
 
-  Future<void> deleteOpenWebUiRegistry() =>
-      _secureStorage.delete(key: _openWebUiRegistryKey);
+  /// Only a migration that could not verify its write removes it, and the
+  /// list it came from stays: the marker is not lowered.
+  Future<void> deleteOpenWebUiRegistry() => SavedServersAlwaysMarker.removing(
+    SavedServerList.openWebUi,
+    () => _secureStorage.delete(key: _openWebUiRegistryKey),
+    lowers: false,
+  );
 
   /// Removes the one-server config list once the registry has replaced it.
   Future<void> deleteLegacyServerConfigs() =>
@@ -992,7 +1027,13 @@ class SecureCredentialStorage {
   /// Get the one-server layout's config list, if it is still stored.
   Future<String?> getServerConfigs() async {
     try {
-      final storedConfigs = await _secureStorage.read(key: _serverConfigsKey);
+      // Read only while no registry is: up only, as an unreadable registry
+      // also reads as none.
+      final storedConfigs = await SavedServersAlwaysMarker.reading(
+        SavedServerList.openWebUi,
+        () => _secureStorage.read(key: _serverConfigsKey),
+        lowers: false,
+      );
       if (storedConfigs == null) return null;
 
       return storedConfigs;

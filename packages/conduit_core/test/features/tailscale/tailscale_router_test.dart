@@ -1142,6 +1142,58 @@ void main() {
       check(ipOnly.preferredServerUrl).equals('http://100.64.0.9');
     });
   });
+
+  // #1864: while a saved-server list that may hold a server set to Always
+  // is unread, no host is known not to be one, tailnet names included.
+  group('held back, a request that names no routing never goes direct', () {
+    final hosts = <String, Uri>{
+      'a listed Direct only host': Uri.parse('https://direct.harbor.test/'),
+      'an unlisted host': Uri.parse('https://pictures.example.org/tide.png'),
+      'an unlisted ts.net name': Uri.parse('https://photos.example.ts.net/'),
+      'an unlisted tailnet address': Uri.parse('http://100.64.7.7/'),
+      'this device': Uri.parse('http://127.0.0.1:8080/'),
+      'the coordination server': Uri.parse(
+        'https://controlplane.tailscale.com/',
+      ),
+    };
+    final nodes = <String, (TailscaleConfig, TailscaleStatus)>{
+      'ready': (const TailscaleConfig(enabled: true), connectedStatus),
+      'needing a login': (
+        const TailscaleConfig(enabled: true),
+        const TailscaleStatus(state: TailscaleConnectionState.needsLogin),
+      ),
+      'off': (const TailscaleConfig(), const TailscaleStatus()),
+    };
+
+    for (final MapEntry(key: node, value: (config, status)) in nodes.entries) {
+      for (final MapEntry(key: name, value: uri) in hosts.entries) {
+        test('node $node, $name', () {
+          final held = TailscaleRouter()
+            ..updateState(config: config, status: status)
+            ..setServerOverrides(const [
+              (
+                url: 'https://direct.harbor.test',
+                routing: ServerTailscaleRouting.never,
+              ),
+            ], heldBack: true);
+          check(
+            because: 'decide',
+            held.decide(uri, waited: true),
+          ).not((it) => it.isA<TailscaleDirectRoute>());
+          check(
+            because: 'peerDecision',
+            held.peerDecision(uri),
+          ).not((it) => it.isA<TailscaleDirectRoute>());
+          // Its own routing is still its own.
+          if (name == 'a listed Direct only host') {
+            check(
+              held.decide(uri, explicitOverride: ServerTailscaleRouting.never),
+            ).isA<TailscaleDirectRoute>();
+          }
+        });
+      }
+    }
+  });
 }
 
 /// Whether [address] falls in any of [ranges] (CIDR blocks).

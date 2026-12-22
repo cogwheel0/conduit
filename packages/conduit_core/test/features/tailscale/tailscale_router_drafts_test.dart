@@ -98,6 +98,47 @@ void main() {
     check(changes).equals(0);
   });
 
+  // While a saved-server list that may hold an Always server is unread,
+  // the web view rule covers every host; a draft set to Direct only keeps
+  // its own host out of it, and opens no other.
+  test('held back, a draft set to Direct only keeps its own host out of the '
+      'rule, unless a server set to Always is on it', () {
+    final router = notReady()
+      ..setServerOverrides([
+        (url: 'http://ai.internal.lan', routing: ServerTailscaleRouting.always),
+      ], heldBack: true);
+    final letGo = router.holdDraft(
+      'https://direct.internal.lan',
+      ServerTailscaleRouting.never,
+    );
+    final shielded = router.holdDraft(
+      'https://ai.internal.lan:8443',
+      ServerTailscaleRouting.never,
+    );
+    router.holdDraft('https://auto.internal.lan', ServerTailscaleRouting.auto);
+    check(router.heldBackDirectHosts).deepEquals({'direct.internal.lan'});
+    // Its requests name their own routing; another host's do not.
+    check(
+      router.decide(
+        Uri.parse('https://direct.internal.lan/'),
+        explicitOverride: ServerTailscaleRouting.never,
+      ),
+    ).isA<TailscaleDirectRoute>();
+    check(
+      router.decide(Uri.parse('https://other.internal.lan/'), waited: true),
+    ).isA<TailscaleRefusedRoute>();
+
+    letGo();
+    shielded();
+    check(router.heldBackDirectHosts).isEmpty();
+
+    // Not held back, it leaves nothing out: the rule is the usual one.
+    router
+      ..setServerOverrides(const [])
+      ..holdDraft('https://direct.internal.lan', ServerTailscaleRouting.never);
+    check(router.heldBackDirectHosts).isEmpty();
+  });
+
   group('waiting for the saved servers', () {
     test('ends at once when they are read', () {
       fakeAsync((time) {

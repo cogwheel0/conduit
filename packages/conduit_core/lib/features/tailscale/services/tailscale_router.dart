@@ -78,11 +78,25 @@ final class TailscaleRouter {
   /// that names no routing waits ([decide]).
   bool get serversRead => _overridesLoaded;
 
+  /// Whether a saved-server list that may hold a server set to Always is
+  /// unread: failed, or still loading. A request that names no routing is
+  /// then refused once it has waited ([decide]).
+  bool _heldBack = false;
+
+  /// Whether every web view host is held back: a saved-server list that
+  /// may hold a server set to Always is unread, so no host is known to go
+  /// direct. A web view rule then covers every host and leaves none out:
+  /// its pages go through the node when it is ready, and are refused when
+  /// it is not, until the list reads.
+  bool get webViewsHeldBack => _heldBack;
+
   /// The saved-server lists still loading will not arrive (what read them
-  /// is gone): requests stop waiting for them and follow the routes known.
+  /// is gone): requests stop waiting for them and follow the routes known,
+  /// and what held them back for an unread list goes too.
   void stopWaitingForServers() {
-    if (_overridesLoaded) return;
+    if (_overridesLoaded && !_heldBack) return;
     _overridesLoaded = true;
+    _heldBack = false;
     _changes.add(null);
   }
 
@@ -155,11 +169,15 @@ final class TailscaleRouter {
   /// Each entry is `(baseUrl, routing)`. Only non-[ServerTailscaleRouting.auto]
   /// overrides change routes; an `auto` entry only marks its origin saved.
   /// [complete] is false while a saved-server list is still loading.
+  /// [heldBack] is true while one that may hold a server set to Always is
+  /// unread, loading or failed.
   void setServerOverrides(
     Iterable<({String url, ServerTailscaleRouting routing})> entries, {
     bool complete = true,
+    bool heldBack = false,
   }) {
     _overridesLoaded = complete;
+    _heldBack = heldBack;
     _saved = List.unmodifiable(entries);
     _rebuild();
   }
@@ -171,23 +189,56 @@ final class TailscaleRouter {
   /// they are saved, by the hold that keeps each ([holdDraft]).
   final Map<Object, String> _drafts = {};
 
+  /// The hosts of servers set to Direct only being signed in to before
+  /// they are saved, by their holds: left out only while every other host
+  /// is held back ([heldBackDirectHosts]).
+  final Map<Object, String> _directDrafts = {};
+
+  /// Whether a server saved at [url] can be routed: it names a host, read
+  /// as [setServerOverrides] reads it, which drops one that names none.
+  static bool namesServerHost(String url) =>
+      switch (_parseServerUri(url)?.host) {
+        final host? => tailscaleHostKey(host).isNotEmpty,
+        null => false,
+      };
+
   /// Counts [url], a server not saved yet, as saved with [routing] in the
   /// web view rule until the returned function lets it go: a sign-in page
-  /// for it set to Always is refused, or goes through the node. Only Always
-  /// counts: the rule covers every web view, so a page's draft may add to
-  /// what it refuses or sends through the node, never take a host off it.
-  /// Requests are routed by what is saved, never by a draft. Holding tells
-  /// no change: what applies the rule asks for it again.
+  /// for it set to Always is refused, or goes through the node. The rule
+  /// covers every web view, so a page's draft may add to what it refuses or
+  /// sends through the node, and takes a host off it only while every host
+  /// is held back ([webViewsHeldBack]): a draft set to Direct only may keep
+  /// its own host alone direct then ([heldBackDirectHosts]), as its own
+  /// requests are. Requests are routed by
+  /// what is saved, never by a draft. Holding tells no change: what applies
+  /// the rule asks for it again.
   void Function() holdDraft(String url, ServerTailscaleRouting routing) {
     final uri = _parseServerUri(url);
-    if (routing != ServerTailscaleRouting.always ||
-        uri == null ||
-        uri.host.isEmpty) {
-      return () {};
-    }
+    if (uri == null || uri.host.isEmpty) return () {};
+    final drafts = switch (routing) {
+      ServerTailscaleRouting.always => _drafts,
+      ServerTailscaleRouting.never => _directDrafts,
+      ServerTailscaleRouting.auto => null,
+    };
+    if (drafts == null) return () {};
     final hold = Object();
-    _drafts[hold] = tailscaleHostKey(uri.host);
-    return () => _drafts.remove(hold);
+    drafts[hold] = tailscaleHostKey(uri.host);
+    return () => drafts.remove(hold);
+  }
+
+  /// While [webViewsHeldBack], the hosts a web view rule may leave out,
+  /// each as that host alone, never the hosts under it (a server set to
+  /// Always in the unread list may be one): those of drafts held as Direct
+  /// only, unless one saved or held as Always is that host. Empty
+  /// otherwise. A rule whose excluded domains name the hosts under them too
+  /// (WebKit's) leaves none out.
+  Set<String> get heldBackDirectHosts {
+    if (!_heldBack) return const {};
+    final always = alwaysHosts;
+    return {
+      for (final host in _directDrafts.values)
+        if (!always.contains(host)) host,
+    };
   }
 
   /// Completes once no saved-server list is loading ([serversRead]), or
@@ -250,6 +301,7 @@ final class TailscaleRouter {
     _status = const TailscaleStatus();
     _configLoaded = false;
     _overridesLoaded = true;
+    _heldBack = false;
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
@@ -257,6 +309,7 @@ final class TailscaleRouter {
     _savedOrigins.clear();
     _saved = const [];
     _drafts.clear();
+    _directDrafts.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
   }
@@ -292,9 +345,11 @@ final class TailscaleRouter {
   /// A request that names no routing waits while a saved-server list is
   /// still loading, since a server in it may be set to Always, and decides
   /// again when the lists arrive. Once [waited] for, it follows the
-  /// overrides known so far: a list that never loads, or failed, holds
-  /// nothing back, so a server set to Always in it is not known here
-  /// (#1864).
+  /// overrides known so far, unless a list that may hold a server set to
+  /// Always is unread, never loaded or failed: then one that would go
+  /// direct is refused, since a server set to Always in it is not known
+  /// here (#1864). That refusal is pending until the request has waited, so
+  /// a list that loads meanwhile lets it go.
   ///
   /// [waited] defaults to whether the request is opening after its wait
   /// (the waiting client opens it so), so every rule it is asked through,
@@ -331,18 +386,24 @@ final class TailscaleRouter {
         pending: true,
       );
     }
+    // What would go direct could be a server set to Always in a list not
+    // read; what goes through the node already goes as Always would.
+    final direct = explicit == null && _heldBack
+        ? TailscaleRefusedRoute(
+            TailscaleRefusalReason.starting,
+            pending: !hasWaited,
+          )
+        : const TailscaleDirectRoute();
     // This device, and the coordination server, are reached direct, unless
     // a server there is set to Always: Always wins (#1860). The node's own
     // control traffic never comes through here; the Go library makes it.
     if ((isLoopbackHost(uri.host) || _isControlPlaneHost(host)) &&
         (explicit ?? _lookupServerOverride(uri)) !=
             ServerTailscaleRouting.always) {
-      return const TailscaleDirectRoute();
+      return direct;
     }
     final routing = explicit ?? _lookupServerOverride(uri);
-    if (routing == ServerTailscaleRouting.never) {
-      return const TailscaleDirectRoute();
-    }
+    if (routing == ServerTailscaleRouting.never) return direct;
 
     final bool needsNode;
     if (routing == ServerTailscaleRouting.always) {
@@ -367,7 +428,7 @@ final class TailscaleRouter {
           _config.enabled &&
           _status.state != TailscaleConnectionState.unavailable;
     }
-    if (!needsNode) return const TailscaleDirectRoute();
+    if (!needsNode) return direct;
 
     if (_config.enabled && _status.hasProxyReady) {
       return _proxyDecision();
@@ -405,6 +466,14 @@ final class TailscaleRouter {
     if (_isPeerAddress(uri.host) ||
         _lookupServerOverride(uri) == ServerTailscaleRouting.always) {
       return decision;
+    }
+    // Held back, a host off the node could be a server set to Always in a
+    // list not read, as [decide] refuses what would go direct.
+    if (_heldBack) {
+      return TailscaleRefusedRoute(
+        TailscaleRefusalReason.starting,
+        pending: Zone.current[_waitedZoneKey] != true,
+      );
     }
     return const TailscaleDirectRoute();
   }
