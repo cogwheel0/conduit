@@ -489,7 +489,7 @@ impl QuickAskView {
             }
             ConnectionEvent::Gap => {
                 if let Some(chat) = &self.chat {
-                    chat.store.update(cx, |s, cx| s.fetch(cx));
+                    chat.store.update(cx, |s, cx| s.on_gap(cx));
                 }
             }
             ConnectionEvent::Daemon(event) => {

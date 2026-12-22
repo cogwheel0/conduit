@@ -1381,12 +1381,16 @@ impl ChatStore {
             .is_some_and(|m| m.role == "assistant" && m.queued.is_some())
     }
 
-    /// The newest answer is streaming still, but the daemon has nothing of
-    /// this account's to stop (`queue.stop`): it only waits to be sent, or is
-    /// another person's in a shared chat. A turn of this window's is its own
-    /// to stop before the daemon says so.
+    /// The newest answer is streaming still, and is known to be none to stop:
+    /// it only waits to be sent (it shows as queued), or the daemon follows a
+    /// reply here that is not this account's (`queue.stop`). A daemon that
+    /// follows nothing here says neither: a reply a crash left streaming keeps
+    /// its Stop, the only way out of it.
     pub fn answer_waits(&self) -> bool {
-        self.is_streaming() && !self.writes() && !self.queue.stop
+        self.is_streaming()
+            && !self.writes()
+            && !self.queue.stop
+            && (self.queue.answering || self.answer_queued())
     }
 
     /// `queue.get`: the chat's queue as the daemon has it now.
@@ -2329,10 +2333,14 @@ impl ChatStore {
         self.artifacts_baseline
             .extend(self.artifacts_told.keys().cloned());
         self.resubscribe(cx);
-        self.fetch(cx);
-        // A queue read that failed, or one the new daemon session holds.
-        self.refresh_queue(cx);
+        self.on_gap(cx);
         self.hermes.update(cx, |h, cx| h.on_reconnected(cx));
+    }
+
+    /// Events were lost: what they told is read again.
+    pub fn on_gap(&mut self, cx: &mut Context<Self>) {
+        self.fetch(cx);
+        self.refresh_queue(cx);
     }
 
     /// `route.remap`: the chat is now `to`.
@@ -9003,19 +9011,21 @@ mod tests {
     /// whether or not the answer shows as queued yet.
     #[gpui_kit::test]
     fn an_answer_waits_until_the_daemon_can_stop_it(cx: &mut TestAppContext) {
-        let waits = |stored: ChatResult, stop: bool, cx: &mut TestAppContext| {
+        let waits = |stored: ChatResult, told: Option<bool>, cx: &mut TestAppContext| {
             let daemon = FakeDaemon::new();
             daemon.returns::<methods::ChatsGet>(stored);
             let (store, _) = open(&daemon, "c1", cx);
             cx.run_until_parked();
             store.update(cx, |s, cx| {
                 let mut queue = empty_queue("c1".into());
-                (queue.offer, queue.answering, queue.stop) = (true, true, stop);
+                if let Some(stop) = told {
+                    (queue.offer, queue.answering, queue.stop) = (true, true, stop);
+                }
                 s.on_event(&Event::QueueChanged(queue), cx);
             });
             cx.run_until_parked();
             store.read_with(cx, |s, _| {
-                assert!(s.is_streaming() && s.queue_offered());
+                assert!(s.is_streaming());
                 s.answer_waits()
             })
         };
@@ -9025,11 +9035,16 @@ mod tests {
             answer.queued = queued.then(QueuedCompletionDto::default);
             chat("c1", vec![message("u1", "user", "hi"), answer])
         };
-        assert!(waits(answer(true), false, cx), "in the outbox");
-        assert!(!waits(answer(true), true, cx), "going out");
-        assert!(!waits(answer(false), true, cx), "being written");
+        assert!(waits(answer(true), Some(false), cx), "in the outbox");
+        assert!(waits(answer(true), None, cx), "in the outbox, after a restart");
+        assert!(!waits(answer(true), Some(true), cx), "going out");
+        assert!(!waits(answer(false), Some(true), cx), "being written");
         assert!(
-            waits(answer(false), false, cx),
+            !waits(answer(false), None, cx),
+            "left streaming by a crash: nothing else ends it"
+        );
+        assert!(
+            waits(answer(false), Some(false), cx),
             "not shown queued, but nothing to stop: another person's"
         );
     }
