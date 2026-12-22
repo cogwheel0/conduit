@@ -610,6 +610,12 @@ void main() {
       'Power saving mode may be blocking on-device speech recognition. Turn '
           'off Power saving or switch Speech to text to Server.',
     ),
+    (
+      'ANDROID_SPEECH_POWER_SAVE',
+      false,
+      'Power saving mode may be blocking on-device speech recognition. Turn '
+          'off Power saving.',
+    ),
   ]) {
     testWidgets('dictation whose recognizer fails with $code says why, '
         '${server ? 'also' : 'without a server too,'} when some audio was kept', (tester) async {

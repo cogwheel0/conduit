@@ -42,7 +42,10 @@ extension _NativeRecognition on VoiceCapture {
     );
     final reported = switch (error) {
       NativeSttException(code: 'ANDROID_SPEECH_POWER_SAVE') =>
-        VoiceInputPowerSaveException(error.toString()),
+        VoiceInputPowerSaveException(
+          error.toString(),
+          serverTakesSpeech: hasServerStt,
+        ),
       NativeSttException(:final code) when _deviceRecognizerFailed(code) =>
         VoiceInputDeviceFailedException(
           error.toString(),

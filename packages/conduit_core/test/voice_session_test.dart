@@ -19,6 +19,14 @@ void main() {
         ChatVoiceModeError.onDeviceSttFailedUseServer,
       ),
       (
+        VoiceInputPowerSaveException('failed'),
+        ChatVoiceModeError.onDeviceSttPowerSave,
+      ),
+      (
+        VoiceInputPowerSaveException('failed', serverTakesSpeech: true),
+        ChatVoiceModeError.onDeviceSttPowerSaveUseServer,
+      ),
+      (
         VoiceInputMicrophoneRefusedException(),
         ChatVoiceModeError.microphoneDenied,
       ),

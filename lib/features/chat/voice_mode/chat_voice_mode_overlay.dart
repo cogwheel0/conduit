@@ -362,6 +362,7 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         !onGlass &&
         switch (snapshot.errorKind) {
           ChatVoiceModeError.onDeviceSttPowerSave ||
+          ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
           ChatVoiceModeError.onDeviceSttFailed ||
           ChatVoiceModeError.onDeviceSttFailedUseServer => true,
           _ => false,

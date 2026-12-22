@@ -5552,6 +5552,10 @@
   "@onDeviceSpeechNotWorkingUseServer": {
     "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
   },
+  "voiceCallPowerSaveBlockedNoServer": "De energiebesparingsmodus blokkeert mogelijk spraakherkenning op het apparaat. Zet energiebesparing uit.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "De energiebesparingsmodus blokkeert mogelijk spraakherkenning op het apparaat. Zet energiebesparing uit of schakel spraak-naar-tekst over op Server.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Verbind met privéservers via je tailnet",

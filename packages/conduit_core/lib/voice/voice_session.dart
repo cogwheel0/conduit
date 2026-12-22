@@ -68,6 +68,10 @@ enum ChatVoiceModeError {
   /// Android Power saving mode may be blocking on-device speech recognition.
   onDeviceSttPowerSave,
 
+  /// Power saving may be blocking it, and the chat's server could take the
+  /// speech instead.
+  onDeviceSttPowerSaveUseServer,
+
   /// `errorMessage` is text meant for the user (the server's reply error, or
   /// why a call cannot start): show it as it is.
   message,
@@ -79,7 +83,10 @@ enum ChatVoiceModeError {
 
 /// The kind of an [error] the voice input threw.
 ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
-  VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
+  VoiceInputPowerSaveException(:final serverTakesSpeech) =>
+    serverTakesSpeech
+        ? ChatVoiceModeError.onDeviceSttPowerSaveUseServer
+        : ChatVoiceModeError.onDeviceSttPowerSave,
   VoiceInputDeviceFailedException(:final serverTakesSpeech) =>
     serverTakesSpeech
         ? ChatVoiceModeError.onDeviceSttFailedUseServer

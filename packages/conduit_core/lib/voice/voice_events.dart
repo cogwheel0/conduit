@@ -19,9 +19,15 @@ class VoiceTranscriptEvent {
 /// Thrown when Android's on-device speech recognizer fails while Power saving
 /// mode is active, so the voice-call UI can explain the likely cause.
 final class VoiceInputPowerSaveException implements Exception {
-  const VoiceInputPowerSaveException(this.message);
+  const VoiceInputPowerSaveException(
+    this.message, {
+    this.serverTakesSpeech = false,
+  });
 
   final String message;
+
+  /// Whether the chat's server could take the speech instead.
+  final bool serverTakesSpeech;
 
   @override
   String toString() => message;
