@@ -67,3 +67,42 @@ class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
 }
+
+FileUploadState _dataImageUpload(String name) {
+  final dataUrl = 'data:image/png;base64,${base64Encode([1, 2, 3])}';
+  return FileUploadState(
+    file: File('${Directory.systemTemp.path}/sendpath-$name'),
+    fileName: name,
+    fileSize: 3,
+    progress: 1,
+    status: FileUploadStatus.completed,
+    fileId: dataUrl,
+    isImage: true,
+    base64DataUrl: dataUrl,
+  );
+}
+
+FileUploadState _upload(
+  String name, {
+  required FileUploadStatus status,
+  String? fileId,
+}) => FileUploadState(
+  file: File('${Directory.systemTemp.path}/sendpath-$name'),
+  fileName: name,
+  fileSize: 1,
+  progress: status == FileUploadStatus.completed ? 1 : 0.5,
+  status: status,
+  fileId: fileId,
+);
+
+/// The composer's tray, starting with [initial].
+class _Tray extends AttachedFilesNotifier {
+  _Tray(this.initial);
+
+  final List<FileUploadState> initial;
+
+  @override
+  List<FileUploadState> build() => initial;
+
+  void put(FileUploadState file) => state = [...state, file];
+}

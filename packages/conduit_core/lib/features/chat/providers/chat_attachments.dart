@@ -286,8 +286,10 @@ void ensureHermesSendSupportsAttachments({
   }
 }
 
-final class _PreparedHermesTurn {
-  const _PreparedHermesTurn({
+/// A Hermes message's files, checked and read ([prepareHermesTurn]).
+final class PreparedHermesTurn {
+  const PreparedHermesTurn._({
+    required this.service,
     required this.input,
     required this.imageUrls,
     required this.files,
@@ -295,6 +297,8 @@ final class _PreparedHermesTurn {
     required this.localDocumentEnvelopes,
   });
 
+  /// The Hermes connection they were read for: they go to it alone.
+  final HermesBackendService? service;
   final HermesChatInput input;
   final List<String> imageUrls;
   final List<Map<String, dynamic>> files;
