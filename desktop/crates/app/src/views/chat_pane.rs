@@ -1615,12 +1615,14 @@ impl ChatPane {
                             if *action == ChatAction::Load {
                                 this.held_command = None;
                             }
-                            let text = if *action == ChatAction::Send {
-                                let models = this.composer_store.read(cx).models.clone();
-                                send_refusal::send_failure_text(args, models.as_ref(), &l10n)
-                            } else {
-                                failure_text(*action, reason.as_deref(), &l10n)
-                            };
+                            let models = this.composer_store.read(cx).models.clone();
+                            let text = send_refusal::action_failure_text(
+                                *action,
+                                reason.as_deref(),
+                                args,
+                                models.as_ref(),
+                                &l10n,
+                            );
                             this.toast(NoticeLevel::Warning, text, cx);
                         }
                         // Gone (deleted elsewhere): the files its message

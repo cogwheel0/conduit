@@ -171,6 +171,24 @@ void main() {
             ),
           )).code,
         ).equals(HermesLocalDocumentError.invalidTextEncoding);
+        // "Hi" in UTF-16, with its mark and without.
+        for (final bytes in const [
+          [0xff, 0xfe, 0x48, 0x00, 0x69, 0x00],
+          [0x48, 0x00, 0x69, 0x00],
+        ]) {
+          check(
+            (await _failureOf(
+              service.prepare(
+                HermesLocalDocumentSource.fromBytes(
+                  name: 'tides.txt',
+                  bytes: bytes,
+                ),
+              ),
+            )).refusal,
+          ).equals(
+            const FileRefusal(FileRefusalReason.notUtf8, name: 'tides.txt'),
+          );
+        }
         check(
           (await _failureOf(
             service.prepare(
@@ -251,8 +269,14 @@ void main() {
                 bytes: pdfBytes,
               ),
             ),
-          )).code,
-        ).equals(HermesLocalDocumentError.tooManyPages);
+          )).refusal,
+        ).equals(
+          const FileRefusal(
+            FileRefusalReason.tooManyPages,
+            name: 'long.pdf',
+            limit: 3,
+          ),
+        );
 
         final encrypted = HermesLocalDocumentService(
           pdfExtractor:
@@ -444,8 +468,14 @@ void main() {
               ),
             ),
           ),
-        )).code,
-      ).equals(HermesLocalDocumentError.expandedTooLarge);
+        )).refusal,
+      ).equals(
+        const FileRefusal(
+          FileRefusalReason.unpacksTooLarge,
+          name: 'large.docx',
+          limit: 1,
+        ),
+      );
     });
 
     test(

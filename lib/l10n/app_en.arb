@@ -12650,6 +12650,39 @@
       }
     }
   },
+  "fileRefusalTooManyPages": "{name} has more than {pages} pages. Attach a shorter PDF.",
+  "@fileRefusalTooManyPages": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One PDF has more pages than are read. {name} is the file's name; {pages} is the limit.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "pages": {
+        "type": "int"
+      }
+    }
+  },
+  "fileRefusalUnpacksTooLarge": "{name} is larger than {size} MB once unpacked. Attach a shorter file.",
+  "@fileRefusalUnpacksTooLarge": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One DOCX file, a compressed archive, is over the limit once unpacked, however small the file itself is. {name} is the file's name; {size} is the limit in megabytes.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "fileRefusalNotUtf8": "{name} can't be read as text. Save it as UTF-8, then attach it again.",
+  "@fileRefusalNotUtf8": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One text file is saved in another character encoding than UTF-8, or holds other data. {name} is the file's name. 'UTF-8' is what editors call the encoding; keep it.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalFileLocked": "{name} is password protected. Remove the password, then attach it again.",
   "@fileRefusalFileLocked": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file needs a password to open. {name} is the file's name.",

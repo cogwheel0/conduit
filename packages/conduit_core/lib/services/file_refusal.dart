@@ -32,6 +32,15 @@ enum FileRefusalReason {
   /// The named file is of a type that is not read.
   fileUnsupported,
 
+  /// The named PDF has more than [FileRefusal.limit] pages.
+  tooManyPages,
+
+  /// The named file is over [FileRefusal.limit] MB once unpacked.
+  unpacksTooLarge,
+
+  /// The named file is no UTF-8 text, though its name says text.
+  notUtf8,
+
   /// The named file needs a password.
   fileLocked,
 
@@ -61,7 +70,7 @@ final class FileRefusal {
   /// about no one file, or the file has no name.
   final String? name;
 
-  /// How many files or images, or how many MB.
+  /// How many files, images or pages, or how many MB.
   final int? limit;
 
   @override
@@ -112,6 +121,15 @@ String fileRefusalStoredText(FileRefusal refusal) {
     FileRefusalReason.fileUnreadable => words.fileRefusalFileUnreadable(name),
     FileRefusalReason.fileEmpty => words.fileRefusalFileEmpty(name),
     FileRefusalReason.fileUnsupported => words.fileRefusalFileUnsupported(name),
+    FileRefusalReason.tooManyPages => words.fileRefusalTooManyPages(
+      name,
+      limit,
+    ),
+    FileRefusalReason.unpacksTooLarge => words.fileRefusalUnpacksTooLarge(
+      name,
+      limit,
+    ),
+    FileRefusalReason.notUtf8 => words.fileRefusalNotUtf8(name),
     FileRefusalReason.fileLocked => words.fileRefusalFileLocked(name),
     FileRefusalReason.tooMuchText => words.fileRefusalTooMuchText,
     FileRefusalReason.attachedElsewhere => words.fileRefusalAttachedElsewhere,

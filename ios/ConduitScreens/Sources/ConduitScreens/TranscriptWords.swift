@@ -159,6 +159,9 @@ public struct TranscriptWords {
     case "fileUnreadable": return strings.fileRefusalFileUnreadable(name: name)
     case "fileEmpty": return strings.fileRefusalFileEmpty(name: name)
     case "fileUnsupported": return strings.fileRefusalFileUnsupported(name: name)
+    case "tooManyPages": return strings.fileRefusalTooManyPages(name: name, pages: limit)
+    case "unpacksTooLarge": return strings.fileRefusalUnpacksTooLarge(name: name, size: limit)
+    case "notUtf8": return strings.fileRefusalNotUtf8(name: name)
     case "fileLocked": return strings.fileRefusalFileLocked(name: name)
     case "tooMuchText": return strings.fileRefusalTooMuchText
     case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere

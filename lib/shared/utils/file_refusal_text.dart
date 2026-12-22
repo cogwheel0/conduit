@@ -17,6 +17,12 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
     FileRefusalReason.fileUnreadable => l10n.fileRefusalFileUnreadable(name),
     FileRefusalReason.fileEmpty => l10n.fileRefusalFileEmpty(name),
     FileRefusalReason.fileUnsupported => l10n.fileRefusalFileUnsupported(name),
+    FileRefusalReason.tooManyPages => l10n.fileRefusalTooManyPages(name, limit),
+    FileRefusalReason.unpacksTooLarge => l10n.fileRefusalUnpacksTooLarge(
+      name,
+      limit,
+    ),
+    FileRefusalReason.notUtf8 => l10n.fileRefusalNotUtf8(name),
     FileRefusalReason.fileLocked => l10n.fileRefusalFileLocked(name),
     FileRefusalReason.tooMuchText => l10n.fileRefusalTooMuchText,
     FileRefusalReason.attachedElsewhere => l10n.fileRefusalAttachedElsewhere,

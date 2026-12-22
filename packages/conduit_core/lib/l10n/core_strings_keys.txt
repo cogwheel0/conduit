@@ -216,6 +216,9 @@ fileRefusalFileTooLarge
 fileRefusalFileUnreadable
 fileRefusalFileEmpty
 fileRefusalFileUnsupported
+fileRefusalTooManyPages
+fileRefusalUnpacksTooLarge
+fileRefusalNotUtf8
 fileRefusalFileLocked
 fileRefusalTooMuchText
 fileRefusalAttachedElsewhere

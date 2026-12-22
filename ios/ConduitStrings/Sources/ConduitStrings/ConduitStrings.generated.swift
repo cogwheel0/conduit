@@ -608,6 +608,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("Soubor %1$@ se nepodařilo přečíst. Přiložte ho znovu nebo přiložte jinou kopii."),
         "fileRefusalFileEmpty": .format("Soubor %1$@ neobsahuje žádný text ke čtení. Přiložte jiný soubor."),
         "fileRefusalFileUnsupported": .format("Soubor %1$@ je typu, který zde nelze přečíst. Přiložte textový soubor nebo DOCX."),
+        "fileRefusalTooManyPages": .format("Soubor %1$@ má více než %2$ld stran. Přiložte kratší PDF."),
+        "fileRefusalUnpacksTooLarge": .format("Soubor %1$@ má po rozbalení více než %2$ld MB. Přiložte kratší soubor."),
+        "fileRefusalNotUtf8": .format("Soubor %1$@ nelze přečíst jako text. Uložte ho v kódování UTF-8 a přiložte ho znovu."),
         "fileRefusalFileLocked": .format("Soubor %1$@ je chráněn heslem. Odstraňte heslo a přiložte ho znovu."),
         "fileRefusalTooMuchText": .text("Tyto soubory obsahují příliš mnoho textu. Odeberte některý nebo přiložte kratší."),
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
@@ -1210,6 +1213,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("%1$@ konnte nicht gelesen werden. Hänge die Datei noch einmal oder eine andere Kopie an."),
         "fileRefusalFileEmpty": .format("%1$@ enthält keinen lesbaren Text. Hänge eine andere Datei an."),
         "fileRefusalFileUnsupported": .format("%1$@ hat einen Typ, der hier nicht gelesen werden kann. Hänge eine Text- oder DOCX-Datei an."),
+        "fileRefusalTooManyPages": .format("%1$@ hat mehr als %2$ld Seiten. Hänge eine kürzere PDF an."),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ ist entpackt größer als %2$ld MB. Hänge eine kürzere Datei an."),
+        "fileRefusalNotUtf8": .format("%1$@ kann nicht als Text gelesen werden. Speichere die Datei als UTF-8 und hänge sie noch einmal an."),
         "fileRefusalFileLocked": .format("%1$@ ist passwortgeschützt. Entferne das Passwort und hänge die Datei noch einmal an."),
         "fileRefusalTooMuchText": .text("Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an."),
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
@@ -1812,6 +1818,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("No se pudo leer %1$@. Vuelve a adjuntarlo o adjunta otra copia."),
         "fileRefusalFileEmpty": .format("%1$@ no tiene texto que leer. Adjunta otro archivo."),
         "fileRefusalFileUnsupported": .format("%1$@ es de un tipo que no se puede leer aquí. Adjunta un archivo de texto o DOCX."),
+        "fileRefusalTooManyPages": .format("%1$@ tiene más de %2$ld páginas. Adjunta un PDF más corto."),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ supera los %2$ld MB al descomprimirse. Adjunta un archivo más corto."),
+        "fileRefusalNotUtf8": .format("%1$@ no se puede leer como texto. Guárdalo en UTF-8 y vuelve a adjuntarlo."),
         "fileRefusalFileLocked": .format("%1$@ está protegido con contraseña. Quita la contraseña y vuelve a adjuntarlo."),
         "fileRefusalTooMuchText": .text("Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos."),
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
@@ -2414,6 +2423,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("Impossible de lire %1$@. Joignez-le à nouveau ou joignez une autre copie."),
         "fileRefusalFileEmpty": .format("%1$@ ne contient aucun texte à lire. Joignez un autre fichier."),
         "fileRefusalFileUnsupported": .format("%1$@ est d’un type qui ne peut pas être lu ici. Joignez un fichier texte ou DOCX."),
+        "fileRefusalTooManyPages": .format("%1$@ contient plus de %2$ld pages. Joignez un PDF plus court."),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ dépasse %2$ld Mo une fois décompressé. Joignez un fichier plus court."),
+        "fileRefusalNotUtf8": .format("Impossible de lire %1$@ comme du texte. Enregistrez-le en UTF-8, puis joignez-le à nouveau."),
         "fileRefusalFileLocked": .format("%1$@ est protégé par un mot de passe. Retirez le mot de passe, puis joignez-le à nouveau."),
         "fileRefusalTooMuchText": .text("Ces fichiers contiennent trop de texte. Retirez-en un ou joignez-en de plus courts."),
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
@@ -3016,6 +3028,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("Impossibile leggere %1$@. Allegalo di nuovo o allega un'altra copia."),
         "fileRefusalFileEmpty": .format("%1$@ non contiene testo da leggere. Allega un altro file."),
         "fileRefusalFileUnsupported": .format("%1$@ è di un tipo che non può essere letto qui. Allega un file di testo o DOCX."),
+        "fileRefusalTooManyPages": .format("%1$@ ha più di %2$ld pagine. Allega un PDF più breve."),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ supera %2$ld MB una volta decompresso. Allega un file più breve."),
+        "fileRefusalNotUtf8": .format("Impossibile leggere %1$@ come testo. Salvalo in UTF-8, poi allegalo di nuovo."),
         "fileRefusalFileLocked": .format("%1$@ è protetto da password. Rimuovi la password, poi allegalo di nuovo."),
         "fileRefusalTooMuchText": .text("Questi file contengono troppo testo. Rimuovine uno o allegane di più brevi."),
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
@@ -3618,6 +3633,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("%1$@ を読み取れませんでした。もう一度添付するか、別のコピーを添付してください。"),
         "fileRefusalFileEmpty": .format("%1$@ には読み取れるテキストがありません。別のファイルを添付してください。"),
         "fileRefusalFileUnsupported": .format("%1$@ はここでは読み取れない種類のファイルです。テキストまたは DOCX ファイルを添付してください。"),
+        "fileRefusalTooManyPages": .format("%1$@ は %2$ld ページを超えています。より短い PDF を添付してください。"),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ は展開すると %2$ld MB を超えます。より短いファイルを添付してください。"),
+        "fileRefusalNotUtf8": .format("%1$@ をテキストとして読み取れません。UTF-8 で保存してから、もう一度添付してください。"),
         "fileRefusalFileLocked": .format("%1$@ はパスワードで保護されています。パスワードを解除してから、もう一度添付してください。"),
         "fileRefusalTooMuchText": .text("ファイルのテキストが多すぎます。1 件削除するか、より短いファイルを添付してください。"),
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
@@ -4220,6 +4238,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("%1$@ 파일을 읽을 수 없습니다. 다시 첨부하거나 다른 사본을 첨부하세요."),
         "fileRefusalFileEmpty": .format("%1$@ 파일에 읽을 텍스트가 없습니다. 다른 파일을 첨부하세요."),
         "fileRefusalFileUnsupported": .format("%1$@ 파일은 여기서 읽을 수 없는 형식입니다. 텍스트 또는 DOCX 파일을 첨부하세요."),
+        "fileRefusalTooManyPages": .format("%1$@ 파일이 %2$ld페이지를 넘습니다. 더 짧은 PDF를 첨부하세요."),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ 파일은 압축을 풀면 %2$ldMB를 넘습니다. 더 짧은 파일을 첨부하세요."),
+        "fileRefusalNotUtf8": .format("%1$@ 파일을 텍스트로 읽을 수 없습니다. UTF-8로 저장한 후 다시 첨부하세요."),
         "fileRefusalFileLocked": .format("%1$@ 파일은 암호로 보호되어 있습니다. 암호를 해제한 후 다시 첨부하세요."),
         "fileRefusalTooMuchText": .text("파일에 텍스트가 너무 많습니다. 하나를 제거하거나 더 짧은 파일을 첨부하세요."),
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
@@ -4822,6 +4843,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("%1$@ kon niet worden gelezen. Voeg het opnieuw toe of voeg een andere kopie toe."),
         "fileRefusalFileEmpty": .format("%1$@ bevat geen tekst om te lezen. Voeg een ander bestand toe."),
         "fileRefusalFileUnsupported": .format("%1$@ is van een type dat hier niet kan worden gelezen. Voeg een tekst- of DOCX-bestand toe."),
+        "fileRefusalTooManyPages": .format("%1$@ heeft meer dan %2$ld pagina's. Voeg een kortere pdf toe."),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ is uitgepakt groter dan %2$ld MB. Voeg een korter bestand toe."),
+        "fileRefusalNotUtf8": .format("%1$@ kan niet als tekst worden gelezen. Sla het op als UTF-8 en voeg het opnieuw toe."),
         "fileRefusalFileLocked": .format("%1$@ is beveiligd met een wachtwoord. Verwijder het wachtwoord en voeg het bestand opnieuw toe."),
         "fileRefusalTooMuchText": .text("Deze bestanden bevatten te veel tekst. Verwijder er een of voeg kortere toe."),
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
@@ -5424,6 +5448,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("Nie udało się odczytać pliku %1$@. Załącz go ponownie lub załącz inną kopię."),
         "fileRefusalFileEmpty": .format("Plik %1$@ nie zawiera tekstu do odczytania. Załącz inny plik."),
         "fileRefusalFileUnsupported": .format("Plik %1$@ jest typu, którego nie można tu odczytać. Załącz plik tekstowy lub DOCX."),
+        "fileRefusalTooManyPages": .format("Plik %1$@ ma więcej niż %2$ld stron. Załącz krótszy plik PDF."),
+        "fileRefusalUnpacksTooLarge": .format("Plik %1$@ po rozpakowaniu ma ponad %2$ld MB. Załącz krótszy plik."),
+        "fileRefusalNotUtf8": .format("Nie można odczytać pliku %1$@ jako tekstu. Zapisz go w kodowaniu UTF-8, a następnie załącz ponownie."),
         "fileRefusalFileLocked": .format("Plik %1$@ jest chroniony hasłem. Usuń hasło, a następnie załącz go ponownie."),
         "fileRefusalTooMuchText": .text("Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze."),
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
@@ -6026,6 +6053,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("Не удалось прочитать файл %1$@. Приложите его ещё раз или приложите другую копию."),
         "fileRefusalFileEmpty": .format("В файле %1$@ нет текста для чтения. Приложите другой файл."),
         "fileRefusalFileUnsupported": .format("Файл %1$@ относится к типу, который здесь нельзя прочитать. Приложите текстовый файл или DOCX."),
+        "fileRefusalTooManyPages": .format("В файле %1$@ больше %2$ld страниц. Приложите PDF покороче."),
+        "fileRefusalUnpacksTooLarge": .format("Файл %1$@ после распаковки больше %2$ld МБ. Приложите файл покороче."),
+        "fileRefusalNotUtf8": .format("Не удаётся прочитать файл %1$@ как текст. Сохраните его в UTF-8 и приложите ещё раз."),
         "fileRefusalFileLocked": .format("Файл %1$@ защищён паролем. Снимите пароль и приложите файл ещё раз."),
         "fileRefusalTooMuchText": .text("В этих файлах слишком много текста. Удалите один из них или приложите файлы покороче."),
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
@@ -6628,6 +6658,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("Súbor %1$@ sa nepodarilo prečítať. Priložte ho znova alebo priložte inú kópiu."),
         "fileRefusalFileEmpty": .format("Súbor %1$@ neobsahuje žiadny text na čítanie. Priložte iný súbor."),
         "fileRefusalFileUnsupported": .format("Súbor %1$@ je typu, ktorý sa tu nedá prečítať. Priložte textový súbor alebo DOCX."),
+        "fileRefusalTooManyPages": .format("Súbor %1$@ má viac ako %2$ld strán. Priložte kratšie PDF."),
+        "fileRefusalUnpacksTooLarge": .format("Súbor %1$@ má po rozbalení viac ako %2$ld MB. Priložte kratší súbor."),
+        "fileRefusalNotUtf8": .format("Súbor %1$@ sa nedá prečítať ako text. Uložte ho v kódovaní UTF-8 a priložte ho znova."),
         "fileRefusalFileLocked": .format("Súbor %1$@ je chránený heslom. Odstráňte heslo a priložte ho znova."),
         "fileRefusalTooMuchText": .text("Tieto súbory obsahujú príliš veľa textu. Odstráňte niektorý alebo priložte kratšie."),
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
@@ -7230,6 +7263,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("无法读取 %1$@。请重新附加，或附加另一份副本。"),
         "fileRefusalFileEmpty": .format("%1$@ 中没有可读取的文本。请附加其他文件。"),
         "fileRefusalFileUnsupported": .format("%1$@ 的类型无法在此读取。请附加文本或 DOCX 文件。"),
+        "fileRefusalTooManyPages": .format("%1$@ 超过 %2$ld 页。请附加更短的 PDF。"),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ 解压后超过 %2$ld MB。请附加更短的文件。"),
+        "fileRefusalNotUtf8": .format("无法将 %1$@ 作为文本读取。请将其保存为 UTF-8，然后重新附加。"),
         "fileRefusalFileLocked": .format("%1$@ 受密码保护。请移除密码后重新附加。"),
         "fileRefusalTooMuchText": .text("这些文件的文本过多。请移除一个，或附加更短的文件。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
@@ -7832,6 +7868,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("無法讀取 %1$@。請重新附加，或附加另一份副本。"),
         "fileRefusalFileEmpty": .format("%1$@ 中沒有可讀取的文字。請附加其他檔案。"),
         "fileRefusalFileUnsupported": .format("%1$@ 的類型無法在此讀取。請附加文字或 DOCX 檔案。"),
+        "fileRefusalTooManyPages": .format("%1$@ 超過 %2$ld 頁。請附加較短的 PDF。"),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ 解壓縮後超過 %2$ld MB。請附加較短的檔案。"),
+        "fileRefusalNotUtf8": .format("無法將 %1$@ 當作文字讀取。請將其儲存為 UTF-8，然後重新附加。"),
         "fileRefusalFileLocked": .format("%1$@ 受密碼保護。請移除密碼後重新附加。"),
         "fileRefusalTooMuchText": .text("這些檔案的文字過多。請移除一個，或附加較短的檔案。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
@@ -8434,6 +8473,9 @@ extension ConduitStrings {
         "fileRefusalFileUnreadable": .format("%1$@ couldn't be read. Attach it again, or attach another copy."),
         "fileRefusalFileEmpty": .format("%1$@ has no text to read. Attach another file."),
         "fileRefusalFileUnsupported": .format("%1$@ isn't a type that can be read here. Attach a text or DOCX file."),
+        "fileRefusalTooManyPages": .format("%1$@ has more than %2$ld pages. Attach a shorter PDF."),
+        "fileRefusalUnpacksTooLarge": .format("%1$@ is larger than %2$ld MB once unpacked. Attach a shorter file."),
+        "fileRefusalNotUtf8": .format("%1$@ can't be read as text. Save it as UTF-8, then attach it again."),
         "fileRefusalFileLocked": .format("%1$@ is password protected. Remove the password, then attach it again."),
         "fileRefusalTooMuchText": .text("These files hold too much text. Remove one or attach shorter ones."),
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
@@ -12080,6 +12122,27 @@ extension ConduitStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is of a type the app cannot read for this model. {name} is the file's name.
   public func fileRefusalFileUnsupported(name a1: String) -> String {
     self.table.format("fileRefusalFileUnsupported", [a1 as NSString])
+  }
+
+  /// {name} has more than {pages} pages. Attach a shorter PDF.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One PDF has more pages than are read. {name} is the file's name; {pages} is the limit.
+  public func fileRefusalTooManyPages(name a1: String, pages a2: Int) -> String {
+    self.table.format("fileRefusalTooManyPages", [a1 as NSString, a2])
+  }
+
+  /// {name} is larger than {size} MB once unpacked. Attach a shorter file.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One DOCX file, a compressed archive, is over the limit once unpacked, however small the file itself is. {name} is the file's name; {size} is the limit in megabytes.
+  public func fileRefusalUnpacksTooLarge(name a1: String, size a2: Int) -> String {
+    self.table.format("fileRefusalUnpacksTooLarge", [a1 as NSString, a2])
+  }
+
+  /// {name} can't be read as text. Save it as UTF-8, then attach it again.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One text file is saved in another character encoding than UTF-8, or holds other data. {name} is the file's name. 'UTF-8' is what editors call the encoding; keep it.
+  public func fileRefusalNotUtf8(name a1: String) -> String {
+    self.table.format("fileRefusalNotUtf8", [a1 as NSString])
   }
 
   /// {name} is password protected. Remove the password, then attach it again.

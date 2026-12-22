@@ -232,7 +232,7 @@ final class LocalDocumentExtractionException implements FileRefusalException {
   final LocalDocumentExtractionError code;
   final String? documentName;
 
-  /// The limit it is over: a count of files, or bytes.
+  /// The limit it is over: a count of files or pages, or bytes.
   final int? limit;
 
   @override
@@ -250,14 +250,27 @@ final class LocalDocumentExtractionException implements FileRefusalException {
       FileRefusalReason.tooLargeTogether,
       limit ?? 0,
     ),
-    // More text than is read, however small the file is.
-    LocalDocumentExtractionError.aggregateCharacterLimit ||
-    LocalDocumentExtractionError.expandedTooLarge ||
-    LocalDocumentExtractionError.tooManyPages => const FileRefusal(FileRefusalReason.tooMuchText),
-    LocalDocumentExtractionError.unsupportedType ||
+    LocalDocumentExtractionError.aggregateCharacterLimit => const FileRefusal(
+      FileRefusalReason.tooMuchText,
+    ),
+    LocalDocumentExtractionError.expandedTooLarge => FileRefusal.over(
+      FileRefusalReason.unpacksTooLarge,
+      limit ?? 0,
+      name: documentName,
+    ),
+    LocalDocumentExtractionError.tooManyPages => FileRefusal(
+      FileRefusalReason.tooManyPages,
+      name: documentName,
+      limit: limit,
+    ),
+    LocalDocumentExtractionError.unsupportedType => FileRefusal(
+      FileRefusalReason.fileUnsupported,
+      name: documentName,
+    ),
+    // UTF-16 without its mark reads as binary: every other byte is zero.
     LocalDocumentExtractionError.invalidTextEncoding ||
     LocalDocumentExtractionError.binaryContent => FileRefusal(
-      FileRefusalReason.fileUnsupported,
+      FileRefusalReason.notUtf8,
       name: documentName,
     ),
     LocalDocumentExtractionError.encryptedDocument => FileRefusal(
@@ -552,7 +565,11 @@ final class LocalDocumentExtractionService {
       throw _documentFailure(LocalDocumentExtractionError.encryptedDocument, name);
     }
     if (extraction.pageCount > limits.maxPdfPages) {
-      throw _documentFailure(LocalDocumentExtractionError.tooManyPages, name);
+      throw _documentFailure(
+        LocalDocumentExtractionError.tooManyPages,
+        name,
+        limit: limits.maxPdfPages,
+      );
     }
     return _ExtractedDocument(
       text: extraction.text,
@@ -602,7 +619,11 @@ final class LocalDocumentExtractionService {
       }
       final documentPart = documentParts.single;
       if (documentPart.uncompressedSize > limits.maxExpandedDocumentBytes) {
-        throw _documentFailure(LocalDocumentExtractionError.expandedTooLarge, name);
+        throw _documentFailure(
+          LocalDocumentExtractionError.expandedTooLarge,
+          name,
+          limit: limits.maxExpandedDocumentBytes,
+        );
       }
 
       final documentOutput = _BoundedOutputMemoryStream(
@@ -611,14 +632,22 @@ final class LocalDocumentExtractionService {
       try {
         documentPart.file!.decompress(documentOutput);
       } on _ExpandedDocumentLimitException {
-        throw _documentFailure(LocalDocumentExtractionError.expandedTooLarge, name);
+        throw _documentFailure(
+          LocalDocumentExtractionError.expandedTooLarge,
+          name,
+          limit: limits.maxExpandedDocumentBytes,
+        );
       }
       final documentBytes = documentOutput.getBytes();
       if (documentBytes.isEmpty) {
         throw const FormatException('Empty DOCX main document part');
       }
       if (documentBytes.length > limits.maxExpandedDocumentBytes) {
-        throw _documentFailure(LocalDocumentExtractionError.expandedTooLarge, name);
+        throw _documentFailure(
+          LocalDocumentExtractionError.expandedTooLarge,
+          name,
+          limit: limits.maxExpandedDocumentBytes,
+        );
       }
       final xmlSource = utf8.decode(documentBytes, allowMalformed: false);
       if (RegExp(

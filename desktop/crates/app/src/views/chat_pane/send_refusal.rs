@@ -58,6 +58,24 @@ pub fn send_failure_text(
     }
 }
 
+/// What the window says when the chat's `action` failed: a send in the words
+/// above, any other that a file stopped (Regenerate) by that file's reason,
+/// else [`super::failure_text`]'s.
+pub fn action_failure_text(
+    action: ChatAction,
+    reason: Option<&str>,
+    args: &BTreeMap<String, String>,
+    models: Option<&ModelList>,
+    l10n: &L10n,
+) -> String {
+    match (action, reason) {
+        (ChatAction::Send, _) => Some(send_failure_text(args, models, l10n)),
+        (_, Some("fileRefused")) => file_refusal_text(args, l10n),
+        _ => None,
+    }
+    .unwrap_or_else(|| super::failure_text(action, reason, l10n))
+}
+
 /// Why a queue's batch was refused: in the app's words for a reason it knows
 /// (`QueueState::refusal_args`), else the send's own.
 pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
@@ -92,6 +110,9 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "fileUnreadable" => l10n.file_refusal_file_unreadable(&name),
         "fileEmpty" => l10n.file_refusal_file_empty(&name),
         "fileUnsupported" => l10n.file_refusal_file_unsupported(&name),
+        "tooManyPages" => l10n.file_refusal_too_many_pages(&name, limit),
+        "unpacksTooLarge" => l10n.file_refusal_unpacks_too_large(&name, limit),
+        "notUtf8" => l10n.file_refusal_not_utf8(&name),
         "fileLocked" => l10n.file_refusal_file_locked(&name),
         "tooMuchText" => l10n.file_refusal_too_much_text(),
         "attachedElsewhere" => l10n.file_refusal_attached_elsewhere(),

@@ -385,6 +385,14 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(
       said(["refusal": "fileTooLarge", "name": "tides.txt", "limit": "8"]),
       english.fileRefusalFileTooLarge(name: "tides.txt", size: 8))
+    XCTAssertEqual(
+      said(["refusal": "tooManyPages", "name": "tides.pdf", "limit": "50"]),
+      english.fileRefusalTooManyPages(name: "tides.pdf", pages: 50))
+    XCTAssertEqual(
+      said(["refusal": "unpacksTooLarge", "name": "tides.docx", "limit": "8"]),
+      english.fileRefusalUnpacksTooLarge(name: "tides.docx", size: 8))
+    XCTAssertEqual(
+      said(["refusal": "notUtf8", "name": "tides.txt"]), english.fileRefusalNotUtf8(name: "tides.txt"))
     XCTAssertEqual(said(["refusal": "tooManyFiles", "limit": "4"]), english.fileRefusalTooManyFiles(count: 4))
     XCTAssertEqual(
       said(["refusal": "fileUnreadable"]), english.fileRefusalFileUnreadable(name: english.attachmentLabel))

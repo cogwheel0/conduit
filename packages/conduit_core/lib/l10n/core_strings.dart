@@ -999,6 +999,21 @@ abstract base class CoreStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is of a type the app cannot read for this model. {name} is the file's name.
   String fileRefusalFileUnsupported(Object name);
 
+  /// {name} has more than {pages} pages. Attach a shorter PDF.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One PDF has more pages than are read. {name} is the file's name; {pages} is the limit.
+  String fileRefusalTooManyPages(Object name, int pages);
+
+  /// {name} is larger than {size} MB once unpacked. Attach a shorter file.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One DOCX file, a compressed archive, is over the limit once unpacked, however small the file itself is. {name} is the file's name; {size} is the limit in megabytes.
+  String fileRefusalUnpacksTooLarge(Object name, int size);
+
+  /// {name} can't be read as text. Save it as UTF-8, then attach it again.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One text file is saved in another character encoding than UTF-8, or holds other data. {name} is the file's name. 'UTF-8' is what editors call the encoding; keep it.
+  String fileRefusalNotUtf8(Object name);
+
   /// {name} is password protected. Remove the password, then attach it again.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file needs a password to open. {name} is the file's name.
@@ -1606,6 +1621,15 @@ final class _CoreStringsEn extends CoreStrings {
   String fileRefusalFileUnsupported(Object name) => '$name isn\'t a type that can be read here. Attach a text or DOCX file.';
 
   @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name has more than $pages pages. Attach a shorter PDF.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name is larger than $size MB once unpacked. Attach a shorter file.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name can\'t be read as text. Save it as UTF-8, then attach it again.';
+
+  @override
   String fileRefusalFileLocked(Object name) => '$name is password protected. Remove the password, then attach it again.';
 
   @override
@@ -2202,6 +2226,15 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String fileRefusalFileUnsupported(Object name) => 'Soubor $name je typu, který zde nelze přečíst. Přiložte textový soubor nebo DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => 'Soubor $name má více než $pages stran. Přiložte kratší PDF.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => 'Soubor $name má po rozbalení více než $size MB. Přiložte kratší soubor.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Soubor $name nelze přečíst jako text. Uložte ho v kódování UTF-8 a přiložte ho znovu.';
 
   @override
   String fileRefusalFileLocked(Object name) => 'Soubor $name je chráněn heslem. Odstraňte heslo a přiložte ho znovu.';
@@ -2802,6 +2835,15 @@ final class _CoreStringsDe extends CoreStrings {
   String fileRefusalFileUnsupported(Object name) => '$name hat einen Typ, der hier nicht gelesen werden kann. Hänge eine Text- oder DOCX-Datei an.';
 
   @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name hat mehr als $pages Seiten. Hänge eine kürzere PDF an.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name ist entpackt größer als $size MB. Hänge eine kürzere Datei an.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name kann nicht als Text gelesen werden. Speichere die Datei als UTF-8 und hänge sie noch einmal an.';
+
+  @override
   String fileRefusalFileLocked(Object name) => '$name ist passwortgeschützt. Entferne das Passwort und hänge die Datei noch einmal an.';
 
   @override
@@ -3398,6 +3440,15 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String fileRefusalFileUnsupported(Object name) => '$name es de un tipo que no se puede leer aquí. Adjunta un archivo de texto o DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name tiene más de $pages páginas. Adjunta un PDF más corto.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name supera los $size MB al descomprimirse. Adjunta un archivo más corto.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name no se puede leer como texto. Guárdalo en UTF-8 y vuelve a adjuntarlo.';
 
   @override
   String fileRefusalFileLocked(Object name) => '$name está protegido con contraseña. Quita la contraseña y vuelve a adjuntarlo.';
@@ -3998,6 +4049,15 @@ final class _CoreStringsFr extends CoreStrings {
   String fileRefusalFileUnsupported(Object name) => '$name est d’un type qui ne peut pas être lu ici. Joignez un fichier texte ou DOCX.';
 
   @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name contient plus de $pages pages. Joignez un PDF plus court.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name dépasse $size Mo une fois décompressé. Joignez un fichier plus court.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Impossible de lire $name comme du texte. Enregistrez-le en UTF-8, puis joignez-le à nouveau.';
+
+  @override
   String fileRefusalFileLocked(Object name) => '$name est protégé par un mot de passe. Retirez le mot de passe, puis joignez-le à nouveau.';
 
   @override
@@ -4594,6 +4654,15 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String fileRefusalFileUnsupported(Object name) => '$name è di un tipo che non può essere letto qui. Allega un file di testo o DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name ha più di $pages pagine. Allega un PDF più breve.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name supera $size MB una volta decompresso. Allega un file più breve.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Impossibile leggere $name come testo. Salvalo in UTF-8, poi allegalo di nuovo.';
 
   @override
   String fileRefusalFileLocked(Object name) => '$name è protetto da password. Rimuovi la password, poi allegalo di nuovo.';
@@ -5194,6 +5263,15 @@ final class _CoreStringsJa extends CoreStrings {
   String fileRefusalFileUnsupported(Object name) => '$name はここでは読み取れない種類のファイルです。テキストまたは DOCX ファイルを添付してください。';
 
   @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name は $pages ページを超えています。より短い PDF を添付してください。';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name は展開すると $size MB を超えます。より短いファイルを添付してください。';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name をテキストとして読み取れません。UTF-8 で保存してから、もう一度添付してください。';
+
+  @override
   String fileRefusalFileLocked(Object name) => '$name はパスワードで保護されています。パスワードを解除してから、もう一度添付してください。';
 
   @override
@@ -5790,6 +5868,15 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String fileRefusalFileUnsupported(Object name) => '$name 파일은 여기서 읽을 수 없는 형식입니다. 텍스트 또는 DOCX 파일을 첨부하세요.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name 파일이 $pages페이지를 넘습니다. 더 짧은 PDF를 첨부하세요.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name 파일은 압축을 풀면 ${size}MB를 넘습니다. 더 짧은 파일을 첨부하세요.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name 파일을 텍스트로 읽을 수 없습니다. UTF-8로 저장한 후 다시 첨부하세요.';
 
   @override
   String fileRefusalFileLocked(Object name) => '$name 파일은 암호로 보호되어 있습니다. 암호를 해제한 후 다시 첨부하세요.';
@@ -6390,6 +6477,15 @@ final class _CoreStringsNl extends CoreStrings {
   String fileRefusalFileUnsupported(Object name) => '$name is van een type dat hier niet kan worden gelezen. Voeg een tekst- of DOCX-bestand toe.';
 
   @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name heeft meer dan $pages pagina\'s. Voeg een kortere pdf toe.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name is uitgepakt groter dan $size MB. Voeg een korter bestand toe.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name kan niet als tekst worden gelezen. Sla het op als UTF-8 en voeg het opnieuw toe.';
+
+  @override
   String fileRefusalFileLocked(Object name) => '$name is beveiligd met een wachtwoord. Verwijder het wachtwoord en voeg het bestand opnieuw toe.';
 
   @override
@@ -6986,6 +7082,15 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String fileRefusalFileUnsupported(Object name) => 'Plik $name jest typu, którego nie można tu odczytać. Załącz plik tekstowy lub DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => 'Plik $name ma więcej niż $pages stron. Załącz krótszy plik PDF.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => 'Plik $name po rozpakowaniu ma ponad $size MB. Załącz krótszy plik.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Nie można odczytać pliku $name jako tekstu. Zapisz go w kodowaniu UTF-8, a następnie załącz ponownie.';
 
   @override
   String fileRefusalFileLocked(Object name) => 'Plik $name jest chroniony hasłem. Usuń hasło, a następnie załącz go ponownie.';
@@ -7586,6 +7691,15 @@ final class _CoreStringsRu extends CoreStrings {
   String fileRefusalFileUnsupported(Object name) => 'Файл $name относится к типу, который здесь нельзя прочитать. Приложите текстовый файл или DOCX.';
 
   @override
+  String fileRefusalTooManyPages(Object name, int pages) => 'В файле $name больше $pages страниц. Приложите PDF покороче.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => 'Файл $name после распаковки больше $size МБ. Приложите файл покороче.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Не удаётся прочитать файл $name как текст. Сохраните его в UTF-8 и приложите ещё раз.';
+
+  @override
   String fileRefusalFileLocked(Object name) => 'Файл $name защищён паролем. Снимите пароль и приложите файл ещё раз.';
 
   @override
@@ -8182,6 +8296,15 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String fileRefusalFileUnsupported(Object name) => 'Súbor $name je typu, ktorý sa tu nedá prečítať. Priložte textový súbor alebo DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => 'Súbor $name má viac ako $pages strán. Priložte kratšie PDF.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => 'Súbor $name má po rozbalení viac ako $size MB. Priložte kratší súbor.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Súbor $name sa nedá prečítať ako text. Uložte ho v kódovaní UTF-8 a priložte ho znova.';
 
   @override
   String fileRefusalFileLocked(Object name) => 'Súbor $name je chránený heslom. Odstráňte heslo a priložte ho znova.';
@@ -8782,6 +8905,15 @@ final class _CoreStringsZh extends CoreStrings {
   String fileRefusalFileUnsupported(Object name) => '$name 的类型无法在此读取。请附加文本或 DOCX 文件。';
 
   @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name 超过 $pages 页。请附加更短的 PDF。';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name 解压后超过 $size MB。请附加更短的文件。';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '无法将 $name 作为文本读取。请将其保存为 UTF-8，然后重新附加。';
+
+  @override
   String fileRefusalFileLocked(Object name) => '$name 受密码保护。请移除密码后重新附加。';
 
   @override
@@ -9378,6 +9510,15 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String fileRefusalFileUnsupported(Object name) => '$name 的類型無法在此讀取。請附加文字或 DOCX 檔案。';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name 超過 $pages 頁。請附加較短的 PDF。';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name 解壓縮後超過 $size MB。請附加較短的檔案。';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '無法將 $name 當作文字讀取。請將其儲存為 UTF-8，然後重新附加。';
 
   @override
   String fileRefusalFileLocked(Object name) => '$name 受密碼保護。請移除密碼後重新附加。';

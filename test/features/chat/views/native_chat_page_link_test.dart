@@ -6,6 +6,7 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/platform/native_chat_page.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -363,6 +364,16 @@ void main() {
           error: 'Upload failed',
           isImage: true,
         ),
+        FileUploadState(
+          file: File('remote://file-4'),
+          fileName: 'charts.pdf',
+          fileSize: 10,
+          progress: 0,
+          status: FileUploadStatus.failed,
+          error: 'Instance of an exception',
+          refusal: const FileRefusal(FileRefusalReason.pdfNotTaken),
+          isImage: false,
+        ),
       ],
       const [
         ChatContextAttachment(
@@ -411,6 +422,15 @@ void main() {
         context: false,
         status: PlatformNativeChatTrayStatus.failed,
         error: 'Upload failed',
+      ),
+      PlatformNativeChatTrayItem(
+        key: 'file:remote://file-4',
+        name: 'charts.pdf',
+        size: 10,
+        image: false,
+        context: false,
+        status: PlatformNativeChatTrayStatus.failed,
+        error: 'pdfNotTaken',
       ),
       PlatformNativeChatTrayItem(
         key: 'context:ctx-1',
