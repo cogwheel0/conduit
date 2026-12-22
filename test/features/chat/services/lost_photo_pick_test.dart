@@ -17,6 +17,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show
         hermesActiveConnectionIdProvider,
@@ -25,10 +26,12 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:drift/native.dart';
@@ -80,6 +83,31 @@ class _Models extends Models {
   void list(Model model) => state = AsyncData([model]);
 }
 
+/// The accounts saved on this device, and whether one is signed in to.
+final _saved = NotifierProvider<_Value<List<ServerConfig>>, List<ServerConfig>>(
+  () => _Value(const [
+    ServerConfig(id: 'red', name: 'Red', url: 'https://red.example.com'),
+  ]),
+);
+final _signedIn =
+    NotifierProvider<_Value<AuthNavigationState>, AuthNavigationState>(
+      () => _Value(AuthNavigationState.authenticated),
+    );
+
+class _Value<T> extends Notifier<T> {
+  _Value(this.first);
+  final T first;
+  @override
+  T build() => first;
+  void put(T value) => state = value;
+}
+
+class _NoLibreChat extends LibreChatRegistryController {
+  @override
+  Future<LibreChatRegistry> build() async =>
+      const LibreChatRegistry(accounts: []);
+}
+
 class _Isolation extends OpenWebUiAccountStorageIsolation {
   @override
   void build() {}
@@ -96,6 +124,19 @@ class _Uploads extends Fake implements MediaUploadController {
     uploaded.add(invocation.namedArguments[#fileName] as String?);
     return Future<void>.value();
   }
+}
+
+/// A photo in memory: a real file would answer whenever the disk does, and
+/// [settle] could end before it.
+class _Photo extends Fake implements File {
+  _Photo(this.bytes);
+  final int bytes;
+  @override
+  String get path => '/photos/shore.png';
+  @override
+  Future<int> length() async => bytes;
+  @override
+  int lengthSync() => bytes;
 }
 
 /// A photo taken while Android has closed the app behind the camera.
@@ -159,7 +200,19 @@ void main() {
             url: 'https://red.example.com',
           ),
         ),
-        currentUserProvider2.overrideWithValue(null),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'wren',
+            username: 'wren',
+            email: 'wren@example.com',
+            role: 'user',
+          ),
+        ),
+        serverConfigsProvider.overrideWith((ref) async => ref.watch(_saved)),
+        libreChatRegistryProvider.overrideWith(_NoLibreChat.new),
+        primaryAuthNavigationStateProvider.overrideWith(
+          (ref) => ref.watch(_signedIn),
+        ),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
         appDatabaseProvider.overrideWithValue(database),
         apiServiceProvider.overrideWithValue(null),
@@ -184,8 +237,10 @@ void main() {
         if (hermes != null)
           hermesCapabilitiesProvider.overrideWith((ref) async => hermes),
         mediaUploadControllerProvider.overrideWithValue(_Uploads(uploaded)),
-        fileAttachmentServiceProvider.overrideWithValue(
-          FileAttachmentService(),
+        fileAttachmentServiceProvider.overrideWith(
+          (ref) => ref.watch(selectedModelProvider)?.id == 'finch'
+              ? null
+              : FileAttachmentService(),
         ),
         lostPhotosProvider.overrideWithValue(() async {
           askedPlugin++;
@@ -219,15 +274,8 @@ void main() {
     before.dispose();
   }
 
-  Future<LocalAttachment> photo(int bytes) async {
-    final folder = await Directory.systemTemp.createTemp('lost-photo-test');
-    addTearDown(() => folder.delete(recursive: true));
-    final file = File('${folder.path}/shore.png');
-    final open = await file.open(mode: FileMode.write);
-    await open.truncate(bytes);
-    await open.close();
-    return LocalAttachment(file: file, displayName: 'shore.png');
-  }
+  Future<LocalAttachment> photo(int bytes) async =>
+      LocalAttachment(file: _Photo(bytes), displayName: 'shore.png');
 
   List<String> tray(ProviderContainer container) => [
     for (final file in container.read(attachedFilesProvider)) file.fileName,
@@ -256,14 +304,36 @@ void main() {
     check(tray(after)).isEmpty();
   });
 
+  /// The person opens [chat] themselves.
+  void open(ProviderContainer container, Conversation? chat) =>
+      container.read(activeConversationProvider.notifier).set(chat);
+
+  /// Loads what a recovery would otherwise poll for in real time.
+  Future<void> loaded(ProviderContainer container) async {
+    await container.read(activeServerProvider.future);
+    await container.read(modelsProvider.future);
+    await container.read(serverConfigsProvider.future);
+    await container.read(libreChatRegistryProvider.future);
+  }
+
+  /// Lets the recovery get as far as it does by itself.
+  Future<void> settle() async {
+    for (var i = 0; i < 20; i++) {
+      await pumpEventQueue();
+    }
+  }
+
   test('is refused by a model that takes no pictures', () async {
     await closedBehindCamera(chat: harbour);
     lost = [await photo(30)];
     final after = run(model: _blind);
-
-    await after.read(lostPhotoPickProvider);
-
+    await loaded(after);
+    final back = after.read(lostPhotoPickProvider);
+    await settle();
     check(after.read(activeConversationProvider)).isNull();
+
+    open(after, harbour);
+    await back;
     check(tray(after)).isEmpty();
   });
 
@@ -347,17 +417,21 @@ void main() {
       await closedBehindCamera(chat: harbour);
       lost = [await photo(30)];
       final after = run();
-      // Listed already: finding the model takes no wait that would notice.
-      await after.read(modelsProvider.future);
+      // Its model is found with no wait that would notice the person.
+      await loaded(after);
       final back = after.read(lostPhotoPickProvider);
       // Coming to the front is the start, not the person.
       lifecycle(AppLifecycleState.resumed);
 
       use();
-      await back;
-
+      await settle();
       check(after.read(activeConversationProvider)).isNull();
       check(tray(after)).isEmpty();
+
+      // It goes in once they open its chat themselves.
+      open(after, harbour);
+      await back;
+      check(tray(after)).deepEquals(['shore.png']);
     });
   }
 
@@ -403,27 +477,86 @@ void main() {
     check(tray(after)).deepEquals(['shore.png']);
   });
 
-  test('goes into no other box the person moves to', () async {
-    for (final move in <void Function(ProviderContainer)>[
-      (after) => after.read(activeConversationProvider.notifier).set(null),
-      (after) => after
-          .read(selectedModelProvider.notifier)
-          .set(const Model(id: 'finch', name: 'Finch')),
+  test('waits while another box is shown, and goes in once', () async {
+    const finch = Model(id: 'finch', name: 'Finch');
+    void choose(ProviderContainer after, Model model) =>
+        after.read(selectedModelProvider.notifier).set(model);
+    for (final (away, home) in [
+      (
+        (ProviderContainer after) => open(after, null),
+        (ProviderContainer after) => open(after, harbour),
+      ),
+      (
+        (ProviderContainer after) => choose(after, finch),
+        (ProviderContainer after) => choose(after, _heron),
+      ),
     ]) {
       await closedBehindCamera(chat: harbour);
       lost = [await photo(30)];
+      uploaded.clear();
       final after = run();
-      // The last thing set before the photo goes in.
+      await loaded(after);
+      // Right after the last thing set before the photo would go in.
+      final moved = Completer<void>();
       after.listen(isManualModelSelectionProvider, (_, _) {
-        uses['touches the screen']!();
-        scheduleMicrotask(() => move(after));
+        scheduleMicrotask(() {
+          away(after);
+          moved.complete();
+        });
       });
-
-      await after.read(lostPhotoPickProvider);
-
+      final back = after.read(lostPhotoPickProvider);
+      await moved.future;
+      await settle();
       check(tray(after)).isEmpty();
+
+      home(after);
+      await back;
+      check(tray(after)).deepEquals(['shore.png']);
+      away(after);
+      home(after);
+      await settle();
+      check(uploaded).deepEquals(['shore.png']);
     }
   });
+
+  final endings = <String, FutureOr<void> Function(ProviderContainer)>{
+    'its account is signed out of': (after) async {
+      final signedIn = after.read(_signedIn.notifier);
+      signedIn.put(AuthNavigationState.needsLogin);
+      await pumpEventQueue();
+      signedIn.put(AuthNavigationState.authenticated);
+    },
+    'its account is removed': (after) async {
+      final saved = after.read(_saved.notifier);
+      final accounts = after.read(_saved);
+      saved.put(const []);
+      await pumpEventQueue();
+      saved.put(accounts);
+    },
+    'a newer picker is opened': (after) {
+      camera = () async => null;
+      return FileAttachmentService().takePhoto();
+    },
+  };
+  for (final MapEntry(key: name, value: end) in endings.entries) {
+    test('is dropped for good when $name', () async {
+      await closedBehindCamera(chat: harbour);
+      lost = [await photo(30)];
+      final after = run();
+      await loaded(after);
+      final back = after.read(lostPhotoPickProvider);
+      uses['touches the screen']!();
+      await settle();
+
+      await end(after);
+      open(after, harbour);
+      await back;
+
+      check(tray(after)).isEmpty();
+      check(PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick))
+          .isFalse();
+    });
+  }
 
   test('is refused when the models are read again and it takes no pictures '
       'any more', () async {

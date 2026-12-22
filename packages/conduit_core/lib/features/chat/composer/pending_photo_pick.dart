@@ -7,6 +7,8 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show AuthNavigationState;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show modelTakesPictures;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
@@ -14,7 +16,9 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesActiveConnectionIdProvider;
+    show hermesActiveConnectionIdProvider, hermesConnectionsProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatRegistryProvider;
 import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -22,6 +26,8 @@ import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAuthNavigationStateProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// The message box a photo picker was opened for, kept while it is open:
@@ -127,7 +133,7 @@ final class PendingPhotoPick {
     }
   }
 
-  /// Whether no picker has opened since this one.
+  /// Whether the photo is still to go in: no picker has opened since.
   bool get isNoted => PreferencesStore.getString(_key) == _record;
 
   /// What the last run left behind; null when there is none, or it is too
@@ -191,6 +197,55 @@ final class PendingPhotoPick {
         context.scope == scope &&
         context.chatId == chatId &&
         _storageOf(active) == storage;
+  }
+
+  /// Lets go of this pick for good once its account is signed out of or
+  /// removed, for as long as [ref] lives.
+  void endWithAccount(Ref ref) {
+    // Not [Ref.listen]: a provider that is only read has its listeners
+    // paused.
+    final watch = ref.container.listen<bool>(_keptProvider(this), (_, kept) {
+      if (!kept && isNoted) unawaited(note(null).catchError((Object _) {}));
+    }, fireImmediately: true);
+    ref.onDispose(watch.close);
+  }
+
+  static final _keptProvider = Provider.autoDispose
+      .family<bool, PendingPhotoPick>(
+        (ref, pick) => pick._accountKept(ref.watch),
+      );
+
+  /// Waits until this message box is shown ([isShown]), whoever opens it: for
+  /// as long as the app runs, if need be.
+  Future<void> shown(Ref ref) async {
+    final shown = Completer<void>();
+    final watch = ref.container.listen<bool>(_shownProvider(this), (_, now) {
+      if (now && !shown.isCompleted) shown.complete();
+    }, fireImmediately: true);
+    await shown.future;
+    watch.close();
+  }
+
+  static final _shownProvider = Provider.autoDispose
+      .family<bool, PendingPhotoPick>((ref, pick) => pick.isShown(ref.watch));
+
+  bool _accountKept(ComposerDraftRead read) {
+    if (backend == 'hermes') {
+      return read(hermesConnectionsProvider).any((c) => c.id == account);
+    }
+    // A Direct connection alone names no user, and has none to sign out.
+    if (principal.isNotEmpty &&
+        read(primaryAuthNavigationStateProvider) ==
+            AuthNavigationState.needsLogin) {
+      return false;
+    }
+    final openWebUi = read(serverConfigsProvider).value;
+    final libreChat = read(libreChatRegistryProvider).value;
+    return openWebUi == null ||
+        libreChat == null ||
+        account == 'local' ||
+        openWebUi.any((saved) => saved.id == account) ||
+        libreChat.accounts.any((saved) => saved.id == account);
   }
 
   /// Waits after a start until chat can be used in this pick's account. False

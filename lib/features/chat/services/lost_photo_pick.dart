@@ -38,12 +38,14 @@ final lostPhotosProvider = Provider<Future<List<LocalAttachment>?> Function()>(
 );
 
 /// Read once at launch: puts a photo picked while Android had closed the app
-/// into the message box it was picked for. Never sends it, and says nothing
-/// when it cannot.
+/// into the message box it was picked for: opened by itself while the person
+/// has done nothing, else when they next show it in this run. Never sends it,
+/// and says nothing when it cannot.
 final lostPhotoPickProvider = Provider<Future<void>>((ref) async {
   if (defaultTargetPlatform != TargetPlatform.android) return;
   final pick = PendingPhotoPick.left();
   if (pick == null) return;
+  pick.endWithAccount(ref);
   try {
     await _bringBack(ref, pick, _holdUntilUsed(ref));
   } catch (error) {
@@ -107,39 +109,48 @@ Future<List<LocalAttachment>> _photosOnceCopied(
 
 Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
   final photos = await _photosOnceCopied(ref, pick);
-  if (!ref.mounted) return;
-  if (pick.isNoted) await PendingPhotoPick.note(null);
-  if (photos.isEmpty || !await pick.accountReady(ref)) return;
-
-  // All that can refuse the photo comes before its chat is opened.
+  // Converted, and refused, before its chat is opened.
   final ready = [for (final photo in photos) await compressPickedImage(photo)];
+  var fits = ready.isNotEmpty;
   for (final photo in ready) {
-    if (await photo.file.length() > maxPickedImageBytes) return;
+    fits = fits && await photo.file.length() <= maxPickedImageBytes;
   }
-  if (!ref.mounted) return;
-  await pick.show(ref, hold, ref.read(conversationSelectionProvider.notifier));
-  // The list may have been read again while the chat loaded.
-  final model = await modelForId(ref.read, pick.modelId);
-  if (model == null ||
-      !await modelTakesPictures(ref.read, model) ||
-      !ref.mounted ||
-      ref.read(fileAttachmentServiceProvider) == null) {
-    return;
+  if (fits && await pick.accountReady(ref)) {
+    await pick.show(
+      ref,
+      hold,
+      ref.read(conversationSelectionProvider.notifier),
+    );
   }
-
-  final uploads = ref.read(mediaUploadControllerProvider);
-  await acceptPickedAttachments(
-    ready,
-    convertImages: false,
-    // Its own box, whoever opened it.
-    owns: () => ref.mounted && pick.isShown(ref.read),
-    addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
-    upload: (attachment, size) => uploads.upload(
-      filePath: attachment.file.path,
-      fileName: attachment.displayName,
-      fileSize: size,
-    ),
-  );
+  // Else it goes in when the person shows its message box themselves.
+  while (fits && ref.mounted && pick.isNoted) {
+    await pick.shown(ref);
+    // The list may have been read again since the chat was opened.
+    final model = await modelForId(ref.read, pick.modelId);
+    final taken = model != null && await modelTakesPictures(ref.read, model);
+    if (!ref.mounted) return;
+    // The service is that of the model shown, which may be another by now.
+    if (!taken ||
+        pick.isShown(ref.read) &&
+            ref.read(fileAttachmentServiceProvider) == null) {
+      break;
+    }
+    final uploads = ref.read(mediaUploadControllerProvider);
+    final attached = await acceptPickedAttachments(
+      ready,
+      convertImages: false,
+      owns: () => ref.mounted && pick.isNoted && pick.isShown(ref.read),
+      addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
+      upload: (attachment, size) => uploads.upload(
+        filePath: attachment.file.path,
+        fileName: attachment.displayName,
+        fileSize: size,
+      ),
+    );
+    // Refused where it belongs, it is not asked again.
+    if (attached || pick.isShown(ref.read)) break;
+  }
+  if (ref.mounted && pick.isNoted) await PendingPhotoPick.note(null);
 }
 
 void _logFailure(String event, Object error) => DebugLogger.warning(
