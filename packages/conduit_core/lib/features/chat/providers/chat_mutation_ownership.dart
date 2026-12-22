@@ -151,26 +151,10 @@ void _requireChatMutationOpenWebUiAuthSession(
   }
 }
 
-/// Whether [token]'s chat is still the active one, in the same context.
-///
-/// With [bySession] an Open WebUI context is its auth session alone, for work
-/// that itself follows the session: a new route or new proxy cookies rebuild
-/// the client, and take the database away for a moment, within one.
-bool chatMutationTokenStillActive(
-  dynamic ref,
-  ChatMutationOwnerToken token, {
-  bool bySession = false,
-}) {
+bool chatMutationTokenStillActive(dynamic ref, ChatMutationOwnerToken token) {
   if (token.usesOpenWebUiContext &&
-      ((!bySession &&
-              (!identical(
-                    _readAppDatabaseOrNull(ref),
-                    token.openWebUiDatabase,
-                  ) ||
-                  !identical(
-                    _readApiServiceOrNull(ref),
-                    token.openWebUiApi,
-                  ))) ||
+      (!identical(_readAppDatabaseOrNull(ref), token.openWebUiDatabase) ||
+          !identical(_readApiServiceOrNull(ref), token.openWebUiApi) ||
           !identical(
             _readOpenWebUiAuthSessionEpoch(ref),
             token.openWebUiAuthSessionEpoch,
@@ -189,17 +173,13 @@ bool chatMutationTokenStillActive(
   if (!token.usesOpenWebUiContext) {
     return false;
   }
-  final ActiveConversationInPlaceRemap? remap = ref.read(
-    activeConversationInPlaceRemapProvider,
-  );
+  final remap = ref.read(activeConversationInPlaceRemapProvider);
   return _openWebUiRemapMatchesOwner(
         remap,
         fromId: origin.id,
         toId: current.id,
-        database: bySession
-            ? remap?.openWebUiDatabase
-            : token.openWebUiDatabase,
-        api: bySession ? remap?.openWebUiApi : token.openWebUiApi,
+        database: token.openWebUiDatabase,
+        api: token.openWebUiApi,
         authSessionEpoch: token.openWebUiAuthSessionEpoch,
       ) &&
       chatMutationOwnerScopeForConversation(current) ==

@@ -971,6 +971,7 @@ class _RemappingSyncEngine extends _PersistingSyncEngine {
   _RemappingSyncEngine(super.db, super.api, {required this.remapOnDrain});
 
   final bool remapOnDrain;
+  void Function()? whileDraining;
   final _remaps = StreamController<RemapEvent>.broadcast(sync: true);
 
   @override
@@ -978,6 +979,7 @@ class _RemappingSyncEngine extends _PersistingSyncEngine {
 
   @override
   Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
+    whileDraining?.call();
     if (remapOnDrain) await landCreation();
   }
 
@@ -6955,17 +6957,22 @@ void main() {
           });
         }
 
-        test('is titled after the scope of its call has closed', () async {
-          final api = _VoiceMetadataApi();
-          final scope = ChatSessionScope.open(opened(api));
-          const model = Model(id: 'model-1', name: 'Model 1');
-          scope.container.read(selectedModelProvider.notifier).set(model);
-          api.answering['title'] = scope.dispose;
-          await say(scope.container);
-          await api.tagAsked.future;
+        for (final draining in [true, false]) {
+          test('is saved, and titled, though the scope of its call closed '
+              'while ${draining ? 'it was sent' : 'the model wrote'}', () async {
+            final api = _VoiceMetadataApi();
+            final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
+            final scope = ChatSessionScope.open(opened(api, engine: engine));
+            const model = Model(id: 'model-1', name: 'Model 1');
+            scope.container.read(selectedModelProvider.notifier).set(model);
+            if (draining) engine.whileDraining = scope.dispose;
+            if (!draining) api.answering['title'] = scope.dispose;
+            await say(scope.container);
+            await made;
 
-          check(api.renamed).deepEquals([('server-chat', 'Weekend in Oslo')]);
-        });
+            check(api.renamed).deepEquals([('server-chat', 'Weekend in Oslo')]);
+          });
+        }
       });
 
       test('an existing chat is admitted with its stored settings and replays them', () async {

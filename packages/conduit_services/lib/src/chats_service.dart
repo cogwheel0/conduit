@@ -80,6 +80,8 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
         OpenWebUiNotConnectedException,
+        openChatAskedFor,
+        openWebUiAccountGone,
         sendInOpenWebUiSession,
         untilOpenWebUiClientBack;
 import 'package:conduit_core/models/chat_comparison.dart';
@@ -1434,7 +1436,7 @@ final class ChatsService {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
       final session = _container.read(openWebUiAuthSessionEpochProvider);
-      final pinned = await _onServer(
+      final sentAs = await _onServer(
         id,
         'the chat was pinned',
         (api, id) => api.pinConversation(id, value),
@@ -1443,7 +1445,12 @@ final class ChatsService {
         taken: (database, id) =>
             database.chatsDao.updateEnvelope(id, pinned: Value(value)),
       );
-      _onOpenChat(pinned, session, (open) => open.copyWith(pinned: value));
+      _onOpenChat(
+        id,
+        sentAs,
+        session,
+        (open) => open.copyWith(pinned: value),
+      );
     }
     return _refresh();
   }
@@ -1467,16 +1474,21 @@ final class ChatsService {
     // The chat the app shows leaves the screen by the core's rule, as the
     // sidebar's archive leaves it; brought back, it stays, unarchived.
     final session = _container.read(openWebUiAuthSessionEpochProvider);
-    var archived = id;
+    var sentAs = id;
     await archiveOpenWebUiConversation(_container, id, value, () async {
-      archived = await _onServer(
+      return sentAs = await _onServer(
         id,
         'the chat was archived',
         (api, id) => api.archiveConversation(id, value),
       );
     });
     if (!value) {
-      _onOpenChat(archived, session, (open) => open.copyWith(archived: false));
+      _onOpenChat(
+        id,
+        sentAs,
+        session,
+        (open) => open.copyWith(archived: false),
+      );
     }
   }
 
@@ -2376,6 +2388,7 @@ final class ChatsService {
       );
     }
     try {
+      _refuseSignedOut();
       final session = _container.read(openWebUiAuthSessionEpochProvider);
       final GeneratedConversationTitle generated;
       try {
@@ -3179,22 +3192,25 @@ final class ChatsService {
     );
   }
 
-  /// Refuses as [_api] does while signed out. While the server's
-  /// configuration is read again there is no client either: the core waits
-  /// for that one.
+  /// Refuses while signed out. An account that is only without a client goes
+  /// on: the core waits for that one, or says there is no connection.
   void _refuseSignedOut() {
-    if (!_container.read(activeServerProvider).isLoading) _api;
-  }
-
-  ApiService get _api {
-    final api = _container.read(apiServiceProvider);
-    if (api == null) {
+    if (openWebUiAccountGone(_container)) {
       throw const RpcError(
         code: ConduitErrorCodes.unauthenticated,
         debugMessage: 'sign in before changing a conversation',
       );
     }
-    return api;
+  }
+
+  /// The account's client, for a request that does not wait for one.
+  ApiService get _api {
+    _refuseSignedOut();
+    return _container.read(apiServiceProvider) ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.connectionFailed,
+          debugMessage: 'the account has no connection',
+        ));
   }
 
   /// Re-reads the list after a server write.

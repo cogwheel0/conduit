@@ -8,6 +8,7 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider, directLocalDatabaseProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -75,6 +76,9 @@ void main() {
         foldersProvider.overrideWith(NoFolders.new),
         modelsProvider.overrideWith(NoModels.new),
         currentUserProvider2.overrideWithValue(null),
+        selectedModelProvider.overrideWithValue(
+          const Model(id: 'picked', name: 'Picked'),
+        ),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
         ),
@@ -308,30 +312,87 @@ void main() {
     });
   }
 
-  test('the open chat is no longer archived once brought back under the id '
-      'its server gave it meanwhile', () async {
-    await stored('local:seeds');
-    final remapper = IdRemapper(db);
-    addTearDown(remapper.dispose);
-    await remapper.remapChat(
-      localId: 'local:seeds',
-      serverId: 'srv-chat',
-      serverCreatedAt: 1,
-      serverUpdatedAt: 1,
-    );
-    openChat('local:seeds', archived: true);
-    loseClient();
+  // A chat made here gets its server's id, which only the account's database
+  // tells, and that is away with the client.
+  for (final (where, moved, opened) in [
+    ('is open under its new id already', 'srv-chat', null),
+    ('moves to its new id on screen meanwhile', 'local:seeds', 'srv-chat'),
+    ('made way for another meanwhile', 'local:seeds', 'srv-other'),
+  ]) {
+    for (final (name, change, shown)
+        in <
+          (
+            String,
+            Future<void> Function(),
+            Object? Function(Conversation? open),
+          )
+        >[
+          (
+            'renamed',
+            () => chats.rename('local:seeds', 'Seed swap'),
+            (open) => open?.title == 'Seed swap',
+          ),
+          (
+            'given a generated title',
+            () => chats.generateTitle('local:seeds'),
+            (open) => open?.title == 'Seed swap',
+          ),
+          (
+            'moved',
+            () => chats.move(
+              const MoveChat(chatId: 'local:seeds', folderId: 'folder-seeds'),
+            ),
+            (open) => open?.folderId == 'folder-seeds',
+          ),
+          (
+            'pinned',
+            () => chats.setPinned('local:seeds', value: true),
+            (open) => open?.pinned,
+          ),
+          (
+            'archived',
+            () => chats.setArchived('local:seeds', value: true),
+            (open) => open == null,
+          ),
+          (
+            'brought back',
+            () => chats.setArchived('local:seeds', value: false),
+            (open) => open?.archived == false,
+          ),
+        ]) {
+      test('a chat $name by its old id without a client, which $where, is '
+          'followed on screen, and no other is', () async {
+        await stored('local:seeds');
+        final remapper = IdRemapper(db);
+        addTearDown(remapper.dispose);
+        await remapper.remapChat(
+          localId: 'local:seeds',
+          serverId: 'srv-chat',
+          serverCreatedAt: 1,
+          serverUpdatedAt: 1,
+        );
+        final archived = name == 'brought back';
+        openChat(moved, archived: archived);
+        loseClient();
 
-    final changing = chats.setArchived('local:seeds', value: false);
-    await pumpEventQueue();
-    openChat('srv-chat', archived: true);
-    rebuild();
-    configRead.complete(null);
-    await changing;
+        final changing = change();
+        await pumpEventQueue();
+        if (opened != null) openChat(opened, archived: archived);
+        rebuild();
+        configRead.complete(null);
+        await changing;
 
-    expect(rebuilt.toggles, ['archive srv-chat']);
-    expect(container.read(activeConversationProvider)?.archived, isFalse);
-  });
+        final open = container.read(activeConversationProvider);
+        final other = opened == 'srv-other';
+        expect(shown(open), !other);
+        if (other) expect(open?.id, 'srv-other');
+        if (name == 'given a generated title') {
+          // The model picked in the chat, when it is the open one.
+          expect(rebuilt.titledBy, other ? 'llama3' : 'picked');
+        }
+      });
+    }
+  }
 
   test('a pin the server took is stored though the session changed as it '
       'did', () async {
@@ -379,38 +440,61 @@ void main() {
     expect(db.chatsDao.envelopeChangedSince('srv-chat', since), isTrue);
   });
 
-  for (final (name, change) in <(String, Future<void> Function())>[
-    ('rename', () => chats.rename('srv-chat', 'Seed swap')),
+  /// Every change of an Open WebUI chat made on its server.
+  final changes = <(String, Future<void> Function(String id))>[
+    ('rename', (id) => chats.rename(id, 'Seed swap')),
     (
       'move',
-      () => chats.move(
-        const MoveChat(chatId: 'srv-chat', folderId: 'folder-seeds'),
-      ),
+      (id) => chats.move(MoveChat(chatId: id, folderId: 'folder-seeds')),
     ),
-    ('pin', () => chats.setPinned('srv-chat', value: true)),
-    ('archive', () => chats.setArchived('srv-chat', value: true)),
-    ('generated title', () => chats.generateTitle('srv-chat')),
-  ]) {
-    test('the $name of an account whose client does not come back is refused '
-        'as not connected', () async {
-      loseClient();
+    ('pin', (id) => chats.setPinned(id, value: true)),
+    ('archive', (id) => chats.setArchived(id, value: true)),
+    ('generated title', (id) => chats.generateTitle(id)),
+    ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
+    ('delete', (id) => chats.delete(id)),
+  ];
 
-      final refused = expectLater(
-        change(),
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.connectionFailed,
-          ),
+  // Without a client the account may be out of reach or signed out of.
+  for (final (state, before, after, code)
+      in <(String, void Function(), void Function(), String)>[
+        (
+          'while its configuration, read again, brings no client',
+          () {},
+          () => configRead.complete(asked.serverConfig),
+          ConduitErrorCodes.connectionFailed,
         ),
-      );
-      await pumpEventQueue();
-      configRead.complete(asked.serverConfig);
-      await refused;
+        (
+          'once its configuration could not be read',
+          () => configRead.completeError(StateError('locked')),
+          () {},
+          ConduitErrorCodes.connectionFailed,
+        ),
+        (
+          'once it is signed out of',
+          () => configRead.complete(null),
+          () {},
+          ConduitErrorCodes.unauthenticated,
+        ),
+      ]) {
+    for (final (name, change) in changes) {
+      test('the $name of an account without a client is refused as $code '
+          '$state', () async {
+        loseClient();
+        container.listen(activeServerProvider, (_, _) {});
+        before();
+        await pumpEventQueue();
 
-      expect(asked.toggles, isEmpty);
-    });
+        final refused = expectLater(
+          change('srv-chat'),
+          throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
+        );
+        await pumpEventQueue();
+        after();
+        await refused;
+
+        expect(asked.toggles, isEmpty);
+      });
+    }
   }
 
   test('a batch moves nothing more once the account changed', () async {

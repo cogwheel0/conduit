@@ -1,5 +1,7 @@
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -22,6 +24,15 @@ final class OpenWebUiNotConnectedException implements Exception {
 
   @override
   String toString() => 'No connection to the Open WebUI account';
+}
+
+/// Whether the Open WebUI account has no server any more: signed out of, or
+/// another kind of account in its place. Without a client alone it may only be
+/// out of reach: its server's configuration is being read, or could not be.
+bool openWebUiAccountGone(dynamic ref) {
+  if (ref.read(apiServiceProvider) != null) return false;
+  final AsyncValue<ServerConfig?> server = ref.read(activeServerProvider);
+  return !server.isLoading && !server.hasError && server.value == null;
 }
 
 const _reloadWait = Duration(seconds: 5);
@@ -52,9 +63,7 @@ Future<T> sendInOpenWebUiSession<T>(
     final AsyncValue<ServerConfig?> server = ref.read(activeServerProvider);
     if (reloads == _reloads || !server.isLoading) {
       if (api == null) {
-        final gone =
-            !server.isLoading && !server.hasError && server.value == null;
-        throw gone
+        throw openWebUiAccountGone(ref)
             ? const OpenWebUiAccountChangedException()
             : const OpenWebUiNotConnectedException();
       }
@@ -70,27 +79,61 @@ Future<T> sendInOpenWebUiSession<T>(
 }
 
 /// Waits, as a request would, for the client that a reload of the server's
-/// configuration brings back. The account's database is gone for that moment
-/// too, so a change started then waits before it reads either. Waits for
-/// nothing when there is a client, or none is on its way.
+/// configuration brings back: what a change that finds no client starts with.
+/// The account's database is gone for that moment too, so the change waits
+/// before it reads either.
 ///
 /// Gives the raw id chat [rawId] goes by then: a chat made here may have its
 /// server's id by now, which only that database tells ([currentChatId]).
-/// Throws as a request would ([sendInOpenWebUiSession]).
+/// Throws as a request would ([sendInOpenWebUiSession]), at once when no
+/// client is on its way.
 Future<String> untilOpenWebUiClientBack(
   dynamic ref,
   Object session,
   String rawId,
 ) async {
-  final AsyncValue<ServerConfig?> server = ref.read(activeServerProvider);
-  if (ref.read(apiServiceProvider) == null && server.isLoading) {
-    await sendInOpenWebUiSession(ref, session, (_) async {});
-  }
+  await sendInOpenWebUiSession(ref, session, (_) async {});
   final id = await currentChatId(ref, rawId);
   if (!identical(session, ref.read(openWebUiAuthSessionEpochProvider))) {
     throw const OpenWebUiAccountChangedException();
   }
   return id;
+}
+
+/// The open chat as it is now, when it is the Open WebUI chat a change was
+/// asked for as [asked] and went by [now]: a chat made here may have got its
+/// server's id since, on screen or only in the database. Null when another
+/// chat is open, or once [session], the change's, has ended.
+Conversation? openChatAskedFor(
+  dynamic ref,
+  Object session, {
+  required String asked,
+  required String now,
+}) {
+  final open = ref.read(activeConversationProvider) as Conversation?;
+  if (open == null ||
+      !identical(session, ref.read(openWebUiAuthSessionEpochProvider))) {
+    return null;
+  }
+  bool shows(String rawId) => conversationMatchesScopedId(
+    open,
+    ChatStorageIdentity(
+      rawId: rawId,
+      storage: ChatStorageKind.openWebUi,
+    ).scopedId,
+  );
+  final ids = {ChatStorageIdentity.parse(asked).rawId, now};
+  if (ids.any(shows)) return open;
+  final ActiveConversationInPlaceRemap? moved = ref.read(
+    activeConversationInPlaceRemapProvider,
+  );
+  return moved != null &&
+          moved.namespace == ActiveConversationRemapNamespace.openWebUi &&
+          identical(moved.openWebUiAuthSessionEpoch, session) &&
+          ids.contains(moved.fromId) &&
+          shows(moved.toId)
+      ? open
+      : null;
 }
 
 /// [sendInOpenWebUiSession] for a [request] bound to the client's

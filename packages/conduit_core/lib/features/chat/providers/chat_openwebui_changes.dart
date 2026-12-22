@@ -82,9 +82,6 @@ Future<T> _changeOpenWebUiChat<T>(
   if (_readProvider(ref, apiServiceProvider) == null) {
     rawId = await untilOpenWebUiClientBack(ref, session, rawId);
   }
-  if (_readProvider(ref, apiServiceProvider) == null) {
-    throw Exception('No API service available');
-  }
   // A chat of another store can have the same id.
   final scopedId = ChatStorageIdentity(
     rawId: rawId,

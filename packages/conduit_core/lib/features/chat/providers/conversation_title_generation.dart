@@ -12,7 +12,6 @@ import 'package:conduit_core/features/chat/services/chat_title_generation.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -71,7 +70,6 @@ Future<GeneratedConversationTitle> generateConversationTitle(
       rawConversationId,
     );
   }
-  if (ref.read(apiServiceProvider) == null) throw StateError('No API service');
   bool current() =>
       identical(session, ref.read(openWebUiAuthSessionEpochProvider));
   Future<T> send<T>(
@@ -103,9 +101,13 @@ Future<GeneratedConversationTitle> generateConversationTitle(
   try {
     var modelId = selectedModelId;
     if (modelId == null) {
-      final active = ref.read(activeConversationProvider) as Conversation?;
-      if (active != null &&
-          conversationMatchesScopedId(active, conversationId)) {
+      final open = openChatAskedFor(
+        ref,
+        session,
+        asked: conversationId,
+        now: rawConversationId,
+      );
+      if (open != null) {
         modelId = (ref.read(selectedModelProvider) as Model?)?.id;
       }
     }
