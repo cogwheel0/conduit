@@ -359,9 +359,13 @@ final class LibreChatStreamClient {
         options: Options(headers: _protocolHeader),
       );
       final data = response.data;
-      return data is Map
-          ? Map<String, dynamic>.from(data)
-          : const <String, dynamic>{'active': false};
+      // A captive portal's page, or a proxy's, says nothing of the reply.
+      if (data is! Map) {
+        throw const LibreChatApiException(
+          message: 'The LibreChat server sent an unexpected reply.',
+        );
+      }
+      return Map<String, dynamic>.from(data);
     } on DioException catch (error) {
       if (error.response?.statusCode == 404) {
         return const <String, dynamic>{'active': false};

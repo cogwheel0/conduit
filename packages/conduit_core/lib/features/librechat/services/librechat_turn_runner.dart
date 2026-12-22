@@ -81,8 +81,8 @@ final class LibreChatTurnFinished extends LibreChatTurnUpdate {
   final bool aborted;
 
   /// Following gave up after [LibreChatTurnRunner.maxReconnects] dropped
-  /// connections, and the server did not say it is still writing the reply:
-  /// nothing says the reply finished either.
+  /// connections, and the server says it no longer writes the reply: nothing
+  /// says how the reply ended.
   final bool lostTrack;
 }
 
@@ -102,9 +102,11 @@ final class LibreChatTurnFailed extends LibreChatTurnUpdate {
 /// subscription that drops is picked up again with `resume`, which starts
 /// from the server's snapshot. Once [maxReconnects] tries in a row brought
 /// nothing new, the server is asked before each further one whether it still
-/// writes the reply. When it does not, or cannot say, the turn ends as
+/// writes the reply. When it does not, the turn ends as
 /// [LibreChatTurnFinished] without a frame: the server still saves the
-/// reply, so fetching the conversation recovers it.
+/// reply, so fetching the conversation recovers it. When it cannot be asked
+/// (offline, or the server is down), the reply is neither over nor failed,
+/// and following goes on until it can, or the turn is cancelled.
 final class LibreChatTurnRunner {
   LibreChatTurnRunner(
     this._streams, {
@@ -264,7 +266,7 @@ final class LibreChatTurnRunner {
       } else {
         // A long think or tool call sends nothing, and a proxy that drops
         // quiet connections can use up every try while the reply goes on.
-        var status = const <String, dynamic>{};
+        Map<String, dynamic>? status;
         try {
           status = await _streams.status(
             conversationId,
@@ -285,9 +287,10 @@ final class LibreChatTurnRunner {
         if (_cancelled) return;
         // Active proves nothing unless both sides name the generation: it
         // may be a newer turn's.
-        if (status['active'] != true ||
-            generationCreatedAt == null ||
-            status['createdAt'] != generationCreatedAt) {
+        if (status != null &&
+            (status['active'] != true ||
+                generationCreatedAt == null ||
+                status['createdAt'] != generationCreatedAt)) {
           yield LibreChatTurnFinished(
             conversationId: conversationId,
             lostTrack: true,
@@ -296,19 +299,21 @@ final class LibreChatTurnRunner {
         }
         // The stream may never get as far as its snapshot, and the run may
         // wait for the user: the status carries the same one.
-        final snapshot = status['resumeState'];
-        yield* Stream.fromIterable(
-          _snapshot(
-            reducer,
-            LibreChatStreamSync(
-              resumeState: {
-                if (snapshot is Map) ...Map<String, dynamic>.from(snapshot),
-                'pendingAction': status['pendingAction'],
-              },
-              pendingEvents: const [],
+        if (status != null) {
+          final snapshot = status['resumeState'];
+          yield* Stream.fromIterable(
+            _snapshot(
+              reducer,
+              LibreChatStreamSync(
+                resumeState: {
+                  if (snapshot is Map) ...Map<String, dynamic>.from(snapshot),
+                  'pendingAction': status['pendingAction'],
+                },
+                pendingEvents: const [],
+              ),
             ),
-          ),
-        );
+          );
+        }
       }
       await _wait(Duration(milliseconds: 500 * (1 << (failures - 1))));
       if (_cancelled) return;
