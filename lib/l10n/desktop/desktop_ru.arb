@@ -2253,6 +2253,8 @@
   "desktopAccountApiKeyDeleteTitle": "Удалить ключ API?",
   "desktopAccountApiKeyDeleteMessage": "Текущий ключ API будет отозван.",
   "desktopAccountApiKeyCreated": "Ключ API создан.",
+  "desktopAccountApiKeySignInAgain": "Чтобы создать ключ API, сначала войдите снова. Open WebUI разрешает это только в течение нескольких минут после входа.",
+  "desktopAccountApiKeySignInAgainSso": "Если вы входите через SSO и это повторяется, ваш провайдер не подтверждает время входа. Войдите с паролем, если он есть у вашего аккаунта, или создайте ключ в Open WebUI в браузере, подтвердив создание ключа в приложении-аутентификаторе, если вы им пользуетесь.",
   "desktopAccountApiKeyDeleted": "Ключ API удалён.",
   "desktopAccountApiKeyShownOnce": "Скопируйте этот ключ сейчас. Он больше не будет показан.",
   "desktopAccountApiKeyHintNote": "Этот сервер показывает ключ API только при его создании. Чтобы получить ключ, который можно скопировать, создайте новый.",

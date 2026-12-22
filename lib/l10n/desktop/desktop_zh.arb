@@ -2253,6 +2253,8 @@
   "desktopAccountApiKeyDeleteTitle": "删除 API 密钥？",
   "desktopAccountApiKeyDeleteMessage": "这会吊销当前的 API 密钥。",
   "desktopAccountApiKeyCreated": "已创建 API 密钥。",
+  "desktopAccountApiKeySignInAgain": "要创建 API 密钥，请先重新登录。Open WebUI 只允许在登录后的几分钟内执行此操作。",
+  "desktopAccountApiKeySignInAgainSso": "如果你使用 SSO 登录且一直出现此提示，说明你的提供商未确认你的登录时间。如果你的账户有密码，请改用密码登录；或者在浏览器中的 Open WebUI 里创建密钥，如果你使用身份验证器应用，请用它确认。",
   "desktopAccountApiKeyDeleted": "已删除 API 密钥。",
   "desktopAccountApiKeyShownOnce": "请立即复制此密钥，之后将不再显示。",
   "desktopAccountApiKeyHintNote": "此服务器仅在创建 API 密钥时显示它。如需可复制的密钥，请创建新密钥。",

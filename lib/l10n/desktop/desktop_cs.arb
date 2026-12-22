@@ -2253,6 +2253,8 @@
   "desktopAccountApiKeyDeleteTitle": "Smazat klíč API?",
   "desktopAccountApiKeyDeleteMessage": "Tím se aktuální klíč API zneplatní.",
   "desktopAccountApiKeyCreated": "Klíč API byl vytvořen.",
+  "desktopAccountApiKeySignInAgain": "Chcete-li vytvořit klíč API, nejprve se znovu přihlaste. Open WebUI to povoluje jen během několika minut po přihlášení.",
+  "desktopAccountApiKeySignInAgainSso": "Pokud se přihlašujete přes SSO a děje se to opakovaně, váš poskytovatel nepotvrzuje, kdy jste se přihlásili. Pokud má váš účet heslo, přihlaste se místo toho heslem, nebo klíč vytvořte v Open WebUI v prohlížeči a potvrďte to ověřovací aplikací, pokud ji používáte.",
   "desktopAccountApiKeyDeleted": "Klíč API byl smazán.",
   "desktopAccountApiKeyShownOnce": "Zkopírujte si tento klíč hned. Znovu se už nezobrazí.",
   "desktopAccountApiKeyHintNote": "Tento server zobrazí klíč API jen při jeho vytvoření. Pokud potřebujete klíč, který lze zkopírovat, vytvořte nový.",

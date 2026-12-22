@@ -2253,6 +2253,8 @@
   "desktopAccountApiKeyDeleteTitle": "API キーを削除しますか？",
   "desktopAccountApiKeyDeleteMessage": "現在の API キーが無効になります。",
   "desktopAccountApiKeyCreated": "API キーを作成しました。",
+  "desktopAccountApiKeySignInAgain": "API キーを作成するには、先にもう一度サインインしてください。Open WebUI では、サインインしてから数分以内しか作成できません。",
+  "desktopAccountApiKeySignInAgainSso": "SSO でサインインしていてこの表示が繰り返される場合、サインインした時刻をプロバイダーが確認していません。アカウントにパスワードがある場合は代わりにパスワードでサインインするか、ブラウザの Open WebUI でキーを作成してください。認証アプリを使用している場合は、認証アプリで確認します。",
   "desktopAccountApiKeyDeleted": "API キーを削除しました。",
   "desktopAccountApiKeyShownOnce": "このキーを今すぐコピーしてください。再び表示されることはありません。",
   "desktopAccountApiKeyHintNote": "このサーバーは API キーを作成時にのみ表示します。コピーできるキーが必要な場合は、新しいキーを作成してください。",
