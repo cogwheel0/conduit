@@ -149,7 +149,7 @@ extension on PushCoordinator {
   ) async {
     // Whether this read shows the plugin and Hermes still push `waiting`.
     var waiting = false;
-    // A setup running during the read has the newer answer, or will.
+    // A setup or an install during the read has the newer answer, or will.
     final runner = _runner(target.scope);
     final setUps = runner.setUps;
     var superseded = runner.lock.locked;
@@ -237,7 +237,9 @@ String? _version(PushProbe? probe, String? read, String? stored) =>
 /// The plugin version that runs after [probe], over the [stored] one: none
 /// once Hermes says it doesn't run the plugin ([_version] otherwise).
 String? _running(PushProbe? probe, String? stored) => switch (probe?.outcome) {
-  PushProbeOutcome.needsHermesPlugin || PushProbeOutcome.restartHermes => null,
+  PushProbeOutcome.needsHermesPlugin ||
+  PushProbeOutcome.restartHermes ||
+  PushProbeOutcome.serverTooOld => null,
   _ => _version(probe, probe?.pluginVersion, stored),
 };
 
@@ -273,6 +275,41 @@ extension PushCoordinatorHermesUnwatch on PushCoordinator {
 }
 
 extension PushCoordinatorPluginVersions on PushCoordinator {
+  /// [target]'s record once [probe] is in. A Hermes that didn't run the
+  /// plugin may have lost the subscription with it, so what was verified
+  /// before no longer counts: the setup that finds the plugin back
+  /// subscribes and tests again, whoever starts it.
+  PushSubscriptionRecord _recordAfter(PushTarget target, PushProbe? probe) {
+    final record = _record(target.scope);
+    if (record.verifiedAt == null ||
+        (probe?.outcome != PushProbeOutcome.needsHermesPlugin &&
+            probe?.outcome != PushProbeOutcome.restartHermes)) {
+      return record;
+    }
+    final unverified = record.copyWith(clearVerifiedAt: true);
+    unawaited(_saveRecord(target.scope, unverified));
+    return unverified;
+  }
+
+  /// An install the person confirmed begins: what a page asked before it no
+  /// longer counts.
+  void _installBegins(String scope) {
+    _runner(scope).setUps++;
+    _setTarget(
+      scope,
+      (t) => t.copyWith(status: PushStatus.settingUp, clearFailure: true),
+    );
+  }
+
+  /// Whether a page may ask [scope]'s Hermes for its plugin: push is on
+  /// there, or waits for the plugin, and isn't being taken away.
+  bool _pageMayAsk(String scope) =>
+      !_record(scope).optedOut &&
+      _runner(scope).removal == null &&
+      (_isOn(scope) ||
+          _status(scope) == PushStatus.needsHermesPlugin ||
+          _status(scope) == PushStatus.restartHermes);
+
   /// Reads [scope]'s plugin version again, as its turns do
   /// ([_readHermesPluginVersion]), for the page that shows it: no version is
   /// stored, and an account whose push is on is otherwise checked once a
@@ -283,9 +320,7 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
     final target = _target(scope);
     if (target is! HermesPushTarget ||
         target.mode != HermesBackendMode.desktopGateway ||
-        !(_isOn(scope) ||
-            _status(scope) == PushStatus.needsHermesPlugin ||
-            _status(scope) == PushStatus.restartHermes) ||
+        !_pageMayAsk(scope) ||
         !_hermesWatches.readingVersion(target.connectionId, reading: true)) {
       return;
     }

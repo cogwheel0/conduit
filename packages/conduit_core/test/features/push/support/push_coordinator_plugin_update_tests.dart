@@ -390,21 +390,97 @@ void _pluginUpdateTests() {
           }
 
           // Restarted, or installed by hand, with the app left open.
-          h.server(desk).probe = hermesRuns('1.2.0', onDisk: '1.2.0');
-          openPage(async, h);
-          check(h.target(desk.scope))
-            ..has((it) => it.status, 'status').equals(PushStatus.on)
-            ..has((it) => it.pluginVersion, 'running').equals('1.2.0');
-          check(h.server(desk).subscriptions.values.single.events)
-              .contains('waiting');
+          // It may have lost the subscription: On takes a new test.
+          void comesBack(void Function() notice) {
+            final tested = h.server(desk).tests;
+            h.server(desk)
+              ..subscriptions.clear()
+              ..probe = hermesRuns('1.1.2', onDisk: '1.1.2');
+            notice();
+            async.elapse(const Duration(seconds: 5));
+            check(h.target(desk.scope))
+              ..has((it) => it.status, 'status').equals(PushStatus.on)
+              ..has((it) => it.pluginVersion, 'running').equals('1.1.2');
+            check(h.server(desk).subscriptions).length.equals(1);
+            check(h.server(desk).tests).equals(tested + 1);
+          }
 
-          // First noticed by a setup, not by the page.
+          comesBack(() => openPage(async, h));
+
+          // First noticed by a setup, and over once the app is back.
           h.server(desk).probe = probe;
           run(h.coordinator.retry(desk.scope));
           shows();
+          async.elapse(const Duration(minutes: 2));
+          comesBack(h.lifecycle.resume);
         });
       });
     }
+
+    // What the page asked before the person did something is not shown over
+    // it.
+    test('an install or an opt-out begun while the page reads stands', () {
+      const needs = PushProbe(
+        PushProbeOutcome.needsHermesPlugin,
+        canInstallHermesPlugin: true,
+      );
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        h.server(desk)
+          ..probe = needs
+          ..probeAfterInstall = const PushProbe(PushProbeOutcome.restartHermes);
+        run(h.coordinator.setEnabled(true));
+        check(h.status(desk.scope)).equals(PushStatus.needsHermesPlugin);
+
+        final held = Completer<void>();
+        h.server(desk).probeGate = held;
+        openPage(async, h);
+        h.server(desk).probeGate = null;
+        async
+          ..run(
+            (_) => unawaited(h.coordinator.installHermesPlugin(desk.scope)),
+          )
+          ..elapse(const Duration(milliseconds: 50));
+        held.complete();
+        async.elapse(const Duration(milliseconds: 50));
+        check(h.status(desk.scope)).equals(PushStatus.restartHermes);
+      });
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
+        run(h.coordinator.setEnabled(true));
+        h.server(desk).probe = needs;
+        openPage(async, h);
+
+        // The page opened again while the opt-out is still being cleaned up.
+        final removing = Completer<void>();
+        h.server(desk).unsubscribeGate = removing;
+        async
+          ..run(
+            (_) => unawaited(h.coordinator.setTargetOptedOut(desk.scope, true)),
+          )
+          ..elapse(const Duration(milliseconds: 50));
+        final asked = h.server(desk).probes;
+        openPage(async, h);
+        check(h.server(desk).probes).equals(asked);
+        removing.complete();
+        async.elapse(const Duration(seconds: 1));
+        check(h.status(desk.scope)).equals(PushStatus.off);
+      });
+    });
+
+    test('a Hermes too old for the plugin runs none', () {
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
+        run(h.coordinator.setEnabled(true));
+        h.server(desk).probe = const PushProbe(PushProbeOutcome.serverTooOld);
+        openPage(async, h);
+        check(h.target(desk.scope))
+          ..has((it) => it.status, 'status').equals(PushStatus.serverTooOld)
+          ..has((it) => it.pluginVersion, 'running').isNull();
+      });
+    });
 
     // It gave no answer about the plugin, which may well still push.
     for (final outcome in [
