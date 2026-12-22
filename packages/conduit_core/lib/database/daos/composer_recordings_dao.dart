@@ -41,10 +41,17 @@ class ComposerRecordingsDao extends DatabaseAccessor<AppDatabase>
     );
   });
 
+  /// The draft's recordings that hold audio. One is made before the
+  /// microphone is asked for, and holds none until it is heard.
   Stream<List<ComposerRecording>> watch(String scope, String chatId) async* {
     final resolved = await _resolve(scope, chatId);
     yield* (select(composerRecordings)
-          ..where((r) => r.scope.equals(scope) & r.chatId.equals(resolved))
+          ..where(
+            (r) =>
+                r.scope.equals(scope) &
+                r.chatId.equals(resolved) &
+                r.byteCount.isBiggerThanValue(0),
+          )
           ..orderBy([(r) => OrderingTerm.asc(r.createdAt)]))
         .watch();
   }

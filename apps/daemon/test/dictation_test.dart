@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -90,6 +91,15 @@ void main() {
     await runtime.dispose();
     temporary.deleteSync(recursive: true);
   });
+
+  /// The recordings stored, those with no audio yet included, which
+  /// `recordings.list` leaves out.
+  Future<List<String>> storedIds() async {
+    final db = runtime.container.read(directLocalDatabaseProvider);
+    return [
+      for (final row in await db.select(db.composerRecordings).get()) row.id,
+    ];
+  }
 
   AppSettingsNotifier settings() =>
       runtime.container.read(appSettingsProvider.notifier);
@@ -251,9 +261,10 @@ void main() {
   test('an empty recording is not kept', () async {
     const target = RecordingTarget(folderId: 'empty-folder');
     final id = (await recordings.begin(target, sessionId: 'w')).id!;
+    expect(await storedIds(), [id]);
     final saved = await recordings.close(RecordingRef(id: id));
     expect(saved.discarded, isTrue);
-    expect((await recordings.list(target)).recordings, isEmpty);
+    expect(await storedIds(), isEmpty);
     await expectLater(
       recordings.append(RecordingChunk(id: id, pcm: '')),
       throwsA(
@@ -336,12 +347,7 @@ void main() {
     await closing.closeAll();
 
     await refused;
-    expect(
-      (await recordings.list(
-        const RecordingTarget(folderId: 'starting-folder'),
-      )).recordings,
-      isEmpty,
-    );
+    expect(await storedIds(), isEmpty);
   });
 
   test('a temporary chat keeps no recordings', () async {

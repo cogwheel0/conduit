@@ -298,8 +298,7 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                                 : l10n.savedRecording} · ${_duration(item.byteCount)}',
                           ),
                         ),
-                        if (item.id != widget.activeId &&
-                            item.byteCount > 0) ...[
+                        if (item.id != widget.activeId)
                           if (_busy == item.id)
                             const Padding(
                               padding: EdgeInsets.all(12),
@@ -339,13 +338,6 @@ class _ComposerRecordingsState extends ConsumerState<ComposerRecordings> {
                                 _ => unawaited(_discard(item.id)),
                               },
                             ),
-                        ] else if (item.id != widget.activeId)
-                          AdaptiveButton.icon(
-                            icon: Icons.delete_outline,
-                            semanticLabel: l10n.recordingDiscard,
-                            style: AdaptiveButtonStyle.plain,
-                            onPressed: () => unawaited(_discard(item.id)),
-                          ),
                       ],
                     ),
                   if (shown != null)
