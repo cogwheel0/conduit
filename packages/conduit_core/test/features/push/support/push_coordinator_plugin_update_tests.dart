@@ -336,33 +336,72 @@ void _pluginUpdateTests() {
       });
     });
 
-    // Hermes doesn't run the plugin: the page says what it needs, and no
-    // version counts for a reply.
-    for (final (outcome, status, onDisk) in [
-      (PushProbeOutcome.restartHermes, PushStatus.restartHermes, '1.2.0'),
+    // Hermes doesn't run the plugin: the page says what it needs, from the
+    // one answer it got, and no version counts for a reply.
+    for (final (probe, status, onDisk) in const [
       (
-        PushProbeOutcome.needsHermesPlugin,
+        PushProbe(
+          PushProbeOutcome.restartHermes,
+          installedPluginVersion: '1.2.0',
+        ),
+        PushStatus.restartHermes,
+        '1.2.0',
+      ),
+      (
+        PushProbe(
+          PushProbeOutcome.needsHermesPlugin,
+          hermesInstallCommand: 'hermes plugins install x',
+          canInstallHermesPlugin: true,
+        ),
         PushStatus.needsHermesPlugin,
         null,
       ),
     ]) {
-      test('${outcome.name} as its page opens shows as its status', () {
+      final name = probe.outcome.name;
+      test('$name as its page opens shows, stays when a later check says '
+          'nothing, and ends once Hermes runs the plugin again', () {
         onFakeClock((async, run) {
           final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
           h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
           run(h.coordinator.setEnabled(true));
-          h.server(desk).probe = PushProbe(
-            outcome,
-            installedPluginVersion: onDisk,
-          );
-          openPage(async, h);
-          check(h.target(desk.scope))
+
+          void shows() => check(h.target(desk.scope))
             ..has((it) => it.status, 'status').equals(status)
+            ..has((it) => it.canInstallHermesPlugin, 'one tap')
+                .equals(probe.canInstallHermesPlugin)
+            ..has((it) => it.hermesInstallCommand, 'command')
+                .equals(probe.hermesInstallCommand)
             ..has((it) => it.pluginVersion, 'running').isNull()
             ..has((it) => it.installedPluginVersion, 'on disk').equals(onDisk);
 
+          final asked = h.server(desk).probes;
+          h.server(desk).probe = probe;
+          openPage(async, h);
+          shows();
+          check(h.server(desk).probes).equals(asked + 1);
+
+          for (final silent in const [
+            PushProbe(PushProbeOutcome.failed),
+            PushProbe(PushProbeOutcome.signInNeeded),
+          ]) {
+            h.server(desk).probe = silent;
+            openPage(async, h);
+            shows();
+          }
+
+          // Restarted, or installed by hand, with the app left open.
+          h.server(desk).probe = hermesRuns('1.2.0', onDisk: '1.2.0');
+          openPage(async, h);
+          check(h.target(desk.scope))
+            ..has((it) => it.status, 'status').equals(PushStatus.on)
+            ..has((it) => it.pluginVersion, 'running').equals('1.2.0');
+          check(h.server(desk).subscriptions.values.single.events)
+              .contains('waiting');
+
+          // First noticed by a setup, not by the page.
+          h.server(desk).probe = probe;
           run(h.coordinator.retry(desk.scope));
-          check(h.target(desk.scope).installedPluginVersion).equals(onDisk);
+          shows();
         });
       });
     }

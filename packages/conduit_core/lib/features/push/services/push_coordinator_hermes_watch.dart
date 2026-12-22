@@ -158,21 +158,17 @@ extension on PushCoordinator {
       superseded |= runner.lock.locked || runner.setUps != setUps;
       if (superseded || stale()) return;
       if (!probe.isReady) {
-        // Unless it gave no answer, Hermes doesn't run the plugin: nothing
-        // counts as pushed by the version known before, and setting the
-        // connection up again shows what it needs.
+        // Unless it gave no answer, Hermes doesn't run the plugin, and this
+        // says what it needs.
         if (probe.outcome != PushProbeOutcome.failed &&
             probe.outcome != PushProbeOutcome.signInNeeded) {
-          _setTarget(
-            target.scope,
-            (t) => t.copyWith(
-              versionsExactly: true,
-              serverVersion: t.serverVersion,
-              installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
-            ),
-          );
-          unawaited(_reconcile(target));
+          _finish(target, probe.status, failure: probe.failure, probe: probe);
         }
+        return;
+      }
+      if (!_isOn(target.scope)) {
+        // It runs the plugin again.
+        unawaited(_reconcile(target));
         return;
       }
       final version = probe.pluginVersion;
@@ -238,6 +234,13 @@ extension on PushCoordinator {
 String? _version(PushProbe? probe, String? read, String? stored) =>
     probe != null && probe.isReady ? read : read ?? stored;
 
+/// The plugin version that runs after [probe], over the [stored] one: none
+/// once Hermes says it doesn't run the plugin ([_version] otherwise).
+String? _running(PushProbe? probe, String? stored) => switch (probe?.outcome) {
+  PushProbeOutcome.needsHermesPlugin || PushProbeOutcome.restartHermes => null,
+  _ => _version(probe, probe?.pluginVersion, stored),
+};
+
 /// The version on the server's disk after [probe], over the [stored] one: kept
 /// when it wasn't read, none once the plugin has to be installed or enabled.
 String? _onDisk(PushProbe? probe, String? stored) =>
@@ -273,12 +276,16 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
   /// Reads [scope]'s plugin version again, as its turns do
   /// ([_readHermesPluginVersion]), for the page that shows it: no version is
   /// stored, and an account whose push is on is otherwise checked once a
-  /// day. A read already running answers for this one. It never throws.
+  /// day. A connection whose Hermes didn't run the plugin is asked again,
+  /// and set up once it does. A read already running answers for this one. It
+  /// never throws.
   Future<void> readPluginVersions(String scope) async {
     final target = _target(scope);
     if (target is! HermesPushTarget ||
         target.mode != HermesBackendMode.desktopGateway ||
-        !_isOn(scope) ||
+        !(_isOn(scope) ||
+            _status(scope) == PushStatus.needsHermesPlugin ||
+            _status(scope) == PushStatus.restartHermes) ||
         !_hermesWatches.readingVersion(target.connectionId, reading: true)) {
       return;
     }

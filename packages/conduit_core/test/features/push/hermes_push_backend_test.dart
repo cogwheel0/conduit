@@ -407,9 +407,11 @@ void main() {
         404,
         '{"detail":"Plugin not found"}',
       );
-      dashboard.hubRow = {'name': 'conduit', 'runtime_status': 'disabled'};
-      check((await backend.probe()).outcome)
-          .equals(PushProbeOutcome.needsHermesPlugin);
+      dashboard.hubRow = {..._row('1.2.0'), 'runtime_status': 'disabled'};
+      final probe = await backend.probe();
+      check(probe.outcome).equals(PushProbeOutcome.needsHermesPlugin);
+      // Its version is on disk, and none runs.
+      check(probe.pluginVersion).isNull();
     });
 
     test('a dashboard without a plugin hub is too old', () async {

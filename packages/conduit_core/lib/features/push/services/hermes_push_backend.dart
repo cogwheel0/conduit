@@ -681,7 +681,6 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         PushProbeOutcome.needsHermesPlugin,
         hermesInstallCommand: installCommand,
         canInstallHermesPlugin: canInstallInOneTap,
-        pluginVersion: row['version']?.toString(),
       );
     } on PushBackendException catch (error) {
       if (error.signInNeeded) {
