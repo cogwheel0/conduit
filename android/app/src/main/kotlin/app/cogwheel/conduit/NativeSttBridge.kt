@@ -56,9 +56,11 @@ class NativeSttBridge internal constructor(
     private var platformEndsStillCaptions = false
     private var platformCaption = ""
     private var platformCaptionJob: kotlinx.coroutines.Job? = null
-    // From ending a turn on its caption until the next request starts, what
-    // still arrives belongs to that turn.
+    // From ending a turn on its caption until the next request is ready, what
+    // still arrives belongs to that turn. A listener for each request could
+    // not tell: a recognizer hands late callbacks to whichever is set now.
     private var platformTurnEnded = false
+    private var platformEndedTurnErrorSeen = false
     private var platformEmitPartialResults = true
     private var platformAccumulateResults = true
     private var platformAllowOnlineFallback = true
@@ -760,6 +762,7 @@ class NativeSttBridge internal constructor(
 
     private val platformRecognitionListener = object : RecognitionListener {
         override fun onReadyForSpeech(params: Bundle?) {
+            platformTurnEnded = false
             emitStatus("listening", platformEngineName)
         }
 
@@ -804,8 +807,15 @@ class NativeSttBridge internal constructor(
                 emitDone(platformEngineName)
                 return
             }
-            if (platformTurnEnded) return
             forgetPlatformCaption()
+            if (platformTurnEnded && !platformEndedTurnErrorSeen && !isRestartablePlatformError(error)) {
+                // The ended request's, or the next one's own: that one is
+                // made again, and fails again if it was.
+                platformEndedTurnErrorSeen = true
+                activePlatformRecognizer?.let { runCatching { it.cancel() } }
+                restartPlatformRecognizerIfActive(delayMs = 300L)
+                return
+            }
             if (isRestartablePlatformError(error)) {
                 restartPlatformRecognizerIfActive(delayMs = 300L)
                 return
@@ -836,9 +846,10 @@ class NativeSttBridge internal constructor(
             if (recognizer == null || platformStopRequested) return@launch
             Log.i(TAG, "Call turn ended on its caption: the recognizer sent no final result")
             platformTurnEnded = true
+            platformEndedTurnErrorSeen = false
             platformCaption = ""
             runCatching { recognizer.cancel() }
-            emitResult(caption, true, platformEngineName)
+            emitResult(caption, true, platformEngineName, stillCaption = true)
             restartPlatformRecognizerIfActive()
         }
     }
@@ -930,7 +941,6 @@ class NativeSttBridge internal constructor(
             if (platformStopRequested || activePlatformRecognizer !== recognizer) {
                 return@launch
             }
-            platformTurnEnded = false
             runCatching { recognizer.startListening(platformRecognizerIntent()) }
         }
     }
@@ -1329,8 +1339,14 @@ class NativeSttBridge internal constructor(
         emit(mapOf("type" to "status", "message" to message, "engine" to engine))
     }
 
-    private fun emitResult(text: String, isFinal: Boolean, engine: String) {
-        emit(mapOf("type" to "result", "text" to text, "final" to isFinal, "engine" to engine))
+    private fun emitResult(text: String, isFinal: Boolean, engine: String, stillCaption: Boolean = false) {
+        emit(mapOf(
+            "type" to "result",
+            "text" to text,
+            "final" to isFinal,
+            "stillCaption" to stillCaption,
+            "engine" to engine,
+        ))
     }
 
     private fun emitError(code: String, message: String, engine: String) {
