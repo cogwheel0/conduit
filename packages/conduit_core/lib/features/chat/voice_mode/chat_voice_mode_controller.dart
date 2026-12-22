@@ -453,6 +453,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             _pendingStartReadinessCancellation = readinessCancellation;
             eligibility = await resolveVoiceCallEligibility(
               ref,
+              newChat: startNewConversation,
               cancellationSignal: readinessCancellation!.future,
               cancellationRequested: cancellationRequested,
             );

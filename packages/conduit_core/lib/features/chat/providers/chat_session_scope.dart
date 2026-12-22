@@ -187,7 +187,6 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   shouldProtectLocalStreamingStateProvider.overrideWith(
     _shouldProtectLocalStreamingState,
   ),
-  openChatModelProvider.overrideWith(OpenChatModel.new),
   chatPicksSessionProvider.overrideWith(ChatPicksSession.new),
   // The model last picked in the chat, which regenerating an answer of an
   // earlier multi-model turn uses.

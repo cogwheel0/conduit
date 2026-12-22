@@ -8,30 +8,26 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
-    show directModelDiscoveryProvider, directModelRegistryProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesConfigProvider, hermesDesktopModelsProvider;
-import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
-    show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatSendOwner,
+        FindingModel,
+        UsesModel,
         captureChatSendOwner,
         chatMessagesProvider,
         chatSendOwnerIsCurrent,
-        isChatStreamingProvider;
+        isChatStreamingProvider,
+        maxModelQuestions,
+        offeredNow;
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/backend_mode_providers.dart'
-    show primaryAccountKindProvider;
-import 'package:conduit_core/providers/primary_account_providers.dart'
-    show PrimaryAccountKind;
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -46,118 +42,46 @@ import 'package:conduit_core/utils/debug_logger.dart';
 Future<Model?> modelSavedWithChat(
   T Function<T>(ProviderListenable<T> provider) read,
   String modelId, {
+  Conversation? chat,
   bool Function()? isCurrent,
   bool waitForLibreChat = true,
 }) => _offeredModel(
   read,
   modelId,
+  chat: chat,
   isCurrent: isCurrent,
   byWireId: true,
   waitForLibreChat: waitForLibreChat,
 );
 
-/// The model [modelId] names: listed, else hidden from the picker but still
-/// offered. With [byWireId], a trusted direct model Open WebUI stores by
-/// that provider-facing id comes before a model whose own id it is.
+/// The model [modelId] names, as [offeredNow] finds it once what it waits for
+/// has come. With [byWireId], a trusted direct model Open WebUI stores by
+/// that provider-facing id comes before a model whose own id it is. Without
+/// [waitForLibreChat] no list still on its way is waited for.
 Future<Model?> _offeredModel(
   T Function<T>(ProviderListenable<T> provider) read,
   String modelId, {
   required bool byWireId,
   required bool waitForLibreChat,
+  Conversation? chat,
   bool Function()? isCurrent,
 }) async {
-  bool current() => isCurrent?.call() ?? true;
-  final registry = read(directModelRegistryProvider);
-  final api = read(apiServiceProvider);
-  Model? listedIn(List<Model> models) =>
-      (byWireId ? registry.resolveOpenWebUiWireModel(models, modelId) : null) ??
-      models.where((model) => model.id == modelId).firstOrNull;
-  // Already listed: found with no wait, whatever else is loading.
-  final now = read(modelsProvider).value;
-  if (now != null) {
-    if (listedIn(now) case final found?) return found;
-  }
-  // The list does not wait for LibreChat's catalog: with LibreChat in
-  // charge and its catalog still on its way, a chat saved on one of its
-  // models is looked for once it has arrived, as a send waits for it
-  // ([modelForUnpickedSend]). Only then can the wait change the answer.
-  if (read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat &&
-      !read(libreChatModelCatalogProvider).hasValue) {
-    if (!waitForLibreChat) return null;
-    try {
-      await read(libreChatModelCatalogProvider.future);
-    } catch (_) {
-      // A refresh that failed keeps the models it last listed.
+  if (isTerminalAgentModelId(modelId)) return null;
+  final service = ModelService.saved(modelId, chat);
+  for (var left = maxModelQuestions; left > 0; left--) {
+    if (!(isCurrent?.call() ?? true)) return null;
+    switch (offeredNow(read, modelId, service, chat: chat, byWireId: byWireId)) {
+      case UsesModel(:final model):
+        return model;
+      case FindingModel(:final find, :final loading)
+          when waitForLibreChat || !loading:
+        await find();
+      case _:
+        return null;
     }
-    if (!current()) return null;
   }
-  // Not in the list is no answer while its connection is still being read. A
-  // picker's list, which does not wait for LibreChat, does not wait here.
-  final onDevice = DirectModelId.decode(modelId) != null;
-  if (onDevice && waitForLibreChat) {
-    await read(_directConnectionsReadProvider)();
-    if (!current()) return null;
-  }
-  if (modelId.startsWith(kHermesModelIdPrefix) &&
-      waitForLibreChat &&
-      read(hermesConfigProvider).isUsable) {
-    final offered = await read(hermesDesktopModelsProvider.future);
-    if (!current()) return null;
-    final model = offered.where((model) => model.id == modelId).firstOrNull;
-    if (model != null) return model;
-  }
-  final List<Model> visible = await read(modelsProvider.future);
-  if (!current()) return null;
-  final listed = listedIn(visible);
-  // A locally minted direct model lives only in the list and is never
-  // replaced by an untrusted server object with the same id.
-  if (listed != null || api == null || onDevice) return listed;
-  final lookups = read(_hiddenModelLookupsProvider);
-  final known = lookups[modelId];
-  if (known != null && identical(known.listed, visible)) return known.model;
-  final all = await api.getModels(includeHidden: true);
-  if (!current()) return null;
-  final model = all.where((model) => model.id == modelId).firstOrNull;
-  // Kept against the list it was looked past, and only while that list
-  // stands: one published meanwhile may list the model now.
-  if (identical(read(modelsProvider).value, visible)) {
-    lookups[modelId] = (listed: visible, model: model);
-  }
-  return model;
+  return null;
 }
-
-/// Completes once the Direct connections have been read: the first time, and
-/// again behind the models restored from the last run.
-final _directConnectionsReadProvider = Provider<Future<void> Function()>((ref) {
-  // Through the container: Riverpod pauses the listeners of a provider
-  // nothing listens to.
-  final container = ref.container;
-  return () async {
-    await container.read(directModelDiscoveryProvider.future);
-    final done = Completer<void>();
-    final reading = container.listen(directModelDiscoveryProvider, (_, next) {
-      if (done.isCompleted) return;
-      if (next.hasError ||
-          !(next.isLoading || (next.value?.isRefreshing ?? false))) {
-        done.complete();
-      }
-    }, fireImmediately: true);
-    try {
-      await done.future;
-    } finally {
-      reading.close();
-    }
-  };
-});
-
-/// What [modelSavedWithChat] found past the list, per model id, with the
-/// list it was looked past: the server is asked again once that list
-/// changes. Another server or account starts over.
-final _hiddenModelLookupsProvider =
-    Provider<Map<String, ({List<Model> listed, Model? model})>>((ref) {
-      ref.watch(apiServiceProvider);
-      return <String, ({List<Model> listed, Model? model})>{};
-    });
 
 /// The model [id] names for a turn, a control or a setting: a listed one,
 /// or one the server hides from the picker but still offers

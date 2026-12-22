@@ -5,7 +5,9 @@ import 'package:riverpod/riverpod.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show openChatModelProvider;
+    show NoModel, chatModelNow, chatTurnModel;
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show chatBackendNotReady;
 import 'package:conduit_core/models/model.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
@@ -179,8 +181,13 @@ VoiceCallEligibility _voiceCallEligibility(Ref ref) {
 /// Resolves transient startup state before returning the current admission
 /// decision. Native entry points can arrive before secure storage, auth, or
 /// default-model selection has finished hydrating.
+///
+/// A call in the open chat waits for that chat's own model, and is not
+/// admitted where the chat may not send. One for a [newChat] then takes the
+/// default.
 Future<VoiceCallEligibility> resolveVoiceCallEligibility(
   Ref ref, {
+  bool newChat = false,
   Duration readinessTimeout = const Duration(seconds: 3),
   Future<void>? cancellationSignal,
   bool Function()? cancellationRequested,
@@ -190,6 +197,29 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
     signal: cancellationSignal,
     requested: cancellationRequested,
   );
+  final chat = ref.read(activeConversationProvider);
+  if (!newChat || chatModelNow(ref.read, chat) is NoModel) {
+    try {
+      final asked = newChat
+          ? ref.read(defaultModelProvider.future)
+          : chatTurnModel(ref, chat);
+      final model = asked is Future<Model?>
+          ? await cancellation.wait(asked.timeout(readinessTimeout))
+          : asked;
+      if (newChat && model != null) {
+        final refused = chatBackendNotReady(ref, model) != null;
+        if (!refused) return VoiceCallEligibility.eligible(model);
+      }
+    } on VoiceCallEligibilityResolutionCancelled {
+      rethrow;
+    } catch (_) {
+      return const VoiceCallEligibility.blocked(
+        reason: VoiceCallEligibilityReason.modelRequired,
+        refusal: VoiceCallRefusal.modelRequired,
+        errorMessage: 'Choose a model before starting a voice call.',
+      );
+    }
+  }
 
   while (true) {
     cancellation.throwIfRequested();
@@ -214,11 +244,7 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
 
     final model = ref.read(selectedModelProvider);
     final preferredBackend = ref.read(preferredBackendProvider);
-    // None selected in a chat that has its own: a call may not choose one.
-    final chatDecides = ref.read(openChatModelProvider).decides;
-    if (!chatDecides &&
-        model == null &&
-        preferredBackend == PreferredBackend.hermes) {
+    if (model == null && preferredBackend == PreferredBackend.hermes) {
       if (!ref.read(hermesConfigProvider).isUsable) {
         return const VoiceCallEligibility.blocked(
           reason: VoiceCallEligibilityReason.backendUnavailable,
@@ -255,9 +281,7 @@ Future<VoiceCallEligibility> resolveVoiceCallEligibility(
       }
       continue;
     }
-    if (!chatDecides &&
-        model == null &&
-        preferredBackend == PreferredBackend.direct) {
+    if (model == null && preferredBackend == PreferredBackend.direct) {
       final restored = await _restorePreferredDeviceDirectModel(
         ref,
         deadline,

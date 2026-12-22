@@ -274,12 +274,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           return;
         }
 
-        final openChatModel = ref.read(openChatModelProvider);
-        if (next != null && isSameStoredConversation(previous, next)) {
-          openChatModel.settle()?.ignore();
-        } else {
-          openChatModel.chatOpened();
-        }
+        _showModelOf(previous, next);
         _answersFinishedWithoutTask.clear();
         // Cancel any existing message stream when switching conversations
         _cancelMessageStream();
@@ -2204,6 +2199,24 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _flushStreamingContentUpdate(reason: _StreamingContentFlushReason.stop);
     _syncStreamingBufferToState();
     _cancelMessageStream(clearStreamingContent: false);
+  }
+
+  /// Has the composer show the model [next] uses. Where a chat that may not
+  /// send left none selected, the default is asked for again.
+  void _showModelOf(Conversation? previous, Conversation? next) {
+    if (chatOwnsSelection(ref.read)) return showChatModel(ref);
+    if (previous == null || ref.read(selectedModelProvider) != null) return;
+    unawaited(
+      Future<void>(() async {
+        if (!ref.mounted ||
+            ref.read(selectedModelProvider) != null ||
+            ref.read(pendingFolderIdProvider) != null) {
+          return;
+        }
+        ref.invalidate(defaultModelProvider);
+        await ref.read(defaultModelProvider.future);
+      }).catchError((Object _) {}),
+    );
   }
 
   void setMessageStream(

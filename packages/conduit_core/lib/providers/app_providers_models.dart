@@ -480,6 +480,20 @@ class Models extends _$Models {
     );
   }
 
+  /// Where the open chat, or a pick, says what is selected, has the selection
+  /// follow it once the list being put together is published.
+  bool _followOpenChat() {
+    if (!chatOwnsSelection(ref.container.read)) return false;
+    unawaited(
+      Future<void>(() {
+        if (ref.mounted && chatOwnsSelection(ref.container.read)) {
+          showChatModel(ref, relisted: true);
+        }
+      }),
+    );
+    return true;
+  }
+
   /// Prevents a disabled or incomplete Hermes connection from leaving the
   /// composer bound to a transport that can no longer handle the selection.
   /// Prefer the first available OpenWebUI model; Hermes-only mode clears it.
@@ -487,22 +501,9 @@ class Models extends _$Models {
     List<Model> models, {
     bool deferDirectSelection = false,
   }) {
+    if (_followOpenChat()) return models;
     final currentSelected = ref.read(selectedModelProvider);
     final modelAuth = ref.read(_modelAuthReadinessProvider);
-    final openChat = ref.read(openChatModelProvider);
-    final isLocalTransport =
-        currentSelected != null &&
-        (isHermesModel(currentSelected) ||
-            isLibreChatModel(currentSelected) ||
-            isLocallyMintedDirectModel(currentSelected));
-    if (!modelAuth.authenticated || isLocalTransport) {
-      if (openChat.among(models, currentSelected) case final model?) {
-        if (!identical(model, currentSelected)) {
-          ref.read(selectedModelProvider.notifier).set(model);
-        }
-        return models;
-      }
-    }
     if (!modelAuth.authenticated) {
       final shouldReconcile = _shouldUseAccountlessModelSelection(
         isAuthenticated: false,
@@ -520,8 +521,7 @@ class Models extends _$Models {
       }
 
       if (_keepsLocalModelBesideLibreChat(ref, currentSelected) ||
-          _awaitsHermesDesktopList(currentSelected) ||
-          (openChat.decides && !openChat.lost(currentSelected))) {
+          _awaitsHermesDesktopList(currentSelected)) {
         return models;
       }
       final replacement = accountlessSelection(
@@ -551,6 +551,11 @@ class Models extends _$Models {
       return models;
     }
 
+    final isLocalTransport =
+        currentSelected != null &&
+        (isHermesModel(currentSelected) ||
+            isLibreChatModel(currentSelected) ||
+            isLocallyMintedDirectModel(currentSelected));
     if (currentSelected == null || !isLocalTransport) {
       return models;
     }
@@ -575,10 +580,6 @@ class Models extends _$Models {
           );
         }
       }
-      return models;
-    }
-    // The open chat's own: the resolver finds out whether it is gone.
-    if (openChat.decides && !ref.read(isManualModelSelectionProvider)) {
       return models;
     }
 
@@ -675,6 +676,7 @@ class Models extends _$Models {
   }
 
   void _clearHermesSelection() {
+    if (_followOpenChat()) return;
     final currentSelected = ref.read(selectedModelProvider);
     if (currentSelected == null || !isHermesModel(currentSelected)) return;
 
@@ -824,6 +826,8 @@ class Models extends _$Models {
       state = withLocal;
     }
 
+    if (_followOpenChat()) return;
+
     // Update selected model with fresh data (e.g., filters) if it exists
     // in the new models list
     final currentState = state;
@@ -857,12 +861,6 @@ class Models extends _$Models {
             );
           }
         } catch (_) {
-          // The open chat's own may be hidden now: the resolver looks for it.
-          final openChat = ref.read(openChatModelProvider);
-          if ((openChat.decides && !ref.read(isManualModelSelectionProvider)) ||
-              openChat.among(freshModels, currentSelected) != null) {
-            return;
-          }
           final replacement = replacementForUnavailableLocalModel(
             models: freshModels,
             current: currentSelected,
@@ -1160,16 +1158,6 @@ class SelectedModel extends _$SelectedModel {
       return (shouldReconcile: false, model: null);
     }
 
-    // The open chat's model, or a Direct one picked by hand: over the latter
-    // another primary backend, just chosen, takes precedence.
-    final openChat = ref.read(openChatModelProvider);
-    if (openChat.decides || !_accountlessBackendReconciliationPending) {
-      final listed = ref.read(directModelDiscoveryProvider).value?.models;
-      final model = openChat.among(listed ?? const <Model>[], current);
-      if (openChat.decides || model != null) {
-        return (shouldReconcile: true, model: model ?? current);
-      }
-    }
     if (preferredBackend == PreferredBackend.libreChat) {
       if (_keepsLocalModelBesideLibreChat(ref, current)) {
         return (shouldReconcile: true, model: current);
@@ -1235,6 +1223,14 @@ class SelectedModel extends _$SelectedModel {
 
   void _restorePrimaryAccountlessSelection() {
     if (!ref.mounted) return;
+    // Another primary backend, just chosen, takes over from a pick made in a
+    // new chat, but not from a chat.
+    if (chatOwnsSelection(ref.container.read) &&
+        (!_accountlessBackendReconciliationPending ||
+            ref.read(activeConversationProvider) != null)) {
+      showChatModel(ref);
+      return;
+    }
     final current = state;
     if (current != null && ref.read(isManualModelSelectionProvider)) {
       final preferredBackend = ref.read(preferredBackendProvider);
@@ -1272,10 +1268,7 @@ class SelectedModel extends _$SelectedModel {
         current != null &&
         isLocallyMintedDirectModel(current) &&
         ref.read(directModelRegistryProvider).resolve(current) != null;
-    if (identical(current, replacement)) {
-      if (current != null) _accountlessBackendReconciliationPending = false;
-      return;
-    }
+    if (current == null && replacement == null) return;
     if (current != null &&
         replacement != null &&
         current.id == replacement.id &&
@@ -1342,12 +1335,19 @@ class SelectedModel extends _$SelectedModel {
   }
 
   void set(Model? model, {bool allowHidden = false}) {
-    if (model?.isHidden == true && !allowHidden) {
-      state = null;
-      return;
-    }
-    state = model;
+    state = model?.isHidden == true && !allowHidden ? null : model;
+    ref.read(isManualModelSelectionProvider.notifier)._model = state;
   }
+
+  /// An automatic choice of [model]: a default, or what a new list leaves. It
+  /// is taken where nothing else decides; for a chat with a model of its own
+  /// it is only what may stand in for one that is gone.
+  void offer(Model? model) => chatOwnsSelection(ref.container.read)
+      ? showChatModel(ref, standIn: (model: model))
+      : set(model);
+
+  /// Shows what the open chat uses.
+  void show(Model? model) => state = model;
 
   void clear() => state = null;
 }

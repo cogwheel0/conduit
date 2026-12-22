@@ -51,15 +51,32 @@ extension OpenChatSend on TurnsService {
     }
   }
 
-  /// Has the app's open chat on its own model before a turn that names none
-  /// reads the app's selection ([settleOpenChatModel]).
-  Future<void> _settleAppChatModel() async {
+  /// The app's open chat, if it is [chatId].
+  Conversation? _openIfNamed(String? chatId) {
+    if (chatId == null || chatId != _appChatId()) return null;
+    return _container.read(activeConversationProvider);
+  }
+
+  /// Whether a turn in [chatId] runs in the app's open chat.
+  bool runsInAppChat(String? chatId) => _openIfNamed(chatId) != null;
+
+  /// The model [chat], the app's open one, sends with ([chatTurnModel]).
+  Future<Model?> _appChatModel(Conversation chat) async {
     try {
-      await settleOpenChatModel(_container);
-    } on ChatBackendNotReadyException {
-      throw const RpcError(
-        code: ConduitErrorCodes.notFound,
-        debugMessage: "the open chat's model could not be looked for",
+      return await chatTurnModel(_container, chat);
+    } on ChatBackendNotReadyException catch (error) {
+      final gone = error.reason == ChatBackendNotReady.modelUnavailable;
+      throw RpcError(
+        code: gone
+            ? ConduitErrorCodes.notFound
+            : ConduitErrorCodes.unauthenticated,
+        args: <String, String>{
+          if (gone)
+            'model': chat.model ?? ''
+          else
+            'backend': isLibreChatConversation(chat) ? 'libreChat' : 'hermes',
+        },
+        debugMessage: 'the chat has no model to send with',
       );
     } on ChatSendNotSent {
       throw const RpcError(

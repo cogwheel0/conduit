@@ -36,6 +36,7 @@ import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
         activeConversationProvider,
+        defaultModelProvider,
         isManualModelSelectionProvider,
         loadConversationProvider,
         modelsProvider,
@@ -353,6 +354,7 @@ void main() {
       'chat\'s model', () async {
     // The open chat's model is in no list, and the server does not answer
     // whether it is hidden.
+    await readSettled(runtime.container, defaultModelProvider.future);
     final held = owui.holdModels = Completer<void>();
     owui.modelsAsked = Completer<void>();
     addTearDown(() {

@@ -19,8 +19,11 @@ Future<void> _sendMessageInternal(
   List<ChatContextAttachment>? ownContext,
 ]) async {
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
-  final libreChatSelected = ref.read(selectedModelProvider) as Model?;
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
+  final turnModel = chatTurnModel(ref, libreChatActive);
+  final libreChatSelected = turnModel is Future<Model?>
+      ? await turnModel
+      : turnModel;
   if (libreChatSelected != null && isLibreChatModel(libreChatSelected)) {
     // An existing chat still opening is not a new chat yet: sending now
     // would start one on the server, as below for the other backends.

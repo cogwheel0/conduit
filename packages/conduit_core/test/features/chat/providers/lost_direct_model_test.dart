@@ -12,11 +12,14 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -67,7 +70,11 @@ final class _Api extends ApiService {
   Future<List<Model>> getModels({
     bool includeHidden = false,
     ApiAuthSnapshot? authSnapshot,
-  }) async => const [_accountDefault];
+  }) async => [_accountDefault, ...more, if (includeHidden) ...hidden];
+
+  /// What the server offers beside its default.
+  static List<Model> more = const [];
+  static List<Model> hidden = const [];
 
   @override
   Future<String?> getDefaultModel() async => _accountDefault.id;
@@ -98,6 +105,8 @@ final class _Hermes extends HermesConfigController {
 }
 
 final class _Gateway extends HermesConfigController {
+  void turnOff() => state = state.copyWith(enabled: false);
+
   @override
   HermesConfig build() => const HermesConfig(
     enabled: true,
@@ -164,8 +173,11 @@ void main() {
   Future<_App> start({
     required bool signedIn,
     PreferredBackend? primary,
+    bool gateway = false,
     List<Override> overrides = const [],
   }) async {
+    _Api.more = const [];
+    _Api.hidden = const [];
     final workers = WorkerManager();
     final api = signedIn ? _Api(workers) : null;
     final discovery = _Discovery();
@@ -195,7 +207,9 @@ void main() {
         ...openWebUiStorageOpenOverrides(),
         activeConversationProvider.overrideWith(_OpenChat.new),
         hermesConfigProvider.overrideWith(
-          primary == PreferredBackend.hermes ? _Gateway.new : _Hermes.new,
+          gateway || primary == PreferredBackend.hermes
+              ? _Gateway.new
+              : _Hermes.new,
         ),
         directModelRegistryProvider.overrideWithValue(registry),
         directModelDiscoveryProvider.overrideWith(() => discovery),
@@ -460,6 +474,318 @@ void main() {
     check(await upload).isTrue();
     check(askedServer).isFalse();
   });
+
+  // Where the words would go decides: only the same service may stand in.
+  for (final (:chat, :signedIn, :fallback, :taken) in [
+    (chat: 'apple', signedIn: true, fallback: 'server', taken: false),
+    (chat: 'apple', signedIn: false, fallback: 'cloud', taken: false),
+    (chat: 'apple', signedIn: false, fallback: 'applePcc', taken: false),
+    (chat: 'applePcc', signedIn: false, fallback: 'apple', taken: false),
+    (chat: 'server', signedIn: true, fallback: 'server', taken: true),
+    (chat: 'server', signedIn: true, fallback: 'cloud', taken: false),
+    (chat: 'server', signedIn: true, fallback: 'apple', taken: false),
+    (chat: 'server', signedIn: true, fallback: 'hermes', taken: false),
+    (chat: 'hermes', signedIn: true, fallback: 'server', taken: false),
+    (chat: 'hermes', signedIn: true, fallback: 'cloud', taken: false),
+    (chat: 'hermes', signedIn: true, fallback: 'hermes', taken: true),
+    (chat: 'hermes', signedIn: false, fallback: 'hermes', taken: true),
+    (chat: 'libreChat', signedIn: false, fallback: 'libreChat', taken: true),
+    (chat: 'libreChat', signedIn: false, fallback: 'cloud', taken: false),
+  ]) {
+    for (final whileOpen in [true, false]) {
+      test(
+        '$chat chat, its model gone ${whileOpen ? 'while open' : 'before'}, '
+        '${signedIn ? 'signed in' : 'no account'}, default on $fallback: '
+        '${taken ? 'the default takes its place' : 'nothing is sent'}',
+        () async {
+          final libre = libreChatCatalog(
+            startupConfig: const {},
+            endpoints: const {
+              'Sample': {'order': 0},
+            },
+            models: const {
+              'Sample': ['kept', 'dropped'],
+            },
+          );
+          final gatewayModels = [
+            for (final id in ['kept', 'dropped'])
+              hermesDesktopModel(modelId: id, name: id, provider: 'p'),
+          ];
+          final listed = StateProvider<List<Model>>((ref) => const []);
+          final app = await start(
+            signedIn: signedIn,
+            gateway: chat == 'hermes' || fallback == 'hermes',
+            primary: signedIn
+                ? null
+                : switch (chat) {
+                    'hermes' => PreferredBackend.hermes,
+                    'libreChat' => PreferredBackend.libreChat,
+                    _ => null,
+                  },
+            overrides: [
+              hermesDesktopModelsProvider.overrideWith(
+                (ref) async => ref.watch(listed).where(isHermesModel).toList(),
+              ),
+              libreChatModelCatalogProvider.overrideWith(
+                (ref) async =>
+                    ref.watch(listed).where(isLibreChatModel).toList(),
+              ),
+            ],
+          );
+          Model direct(DirectConnectionProfile profile) => app.registry
+              .replaceProfileModels(profile, [DirectRemoteModel(id: 'sample')])
+              .single;
+          Model offered(String service, {required bool own}) =>
+              switch (service) {
+                'apple' => direct(DirectConnectionProfile.appleOnDevice()),
+                'applePcc' => direct(
+                  DirectConnectionProfile.applePrivateCloudCompute(),
+                ),
+                'cloud' => direct(_profile('cloud')),
+                'hermes' => gatewayModels[own ? 1 : 0],
+                'libreChat' => libre[own ? 1 : 0],
+                _ =>
+                  own ? const Model(id: 'dropped', name: 'x') : _accountDefault,
+              };
+          final fallbackModel = offered(fallback, own: false);
+          final ownModel = offered(chat, own: true);
+
+          Future<void> offer({required bool ownToo}) async {
+            final models = [fallbackModel, if (ownToo) ownModel];
+            if (!ownToo && isLocallyMintedDirectModel(ownModel)) {
+              app.registry.removeProfile(
+                DirectModelId.decode(ownModel.id)!.profileId,
+              );
+            }
+            _Api.more = [if (ownToo && chat == 'server') ownModel];
+            app.container.read(listed.notifier).state = models;
+            app.discovery.list(
+              models.where(isLocallyMintedDirectModel).toList(),
+            );
+            await pumpEventQueue();
+            await app.container.read(modelsProvider.notifier).refresh();
+            await pumpEventQueue();
+          }
+
+          await offer(ownToo: whileOpen);
+          (app.container.read(appSettingsProvider.notifier) as _Settings)
+              .change(fallbackModel.id);
+          await pumpEventQueue();
+          final opened = _chat(
+            ownModel.id,
+            id: chat == 'hermes' ? 'local:hermes_x' : 'saved',
+          );
+          open(app, switch (chat) {
+            'hermes' => markNativeHermesConversation(opened),
+            'server' => withChatStorageProvenance(
+              opened,
+              ChatStorageKind.openWebUi,
+            ),
+            'libreChat' => withChatStorageProvenance(
+              opened,
+              ChatStorageKind.libreChat,
+            ),
+            _ => opened,
+          });
+          await pumpEventQueue();
+          if (whileOpen) {
+            check(selected(app)?.id).equals(ownModel.id);
+            await offer(ownToo: false);
+          }
+
+          if (taken) {
+            if (chat == 'hermes' && !signedIn) {
+              // The gateway's own default, where Hermes is all there is.
+              check(selected(app)).isNotNull()
+                ..has(isHermesModel, 'is Hermes').isTrue()
+                ..has((m) => m.id, 'id').not((it) => it.equals(ownModel.id));
+            } else {
+              check(selected(app)?.id).equals(fallbackModel.id);
+            }
+            check(
+              chatModelNow(
+                app.container.read,
+                app.container.read(activeConversationProvider),
+              ),
+            ).isA<UsesModel>();
+            return;
+          }
+          // Its own name at most, never another's.
+          check(selected(app)?.id)
+              .anyOf([(it) => it.isNull(), (it) => it.equals(ownModel.id)]);
+          await check(durableSend(app.container, 'Hello', null))
+              .throws<ChatBackendNotReadyException>();
+          check(app.container.read(chatMessagesProvider)).isEmpty();
+
+          // The user's own choice goes anywhere.
+          pick(app, fallbackModel);
+          check(
+            chatModelNow(
+              app.container.read,
+              app.container.read(activeConversationProvider),
+            ),
+          ).isA<UsesModel>();
+        },
+      );
+    }
+  }
+
+  test('a model of the gateway picked in an account\'s chat, once gone, does '
+      'not give way to the chat\'s own on the server', () async {
+    final gatewayModel = hermesDesktopModel(
+      modelId: 'a',
+      name: 'A',
+      provider: 'p',
+    );
+    final offered = StateProvider<List<Model>>((ref) => [gatewayModel]);
+    final app = await start(
+      signedIn: true,
+      gateway: true,
+      overrides: [
+        hermesDesktopModelsProvider.overrideWith(
+          (ref) async => ref.watch(offered),
+        ),
+      ],
+    );
+    app.discovery.list(const []);
+    await pumpEventQueue();
+    open(
+      app,
+      withChatStorageProvenance(
+        _chat(_accountDefault.id),
+        ChatStorageKind.openWebUi,
+      ),
+    );
+    await pumpEventQueue();
+    pick(app, gatewayModel);
+    app.container.read(offered.notifier).state = const [];
+    await pumpEventQueue();
+    check(selected(app)?.id).not((it) => it.equals(_accountDefault.id));
+    await check(durableSend(app.container, 'Hello', null))
+        .throws<ChatBackendNotReadyException>();
+
+    app.container.read(offered.notifier).state = [gatewayModel];
+    await pumpEventQueue();
+    check(selected(app)).identicalTo(gatewayModel);
+  });
+
+  test('a Hermes chat says Hermes is off, once it is turned off', () async {
+    final app = await start(
+      signedIn: true,
+      gateway: true,
+      overrides: [
+        hermesDesktopModelsProvider.overrideWith((ref) async => const []),
+      ],
+    );
+    app.discovery.list(const []);
+    await pumpEventQueue();
+    open(
+      app,
+      markNativeHermesConversation(
+        _chat(kHermesDefaultModelId, id: 'local:hermes_x'),
+      ),
+    );
+    await pumpEventQueue();
+    check(selected(app)?.id).equals(kHermesDefaultModelId);
+    (app.container.read(hermesConfigProvider.notifier) as _Gateway).turnOff();
+    await pumpEventQueue();
+    check(selected(app)?.id).not((it) => it.equals(_accountDefault.id));
+    await check(Future<void>.sync(() => prepareChatTurnBackend(app.container)))
+        .throws<ChatBackendNotReadyException>(
+          (it) => it
+              .has((error) => error.reason, 'reason')
+              .equals(ChatBackendNotReady.hermesTurnedOff),
+        );
+  });
+
+  test('a call in a chat that may not send is not admitted; one for a new '
+      'chat takes the default', () async {
+    final app = await start(signedIn: false);
+    final cloud = mint(app, 'cloud');
+    app.discovery.list([cloud]);
+    await pumpEventQueue();
+    open(app, _chat(DirectModelId.encode(kAppleOnDeviceProfileId, 'sample')));
+    await pumpEventQueue();
+    check(selected(app)).isNull();
+    final admission = Provider(
+      (ref) =>
+          (bool newChat) => resolveVoiceCallEligibility(ref, newChat: newChat),
+    );
+    final here = await app.container.read(admission)(false);
+    check(here.canStart).isFalse();
+    check(selected(app)).isNull();
+    final elsewhere = await app.container.read(admission)(true);
+    check(elsewhere.canStart).isTrue();
+    check(elsewhere.model).identicalTo(cloud);
+    check(selected(app)).isNull();
+  });
+
+  test(
+    'a server\'s model of the same id does not take a Direct chat\'s place',
+    () async {
+      final app = await start(signedIn: true);
+      app.discovery.list([mint(app, 'local')]);
+      await pumpEventQueue();
+      open(app, _chat(localId));
+      await pumpEventQueue();
+      check(selected(app)?.id).equals(localId);
+
+      app.registry.removeProfile('local');
+      _Api.more = [Model(id: localId, name: 'Look-alike')];
+      app.discovery.list(const []);
+      await app.container.read(modelsProvider.notifier).refresh();
+      await pumpEventQueue();
+      check(app.container.read(modelsProvider).value!.map((m) => m.id))
+          .contains(localId);
+      await refused(app);
+    },
+  );
+
+  test('a chat of a connection kept in the account stays on it, though '
+      'another connection offers the same id', () async {
+    final app = await start(signedIn: true);
+    Model kept(String profile, int index) => app.registry
+        .replaceProfileModels(
+          _profile(profile),
+          [DirectRemoteModel(id: 'shared')],
+          source: DirectModelSource.openWebUi,
+          openWebUiUrlIndex: index,
+        )
+        .single;
+    final first = kept('first', 0);
+    app.discovery.list([first]);
+    await pumpEventQueue();
+    open(
+      app,
+      withChatStorageProvenance(_chat('shared'), ChatStorageKind.openWebUi),
+    );
+    await pumpEventQueue();
+    check(selected(app)).identicalTo(first);
+
+    app.registry.removeProfile('first');
+    app.discovery.list([kept('second', 1)]);
+    await pumpEventQueue();
+    check(selected(app)?.id).equals(first.id);
+    await refused(app);
+  });
+
+  test(
+    'a hidden server model named like a Direct one is still the chat\'s',
+    () async {
+      final app = await start(signedIn: true);
+      app.discovery.list(const []);
+      _Api.hidden = [
+        Model(id: localId, name: 'Hidden', metadata: const {'hidden': true}),
+      ];
+      await pumpEventQueue();
+      open(
+        app,
+        withChatStorageProvenance(_chat(localId), ChatStorageKind.openWebUi),
+      );
+      await prepareChatTurnBackend(app.container);
+      check(selected(app)).identicalTo(_Api.hidden.single);
+    },
+  );
 
   test('regenerating and editing in a chat whose Direct model is gone are '
       'refused before the transcript changes', () async {

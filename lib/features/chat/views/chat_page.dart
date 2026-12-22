@@ -1935,18 +1935,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final settlePinImmediately = debugShouldSettlePinImmediatelyForTesting(
       transcriptWasEmpty: ref.read(chatMessagesProvider).isEmpty,
     );
-    if (compareModels == null) {
-      try {
-        await settleOpenChatModel(ref);
-      } on ChatSendNotSent {
-        return false;
-      } on ChatBackendNotReadyException catch (error) {
-        if (mounted) showChatBackendNotReady(context, error.reason);
-        return false;
-      }
-      if (!mounted || !chatSendOwnerIsCurrent(ref, owner)) return false;
-    }
     dynamic selectedModel = ref.read(selectedModelProvider);
+
     // Resolve model on-demand if none selected yet
     if (selectedModel == null) {
       Model? fallback;
@@ -1970,13 +1960,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         );
         return false;
       }
-      ref.read(selectedModelProvider.notifier).set(selectedModel);
+      ref.read(selectedModelProvider.notifier).offer(selectedModel);
     }
 
     ChatSendPlaceholderHandle? pendingSend;
     var pendingSends = const <ChatSendPlaceholderHandle>[];
     var didDispatch = false;
     try {
+      // A comparison names its models itself.
+      if (compareModels == null) {
+        selectedModel = await chatTurnModel(ref, owner.chat.conversation);
+      }
       // Collect uploaded file IDs (including data URLs for images)
       final attachedFiles = sentFiles?.attachments ?? const <FileUploadState>[];
       final mediaUploadController = ref.read(mediaUploadControllerProvider);

@@ -717,7 +717,7 @@ bool _hermesConnectionSwitchOffered(dynamic ref, Model? model) {
   }
 }
 
-/// [prepareChatTurnBackend], once the open chat's model is selected.
+/// [prepareChatTurnBackend], once the chat's model is known.
 Future<void>? _prepareAnsweringBackend(dynamic ref) {
   if (!_hermesConnectionSwitchOffered(
     ref,

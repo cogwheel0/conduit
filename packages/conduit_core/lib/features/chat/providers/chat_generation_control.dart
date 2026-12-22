@@ -83,7 +83,7 @@ final regenerateLastMessageProvider = Provider<Future<void> Function()>(
 
 Future<void> Function() _regenerateLastMessage(Ref ref) {
   return () async {
-    if (settleOpenChatModel(ref) case final settling?) await settling;
+    await chatTurnModel(ref, ref.read(activeConversationProvider));
     final messages = ref.read(chatMessagesProvider);
     if (messages.length < 2) return;
 

@@ -383,12 +383,10 @@ void main() {
     await pumpEventQueue();
     open(app.container, _chat(_picked.id, id: 'other'));
     await pumpEventQueue();
-    _Api.hiddenHeld = Completer<void>();
     open(app.container, _chat(_hidden.id));
-    held.complete();
     await pumpEventQueue();
     check(ready).isFalse();
-    _Api.hiddenHeld!.complete();
+    held.complete();
     await preparing;
     check(selected(app.container)).equals(_hidden.id);
   });
@@ -514,16 +512,137 @@ void main() {
       ),
     );
     await pumpEventQueue();
-    Object? refusal;
-    unawaited(
-      regenerateHistoricalMessageById(
-        app.container,
-        'b',
-      ).catchError((Object error) => refusal = error),
-    );
-    await pumpEventQueue();
-    check(refusal).not((it) => it.isA<ChatBackendNotReadyException>());
+    // It goes on to ask the server, which does not answer here.
+    await check(regenerateHistoricalMessageById(app.container, 'b'))
+        .throws<Object>(
+          (it) => it.not((it) => it.isA<ChatBackendNotReadyException>()),
+        );
   });
+
+  test('a list that arrives while the model is looked for past the last one '
+      'counts, not the older answer', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    _Api.hidden = const [];
+    final held = _Api.hiddenHeld = Completer<void>();
+    const restored = Model(id: 'restored', name: 'Restored');
+    open(app.container, _chat(restored.id));
+    final preparing = prepareChatTurnBackend(app.container);
+    await pumpEventQueue();
+    app.models.show([...listed, restored]);
+    held.complete();
+    await preparing;
+    check(selected(app.container)).equals(restored.id);
+  });
+
+  test('a chat whose server offers no model at all sends nothing', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat(_chatModel.id));
+    await pumpEventQueue();
+    _Api.hidden = const [];
+    app.models.show(_Api.visible = const []);
+    await pumpEventQueue();
+    await check(Future<void>.sync(() => prepareChatTurnBackend(app.container)))
+        .throws<ChatBackendNotReadyException>();
+  });
+
+  test('a model picked in one chat is no pick in the next, though it is that '
+      'chat\'s own', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat(_chatModel.id));
+    app.container.read(isManualModelSelectionProvider.notifier).set(true);
+    app.container.read(selectedModelProvider.notifier).set(_picked);
+    open(app.container, _chat(_picked.id, id: 'other'));
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_picked.id);
+
+    _Api.hidden = const [];
+    app.models.show(_Api.visible = const [_accountDefault, _chatModel]);
+    await prepareChatTurnBackend(app.container);
+    check(selected(app.container)).equals(_accountDefault.id);
+  });
+
+  test('the default is the account\'s, whatever the open chat uses', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat(_chatModel.id));
+    app.models.show([...listed]);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_chatModel.id);
+    final found = await app.container.read(defaultModelProvider.future);
+    check(found?.id).equals(_accountDefault.id);
+  });
+
+  test('a send that waited for the default does not go into a chat opened '
+      'meanwhile', () async {
+    final fallback = Completer<Model?>();
+    final app = await signedIn(
+      overrides: [defaultModelProvider.overrideWith((ref) => fallback.future)],
+    );
+    app.list.complete(listed);
+    _Api.hidden = const [];
+    open(app.container, _chat('retired'));
+    await pumpEventQueue();
+    final sending = check(sendMessage(app.container, 'Hello', null))
+        .throws<ChatSendNotSent>();
+    await pumpEventQueue();
+    open(app.container, _chat(_chatModel.id, id: 'other'));
+    fallback.complete(_accountDefault);
+    await sending;
+    check(app.container.read(chatMessagesProvider)).isEmpty();
+  });
+
+  test(
+    'a coding agent picked in an agent\'s chat goes with its terminal',
+    () async {
+      const own = Model(id: 'agent:t1:codex:gpt', name: 'Codex');
+      const other = Model(id: 'agent:t2:codex:gpt', name: 'Codex');
+      final app = await signedIn(
+        overrides: [
+          terminalAvailableServersProvider.overrideWith(
+            (ref) async => [
+              for (final id in ['t1', 't2', 't3'])
+                TerminalServerInfo(
+                  kind: TerminalServerKind.system,
+                  selectionId: id,
+                  systemServerId: id,
+                  baseUrl: Uri.parse('https://owui.example/$id'),
+                ),
+            ],
+          ),
+          terminalServiceProvider.overrideWithValue(null),
+        ],
+      );
+      app.list.complete(listed);
+      await pumpEventQueue();
+      final terminal = app.container.read(selectedTerminalIdProvider.notifier)
+        ..set('t1');
+      app.container
+          .read(selectedModelProvider.notifier)
+          .set(own, allowHidden: true);
+      open(app.container, _chat(own.id));
+      app.container.listen(terminalAgentSelectionGuardProvider, (_, _) {});
+      await pumpEventQueue();
+      terminal.set('t2');
+      app.container.read(isManualModelSelectionProvider.notifier).set(true);
+      app.container
+          .read(selectedModelProvider.notifier)
+          .set(other, allowHidden: true);
+      await pumpEventQueue();
+      check(selected(app.container)).equals(other.id);
+
+      terminal.set('t3');
+      await pumpEventQueue();
+      await prepareChatTurnBackend(app.container);
+      check(selected(app.container)).equals(_accountDefault.id);
+    },
+  );
 
   test('a chat started here keeps the model it was started on before any copy '
       'of it comes back from the server', () async {

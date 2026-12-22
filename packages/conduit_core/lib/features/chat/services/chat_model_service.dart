@@ -1,0 +1,51 @@
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show chatStorageKindOf;
+
+/// Where a model's words go. A chat changes from one to another only by the
+/// user's hand: when its model is gone, an automatic choice may stand in for
+/// it only within the same service.
+///
+/// Each Direct connection is a service of its own, and so is each of Apple's
+/// two: On-Device answers here, Private Cloud Compute does not. An account's
+/// server, its hidden models and coding agents included, is one, as are the
+/// LibreChat account's and the Hermes connection in use.
+extension type const ModelService._(String _name) {
+  factory ModelService.of(Model model) =>
+      switch (directBindingOf(model)?.profileId) {
+        final profile? => ModelService._('direct:$profile'),
+        null when isHermesModel(model) => _hermes,
+        null when isLibreChatModel(model) => _libreChat,
+        null => _openWebUi,
+      };
+
+  /// The service of the model [chat] was saved with as [id], for one no
+  /// longer listed.
+  factory ModelService.saved(String id, Conversation? chat) {
+    if (DirectModelId.decode(id) case final direct?) {
+      return ModelService._('direct:${direct.profileId}');
+    }
+    if (id.startsWith(kHermesModelIdPrefix) ||
+        isNativeHermesConversation(chat)) {
+      return _hermes;
+    }
+    return id.startsWith(kLibreChatModelIdPrefix) ||
+            chatStorageKindOf(chat) == ChatStorageKind.libreChat
+        ? _libreChat
+        : _openWebUi;
+  }
+
+  static const _hermes = ModelService._('hermes');
+  static const _libreChat = ModelService._('libreChat');
+  static const _openWebUi = ModelService._('openWebUi');
+
+  bool get isHermes => this == _hermes;
+  bool get isLibreChat => this == _libreChat;
+  bool get isDirect => _name.startsWith('direct:');
+}

@@ -150,6 +150,7 @@ final class CarPlayCoordinator {
     try {
       eligibility = await resolveVoiceCallEligibility(
         _ref,
+        newChat: true,
         cancellationSignal: disconnectSignal.future,
         cancellationRequested: () => !_isCurrentScene(sceneGeneration),
       );

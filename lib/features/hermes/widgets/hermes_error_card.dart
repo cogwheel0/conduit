@@ -202,8 +202,8 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
         provider: suggestion.provider,
       ),
     );
-    ref.read(selectedModelProvider.notifier).set(model);
     ref.read(isManualModelSelectionProvider.notifier).set(true);
+    ref.read(selectedModelProvider.notifier).set(model);
     widget.onRetry?.call();
     return true;
   }

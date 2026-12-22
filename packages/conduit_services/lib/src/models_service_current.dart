@@ -8,9 +8,20 @@ part of 'models_service.dart';
 /// screen does when it opens. Nothing in the daemon resolved it before, so a
 /// fresh sign-in reported no selection, and the first turn ran on whichever
 /// model the server happened to list first.
-Future<core.Model?> currentModel(ProviderContainer container) async {
-  final selected = container.read(selectedModelProvider);
-  if (selected != null) return selected;
+///
+/// For a [newChat] the selection does not count while it is what the app's
+/// open chat uses.
+Future<core.Model?> currentModel(
+  ProviderContainer container, {
+  bool newChat = false,
+}) async {
+  core.Model? selection() =>
+      newChat &&
+          container.read(activeConversationProvider) != null &&
+          chatOwnsSelection(container.read)
+      ? null
+      : container.read(selectedModelProvider);
+  if (selection() case final selected?) return selected;
   core.Model? resolved;
   try {
     resolved = await readSettled(
@@ -25,5 +36,14 @@ Future<core.Model?> currentModel(ProviderContainer container) async {
     );
     return null;
   }
-  return container.read(selectedModelProvider) ?? resolved;
+  return selection() ?? resolved;
 }
+
+bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
+    identical(a.pick, b.pick) &&
+    identical(a.selected, b.selected) &&
+    identical(a.listed, b.listed) &&
+    identical(a.chat, b.chat) &&
+    a.defaultId == b.defaultId &&
+    a.terminal == b.terminal &&
+    identical(a.terminals, b.terminals);

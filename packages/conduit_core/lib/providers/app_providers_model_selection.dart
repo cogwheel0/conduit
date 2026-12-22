@@ -91,10 +91,33 @@ class DefaultModelRestoreGuard extends _$DefaultModelRestoreGuard {
 // Track if the current model selection is manual (user-selected) or automatic (default)
 @Riverpod(keepAlive: true)
 class IsManualModelSelection extends _$IsManualModelSelection {
-  @override
-  bool build() => false;
+  /// The chat the pick was made in (null: a new chat), and the model picked.
+  ChatMutationOwnerToken? _chat;
+  Model? _model;
 
-  void set(bool value) => state = value;
+  @override
+  bool build() {
+    _chat = null;
+    _model = null;
+    return false;
+  }
+
+  void set(bool value) {
+    final chat = value ? ref.read(activeConversationProvider) : null;
+    _chat = chat == null ? null : captureChatMutationOwner(ref, chat);
+    _model = null;
+    state = value;
+  }
+
+  /// The model picked by hand in [chat], the open one (null: a new chat). A
+  /// pick belongs to the chat it was made in, and ends with it.
+  Model? pickIn(Conversation? chat) {
+    final madeIn = _chat;
+    final here = madeIn == null
+        ? chat == null
+        : chat != null && chatMutationTokenStillActive(ref, madeIn);
+    return state && here ? _model ?? ref.read(selectedModelProvider) : null;
+  }
 }
 
 // Auto-apply model-specific tools when model changes or tools load
@@ -473,11 +496,11 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
   ref.listen<AppSettings>(appSettingsProvider, (previous, next) {
     // Only react when default model value changes
     if (previous?.defaultModel == next.defaultModel) return;
-
-    // The open chat stays on its own model: the default is for new chats,
-    // each of which restores it.
-    final openChat = ref.read(openChatModelProvider);
-    if (openChat.decides) return;
+    // The default is for the chats started next.
+    if (chatOwnsSelection(ref.container.read) &&
+        ref.read(activeConversationProvider) != null) {
+      return;
+    }
 
     // Reset manual selection flag when default model setting changes
     ref.read(isManualModelSelectionProvider.notifier).set(false);
@@ -534,8 +557,8 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
 
         selected ??= models.isNotEmpty ? models.first : null;
 
-        if (selected != null && !openChat.decides) {
-          ref.read(selectedModelProvider.notifier).set(selected);
+        if (selected != null) {
+          ref.read(selectedModelProvider.notifier).offer(selected);
           DebugLogger.log(
             'auto-apply',
             scope: 'models/default',

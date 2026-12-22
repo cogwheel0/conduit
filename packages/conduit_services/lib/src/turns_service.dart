@@ -1295,7 +1295,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
-      inAppChat: request.chatId != null && request.chatId == _appChatId(),
+      appChat: _openIfNamed(request.chatId),
     );
     account.require('the model was read');
     final hermes = isHermesModel(model);
@@ -1845,7 +1845,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ??
             column ??
             (session.root ? null : await selectedNow?.call()),
-        inAppChat: session.root,
+        appChat: session.root ? _openIfNamed(session.chatId) : null,
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),
@@ -2056,7 +2056,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       final model = await _resolveModel(
         request.model,
-        inAppChat: session.root,
+        appChat: session.root ? _openIfNamed(session.chatId) : null,
       );
       await _requireBackendFor(model);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
@@ -3336,7 +3336,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     final account = AccountScope.capture(_container);
     if (_moved(chatId) case final moved?) chatId = await moved;
-    final chosen = await _resolveModel(model);
+    final chosen = await _resolveModel(model, appChat: _openIfNamed(chatId));
     account.require('the call\'s model was read');
     await _requireBackendFor(chosen);
     final session = await _sessionFor(chatId, account: account);
@@ -6147,12 +6147,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The request wins when it names one, as the composer's picker does.
   /// Otherwise the account's selection or default ([currentModel]), and
   /// failing that the core's [modelForUnpickedSend], as on mobile.
-  /// [inAppChat]: the turn runs in the app's open chat, whose own model the
-  /// selection is then.
-  Future<Model> _resolveModel(
-    String? requested, {
-    bool inAppChat = false,
-  }) async {
+  ///
+  /// [appChat]: the app's open chat, when the turn runs in it. A turn there
+  /// that names no model runs on that chat's own.
+  Future<Model> _resolveModel(String? requested, {Conversation? appChat}) async {
     final account = AccountScope.capture(_container);
     List<Model> models;
     try {
@@ -6208,8 +6206,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       return Model(id: id, name: id);
     }
-    if (inAppChat) await _settleAppChatModel();
-    final current = await currentModel(_container);
+    final current = appChat != null
+        ? await _appChatModel(appChat)
+        : await currentModel(_container, newChat: true);
     if (current != null) return current;
     Model? unpicked;
     try {

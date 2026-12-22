@@ -98,6 +98,26 @@ final comparisonCommandAvailableProvider = Provider<bool>((ref) {
   return ref.watch(comparisonRuntimeAvailableProvider);
 });
 
+/// What a comparison turn needs from the composer, captured once.
+CodeInterpreterBlock? _codeInterpreterBlockForModel(dynamic ref, Model model) {
+  final api = ref.read(apiServiceProvider);
+  if (api == null ||
+      !ref.read(isAuthenticatedProvider2) ||
+      isHermesModel(model) ||
+      isLibreChatModel(model) ||
+      hasReservedDirectIdentity(model)) {
+    return CodeInterpreterBlock.notOpenWebUi;
+  }
+  return _evaluateCodeInterpreterSupport(
+    config: ref.read(backendConfigProvider).asData?.value,
+    serverId: api.serverConfig.id,
+    user: ref.read(currentUserProvider2),
+    permissions: ref.read(userPermissionsProvider).asData?.value,
+    model: model,
+    terminalId: ref.read(selectedTerminalIdProvider),
+  );
+}
+
 ComparisonModelProfile _comparisonProfileFor(dynamic ref, Model model) {
   final policy = reasoningEffortPolicyForModel(ref.read, model);
   final picker = reasoningEffortForModel(ref.read, model);
@@ -513,8 +533,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         ref.read(activeConversationProvider.notifier).set(localConversation);
         ref.read(pendingFolderIdProvider.notifier).clear();
       } else {
-        // The turn is still written below; its rows have no place on a draft
-        // that moved on.
+        // The turn is still written below, but not shown on a later draft.
         for (final id in [userMessageId, ...assistantIds]) {
           messagesNotifier.removeMessageById(id);
         }

@@ -505,6 +505,8 @@ Future<void> durableSend(
   }
 
   final db = _readAppDatabaseOrNull(ref);
+  final turnModel = chatTurnModel(ref, activeAtSendStart);
+  if (turnModel is Future) await turnModel;
   final selectedModel = ref.read(selectedModelProvider);
   final trustedDirectBinding = selectedModel == null
       ? null
@@ -1263,7 +1265,6 @@ Future<void> sendMessage(
   List<String>? toolIds,
   bool isVoiceMode = false,
 ]) async {
-  if (settleOpenChatModel(ref) case final settling?) await settling;
   await _sendMessageInternal(ref, message, attachments, toolIds, isVoiceMode);
 }
 
@@ -1274,7 +1275,6 @@ Future<void> sendMessageWithContainer(
   List<String>? toolIds,
   bool isVoiceMode = false,
 ]) async {
-  if (settleOpenChatModel(container) case final settling?) await settling;
   await _sendMessageInternal(
     container,
     message,
