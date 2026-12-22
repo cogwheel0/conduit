@@ -1717,12 +1717,9 @@ final class AdminService {
               }
             }
             _stillIn(k.accountId, session, api, snapshot);
-            if (person == null || person.archived) {
-              // The server skips an archived person in a group add.
+            if (person == null) {
               held.outcomes[k.line] = _Outcome.refused;
-              held.refusals[k.line] = person == null
-                  ? AdminRefusal.notFound
-                  : AdminRefusal.archived;
+              held.refusals[k.line] = AdminRefusal.notFound;
               return _settled(held, k.line);
             }
             _groupsHere();
@@ -1763,9 +1760,15 @@ final class AdminService {
             _stillIn(k.accountId, session, api, snapshot);
             if (!members.contains(person.id)) {
               // Nothing of it was stored: as a check finding them not in
-              // the group.
-              held.outcomes[k.line] = _Outcome.retry;
+              // the group. An archived person (0.14.1 and later skip them
+              // in an add) is not offered again.
+              held.outcomes[k.line] = person.archived
+                  ? _Outcome.refused
+                  : _Outcome.retry;
               held.refusals.remove(k.line);
+              if (person.archived) {
+                held.refusals[k.line] = AdminRefusal.archived;
+              }
               return _settled(held, k.line);
             }
           }

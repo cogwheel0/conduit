@@ -2539,9 +2539,10 @@ void main() {
     check((await admin.importCheck(window: _w1, lineOf(p))).groupGone).isTrue();
   });
 
-  test('a members row whose person is archived is refused as archived with '
-      'nothing sent, and Check Again says the same; one already in the '
-      'group is made', () async {
+  test('a members row whose person is archived is refused as archived, with '
+      'no Retry, once the group read after the add lacks them; one already '
+      'in the group is made, and a group gone still ends the import; Check '
+      'Again says the same', () async {
     Map<String, Object> found({required bool archived}) => {
       'users': [
         _person('u-linden', 'Linden Marsh', 'user')
@@ -2555,15 +2556,53 @@ void main() {
       'user_ids': ids,
     };
     // Open WebUI 0.14.1 and later skip an archived id in a group add and
-    // answer made: nothing is sent for them.
-    final p = await oneMember();
-    owui.answer('GET', '/api/v1/users/', 200, found(archived: true));
-    final sent = posts();
-    final row = await admin.importRow(window: _w1, lineOf(p));
-    check(row.outcome).equals(AdminChangeOutcome.refused);
-    check(row.refusal).equals(AdminRefusal.archived);
-    check(row.retry).isFalse();
-    check(posts()).equals(sent);
+    // answer made: the group read after it tells.
+    for (final (label, add, members, outcome, refusal, gone) in [
+      (
+        'not in the group',
+        (200, group('g-night')),
+        <String>[],
+        AdminChangeOutcome.refused,
+        AdminRefusal.archived,
+        false,
+      ),
+      (
+        'already in the group',
+        (200, group('g-night')),
+        ['u-linden'],
+        AdminChangeOutcome.made,
+        null,
+        false,
+      ),
+      (
+        'the group gone',
+        (404, {'detail': 'Group not found.'}),
+        <String>[],
+        AdminChangeOutcome.refused,
+        null,
+        true,
+      ),
+    ]) {
+      final p = await oneMember();
+      owui.answer('GET', '/api/v1/users/', 200, found(archived: true));
+      owui.answer(
+        'POST',
+        '/api/v1/groups/id/g-night/users/add',
+        add.$1,
+        add.$2,
+      );
+      owui.answer(
+        'GET',
+        '/api/v1/groups/id/g-night/export',
+        200,
+        holding(members),
+      );
+      final row = await admin.importRow(window: _w1, lineOf(p));
+      check(because: label, row.outcome).equals(outcome);
+      check(because: label, row.refusal).equals(refusal);
+      check(because: label, row.retry).isFalse();
+      check(because: label, row.groupGone).equals(gone);
+    }
 
     // An add that went out unanswered, its person archived since: Check
     // Again refuses it as archived instead of offering it again...
