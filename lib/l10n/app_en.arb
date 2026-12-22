@@ -12245,6 +12245,10 @@
   "@pushHermesPluginUpdateForWaiting": {
     "description": "Note on a Hermes connection's push page when its Conduit plugin is too old to push a chat waiting for the user's approval or answer (Waiting for You is on and push works there); those chats alert only while the app runs."
   },
+  "pushHermesPluginNewer": "Push works. This app comes with a newer version of the Conduit plugin.",
+  "@pushHermesPluginNewer": {
+    "description": "Line on a Hermes connection's push page where push works, but the server's Conduit plugin is older than the one this app carries and the app can't update it. A command to run on the server and a copy button follow. Keep \"Conduit\" as it is."
+  },
   "pushHermesUpdateForWaiting": "Update Hermes to 0.21.6 or newer to be notified when a chat is waiting.",
   "@pushHermesUpdateForWaiting": {
     "description": "Note on a Hermes connection's push page when its Conduit plugin is current but Hermes itself is older than 0.21.6, which never tells the plugin that a chat is waiting for the user's approval or answer (Waiting for You is on and push works there). Keep \"Hermes\" and the version number as they are."
