@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.
     show TtsPlaybackStatus;
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
     show kHermesFilesOnlyInHermesChatsMessage;
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -13,6 +14,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import '../../../l10n/app_localizations.dart';
 import '../../../platform/conduit_platform_apis.g.dart';
 import '../../../platform/native_chat_page.dart';
+import '../../../shared/utils/file_refusal_text.dart';
 
 /// Flutter's chat page's side of the native chat page ([NativeChatPage]):
 /// what the page tells it, and whether Flutter's page is covered by it.
@@ -113,7 +115,11 @@ class NativeChatPageLink {
   /// What the composer's plus and tray hold, as the cover over Flutter's
   /// page watches them through [ref] (its watches run while it covers;
   /// the composer's own are paused).
-  void watchComposer(WidgetRef ref, {required String hermesFilesOnly}) {
+  void watchComposer(
+    WidgetRef ref, {
+    required String hermesFilesOnly,
+    required String? Function(FileRefusal refusal) refused,
+  }) {
     if (!_owns) return;
     _page.composerAttach(
       composer?.attachActions(ref.watch),
@@ -121,6 +127,7 @@ class NativeChatPageLink {
         ref.watch(attachedFilesProvider),
         ref.watch(contextAttachmentsProvider),
         hermesFilesOnly: hermesFilesOnly,
+        refused: refused,
       ),
     );
   }
@@ -377,6 +384,10 @@ class NativeChatPageCover extends ConsumerWidget {
         hermesFilesOnly:
             AppLocalizations.of(context)?.hermesFilesOnlyInHermesChats ??
             kHermesFilesOnlyInHermesChatsMessage,
+        refused: (refusal) => switch (AppLocalizations.of(context)) {
+          final l10n? => fileRefusalText(l10n, refusal),
+          null => null,
+        },
       );
     }
     return _cover();
@@ -398,11 +409,12 @@ class NativeChatPageCover extends ConsumerWidget {
 /// states, a local image's file for its thumbnail, never contents. Upload
 /// progress in tens, so a running upload changes the page a few times. A
 /// failed file says what the standard page's card says ([hermesFilesOnly]
-/// for the Hermes refusal).
+/// for a Hermes file outside its chats, [refused] for one not taken).
 List<PlatformNativeChatTrayItem> nativeTrayItems(
   List<FileUploadState> files,
   List<ChatContextAttachment> context, {
   required String hermesFilesOnly,
+  required String? Function(FileRefusal refusal) refused,
 }) => [
   for (final file in files)
     PlatformNativeChatTrayItem(
@@ -427,6 +439,8 @@ List<PlatformNativeChatTrayItem> nativeTrayItems(
       error: file.status == FileUploadStatus.failed
           ? (file.error == kHermesFilesOnlyInHermesChatsMessage
                 ? hermesFilesOnly
+                : file.refusal != null
+                ? refused(file.refusal!) ?? 'Upload failed'
                 : file.error?.trim().isNotEmpty == true
                 ? file.error!.trim()
                 : 'Upload failed')

@@ -11,7 +11,8 @@ use crate::stores::composer::find_model;
 
 /// The send's refusal `args`: a comparison the core refused names its
 /// models (`models`, ids) as the picker does, from `models`; files held for
-/// a Hermes agent say where they may go; anything else is
+/// a Hermes agent say where they may go; a file not taken says why; anything
+/// else is
 /// [`super::failure_text`]'s.
 pub fn send_failure_text(
     args: &BTreeMap<String, String>,
@@ -51,8 +52,40 @@ pub fn send_failure_text(
             Some("notAHermesModel") => l10n.hermes_files_only_for_hermes_models(),
             _ => l10n.hermes_files_only_in_hermes_chats(),
         },
+        Some("fileRefused") => file_refusal_text(args, l10n)
+            .unwrap_or_else(|| super::failure_text(ChatAction::Send, reason, l10n)),
         _ => super::failure_text(ChatAction::Send, reason, l10n),
     }
+}
+
+/// Why a file was not taken: `args.refusal` is the core's
+/// `FileRefusalReason`, `name` the file's own and `limit` a count, or
+/// megabytes. `None` for a reason this build does not know.
+fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<String> {
+    let name = args
+        .get("name")
+        .cloned()
+        .unwrap_or_else(|| l10n.attachment_label());
+    let limit = args
+        .get("limit")
+        .and_then(|l| l.parse::<i64>().ok())
+        .unwrap_or_default();
+    Some(match args.get("refusal")?.as_str() {
+        "imagesNotTaken" => l10n.file_refusal_images_not_taken(),
+        "pdfNotTaken" => l10n.file_refusal_pdf_not_taken(),
+        "tooManyImages" => l10n.file_refusal_too_many_images(limit),
+        "tooManyFiles" => l10n.file_refusal_too_many_files(limit),
+        "tooLargeTogether" => l10n.file_refusal_too_large_together(limit),
+        "fileTooLarge" => l10n.file_refusal_file_too_large(&name, limit),
+        "fileUnreadable" => l10n.file_refusal_file_unreadable(&name),
+        "fileEmpty" => l10n.file_refusal_file_empty(&name),
+        "fileUnsupported" => l10n.file_refusal_file_unsupported(&name),
+        "fileLocked" => l10n.file_refusal_file_locked(&name),
+        "tooMuchText" => l10n.file_refusal_too_much_text(),
+        "attachedElsewhere" => l10n.file_refusal_attached_elsewhere(),
+        "notRegenerated" => l10n.file_refusal_not_regenerated(),
+        _ => return None,
+    })
 }
 
 /// `ids` (comma-separated) by their names in `models`, an unlisted one by

@@ -373,6 +373,7 @@ void main() {
         ),
       ],
       hermesFilesOnly: 'Files only in Hermes chats',
+      refused: (refusal) => refusal.reason.name,
     );
     check(items).deepEquals([
       PlatformNativeChatTrayItem(

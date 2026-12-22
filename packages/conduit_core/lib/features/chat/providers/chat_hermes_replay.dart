@@ -27,7 +27,7 @@ Future<PreparedHermesTurn?> prepareHermesTurn(
 }
 
 const _hermesFilesOfAnotherConnection = HermesChatInputException(
-  'These files were attached for another Hermes connection.',
+  FileRefusal(FileRefusalReason.attachedElsewhere),
 );
 
 Future<PreparedHermesTurn> _prepareHermesTurn(
@@ -93,39 +93,32 @@ Future<PreparedHermesTurn> _prepareHermesTurn(
   final maxAllFileBytes = desktop
       ? kHermesMaxAggregateLocalDocumentBytes
       : kHermesApiServerMaxAggregateDocumentBytes;
-  final tooManyFiles = desktop
-      ? kHermesTooManyFilesMessage
-      : kHermesApiServerTooManyFilesMessage;
+  final tooLargeTogether = HermesChatInputException(
+    FileRefusal.over(FileRefusalReason.tooLargeTogether, maxAllFileBytes),
+  );
 
   for (final attachmentId in requestedAttachmentIds) {
     if (attachmentId.startsWith('data:image/')) {
       capabilities ??= ref.read(hermesCapabilitiesProvider);
       if (!hermesInputImagesAdvertised(capabilities)) {
         throw const HermesChatInputException(
-          'This Hermes server does not advertise image input support.',
+          FileRefusal(FileRefusalReason.imagesNotTaken),
         );
       }
       if (!seenImages.add(attachmentId)) continue;
       if (images.length + 1 > maxImages) {
         throw HermesChatInputException(
-          desktop
-              ? kHermesTooManyImagesMessage
-              : kHermesApiServerTooManyImagesMessage,
+          FileRefusal(FileRefusalReason.tooManyImages, limit: maxImages),
         );
       }
-      try {
-        decodedImageBytes += decodedImageByteLength(
-          attachmentId,
-          maxDecodedBytes: desktop
-              ? kHermesMaxAttachmentBytes
-              : kHermesApiServerMaxImageBytes - decodedImageBytes,
-          tooLargeMessage: desktop
-              ? kHermesImageTooLargeMessage
-              : kHermesApiServerImagesTooLargeMessage,
-        );
-      } on DirectChatInputException catch (error) {
-        throw HermesChatInputException(error.message);
-      }
+      decodedImageBytes += hermesImageByteLength(
+        attachmentId,
+        name: stateById[attachmentId]?.fileName,
+        maxBytes: desktop
+            ? kHermesMaxAttachmentBytes
+            : kHermesApiServerMaxImageBytes,
+        otherBytes: desktop ? 0 : decodedImageBytes,
+      );
       images.add(attachmentId);
       continue;
     }
@@ -138,29 +131,36 @@ Future<PreparedHermesTurn> _prepareHermesTurn(
         !desktop && isHermesResponsesPdfFileNameSupported(state.fileName);
     if (responsesPdf && capabilities?.value?.inputFiles != true) {
       throw const HermesChatInputException(
-        "Hermes can't read PDF attachments over this connection. "
-        'Attach text or DOCX files instead.',
+        FileRefusal(FileRefusalReason.pdfNotTaken),
       );
     }
     // Every file the message sends counts: sent as a file, or read here.
     if (inputFiles.length + documentSources.length + 1 > maxFiles) {
-      throw HermesChatInputException(tooManyFiles);
+      throw HermesChatInputException(
+        FileRefusal(FileRefusalReason.tooManyFiles, limit: maxFiles),
+      );
     }
     if (desktop || responsesPdf) {
       final remaining = maxAllFileBytes - inputFileBytes;
+      final name = sanitizeHermesDocumentFilename(state.fileName);
+      if (remaining <= 0) throw tooLargeTogether;
       final bytes = await _readBoundedHermesFile(
         state,
         maxBytes: math.min(maxFileBytes, remaining),
-        tooLarge: desktop
-            ? kHermesFilesTooLargeMessage
-            : kHermesApiServerFileTooLargeMessage,
-        noneLeft: desktop
-            ? kHermesTooManyFilesMessage
-            : kHermesApiServerFilesTooLargeMessage,
+        // Over what the others left, not over what one file may be.
+        tooLarge: remaining < maxFileBytes
+            ? tooLargeTogether
+            : HermesChatInputException(
+                FileRefusal.over(
+                  FileRefusalReason.fileTooLarge,
+                  maxFileBytes,
+                  name: name,
+                ),
+              ),
       );
       if (bytes.isEmpty) {
-        throw const HermesChatInputException(
-          'Hermes attachments cannot be empty.',
+        throw HermesChatInputException(
+          FileRefusal(FileRefusalReason.fileEmpty, name: name),
         );
       }
       inputFileBytes += bytes.length;
@@ -172,8 +172,8 @@ Future<PreparedHermesTurn> _prepareHermesTurn(
               bytes[2] != 0x44 ||
               bytes[3] != 0x46 ||
               bytes[4] != 0x2d)) {
-        throw const HermesChatInputException(
-          'This attachment is not a valid PDF document.',
+        throw HermesChatInputException(
+          FileRefusal(FileRefusalReason.fileUnreadable, name: name),
         );
       }
       inputFiles.add(
@@ -204,11 +204,7 @@ Future<PreparedHermesTurn> _prepareHermesTurn(
         )
       : await documentService.prepareAll(documentSources);
   if (documents.totalSourceBytes + inputFileBytes > maxAllFileBytes) {
-    throw HermesChatInputException(
-      desktop
-          ? kHermesTooManyFilesMessage
-          : kHermesApiServerFilesTooLargeMessage,
-    );
+    throw tooLargeTogether;
   }
   final promptText = documents.documents.isEmpty
       ? text
@@ -257,26 +253,21 @@ Future<PreparedHermesTurn> _prepareHermesTurn(
 Future<Uint8List> _readBoundedHermesFile(
   FileUploadState state, {
   required int maxBytes,
-  required String tooLarge,
-  required String noneLeft,
+  required HermesChatInputException tooLarge,
 }) async {
-  if (maxBytes <= 0) throw HermesChatInputException(noneLeft);
   final builder = BytesBuilder(copy: false);
   var length = 0;
   try {
     await for (final chunk in state.file.openRead()) {
       length += chunk.length;
-      if (length > maxBytes) throw HermesChatInputException(tooLarge);
+      if (length > maxBytes) throw tooLarge;
       builder.add(chunk);
     }
   } on FileSystemException {
-    // Its own text names the file's path on the device; these are the words a
-    // document read here fails with.
-    final name = sanitizeHermesDocumentFilename(state.fileName);
+    // Its own text names the file's path on the device.
     throw HermesLocalDocumentException(
       code: HermesLocalDocumentError.readFailed,
-      documentName: name,
-      message: '$name could not be read.',
+      documentName: sanitizeHermesDocumentFilename(state.fileName),
     );
   }
   return builder.takeBytes();

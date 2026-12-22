@@ -109,6 +109,7 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart'
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart'
     show kLibreChatTransport;
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -6725,6 +6726,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   static RpcError _rpcErrorFor(Object error) {
     if (error is RpcError) return error;
+    if (fileRefusalOf(error) case final refusal?) {
+      return OpenChatSend.fileRefused(refusal);
+    }
     if (error is DirectChatInputException) {
       return RpcError(
         code: ConduitErrorCodes.invalidParams,

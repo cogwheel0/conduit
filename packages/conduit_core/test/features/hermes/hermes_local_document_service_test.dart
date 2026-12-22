@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -328,7 +329,9 @@ void main() {
       );
 
       check(error.code).equals(HermesLocalDocumentError.unsupportedType);
-      check(error.message).contains('not a supported local document');
+      check(error.refusal).equals(
+        const FileRefusal(FileRefusalReason.fileUnsupported, name: 'real.pdf'),
+      );
     });
 
     test('extracts paragraph, table, tab, and break text from DOCX', () async {
@@ -442,7 +445,7 @@ void main() {
             ),
           ),
         )).code,
-      ).equals(HermesLocalDocumentError.sourceTooLarge);
+      ).equals(HermesLocalDocumentError.expandedTooLarge);
     });
 
     test(

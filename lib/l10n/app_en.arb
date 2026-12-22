@@ -12576,6 +12576,101 @@
   "@hermesFilesOnlyForHermesModels": {
     "description": "Notice when files that were added for a Hermes model are sent with another model (one chosen after the files were added, or a comparison): such files go only to Hermes, so the message is refused. 'Hermes' is a product name; keep it."
   },
+  "fileRefusalImagesNotTaken": "This Hermes server can't read images. Remove them to send your message.",
+  "@fileRefusalImagesNotTaken": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no images. 'Hermes' is a product name; keep it."
+  },
+  "fileRefusalPdfNotTaken": "This Hermes server can't read PDFs. Attach a text or DOCX file instead.",
+  "@fileRefusalPdfNotTaken": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it."
+  },
+  "fileRefusalTooManyImages": "{count, plural, one{You can attach 1 image.} other{You can attach up to {count} images.}}",
+  "@fileRefusalTooManyImages": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. More images than one message takes; {count} is the most.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileRefusalTooManyFiles": "{count, plural, one{You can attach 1 file.} other{You can attach up to {count} files.}}",
+  "@fileRefusalTooManyFiles": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. More files than one message takes; {count} is the most.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "fileRefusalTooLargeTogether": "These files are larger than {size} MB together. Remove one or attach smaller ones.",
+  "@fileRefusalTooLargeTogether": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. All the message's files, or images, together are over the limit; {size} is that limit in megabytes.",
+    "placeholders": {
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "fileRefusalFileTooLarge": "{name} is larger than {size} MB. Attach a smaller file.",
+  "@fileRefusalFileTooLarge": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is over the limit. {name} is the file's name; {size} is the limit in megabytes.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "size": {
+        "type": "int"
+      }
+    }
+  },
+  "fileRefusalFileUnreadable": "{name} couldn't be read. Attach it again, or attach another copy.",
+  "@fileRefusalFileUnreadable": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is damaged, is gone from the device, or is not what its name says. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalFileEmpty": "{name} has no text to read. Attach another file.",
+  "@fileRefusalFileEmpty": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is empty, or holds no text (a document of pictures only). {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalFileUnsupported": "{name} isn't a type that can be read here. Attach a text or DOCX file.",
+  "@fileRefusalFileUnsupported": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is of a type the app cannot read for this model. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalFileLocked": "{name} is password protected. Remove the password, then attach it again.",
+  "@fileRefusalFileLocked": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file needs a password to open. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalTooMuchText": "These files hold too much text. Remove one or attach shorter ones.",
+  "@fileRefusalTooMuchText": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files hold more text than one message takes."
+  },
+  "fileRefusalAttachedElsewhere": "Hermes can't use these files. Remove them, then attach them again from this device.",
+  "@fileRefusalAttachedElsewhere": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it."
+  },
+  "fileRefusalNotRegenerated": "Files can't be sent again with Regenerate. Send your message again with the files attached.",
+  "@fileRefusalNotRegenerated": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate)."
+  },
   "labsTitle": "Labs",
   "@labsTitle": {
     "description": "Title of the Settings row and page for trying native versions of some screens, shown only in test builds on an iPhone. Short."

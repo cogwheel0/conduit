@@ -376,6 +376,21 @@ final class ChatComposerRulesTests: XCTestCase {
     }
   }
 
+  func testARefusedFileIsSaidInTheAppsWords() {
+    let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let words = TranscriptWords(english)
+    func said(_ args: [String: String]) -> String {
+      words.refusal(NotSent(RpcError(code: .invalidParams, args: args.merging(["reason": "fileRefused"]) { $1 })))
+    }
+    XCTAssertEqual(
+      said(["refusal": "fileTooLarge", "name": "tides.txt", "limit": "8"]),
+      english.fileRefusalFileTooLarge(name: "tides.txt", size: 8))
+    XCTAssertEqual(said(["refusal": "tooManyFiles", "limit": "4"]), english.fileRefusalTooManyFiles(count: 4))
+    XCTAssertEqual(
+      said(["refusal": "fileUnreadable"]), english.fileRefusalFileUnreadable(name: english.attachmentLabel))
+    XCTAssertEqual(said(["refusal": "aLaterReason"]), english.errorMessage)
+  }
+
   func testTheFieldNeverAsksLessThanThePillAndScrollsPastFiveLines() {
     // The body text at the default size: a 20.3 pt line and 8 + 8 insets.
     let one = ComposerLayout.fieldHeight(fits: 37, lineHeight: 20.3, insets: 16, maxLines: 5)

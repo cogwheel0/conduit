@@ -126,12 +126,37 @@ public struct TranscriptWords {
     case .trayNotReady: strings.queuedDraftUploading
     case .hermesFiles(let notAHermesModel):
       notAHermesModel ? strings.hermesFilesOnlyForHermesModels : strings.hermesFilesOnlyInHermesChats
+    case .fileRefused(let reason, let name, let limit):
+      fileRefusal(reason, name: name, limit: limit) ?? strings.errorMessage
     case .contextNotOffered: strings.nativeChatPageContextNotOffered
     case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
     case .failed, .stopped: strings.errorMessage
     case .always(let refusal): refusal.words(strings)
     case .comparison(let reason, let models, let source):
       ComparisonRefusal.words(reason, models: models, source: source, listed: [], strings: strings)
+    }
+  }
+
+  /// Why a file was not taken, by the core's `FileRefusalReason`; nil for a
+  /// reason this build does not know.
+  public func fileRefusal(_ reason: String, name: String? = nil, limit: Int? = nil) -> String? {
+    let name = name ?? strings.attachmentLabel
+    let limit = limit ?? 0
+    switch reason {
+    case "imagesNotTaken": return strings.fileRefusalImagesNotTaken
+    case "pdfNotTaken": return strings.fileRefusalPdfNotTaken
+    case "tooManyImages": return strings.fileRefusalTooManyImages(count: limit)
+    case "tooManyFiles": return strings.fileRefusalTooManyFiles(count: limit)
+    case "tooLargeTogether": return strings.fileRefusalTooLargeTogether(size: limit)
+    case "fileTooLarge": return strings.fileRefusalFileTooLarge(name: name, size: limit)
+    case "fileUnreadable": return strings.fileRefusalFileUnreadable(name: name)
+    case "fileEmpty": return strings.fileRefusalFileEmpty(name: name)
+    case "fileUnsupported": return strings.fileRefusalFileUnsupported(name: name)
+    case "fileLocked": return strings.fileRefusalFileLocked(name: name)
+    case "tooMuchText": return strings.fileRefusalTooMuchText
+    case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere
+    case "notRegenerated": return strings.fileRefusalNotRegenerated
+    default: return nil
     }
   }
 
@@ -226,6 +251,8 @@ public struct TranscriptWords {
     case "tetherInterrupted": return strings.tetherRelayInterrupted
     case "tetherUnavailable": return strings.tetherRelayUnavailable
     case "tetherBusy": return strings.tetherRelayBusy
+    case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere
+    case "notRegenerated": return strings.fileRefusalNotRegenerated
     default:
       let text = block.error?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       return text.isEmpty ? strings.errorMessage : text

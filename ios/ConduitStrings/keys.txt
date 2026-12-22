@@ -702,3 +702,18 @@ commandNoOutput
 # An opened sub-agent report's link to its own chat
 # (ios/ConduitScreens/Sources/ConduitScreens/ChatTranscriptCells.swift).
 thread
+# Why a file was not taken for a message
+# (ios/ConduitScreens/Sources/ConduitScreens/TranscriptWords.swift).
+fileRefusalImagesNotTaken
+fileRefusalPdfNotTaken
+fileRefusalTooManyImages
+fileRefusalTooManyFiles
+fileRefusalTooLargeTogether
+fileRefusalFileTooLarge
+fileRefusalFileUnreadable
+fileRefusalFileEmpty
+fileRefusalFileUnsupported
+fileRefusalFileLocked
+fileRefusalTooMuchText
+fileRefusalAttachedElsewhere
+fileRefusalNotRegenerated

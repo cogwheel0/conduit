@@ -40,6 +40,8 @@ final class ConduitStringsTests: XCTestCase {
       "chatCompareModelPair",
       "hermesApprovalCost", "hermesApprovalSpentOfLimit", "hermesApprovalSpent", "hermesApprovalSpendLimit",
       "openWebUiElicitationInvalidValue",
+      "fileRefusalTooManyImages", "fileRefusalTooManyFiles", "fileRefusalTooLargeTogether", "fileRefusalFileTooLarge",
+      "fileRefusalFileUnreadable", "fileRefusalFileEmpty", "fileRefusalFileUnsupported", "fileRefusalFileLocked",
     ]
     XCTAssertEqual(
       ConduitStrings.textAccessors.map(\.key),

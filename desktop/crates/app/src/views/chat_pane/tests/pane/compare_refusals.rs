@@ -88,6 +88,25 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
             ),
             l10n.hermes_files_only_in_hermes_chats(),
         ),
+        (
+            refusal(
+                "invalidParams",
+                &[
+                    ("reason", "fileRefused"),
+                    ("refusal", "fileTooLarge"),
+                    ("name", "tides.txt"),
+                    ("limit", "8"),
+                ],
+            ),
+            l10n.file_refusal_file_too_large("tides.txt", 8),
+        ),
+        (
+            refusal(
+                "invalidParams",
+                &[("reason", "fileRefused"), ("refusal", "aLaterReason")],
+            ),
+            l10n.desktop_action_failed(),
+        ),
     ]
 }
 
