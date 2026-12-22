@@ -92,19 +92,6 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     }
   }
 
-  bool _isImageFile(Map<String, dynamic>? info) {
-    if (info == null) return false;
-    final mime = (info['content_type'] ?? info['mime'] ?? '')
-        .toString()
-        .toLowerCase();
-    if (mime.startsWith('image/')) return true;
-    final name = (info['filename'] ?? info['name'] ?? '')
-        .toString()
-        .toLowerCase();
-    final ext = name.split('.').length > 1 ? name.split('.').last : '';
-    return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].contains(ext);
-  }
-
   // The Files API returns the type under `meta.content_type`.
   String? _contentTypeOf(Map<String, dynamic>? info) {
     final meta = info?['meta'];
@@ -267,7 +254,7 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
 
     // Image: delegate to existing image widget for consistency. A declared
     // video type wins over an image extension.
-    if (_isImageFile(_fileInfo) && !_isVideoFile(_fileInfo)) {
+    if (_fileInfo case final info? when isImageFileRecord(info)) {
       return EnhancedImageAttachment(
         attachmentId: widget.attachmentId,
         isMarkdownFormat: widget.isMarkdownFormat,

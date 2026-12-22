@@ -7,12 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/assistant_detail_header.dart';
 import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart'
     show AdaptiveSelectionArea;
+import '../services/message_link_opener.dart';
 import 'unlisted_chat_navigation.dart';
 
 /// What the transcript draws for [message] in place of the user's bubble
@@ -43,7 +43,7 @@ class ServerWrittenRows extends ConsumerWidget {
   final void Function(ServerWrittenRow row)? onOpenChat;
 
   /// Opens a link in an opened row; by default as a reply's links open
-  /// ([launchExternalLink]: allowlisted schemes only).
+  /// ([openMessageLink]).
   final void Function(String url, String title)? onLinkTap;
 
   @override
@@ -57,7 +57,14 @@ class ServerWrittenRows extends ConsumerWidget {
           row: row,
           onLinkTap:
               onLinkTap ??
-              (url, _) => launchExternalLink(url, scope: 'chat/server-written'),
+              (url, _) => unawaited(
+                openMessageLink(
+                  context,
+                  ref,
+                  url,
+                  scope: 'chat/server-written',
+                ),
+              ),
           onOpenChat:
               onOpenChat ??
               (row) => unawaited(openSubAgentChat(context, ref, row)),

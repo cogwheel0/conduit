@@ -43,6 +43,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../providers/text_to_speech_provider.dart';
+import '../services/message_link_opener.dart';
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
@@ -106,6 +107,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'sources/openwebui_sources.dart';
 import '../providers/assistant_response_builder_provider.dart';
 
+import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
@@ -1968,7 +1970,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   }
 
   void _handleMarkdownLinkTap(String url, String _) {
-    launchExternalLink(url, scope: 'chat/assistant');
+    const scope = 'chat/assistant';
+    unawaited(
+      answerLinksAreOpenWebUi(
+            ref.read(activeConversationProvider),
+            widget.message,
+            versionIndex: _activeVersionIndex,
+          )
+          ? openMessageLink(context, ref, url, scope: scope)
+          : launchExternalLink(url, scope: scope),
+    );
   }
 
   Widget _buildMarkdownImage(Uri uri, String? title, String? alt) {

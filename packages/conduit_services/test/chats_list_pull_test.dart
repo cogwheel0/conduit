@@ -5,8 +5,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
-import 'package:conduit_core/auth/api_auth_interceptor.dart'
-    show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -27,16 +25,12 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart'
     show libreChatActiveGenerationsProvider;
 import 'package:conduit_core/models/conversation.dart';
-import 'package:conduit_core/models/folder.dart';
-import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show primaryAccountKindProvider, PrimaryAccountKind;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
-import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
@@ -58,35 +52,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// A sync engine whose pulls fail while [reachable] is false, as they do
-/// with the server out of reach.
-final class _Engine extends SyncEngine {
-  var reachable = false;
-  var pulls = 0;
-
-  /// The chats pulled one at a time, by the id each was fetched under.
-  final pulled = <String>[];
-
-  @override
-  SyncStatus build() => const SyncStatus();
-
-  @override
-  Future<PullResult?> requestPull({required String reason}) async {
-    pulls++;
-    state = SyncStatus(lastError: reachable ? null : 'pull failed');
-    return PullResult(success: reachable, watermarkAdvanced: reachable);
-  }
-
-  /// Leaves the engine's last cycle failed, as one of Open WebUI's own
-  /// pulls with its server out of reach does.
-  void failed() => state = const SyncStatus(lastError: 'pull failed');
-
-  @override
-  Future<Conversation?> pullChatNow(String chatId) async {
-    pulled.add(chatId);
-    return null;
-  }
-}
+import 'support/chats_service_fakes.dart';
 
 /// Fails every read mark's write, as a full disk would.
 final class _FailingReadMarks extends QueryInterceptor {
@@ -101,15 +67,6 @@ final class _FailingReadMarks extends QueryInterceptor {
     }
     return executor.runUpdate(statement, args);
   }
-}
-
-final class _Conversations extends Conversations {
-  _Conversations([this.listed = const <Conversation>[]]);
-
-  final List<Conversation> listed;
-
-  @override
-  Future<List<Conversation>> build() async => listed;
 }
 
 /// The account's sync, recording each pull by its reason and each check for
@@ -165,24 +122,19 @@ Conversation _listed(String id, ChatStorageKind storage) =>
       storage,
     );
 
-final class _Folders extends Folders {
-  @override
-  Future<List<Folder>> build() async => const <Folder>[];
-}
-
 void main() {
-  late _Engine engine;
+  late PullCountingEngine engine;
   late ProviderContainer container;
   late DateTime now;
   late ChatsService chats;
 
   setUp(() {
-    engine = _Engine();
+    engine = PullCountingEngine();
     container = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
         currentUserProvider2.overrideWithValue(null),
       ],
     );
@@ -242,8 +194,8 @@ void main() {
           primaryAccountProvider.overrideWith((_) => account),
           syncEngineProvider.overrideWith(() => engine),
           primarySyncProvider.overrideWithValue(sync),
-          conversationsProvider.overrideWith(_Conversations.new),
-          foldersProvider.overrideWith(_Folders.new),
+          conversationsProvider.overrideWith(ListedConversations.new),
+          foldersProvider.overrideWith(NoFolders.new),
           currentUserProvider2.overrideWithValue(null),
         ],
       );
@@ -336,8 +288,8 @@ void main() {
         overrides: [
           syncEngineProvider.overrideWith(() => engine),
           primarySyncProvider.overrideWithValue(sync),
-          conversationsProvider.overrideWith(_Conversations.new),
-          foldersProvider.overrideWith(_Folders.new),
+          conversationsProvider.overrideWith(ListedConversations.new),
+          foldersProvider.overrideWith(NoFolders.new),
           currentUserProvider2.overrideWithValue(null),
         ],
       );
@@ -456,7 +408,7 @@ void main() {
             (ref) => () async {},
           ),
           syncEngineProvider.overrideWith(() => engine),
-          foldersProvider.overrideWith(_Folders.new),
+          foldersProvider.overrideWith(NoFolders.new),
           currentUserProvider2.overrideWithValue(null),
         ],
       );
@@ -487,8 +439,8 @@ void main() {
       final scoped = ProviderContainer(
         overrides: [
           syncEngineProvider.overrideWith(() => engine),
-          conversationsProvider.overrideWith(() => _Conversations(chats)),
-          foldersProvider.overrideWith(_Folders.new),
+          conversationsProvider.overrideWith(() => ListedConversations(chats)),
+          foldersProvider.overrideWith(NoFolders.new),
           currentUserProvider2.overrideWithValue(null),
           activeLibreChatAccountProvider.overrideWithValue(null),
         ],
@@ -612,8 +564,8 @@ void main() {
     final scoped = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
         currentUserProvider2.overrideWithValue(null),
         appDatabaseProvider.overrideWith((ref) => failing),
       ],
@@ -645,13 +597,13 @@ void main() {
     addTearDown(libreChat.close);
     final direct = AppDatabase(NativeDatabase.memory());
     addTearDown(direct.close);
-    final owui = _OwuiApi();
+    final owui = NotingOwuiApi();
     addTearDown(owui.dispose);
     final scoped = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
         currentUserProvider2.overrideWithValue(null),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.libreChat,
@@ -693,7 +645,7 @@ void main() {
     late AppDatabase libreChat;
     late AppDatabase openWebUi;
     late AppDatabase direct;
-    late _OwuiApi owui;
+    late NotingOwuiApi owui;
 
     Future<void> seed(AppDatabase database, String id) =>
         database.chatsDao.upsertServerChat(
@@ -719,8 +671,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           syncEngineProvider.overrideWith(() => engine),
-          conversationsProvider.overrideWith(_Conversations.new),
-          foldersProvider.overrideWith(_Folders.new),
+          conversationsProvider.overrideWith(ListedConversations.new),
+          foldersProvider.overrideWith(NoFolders.new),
           currentUserProvider2.overrideWithValue(
             const User(
               id: 'me',
@@ -753,7 +705,7 @@ void main() {
         addTearDown(db.close);
         await seed(db, 'chat');
       }
-      owui = _OwuiApi();
+      owui = NotingOwuiApi();
       addTearDown(owui.dispose);
     });
 
@@ -842,7 +794,7 @@ void main() {
     late AppDatabase libreChat;
     late AppDatabase openWebUi;
     late AppDatabase direct;
-    late _OwuiApi owui;
+    late NotingOwuiApi owui;
 
     Future<void> seed(AppDatabase database, String title) =>
         database.chatsDao.upsertServerChat(
@@ -865,8 +817,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           syncEngineProvider.overrideWith(() => engine),
-          conversationsProvider.overrideWith(_Conversations.new),
-          foldersProvider.overrideWith(_Folders.new),
+          conversationsProvider.overrideWith(ListedConversations.new),
+          foldersProvider.overrideWith(NoFolders.new),
           currentUserProvider2.overrideWithValue(null),
           primaryAccountKindProvider.overrideWithValue(primary),
           libreChatDatabaseProvider.overrideWithValue(libreChat),
@@ -894,7 +846,7 @@ void main() {
       addTearDown(openWebUi.close);
       direct = AppDatabase(NativeDatabase.memory());
       addTearDown(direct.close);
-      owui = _OwuiApi();
+      owui = NotingOwuiApi();
       addTearDown(owui.dispose);
       await seed(libreChat, 'Seed swap');
       await seed(openWebUi, 'Seed swap');
@@ -971,13 +923,13 @@ void main() {
       'free for a pull to write', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    final owui = _OwuiApi();
+    final owui = NotingOwuiApi();
     addTearDown(owui.dispose);
     final scoped = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
         currentUserProvider2.overrideWithValue(null),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
@@ -1042,13 +994,13 @@ void main() {
       'puts back', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    final owui = _OwuiApi();
+    final owui = NotingOwuiApi();
     addTearDown(owui.dispose);
     final scoped = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
         currentUserProvider2.overrideWithValue(null),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
@@ -1123,13 +1075,13 @@ void main() {
         blobHadHistory: false,
       ),
     );
-    final owui = _OwuiApi();
+    final owui = NotingOwuiApi();
     addTearDown(owui.dispose);
     final scoped = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
         currentUserProvider2.overrideWithValue(null),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
@@ -1164,13 +1116,13 @@ void main() {
   test('archiving the Open WebUI chat the app shows leaves it once the '
       'server has taken it, as the sidebar\'s archive does; another chat '
       'shown, or an unarchive, stays', () async {
-    final owui = _OwuiApi();
+    final owui = NotingOwuiApi();
     addTearDown(owui.dispose);
     final scoped = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
         currentUserProvider2.overrideWithValue(null),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
@@ -1207,8 +1159,8 @@ void main() {
     addTearDown(
       () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
     );
-    final first = (api: _OwuiApi(), db: AppDatabase(NativeDatabase.memory()));
-    final second = (api: _OwuiApi(), db: AppDatabase(NativeDatabase.memory()));
+    final first = (api: NotingOwuiApi(), db: AppDatabase(NativeDatabase.memory()));
+    final second = (api: NotingOwuiApi(), db: AppDatabase(NativeDatabase.memory()));
     for (final account in [first, second]) {
       addTearDown(account.db.close);
       addTearDown(account.api.dispose);
@@ -1218,8 +1170,8 @@ void main() {
     final scoped = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
         currentUserProvider2.overrideWithValue(null),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
@@ -1230,7 +1182,7 @@ void main() {
       ],
     );
     addTearDown(scoped.dispose);
-    void takeOver(({_OwuiApi api, AppDatabase db}) next) {
+    void takeOver(({NotingOwuiApi api, AppDatabase db}) next) {
       account = next;
       epoch = Object();
       scoped
@@ -1273,65 +1225,4 @@ void main() {
     expect(second.db.chatsDao.envelopeChangedSince('srv-chat', 0), isTrue);
     expect(first.db.chatsDao.envelopeChangedSince('srv-chat', 0), isFalse);
   });
-}
-
-/// Open WebUI's client, which takes no LibreChat chat's pin or archive.
-final class _OwuiApi extends ApiService {
-  _OwuiApi()
-    : super(
-        serverConfig: const ServerConfig(
-          id: 'server-owui',
-          name: 'Garden server',
-          url: 'https://garden.invalid',
-        ),
-        workerManager: WorkerManager(),
-      );
-
-  final toggles = <String>[];
-
-  /// Thrown by Mark All as Read when set.
-  Object? markAllRefused;
-
-  @override
-  Future<void> markAllConversationsRead() async {
-    toggles.add('mark all read');
-    if (markAllRefused case final refused?) throw refused;
-  }
-
-  /// Runs while the server takes a pin or archive of chat `id`.
-  void Function(String id)? whileWriting;
-
-  /// Thrown by a pin when set.
-  Object? pinRefused;
-
-  /// Completes as the server is asked for a pin, which waits for
-  /// [pinHeld].
-  final Completer<void> pinAsked = Completer<void>();
-  Completer<void>? pinHeld;
-
-  @override
-  Future<void> pinConversation(String id, bool pinned) async {
-    if (!pinAsked.isCompleted) pinAsked.complete();
-    await pinHeld?.future;
-    whileWriting?.call(id);
-    if (pinRefused case final refused?) throw refused;
-    toggles.add('pin $id');
-  }
-
-  @override
-  Future<void> archiveConversation(String id, bool archived) async {
-    whileWriting?.call(id);
-    toggles.add('archive $id');
-  }
-
-  @override
-  Future<void> updateConversation(
-    String id, {
-    String? title,
-    String? systemPrompt,
-    List<String>? models,
-    ApiAuthSnapshot? authSnapshot,
-  }) async {
-    toggles.add('rename $id');
-  }
 }
