@@ -277,7 +277,8 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void openHermesJobs() => calls.add('hermes-jobs');
 
   @override
-  void openOpenWebUiScheduledTask(String taskId) => calls.add('task:$taskId');
+  void openOpenWebUiScheduledTask(String taskId, {required String accountId}) =>
+      calls.add('task:$taskId/$accountId');
 
   @override
   void openCalendarEvent(
@@ -451,12 +452,12 @@ void main() {
       check(navigator.calls).deepEquals(['channel:ch-9']);
     });
 
-    test('a scheduled task opens that task', () async {
+    test('a scheduled task opens that task in its account', () async {
       final router = build(results: [OpenWebUiAccountChangeResult.done]);
       await router.openTap(
         tap(NotificationKind.scheduledTask, 'auto-1', scope: 'owui:acct-2'),
       );
-      check(navigator.calls).deepEquals(['task:auto-1']);
+      check(navigator.calls).deepEquals(['task:auto-1/acct-2']);
     });
 
     test('a calendar reminder opens its event in its account', () async {

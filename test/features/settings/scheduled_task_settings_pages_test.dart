@@ -20,6 +20,15 @@ final _editA = scheduledTaskEditorPageId('a');
 
 String _listRow(String field) =>
     scheduledTaskRowId(field, scheduledTasksListKey);
+final _ownA = scheduledTaskPageId('a', accountId: automationTestServer.id);
+final _ownEditA = scheduledTaskEditorPageId(
+  'a',
+  accountId: automationTestServer.id,
+);
+
+/// A row of page [pageId], which is for one account only.
+String _rowOf(String pageId, String field) =>
+    scheduledTaskRowId(field, pageId.substring(pageId.indexOf(':') + 1));
 String _row(String field, [String? extra]) =>
     scheduledTaskRowId(field, 'a', extra);
 String _newRow(String field, [String? extra]) =>
@@ -411,6 +420,33 @@ void main() {
     });
 
     group('Run Now', () {
+      testWidgets("is one request from the task's page and its "
+          "notification's, open together", (tester) async {
+        final session = await pumpAutomations(tester);
+        await session.open(_pageA);
+        await session.change(_row('run'));
+        await session.open(_ownA);
+
+        await session.change(_rowOf(_ownA, 'run'));
+
+        expect(session.wire.runRequests, hasLength(1));
+        session.wire.runs['a'] = [runJson('r1')];
+        await tester.pump(scheduledTaskRunPollInterval);
+        await session.settle(Future<void>.value());
+        for (final page in [_pageA, _ownA]) {
+          expect(
+            session.row(page, '$page-run-notice')!.title,
+            _l10n.scheduledTaskRunFinished,
+          );
+        }
+
+        // One page left, the other goes on.
+        await session.leave(_ownA);
+        await session.change(_row('run'));
+        expect(session.wire.runRequests, hasLength(2));
+        session.module.pageLeft(_pageA);
+      });
+
       testWidgets('is one request, then waits for the run to show in '
           'history', (tester) async {
         final session = await pumpAutomations(tester);
@@ -632,6 +668,104 @@ void main() {
         expect(session.page(_pageA).title, isNot('Digest'));
       });
 
+      testWidgets("a page opened for one account's notification reads and "
+          'changes the task in that account only', (tester) async {
+        final session = await pumpAutomations(tester);
+        // Another account in use as the page opens, the first of the tasks'
+        // pages to: nothing is read or changed with it, its list included.
+        final other = scheduledTaskPageId('a', accountId: 'acct-other');
+        await session.open(other);
+        await session.change(
+          other.replaceFirst('scheduled-task:', 'scheduled-task.delete:'),
+        );
+        expect(session.wire.requests, isEmpty);
+        expect(
+          session.row(other, '$other-error')!.title,
+          _l10n.scheduledTasksAccountChanged,
+        );
+
+        final own = scheduledTaskPageId(
+          'a',
+          accountId: automationTestServer.id,
+        );
+        await session.open(own);
+        expect(session.page(own).title, 'Digest');
+      });
+
+      testWidgets("the editor opened from a notification's page is for its "
+          'account only', (tester) async {
+        final session = await pumpAutomations(tester);
+        await session.open(_ownA);
+        expect(session.row(_ownA, _ownEditA)!.title, _l10n.edit);
+        await session.open(_ownEditA);
+        await session.change(_rowOf(_ownEditA, 'name'), 'Evening digest');
+
+        await session.useAccount('acct-other');
+        session.wire.requests.clear();
+        // Settings rebuilds the pages still open.
+        for (final page in [_ownA, _ownEditA]) {
+          await session.open(page);
+        }
+        for (final field in ['name', 'reload', 'save', 'run', 'delete']) {
+          await session.change(
+            _rowOf(_ownEditA, field),
+            field == 'name' ? 'Taken over' : true,
+          );
+        }
+
+        for (final page in [_ownA, _ownEditA]) {
+          expect(session.titles(page), [_l10n.scheduledTasksAccountChanged]);
+        }
+        expect(
+          session.wire.requests.where(
+            (r) => r.uri.path.startsWith('/api/v1/automations/a'),
+          ),
+          isEmpty,
+        );
+
+        // Its own account back in use, the task is read again.
+        await session.useAccount(automationTestServer.id);
+        for (final page in [_ownA, _ownEditA]) {
+          await session.open(page);
+        }
+        expect(session.page(_ownA).title, 'Digest');
+        expect(
+          session.row(_ownEditA, _rowOf(_ownEditA, 'name'))!.value,
+          'Digest',
+        );
+      });
+
+      for (final (closed, settings, serverEnabled) in [
+        ('Advanced off', const AppSettings(), true),
+        ('no scheduled tasks', advancedSettings, false),
+      ]) {
+        testWidgets("a page for another account's notification says the "
+            'account changed, not why the one in use has $closed', (
+          tester,
+        ) async {
+          final session = await pumpAutomations(
+            tester,
+            settings: settings,
+            serverEnabled: serverEnabled,
+          );
+          final other = scheduledTaskPageId('a', accountId: 'acct-other');
+          await session.open(other);
+          expect(session.titles(other), [_l10n.scheduledTasksAccountChanged]);
+          expect(session.wire.requests, isEmpty);
+
+          // Its own account's page still says why it is closed.
+          final own = scheduledTaskPageId(
+            'a',
+            accountId: automationTestServer.id,
+          );
+          await session.open(own);
+          expect(
+            session.titles(own),
+            isNot(contains(_l10n.scheduledTasksAccountChanged)),
+          );
+        });
+      }
+
       testWidgets('a deleted task stays deleted but does not close the '
           'page for the new account', (tester) async {
         final session = await pumpAutomations(tester);
@@ -664,6 +798,76 @@ void main() {
 
       expect(session.wire.where('DELETE', '/a/delete'), hasLength(1));
       expect(session.closed, [_pageA]);
+    });
+
+    for (final reopened in ['before', 'after']) {
+      testWidgets('a page left during its delete, and opened again $reopened '
+          'the answer, stays and says the task is gone', (tester) async {
+        final session = await pumpAutomations(tester);
+        await session.open(_pageA);
+        await session.open(_ownA);
+        final hold = session.wire.hold(
+          'DELETE',
+          '/api/v1/automations/a/delete',
+        );
+        final change = session.module.handleChange(
+          _rowOf(_ownA, 'delete'),
+          true,
+          _l10n,
+        );
+        await reach(tester, hold);
+        await session.leave(_ownA);
+
+        if (reopened == 'before') await session.open(_ownA);
+        hold.release();
+        await session.settle(change);
+        if (reopened == 'after') await session.open(_ownA);
+
+        expect(session.closed, isEmpty);
+        for (final page in [_pageA, _ownA]) {
+          expect(session.titles(page), [_l10n.scheduledTasksNotFound]);
+        }
+      });
+    }
+
+    testWidgets("Delete closes only the page it was tapped on: the task's "
+        "other page says it is gone, and another task's edit between them "
+        'stays', (tester) async {
+      final session = await pumpAutomations(
+        tester,
+        tasks: [
+          taskJson('a'),
+          taskJson('b', name: 'Weekly review'),
+        ],
+      );
+      final editB = scheduledTaskEditorPageId('b');
+      final nameB = scheduledTaskRowId('name', 'b');
+      await session.open(_pageA);
+      await session.open(editB);
+      await session.change(nameB, 'Monthly review');
+      await session.open(_ownA);
+
+      await session.change(_rowOf(_ownA, 'delete'));
+
+      // Closing a page closes every page above it.
+      expect(session.closed, [_ownA]);
+      expect(session.page(_ownA).title, 'Digest');
+      await session.leave(_ownA);
+      expect(session.row(editB, nameB)!.value, 'Monthly review');
+      expect(session.page(editB).edited, isTrue);
+
+      // Come back to, and tapped where its rows were: nothing is asked.
+      session.wire.requests.clear();
+      await session.open(_pageA);
+      for (final field in ['reload', 'run', 'active', 'delete']) {
+        await session.change(_row(field), field != 'active');
+      }
+      expect(session.titles(_pageA), [_l10n.scheduledTasksNotFound]);
+      expect(session.wire.requests, isEmpty);
+
+      // Opened from the notification again, it says so too.
+      await session.open(_ownA);
+      expect(session.titles(_ownA), [_l10n.scheduledTasksNotFound]);
     });
   });
 

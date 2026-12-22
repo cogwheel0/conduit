@@ -144,8 +144,10 @@ abstract interface class NotificationTapNavigator {
   /// thread under message [threadId] when given.
   void openChannel(String channelId, {String? threadId});
 
-  /// Opens scheduled task [taskId] of the active Open WebUI account.
-  void openOpenWebUiScheduledTask(String taskId);
+  /// Opens scheduled task [taskId] of Open WebUI account [accountId], which
+  /// was just made the active one; the task's page refuses it once another
+  /// account is.
+  void openOpenWebUiScheduledTask(String taskId, {required String accountId});
 
   /// Opens the occurrence of calendar event [eventId] starting at
   /// [startAtNs] in Open WebUI account [accountId], which was just made the
@@ -269,7 +271,12 @@ class NotificationTapRouter {
         case NotificationDestination.channel:
           _navigator.openChannel(sourceId, threadId: threadId);
         case NotificationDestination.task:
-          _navigator.openOpenWebUiScheduledTask(sourceId);
+          if (target.scope case OpenWebUiNotificationScope(:final accountId)) {
+            _navigator.openOpenWebUiScheduledTask(
+              sourceId,
+              accountId: accountId,
+            );
+          }
         case NotificationDestination.calendarEvent:
           final alert = calendarAlertOf(sourceId);
           final accountId = switch (target.scope) {

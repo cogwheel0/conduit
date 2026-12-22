@@ -378,9 +378,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
                 child: CalendarPage(),
               )
             : SettingsDetailPage(
-                key: ValueKey<String>(
-                  'settings-page-${state.pathParameters['id']}',
-                ),
                 detailId: state.pathParameters['id']!,
                 reopened: state.extra is SettingsPageReopened,
               ),
@@ -576,7 +573,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
         child: SettingsDetailPage(
-          detailId: scheduledTaskPageId(state.pathParameters['id']!),
+          detailId: scheduledTaskPageId(
+            state.pathParameters['id']!,
+            // The account a tapped notification is for (`?account=…`).
+            accountId: state.uri.queryParameters['account'],
+          ),
         ),
       ),
     ),
@@ -595,7 +596,12 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       name: RouteNames.calendar,
       pageBuilder: (context, state) => _buildPlatformPage(
         state: state,
-        child: CalendarPage(openEvent: _calendarEventRequest(state.uri)),
+        // Another event's link is a page of its own, as in
+        // [_buildPlatformPage].
+        child: CalendarPage(
+          key: ValueKey(_calendarEventRequest(state.uri)),
+          openEvent: _calendarEventRequest(state.uri),
+        ),
       ),
     ),
     // Onboarding sets Direct up in pages of its own; afterwards Direct is
@@ -683,7 +689,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         return _buildPlatformPage(
           state: state,
           child: SettingsDetailPage(
-            key: ValueKey<String>('hermes-connection-editor-$id'),
             detailId: hermesConnectionPageId(
               id == Routes.hermesNewConnectionId ? null : id,
             ),
@@ -870,6 +875,12 @@ Page<void> _buildPlatformPage({
   required Widget child,
   bool? noTransition,
 }) {
+  // The router keeps one page for a route's pattern, whatever its ids: a
+  // page of Settings opened over another by a link is told apart by its own,
+  // or it would keep showing the first one's.
+  if (child is SettingsDetailPage) {
+    child = KeyedSubtree(key: ValueKey(child.detailId), child: child);
+  }
   if (noTransition ?? usesNoTransitionForNativeSheet(state.extra)) {
     return _buildNoTransitionPage(state: state, child: child);
   }
