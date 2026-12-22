@@ -119,12 +119,13 @@ Future<void> continueOpenWebUiAnswer(
     api.endSend(messageId);
   }
 
-  Map<String, dynamic>? userSettingsData;
-  String? userSystemPrompt;
-  try {
-    userSettingsData = await api.getUserSettings();
-    userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
-  } catch (_) {}
+  final turnUserSettings = await _TurnUserSettings.read(
+    ref,
+    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
+    first: () => api.getUserSettings(),
+  );
+  final userSettingsData = turnUserSettings.values;
+  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireOwner();
   final turnSettings = await _resolveOpenWebUiTurnSettings(
     owner,
@@ -198,8 +199,7 @@ Future<void> continueOpenWebUiAnswer(
   } catch (_) {}
   requireOwner();
   // Follow-ups only: the chat has its title, and its tags, already.
-  final bgTasks = _buildOpenWebUiBackgroundTasks(
-    userSettings: userSettingsData,
+  final bgTasks = turnUserSettings.backgroundTasks(
     shouldGenerateTitle: false,
     webSearchEnabled: false,
     imageGenerationEnabled: false,

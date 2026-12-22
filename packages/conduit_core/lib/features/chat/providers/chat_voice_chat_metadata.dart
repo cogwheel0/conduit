@@ -59,20 +59,15 @@ Future<void> _generateVoiceChatMetadata(
       userMessageId: userMessageId,
     );
     if (chatId == null) return;
-    Future<Map<String, dynamic>> readSettings() => send(
-      (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+    final userSettings = await _TurnUserSettings.read(
+      account,
+      session: session,
+      first: () => send(
+        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+      ),
     );
-    Map<String, dynamic> userSettings;
-    try {
-      userSettings = await readSettings();
-    } catch (_) {
-      // Once more: the client it went through may have been replaced.
-      userSettings = await readSettings();
-    }
-    final tasks = _buildOpenWebUiBackgroundTasks(
-      userSettings: userSettings,
-      shouldGenerateTitle: true,
-    );
+    await userSettings.settled;
+    final tasks = userSettings.backgroundTasks(shouldGenerateTitle: true);
     final messages = [
       <String, dynamic>{'role': 'user', 'content': content},
     ];
