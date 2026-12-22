@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/services/clipboard_attachment_service.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit/features/chat/services/ios_native_paste_service.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _deliveryId = '123e4567-e89b-12d3-a456-426614174000';
@@ -175,6 +176,32 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     check(uploaded).deepEquals(<String>['first.png', 'second.png']);
+  });
+
+  test('a chat whose model is gone says so once for the batch, and its files '
+      'stay', () async {
+    final said = <ChatBackendNotReady>[];
+    var rolledBack = 0;
+    await acceptPastedAttachments(
+      attachments: [
+        for (final name in ['first.png', 'second.png'])
+          LocalAttachment(
+            file: File('${temporaryDirectory.path}/$name')
+              ..writeAsBytesSync([1]),
+            displayName: name,
+          ),
+      ],
+      addFiles: (_) {},
+      upload: (_, _) async => throw const ChatBackendNotReadyException(
+        ChatBackendNotReady.modelUnavailable,
+      ),
+      rollback: (_) async => rolledBack++,
+      logScope: 'clipboard/test',
+      onNotReady: said.add,
+    );
+    await pumpEventQueue();
+    check(said).deepEquals([ChatBackendNotReady.modelUnavailable]);
+    check(rolledBack).equals(0);
   });
 
   test('accepts only files in the native paste staging directory', () async {
