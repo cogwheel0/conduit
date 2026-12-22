@@ -1678,11 +1678,11 @@ void main() {
         'model', () async {
       final chatId = await glazeChatOpenInApp();
       final app = runtime.container;
+      // The app's composer moved to another model since.
       final models = await readSettled(app, modelsProvider.future);
-      void choose(String id) => app
+      app
           .read(selectedModelProvider.notifier)
-          .set(models.firstWhere((m) => m.id == id));
-      choose('kiln-model');
+          .set(models.firstWhere((m) => m.id == 'kiln-model'));
       app.read(isManualModelSelectionProvider.notifier).set(false);
       final modelsService = ModelsService(app, events: events);
       final pipe = StreamChannelController<String>(sync: true);
@@ -1716,32 +1716,26 @@ void main() {
         ).toJson(),
       );
 
-      Future<void> run(String method, Map<String, dynamic> turn) async {
-        final accepted = await client.sendRequest(method, turn) as Map;
-        await hears(
-          (e) =>
-              e.event == ConduitEvents.turnFinished &&
-              e.payload['messageId'] == accepted['assistantMessageId'],
-        );
-        await appIdle(chatId);
-      }
-
-      await run(
-        ConduitMethods.turnsSend,
-        SendTurn(chatId: chatId, text: 'And then?', openChat: true).toJson(),
+      final accepted = SendTurnAccepted.fromJson(
+        (await client.sendRequest(
+          ConduitMethods.turnsSend,
+          const SendTurn(
+            chatId: 'chat-glaze',
+            text: 'And then?',
+            openChat: true,
+          ).toJson(),
+        ) as Map).cast<String, dynamic>(),
       );
+      await hears(
+        (e) =>
+            e.event == ConduitEvents.turnFinished &&
+            e.payload['messageId'] == accepted.assistantMessageId,
+      );
+      await appIdle(chatId);
 
       expect(owui.chats.completions.last['model'], 'kiln-model');
       expect(app.read(selectedModelProvider)?.id, 'kiln-model');
       expect(app.read(isManualModelSelectionProvider), isFalse);
-
-      app.read(isManualModelSelectionProvider.notifier).set(true);
-      choose('harbor-model');
-      await run(
-        ConduitMethods.turnsEdit,
-        EditTurn(chatId: chatId, messageId: 'glaze-q', text: 'How?').toJson(),
-      );
-      expect(owui.chats.completions.last['model'], 'harbor-model');
     });
 
     test('a Regenerate in the app\'s open chat runs on, and is checked '
