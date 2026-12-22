@@ -192,30 +192,69 @@ bool _messagesAreStreaming(List<ChatMessage> messages) {
   return false;
 }
 
+/// The answers of the open chat whose request has not gone out: it waits in
+/// the outbox, or was given up on, and nothing writes them. One being sent, and
+/// one the server has accepted, are not among them.
+final _waitingAnswersProvider =
+    StreamProvider<({String? chatId, Set<String> ids})>(_waitingAnswers);
+
+Stream<({String? chatId, Set<String> ids})> _waitingAnswers(Ref ref) {
+  final chatId = ref.watch(_outboxChatIdProvider);
+  final db = ref.watch(appDatabaseProvider);
+  if (chatId == null || db == null) {
+    return Stream.value((chatId: chatId, ids: const {}));
+  }
+  return db.outboxDao
+      .watchQueuedCompletionsForChat(chatId)
+      .map(
+        (ops) => (
+          chatId: chatId,
+          ids: {
+            for (final op in ops)
+              if (op.status == OutboxStatus.failed ||
+                  !requestCompletionSubmitted(op.payload))
+                ...requestCompletionAnswerIds(op.payload),
+          },
+        ),
+      );
+}
+
+/// The open chat's id where its requests go through the outbox.
+final _outboxChatIdProvider = Provider<String?>(_outboxChatId);
+
+String? _outboxChatId(Ref ref) => ref.watch(appDatabaseProvider) == null
+    ? null
+    : ref.watch(
+        activeConversationProvider.select(
+          (chat) => conversationUsesOpenWebUiStorage(chat) ? chat?.id : null,
+        ),
+      );
+
+/// [_waitingAnswersProvider]'s answers, or null while the open chat's outbox
+/// has not been read. A chat that just got its id had nothing waiting.
+Set<String>? _readWaitingAnswers(Ref ref) {
+  final chatId = ref.watch(_outboxChatIdProvider);
+  final waiting = ref.watch(_waitingAnswersProvider);
+  if (chatId == null || waiting.hasError) return const {};
+  final read = waiting.value;
+  return read == null || read.chatId != null && read.chatId != chatId
+      ? null
+      : read.ids;
+}
+
 /// Whether a reply is being written in the open chat, as its "Responding"
-/// label says: [isChatStreamingProvider], less the answers of a request
-/// waiting in the outbox (shown queued), which write nothing until it goes.
-/// The message box's Stop reads it too. The message queue, the account guards
-/// and the outbox runner read [isChatStreamingProvider], where a queued answer
-/// still counts.
+/// label says: [isChatStreamingProvider], less the answers whose request waits
+/// in the outbox, which write nothing until it goes. The message queue, the
+/// account guards and the outbox runner read [isChatStreamingProvider], where
+/// such an answer still counts.
 final isChatRespondingProvider = Provider<bool>(_isChatResponding);
 
 bool _isChatResponding(Ref ref) {
-  // With nothing streaming the outbox is not read (nor what it watches).
-  if (!ref.watch(isChatStreamingProvider)) return false;
-  final queued = ref.watch(
-    queuedCompletionInfoByMessageProvider.select(
-      (infos) => <String>{
-        for (final info in infos.value?.values ?? <QueuedCompletionInfo>[]) ...{
-          info.assistantMessageId,
-          ...info.answerIds,
-        },
-      },
-    ),
-  );
+  final waiting = _readWaitingAnswers(ref);
+  if (waiting == null || !ref.watch(isChatStreamingProvider)) return false;
   return ref.watch(
     chatMessagesProvider.select(
-      (messages) => _answersStreamingBesides(messages, queued),
+      (messages) => _answersStreamingBesides(messages, waiting),
     ),
   );
 }
@@ -240,21 +279,28 @@ bool _isChatStreaming(Ref ref) {
   return ref.watch(chatMessagesProvider.select(_messagesAreStreaming));
 }
 
-/// Whether the newest reply streaming at the end of [messages], the one Stop
-/// stops, is someone other than [userId]'s, in a chat [ownerId] owns.
-bool _onlyOthersAreStreaming(
+/// Whether the newest reply being written at the end of [messages], the one
+/// Stop stops, is [userId]'s, in a chat [ownerId] owns. The answers [waiting]
+/// to go out are not being written.
+bool _ownAnswerIsStreaming(
   List<ChatMessage> messages,
   String? userId,
   String? ownerId,
+  Set<String> waiting,
 ) {
+  var anyWaits = false;
   for (var index = messages.length - 1; index >= 0; index -= 1) {
     final message = messages[index];
     if (message.role != 'assistant') break;
     if (!message.isStreaming) continue;
-    return !message.isWrittenBy(userId) &&
-        !_runsAnswerOf(message, userId, ownerId);
+    if (waiting.contains(message.id)) {
+      anyWaits = true;
+      continue;
+    }
+    return message.isWrittenBy(userId) ||
+        _runsAnswerOf(message, userId, ownerId);
   }
-  return false;
+  return !anyWaits;
 }
 
 /// Whether another of [message]'s comparison answers still running is
@@ -264,8 +310,7 @@ bool _onlyOthersAreStreaming(
 bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
   final unfinished = message.metadata?[kMessageUnfinishedAnswersMetadataKey];
   if (unfinished is! List || userId == null) return false;
-  final authors =
-      message.metadata?[kMessageUnfinishedAnswerAuthorsMetadataKey];
+  final authors = message.metadata?[kMessageUnfinishedAnswerAuthorsMetadataKey];
   for (final id in unfinished.whereType<String>()) {
     if (id == message.id) continue;
     final named = authors is Map ? authors[id] : null;
@@ -276,20 +321,21 @@ bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
 }
 
 /// Whether a reply this account asked for is streaming, the one the composer
-/// offers to stop. In a chat shared with Allow replies another person's reply
+/// offers to stop; not one still waiting to go out. In a chat shared with Allow replies another person's reply
 /// can be running; it streams here too, but only they can stop it, so
 /// Open WebUI's web client shows no Stop for it, and neither does Conduit.
 final isOwnChatStreamingProvider = Provider<bool>(_isOwnChatStreaming);
 
 bool _isOwnChatStreaming(Ref ref) {
-  if (!ref.watch(isChatStreamingProvider)) return false;
+  final waiting = _readWaitingAnswers(ref);
+  if (waiting == null || !ref.watch(isChatStreamingProvider)) return false;
   final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
   final ownerId = ref.watch(
     activeConversationProvider.select((conversation) => conversation?.userId),
   );
-  return !ref.watch(
+  return ref.watch(
     chatMessagesProvider.select(
-      (messages) => _onlyOthersAreStreaming(messages, userId, ownerId),
+      (messages) => _ownAnswerIsStreaming(messages, userId, ownerId, waiting),
     ),
   );
 }

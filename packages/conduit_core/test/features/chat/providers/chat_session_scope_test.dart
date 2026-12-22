@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -250,8 +251,7 @@ void main() {
     );
   });
 
-  test('an answer\'s queued banner, and its Stop, read its own scope\'s '
-      'queue', () async {
+  test('an answer\'s queued banner reads its own scope\'s queue', () async {
     const rootInfo = QueuedCompletionInfo(
       databaseOwner: Object(),
       seq: 1,
@@ -295,11 +295,52 @@ void main() {
         ),
         isNull,
       );
-      // An answer the root's queue holds is being written here: Stop.
-      scope.container
+    }
+  });
+
+  test('an answer waiting in the outbox has no Stop in the scope of its own '
+      'chat alone', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: 'chat-a',
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'answer',
+        model: 'm',
+      ).toJson(),
+    );
+    final parent = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        directLocalDatabaseProvider.overrideWithValue(directDb),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(parent.dispose);
+    for (final (chatId, stop) in [('chat-a', false), ('chat-b', true)]) {
+      final scope = open(parent).container;
+      scope
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              _openWebUiChat(chatId),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+      final facts = scope.listen(composerBusyFactsProvider, (_, _) {});
+      addTearDown(facts.close);
+      // The transcript shows the chat as opened first.
+      await pumpEventQueue();
+      scope
           .read(chatMessagesProvider.notifier)
           .addMessage(_streaming('answer'));
-      expect(scope.container.read(composerBusyFactsProvider).stop, isTrue);
+      await pumpEventQueue();
+      expect(
+        (facts.read().answering, facts.read().stop),
+        (true, stop),
+      );
     }
   });
 

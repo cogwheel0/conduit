@@ -60,6 +60,12 @@ final class ChatPageStateTests: XCTestCase {
           ComposerFace(disc: queue != nil && !text.isEmpty ? .queue(enabled: true) : .send(enabled: false)))
       }
     }
+    // The two come apart: the core's state may be the one from before.
+    let before = QueueState(chatId: "c1", offer: true, answering: true, stop: true)
+    XCTAssertFalse(ComposerRules.busyActions(before, page: facts, refused: false, text: "").stop)
+    // A reply the page does not know of, such as a Hermes turn picked up
+    // again, is the core's to say.
+    XCTAssertTrue(ComposerRules.busyActions(before, page: ChatPageFacts(), refused: false, text: "").stop)
     // Refused as busy, a reply the app does not show is running: Stop.
     let refused = ComposerRules.busyActions(nil, page: facts, refused: true, text: "")
     XCTAssertEqual(ComposerRules.face(refused).disc, .stop)

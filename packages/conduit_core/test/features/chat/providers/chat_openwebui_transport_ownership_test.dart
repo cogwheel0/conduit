@@ -12252,9 +12252,9 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      container.listen(isOwnChatStreamingProvider, (_, _) {}); // As the app.
       await container.read(modelsProvider.future);
       container.read(remapRouteSyncProvider);
-      container.read(chatMessagesProvider);
       return (api: api, socket: socket, client: client, container: container);
     }
 

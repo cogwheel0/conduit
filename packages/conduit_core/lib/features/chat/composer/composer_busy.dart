@@ -70,8 +70,7 @@ ComposerBusyFacts composerBusyFacts(ComposerAvailabilityRead read) {
   );
   return composerBusyFactsOf(
     streaming: read(isChatStreamingProvider),
-    ownStreaming:
-        read(isOwnChatStreamingProvider) && read(isChatRespondingProvider),
+    ownStreaming: read(isOwnChatStreamingProvider),
     queueOffer: read(chatDraftQueueOfferProvider),
     hermesDesktop: hermesDesktop,
     turnState: hermesDesktop
