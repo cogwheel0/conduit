@@ -628,6 +628,25 @@ void main() {
     });
   }
 
+  secondTry('a server out of reach in between does not use up the five '
+      'minutes', (app, web) async {
+    await app.send(['a1']);
+    Future<void> reads(
+      Map<String, dynamic>? Function(Map<String, dynamic>? copy) onRead,
+      int minutes,
+    ) async {
+      web.onRead = onRead;
+      await app.engine.drainNow();
+      await Future<void>.delayed(Duration(minutes: minutes));
+    }
+
+    await reads((_) => null, 2);
+    await reads((_) => _dropped(), 10);
+    await reads((_) => null, 2);
+    check((await app.ops()).single.status).equals(OutboxStatus.pending);
+    check(web.asked).equals(1);
+  });
+
   secondTry('the five minutes start anew once the chat was read', (
     app,
     web,

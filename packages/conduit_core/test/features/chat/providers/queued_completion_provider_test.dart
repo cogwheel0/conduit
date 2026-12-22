@@ -9,6 +9,7 @@ import 'package:conduit_core/sync/sync_api_client.dart' show kStaleParentError;
 import 'package:test/test.dart';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
@@ -364,6 +365,34 @@ void main() {
     final op = await db.outboxDao.opBySeq(blocker);
     check(op?.status).equals(OutboxStatus.failed);
     check(op?.lastError).equals(kStaleParentError);
+  });
+
+  test('Retry on an answer behind a failed one sends that one anew too', () async {
+    const chatId = 'c1';
+    final blocker = await enqueueCompletion(chatId, 'a0');
+    await enqueueCompletion(chatId, 'a1');
+    await db.outboxDao.noteCompletionTry(chatId, 'a0', listed: true);
+    await db.outboxDao.markParked(blocker, error: '');
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWith((ref) => db),
+        isOnlineProvider.overrideWith((ref) => true),
+        syncEngineProvider.overrideWith(_NoopSyncEngine.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(activeConversationProvider.notifier).set(conv(chatId));
+    final info = await firstInfo(container, 'a1');
+    check(info)
+        .isNotNull()
+        .has((i) => i.blockedBySeq, 'blockedBySeq')
+        .equals(blocker);
+
+    await container.read(queuedCompletionActionsProvider).retry(info!);
+
+    final op = await db.outboxDao.opBySeq(blocker);
+    check(op?.status).equals(OutboxStatus.pending);
+    check(await db.outboxDao.completionTried(chatId, 'a0')).isNull();
   });
 
   test('Retry read before the server refused a request for its gone parent '

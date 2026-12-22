@@ -306,6 +306,8 @@ Future<SentTurn> lookForSentTurn(
           error is! SyncTerminalException &&
           error is! FormatException &&
           error is! TypeError) {
+        // Out of reach: the limit is for a server that answers.
+        waits.forget(owner);
         throw later;
       }
     }

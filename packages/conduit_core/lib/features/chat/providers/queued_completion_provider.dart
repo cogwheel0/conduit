@@ -634,6 +634,7 @@ class QueuedCompletionActions {
     final now = _ref.read(syncClockProvider).nowEpochSeconds();
     if (info.blockedBySeq case final blocker?) {
       if (await _parentGone(db, blocker)) return;
+      await db.outboxDao.forgetFailedTry(blocker);
       await db.outboxDao.requeueParked(blocker, nowEpochSeconds: now);
       await db.outboxDao.retryPendingNow(blocker, nowEpochSeconds: now);
     }
