@@ -80,6 +80,8 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart'
+    show requestCompletionSubmitted;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -1866,14 +1868,14 @@ final class ChatsService {
   }
 
   void _refuseWhileAnswering(String chatId) {
-    if (turns?.isRunning(chatId) ?? false) {
-      throw RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: const <String, String>{'reason': 'responseRunning'},
-        debugMessage: 'that chat is still answering',
-      );
-    }
+    if (turns?.isRunning(chatId) ?? false) throw _responseRunning;
   }
+
+  static const RpcError _responseRunning = RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: <String, String>{'reason': 'responseRunning'},
+    debugMessage: 'that chat is still answering',
+  );
 
   /// A branch operation the core refused, as the windows read it: the core's
   /// reason in `args.reason`.
@@ -2474,7 +2476,12 @@ final class ChatsService {
       await locks.runExclusive(current, () async {
         account.require('compacting the chat');
         _refuseWhileAnswering(chatId);
-        if ((await database.outboxDao.pendingForChat(current)).isNotEmpty ||
+        final pending = await database.outboxDao.pendingForChat(current);
+        // One the server has accepted waits only for its answer.
+        if (pending.any((op) => requestCompletionSubmitted(op.payload))) {
+          throw _responseRunning;
+        }
+        if (pending.isNotEmpty ||
             await database.outboxDao.hasUnconfirmedUpdate(current)) {
           throw const RpcError(
             code: ConduitErrorCodes.conflict,
@@ -2502,13 +2509,7 @@ final class ChatsService {
           wait: _compactWait,
         );
       } on DioException catch (error) {
-        if (error.response?.statusCode == 409) {
-          throw const RpcError(
-            code: ConduitErrorCodes.conflict,
-            args: <String, String>{'reason': 'responseRunning'},
-            debugMessage: 'that chat is still answering',
-          );
-        }
+        if (error.response?.statusCode == 409) throw _responseRunning;
         if (error.response != null || !sameAccount()) {
           throw RpcError(
             code: ConduitErrorCodes.serverError,

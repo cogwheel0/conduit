@@ -4,8 +4,10 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/database/daos/outbox_dao.dart'
+    show OutboxKind, RequestCompletionPayload;
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show backendConfigProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
@@ -256,6 +258,42 @@ void main() {
       check(owui.chats.compactions).isEmpty();
     },
   );
+
+  for (final (name, submitted, reason) in [
+    ('the server still answers', true, 'responseRunning'),
+    ('waits to be sent', false, 'unsavedChanges'),
+  ]) {
+    test('a queued message $name: Compact says so, and asks nothing', () async {
+      await signIn();
+      await answeredChat();
+      final outbox = runtime.container.read(appDatabaseProvider)!.outboxDao;
+      final seq = await outbox.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: chatId,
+        payload: RequestCompletionPayload(
+          assistantMessageId: 'glaze-a2',
+          model: 'kiln-model',
+          submitted: submitted,
+        ).toJson(),
+      );
+      // Not due while Compact sends what waits.
+      await outbox.markDeferred(
+        seq,
+        error: 'later',
+        nextAttemptAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600,
+      );
+
+      await expectLater(
+        chats.compact(compact),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+              .having((e) => e.args['reason'], 'reason', reason),
+        ),
+      );
+      check(owui.chats.compactions).isEmpty();
+    });
+  }
 
   test('a server with compaction off offers no Compact, and is asked '
       'nothing', () async {
