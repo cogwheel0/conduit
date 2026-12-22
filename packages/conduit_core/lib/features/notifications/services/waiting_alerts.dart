@@ -286,14 +286,7 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     }
     waiting = next;
     if (approvals.loaded && !anothers) {
-      ref
-          .read(waitingChatsReadProvider)
-          .add(
-            WaitingChatsRead(
-              scope,
-              _listedChatIds(ref, ChatStorageKind.openWebUi).difference(next),
-            ),
-          );
+      _tellWaitingRead(ref, scope, ChatStorageKind.openWebUi, next);
     }
   }
 
@@ -366,16 +359,12 @@ final libreChatWaitingPromptsProvider = Provider<void>((ref) {
   ) {
     final accountNow = ref.read(activeLibreChatAccountProvider)?.id;
     if (accountNow == null) return;
-    ref
-        .read(waitingChatsReadProvider)
-        .add(
-          WaitingChatsRead(
-            NotificationScope.libreChat(accountNow),
-            _listedChatIds(ref, ChatStorageKind.libreChat)
-                .difference(answering)
-                .difference(ref.read(libreChatAwaitingApprovalProvider)),
-          ),
-        );
+    _tellWaitingRead(
+      ref,
+      NotificationScope.libreChat(accountNow),
+      ChatStorageKind.libreChat,
+      {...answering, ...ref.read(libreChatAwaitingApprovalProvider)},
+    );
   });
   ref.onDispose(reads.cancel);
   ref.listen(
@@ -385,15 +374,28 @@ final libreChatWaitingPromptsProvider = Provider<void>((ref) {
   follow();
 });
 
-/// The chats of [storage] in the chat list: those a server's list is read
-/// for. One it doesn't hold may still wait.
-Set<String> _listedChatIds(Ref ref, ChatStorageKind storage) => {
+/// Tells [waitingChatsReadProvider] that of [scope]'s chats only [mayWait]
+/// may wait. It names those of [storage] in the chat list, which a server's
+/// list is read for: one the list doesn't hold may still wait. The Mac's
+/// daemon posts no alerts, so nobody listens there.
+void _tellWaitingRead(
+  Ref ref,
+  NotificationScope scope,
+  ChatStorageKind storage,
+  Set<String> mayWait,
+) {
+  final reads = ref.read(waitingChatsReadProvider);
+  if (!reads.hasListener) return;
+  final settled = <String>{};
   for (final chat
-      in ref.read(conversationsProvider).value ?? const <Conversation>[])
-    if (ChatStorageIdentity.parse(conversationScopedId(chat)) case final id
-        when id.storage == storage)
-      id.rawId,
-};
+      in ref.read(conversationsProvider).value ?? const <Conversation>[]) {
+    final id = ChatStorageIdentity.parse(conversationScopedId(chat));
+    if (id.storage == storage && !mayWait.contains(id.rawId)) {
+      settled.add(id.rawId);
+    }
+  }
+  reads.add(WaitingChatsRead(scope, settled));
+}
 
 /// The title of chat [chatId] of [storage], matched in that store before its
 /// id: the list also holds chats of other stores, which may share an id, and
