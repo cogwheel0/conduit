@@ -185,20 +185,39 @@ void main() {
     expect(input.enabled, isTrue);
     expect(input.overflowButtonBuilder, isNotNull);
     expect(_messageActions(tester), contains('Reply'));
+  });
 
-    // A post the server refuses: its text comes back into the field.
+  testWidgets('starting and cancelling a reply keeps the draft and focus', (
+    tester,
+  ) async {
+    await _pump(tester, channel: Future.value(_dm(birchArchived: false)));
+    await tester.pumpAndSettle();
     final field = find.descendant(
       of: find.byType(ModernChatInput),
       matching: find.byType(EditableText),
     );
     await tester.enterText(field, 'Low tide at six');
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('primary-btn-send')));
+
+    void expectDraft(String when) {
+      final editable = tester.widget<EditableText>(field);
+      expect(editable.controller.text, 'Low tide at six', reason: when);
+      expect(editable.focusNode.hasFocus, isTrue, reason: when);
+    }
+
+    final reply = tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+        .actions
+        .singleWhere((action) => action.label == 'Reply');
+    await reply.onSelected();
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<EditableText>(field).controller.text,
-      'Low tide at six',
-    );
+    expect(find.text('Replying to Birch'), findsOneWidget);
+    expectDraft('after Reply');
+
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Replying to Birch'), findsNothing);
+    expectDraft('after cancelling it');
   });
 
   testWidgets('a read-only direct message offers no Reply', (tester) async {

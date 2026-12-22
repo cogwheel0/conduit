@@ -26,9 +26,6 @@ bool? channelAcceptsPostsHere(
   userId: read(currentUserProvider2)?.id,
 );
 
-/// Where a refused post's text is given back ([composerTextInsertionProvider]).
-String channelComposerTargetId(String channelId) => 'channel:$channelId';
-
 /// The open channel's composer, or the "Read-only" notice in its place on a
 /// direct message whose other members are all archived
 /// ([dmWithOnlyArchivedMembers]). Until either the channel or its list row
@@ -84,16 +81,19 @@ class ChannelComposer extends ConsumerWidget {
           overflowButtonBuilder: enabled ? overflowButtonBuilder : null,
           bottomPadding: 0,
           enabled: enabled,
-          composerTextInsertionTargetId: channelComposerTargetId(channelId),
         ),
       ),
     );
     final reply = replyTo;
-    if (reply == null || !enabled) return input;
+    // One shape whatever the banner does: the input keeps its place, and so
+    // its draft and focus.
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _ReplyBanner(reply, onClear: onClearReply),
+        if (reply != null && enabled)
+          _ReplyBanner(reply, onClear: onClearReply)
+        else
+          const SizedBox.shrink(),
         input,
       ],
     );

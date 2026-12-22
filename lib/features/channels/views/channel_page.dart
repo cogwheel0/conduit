@@ -45,8 +45,6 @@ import '../../navigation/widgets/sidebar_page_leading_button.dart';
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
-import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show composerTextInsertionProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/channel_socket_handler.dart';
@@ -421,14 +419,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       if (l10n != null) {
         AdaptiveSnackBar.show(context, message: l10n.channelSendError);
       }
-      // The input cleared itself on Send: a refused post's text comes back.
-      ref
-          .read(composerTextInsertionProvider.notifier)
-          .insert(
-            targetId: channelComposerTargetId(channelId),
-            text: content,
-            onlyIntoEmpty: true,
-          );
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
         setState(() => _isSending = false);
