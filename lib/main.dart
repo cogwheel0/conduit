@@ -31,6 +31,7 @@ import 'shared/services/app_package_info.dart';
 
 import 'shared/widgets/error_boundary.dart';
 import 'platform/android_ime_inset_resync.dart';
+import 'platform/android_tailscale_networks.dart';
 import 'platform/android_user_certificates.dart';
 import 'platform/flutter_app_lifecycle.dart';
 import 'platform/flutter_clipboard_port.dart';
@@ -643,7 +644,9 @@ void main() {
           ),
           if (!kIsWeb) ...[
             tailscaleRuntimePortProvider.overrideWith((ref) {
-              final runtime = FfiTailscaleRuntime();
+              final runtime = FfiTailscaleRuntime(
+                networks: androidTailscaleNetworks(),
+              );
               ref.onDispose(runtime.dispose);
               return runtime;
             }),
