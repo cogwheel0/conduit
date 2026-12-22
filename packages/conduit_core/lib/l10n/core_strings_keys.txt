@@ -203,3 +203,23 @@ chatDataControlsLocalChanged
 chatDataControlsRefused
 chatDataControlsUnknown
 chatDataControlsForbidden
+
+# A refused file, in English, where only text can be kept or told: an
+# answer's stored error and a queue's refusal (services/file_refusal.dart).
+attachmentLabel
+fileRefusalImagesNotTaken
+fileRefusalPdfNotTaken
+fileRefusalTooManyImages
+fileRefusalTooManyFiles
+fileRefusalTooLargeTogether
+fileRefusalFileTooLarge
+fileRefusalFileUnreadable
+fileRefusalFileEmpty
+fileRefusalFileUnsupported
+fileRefusalTooManyPages
+fileRefusalUnpacksTooLarge
+fileRefusalNotUtf8
+fileRefusalFileLocked
+fileRefusalTooMuchText
+fileRefusalAttachedElsewhere
+fileRefusalNotRegenerated

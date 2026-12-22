@@ -43,7 +43,7 @@ use crate::views::chat::composer::{
 };
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
-use crate::views::chat_pane::send_refusal::send_failure_text;
+use crate::views::chat_pane::send_refusal::{action_failure_text, send_failure_text};
 use crate::views::chat_pane::{daemon_uploader, follow_daemon_http};
 
 /// The connection subscription key for the Quick Ask window's chat.
@@ -410,7 +410,7 @@ impl QuickAskView {
         self.notice = None;
         (self.subscribe_hook())(None, cx);
         self.composer.update(cx, |c, cx| {
-            c.streaming = false;
+            (c.streaming, c.waits) = (false, false);
             c.set_text("", window, cx);
         });
         cx.notify();
@@ -489,7 +489,7 @@ impl QuickAskView {
             }
             ConnectionEvent::Gap => {
                 if let Some(chat) = &self.chat {
-                    chat.store.update(cx, |s, cx| s.fetch(cx));
+                    chat.store.update(cx, |s, cx| s.on_gap(cx));
                 }
             }
             ConnectionEvent::Daemon(event) => {
@@ -587,9 +587,10 @@ impl QuickAskView {
                         .chat_list
                         .update(cx, |c, _| c.note_answered(&id));
                 }
+                let waits = store.read(cx).answer_waits();
                 this.composer.update(cx, |c, cx| {
-                    if c.streaming != streaming {
-                        c.streaming = streaming;
+                    if (c.streaming, c.waits) != (streaming, waits) {
+                        (c.streaming, c.waits) = (streaming, waits);
                         cx.notify();
                     }
                 });
@@ -628,16 +629,14 @@ impl QuickAskView {
                         args,
                         ..
                     } => {
-                        this.notice = Some(if *action == crate::stores::chat::ChatAction::Send {
-                            let models = this.composer_store.read(cx).models.clone();
-                            send_failure_text(args, models.as_ref(), cx.l10n())
-                        } else {
-                            crate::views::chat_pane::failure_text(
-                                *action,
-                                reason.as_deref(),
-                                cx.l10n(),
-                            )
-                        });
+                        let models = this.composer_store.read(cx).models.clone();
+                        this.notice = Some(action_failure_text(
+                            *action,
+                            reason.as_deref(),
+                            args,
+                            models.as_ref(),
+                            cx.l10n(),
+                        ));
                         cx.notify();
                     }
                     _ => {}
@@ -793,7 +792,7 @@ impl QuickAskView {
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         if let Some(chat) = &self.chat {
             chat.store.update(cx, |s, cx| {
-                if s.is_streaming() {
+                if s.is_streaming() && !s.answer_waits() {
                     s.stop(cx)
                 }
             });

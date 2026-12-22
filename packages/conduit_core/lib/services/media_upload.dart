@@ -19,6 +19,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
@@ -30,6 +31,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -758,6 +760,7 @@ class MediaUploadCoordinator {
             status: FileUploadStatus.failed,
             fileId: existing.fileId,
             error: error.toString(),
+            refusal: fileRefusalOf(error),
             isImage: existing.isImage,
             base64DataUrl: existing.base64DataUrl,
           ),

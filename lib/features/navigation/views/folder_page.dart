@@ -44,6 +44,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/utils/uncovered_page.dart';
 import '../../../core/services/media_upload_controller.dart';
 
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/widgets/adaptive_route_shell.dart';
@@ -847,7 +848,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       if (await maySay() && mounted) showChatContextNotTaken(context);
       return null;
     } catch (e, stackTrace) {
-      final refusal = pendingSend == null ? chat.sendFileRefusal(e) : null;
+      final refusal = pendingSend == null ? fileRefusalOf(e) : null;
       if (refusal != null) {
         if (await maySay() && mounted) showSendFileRefused(context, refusal);
         return null;
