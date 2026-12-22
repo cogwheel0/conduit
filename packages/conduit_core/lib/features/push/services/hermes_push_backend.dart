@@ -446,7 +446,8 @@ final class HermesApiPushBackend extends HermesPushBackend {
 /// one too. Its install and enable routes always act on the profile the
 /// dashboard was started with, so a connection to another profile gets the
 /// command (with `-p <profile>`) instead of a one-tap install.
-final class HermesDashboardPushBackend extends HermesPushBackend {
+final class HermesDashboardPushBackend extends HermesPushBackend
+    implements PushPluginUpdatable {
   HermesDashboardPushBackend({
     required HermesDashboardClient client,
     required this.profile,
@@ -592,7 +593,14 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
       final hello = await _request('GET', _hello);
       final json = HermesPushBackend._json(hello.body);
       if (hello.ok && json['ok'] == true) {
-        final version = json['version']?.toString();
+        var version = json['version']?.toString();
+        // The dashboard's own route can still run code it loaded before an
+        // update; the hub reads the plugin's manifest on disk, which is
+        // what an update replaces.
+        if (canInstallInOneTap &&
+            pushPluginOlder(version, kConduitHermesPluginVersion)) {
+          version = await _installedVersion() ?? version;
+        }
         return PushProbe.ready(
           pluginVersion: version,
           serverVersion: await _hermesVersion(),
@@ -697,19 +705,24 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
     await _restartGateway();
   }
 
-  /// Moves an installed plugin to [kConduitHermesPluginRef], as
+  /// Moves the installed plugin to [kConduitHermesPluginRef], as
   /// `hermes plugins install … --force --ref` does: Hermes clones that
   /// commit from GitHub, keeps the plugin's state (its subscriptions and
-  /// watches live outside the plugin), scans it, and swaps it in; the
-  /// gateway is then restarted to load it. With `force`, Hermes accepts a
-  /// "caution" scan verdict; a "dangerous" one never installs. A refusal
-  /// (blocked scan, consent asked for) throws `update_refused`.
-  Future<void> updatePlugin() async {
-    if (!canInstallInOneTap) {
-      throw const PushBackendException(
-        PushFailure(PushFailureReason.installFailed, detail: 'use_command'),
-      );
+  /// watches live outside the plugin), scans it, and swaps it in. Only for
+  /// a dashboard serving the default profile, and only if the plugin on
+  /// disk is, read right before, strictly older than [carried]: another
+  /// client can still install between that read and Hermes's own lock,
+  /// since the install route takes no expected version. With `force`,
+  /// Hermes accepts a "caution" scan verdict; a "dangerous" one never
+  /// installs. A blocked scan or a consent request throws `update_refused`.
+  /// The gateway is not restarted here ([restartGateway]).
+  @override
+  Future<String?> updatePlugin(String carried) async {
+    if (!canInstallInOneTap || carried != kConduitHermesPluginVersion) {
+      return null;
     }
+    if (await _servedProfile() != 'default') return null;
+    if (!pushPluginOlder(await _installedVersion(), carried)) return null;
     final response = await _request(
       'POST',
       '/api/dashboard/agent-plugins/install',
@@ -721,13 +734,83 @@ final class HermesDashboardPushBackend extends HermesPushBackend {
       },
     );
     final json = HermesPushBackend._json(response.body);
-    if (json['scan_blocked'] == true || json['consent_required'] == true) {
+    final detail = json['detail'];
+    if (json['consent_required'] == true ||
+        json['scan_blocked'] == true ||
+        (response.status == 400 &&
+            detail is String &&
+            detail.startsWith(_scanBlocked))) {
       throw const PushBackendException(
         PushFailure(PushFailureReason.installFailed, detail: 'update_refused'),
       );
     }
     _checkInstalled(response);
-    await _restartGateway();
+    final installed = await _installedVersion();
+    if (pushPluginVersionParts(installed) == null ||
+        pushPluginOlder(installed, carried)) {
+      throw const PushBackendException(
+        PushFailure(PushFailureReason.installFailed, detail: 'not_confirmed'),
+      );
+    }
+    return installed;
+  }
+
+  /// How Hermes words a blocked scan (`hermes_cli/plugins_cmd.py`,
+  /// `_scan_plugin_tree`), which its install route answers with a 400.
+  static const String _scanBlocked = 'Security scan blocked plugin install';
+
+  /// The profile the dashboard serves (`current` of `/api/profiles/active`),
+  /// or null when it doesn't say.
+  Future<String?> _servedProfile() async {
+    final response = await _request('GET', '/api/profiles/active');
+    if (!response.ok) return null;
+    final current = HermesPushBackend._json(response.body)['current'];
+    return current is String ? current : null;
+  }
+
+  /// The plugin's version on disk, from the hub; null when it can't be read.
+  Future<String?> _installedVersion() async {
+    try {
+      return (await _hubRow())?['version']?.toString();
+    } on PushBackendException {
+      return null;
+    }
+  }
+
+  /// Restarts a running gateway so it loads an updated plugin, and waits for
+  /// it to run again, at most [restartWait] (checking every
+  /// [restartPoll]). False when it was not back by then.
+  Future<bool> restartGateway() async {
+    if (!await _gatewayRunning()) return true;
+    try {
+      await _request(
+        'POST',
+        '/api/gateway/restart',
+        query: {'profile': profile},
+      );
+    } on PushBackendException {
+      return false;
+    }
+    for (
+      var waited = Duration.zero;
+      waited < restartWait;
+      waited += restartPoll
+    ) {
+      await Future<void>.delayed(restartPoll);
+      if (await _gatewayRunning()) return true;
+    }
+    return false;
+  }
+
+  static const Duration restartWait = Duration(seconds: 60);
+  static const Duration restartPoll = Duration(seconds: 2);
+
+  Future<bool> _gatewayRunning() async {
+    try {
+      return await _client.gatewayRunning();
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _restartGateway() async {

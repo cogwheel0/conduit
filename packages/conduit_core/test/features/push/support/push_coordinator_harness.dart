@@ -413,6 +413,9 @@ final class _Server {
   final String scope;
   PushProbe probe = const PushProbe.ready();
   PushProbe? probeAfterInstall;
+
+  /// What an update answers, when not [probeAfterInstall]'s version.
+  String? updateAnswers;
   PushProbe? probeAfterSubscribeError;
 
   /// Answers ready after this many more probes.
@@ -444,7 +447,7 @@ final class _Server {
   int subscribes = 0;
 }
 
-final class _Backend implements PushBackend {
+final class _Backend implements PushBackend, PushPluginUpdatable {
   _Backend(this.server, this.log, this.platform);
 
   final _Server server;
@@ -473,6 +476,18 @@ final class _Backend implements PushBackend {
     if (error != null) throw error;
     final next = server.probeAfterInstall;
     if (next != null) server.probe = next;
+  }
+
+  /// As the real backends do, an update answers what the server then
+  /// reports ([_Server.probeAfterInstall]).
+  @override
+  Future<String?> updatePlugin(String carried) async {
+    server.installs++;
+    final error = server.installError;
+    if (error != null) throw error;
+    final next = server.probeAfterInstall;
+    if (next != null) server.probe = next;
+    return server.updateAnswers ?? next?.pluginVersion;
   }
 
   @override

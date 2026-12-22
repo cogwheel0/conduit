@@ -113,6 +113,73 @@ void _pluginUpdateTests() {
       });
     });
 
+    test('a check that fails right after the update leaves push on', () {
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+        h.server(_owui)
+          ..probe = older
+          ..updateAnswers = '1.5.1'
+          ..probeAfterInstall = const PushProbe(PushProbeOutcome.failed);
+        run(h.coordinator.setEnabled(true));
+        check(h.status(_owui.scope)).equals(PushStatus.on);
+        check(updates(h).updatedTo).deepEquals({_owui.scope: '1.5.1'});
+      });
+    });
+
+    test('an update that did not finish is forgotten once the server runs a '
+        'version as new, whoever installed it', () {
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+        h.server(_owui)
+          ..probe = older
+          ..installError = const PushBackendException(
+            PushFailure(PushFailureReason.installFailed, detail: 'boom'),
+          );
+        run(h.coordinator.setEnabled(true));
+        check(updates(h).failures).isNotEmpty();
+
+        // The admin installed 1.6.0 by hand: no longer this app's to update.
+        h.server(_owui).probe = const PushProbe.ready(
+          pluginVersion: '1.6.0',
+          bundledVersion: '1.5.1',
+        );
+        async.elapse(const Duration(days: 1));
+        run(h.coordinator.retry(_owui.scope));
+        check(updates(h).failures).isEmpty();
+      });
+    });
+
+    test('the next app run tries an unfinished update even with push working '
+        'and no full check due', () {
+      onFakeClock((async, run) {
+        var h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+        h.server(_owui)
+          ..probe = older
+          ..installError = const PushBackendException(
+            PushFailure(PushFailureReason.installFailed, detail: 'boom'),
+          );
+        run(h.coordinator.setEnabled(true));
+        check(h.status(_owui.scope)).equals(PushStatus.updateAvailable);
+        h.dispose();
+
+        h = run(
+          _Harness.start(
+            targets: [_owui],
+            keepPreferences: true,
+            startCoordinator: false,
+            clock: clockOf(async),
+          ),
+        );
+        h.server(_owui)
+          ..probe = older
+          ..probeAfterInstall = current;
+        h.container.listen(pushCoordinatorProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 5));
+        check(h.server(_owui).installs).equals(1);
+        check(updates(h).updatedTo).deepEquals({_owui.scope: '1.5.1'});
+      });
+    });
+
     test('one Hermes refused is not tried again by itself', () {
       onFakeClock((async, run) {
         final h = run(

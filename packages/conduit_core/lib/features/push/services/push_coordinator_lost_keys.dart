@@ -42,6 +42,13 @@ extension on PushCoordinator {
     });
   }
 
+  /// Whether [scope]'s push is on with nothing more to do on a pass: not
+  /// while a plugin update of it that did not finish waits for this app
+  /// run's try ([PushPluginUpdates.owesRetry]).
+  bool _settledOn(String scope, Ref ref) =>
+      _isOn(scope) &&
+      !ref.read(pushPluginUpdatesProvider.notifier).owesRetry(scope);
+
   void _setUpLostKeys(Set<String> lost) {
     (_lostSidsSeen[this] ??= <String>{}).addAll(lost);
     _lostKeysSetUpAt[this] = _now();

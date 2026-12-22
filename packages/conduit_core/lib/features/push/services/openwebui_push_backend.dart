@@ -143,7 +143,7 @@ Map<String, Object?> _statusMap(Map<String, dynamic>? valves) {
 /// token. Requests ask the auth interceptor not to raise an app-wide auth
 /// failure, because a push check must never sign the user out of the
 /// account in use.
-final class OpenWebUiPushBackend implements PushBackend {
+final class OpenWebUiPushBackend implements PushBackend, PushPluginUpdatable {
   OpenWebUiPushBackend({
     required Dio dio,
     required OpenWebUiFunctionSourceLoader bundledFunction,
@@ -292,6 +292,51 @@ final class OpenWebUiPushBackend implements PushBackend {
           detail: failure.failure.detail == 'not_admin'
               ? 'not_admin'
               : _detail(error) ?? failure.failure.detail,
+        ),
+        signInNeeded: failure.signInNeeded,
+      );
+    }
+  }
+
+  /// Updates the function only: never creates, re-enables or downgrades it.
+  /// A function an admin deleted, switched off or replaced with a version
+  /// that is not older since the probe is left as it is. Between this read
+  /// and the write another client can still write first: Open WebUI has no
+  /// conditional update.
+  @override
+  Future<String?> updatePlugin(String carried) async {
+    final bundled = await _loadBundled();
+    if (bundled == null || bundled.version != carried) return null;
+    try {
+      final existing = await _installedFunction();
+      if (existing == null || existing['is_active'] != true) return null;
+      if (!pushPluginOlder(_manifestVersion(existing), carried)) return null;
+      final updated = _map(
+        (await _dio.post(
+          '$_function/update',
+          data: {
+            'id': kConduitPushFunctionId,
+            'name': kConduitPushFunctionName,
+            'content': bundled.content,
+            'meta': {'description': bundled.description, 'manifest': {}},
+          },
+          options: _options,
+        )).data,
+      );
+      final version = _manifestVersion(updated);
+      if (pushPluginVersionParts(version) == null ||
+          pushPluginOlder(version, carried)) {
+        throw const PushBackendException(
+          PushFailure(PushFailureReason.installFailed, detail: 'not_confirmed'),
+        );
+      }
+      return version;
+    } on DioException catch (error) {
+      final failure = _backendError(error);
+      throw PushBackendException(
+        PushFailure(
+          PushFailureReason.installFailed,
+          detail: _detail(error) ?? failure.failure.detail,
         ),
         signInNeeded: failure.signInNeeded,
       );

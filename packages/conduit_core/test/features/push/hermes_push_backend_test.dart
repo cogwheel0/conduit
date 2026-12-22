@@ -306,8 +306,12 @@ void main() {
       final probe = await backend.probe();
       check(probe.isReady).isTrue();
       check(probe.serverVersion).equals('0.21.6');
-      check(dashboard.calls)
-          .deepEquals(['GET /api/plugins/conduit/v1/hello', 'GET /api/status']);
+      // An older plugin than the pin's: its version on disk is read too.
+      check(dashboard.calls).deepEquals([
+        'GET /api/plugins/conduit/v1/hello',
+        'GET /api/dashboard/plugins/hub',
+        'GET /api/status',
+      ]);
     });
 
     test("a Hermes version that doesn't come is given up", () {
@@ -462,12 +466,19 @@ void main() {
     });
 
     test('an older plugin on its own profile may be updated by the app, '
-        'to the version its pin carries', () async {
+        'judged by the version on disk', () async {
+      dashboard.hubRow = {'name': 'conduit', 'version': '1.0.0'};
       final probe = await backend.probe();
       check(probe.pluginVersion).equals('1.0.0');
       check(probe.bundledVersion).equals(kConduitHermesPluginVersion);
       check(probe.pluginUpdatable).isTrue();
       check(probe.updateAvailable).isFalse();
+
+      // The dashboard's route still runs 1.0.0, but 1.2.0 is on disk.
+      dashboard.hubRow = {'name': 'conduit', 'version': '1.2.0'};
+      final updated = await backend.probe();
+      check(updated.pluginVersion).equals('1.2.0');
+      check(updated.pluginUpdatable).isFalse();
 
       final other = HermesDashboardPushBackend(
         client: _Dashboard(),
@@ -477,38 +488,96 @@ void main() {
       check((await other.probe()).pluginUpdatable).isFalse();
     });
 
-    test('an update reinstalls the pinned commit with force, then restarts a '
-        'running gateway', () async {
-      dashboard.gatewayIsRunning = true;
-      await backend.updatePlugin();
-      check(dashboard.calls).deepEquals([
-        'POST /api/dashboard/agent-plugins/install',
-        'POST /api/gateway/restart?profile=default',
-      ]);
-      check(dashboard.bodies.first as Map).deepEquals({
-        'identifier': 'cogwheel0/conduit-hermes-push',
-        'ref': _pin,
-        'enable': true,
-        'force': true,
+    group('an automatic update', () {
+      setUp(() {
+        dashboard
+          ..hubRow = {'name': 'conduit', 'version': '1.0.0'}
+          ..hubRowAfterInstall = {'name': 'conduit', 'version': '1.2.0'};
+      });
+
+      test('reinstalls the pinned commit with force, and answers the version '
+          'on disk after it', () async {
+        check(await backend.updatePlugin('1.2.0')).equals('1.2.0');
+        check(dashboard.calls).deepEquals([
+          'GET /api/profiles/active',
+          'GET /api/dashboard/plugins/hub',
+          'POST /api/dashboard/agent-plugins/install',
+          'GET /api/dashboard/plugins/hub',
+        ]);
+        check(dashboard.bodies.single as Map).deepEquals({
+          'identifier': 'cogwheel0/conduit-hermes-push',
+          'ref': _pin,
+          'enable': true,
+          'force': true,
+        });
+      });
+
+      for (final (name, setUpServer) in <(String, void Function(_Dashboard))>[
+        (
+          'a plugin on disk that is no longer older: never a downgrade',
+          (d) => d.hubRow = {'name': 'conduit', 'version': '1.3.0'},
+        ),
+        (
+          'a dashboard serving another profile',
+          (d) => d.servedProfile = 'work',
+        ),
+        (
+          'a dashboard that does not say which profile it serves',
+          (d) => d.servedProfile = null,
+        ),
+        (
+          'another carried version than the pin',
+          (_) {},
+        ),
+      ]) {
+        test('leaves it alone for $name', () async {
+          setUpServer(dashboard);
+          final carried = name.startsWith('another carried') ? '1.3.0' : '1.2.0';
+          check(await backend.updatePlugin(carried)).isNull();
+          check(dashboard.calls)
+              .not((it) => it.contains('POST /api/dashboard/agent-plugins/install'));
+        });
+      }
+
+      for (final (status, body, refused) in [
+        (
+          400,
+          '{"detail":"Security scan blocked plugin install: dangerous verdict"}',
+          true,
+        ),
+        (200, '{"ok":false,"consent_required":true,"delta":{}}', true),
+        (400, '{"detail":"Clone failed: network unreachable"}', false),
+      ]) {
+        test('a $status answer $body is ${refused ? '' : 'not '}a refusal',
+            () async {
+          dashboard.installResponse = HermesDashboardResponse(status, body);
+          final error = await _backendError(backend.updatePlugin('1.2.0'));
+          check(error.failure.detail == 'update_refused').equals(refused);
+        });
+      }
+
+      test('one the disk does not show is not confirmed', () async {
+        dashboard.hubRowAfterInstall = {'name': 'conduit', 'version': '1.0.0'};
+        final error = await _backendError(backend.updatePlugin('1.2.0'));
+        check(error.failure.detail).equals('not_confirmed');
       });
     });
 
-    for (final refusal in [
-      '{"ok":false,"scan_blocked":true,"scan_verdict":"dangerous"}',
-      '{"ok":false,"consent_required":true}',
-    ]) {
-      test('an update Hermes refuses says so, and restarts nothing: '
-          '$refusal', () async {
+    test('a gateway restart waits, a bounded time, for the gateway to run '
+        'again', () {
+      onFakeTime(() async {
         dashboard
           ..gatewayIsRunning = true
-          ..installResponse = HermesDashboardResponse(200, refusal);
-        final error = await _backendError(backend.updatePlugin());
-        check(error.failure.detail).equals('update_refused');
-        check(dashboard.calls).not(
-          (it) => it.contains('POST /api/gateway/restart?profile=default'),
-        );
+          ..gatewayDownChecks = 3;
+        check(await backend.restartGateway()).isTrue();
+        check(
+          dashboard.calls,
+        ).contains('POST /api/gateway/restart?profile=default');
+
+        dashboard.gatewayDownChecks = 1000;
+        check(await backend.restartGateway()).isFalse();
       });
-    }
+    });
 
     test('install enables a plugin that is already there', () async {
       dashboard.hubRow = {'name': 'conduit', 'runtime_status': 'inactive'};
@@ -704,6 +773,16 @@ final class _Dashboard implements HermesDashboardClient {
   bool unavailable = false;
   bool gatewayIsRunning = false;
 
+  /// The profile `/api/profiles/active` says the dashboard serves.
+  String? servedProfile = 'default';
+
+  /// The hub row once an install went through.
+  Map<String, Object?>? hubRowAfterInstall;
+
+  /// How many status checks after a restart find the gateway down.
+  int gatewayDownChecks = 0;
+  int _downChecks = 0;
+
   /// Whether `/api/status` never answers.
   bool statusHangs = false;
   HermesDashboardResponse installResponse = const HermesDashboardResponse(
@@ -734,7 +813,17 @@ final class _Dashboard implements HermesDashboardClient {
     if (statusHangs && path == '/api/status') {
       return Completer<HermesDashboardResponse>().future;
     }
+    if (path == '/api/gateway/restart') _downChecks = gatewayDownChecks;
+    if (path == '/api/dashboard/agent-plugins/install' &&
+        installResponse.ok &&
+        hubRowAfterInstall != null) {
+      hubRow = hubRowAfterInstall;
+    }
     return switch (path) {
+      '/api/profiles/active' => HermesDashboardResponse(
+        200,
+        jsonEncode({'active': 'default', 'current': ?servedProfile}),
+      ),
       '/api/plugins/conduit/v1/hello' => hello,
       '/api/status' => const HermesDashboardResponse(
         200,
@@ -753,7 +842,13 @@ final class _Dashboard implements HermesDashboardClient {
   }
 
   @override
-  Future<bool> gatewayRunning() async => gatewayIsRunning;
+  Future<bool> gatewayRunning() async {
+    if (_downChecks > 0) {
+      _downChecks--;
+      return false;
+    }
+    return gatewayIsRunning;
+  }
 
   @override
   void close() {}

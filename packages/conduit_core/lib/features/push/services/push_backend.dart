@@ -51,6 +51,18 @@ final class PushServerSubscription {
   };
 }
 
+/// A backend that may replace its server's Conduit plugin by itself
+/// (`PushPluginUpdates`).
+abstract interface class PushPluginUpdatable {
+  /// Replaces the server's Conduit plugin with [carried], only if, read again
+  /// right before the write, it is still there, on, the Conduit one, and
+  /// strictly older ([pushPluginOlder]). Answers the version now installed,
+  /// as the server confirms it; null when it found nothing to replace and
+  /// wrote nothing. Throws [PushBackendException]: `update_refused` when the
+  /// server refuses this version for good, anything else to try again later.
+  Future<String?> updatePlugin(String carried);
+}
+
 /// What a probe found on the server.
 enum PushProbeOutcome {
   /// Subscriptions can be written.
@@ -201,19 +213,26 @@ abstract interface class PushBackend {
 }
 
 /// Whether plugin version [installed] is strictly older than [carried]:
-/// both plain dotted numbers (`1.5.1`). A missing, newer, equal or
-/// unparseable version is not.
+/// both plain dotted numbers (`1.5.1`), each part at most nine digits. A
+/// missing, newer, equal or unparseable version is not.
 bool pushPluginOlder(String? installed, String? carried) {
-  final plain = RegExp(r'^\d+(\.\d+)*$');
-  if (installed == null || carried == null) return false;
-  final a = installed.trim(), b = carried.trim();
-  if (!plain.hasMatch(a) || !plain.hasMatch(b)) return false;
-  final x = [for (final part in a.split('.')) int.parse(part)];
-  final y = [for (final part in b.split('.')) int.parse(part)];
+  final x = pushPluginVersionParts(installed);
+  final y = pushPluginVersionParts(carried);
+  if (x == null || y == null) return false;
   for (var i = 0; i < x.length || i < y.length; i++) {
     final left = i < x.length ? x[i] : 0;
     final right = i < y.length ? y[i] : 0;
     if (left != right) return left < right;
   }
   return false;
+}
+
+/// [version]'s parts when it is a plain dotted number with parts of at most
+/// nine digits, else null.
+List<int>? pushPluginVersionParts(String? version) {
+  final text = version?.trim();
+  if (text == null || !RegExp(r'^\d{1,9}(\.\d{1,9})*$').hasMatch(text)) {
+    return null;
+  }
+  return [for (final part in text.split('.')) int.parse(part)];
 }

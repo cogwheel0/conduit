@@ -216,6 +216,46 @@ void main() {
     });
   });
 
+  group('an automatic update', () {
+    setUp(() => server.role = 'admin');
+
+    test('updates an older active function, and answers the version the '
+        'server confirms', () async {
+      server.function = _function(version: '1.0.0');
+      check(await backend.updatePlugin('1.2.0')).equals('1.2.0');
+      check(server.paths(write: true))
+          .deepEquals(['/api/v1/functions/id/conduit_push/update']);
+    });
+
+    for (final (name, function) in <(String, Map<String, dynamic>?)>[
+      ('a function the admin deleted', null),
+      ('a function the admin switched off', _function(version: '1.0.0', active: false)),
+      ('a function as new as the app\'s', _function(version: '1.2.0')),
+      ('a newer function: never a downgrade', _function(version: '1.3.0')),
+      (
+        'a function without a version',
+        {
+          ..._function(),
+          'meta': {'description': 'x', 'manifest': <String, Object?>{}},
+        },
+      ),
+    ]) {
+      test('writes nothing for $name', () async {
+        server.function = function;
+        check(await backend.updatePlugin('1.2.0')).isNull();
+        check(server.paths(write: true)).isEmpty();
+      });
+    }
+
+    test('one the server does not confirm is not taken as done', () async {
+      server
+        ..function = _function(version: '1.0.0')
+        ..updateKeepsVersion = true;
+      final error = await _backendError(backend.updatePlugin('1.2.0'));
+      check(error.failure.detail).equals('not_confirmed');
+    });
+  });
+
   group('subscribe', () {
     setUp(() => server.function = _function(version: '1.2.0'));
 
@@ -488,6 +528,9 @@ final class _OpenWebUi implements HttpClientAdapter {
   bool adminOnlyWrites = false;
   int dropWrites = 0;
 
+  /// Whether an update leaves the function's version as it was.
+  bool updateKeepsVersion = false;
+
   /// What lands instead of the next write, once.
   Map<String, dynamic> Function(Map<String, dynamic> body)? afterWrite;
   final requests = <RequestOptions>[];
@@ -539,16 +582,18 @@ final class _OpenWebUi implements HttpClientAdapter {
         if (adminOnlyWrites) return _prohibited();
         if (function == null) return _json({'detail': _notFound}, 401);
         final form = options.data as Map;
-        function = {
-          ...function!,
-          'meta': {
-            'manifest': {
-              'version': OpenWebUiFunctionSource.parse(
-                form['content'] as String,
-              )!.version,
+        if (!updateKeepsVersion) {
+          function = {
+            ...function!,
+            'meta': {
+              'manifest': {
+                'version': OpenWebUiFunctionSource.parse(
+                  form['content'] as String,
+                )!.version,
+              },
             },
-          },
-        };
+          };
+        }
         return _json(function!);
       case ('POST', '$base/toggle'):
         if (adminOnlyWrites) return _prohibited();

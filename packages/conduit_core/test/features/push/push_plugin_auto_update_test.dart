@@ -1,6 +1,20 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
+    show HermesDashboardResponse;
+import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
+import 'package:conduit_core/features/push/models/push_target.dart';
+import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
 import 'package:conduit_core/features/push/services/push_backend.dart';
 import 'package:conduit_core/features/push/services/push_plugin_auto_update.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -15,6 +29,10 @@ void main() {
       ('v1.4.0', '1.5.1', false),
       (null, '1.5.1', false),
       ('1.4.0', null, false),
+      // Components past what an int holds read as unparseable, never throw.
+      ('1.0.9223372036854775808', '1.5.1', false),
+      ('999999999999999999999.0.0', '1.5.1', false),
+      ('1.4.0', '1.99999999999999999999', false),
     ]) {
       check(
         because: '$installed → $carried',
@@ -142,4 +160,157 @@ void main() {
     check(PushPluginUpdateFailure.fromJson(failure.toJson())).equals(failure);
     check(PushPluginUpdateFailure.fromJson({'installed': '1.4.0'})).isNull();
   });
+
+  group('a Hermes dashboard update', () {
+    const target = HermesPushTarget(
+      connectionId: 'conn-1',
+      label: 'Hermes',
+      baseUrl: 'https://hermes.test',
+      mode: HermesBackendMode.desktopGateway,
+    );
+    late _Dashboard dashboard;
+    late HermesDashboardPushBackend backend;
+    late ProviderContainer container;
+
+    setUp(() {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      dashboard = _Dashboard();
+      backend = HermesDashboardPushBackend(
+        client: dashboard,
+        profile: 'default',
+      );
+      container = ProviderContainer();
+      addTearDown(container.dispose);
+    });
+
+    PushPluginUpdates updates() =>
+        container.read(pushPluginUpdatesProvider.notifier);
+
+    test('counts as done by the version on disk, and a probe that fails '
+        'during the restart does not fail setup', () {
+      fakeAsync((async) {
+        PushProbe? probe;
+        dashboard.helloFailsAfterInstall = true;
+        updates().probe(target, backend, () {}).then((it) => probe = it);
+        async.elapse(const Duration(minutes: 2));
+        check(probe).isNotNull()
+          ..has((it) => it.isReady, 'ready').isTrue()
+          ..has((it) => it.pluginVersion, 'plugin').equals('1.2.0');
+        check(dashboard.calls).contains('POST /api/gateway/restart');
+        check(container.read(pushPluginUpdatesProvider).updatedTo)
+            .deepEquals({target.scope: '1.2.0'});
+      });
+    });
+
+    test('an update that did not finish does not follow a connection moved '
+        'to another server', () {
+      fakeAsync((async) {
+        dashboard.installAnswer = const HermesDashboardResponse(
+          400,
+          '{"detail":"Clone failed: network unreachable"}',
+        );
+        updates().probe(target, backend, () {});
+        async.elapse(const Duration(minutes: 1));
+        check(container.read(pushPluginUpdatesProvider).failures).isNotEmpty();
+
+        const moved = HermesPushTarget(
+          connectionId: 'conn-1',
+          label: 'Hermes',
+          baseUrl: 'https://other-hermes.test',
+          mode: HermesBackendMode.desktopGateway,
+        );
+        updates().probe(moved, backend, () {});
+        async.elapse(const Duration(minutes: 1));
+        // Tried afresh on the new server, not held back by the old one's
+        // record or its attempt in this run.
+        check(
+          dashboard.calls
+              .where((c) => c == 'POST /api/dashboard/agent-plugins/install')
+              .length,
+        ).equals(2);
+      });
+    });
+
+    test('holds the gateway restart while a watch of this app is out, and '
+        'restarts at the next check once it is not', () {
+      fakeAsync((async) {
+        final watches = container.read(hermesPushWatchesProvider);
+        // A turn starts while Hermes installs.
+        dashboard.onInstall = () =>
+            watches.record('conn-1', 'turn', ttl: const Duration(minutes: 5));
+        updates().probe(target, backend, () {});
+        async.elapse(const Duration(minutes: 1));
+        check(dashboard.calls)
+            .contains('POST /api/dashboard/agent-plugins/install');
+        check(dashboard.calls)
+            .not((it) => it.contains('POST /api/gateway/restart'));
+
+        // The turn's watch ends.
+        watches.unwatched('conn-1', 'turn');
+        updates().probe(target, backend, () {});
+        async.elapse(const Duration(minutes: 1));
+        check(dashboard.calls).contains('POST /api/gateway/restart');
+      });
+    });
+  });
+}
+
+/// A Hermes dashboard on its default profile with plugin 1.0.0 on disk,
+/// which an install moves to 1.2.0.
+final class _Dashboard implements HermesDashboardClient {
+  final calls = <String>[];
+  String installed = '1.0.0';
+  bool helloFailsAfterInstall = false;
+  void Function()? onInstall;
+  HermesDashboardResponse? installAnswer;
+  bool _installedNow = false;
+
+  @override
+  Future<HermesDashboardResponse> request(
+    String method,
+    String path, {
+    Object? body,
+    Map<String, dynamic>? query,
+  }) async {
+    calls.add('$method $path');
+    switch (path) {
+      case '/api/plugins/conduit/v1/hello':
+        if (helloFailsAfterInstall && _installedNow) {
+          return const HermesDashboardResponse(502, '');
+        }
+        return const HermesDashboardResponse(
+          200,
+          '{"ok":true,"plugin":"conduit","version":"1.0.0","proto":1}',
+        );
+      case '/api/dashboard/plugins/hub':
+        return HermesDashboardResponse(
+          200,
+          jsonEncode({
+            'plugins': [
+              {'name': 'conduit', 'version': installed},
+            ],
+          }),
+        );
+      case '/api/profiles/active':
+        return const HermesDashboardResponse(200, '{"current":"default"}');
+      case '/api/dashboard/agent-plugins/install':
+        await Future<void>.delayed(const Duration(seconds: 20));
+        if (installAnswer case final answer?) return answer;
+        onInstall?.call();
+        installed = '1.2.0';
+        _installedNow = true;
+        return const HermesDashboardResponse(
+          200,
+          '{"ok":true,"plugin_name":"conduit","enabled":true}',
+        );
+    }
+    return const HermesDashboardResponse(200, '{}');
+  }
+
+  @override
+  Future<bool> gatewayRunning() async => true;
+
+  @override
+  void close() {}
 }

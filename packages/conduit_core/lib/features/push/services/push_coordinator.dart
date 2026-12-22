@@ -936,7 +936,7 @@ class PushCoordinator extends _$PushCoordinator {
         if (full ||
             everyTarget ||
             stale(target) ||
-            (!_isOn(target.scope) &&
+            (!_settledOn(target.scope, ref) &&
                 (!throttle || _mayRetry(target.scope, now))))
           _reconcile(target),
     ]);
