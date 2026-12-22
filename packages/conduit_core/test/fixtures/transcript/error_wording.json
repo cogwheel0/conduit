@@ -37,6 +37,16 @@
       "expected": "channelSendError"
     },
     {
+      "name": "Hermes: files it was not given here",
+      "error": { "content": "Hermes can't use these files. Remove them, then attach them again from this device." },
+      "expected": "fileRefusalAttachedElsewhere"
+    },
+    {
+      "name": "Hermes: files that Regenerate cannot send",
+      "error": { "content": "Files can't be sent again with Regenerate. Send your message again with the files attached." },
+      "expected": "fileRefusalNotRegenerated"
+    },
+    {
       "name": "Open WebUI: a Tether relay that broke",
       "error": { "content": "relay closed", "relay": "interrupted" },
       "expected": "tetherRelayInterrupted"

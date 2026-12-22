@@ -183,7 +183,7 @@ void main() {
       expect(refused, isNull);
       time.elapse(const Duration(seconds: 5));
 
-      expect(refused, isA<OpenWebUiAccountChangedException>());
+      expect(refused, isA<OpenWebUiNotConnectedException>());
       expect(sentTo, isEmpty);
     });
   });

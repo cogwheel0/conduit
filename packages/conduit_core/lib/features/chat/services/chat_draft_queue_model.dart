@@ -69,6 +69,7 @@ final class ChatDraftQueue {
     this.admissionFailed = false,
     this.refusal,
     this.refusalReason,
+    this.fileRefusal,
     this.held = false,
     this.stopRefused = false,
     this.answerUnseen = false,
@@ -110,6 +111,10 @@ final class ChatDraftQueue {
   /// it; null for any other refusal.
   final ChatDraftRefusalReason? refusalReason;
 
+  /// The file the last batch was refused for, for a UI to say in its own
+  /// words; null for any other refusal.
+  final FileRefusal? fileRefusal;
+
   /// The answer the drafts waited for failed: they wait for the user's Send
   /// ([ChatDraftQueueController.retryAdmission]), or for a later answer that
   /// ends well, rather than following it into the same failure.
@@ -134,6 +139,7 @@ final class ChatDraftQueue {
     bool? admissionFailed,
     String? Function()? refusal,
     ChatDraftRefusalReason? Function()? refusalReason,
+    FileRefusal? fileRefusal,
     bool? held,
     bool? stopRefused,
     bool? answerUnseen,
@@ -152,6 +158,7 @@ final class ChatDraftQueue {
     admissionFailed: admissionFailed ?? this.admissionFailed,
     refusal: refusal == null ? this.refusal : refusal(),
     refusalReason: refusal == null ? this.refusalReason : refusalReason?.call(),
+    fileRefusal: refusal == null ? this.fileRefusal : fileRefusal,
     held: held ?? this.held,
     stopRefused: stopRefused ?? this.stopRefused,
     answerUnseen: answerUnseen ?? this.answerUnseen,

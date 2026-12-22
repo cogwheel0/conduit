@@ -705,51 +705,30 @@ HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(dynamic ref) {
   return target == null || target.id == config.connectionId ? null : target;
 }
 
-/// Whether a send on [model] will be offered a switch of connection
+/// Whether a send in [chat] on a Hermes model, whether or not this connection
+/// offers it, will be offered a switch of connection
 /// ([_offerHermesConnectionSwitchForMixedChat]): it answers on the one the
 /// offer ends on, not on the active one.
-bool _hermesConnectionSwitchOffered(dynamic ref, Model? model) {
-  if (model == null || !isHermesModel(model)) return false;
+bool _hermesConnectionSwitchOffered(dynamic ref, Conversation? chat) {
+  final ChatModelRead read = ref.read;
+  final savedId = _savedModelId(chat);
+  final model =
+      _knownIn(read, chat) ??
+      (savedId.isEmpty ? read(selectedModelProvider) : null);
+  final onHermes = model == null
+      ? ModelService.saved(savedId, chat).isHermes
+      : isHermesModel(model);
+  return onHermes && _hermesSessionIsElsewhere(ref);
+}
+
+/// Whether the open mixed chat's session is on another saved connection than
+/// the active one.
+bool _hermesSessionIsElsewhere(dynamic ref) {
   try {
     return _hermesConnectionOwningMixedChatSession(ref) != null;
   } catch (_) {
     return false;
   }
-}
-
-/// What a send or an edit keeps to before it writes or cuts anything. Where
-/// the mixed chat's switch offer applies
-/// ([_offerHermesConnectionSwitchForMixedChat]) it runs first; then the model
-/// that will answer, on the connection the offer ended on, is asked
-/// ([requireChatBackendReady]). Throws [ChatBackendNotReadyException] for a
-/// backend that cannot take the turn, and [StateError] when the chat, an
-/// account or the model changed while it waited.
-///
-/// Null when nothing had to be waited for, so the caller goes on in the same
-/// turn of the event loop.
-Future<void>? prepareChatTurnBackend(dynamic ref) {
-  if (!_hermesConnectionSwitchOffered(
-    ref,
-    ref.read(selectedModelProvider) as Model?,
-  )) {
-    return _requireAnsweringBackendReady(ref);
-  }
-  return () async {
-    final chat = captureChatMutationOwner(
-      ref,
-      ref.read(activeConversationProvider) as Conversation?,
-    );
-    await _offerHermesConnectionSwitchForMixedChat(ref);
-    // The user may have opened another chat while the prompt or the switch
-    // ran; this turn belongs to the chat it was asked for.
-    if (!chatMutationTokenStillActive(ref, chat)) {
-      throw ChatSendNotSent(
-        'The conversation changed while preparing the message.',
-      );
-    }
-    final ready = _requireAnsweringBackendReady(ref);
-    if (ready != null) await ready;
-  }();
 }
 
 Future<void>? _requireAnsweringBackendReady(dynamic ref) {

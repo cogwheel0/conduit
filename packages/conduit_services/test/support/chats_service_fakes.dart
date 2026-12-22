@@ -162,6 +162,9 @@ final class NotingOwuiApi extends ApiService {
     },
   };
 
+  /// The model last asked for a title.
+  String? titledBy;
+
   /// Runs while the model writes a title.
   void Function()? whileModelWrites;
 
@@ -172,6 +175,7 @@ final class NotingOwuiApi extends ApiService {
     String? chatId,
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    titledBy = model;
     whileModelWrites?.call();
     return 'Seed swap';
   }

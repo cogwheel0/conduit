@@ -5,6 +5,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/utils/external_link_launcher.dart';
 import 'package:conduit/shared/utils/server_file_share.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/network/openwebui_file_link.dart';
@@ -18,8 +19,8 @@ import '../widgets/enhanced_image_attachment.dart';
 
 /// Opens a link tapped in a message Open WebUI holds. One to a file on the
 /// account's own server opens as that file does when attached: an image in
-/// the viewer, any other shared, read with the credentials of the account in
-/// use at the tap. Any other link goes to [launchExternalLink].
+/// the viewer, any other shared, read as the account in use at the tap
+/// ([sendAuthorizedInOpenWebUiSession]). Any other link goes to [launchExternalLink].
 Future<void> openMessageLink(
   BuildContext context,
   WidgetRef ref,
@@ -32,15 +33,12 @@ Future<void> openMessageLink(
     return;
   }
 
-  final auth = api.captureAuthSnapshot();
   final session = ref.read(openWebUiAuthSessionEpochProvider);
   final shareOrigin = shareOriginOf(context);
-  // Another address of the same server is the same session: the client that
-  // was in use at the tap still reads for it.
+  // Another address of the same server is the same session.
   bool stillOpen() =>
       context.mounted &&
-      identical(ref.read(openWebUiAuthSessionEpochProvider), session) &&
-      api.authSnapshotIsCurrent(auth);
+      identical(ref.read(openWebUiAuthSessionEpochProvider), session);
 
   final fileId =
       openWebUiLinkedFileId(url, serverUrls: [api.serverConfig.url]) ??
@@ -53,7 +51,11 @@ Future<void> openMessageLink(
 
   ConduitHaptics.mediumImpact();
   try {
-    final info = await api.getFileInfo(fileId, authSnapshot: auth);
+    final info = await sendAuthorizedInOpenWebUiSession(
+      ref,
+      session,
+      (api, auth) => api.getFileInfo(fileId, authSnapshot: auth),
+    );
     if (!context.mounted || !stillOpen()) return;
     // As the server names it in a download: the name it shows, else the
     // stored one.
@@ -62,12 +64,17 @@ Future<void> openMessageLink(
       'id': fileId,
       'filename': info['filename'] ?? '',
     });
-    if (isImageFileRecord(info)) {
-      final content = await api.getFileContent(
+    Future<String> read() => sendAuthorizedInOpenWebUiSession(
+      ref,
+      session,
+      (api, auth) => api.getFileContent(
         fileId,
         authSnapshot: auth,
         maxBytes: kNoteFileShareMaxBytes,
-      );
+      ),
+    );
+    if (isImageFileRecord(info)) {
+      final content = await read();
       if (!context.mounted || !stillOpen()) return;
       await showImageFile(
         context,
@@ -79,8 +86,7 @@ Future<void> openMessageLink(
       return;
     }
     await shareServerFile(
-      api: api,
-      auth: auth,
+      read: read,
       fileId: fileId,
       name: file.displayName.isEmpty ? fileId : file.displayName,
       stillOpen: stillOpen,

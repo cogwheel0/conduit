@@ -344,13 +344,13 @@ class _SidebarOverlayDismissListenerState
     if (NavigationService.currentRoute != Routes.terminal) {
       NavigationService.router.go(Routes.terminal);
     }
-    closeSidebarDrawerIfOverlay(context);
+    dismissSidebarOverlay(context);
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen(sidebarOverlayDismissRequestProvider, (_, _) {
-      closeSidebarDrawerIfOverlay(context);
+      dismissSidebarOverlay(context);
     });
     ref.listen(sidebarHistoryTabProvider, (_, _) => _historyRevision++);
     // A folder gone from the list, deleted from any sidebar or another

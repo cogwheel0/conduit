@@ -111,6 +111,7 @@ import 'package:conduit_core/features/librechat/models/librechat_model.dart'
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart'
     show kLibreChatTransport;
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -1297,6 +1298,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
+      // A send that only names the chat goes on in it, should the app leave.
+      appChat: request.openChat ? _openIfNamed(request.chatId) : null,
     );
     account.require('the model was read');
     final hermes = isHermesModel(model);
@@ -1846,6 +1849,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ??
             column ??
             (session.root ? null : await selectedNow?.call()),
+        appChat: session.root ? _openIfNamed(session.chatId) : null,
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),
@@ -2016,8 +2020,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Replaces one of the user's messages and answers the new text.
   ///
   /// The new question is a sibling of the old one, so the old question keeps
-  /// its answer and everything after it.
-  Future<SendTurnAccepted> edit(EditTurn request) async {
+  /// its answer and everything after it. [selectedNow] is as [regenerate]'s.
+  Future<SendTurnAccepted> edit(
+    EditTurn request, {
+    Future<String?> Function()? selectedNow,
+  }) async {
     final account = AccountScope.capture(_container);
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
@@ -2054,7 +2061,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
           debugMessage: 'the edited text is the same as the original',
         );
       }
-      final model = await _resolveModel(request.model);
+      final model = await _resolveModel(
+        request.model ?? (session.root ? null : await selectedNow?.call()),
+        appChat: session.root ? _openIfNamed(session.chatId) : null,
+      );
       await _requireBackendFor(model);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
       _choose(
@@ -3333,7 +3343,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }) async {
     final account = AccountScope.capture(_container);
     if (_moved(chatId) case final moved?) chatId = await moved;
-    final chosen = await _resolveModel(model);
+    final chosen = await _resolveModel(model, appChat: _openIfNamed(chatId));
     account.require('the call\'s model was read');
     await _requireBackendFor(chosen);
     final session = await _sessionFor(chatId, account: account);
@@ -6154,7 +6164,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The request wins when it names one, as the composer's picker does.
   /// Otherwise the account's selection or default ([currentModel]), and
   /// failing that the core's [modelForUnpickedSend], as on mobile.
-  Future<Model> _resolveModel(String? requested) async {
+  ///
+  /// [appChat]: the app's open chat, when the turn runs in it. A turn there
+  /// that names no model runs on that chat's own.
+  Future<Model> _resolveModel(String? requested, {Conversation? appChat}) async {
     final account = AccountScope.capture(_container);
     List<Model> models;
     try {
@@ -6210,7 +6223,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       return Model(id: id, name: id);
     }
-    final current = await currentModel(_container);
+    final current = appChat != null
+        ? await _appChatModel(appChat)
+        : await currentModel(_container);
     if (current != null) return current;
     Model? unpicked;
     try {
@@ -6737,6 +6752,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   static RpcError _rpcErrorFor(Object error) {
     if (error is RpcError) return error;
+    if (fileRefusalOf(error) case final refusal?) {
+      return OpenChatSend.fileRefused(refusal);
+    }
     if (error is DirectChatInputException) {
       return RpcError(
         code: ConduitErrorCodes.invalidParams,

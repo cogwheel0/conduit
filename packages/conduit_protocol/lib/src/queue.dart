@@ -150,6 +150,12 @@ abstract class QueueState with _$QueueState {
     /// refused message's answer would say); null when it says nothing more.
     String? refusal,
 
+    /// The same reason for a UI to say in its own language, as the `args` of
+    /// a refused `turns.send` name it: `reason` (`fileRefused`), `refusal`
+    /// (which file reason) and the `name` and `limit` its sentence takes.
+    /// Null where there is none; [refusal] is for one a UI does not know.
+    Map<String, String>? refusalArgs,
+
     /// The answer the queue waited for failed: the queued messages hold
     /// until `queue.retry` (the user's Send), or until a later answer ends
     /// well, instead of following it into the same failure. A stopped or

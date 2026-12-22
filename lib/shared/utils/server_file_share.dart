@@ -2,8 +2,6 @@ import 'dart:convert' show base64Decode;
 import 'dart:io' show File;
 
 import 'package:conduit/features/notes/utils/note_file_download.dart';
-import 'package:conduit_core/auth/api_auth_interceptor.dart';
-import 'package:conduit_core/services/api_service.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
@@ -21,23 +19,18 @@ Rect? shareOriginOf(BuildContext context) {
   return shown.isEmpty ? null : shown;
 }
 
-/// Downloads the file [fileId] with [auth], the credentials of the account
-/// that showed it, and shares it as [name], so an app that can open it does.
+/// Shares the file [fileId], whose content [read] downloads as the account
+/// that showed it, as [name], so an app that can open it does.
 /// Throws when it cannot be read; stops once [stillOpen] says the page or
 /// its account has gone, so another account gets no share sheet for it.
 Future<void> shareServerFile({
-  required ApiService api,
-  required ApiAuthSnapshot auth,
+  required Future<String> Function() read,
   required String fileId,
   required String name,
   required bool Function() stillOpen,
   Rect? shareOrigin,
 }) async {
-  final content = await api.getFileContent(
-    fileId,
-    authSnapshot: auth,
-    maxBytes: kNoteFileShareMaxBytes,
-  );
+  final content = await read();
   if (!stillOpen()) return;
   final encoded = content.startsWith('data:')
       ? content.substring(content.indexOf(',') + 1)

@@ -14,6 +14,7 @@ import 'package:conduit_core/services/structured_output.dart'
     show parseOpenWebUIStructuredOutput;
 import 'package:conduit_core/services/structured_output_renderer.dart'
     show renderStructuredOutputBlocks;
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/src/message_blocks.dart';
 import 'package:test/test.dart';
@@ -1092,6 +1093,23 @@ void main() {
         );
         final error = dtos.firstWhere((b) => b.kind == MessageBlockKind.error);
         expect(error.type, type);
+      }
+    });
+
+    test('files Hermes does not have, or cannot be sent again, are named', () {
+      for (final reason in [
+        FileRefusalReason.attachedElsewhere,
+        FileRefusalReason.notRegenerated,
+      ]) {
+        final dtos = MessageBlocks().forMessage(
+          answer(content: '').copyWith(
+            error: ChatMessageError(
+              content: fileRefusalStoredText(FileRefusal(reason)),
+            ),
+          ),
+        );
+        final error = dtos.firstWhere((b) => b.kind == MessageBlockKind.error);
+        expect(error.type, reason.name);
       }
     });
 
