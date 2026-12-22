@@ -15412,8 +15412,9 @@ pub struct QueueState {
     /// `composerBusyActions` (`busy_composer.json`).
     #[serde(default)]
     pub answering: bool,
-    /// That reply is this account's to stop (`turns.stop`): not another
-    /// person's in a shared chat.
+    /// That reply is this account's to stop (`turns.stop`), and is being
+    /// written: not another person's in a shared chat, nor an answer that
+    /// waits in the outbox.
     #[serde(default)]
     pub stop: bool,
     /// What a Hermes Desktop Gateway takes while it works.

@@ -418,7 +418,9 @@ void main() {
     await signIn();
     await answeredChat();
     // An answer the app runs, or one the server says runs elsewhere: the
-    // turns here never see it.
+    // turns here never see it. The server lists it too, or a refresh of the
+    // answering chats would take the chat out again.
+    owui.chats.runElsewhere(chatId);
     runtime.container.read(activeChatIdsProvider.notifier).setActive(chatId);
     final before = owui.chats.stored.length;
 

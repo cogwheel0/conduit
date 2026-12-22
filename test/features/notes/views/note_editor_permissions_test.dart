@@ -220,6 +220,36 @@ class _HeldVoice extends VoiceInputService {
   Future<void> dispose() async {}
 }
 
+/// Dictation the person refused, which the device's recognizer finds before
+/// it listens and a recorder once it starts.
+class _RefusedVoice extends _HeldVoice {
+  _RefusedVoice({required this.whileListening}) {
+    ready.complete(true);
+  }
+
+  final bool whileListening;
+  VoiceInputRefusal? refused;
+
+  @override
+  Future<VoiceInputRefusal?> refusal() async => refused;
+
+  @override
+  Future<Stream<String>> beginListening({
+    bool iosAudioSessionManagedExternally = false,
+    bool nativeAccumulateResults = true,
+    bool holdServerRecorderForResponseWait = false,
+    VoiceInputRecording? recording,
+  }) async {
+    final error = StateError('Microphone permission not granted');
+    if (!whileListening) throw error;
+    final run = StreamController<String>();
+    scheduleMicrotask(() => run
+      ..addError(error)
+      ..close());
+    return run.stream;
+  }
+}
+
 /// Dictation that hands over its last words as it stops, as a speech engine
 /// finishing its transcript does.
 class _LastWordsVoice extends _HeldVoice {
@@ -299,6 +329,19 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  /// The voice options sheet trips a debug check about its tiles' ink,
+  /// which has nothing to do with what is tested here.
+  void ignoreSheetInk() {
+    final originalOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
+        return;
+      }
+      originalOnError?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = originalOnError);
   }
 
   Future<ProviderContainer> pumpEditor(
@@ -613,16 +656,7 @@ void main() {
 
   testWidgets('dictation asked for before a page switch writes into the page '
       'it was asked on', (tester) async {
-    // The voice options sheet trips a debug check about its tiles' ink,
-    // which has nothing to do with what is tested here.
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     final voice = _HeldVoice();
     final note = twoPageNote();
     await storeLocally(note);
@@ -652,14 +686,7 @@ void main() {
 
   testWidgets('dictation stops when its page turns out removed at save, and '
       'the text stays as it was', (tester) async {
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     final voice = _HeldVoice()..ready.complete(true);
     final note = twoPageNote();
     await storeLocally(note);
@@ -702,14 +729,7 @@ void main() {
 
   testWidgets('dictation that was starting when its page turned out removed '
       'does not start', (tester) async {
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     final voice = _HeldVoice();
     final note = twoPageNote();
     await storeLocally(note);
@@ -1335,14 +1355,7 @@ void main() {
   testWidgets('removing a file card stops dictation, whose place it moves', (
     tester,
   ) async {
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     const md = 'original\n\n[Rec.m4a](/api/v1/files/f1/content)';
     final note = _noteJson(
       writeAccess: true,
@@ -1380,14 +1393,7 @@ void main() {
 
   testWidgets('a card that arrives during dictation goes to the end, clear of '
       'the dictated text', (tester) async {
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     final note = _noteJson(
       writeAccess: true,
       md: 'hello',
@@ -1447,14 +1453,7 @@ void main() {
 
   testWidgets('once dictation has ended by itself, a card goes in at the '
       'cursor again', (tester) async {
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     final note = _noteJson(
       writeAccess: true,
       md: 'hello',
@@ -1510,14 +1509,7 @@ void main() {
 
   testWidgets('removing a file card calls off dictation that is still '
       'starting', (tester) async {
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     const md = 'original\n\n[Rec.m4a](/api/v1/files/f1/content)';
     final note = _noteJson(
       writeAccess: true,
@@ -1555,14 +1547,7 @@ void main() {
 
   testWidgets('removing a file linked in a sentence stops dictation before '
       'the removal is done', (tester) async {
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains('ink splashes may be invisible')) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     const md = 'see [Rec.m4a](/api/v1/files/f1/content) here';
     final note = _noteJson(
       writeAccess: true,
@@ -2103,22 +2088,34 @@ void main() {
   }
 
   Future<void> startDictation(WidgetTester tester) async {
-    // The voice options sheet trips a debug check about its tiles' ink,
-    // which has nothing to do with what is tested here.
-    final originalOnError = FlutterError.onError;
-    FlutterError.onError = (details) {
-      if (details.exceptionAsString().contains(
-        'ink splashes may be invisible',
-      )) {
-        return;
-      }
-      originalOnError?.call(details);
-    };
-    addTearDown(() => FlutterError.onError = originalOnError);
+    ignoreSheetInk();
     await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
     await tester.pumpAndSettle();
     await tester.tap(find.text(l10n(tester).dictation).last);
     await tester.pumpAndSettle();
+  }
+
+  for (final whileListening in [false, true]) {
+    testWidgets('dictation refused the microphone '
+        '${whileListening ? 'by the recorder' : 'before it listens'} says so, '
+        'with Open Settings only once it is refused for good', (tester) async {
+      final voice = _RefusedVoice(whileListening: whileListening);
+      final note = _noteJson(writeAccess: true);
+      await storeLocally(note);
+      await pumpEditor(tester, _DetailApi(detail: note), voice: voice);
+      for (final (refusal, settings) in [
+        (VoiceInputRefusal.microphoneThisTime, findsNothing),
+        (VoiceInputRefusal.microphone, findsOneWidget),
+      ]) {
+        voice.refused = refusal;
+        await startDictation(tester);
+        expect(find.text(l10n(tester).microphonePermissionDenied), findsOne);
+        expect(find.text(l10n(tester).openSettings), settings);
+        ScaffoldMessenger.of(tester.element(find.byType(NoteEditorPage)))
+            .removeCurrentSnackBar();
+        await tester.pumpAndSettle();
+      }
+    });
   }
 
   testWidgets('back ends dictation before it saves the note', (tester) async {

@@ -75,9 +75,15 @@ void main() {
       check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
     });
 
-    test('a request the person only declined this time is not', () async {
+    test('a request the person only declined this time is said as that, until '
+        'the microphone is granted', () async {
       microphone(status: PermissionStatus.denied);
+      check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
       check(await ensureMicrophonePermission()).isFalse();
+      check(await readVoiceInputRefusal(deviceRecognizer: false))
+          .equals(VoiceInputRefusal.microphoneThisTime);
+
+      microphone(status: PermissionStatus.granted);
       check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
     });
 
@@ -99,12 +105,13 @@ void main() {
           .equals(VoiceInputRefusal.microphone);
     });
 
-    test('declined to the recorder only this time, it is not; not asked yet '
-        'and then granted, it is not', () async {
+    test('declined to the recorder only this time, it is said as that; not '
+        'asked yet and then granted, it is not', () async {
       microphone(status: PermissionStatus.denied);
       rationale(true);
       await noteMicrophoneRefused(android: true);
-      check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
+      check(await readVoiceInputRefusal(deviceRecognizer: false))
+          .equals(VoiceInputRefusal.microphoneThisTime);
 
       microphone(status: PermissionStatus.granted);
       check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();

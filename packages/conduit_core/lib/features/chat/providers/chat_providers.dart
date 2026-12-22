@@ -122,10 +122,7 @@ import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
-    show
-        QueuedCompletionInfo,
-        chatSessionScopedQueuedCompletionOverrides,
-        queuedCompletionInfoByMessageProvider;
+    show chatSessionScopedQueuedCompletionOverrides, queuedAnswerIds;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';

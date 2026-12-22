@@ -1118,6 +1118,11 @@ final class FakeOwuiChats {
         'task_ids': <String>[task],
       });
     }
+    // Gone since Open WebUI 0.11: the chat list says which chats answer.
+    if (post && path == '/api/v1/tasks/active/chats') {
+      await request.drain<void>();
+      return json(<String, dynamic>{'detail': 'Method Not Allowed'}, 405);
+    }
     // Merge Responses, streamed in the response as Open WebUI streams it,
     // and held after its first word as an answer is ([holdStream]).
     if (post && path == '/api/v1/tasks/moa/completions') {

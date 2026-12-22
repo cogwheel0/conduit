@@ -17,6 +17,7 @@ Future<void> _sendMessageInternal(
   void Function(List<ChatContextAttachment> taken)? onContextTaken,
   String? filesModelId,
   List<ChatContextAttachment>? ownContext,
+  PreparedHermesTurn? preparedTurn,
 ]) async {
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
   final libreChatActive = ref.read(activeConversationProvider) as Conversation?;
@@ -124,9 +125,7 @@ Future<void> _sendMessageInternal(
       (hermesServiceGeneration == null ||
           hermesConnectionIdentity(hermesServiceGeneration.config) !=
               filesHermesConnection)) {
-    throw const HermesChatInputException(
-      'These files were attached for another Hermes connection.',
-    );
+    throw _hermesFilesOfAnotherConnection;
   }
   final resolvedDirectRoute = await _resolveDirectRoute(
     ref,
@@ -223,7 +222,22 @@ Future<void> _sendMessageInternal(
     throw const ChatContextNotTakenException();
   }
   final contextFiles = _contextAttachmentsToFiles(contextAttachments);
-  final _PreparedHermesTurn? preparedHermesTurn = usesHermes
+  // Files read ahead of the send are not read again; its context was not
+  // this send's to take then, so it is checked here.
+  final reusesPreparedTurn = usesHermes && preparedTurn != null;
+  if (reusesPreparedTurn) {
+    if (!identical(preparedTurn.service, hermesServiceGeneration)) {
+      throw _hermesFilesOfAnotherConnection;
+    }
+    ensureHermesSendSupportsAttachments(
+      selectedModel: selectedModel,
+      attachments: attachments,
+      contextAttachments: contextAttachments,
+    );
+  }
+  final PreparedHermesTurn? preparedHermesTurn = reusesPreparedTurn
+      ? preparedTurn
+      : usesHermes
       ? await _prepareHermesTurn(
           ref,
           selectedModel: selectedModel,

@@ -22,3 +22,13 @@ void showHermesFilesRefused(BuildContext context, HermesFilesRefusal reason) {
     type: AdaptiveSnackBarType.error,
   );
 }
+
+/// Says [reason], why a send was refused for its files (`sendFileRefusal`);
+/// the draft and its files stay.
+void showSendFileRefused(BuildContext context, String reason) {
+  AdaptiveSnackBar.show(
+    context,
+    message: reason,
+    type: AdaptiveSnackBarType.error,
+  );
+}
