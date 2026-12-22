@@ -585,12 +585,18 @@ void _pluginUpdateTests() {
         check(h.target(desk.scope))
           ..has((it) => it.status, 'status').equals(PushStatus.serverTooOld)
           ..has((it) => it.pluginVersion, 'running').isNull();
-        // Hermes was upgraded: its page finds out as it opens.
-        h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
+        // Hermes was upgraded, from a backup without the subscription: its
+        // page finds out as it opens, subscribes and tests again.
+        final tests = h.server(desk).tests;
+        h.server(desk)
+          ..subscriptions.clear()
+          ..probe = hermesRuns('1.1.2', onDisk: '1.1.2');
         openPage(async, h);
         check(h.target(desk.scope))
           ..has((it) => it.status, 'status').equals(PushStatus.on)
           ..has((it) => it.pluginVersion, 'running').equals('1.1.2');
+        check(h.server(desk).subscriptions).length.equals(1);
+        check(h.server(desk).tests).equals(tests + 1);
       });
       // Open WebUI's function goes on running there.
       onFakeClock((async, run) {

@@ -259,16 +259,21 @@ extension on PushCoordinator {
 String? _version(PushProbe? probe, String? read, String? stored) =>
     probe != null && probe.isReady ? read : read ?? stored;
 
-/// The plugin version that runs on [target] after [probe], over the [stored]
-/// one: none once Hermes says it doesn't run the plugin ([_version]
-/// otherwise).
-String? _running(PushTarget target, PushProbe? probe, String? stored) =>
+/// Whether [probe] says that [target]'s Hermes doesn't run the plugin.
+bool _runsNoPlugin(PushTarget target, PushProbe? probe) =>
     switch (probe?.outcome) {
       PushProbeOutcome.needsHermesPlugin ||
-      PushProbeOutcome.restartHermes => null,
-      PushProbeOutcome.serverTooOld when target is HermesPushTarget => null,
-      _ => _version(probe, probe?.pluginVersion, stored),
+      PushProbeOutcome.restartHermes => true,
+      PushProbeOutcome.serverTooOld => target is HermesPushTarget,
+      _ => false,
     };
+
+/// The plugin version that runs on [target] after [probe], over the [stored]
+/// one ([_version]): none where Hermes runs none.
+String? _running(PushTarget target, PushProbe? probe, String? stored) =>
+    _runsNoPlugin(target, probe)
+    ? null
+    : _version(probe, probe?.pluginVersion, stored);
 
 /// The version on the server's disk after [probe], over the [stored] one: kept
 /// when it wasn't read, none once the plugin has to be installed or enabled.
@@ -308,9 +313,7 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
   /// subscribes and tests again, whoever starts it.
   PushSubscriptionRecord _recordAfter(PushTarget target, PushProbe? probe) {
     final record = _record(target.scope);
-    if (record.verifiedAt == null ||
-        (probe?.outcome != PushProbeOutcome.needsHermesPlugin &&
-            probe?.outcome != PushProbeOutcome.restartHermes)) {
+    if (record.verifiedAt == null || !_runsNoPlugin(target, probe)) {
       return record;
     }
     final unverified = record.copyWith(clearVerifiedAt: true);
