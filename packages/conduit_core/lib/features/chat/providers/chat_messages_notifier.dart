@@ -2349,24 +2349,24 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _syncConversationStateAfterStreamingUpdate();
   }
 
-  /// Settles this account's answers still streaming in the turn that ends
-  /// the list: the explicit stop of a whole multi-model turn. Completes once
-  /// their settled state is stored (see [settleStoppedSlotMessages]). The
-  /// server is told to stop as this runs, so they go to it only once it has
-  /// accepted.
+  /// Settles this account's answers still streaming in [stopped]'s turn, or the
+  /// last one, less those [waiting] to be sent. Completes once they are stored
+  /// ([settleStoppedSlotMessages]); the server gets them once it took the stop.
   ///
   /// In a chat shared with Allow replies the turn can hold another person's
   /// answer, even as the one shown. Only they can stop it, so it runs on and
   /// is neither settled nor stored here. This account's answers among the
   /// turn's versions stop with the chat's tasks and are finished here.
-  Future<bool> settleTrailingStreamingAnswers() {
+  Future<bool> settleAnswersOfTurn(
+    String? stopped, {
+    required Set<String> waiting,
+  }) {
     releaseAllSlotTransports();
     final userId = ref.read(currentUserProvider2)?.id;
     final ids = <String>[];
     final versions = <String>[];
-    for (var index = state.length - 1; index >= 0; index -= 1) {
-      final message = state[index];
-      if (message.role != 'assistant') break;
+    for (final message in answersOfTurn(state, stopped)) {
+      if (waiting.contains(message.id)) continue;
       if (message.isStreaming && message.isWrittenBy(userId)) {
         ids.add(message.id);
       }

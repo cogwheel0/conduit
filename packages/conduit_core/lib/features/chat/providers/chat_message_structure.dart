@@ -223,13 +223,58 @@ Map<String, AnswerState>? _readAnswerStates(Ref ref) {
   return answerStates(ops, isOnline: isOnline)[chatId] ?? const {};
 }
 
+/// [_readAnswerStates] as they are now, none while the outbox is unread.
+Map<String, AnswerState> _outboxAnswers(dynamic ref) =>
+    ref.read(openChatAnswersProvider) as Map<String, AnswerState>? ??
+    const {};
+
+/// [answerStates] of the open chat; null while the outbox is unread.
+final openChatAnswersProvider = Provider<Map<String, AnswerState>?>(
+  _readAnswerStates,
+);
+
+/// The answers of [messages] being written, newest first. Of the answers that
+/// end the list, those still streaming, less the ones [states] says wait to be
+/// sent; of an earlier one, which a message sent behind it follows, the
+/// request in the outbox says.
+Iterable<ChatMessage> answersBeingWritten(
+  List<ChatMessage> messages,
+  Map<String, AnswerState> states,
+) sync* {
+  var ends = true;
+  for (final message in messages.reversed) {
+    if (message.role != 'assistant') {
+      if (states.isEmpty) return;
+      ends = false;
+    } else if (message.isStreaming) {
+      final state = states[message.id];
+      if (state == AnswerState.written || ends && state == null) yield message;
+    }
+  }
+}
+
+/// The answers of [messages] side by side with answer [id], itself among them;
+/// without one, those that end the list. Last first.
+Iterable<ChatMessage> answersOfTurn(List<ChatMessage> messages, String? id) {
+  final at = id == null ? -1 : messages.lastIndexWhere((m) => m.id == id);
+  var end = at < 0 ? messages.length : at + 1;
+  while (end < messages.length && messages[end].role == 'assistant') {
+    end += 1;
+  }
+  return messages
+      .sublist(0, end)
+      .reversed
+      .takeWhile((message) => message.role == 'assistant');
+}
+
+Set<String> _waitingAnswers(Map<String, AnswerState> states) => {
+  for (final MapEntry(:key, :value) in states.entries)
+    if (value == AnswerState.waiting) key,
+};
+
 Set<String>? _readWaitingAnswers(Ref ref) {
   final states = _readAnswerStates(ref);
-  if (states == null) return null;
-  return {
-    for (final MapEntry(:key, :value) in states.entries)
-      if (value == AnswerState.waiting) key,
-  };
+  return states == null ? null : _waitingAnswers(states);
 }
 
 /// Whether a reply is being written in the open chat, as its "Responding"

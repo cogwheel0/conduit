@@ -31,9 +31,12 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 
 import 'chat_providers.dart'
     show
+        answersBeingWritten,
         chatMessagesProvider,
         conversationUsesOpenWebUiStorage,
-        errorMentionsReasoningEffort;
+        errorMentionsReasoningEffort,
+        openChatAnswersProvider,
+        stopGenerationSettledProvider;
 import 'reasoning_effort_provider.dart' show kAutomaticReasoningEffort;
 
 part 'queued_completion_provider.g.dart';
@@ -735,16 +738,24 @@ class QueuedCompletionActions {
     );
     if (!result.committed) return 0;
     final removed = result.value ?? 0;
-    if (removed == 0) return 0;
+    if (removed == 0) return await _stoppedOnItsWay(info) ? 1 : 0;
     if (!info._isCurrent(_ref)) return removed;
 
     final active = _ref.read(activeConversationProvider);
     if (active != null && info._ownsActiveConversation(_ref)) {
       final messages = _ref.read(chatMessagesProvider);
-      final updatedMessages = messages
-          .where((message) => message.id != info.assistantMessageId)
-          .toList(growable: false);
-      if (updatedMessages.length != messages.length) {
+      // One that a message follows stays, ended, as it does in storage.
+      final followed = messages.any(
+        (m) => m.metadata?['parentId'] == info.assistantMessageId,
+      );
+      final updatedMessages = [
+        for (final message in messages)
+          if (message.id != info.assistantMessageId)
+            message
+          else if (followed)
+            message.copyWith(isStreaming: false),
+      ];
+      if (followed || updatedMessages.length != messages.length) {
         _ref.read(chatMessagesProvider.notifier).setMessages(updatedMessages);
       }
 
@@ -765,6 +776,21 @@ class QueuedCompletionActions {
       },
     );
     return removed;
+  }
+
+  /// A Cancel that came as the request went out is Stop: whether [info]'s
+  /// answer is now being written in the open chat, and was stopped.
+  Future<bool> _stoppedOnItsWay(QueuedCompletionInfo info) async {
+    if (!info._isCurrent(_ref) || !info._ownsActiveConversation(_ref)) {
+      return false;
+    }
+    final states = _ref.read(openChatAnswersProvider) ?? const {};
+    final written = answersBeingWritten(
+      _ref.read(chatMessagesProvider),
+      states,
+    );
+    if (!written.any((m) => m.id == info.assistantMessageId)) return false;
+    return _ref.read(stopGenerationSettledProvider)();
   }
 
   /// Holds a managed database lifetime lease and wraps the complete DAO write

@@ -221,6 +221,18 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
+  /// Ends the answers [ids] of chat [chatId] as Stop does, and marks them to
+  /// be saved: their requests never go out, so the server is not to end them.
+  Future<void> endAnswersUnsent(String chatId, Set<String> ids) =>
+      transaction(() async {
+        for (final id in ids) {
+          await markAssistantStopped(chatId: chatId, messageId: id);
+        }
+        await (update(messages)
+              ..where((t) => t.chatId.equals(chatId) & t.id.isIn(ids)))
+            .write(const MessagesCompanion(dirty: Value(true)));
+      });
+
   /// Durability barrier written immediately before the completion POST.
   ///
   /// The marker means submission may have started; it deliberately does not

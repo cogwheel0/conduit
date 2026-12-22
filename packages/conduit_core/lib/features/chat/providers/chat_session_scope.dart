@@ -183,6 +183,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   isLoadingConversationProvider.overrideWith(IsLoadingConversation.new),
   streamingContentProvider.overrideWith(StreamingContent.new),
   isChatStreamingProvider.overrideWith(_isChatStreaming),
+  openChatAnswersProvider.overrideWith(_readAnswerStates),
   isOwnChatStreamingProvider.overrideWith(_isOwnChatStreaming),
   isChatRespondingProvider.overrideWith(_isChatResponding),
   shouldProtectLocalStreamingStateProvider.overrideWith(

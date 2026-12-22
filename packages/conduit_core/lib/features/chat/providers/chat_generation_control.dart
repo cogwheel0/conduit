@@ -160,21 +160,16 @@ void requireEditTaken(dynamic ref, List<ChatMessage> cut) {
   throw StateError('The edit was not sent. Try again.');
 }
 
-/// The newest assistant still streaming among the answers that end [messages].
-/// A single-answer turn has just one candidate, the last message.
-/// The newest answer streaming in the turn that ends [messages]; with
-/// [writtenBy], the newest that account wrote.
-ChatMessage? _trailingStreamingAssistant(
-  List<ChatMessage> messages, {
+/// The newest answer being written in the open chat ([answersBeingWritten]);
+/// with [writtenBy], the newest that account wrote.
+ChatMessage? _answerBeingWritten(
+  List<ChatMessage> messages,
+  Map<String, AnswerState> states, {
   String? writtenBy,
-}) {
-  for (var index = messages.length - 1; index >= 0; index -= 1) {
-    final message = messages[index];
-    if (message.role != 'assistant') return null;
-    if (message.isStreaming && message.isWrittenBy(writtenBy)) return message;
-  }
-  return null;
-}
+}) => answersBeingWritten(
+  messages,
+  states,
+).where((message) => message.isWrittenBy(writtenBy)).firstOrNull;
 
 /// The task ids of this account's answers still running at the end of
 /// [messages]: the ones a Stop ends, and whether those are all of them. An
@@ -323,7 +318,10 @@ Future<bool> Function() _stopGenerationSettledAction(Ref ref) =>
 /// one still running, so the check covers every answer that ends the transcript
 /// and not only the last.
 Future<bool> stopOpenWebUiMainResponse(Ref ref) {
-  final running = _trailingStreamingAssistant(ref.read(chatMessagesProvider));
+  final running = _answerBeingWritten(
+    ref.read(chatMessagesProvider),
+    _outboxAnswers(ref),
+  );
   if (running != null && !chatReplyGoesToOpenWebUi(running)) {
     return Future<bool>.value(false);
   }
@@ -392,7 +390,10 @@ final openWebUiReplyStreamingProvider = Provider<bool>(
 );
 
 bool _openWebUiReplyStreaming(Ref ref) {
-  final running = _trailingStreamingAssistant(ref.watch(chatMessagesProvider));
+  final running = _answerBeingWritten(
+    ref.watch(chatMessagesProvider),
+    _readAnswerStates(ref) ?? const {},
+  );
   return running != null && chatReplyGoesToOpenWebUi(running);
 }
 
@@ -425,12 +426,15 @@ Future<bool> _stopGeneration(Ref ref) {
   // and the chat keeps following it. The server's stop of the chat's tasks
   // ends this account's tasks alone.
   final userId = ref.read(currentUserProvider2)?.id;
-  bool othersAnswerRunsLast() {
+  // Nor is one that only waits to be sent: Cancel takes that one back.
+  final outbox = _outboxAnswers(ref);
+  final waiting = _waitingAnswers(outbox);
+  bool runsOnLast() {
     final tail = ref.read(chatMessagesProvider).lastOrNull;
     return tail != null &&
         tail.role == 'assistant' &&
         tail.isStreaming &&
-        !tail.isWrittenBy(userId);
+        (!tail.isWrittenBy(userId) || waiting.contains(tail.id));
   }
 
   Future<bool> cancelOnServer(
@@ -455,10 +459,9 @@ Future<bool> _stopGeneration(Ref ref) {
     final messages = ref.read(chatMessagesProvider);
     // The tail of a multi-model turn may have finished while a sibling is
     // still streaming; stopping must still reach that sibling.
-    final streamingTail = _trailingStreamingAssistant(messages);
-    if (streamingTail != null) {
+    if (_answerBeingWritten(messages, outbox) != null) {
       hadStreamingAssistant = true;
-      final last = _trailingStreamingAssistant(messages, writtenBy: userId);
+      final last = _answerBeingWritten(messages, outbox, writtenBy: userId);
 
       if (last == null) {
         // Only another person's answers show running. Stop was offered for
@@ -599,7 +602,7 @@ Future<bool> _stopGeneration(Ref ref) {
 
       // Cancel local stream subscription to stop propagating further chunks.
       // Another person's answer at the end is what it follows, and runs on.
-      if (!othersAnswerRunsLast()) {
+      if (!runsOnLast()) {
         ref
             .read(chatMessagesProvider.notifier)
             .cancelActiveMessageStreamPreservingContent();
@@ -614,7 +617,7 @@ Future<bool> _stopGeneration(Ref ref) {
         settled.add(
           ref
               .read(chatMessagesProvider.notifier)
-              .settleTrailingStreamingAnswers(),
+              .settleAnswersOfTurn(last?.id, waiting: waiting),
         );
       }
     }
@@ -696,7 +699,10 @@ Future<bool> _stopGeneration(Ref ref) {
             try {
               await chatLocks.runExclusive(
                 activeConv.id,
-                () => db.chatsDao.cancelPendingCompletion(activeConv.id),
+                () => db.chatsDao.cancelPendingCompletion(
+                  activeConv.id,
+                  besides: waiting,
+                ),
               );
               return true;
             } catch (_) {
@@ -710,7 +716,7 @@ Future<bool> _stopGeneration(Ref ref) {
 
   // Ensure UI transitions out of streaming state, unless another person's
   // answer still runs at the end.
-  if (!othersAnswerRunsLast()) {
+  if (!runsOnLast()) {
     ref.read(chatMessagesProvider.notifier).finishStreaming();
   }
   return allSettled();
