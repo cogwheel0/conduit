@@ -9,6 +9,7 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -373,6 +374,40 @@ void main() {
         check((await db.chatsDao.getChat('c1'))!.bodySynced).isTrue();
       },
     );
+
+    for (final (label, changeFirst, link) in [
+      ('changed here while the body loads stays', false, 'share-here'),
+      ('changed elsewhere since is taken', true, 'share-elsewhere'),
+    ]) {
+      test('a share link $label', () async {
+        await db.chatsDao.upsertEnvelopeStub(
+          id: 'c1',
+          title: 'Stub',
+          createdAt: 1,
+          updatedAt: 5,
+        );
+        Future<void> changeHere() => locks.runExclusive(
+          'c1',
+          () => db.chatsDao.updateEnvelope(
+            'c1',
+            shareId: const Value('share-here'),
+          ),
+        );
+        if (changeFirst) await changeHere();
+
+        await service(
+          loader: (chatId) async {
+            if (!changeFirst) await changeHere();
+            return {
+              ..._envelope(_branchedBlob(), id: 'c1', updatedAt: 5),
+              'share_id': 'share-elsewhere',
+            };
+          },
+        ).readGraph('c1');
+
+        check((await db.chatsDao.getChat('c1'))!.shareId).equals(link);
+      });
+    }
 
     test('a body that cannot be loaded is not a graph to branch', () async {
       await db.chatsDao.upsertEnvelopeStub(
