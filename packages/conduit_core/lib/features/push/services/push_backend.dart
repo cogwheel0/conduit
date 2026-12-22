@@ -89,6 +89,7 @@ final class PushProbe {
     this.canInstallHermesPlugin = false,
     this.serverVersion,
     this.pluginVersion,
+    this.installedPluginVersion,
     this.bundledVersion,
     this.pluginUpdatable = false,
   });
@@ -97,6 +98,7 @@ final class PushProbe {
     bool updateAvailable = false,
     String? serverVersion,
     String? pluginVersion,
+    String? installedPluginVersion,
     String? bundledVersion,
     bool pluginUpdatable = false,
   }) : this(
@@ -104,6 +106,7 @@ final class PushProbe {
          updateAvailable: updateAvailable,
          serverVersion: serverVersion,
          pluginVersion: pluginVersion,
+         installedPluginVersion: installedPluginVersion,
          bundledVersion: bundledVersion,
          pluginUpdatable: pluginUpdatable,
        );
@@ -117,7 +120,14 @@ final class PushProbe {
   final String? hermesInstallCommand;
   final bool canInstallHermesPlugin;
   final String? serverVersion;
+
+  /// The version of the plugin the server runs, which its features go by.
   final String? pluginVersion;
+
+  /// The version on the server's disk, where it is read apart from the one
+  /// it runs (a Hermes dashboard behind this app's): newer than
+  /// [pluginVersion] until Hermes restarts.
+  final String? installedPluginVersion;
   final String? bundledVersion;
 
   /// This app may update the server's plugin to [bundledVersion] by itself:

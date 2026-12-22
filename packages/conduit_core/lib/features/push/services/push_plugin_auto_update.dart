@@ -5,7 +5,6 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesRunRegistryProvider;
-import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show pushClockProvider;
@@ -82,9 +81,9 @@ enum PushPluginUpdateSkip {
   /// Tried in this app run less than a day ago.
   triedRecently,
 
-  /// A Hermes turn of this app is running, or a watch is out on this
-  /// connection: the update restarts the gateway, which would lose that
-  /// reply's push.
+  /// A Hermes turn of this app is running. Hermes swaps the plugin's modules
+  /// in its running gateway as it installs, and the plugin keeps a turn's
+  /// reply in them until the turn ends: a swap in between loses its push.
   busy,
 }
 
@@ -184,9 +183,10 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
   /// after. Runs inside the target's setup, under its scope lock;
   /// [checkpoint] throws once a removal or sign-out overtook the setup.
   ///
-  /// An update counts only once the server confirms the new version. A
-  /// probe after it that fails (a Hermes gateway restarting) does not fail
-  /// the setup: it goes on with what is known to run.
+  /// An update counts only once the server confirms the new version, and a
+  /// probe after it that fails does not fail the setup: it goes on with what
+  /// is known. A Hermes dashboard runs its old copy until Hermes restarts,
+  /// which is never done from here.
   Future<PushProbe> probe(
     PushTarget target,
     PushBackend backend,
@@ -199,21 +199,21 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
     final server = _serverOf(target);
     final carried = probe.bundledVersion;
     final now = ref.read(pushClockProvider)();
+    final onServer = probe.installedPluginVersion ?? probe.pluginVersion;
     // Not older any more (updated here, by the Update button, or by the
     // server's admin), or another server now: nothing is left unfinished.
     final stored = state.failures[scope];
     if (stored != null &&
         (stored.server != server ||
-            (pushPluginVersionParts(probe.pluginVersion) != null &&
-                !pushPluginOlder(probe.pluginVersion, stored.version)))) {
+            (pushPluginVersionParts(onServer) != null &&
+                !pushPluginOlder(onServer, stored.version)))) {
       await _forget(scope);
       checkpoint();
     }
-    await _restartIfOwed(target, backend);
     final skip = pushPluginUpdateSkip(
       automatic: state.automatic,
       updatable: probe.pluginUpdatable && backend is PushPluginUpdatable,
-      installed: probe.pluginVersion,
+      installed: onServer,
       carried: carried,
       busy: _busy(target),
       now: now,
@@ -233,7 +233,7 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
         scope,
         PushPluginUpdateFailure(
           version: carried,
-          installed: probe.pluginVersion,
+          installed: onServer,
           refused: error.failure.detail == 'update_refused',
           server: server,
         ),
@@ -245,32 +245,17 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
     if (installed == null) return probe;
     await _finished(scope, installed);
     checkpoint();
-    if (backend is HermesDashboardPushBackend) {
-      if (_busy(target) || !await backend.restartGateway()) {
-        _restartOwed.add(scope);
-      }
-      checkpoint();
-    }
     return await _probeAgain(backend, checkpoint) ??
         PushProbe.ready(
           serverVersion: probe.serverVersion,
-          pluginVersion: installed,
+          pluginVersion: backend is HermesDashboardPushBackend
+              ? probe.pluginVersion
+              : installed,
+          installedPluginVersion: backend is HermesDashboardPushBackend
+              ? installed
+              : null,
           bundledVersion: carried,
         );
-  }
-
-  /// Scopes whose Hermes gateway still runs the plugin it had before an
-  /// update: a turn or watch held its restart back, or it was not back in
-  /// time. Tried again at the next check of this app run.
-  final Set<String> _restartOwed = {};
-
-  Future<void> _restartIfOwed(PushTarget target, PushBackend backend) async {
-    if (!_restartOwed.contains(target.scope) ||
-        backend is! HermesDashboardPushBackend ||
-        _busy(target)) {
-      return;
-    }
-    if (await backend.restartGateway()) _restartOwed.remove(target.scope);
   }
 
   /// The probe again, or null when it isn't ready or fails.
@@ -287,15 +272,13 @@ final class PushPluginUpdates extends Notifier<PushPluginUpdateState> {
     }
   }
 
-  /// Whether a Hermes reply of this app may be on its way through
-  /// [target]'s gateway: a turn it runs (on any connection; the registry
-  /// does not say which), or a watch it sent there that still lasts. A turn
-  /// another device started is not seen.
-  bool _busy(PushTarget target) {
-    if (target is! HermesPushTarget) return false;
-    return ref.read(hermesRunRegistryProvider).hasActiveRuns ||
-        ref.read(hermesPushWatchesProvider).anyWatched(target.connectionId);
-  }
+  /// Whether a Hermes turn of this app runs, on any connection (the registry
+  /// does not say which). A turn another device started is not seen. A watch
+  /// alone is no reason to wait: watches are on Hermes's disk, outside the
+  /// plugin.
+  bool _busy(PushTarget target) =>
+      target is HermesPushTarget &&
+      ref.read(hermesRunRegistryProvider).hasActiveRuns;
 
   static String? _serverOf(PushTarget target) =>
       switch (target.serverIdentity) {

@@ -49,6 +49,11 @@ extension on PushCoordinator {
       _isOn(scope) &&
       !ref.read(pushPluginUpdatesProvider.notifier).owesRetry(scope);
 
+  bool _mayRetry(String scope, DateTime now) {
+    final last = _runner(scope).lastAttempt;
+    return last == null || now.difference(last) >= _timings.resumeRetryInterval;
+  }
+
   void _setUpLostKeys(Set<String> lost) {
     (_lostSidsSeen[this] ??= <String>{}).addAll(lost);
     _lostKeysSetUpAt[this] = _now();

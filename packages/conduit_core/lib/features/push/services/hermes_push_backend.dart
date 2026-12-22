@@ -593,21 +593,22 @@ final class HermesDashboardPushBackend extends HermesPushBackend
       final hello = await _request('GET', _hello);
       final json = HermesPushBackend._json(hello.body);
       if (hello.ok && json['ok'] == true) {
-        var version = json['version']?.toString();
-        // The dashboard's own route can still run code it loaded before an
-        // update; the hub reads the plugin's manifest on disk, which is
-        // what an update replaces.
-        if (canInstallInOneTap &&
-            pushPluginOlder(version, kConduitHermesPluginVersion)) {
-          version = await _installedVersion() ?? version;
-        }
+        final loaded = json['version']?.toString();
+        // The dashboard keeps the copy it loaded until Hermes restarts, and
+        // it is the one this app talks to; an update replaces the copy on
+        // disk, whose manifest the hub reads.
+        final behind =
+            canInstallInOneTap &&
+            pushPluginOlder(loaded, kConduitHermesPluginVersion);
+        final installed = behind ? await _installedVersion() : null;
         return PushProbe.ready(
-          pluginVersion: version,
+          pluginVersion: loaded,
+          installedPluginVersion: installed,
           serverVersion: await _hermesVersion(),
           bundledVersion: kConduitHermesPluginVersion,
           pluginUpdatable:
-              canInstallInOneTap &&
-              pushPluginOlder(version, kConduitHermesPluginVersion),
+              behind &&
+              pushPluginOlder(installed ?? loaded, kConduitHermesPluginVersion),
         );
       }
       if (hello.status == 401 || hello.status == 403) {
@@ -700,9 +701,25 @@ final class HermesDashboardPushBackend extends HermesPushBackend
         ),
       );
     }
-    // Best effort: the dashboard itself still has to restart to mount the
-    // plugin's routes, which the caller waits for.
-    await _restartGateway();
+    bool running;
+    try {
+      running = await _client.gatewayRunning();
+    } catch (_) {
+      running = false;
+    }
+    if (running) {
+      // Best effort: the dashboard itself still has to restart to mount the
+      // plugin's routes, which the caller waits for.
+      try {
+        await _request(
+          'POST',
+          '/api/gateway/restart',
+          query: {'profile': profile},
+        );
+      } on PushBackendException {
+        // The user restarts Hermes instead.
+      }
+    }
   }
 
   /// Moves the installed plugin to [kConduitHermesPluginRef], as
@@ -715,7 +732,9 @@ final class HermesDashboardPushBackend extends HermesPushBackend
   /// since the install route takes no expected version. With `force`,
   /// Hermes accepts a "caution" scan verdict; a "dangerous" one never
   /// installs. A blocked scan or a consent request throws `update_refused`.
-  /// The gateway is not restarted here ([restartGateway]).
+  ///
+  /// Hermes is never restarted for it: a gateway no service manages comes
+  /// back without the address and session token it was started with.
   @override
   Future<String?> updatePlugin(String carried) async {
     if (!canInstallInOneTap || carried != kConduitHermesPluginVersion) {
@@ -774,61 +793,6 @@ final class HermesDashboardPushBackend extends HermesPushBackend
       return (await _hubRow())?['version']?.toString();
     } on PushBackendException {
       return null;
-    }
-  }
-
-  /// Restarts a running gateway so it loads an updated plugin, and waits for
-  /// it to run again, at most [restartWait] (checking every
-  /// [restartPoll]). False when it was not back by then.
-  Future<bool> restartGateway() async {
-    if (!await _gatewayRunning()) return true;
-    try {
-      await _request(
-        'POST',
-        '/api/gateway/restart',
-        query: {'profile': profile},
-      );
-    } on PushBackendException {
-      return false;
-    }
-    for (
-      var waited = Duration.zero;
-      waited < restartWait;
-      waited += restartPoll
-    ) {
-      await Future<void>.delayed(restartPoll);
-      if (await _gatewayRunning()) return true;
-    }
-    return false;
-  }
-
-  static const Duration restartWait = Duration(seconds: 60);
-  static const Duration restartPoll = Duration(seconds: 2);
-
-  Future<bool> _gatewayRunning() async {
-    try {
-      return await _client.gatewayRunning();
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> _restartGateway() async {
-    bool running;
-    try {
-      running = await _client.gatewayRunning();
-    } catch (_) {
-      running = false;
-    }
-    if (!running) return;
-    try {
-      await _request(
-        'POST',
-        '/api/gateway/restart',
-        query: {'profile': profile},
-      );
-    } on PushBackendException {
-      // The user restarts Hermes instead.
     }
   }
 

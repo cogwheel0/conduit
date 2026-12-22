@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show HermesDashboardResponse;
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
@@ -186,8 +187,8 @@ void main() {
     PushPluginUpdates updates() =>
         container.read(pushPluginUpdatesProvider.notifier);
 
-    test('counts as done by the version on disk, and a probe that fails '
-        'during the restart does not fail setup', () {
+    test('counts as done by the version on disk, and a check that fails '
+        'right after it does not fail setup', () {
       fakeAsync((async) {
         PushProbe? probe;
         dashboard.helloFailsAfterInstall = true;
@@ -195,8 +196,8 @@ void main() {
         async.elapse(const Duration(minutes: 2));
         check(probe).isNotNull()
           ..has((it) => it.isReady, 'ready').isTrue()
-          ..has((it) => it.pluginVersion, 'plugin').equals('1.2.0');
-        check(dashboard.calls).contains('POST /api/gateway/restart');
+          ..has((it) => it.pluginVersion, 'running').equals('1.0.0')
+          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
         check(container.read(pushPluginUpdatesProvider).updatedTo)
             .deepEquals({target.scope: '1.2.0'});
       });
@@ -231,25 +232,47 @@ void main() {
       });
     });
 
-    test('holds the gateway restart while a watch of this app is out, and '
-        'restarts at the next check once it is not', () {
+    test('is never followed by a gateway restart, and installs once: later '
+        'checks and app runs go by the disk', () {
       fakeAsync((async) {
-        final watches = container.read(hermesPushWatchesProvider);
-        // A turn starts while Hermes installs.
-        dashboard.onInstall = () =>
-            watches.record('conn-1', 'turn', ttl: const Duration(minutes: 5));
         updates().probe(target, backend, () {});
         async.elapse(const Duration(minutes: 1));
-        check(dashboard.calls)
-            .contains('POST /api/dashboard/agent-plugins/install');
-        check(dashboard.calls)
-            .not((it) => it.contains('POST /api/gateway/restart'));
+        updates().probe(target, backend, () {});
+        async.elapse(const Duration(days: 2));
+        // Another app run, or another phone.
+        final other = ProviderContainer();
+        addTearDown(other.dispose);
+        other
+            .read(pushPluginUpdatesProvider.notifier)
+            .probe(target, backend, () {});
+        async.elapse(const Duration(minutes: 1));
+        check(dashboard.calls.where((call) => call.startsWith('POST')))
+            .deepEquals(['POST /api/dashboard/agent-plugins/install']);
+      });
+    });
 
-        // The turn's watch ends.
-        watches.unwatched('conn-1', 'turn');
+    // Hermes swaps the plugin's modules in its running gateway as it
+    // installs, and the plugin keeps a running turn's reply in them.
+    test('waits while a turn of this app runs, not for a watch left out '
+        'after one', () {
+      fakeAsync((async) {
+        container
+            .read(hermesPushWatchesProvider)
+            .record('conn-1', 'turn', ttl: const Duration(hours: 6));
+        final runs = container.read(hermesRunRegistryProvider);
+        final run = hermesRunKey(
+          ownerConversationId: 'chat-1',
+          assistantMessageId: 'reply-1',
+        );
+        final token = runs.registerPending(run, onCancelled: () {});
         updates().probe(target, backend, () {});
         async.elapse(const Duration(minutes: 1));
-        check(dashboard.calls).contains('POST /api/gateway/restart');
+        check(dashboard.installed).equals('1.0.0');
+
+        runs.complete(run, cancelToken: token);
+        updates().probe(target, backend, () {});
+        async.elapse(const Duration(minutes: 1));
+        check(dashboard.installed).equals('1.2.0');
       });
     });
   });
@@ -261,7 +284,6 @@ final class _Dashboard implements HermesDashboardClient {
   final calls = <String>[];
   String installed = '1.0.0';
   bool helloFailsAfterInstall = false;
-  void Function()? onInstall;
   HermesDashboardResponse? installAnswer;
   bool _installedNow = false;
 
@@ -296,7 +318,6 @@ final class _Dashboard implements HermesDashboardClient {
       case '/api/dashboard/agent-plugins/install':
         await Future<void>.delayed(const Duration(seconds: 20));
         if (installAnswer case final answer?) return answer;
-        onInstall?.call();
         installed = '1.2.0';
         _installedNow = true;
         return const HermesDashboardResponse(

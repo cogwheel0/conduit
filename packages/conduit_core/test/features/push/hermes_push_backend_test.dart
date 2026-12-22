@@ -474,10 +474,12 @@ void main() {
       check(probe.pluginUpdatable).isTrue();
       check(probe.updateAvailable).isFalse();
 
-      // The dashboard's route still runs 1.0.0, but 1.2.0 is on disk.
+      // The dashboard still runs 1.0.0, whose features count, but 1.2.0 is
+      // on disk.
       dashboard.hubRow = {'name': 'conduit', 'version': '1.2.0'};
       final updated = await backend.probe();
-      check(updated.pluginVersion).equals('1.2.0');
+      check(updated.pluginVersion).equals('1.0.0');
+      check(updated.installedPluginVersion).equals('1.2.0');
       check(updated.pluginUpdatable).isFalse();
 
       final other = HermesDashboardPushBackend(
@@ -496,7 +498,8 @@ void main() {
       });
 
       test('reinstalls the pinned commit with force, and answers the version '
-          'on disk after it', () async {
+          'on disk after it, restarting nothing', () async {
+        dashboard.gatewayIsRunning = true;
         check(await backend.updatePlugin('1.2.0')).equals('1.2.0');
         check(dashboard.calls).deepEquals([
           'GET /api/profiles/active',
@@ -560,22 +563,6 @@ void main() {
         dashboard.hubRowAfterInstall = {'name': 'conduit', 'version': '1.0.0'};
         final error = await _backendError(backend.updatePlugin('1.2.0'));
         check(error.failure.detail).equals('not_confirmed');
-      });
-    });
-
-    test('a gateway restart waits, a bounded time, for the gateway to run '
-        'again', () {
-      onFakeTime(() async {
-        dashboard
-          ..gatewayIsRunning = true
-          ..gatewayDownChecks = 3;
-        check(await backend.restartGateway()).isTrue();
-        check(
-          dashboard.calls,
-        ).contains('POST /api/gateway/restart?profile=default');
-
-        dashboard.gatewayDownChecks = 1000;
-        check(await backend.restartGateway()).isFalse();
       });
     });
 
@@ -779,9 +766,6 @@ final class _Dashboard implements HermesDashboardClient {
   /// The hub row once an install went through.
   Map<String, Object?>? hubRowAfterInstall;
 
-  /// How many status checks after a restart find the gateway down.
-  int gatewayDownChecks = 0;
-  int _downChecks = 0;
 
   /// Whether `/api/status` never answers.
   bool statusHangs = false;
@@ -813,7 +797,6 @@ final class _Dashboard implements HermesDashboardClient {
     if (statusHangs && path == '/api/status') {
       return Completer<HermesDashboardResponse>().future;
     }
-    if (path == '/api/gateway/restart') _downChecks = gatewayDownChecks;
     if (path == '/api/dashboard/agent-plugins/install' &&
         installResponse.ok &&
         hubRowAfterInstall != null) {
@@ -842,13 +825,7 @@ final class _Dashboard implements HermesDashboardClient {
   }
 
   @override
-  Future<bool> gatewayRunning() async {
-    if (_downChecks > 0) {
-      _downChecks--;
-      return false;
-    }
-    return gatewayIsRunning;
-  }
+  Future<bool> gatewayRunning() async => gatewayIsRunning;
 
   @override
   void close() {}

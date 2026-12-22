@@ -946,11 +946,6 @@ class PushCoordinator extends _$PushCoordinator {
     await _settings.setLastFullReconcile(_now());
   }
 
-  bool _mayRetry(String scope, DateTime now) {
-    final last = _runner(scope).lastAttempt;
-    return last == null || now.difference(last) >= _timings.resumeRetryInterval;
-  }
-
   Future<void> _reconcile(
     PushTarget target, {
     bool forceTest = false,
@@ -2340,6 +2335,11 @@ class PushCoordinator extends _$PushCoordinator {
         events: record.events ?? const <String>[],
         serverVersion: _version(probe, probe?.serverVersion, t.serverVersion),
         pluginVersion: _version(probe, probe?.pluginVersion, t.pluginVersion),
+        installedPluginVersion: _version(
+          probe,
+          probe?.installedPluginVersion,
+          t.installedPluginVersion,
+        ),
         bundledVersion: probe?.bundledVersion ?? t.bundledVersion,
       ),
     );

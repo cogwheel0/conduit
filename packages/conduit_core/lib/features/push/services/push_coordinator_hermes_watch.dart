@@ -160,6 +160,7 @@ extension on PushCoordinator {
         (t) => t.copyWith(
           versionsExactly: true,
           pluginVersion: _version(probe, version, t.pluginVersion),
+          installedPluginVersion: probe.installedPluginVersion,
           serverVersion: _version(probe, hermes, t.serverVersion),
         ),
       );
@@ -231,5 +232,40 @@ extension PushCoordinatorHermesUnwatch on PushCoordinator {
           onError: (Object error) =>
               PushCoordinator._log('push-hermes-unwatch-failed', error),
         );
+  }
+}
+
+extension PushCoordinatorPluginVersions on PushCoordinator {
+  /// Reads again which plugin version [scope]'s Hermes dashboard runs and
+  /// which is on its disk, for the page that shows them: neither is stored,
+  /// and an account whose push is on is otherwise checked once a day. It
+  /// never throws, and a read that fails changes nothing.
+  Future<void> readPluginVersions(String scope) async {
+    final target = _target(scope);
+    if (target is! HermesPushTarget ||
+        target.mode != HermesBackendMode.desktopGateway ||
+        !_isOn(scope)) {
+      return;
+    }
+    final generation = _watchClients.generation(scope);
+    try {
+      final backend = await _watchClients.forTarget(target);
+      final probe = await backend.probe();
+      if (!probe.isReady || _watchClients.generation(scope) != generation) {
+        return;
+      }
+      _setTarget(
+        scope,
+        (t) => t.copyWith(
+          versionsExactly: true,
+          pluginVersion: probe.pluginVersion,
+          installedPluginVersion: probe.installedPluginVersion,
+          serverVersion: probe.serverVersion,
+          bundledVersion: probe.bundledVersion,
+        ),
+      );
+    } catch (error) {
+      PushCoordinator._log('push-plugin-versions-read-failed', error);
+    }
   }
 }

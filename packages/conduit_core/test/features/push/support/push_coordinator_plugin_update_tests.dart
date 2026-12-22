@@ -208,20 +208,75 @@ void _pluginUpdateTests() {
       });
     });
 
-    test('a Hermes connection with a watch out waits for the next check', () {
+    // The dashboard answers with the copy it loaded until Hermes restarts.
+    test('a Hermes connection goes by the plugin version it runs, not by a '
+        'newer one on its disk', () {
       onFakeClock((async, run) {
         final h = run(
           _Harness.start(targets: [_hermes], clock: clockOf(async)),
         );
-        h.container
-            .read(hermesPushWatchesProvider)
-            .record('conn-1', 'turn', ttl: const Duration(hours: 6));
-        h.server(_hermes)
-          ..probe = older
-          ..probeAfterInstall = current;
+        h.server(_hermes).probe = const PushProbe.ready(
+          serverVersion: '1.0.4',
+          pluginVersion: '1.0.0',
+          installedPluginVersion: '1.2.0',
+          bundledVersion: '1.2.0',
+        );
         run(h.coordinator.setEnabled(true));
-        check(h.server(_hermes).installs).equals(0);
-        check(updates(h).failures).isEmpty();
+        // 1.0.0 takes no `waiting` subscription; 1.2.0 does.
+        check(h.server(_hermes).subscriptions.values.single.events)
+            .not((it) => it.contains('waiting'));
+        check(h.target(_hermes.scope))
+          ..has((it) => it.pluginVersion, 'running').equals('1.0.0')
+          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
+      });
+    });
+
+    test('opening its page reads both versions of a Hermes dashboard again, '
+        'as after a relaunch, and a failed read changes nothing', () {
+      const desk = HermesPushTarget(
+        connectionId: 'conn-2',
+        label: 'Desk Hermes',
+        baseUrl: 'https://desk.example',
+        mode: HermesBackendMode.desktopGateway,
+      );
+      onFakeClock((async, run) {
+        var h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        h.server(desk).probe = const PushProbe.ready(
+          pluginVersion: '1.1.2',
+          installedPluginVersion: '1.2.0',
+        );
+        run(h.coordinator.setEnabled(true));
+        final platform = h.platform;
+        h.dispose();
+        h = run(
+          _Harness.start(
+            targets: [desk],
+            keepPreferences: true,
+            platform: platform,
+            clock: clockOf(async),
+          ),
+        );
+        check(h.target(desk.scope).installedPluginVersion).isNull();
+
+        h.server(desk).probe = const PushProbe.ready(
+          pluginVersion: '1.1.2',
+          installedPluginVersion: '1.2.0',
+        );
+        async
+          ..run((_) => unawaited(h.coordinator.readPluginVersions(desk.scope)))
+          ..elapse(const Duration(seconds: 1));
+        check(h.target(desk.scope))
+          ..has((it) => it.status, 'status').equals(PushStatus.on)
+          ..has((it) => it.pluginVersion, 'running').equals('1.1.2')
+          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
+
+        h.server(desk).probe = const PushProbe(PushProbeOutcome.failed);
+        async
+          ..run((_) => unawaited(h.coordinator.readPluginVersions(desk.scope)))
+          ..elapse(const Duration(seconds: 1));
+        check(h.target(desk.scope))
+          ..has((it) => it.status, 'status').equals(PushStatus.on)
+          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0');
       });
     });
   });

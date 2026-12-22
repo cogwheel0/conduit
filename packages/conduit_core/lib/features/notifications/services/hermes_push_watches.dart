@@ -70,15 +70,6 @@ class HermesPushWatches {
     return until != null && _now().add(forAtLeast).isBefore(until);
   }
 
-  /// Whether any watch this app sent lasts now on [connectionId].
-  bool anyWatched(String connectionId) {
-    final now = _now();
-    final prefix = '$connectionId|';
-    return _until.entries.any(
-      (entry) => entry.key.startsWith(prefix) && now.isBefore(entry.value),
-    );
-  }
-
   /// What each session's latest turn found as its run started.
   final Map<String, ({bool watched, bool versionSettled, bool? waitingPushed})>
   _turns = {};
