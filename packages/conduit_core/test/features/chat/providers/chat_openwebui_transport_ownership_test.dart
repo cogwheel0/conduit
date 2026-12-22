@@ -5700,20 +5700,22 @@ void main() {
         ),
       );
       final runner = container.read(runnerProvider);
-      await runner.run(
+      final run = runner.run(
         chatId: chatId,
         payload: seq == null
             ? queued.toJson()
             : jsonDecode((await db.outboxDao.opBySeq(seq))!.payload)
                   as Map<String, dynamic>,
       );
+      // The server's own copy says it is unfinished: it is come back to.
+      await (pulledSince ? check(run).throws<OutboxDeferralException>() : run);
 
       check(api.completionCalls).equals(0);
       check(syncEngine.pulls).equals(1);
       final persisted = await db.messagesDao.getMessage(chatId, assistantId);
       final payload = jsonDecode(persisted!.payload) as Map<String, dynamic>;
-      check(payload['done'] as bool).isTrue();
-      check(payload['error']).isNotNull();
+      check(payload['done']).equals(!pulledSince);
+      check(payload['error'] == null).equals(pulledSince);
     });
   }
 
@@ -10575,7 +10577,7 @@ void main() {
           // Neither answer has landed when the run that sent them stops
           // looking; the server still runs both.
           api.activeTaskIds = const ['task-device', 'task-plain'];
-          await replay(container);
+          await check(replay(container)).throws<OutboxDeferralException>();
           api.activeTaskIds = const [];
         }
         engine.landedIds = [device, plain];
@@ -16202,56 +16204,41 @@ class _PartialLandingEngine extends _QuietSyncEngine {
 
   List<String> landedIds = const [];
 
-  /// The error the server saved on the answers it lands, if any. Those
-  /// answers are written to their stored rows, as a pull writes them.
+  /// The error the server saved on the answers it lands, if any.
   ChatMessageError? savedError;
 
   @override
   Future<Conversation?> pullChatNow(String requestedChatId) async {
-    final error = savedError;
-    if (error != null) {
-      for (final id in landedIds) {
-        final row = (await db.messagesDao.getMessage(requestedChatId, id))!;
-        await db.messagesDao.upsertLocalEcho(
-          MessageRowData(
-            id: id,
-            chatId: requestedChatId,
-            parentId: row.parentId,
-            role: 'assistant',
-            content: '',
-            model: row.model,
-            createdAt: row.createdAt,
-            orderIndex: row.orderIndex,
-            payload: <String, dynamic>{
-              ...jsonDecode(row.payload) as Map<String, dynamic>,
-              'content': '',
-              'isStreaming': false,
-              'done': true,
+    for (final id in landedIds) {
+      final row = (await db.messagesDao.getMessage(requestedChatId, id))!;
+      final content = savedError == null ? 'landed' : '';
+      await db.messagesDao.upsertLocalEcho(
+        MessageRowData(
+          id: id,
+          chatId: requestedChatId,
+          parentId: row.parentId,
+          role: 'assistant',
+          content: content,
+          model: row.model,
+          createdAt: row.createdAt,
+          orderIndex: row.orderIndex,
+          payload: <String, dynamic>{
+            ...jsonDecode(row.payload) as Map<String, dynamic>,
+            'content': content,
+            'isStreaming': false,
+            'done': true,
+            if (savedError case final error?)
               'error': <String, dynamic>{'content': error.content},
-            },
-          ),
-        );
-      }
+          },
+        ),
+      );
     }
-    return withChatStorageProvenance(
-      Conversation(
-        id: requestedChatId,
-        title: 'A',
-        createdAt: DateTime.utc(2026, 7, 13),
-        updatedAt: DateTime.utc(2026, 7, 13),
-        messages: [
-          for (final id in landedIds)
-            ChatMessage(
-              id: id,
-              role: 'assistant',
-              content: error == null ? 'landed' : '',
-              timestamp: DateTime.utc(2026, 7, 13, 0, 0, 2),
-              model: 'model-1',
-              error: error,
-            ),
-        ],
-      ),
-      ChatStorageKind.openWebUi,
+    return Conversation(
+      id: requestedChatId,
+      title: 'A',
+      createdAt: DateTime.utc(2026, 7, 13),
+      updatedAt: DateTime.utc(2026, 7, 13),
+      messages: const [],
     );
   }
 }
