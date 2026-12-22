@@ -391,6 +391,26 @@ void _hermesWatchClientTests() {
       check(await testing).isTrue();
     });
 
+    // A retry's old endpoint may be dead from its first step, which asks the
+    // platform for a token while the connection still says on.
+    test('a turn started while a retry still reads the token does not count '
+        'as watched', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      await h.coordinator.watchHermesSession('conn-1', 'turn');
+      final reading = h.platform.tokenGate = Completer<void>();
+      final retrying = h.coordinator.retry(_hermes.scope);
+      await h.until(() => h.log.any((line) => line.startsWith('token-waiting')));
+      check(h.status(_hermes.scope)).equals(PushStatus.on);
+      watches.startTurn('conn-1', 'turn');
+      check(watches.watchedForTurn('conn-1', 'turn')).isFalse();
+      reading.complete();
+      await retrying;
+      watches.startTurn('conn-1', 'turn');
+      check(watches.watchedForTurn('conn-1', 'turn')).isTrue();
+    });
+
     // Only the setup that began while push was on ends its watches: an
     // install that fails meanwhile (a stale confirmation) leaves them.
     test('an install that fails while a setup runs leaves that setup its '
@@ -422,6 +442,7 @@ void _hermesWatchClientTests() {
         PushFailure(PushFailureReason.installFailed, detail: 'not_admin'),
       );
       check(await h.coordinator.installHermesPlugin(dashboard.scope)).isFalse();
+      check(h.coordinator.watchHermesSession('conn-2', 'early')).isNotNull();
       registering.complete();
       await _stateWhere(
         h,
