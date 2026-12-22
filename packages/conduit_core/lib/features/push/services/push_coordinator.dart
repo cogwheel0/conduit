@@ -2307,13 +2307,11 @@ class PushCoordinator extends _$PushCoordinator {
     final record = _recordAfter(target, probe);
     final lastError = status == PushStatus.failed ? failure : null;
     if (record.lastError != lastError) {
-      unawaited(
-        _saveRecord(
-          scope,
-          lastError == null
-              ? record.copyWith(clearLastError: true)
-              : record.copyWith(lastError: lastError),
-        ),
+      _saveRecordSoon(
+        scope,
+        lastError == null
+            ? record.copyWith(clearLastError: true)
+            : record.copyWith(lastError: lastError),
       );
     }
     _setTarget(

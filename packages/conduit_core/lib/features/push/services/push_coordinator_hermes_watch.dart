@@ -154,12 +154,14 @@ extension on PushCoordinator {
     PushBackend backend,
     bool Function() stale, {
     bool resubscribes = true,
+    int? since,
   }) async {
     // Whether this read shows the plugin and Hermes still push `waiting`.
     var waiting = false;
-    // A setup or an install during the read has the newer answer, or will.
+    // A setup or an install during the read, or [since] the client for it
+    // was asked for, has the newer answer, or will.
     final runner = _runner(target.scope);
-    final setUps = runner.setUps;
+    final setUps = since ?? runner.setUps;
     var superseded = runner.lock.locked;
     try {
       final probe = await backend.probe();
@@ -309,9 +311,19 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
       return record;
     }
     final unverified = record.copyWith(clearVerifiedAt: true);
-    unawaited(_saveRecord(target.scope, unverified));
+    _saveRecordSoon(target.scope, unverified);
     return unverified;
   }
+
+  /// Saves [record] without waiting. When that fails, the next save of any
+  /// record writes it too.
+  void _saveRecordSoon(String scope, PushSubscriptionRecord record) =>
+      unawaited(
+        _saveRecord(scope, record).catchError(
+          (Object error) =>
+              PushCoordinator._log('push-record-save-failed', error),
+        ),
+      );
 
   /// An install the person confirmed begins: what a page asked before it no
   /// longer counts.
@@ -347,6 +359,7 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
       return;
     }
     final generation = _watchClients.generation(scope);
+    final setUps = _runner(scope).setUps;
     bool stale() => _watchClients.generation(scope) != generation;
     try {
       final backend = await _watchClients.forTarget(target);
@@ -355,6 +368,7 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
         backend,
         stale,
         resubscribes: false,
+        since: setUps,
       );
     } catch (error) {
       PushCoordinator._log('push-plugin-versions-read-failed', error);

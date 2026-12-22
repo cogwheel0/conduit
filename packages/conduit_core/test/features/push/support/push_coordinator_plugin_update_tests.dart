@@ -509,6 +509,34 @@ void _pluginUpdateTests() {
       });
       onFakeClock((async, run) {
         final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        h.server(desk).probe = needs;
+        run(h.coordinator.setEnabled(true));
+
+        // The page's client is still opening as the install begins. It then
+        // asks before the plugin is there, and is answered after.
+        final opening = Completer<void>();
+        final answering = Completer<void>();
+        h.factory.openGate = opening;
+        openPage(async, h);
+        async
+          ..run(
+            (_) => unawaited(h.coordinator.installHermesPlugin(desk.scope)),
+          )
+          ..flushMicrotasks();
+        h.server(desk).probeGate = answering;
+        opening.complete();
+        async.flushMicrotasks();
+        h.server(desk)
+          ..probeGate = null
+          ..probe = const PushProbe(PushProbeOutcome.restartHermes);
+        async.elapse(const Duration(milliseconds: 50));
+        check(h.status(desk.scope)).equals(PushStatus.restartHermes);
+        answering.complete();
+        async.elapse(const Duration(milliseconds: 50));
+        check(h.status(desk.scope)).equals(PushStatus.restartHermes);
+      });
+      onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
         h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
         run(h.coordinator.setEnabled(true));
         h.server(desk).probe = needs;
