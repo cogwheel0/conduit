@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-248b1dcb993f";
+pub const PROTOCOL_VERSION: &str = "wire-fec4ded224e5";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -9234,6 +9234,12 @@ pub struct HermesSettingsEdit {
     /// Saved from settings, Hermes joins the backend already in use.
     #[serde(default)]
     pub onboarding: bool,
+    /// The user agreed to send the credentials to `baseUrl` unencrypted,
+    /// asked when the daemon refuses with `invalidParams` and `reason:
+    /// plainHttpConsent`. A save keeps it for that address; a test uses it
+    /// once.
+    #[serde(default)]
+    pub allow_plain_http: bool,
 }
 
 fn default_hermes_settings_edit_enabled() -> bool {
