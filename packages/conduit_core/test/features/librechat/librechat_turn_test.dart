@@ -502,8 +502,30 @@ void main() {
           (await updates).whereType<LibreChatTurnFinished>(),
         ).length.equals(cancels ? 0 : 1);
         check(subscriptions).equals(cancels ? 1 : 2);
-      }, timeout: const Timeout(Duration(seconds: 20)));
+      });
     }
+
+    test('a wait ended while the status is still asked for is passed over, '
+        'that one only', () async {
+      var subscriptions = 0;
+      fake.on(
+        'GET',
+        '/api/agents/chat/stream/c1',
+        (request, match) => _sse(
+          ++subscriptions < 5 ? '' : _fixture('resume_mid_text.sse'),
+        ),
+      );
+      var asked = 0;
+      fake.on('GET', '/api/agents/chat/status/c1', (request, match) {
+        if (++asked == 1) runner.endWait();
+        return status(active: true);
+      });
+      final updates = await runner.run(request).toList();
+      check(updates.last).isA<LibreChatTurnFinished>();
+      check(asked).equals(2);
+      check(sleeps.map((wait) => wait.inMilliseconds))
+          .deepEquals([500, 1000, 1000]);
+    });
 
     test('a cancelled runner stops while it waits on a running reply',
         () async {

@@ -113,7 +113,10 @@ final class LibreChatTurnRunner {
     CancelToken? cancelToken,
   }) : assert(maxReconnects > 0),
        _sleep = sleep ?? Future<void>.delayed,
-       _cancelToken = cancelToken;
+       _cancelToken = cancelToken {
+    // Once here: a listener added by each wait would stay on the token.
+    cancelToken?.whenCancel.then((_) => endWait());
+  }
 
   final LibreChatStreamClient _streams;
   final int maxReconnects;
@@ -128,20 +131,28 @@ final class LibreChatTurnRunner {
   /// Ends the wait under way between two tries.
   Completer<void>? _waiting;
 
-  /// Tries the stream now if it waits to: the turn was stopped, say, and
-  /// its end is there to read.
+  /// Whether the next wait is passed over: it was ended before it began.
+  bool _skipsWait = false;
+
+  /// Tries the stream again without waiting, now or, while a request is
+  /// still out, after it: the turn was stopped, say, and its end is there
+  /// to read.
   void endWait() {
     final waiting = _waiting;
-    if (waiting != null && !waiting.isCompleted) waiting.complete();
+    if (waiting == null) {
+      _skipsWait = true;
+    } else if (!waiting.isCompleted) {
+      waiting.complete();
+    }
   }
 
   Future<void> _wait(Duration delay) async {
+    if (_skipsWait) {
+      _skipsWait = false;
+      return;
+    }
     final waiting = _waiting = Completer<void>();
-    await Future.any<void>([
-      _sleep(delay),
-      waiting.future,
-      ?_cancelToken?.whenCancel,
-    ]);
+    await Future.any<void>([_sleep(delay), waiting.future]);
     _waiting = null;
   }
 

@@ -374,6 +374,7 @@ void main() {
   late ProviderContainer container;
   late List<Duration> sleeps;
   Completer<void>? sleepGate;
+  void Function()? onSleep;
   late List<_Wait> pollWaits;
   var stopFallback = const Duration(seconds: 8);
 
@@ -391,6 +392,7 @@ void main() {
     chat = _ScriptedChat(fake);
     sleeps = <Duration>[];
     sleepGate = null;
+    onSleep = null;
     pollWaits = <_Wait>[];
     libreChatDb = AppDatabase(NativeDatabase.memory());
     owuiDb = AppDatabase(NativeDatabase.memory());
@@ -418,6 +420,7 @@ void main() {
         ),
         libreChatTurnSleepProvider.overrideWithValue((delay) async {
           sleeps.add(delay);
+          onSleep?.call();
           await sleepGate?.future;
         }),
         libreChatStopFallbackProvider.overrideWith((ref) => stopFallback),
@@ -504,12 +507,17 @@ void main() {
 
   /// Sends a message in a new chat and shows its reply under way.
   Future<({Future<void> send})> writing() async {
+    final opened = chat.nextStream;
     final send = sendMessageWithContainer(container, 'Write a lot', null);
-    await _until(() => chat.streams.isNotEmpty);
+    await opened;
     chat
       ..created('u-srv', 'Write a lot')
       ..text('a-srv', 'Once');
-    await _until(() => shown().contains('Once'));
+    await _reaches(
+      container,
+      streamingContentProvider,
+      (content) => content?.contains('Once') ?? false,
+    );
     return (send: send);
   }
 
@@ -695,6 +703,8 @@ void main() {
       () async {
     final (:send) = await writing();
     await send;
+    final sleeping = Completer<void>();
+    onSleep = sleeping.complete;
     sleepGate = Completer<void>();
     addTearDown(sleepGate!.complete);
     fake.on(
@@ -703,12 +713,16 @@ void main() {
       (request, match) => FakeLibreChatResponse.json({'success': true}),
     );
     await chat.streams.last.close();
-    await _until(() => sleeps.isNotEmpty);
-
+    await sleeping.future;
+    final reopened = chat.nextStream;
     container.read(stopGenerationProvider)();
-    await _until(() => chat.streams.length == 2);
+    await reopened;
     chat.finish('a-srv', 'Once, then stopped');
-    await _until(() => !visible().last.isStreaming);
+    await _reaches(
+      container,
+      chatMessagesProvider,
+      (messages) => !messages.last.isStreaming,
+    );
     check(visible().last.content).equals('Once, then stopped');
   });
 
