@@ -10,6 +10,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -24,7 +25,10 @@ ChatMessage _answer(String id, {String? author}) => ChatMessage(
   metadata: {kMessageAuthorIdMetadataKey: ?author},
 );
 
-Conversation _chat(String id) => withChatStorageProvenance(
+Conversation _chat(
+  String id, [
+  ChatStorageKind storage = ChatStorageKind.openWebUi,
+]) => withChatStorageProvenance(
   Conversation(
     id: id,
     title: 'Seeds',
@@ -32,7 +36,7 @@ Conversation _chat(String id) => withChatStorageProvenance(
     updatedAt: DateTime(2026),
     messages: const [],
   ),
-  ChatStorageKind.openWebUi,
+  storage,
 );
 
 // Whether an answer is being written goes by its request in the outbox: the
@@ -50,6 +54,7 @@ void main() {
           const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
         ),
         chatMessagesProvider.overrideWith(_Seeded.new),
+        isOnlineProvider.overrideWith((ref) => true),
       ],
     );
     container
@@ -81,6 +86,12 @@ void main() {
   Future<void> claim() =>
       db.outboxDao.claimNextRunnable(nowEpochSeconds: 100, busyChatIds: {});
 
+  Future<void> failed(int seq) => db.outboxDao.markFailedRetryable(
+    seq,
+    error: 'timeout',
+    nextAttemptAt: 101,
+  );
+
   Future<void> offline(String answerId) async => db.outboxDao
       .markOfflineDeferred(await request(answerId), nextAttemptAt: 90);
 
@@ -106,14 +117,16 @@ void main() {
       >[
         ('on its way', false, (_) async {}, written),
         ('being sent', false, (_) => claim(), written),
+        // Its banner, and Cancel, come with the second failure: until then
+        // Stop takes it back.
+        ('to be tried again', false, (seq) => failed(seq), written),
         (
-          'tried once, and to be tried again',
+          'twice failed',
           false,
-          (seq) => db.outboxDao.markFailedRetryable(
-            seq,
-            error: 'timeout',
-            nextAttemptAt: 101,
-          ),
+          (seq) async {
+            await failed(seq);
+            await failed(seq);
+          },
           waiting,
         ),
         (
@@ -165,11 +178,20 @@ void main() {
       await pumpEventQueue();
       check(shown()).equals(written);
 
-      await db.outboxDao.markOfflineDeferred(save, nextAttemptAt: 130);
+      await db.outboxDao.markOfflineDeferred(save, nextAttemptAt: 90);
       await pumpEventQueue();
       check(shown()).equals(waiting);
     },
   );
+
+  test('an answer of a chat kept on this device is shown being written '
+      'before the outbox is read', () {
+    container
+        .read(activeConversationProvider.notifier)
+        .set(_chat('c1', ChatStorageKind.directLocal));
+    show([_answer('a1')]);
+    check(shown()).equals(written);
+  });
 
   for (final from in ['c0', null]) {
     test('a chat opened from ${from ?? 'the new-chat page'} with an answer '

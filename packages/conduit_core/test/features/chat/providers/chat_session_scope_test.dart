@@ -314,6 +314,7 @@ void main() {
     final parent = ProviderContainer(
       overrides: [
         ...openWebUiStorageOpenOverrides(database: db),
+        isOnlineProvider.overrideWith((ref) => true),
         directLocalDatabaseProvider.overrideWithValue(directDb),
         apiServiceProvider.overrideWithValue(null),
         socketServiceProvider.overrideWithValue(null),

@@ -192,32 +192,40 @@ bool _messagesAreStreaming(List<ChatMessage> messages) {
   return false;
 }
 
-/// The answers no one writes, as their request waits in the outbox
-/// ([waitingAnswerIds]), by chat. Every chat's are followed, so that they are
-/// known as a chat opens, and as a new one gets its ids.
-final _waitingAnswersProvider = StreamProvider<Map<String, Set<String>>>((ref) {
+/// The outbox of every chat with an answer still to be asked for. All are
+/// followed, so that what waits is known as a chat opens, and as a new one gets
+/// its ids.
+final _chatQueuesProvider = StreamProvider<List<OutboxOp>>((ref) {
   final db = ref.watch(appDatabaseProvider);
   return db == null
-      ? Stream.value(const {})
-      : db.outboxDao.watchChatQueuesWithCompletions().map(waitingAnswerIds);
+      ? Stream.value(const [])
+      : db.outboxDao.watchChatQueuesWithCompletions();
 });
 
-/// The open chat's [_waitingAnswersProvider], or null until the outbox was
-/// read.
+/// The open chat's answers that show as queued ([queuedAnswerIds]), or null
+/// until the outbox was read. Only an Open WebUI chat has any.
 Set<String>? _readWaitingAnswers(Ref ref) {
-  final waiting = ref.watch(_waitingAnswersProvider);
+  final queues = ref.watch(_chatQueuesProvider);
   final chatId = ref.watch(
-    activeConversationProvider.select((conversation) => conversation?.id),
+    activeConversationProvider.select(
+      (chat) => conversationUsesOpenWebUiStorage(chat) ? chat?.id : null,
+    ),
   );
-  if (ref.watch(appDatabaseProvider) == null || waiting.hasError) {
+  if (chatId == null ||
+      ref.watch(appDatabaseProvider) == null ||
+      queues.hasError) {
     return const {};
   }
-  return waiting.isLoading ? null : waiting.value?[chatId] ?? const {};
+  if (queues.isLoading) return null;
+  final ops = queues.value ?? const [];
+  if (ops.isEmpty) return const {};
+  final isOnline = ref.watch(isOnlineProvider);
+  return queuedAnswerIds(ops, isOnline: isOnline)[chatId] ?? const {};
 }
 
 /// Whether a reply is being written in the open chat, as its "Responding"
-/// label says: [isChatStreamingProvider], less the answers whose request waits
-/// in the outbox, which write nothing until it goes. The message queue, the
+/// label says: [isChatStreamingProvider], less the answers that show as
+/// queued, which write nothing until their request goes. The message queue, the
 /// account guards and the outbox runner read [isChatStreamingProvider], where
 /// such an answer still counts.
 final isChatRespondingProvider = Provider<bool>(_isChatResponding);

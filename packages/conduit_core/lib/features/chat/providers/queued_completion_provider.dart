@@ -440,41 +440,23 @@ Map<String, QueuedCompletionDisplay> queuedCompletionDisplaysOf(
   return displays;
 }
 
-/// The answers in [ops], by chat, whose request waits: given up on, or not
-/// sent, with it or an op of its chat that goes first held up (offline, or to
-/// be tried again). One on its way for the first time does not wait, nor does
-/// one the server has accepted. Unlike [queuedCompletionDisplaysOf] this counts
-/// a first failed try.
-Map<String, Set<String>> waitingAnswerIds(Iterable<OutboxOp> ops) {
-  final heldUp = <String>{};
-  final waiting = <String, Set<String>>{};
-  for (final op in ops) {
-    final chatId = op.chatId;
-    if (chatId == null) continue;
-    final failed = op.status == OutboxStatus.failed;
-    final held =
-        op.status == OutboxStatus.pending &&
-        (op.attempts > 0 || op.lastError != null);
-    if (op.kind == OutboxKind.requestCompletion.name &&
-        (failed ||
-            op.status == OutboxStatus.pending &&
-                (held || heldUp.contains(chatId)) &&
-                !requestCompletionSubmitted(op.payload))) {
-      (waiting[chatId] ??= {}).addAll(requestCompletionAnswerIds(op.payload));
-    }
-    if (_isChatOp(op) &&
-        (held || failed && OutboxDao.parkedOpHoldsUpLaterOps(op.kind))) {
-      heldUp.add(chatId);
+/// The answers in [ops], by chat, that show as queued
+/// ([queuedCompletionDisplaysOf]), every column of a comparison among them:
+/// Cancel takes them back, and there is nothing to stop.
+Map<String, Set<String>> queuedAnswerIds(
+  Iterable<OutboxOp> ops, {
+  required bool isOnline,
+}) {
+  final queued = <String, Set<String>>{};
+  for (final (:op, shown: _, blocker: _) in _queuedCompletionDisplayEntries(
+    ops,
+    isOnline: isOnline,
+  )) {
+    if (op.chatId case final chatId?) {
+      (queued[chatId] ??= {}).addAll(requestCompletionAnswerIds(op.payload));
     }
   }
-  return waiting;
-}
-
-/// Whether [op] is one of its chat's own, which hold its answers up: a note or
-/// folder op that shares the id runs in its own domain.
-bool _isChatOp(OutboxOp op) {
-  final kind = OutboxKind.fromName(op.kind);
-  return kind != null && !kind.isFolderKind && !kind.isNoteKind;
+  return queued;
 }
 
 /// Each request-completion in [ops] that shows, with what it shows and the
@@ -497,8 +479,12 @@ _queuedCompletionDisplayEntries(
       );
       if (shown != null) yield (op: op, shown: shown, blocker: blocker);
     }
+    // Only the chat's own ops hold its answers up: a note or folder op that
+    // shares the id runs in its own domain.
+    final kind = OutboxKind.fromName(op.kind);
+    final chatDomain = kind != null && !kind.isFolderKind && !kind.isNoteKind;
     if (chatId != null &&
-        _isChatOp(op) &&
+        chatDomain &&
         !stuck.containsKey(chatId) &&
         op.status != OutboxStatus.inFlight &&
         ((op.status == OutboxStatus.failed &&
