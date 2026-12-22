@@ -17,6 +17,8 @@ import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
 import 'package:conduit_core/features/chat/composer/openwebui_prompt_answers.dart'
     show canUsePersistedOpenWebUiPrompt;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show currentUserProvider2;
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_prompt_resolution.dart';
@@ -5052,7 +5054,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           account.require('the LibreChat pause is answered');
           return resolveLibreChatPendingAction(
             scope.container,
-            messageId,
+            messageId, action.actionId,
             decisions: decisions,
             answers: answers,
           );

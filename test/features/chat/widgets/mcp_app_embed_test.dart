@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
@@ -391,6 +392,35 @@ void main() {
     expect(script, contains("message.jsonrpc === '2.0'"));
     expect(script, contains('nativePostMessage(message, ...rest)'));
     expect(script, contains('writable: false'));
+  });
+
+  test('an app that starts only inside a host starts, with its own result', () {
+    final script = mcpAppBridgeScript(
+      bridgeName: 'bridge',
+      bridgeToken: 'token',
+      deliverName: 'deliver',
+    );
+    final page = File(
+      'packages/conduit_core/test/fixtures/mcp_apps/parent_widget.js',
+    ).readAsStringSync();
+    final ProcessResult run;
+    try {
+      run = Process.runSync('node', [
+        '-p',
+        'const bridgeScript = ${jsonEncode(script)};'
+            "const deliverName = 'deliver';\n$page",
+      ]);
+    } on ProcessException {
+      // CI has node: missing there, the test must not go quiet.
+      if (Platform.environment['CI'] == 'true') rethrow;
+      markTestSkipped('node, which runs the page, is not on the PATH');
+      return;
+    }
+    expect(
+      '${run.stdout}'.trim(),
+      'crate 7 | ui/initialize, ui/notifications/initialized',
+      reason: '${run.stderr}',
+    );
   });
 
   test("a form's submit reaches the app's handlers but loads no page", () {

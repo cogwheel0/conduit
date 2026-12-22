@@ -27,6 +27,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         markAllConversationsReadOffered,
         markAllConversationsReadRetryable,
         markConversationUnread,
+        moveOpenWebUiConversation,
         isChatStreamingProvider,
         openWebUiChatActionAllowedProvider,
         selectChatBranch,
@@ -80,6 +81,8 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart'
+    show requestCompletionSubmitted;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -1403,8 +1406,7 @@ final class ChatsService {
       await renameLibreChatConversation(_container, id, trimmed);
       return _refresh();
     }
-    // Refused while signed out, as the other Open WebUI writes here are.
-    _api;
+    _refuseSignedOut();
     final bool current;
     try {
       // In the chat's lock, so a save of the chat under way cannot put back
@@ -1547,11 +1549,11 @@ final class ChatsService {
     for (final id in request.chatIds) {
       refuseOtherAccountsChat(_container, id);
     }
+    final account = AccountScope.capture(_container);
     final lookups = <Future<String>?>[
       for (final id in request.chatIds) _moved(id),
     ];
     if (lookups.any((lookup) => lookup != null)) {
-      final account = AccountScope.capture(_container);
       final ids = await Future.wait(<Future<String>>[
         for (var i = 0; i < lookups.length; i++)
           lookups[i] ?? Future<String>.value(request.chatIds[i]),
@@ -1561,6 +1563,7 @@ final class ChatsService {
     }
     final failed = <String>[];
     for (final id in request.chatIds.toSet()) {
+      account.require('the next chat was changed');
       try {
         switch (request.action) {
           case BulkChatAction.archive:
@@ -1570,7 +1573,7 @@ final class ChatsService {
           case BulkChatAction.delete:
             await _deleteConversation(id);
           case BulkChatAction.move:
-            await _api.moveConversationToFolder(id, request.folderId);
+            await _moveToFolder(id, request.folderId);
             await _afterEnvelopeChange(id);
         }
       } on Object catch (error) {
@@ -1866,14 +1869,14 @@ final class ChatsService {
   }
 
   void _refuseWhileAnswering(String chatId) {
-    if (turns?.isRunning(chatId) ?? false) {
-      throw RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: const <String, String>{'reason': 'responseRunning'},
-        debugMessage: 'that chat is still answering',
-      );
-    }
+    if (turns?.isRunning(chatId) ?? false) throw _responseRunning;
   }
+
+  static const RpcError _responseRunning = RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: <String, String>{'reason': 'responseRunning'},
+    debugMessage: 'that chat is still answering',
+  );
 
   /// A branch operation the core refused, as the windows read it: the core's
   /// reason in `args.reason`.
@@ -2474,7 +2477,15 @@ final class ChatsService {
       await locks.runExclusive(current, () async {
         account.require('compacting the chat');
         _refuseWhileAnswering(chatId);
-        if ((await database.outboxDao.pendingForChat(current)).isNotEmpty ||
+        final pending = await database.outboxDao.pendingForChat(current);
+        // One the server has accepted waits only for its answer, unless a Stop
+        // reached it: that one is only still to be settled here.
+        if (pending.any(
+          (op) => requestCompletionSubmitted(op.payload, unstopped: true),
+        )) {
+          throw _responseRunning;
+        }
+        if (pending.isNotEmpty ||
             await database.outboxDao.hasUnconfirmedUpdate(current)) {
           throw const RpcError(
             code: ConduitErrorCodes.conflict,
@@ -2502,13 +2513,7 @@ final class ChatsService {
           wait: _compactWait,
         );
       } on DioException catch (error) {
-        if (error.response?.statusCode == 409) {
-          throw const RpcError(
-            code: ConduitErrorCodes.conflict,
-            args: <String, String>{'reason': 'responseRunning'},
-            debugMessage: 'that chat is still answering',
-          );
-        }
+        if (error.response?.statusCode == 409) throw _responseRunning;
         if (error.response != null || !sameAccount()) {
           throw RpcError(
             code: ConduitErrorCodes.serverError,
@@ -2912,15 +2917,22 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
-    final account = AccountScope.capture(_container);
-    await _api.moveConversationToFolder(request.chatId, request.folderId);
-    _onOpenChat(
-      request.chatId,
-      account,
-      (open) => open.copyWith(folderId: request.folderId),
-    );
+    await _moveToFolder(request.chatId, request.folderId);
     await _afterEnvelopeChange(request.chatId);
     return _refresh();
+  }
+
+  Future<void> _moveToFolder(String id, String? folderId) async {
+    _refuseSignedOut();
+    try {
+      await moveOpenWebUiConversation(_container, id, folderId);
+    } on OpenWebUiAccountChangedException {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'account'},
+        debugMessage: 'the account changed before the chat was moved',
+      );
+    }
   }
 
   /// The chat's link: made, or updated to the chat as it is now
@@ -3162,6 +3174,13 @@ final class ChatsService {
       canPublish: state?.canPublish ?? false,
       audienceOffered: state?.audienceOffered ?? false,
     );
+  }
+
+  /// Refuses as [_api] does while signed out. While the server's
+  /// configuration is read again there is no client either: the core waits
+  /// for that one.
+  void _refuseSignedOut() {
+    if (!_container.read(activeServerProvider).isLoading) _api;
   }
 
   ApiService get _api {

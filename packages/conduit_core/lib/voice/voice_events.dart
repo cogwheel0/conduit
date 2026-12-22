@@ -10,16 +10,55 @@ library;
 /// A transcript update from the recognizer: the text so far, and whether the
 /// recognizer considers it finished.
 class VoiceTranscriptEvent {
-  const VoiceTranscriptEvent({required this.text, required this.isFinal});
+  const VoiceTranscriptEvent({
+    required this.text,
+    required this.isFinal,
+    this.stillCaption = false,
+  });
 
   final String text;
   final bool isFinal;
+
+  /// Final only because the caption stood still: the recognizer never said
+  /// the sentence was over. It comes later than a recognizer's own final, and
+  /// may stop anywhere in what was said.
+  final bool stillCaption;
 }
 
 /// Thrown when Android's on-device speech recognizer fails while Power saving
 /// mode is active, so the voice-call UI can explain the likely cause.
 final class VoiceInputPowerSaveException implements Exception {
   const VoiceInputPowerSaveException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Thrown when a call or a dictation is refused the microphone.
+final class VoiceInputMicrophoneRefusedException implements Exception {
+  const VoiceInputMicrophoneRefusedException();
+
+  @override
+  String toString() => 'Microphone permission denied.';
+}
+
+/// Thrown when the system refused this device's recognizer speech
+/// recognition.
+final class VoiceInputSpeechRefusedException implements Exception {
+  const VoiceInputSpeechRefusedException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Thrown when neither this device nor the chat's server can recognize
+/// speech with the current settings.
+final class VoiceInputUnavailableException implements Exception {
+  const VoiceInputUnavailableException(this.message);
 
   final String message;
 

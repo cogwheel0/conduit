@@ -241,7 +241,12 @@ impl OnboardingView {
             }
             Step::Hermes if self.hermes.is_none() => {
                 let stores = self.stores.clone();
-                self.hermes = Some(cx.new(|cx| HermesView::new(stores, true, window, cx)));
+                let host = cx.weak_entity();
+                self.hermes = Some(cx.new(|cx| {
+                    let mut form = HermesView::new(stores, true, window, cx);
+                    form.host = Some(host);
+                    form
+                }));
             }
             Step::LibreChat => {
                 self.librechat.update(cx, |l, cx| {

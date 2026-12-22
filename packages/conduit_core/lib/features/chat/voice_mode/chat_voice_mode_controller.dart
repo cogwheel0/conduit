@@ -9,7 +9,6 @@ library;
 
 import 'dart:async';
 import 'dart:collection';
-import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
@@ -45,12 +44,16 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 export 'package:conduit_core/voice/voice_session.dart';
 export 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
+
+/// A turn the recognizer, or its standing caption, ended.
+typedef _FinalTranscript = ({String text, bool stillCaption});
 
 final class _ChatVoiceModeStartCancelled implements Exception {
   const _ChatVoiceModeStartCancelled();
@@ -71,6 +74,10 @@ final class _ChatVoiceModeFailure implements Exception {
 ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
   _ChatVoiceModeFailure(:final kind) => kind,
   VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
+  VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
+  VoiceInputSpeechRefusedException() =>
+    ChatVoiceModeError.speechRecognitionDenied,
   _ => ChatVoiceModeError.other,
 };
 
@@ -179,6 +186,9 @@ class _ChatVoiceModeServiceLifecycleGate {
 class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   static const int _maxEmptyTranscriptRestarts = 4;
   static const int _emptyTranscriptBaseDelayMs = 250;
+
+  /// Counts listens begun again, and what cancels one: a pause or a mute.
+  int _listenAttempt = 0;
   static const int _emptyTranscriptMaxDelayMs = 2000;
   static const Duration _backgroundKeepAliveInterval = Duration(minutes: 5);
 
@@ -187,6 +197,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// last word, Android after its own end-of-speech silence of up to about
   /// 2 s, and the result then has to arrive.
   static const Duration _finishedReplyEchoWindow = Duration(seconds: 3);
+
+  /// The same for a still caption, which Android's bridge ends only after
+  /// 2.5 s (`STILL_CAPTION_MS`).
+  static const Duration _stillCaptionEchoWindow = Duration(seconds: 4);
 
   Future<void> _serial = Future<void>.value();
   int _token = 0;
@@ -258,7 +272,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   bool _assistantFinalizationDeferred = false;
   String? _pendingPausedAssistantText;
   String? _pendingPausedAssistantFinalText;
-  final Queue<String> _pendingFinalTranscripts = Queue<String>();
+  final Queue<_FinalTranscript> _pendingFinalTranscripts = Queue();
   String? _lastSubmittedTranscript;
   bool _stoppingFromCallKit = false;
   bool _sendingTranscript = false;
@@ -269,7 +283,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// The last chunks of a reply the recognizer heard play out, and when they
   /// stop counting as its echo.
   List<String> _finishedReplyChunks = const <String>[];
-  DateTime? _finishedReplyEchoUntil;
+  DateTime? _finishedReplyAt;
   RealtimeCallBlock? _realtimeBlock;
   bool _realtimeAudioMissing = false;
 
@@ -552,10 +566,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             );
           }
           if (!await input.checkPermissions()) {
-            throw const _ChatVoiceModeFailure(
-              ChatVoiceModeError.microphoneDenied,
-              'Microphone permission denied.',
-            );
+            throw const VoiceInputMicrophoneRefusedException();
           }
           if (lostOwnership()) return;
           cancelIfRequested();
@@ -929,6 +940,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _pausedDuringSpeech =
           state.phase == ChatVoiceModePhase.speaking || state.isSpeaking;
       _pausedDuringAssistantTurn = wasAwaitingAssistant;
+      ++_listenAttempt;
       await _cancelListening();
       await _audioSessionCoordinator?.endResponseWaitCapture();
       if (_disposed) return;
@@ -976,7 +988,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      await _startListening(token);
+      await _listenAgain(token);
     });
   }
 
@@ -1021,6 +1033,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (!state.isMuted) {
         final token = _token;
         final phaseBeforeMute = state.phase;
+        ++_listenAttempt;
         try {
           final keepAssistantAlive =
               _awaitingAssistant && state.phase != ChatVoiceModePhase.paused;
@@ -1054,15 +1067,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
                 keepAssistantAlive && _awaitingAssistant && _mutedDuringSpeech,
             intensity: 0,
           );
-        } catch (error, stackTrace) {
-          if (!_isCurrent(token)) return;
-          DebugLogger.error(
-            'mute-background-audio-failed',
-            scope: 'chat/voice_mode',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          await _fail(error.toString(), token, _errorKindOf(error));
+        } catch (error, stack) {
+          await _failWith('mute-background-audio-failed', error, stack, token);
         }
         return;
       }
@@ -1104,7 +1110,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         isMuted: false,
         clearErrorMessage: true,
       );
-      await _startListening(_token);
+      await _listenAgain(_token);
     });
   }
 
@@ -1171,7 +1177,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (state.canStopSpeaking) {
         state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
         if (!state.isMuted && state.phase != ChatVoiceModePhase.paused) {
-          await _startListening(token);
+          await _listenAgain(token);
         }
       }
     });
@@ -1445,6 +1451,18 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     await background.setExternalAudioSessionOwner(false);
   }
 
+  /// Every listen of a call after its first, which [start] answers for. One
+  /// that cannot begin ends the call, unless it is no longer the current one.
+  Future<void> _listenAgain(int token) async {
+    final attempt = ++_listenAttempt;
+    try {
+      await _startListening(token);
+    } catch (error, stackTrace) {
+      if (attempt != _listenAttempt) return;
+      await _failWith('listen-failed', error, stackTrace, token);
+    }
+  }
+
   Future<void> _startListening(
     int token, {
     void Function()? beforeAcceptingTranscripts,
@@ -1453,6 +1471,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
+    final attempt = _listenAttempt;
     final input = _voiceInput!;
     final transferResponseCaptureToLocalStt = input.willUseNativeLocalStt;
     if (!transferResponseCaptureToLocalStt) {
@@ -1480,14 +1499,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         bufferedErrorStackTrace ??= stackTrace;
         return;
       }
-      if (!_isCurrent(token)) return;
-      DebugLogger.error(
-        'listen-failed',
-        scope: 'chat/voice_mode',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      unawaited(_fail(error.toString(), token, _errorKindOf(error)));
+      unawaited(_failWith('listen-failed', error, stackTrace, token));
     }
 
     void onTranscriptDone() {
@@ -1509,7 +1521,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
     if (!_isCurrent(token)) return;
     await _audioSessionCoordinator?.configureForListening();
-    if (!_isCurrent(token)) return;
+    if (!_isCurrent(token) || attempt != _listenAttempt) return;
 
     _currentTranscript = '';
     state = state.copyWith(
@@ -1557,16 +1569,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
     });
 
-    final startupError = bufferedError;
-    if (startupError != null) {
-      final stackTrace = bufferedErrorStackTrace ?? StackTrace.current;
-      DebugLogger.error(
-        'listen-failed',
-        scope: 'chat/voice_mode',
-        error: startupError,
-        stackTrace: stackTrace,
+    if (bufferedError case final error?) {
+      Error.throwWithStackTrace(
+        error,
+        bufferedErrorStackTrace ?? StackTrace.current,
       );
-      Error.throwWithStackTrace(startupError, stackTrace);
     }
 
     beforeAcceptingTranscripts?.call();
@@ -1593,21 +1600,27 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
     if (event.isFinal) {
       _inBackground(
-        _handleFinalTranscript(event.text, token),
+        _handleFinalTranscript(
+          (text: event.text, stillCaption: event.stillCaption),
+          token,
+        ),
         'final-transcript',
       );
     }
   }
 
-  Future<void> _handleFinalTranscript(String text, int token) async {
+  Future<void> _handleFinalTranscript(_FinalTranscript heard, int token) async {
     if (!_isCurrent(token) ||
         state.isMuted ||
         state.phase == ChatVoiceModePhase.paused) {
       return;
     }
 
-    final transcript = text.trim();
-    if (transcript.isEmpty) {
+    final transcript = (
+      text: heard.text.trim(),
+      stillCaption: heard.stillCaption,
+    );
+    if (transcript.text.isEmpty) {
       return;
     }
 
@@ -1634,14 +1647,14 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
 
     _emptyTranscriptRestarts = 0;
-    await _handleFinalTranscript(transcript, token);
+    await _handleFinalTranscript((text: transcript, stillCaption: false), token);
   }
 
   Future<void> _drainFinalTranscripts(
-    String initialTranscript,
+    _FinalTranscript initial,
     int token,
   ) async {
-    var transcript = initialTranscript;
+    var heard = initial;
 
     while (true) {
       if (!_isCurrent(token) ||
@@ -1650,12 +1663,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
+      final transcript = heard.text;
       if (transcript == _lastSubmittedTranscript) {
         final pending = _takePendingFinalTranscript();
         if (pending == null) {
           return;
         }
-        transcript = pending;
+        heard = pending;
         continue;
       }
 
@@ -1672,8 +1686,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           return;
         }
         if (assistantActive
-            ? _isEchoOfSpeech(transcript)
-            : _isEchoOfFinishedReply(transcript)) {
+            ? _isEchoOfSpeech(heard)
+            : _isEchoOfFinishedReply(heard)) {
           DebugLogger.info(
             'barge-in-echo-ignored',
             scope: 'chat/voice_mode',
@@ -1696,73 +1710,63 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
 
       final pending = _takePendingFinalTranscript();
-      if (pending == null || pending == transcript) {
+      if (pending == null || pending.text == transcript) {
         return;
       }
-      transcript = pending;
+      heard = pending;
     }
   }
 
-  /// Whether [transcript] is the reply coming back through the microphone.
+  /// Whether [heard] is the reply coming back through the microphone.
   ///
   /// Where the platform cancels no echo (Android before 13 listens through
   /// the recognizer's own microphone), a reply on the loudspeaker is heard
-  /// and transcribed. It is compared with the chunk being spoken and the one
-  /// before it, since the recognizer finishes an utterance after a pause.
-  bool _isEchoOfSpeech(String transcript) {
+  /// and transcribed.
+  bool _isEchoOfSpeech(_FinalTranscript heard) {
     final index = _activeAssistantSpeechChunkIndex;
     final chunks = _assistantSpeechChunks;
     if (index < 0 || index >= chunks.length) return false;
-    return _isEchoOf(
-      transcript,
-      chunks.sublist(index > 0 ? index - 1 : 0, index + 1),
+    return isReplyEcho(
+      heard.text,
+      chunks.sublist(0, index + 1),
+      playing: true,
+      stillCaption: heard.stillCaption,
     );
   }
 
-  /// Whether [transcript] is the end of the reply that just played. A
-  /// recognizer that listened through it finalizes its last sentence only
-  /// after the silence that follows, once playback has ended.
-  bool _isEchoOfFinishedReply(String transcript) {
-    final until = _finishedReplyEchoUntil;
-    if (until == null || !clock.now().isBefore(until)) {
-      _finishedReplyChunks = const <String>[];
-      _finishedReplyEchoUntil = null;
+  /// Whether [heard] is the end of the reply that just played. A recognizer
+  /// that listened through it finalizes its last sentence only after the
+  /// silence that follows, once playback has ended.
+  bool _isEchoOfFinishedReply(_FinalTranscript heard) {
+    final window = heard.stillCaption
+        ? _stillCaptionEchoWindow
+        : _finishedReplyEchoWindow;
+    final finishedAt = _finishedReplyAt;
+    if (finishedAt == null ||
+        !clock.now().isBefore(finishedAt.add(window))) {
       return false;
     }
-    return _isEchoOf(transcript, _finishedReplyChunks);
+    return isReplyEcho(
+      heard.text,
+      _finishedReplyChunks,
+      playing: false,
+      stillCaption: heard.stillCaption,
+    );
   }
 
-  /// Whether [transcript] reads as [spoken], the chunks just played, oldest
-  /// first. A few words could as well be the caller repeating the reply, so
-  /// they count only as the whole end of one of those chunks: an echo is
-  /// finalized after the pause that ends a sentence.
-  bool _isEchoOf(String transcript, List<String> spoken) {
-    final heard = _speechWords(transcript);
-    if (heard.isEmpty) return false;
-    if (heard.length <= _shortEchoWords) {
-      return spoken.any((chunk) => _endsWithWords(_speechWords(chunk), heard));
-    }
-    return _isEcho(heard, _speechWords(spoken.join(' ')));
-  }
-
-  void _enqueuePendingFinalTranscript(String transcript) {
-    final pending = transcript.trim();
-    if (pending.isEmpty || pending == _lastSubmittedTranscript) {
-      return;
-    }
-    if (_pendingFinalTranscripts.isNotEmpty &&
-        _pendingFinalTranscripts.last == pending) {
+  void _enqueuePendingFinalTranscript(_FinalTranscript pending) {
+    if (pending.text == _lastSubmittedTranscript ||
+        (_pendingFinalTranscripts.isNotEmpty &&
+            _pendingFinalTranscripts.last.text == pending.text)) {
       return;
     }
     _pendingFinalTranscripts.addLast(pending);
   }
 
-  String? _takePendingFinalTranscript() {
+  _FinalTranscript? _takePendingFinalTranscript() {
     while (_pendingFinalTranscripts.isNotEmpty) {
-      final pending = _pendingFinalTranscripts.removeFirst().trim();
-      if (pending.isNotEmpty && pending != _lastSubmittedTranscript) {
-        return pending;
-      }
+      final pending = _pendingFinalTranscripts.removeFirst();
+      if (pending.text != _lastSubmittedTranscript) return pending;
     }
     return null;
   }
@@ -1785,7 +1789,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     );
     await Future<void>.delayed(Duration(milliseconds: delayMs));
     if (_isCurrent(token) && state.phase == ChatVoiceModePhase.listening) {
-      await _startListening(token);
+      await _listenAgain(token);
     }
   }
 
@@ -1842,7 +1846,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _assistantSpeechChunks = const <String>[];
       _activeAssistantSpeechChunkIndex = -1;
       _finishedReplyChunks = const <String>[];
-      _finishedReplyEchoUntil = null;
+      _finishedReplyAt = null;
 
       state = state.copyWith(
         phase: ChatVoiceModePhase.sending,
@@ -1869,14 +1873,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _handleAssistantContentChanged();
       _handleChatMessagesChanged(ref.read(chatMessagesProvider));
     } catch (error, stackTrace) {
-      if (!_isCurrent(token)) return;
-      DebugLogger.error(
-        'send-failed',
-        scope: 'chat/voice_mode',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      await _fail(error.toString(), token, _errorKindOf(error));
+      await _failWith('send-failed', error, stackTrace, token);
     }
   }
 
@@ -2004,7 +2001,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _pausedDuringAssistantTurn = false;
 
     if (!_awaitingAssistant) {
-      await _startListening(token);
+      await _listenAgain(token);
       return;
     }
 
@@ -2012,15 +2009,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       await _audioSessionCoordinator?.beginResponseWaitCapture(
         callKitCallId: _activeCallId,
       );
-    } catch (error, stackTrace) {
-      if (!_isCurrent(token)) return;
-      DebugLogger.error(
-        'resume-background-audio-failed',
-        scope: 'chat/voice_mode',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      await _fail(error.toString(), token, _errorKindOf(error));
+    } catch (error, stack) {
+      await _failWith('resume-background-audio-failed', error, stack, token);
       return;
     }
     if (!_isCurrent(token)) return;
@@ -2098,11 +2088,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     // of the reply can still come back as a transcript.
     final heardReply = _transcriptSub != null && _voiceInput!.isListening;
     _finishedReplyChunks = heardReply
-        ? _lastSpokenChunks(playedOut: playedOut)
+        ? _spokenChunks(playedOut: playedOut)
         : const <String>[];
-    _finishedReplyEchoUntil = heardReply
-        ? clock.now().add(_finishedReplyEchoWindow)
-        : null;
+    _finishedReplyAt = heardReply ? clock.now() : null;
     _assistantSpeechChunks = const <String>[];
     _activeAssistantSpeechChunkIndex = -1;
     _assistantMessageIdsBeforeTurn = <String>{};
@@ -2118,7 +2106,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
-    await _startListening(token);
+    await _listenAgain(token);
   }
 
   Set<String> _currentAssistantMessageIds() {
@@ -2194,6 +2182,22 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _transcriptSub = null;
     await _intensitySub?.cancel();
     _intensitySub = null;
+  }
+
+  Future<void> _failWith(
+    String event,
+    Object error,
+    StackTrace stackTrace,
+    int token,
+  ) async {
+    if (!_isCurrent(token)) return;
+    DebugLogger.error(
+      event,
+      scope: 'chat/voice_mode',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    await _fail(error.toString(), token, _errorKindOf(error));
   }
 
   Future<void> _fail(
@@ -2487,18 +2491,18 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _assistantSpeechChunks = const <String>[];
     _activeAssistantSpeechChunkIndex = -1;
     _finishedReplyChunks = const <String>[];
-    _finishedReplyEchoUntil = null;
+    _finishedReplyAt = null;
   }
 
   /// The last two chunks played: the reply's last two once it [playedOut],
   /// or up to the one that was playing when it stopped.
-  List<String> _lastSpokenChunks({required bool playedOut}) {
+  List<String> _spokenChunks({required bool playedOut}) {
     final chunks = _assistantSpeechChunks;
     final index = _activeAssistantSpeechChunkIndex;
     final end = playedOut || index < 0 || index >= chunks.length
         ? chunks.length
         : index + 1;
-    return chunks.sublist(math.max(0, end - 2), end);
+    return chunks.sublist(0, end);
   }
 
   void _replaceSocketBackgroundLease(SocketService? socket) {
@@ -2658,52 +2662,4 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       await callKit?.endCall(callId);
     } catch (_) {}
   }
-}
-
-final _speechWordPattern = RegExp(
-  r"[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*",
-  unicode: true,
-);
-
-/// [text]'s words, lower case, without punctuation, as recognizers write them.
-List<String> _speechWords(String text) => _speechWordPattern
-    .allMatches(text.toLowerCase())
-    .map((match) => match[0]!.replaceAll('’', "'"))
-    .toList(growable: false);
-
-/// Transcripts this short count as echo only as the end of a chunk.
-const _shortEchoWords = 3;
-
-/// Whether [words] ends with [tail].
-bool _endsWithWords(List<String> words, List<String> tail) {
-  if (tail.length > words.length) return false;
-  final offset = words.length - tail.length;
-  for (var i = 0; i < tail.length; i++) {
-    if (words[offset + i] != tail[i]) return false;
-  }
-  return true;
-}
-
-/// Whether [heard] reads as a run of [spoken]: one word in four may be
-/// misheard, dropped or added, as a recognizer does with speech it hears
-/// through a loudspeaker. Three words or fewer must match exactly.
-bool _isEcho(List<String> heard, List<String> spoken) {
-  if (heard.isEmpty || spoken.isEmpty) return false;
-  // Word edit distance from [heard] to the closest run of [spoken] (Sellers):
-  // a run may start and end anywhere, so the first row and the minimum over
-  // the last row are free.
-  var previous = List<int>.filled(spoken.length + 1, 0);
-  for (var i = 1; i <= heard.length; i++) {
-    final current = List<int>.filled(spoken.length + 1, i);
-    for (var j = 1; j <= spoken.length; j++) {
-      final substitution =
-          previous[j - 1] + (heard[i - 1] == spoken[j - 1] ? 0 : 1);
-      current[j] = math.min(
-        substitution,
-        math.min(previous[j], current[j - 1]) + 1,
-      );
-    }
-    previous = current;
-  }
-  return previous.reduce(math.min) <= heard.length ~/ 4;
 }

@@ -8,6 +8,7 @@ import 'package:conduit_core/features/notes/services/audio_recording_service.dar
 import 'package:conduit_core/voice/capture_ports.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/voice/voice_capture.dart';
+import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
@@ -17,6 +18,8 @@ typedef _Row = Map<String, dynamic>;
 
 class _Speech extends Fake implements NativeSpeechPort {
   Object? startError;
+  final events = StreamController<NativeSttEvent>.broadcast();
+  bool available = true;
 
   @override
   bool get isSupportedPlatform => true;
@@ -24,7 +27,7 @@ class _Speech extends Fake implements NativeSpeechPort {
   Future<NativeSttAvailability> checkAvailability({
     String? localeId,
     bool allowOnlineFallback = false,
-  }) async => const NativeSttAvailability(available: true);
+  }) async => NativeSttAvailability(available: available);
   @override
   Future<NativeSttLocales> getLocales({String? deviceLocaleId}) async =>
       const NativeSttLocales(locales: []);
@@ -38,7 +41,7 @@ class _Speech extends Fake implements NativeSpeechPort {
     bool emitAudio = false,
   }) async {
     if (startError case final error?) throw error;
-    return StreamController<NativeSttEvent>.broadcast().stream;
+    return events.stream;
   }
   @override
   Future<void> stopListening() async {}
@@ -140,6 +143,89 @@ void main() {
     capture.speech.startError = null;
     await capture.beginListening();
     expect(capture.isListening, isTrue);
+  });
+
+  test('a call is told which turns ended only on a still caption', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    final heard = <(String, bool)>[];
+    (await capture.beginListeningEvents()).listen(
+      (event) => heard.add((event.text, event.stillCaption)),
+    );
+    for (final still in [true, false]) {
+      capture.speech.events.add(
+        NativeSttEvent.fromMap({
+          'type': 'result',
+          'text': 'two blue kites',
+          'final': true,
+          'stillCaption': still,
+        }),
+      );
+    }
+    await pumpEventQueue();
+    expect(heard, [('two blue kites', true), ('two blue kites', false)]);
+  });
+
+  for (final unavailable in [false, true]) {
+    test('a call or a dictation whose recognizer '
+        '${unavailable ? 'is missing' : 'is refused as it starts'} is told so, '
+        'not that nothing was heard', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new));
+      addTearDown(capture.dispose);
+      final refused = StateError('Speech recognition was not granted');
+      capture.speech
+        ..available = !unavailable
+        ..startError = refused;
+      final reason = unavailable
+          ? isA<VoiceInputUnavailableException>()
+          : same(refused);
+
+      await expectLater(capture.beginListeningEvents(), throwsA(reason));
+      await expectLater(
+        await capture.beginListening(),
+        emitsInOrder([emitsError(reason), emitsDone]),
+      );
+      expect(capture.isListening, isFalse);
+      expect(container.read(recorderOwnershipProvider).use, isNull);
+    });
+  }
+
+  test('a start that is cancelled does not throw why an earlier one failed, '
+      'and one that failed itself still does', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    final refused = StateError('Speech recognition was not granted');
+    capture.speech.startError = refused;
+    await expectLater(capture.beginListeningEvents(), throwsA(same(refused)));
+
+    final grant = Completer<bool>();
+    capture.permission = grant.future;
+    final starting = capture.beginListeningEvents();
+    await pumpEventQueue();
+    await capture.stopListening();
+    grant.complete(true);
+    await starting;
+
+    await expectLater(capture.beginListeningEvents(), throwsA(same(refused)));
+  });
+
+  test('a listen refused the microphone names it', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    capture.permission = Future.value(false);
+
+    await expectLater(
+      capture.beginListeningEvents(),
+      throwsA(isA<VoiceInputMicrophoneRefusedException>()),
+    );
   });
 
   test(
