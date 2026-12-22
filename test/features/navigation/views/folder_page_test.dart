@@ -38,7 +38,11 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -847,11 +851,14 @@ void main() {
     FlutterError.onError = originalFlutterErrorOnError;
   });
 
-  // A file taken for Hermes, sent with another model, is refused before the
-  // folder's draft gives way to a new chat: the user stays here with it.
-  testWidgets(
-    'a send refused for a file taken for Hermes stays in the folder',
-    (tester) async {
+  // A file taken for Hermes and sent with another model, or one Hermes cannot
+  // read, is refused before the folder's draft gives way to a new chat: the
+  // user stays here with it.
+  for (final toHermes in [false, true]) {
+    testWidgets('a send refused for its file stays in the folder: '
+        '${toHermes ? 'one Hermes cannot read' : 'one taken for Hermes'}', (
+      tester,
+    ) async {
       final originalErrorWidgetBuilder = ErrorWidget.builder;
       final originalFlutterErrorOnError = FlutterError.onError;
       addTearDown(() async {
@@ -861,31 +868,37 @@ void main() {
       });
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      const image = 'data:image/png;base64,AQID';
-      final prepared = markHermesFile(
-        FileUploadState(
-          file: File('/folder-test/chart.png'),
-          fileName: 'chart.png',
-          fileSize: 3,
-          progress: 1,
-          status: FileUploadStatus.completed,
-          fileId: image,
-          isImage: true,
-          base64DataUrl: image,
-        ),
+      final refused = FileUploadState(
+        file: File('/folder-test/chart.png'),
+        fileName: 'chart.png',
+        fileSize: 3,
+        progress: 1,
+        status: FileUploadStatus.completed,
+        fileId: toHermes ? 'server-file' : 'data:image/png;base64,AQID',
+        isImage: true,
       );
+      if (!toHermes) markHermesFile(refused);
       final container = _createContainer(
         folders: const [Folder(id: 'work', name: 'Work')],
         api: _ProjectApi(null, const {}),
         isAuthenticated: true,
         database: db,
-        extraOverrides: [attachedFilesProvider.overrideWith(_Tray.new)],
+        selectedModel: toHermes ? hermesSyntheticModel() : null,
+        extraOverrides: [
+          attachedFilesProvider.overrideWith(_Tray.new),
+          if (toHermes) ...[
+            hermesConfigProvider.overrideWith(_HermesConfig.new),
+            hermesApiServiceProvider.overrideWithValue(
+              HermesApiService(config: _hermesConfig, dio: Dio()),
+            ),
+          ],
+        ],
       );
       addTearDown(container.dispose);
       await tester.pumpWidget(_buildHarnessFromContainer(container));
       await tester.pumpAndSettle();
       // Attached once the folder's fresh draft is open, as a pick would be.
-      (container.read(attachedFilesProvider.notifier) as _Tray).put(prepared);
+      (container.read(attachedFilesProvider.notifier) as _Tray).put(refused);
       await tester.pump();
 
       final composer = tester.widget<ModernChatInput>(
@@ -902,13 +915,17 @@ void main() {
         '/folder/work',
       );
       expect(find.byType(ModernChatInput), findsOneWidget);
-      expect(find.text(kHermesFilesOnlyForHermesModelsMessage), findsOneWidget);
+      final reason = toHermes
+          ? const HermesAttachmentsUnsupportedException().message
+          : kHermesFilesOnlyForHermesModelsMessage;
+      expect(find.text(reason), findsOneWidget);
+      expect(container.read(attachedFilesProvider), [same(refused)]);
       final chats = await tester.runAsync(
         () => db.chatsDao.watchChatList().first,
       );
       expect(chats!.where((chat) => chat.id.startsWith('local:')), isEmpty);
-    },
-  );
+    });
+  }
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.
@@ -3238,6 +3255,16 @@ class _FakeOptimizedStorageService extends Fake
 /// The composer's tray, holding a file that was picked and uploaded elsewhere.
 class _Tray extends AttachedFilesNotifier {
   void put(FileUploadState file) => state = [...state, file];
+}
+
+const _hermesConfig = HermesConfig(
+  enabled: true,
+  baseUrl: 'https://hermes.example.test',
+);
+
+class _HermesConfig extends HermesConfigController {
+  @override
+  HermesConfig build() => _hermesConfig;
 }
 
 class _Epoch extends Notifier<Object> {

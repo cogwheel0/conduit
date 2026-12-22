@@ -661,6 +661,23 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     return committed.future;
   }
 
+  void _retireSentFiles(
+    MediaUploadController media,
+    MediaAttachmentOwnershipSnapshot files,
+  ) => unawaited(
+    media.retireAttachmentOwnership(files).catchError((
+      Object error,
+      StackTrace stackTrace,
+    ) {
+      DebugLogger.error(
+        'sent-attachment-cleanup-failed',
+        scope: 'navigation/folder',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }),
+  );
+
   /// Sends [text] as a new chat in this folder, with [sentFiles], the
   /// composer's files taken for it, or else the tray's uploaded files now.
   Future<chat.ChatSendPlaceholderHandle?> _handleComposerSend(
@@ -707,19 +724,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       void retireSentFilesOnce() {
         if (retiredSentFiles) return;
         retiredSentFiles = true;
-        unawaited(
-          mediaUploadController.retireAttachmentOwnership(files).catchError((
-            Object error,
-            StackTrace stackTrace,
-          ) {
-            DebugLogger.error(
-              'sent-attachment-cleanup-failed',
-              scope: 'navigation/folder',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }),
-        );
+        _retireSentFiles(mediaUploadController, files);
       }
 
       final uploadedFileIds = files.attachments
@@ -741,6 +746,13 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         states: files.attachments,
       );
       chat.refuseContextNotTaken(container, chat: null);
+      if (sendingModel != null) {
+        chat.ensureHermesSendSupportsAttachments(
+          selectedModel: sendingModel,
+          attachments: uploadedFileIds,
+          contextAttachments: const [],
+        );
+      }
       ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
@@ -814,6 +826,9 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       // Hermes or nowhere.
       if (mounted) showHermesFilesRefused(context, error.reason);
       return null;
+    } on chat.HermesAttachmentsUnsupportedException catch (error) {
+      if (mounted) showHermesFileUnsupported(context, error);
+      return null;
     } on ChatContextNotTakenException {
       if (mounted) showChatContextNotTaken(context);
       return null;
@@ -855,9 +870,6 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     final container = ProviderScope.containerOf(context, listen: false);
 
     try {
-      final mediaUploadController = container.read(
-        mediaUploadControllerProvider,
-      );
       final uploadedFileIds = files.attachments
           .where(
             (file) =>
@@ -901,19 +913,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         },
       );
 
-      unawaited(
-        mediaUploadController.retireAttachmentOwnership(files).catchError((
-          Object error,
-          StackTrace stackTrace,
-        ) {
-          DebugLogger.error(
-            'sent-attachment-cleanup-failed',
-            scope: 'navigation/folder',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }),
-      );
+      _retireSentFiles(media, files);
       return handles.first;
     } on chat.ComparisonAdmissionException catch (error) {
       if (mounted) {

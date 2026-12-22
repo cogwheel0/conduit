@@ -839,6 +839,30 @@ void main() {
     expect(container.read(attachedFilesProvider), [same(image)]);
   });
 
+  testPage('a Hermes send with a server file says why, keeping both', (
+    tester,
+  ) async {
+    const done = FileUploadStatus.completed;
+    final file = _upload('pond.txt', status: done, fileId: 'server-file');
+    final container = await compareOnPage(
+      tester,
+      ordinarySend: true,
+      newChat: true,
+      model: hermesSyntheticModel(),
+      overrides: [
+        attachedFilesProvider.overrideWith(() => _Tray([file])),
+        hermesConfigProvider.overrideWith(_DesktopHermesConfig.new),
+        hermesApiServiceProvider.overrideWithValue(_NoNewSessionDesktopApi()),
+      ],
+    );
+
+    const refused = HermesAttachmentsUnsupportedException();
+    expect(find.text(refused.message), findsOneWidget);
+    expect(composerText(tester), 'compare this');
+    expect(container.read(attachedFilesProvider), [same(file)]);
+    expect(container.read(chatMessagesProvider), isEmpty);
+  });
+
   // LibreChat cannot use Open WebUI's notes: the core refuses the send before
   // anything is written. The page said nothing, so Send looked dead.
   testPage('a LibreChat send with a note says why it is not sent, keeping both', (
@@ -1063,45 +1087,6 @@ void main() {
       expect(container.read(attachedFilesProvider), [same(photo)]);
     },
   );
-}
-
-FileUploadState _dataImageUpload(String name) {
-  final dataUrl = 'data:image/png;base64,${base64Encode([1, 2, 3])}';
-  return FileUploadState(
-    file: File('${Directory.systemTemp.path}/sendpath-$name'),
-    fileName: name,
-    fileSize: 3,
-    progress: 1,
-    status: FileUploadStatus.completed,
-    fileId: dataUrl,
-    isImage: true,
-    base64DataUrl: dataUrl,
-  );
-}
-
-FileUploadState _upload(
-  String name, {
-  required FileUploadStatus status,
-  String? fileId,
-}) => FileUploadState(
-  file: File('${Directory.systemTemp.path}/sendpath-$name'),
-  fileName: name,
-  fileSize: 1,
-  progress: status == FileUploadStatus.completed ? 1 : 0.5,
-  status: status,
-  fileId: fileId,
-);
-
-/// The composer's tray, starting with [initial].
-class _Tray extends AttachedFilesNotifier {
-  _Tray(this.initial);
-
-  final List<FileUploadState> initial;
-
-  @override
-  List<FileUploadState> build() => initial;
-
-  void put(FileUploadState file) => state = [...state, file];
 }
 
 class _Conversations extends Conversations {

@@ -1,3 +1,5 @@
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show HermesAttachmentsUnsupportedException;
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:flutter/widgets.dart';
 
@@ -19,6 +21,19 @@ void showHermesFilesRefused(BuildContext context, HermesFilesRefusal reason) {
   AdaptiveSnackBar.show(
     context,
     message: hermesFilesRefusedMessage(AppLocalizations.of(context)!, reason),
+    type: AdaptiveSnackBarType.error,
+  );
+}
+
+/// Says why a send to Hermes was refused for a file Hermes cannot read; the
+/// draft and its files stay.
+void showHermesFileUnsupported(
+  BuildContext context,
+  HermesAttachmentsUnsupportedException error,
+) {
+  AdaptiveSnackBar.show(
+    context,
+    message: error.message,
     type: AdaptiveSnackBarType.error,
   );
 }

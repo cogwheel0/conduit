@@ -266,8 +266,9 @@ class HermesAttachmentsUnsupportedException implements Exception {
 }
 
 /// Rejects attachment identities that cannot be resolved locally by Conduit.
-/// OpenWebUI file/context ids must never leak into the Hermes request.
-@visibleForTesting
+/// OpenWebUI file/context ids must never leak into the Hermes request. A
+/// caller that leaves its page to send (a folder's new chat) asks before it
+/// goes.
 void ensureHermesSendSupportsAttachments({
   required Model selectedModel,
   required List<String>? attachments,

@@ -2114,6 +2114,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // Refused before anything was written; the draft and its files stay.
       if (mounted) showHermesFilesRefused(context, error.reason);
       return false;
+    } on HermesAttachmentsUnsupportedException catch (error) {
+      if (mounted) showHermesFileUnsupported(context, error);
+      return false;
     } on ComparisonAdmissionException catch (error) {
       // Refused before anything was written; the composer text is still there
       // for the user to adjust and try again.
