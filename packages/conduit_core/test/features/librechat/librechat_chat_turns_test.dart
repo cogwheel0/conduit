@@ -1448,6 +1448,8 @@ void main() {
           ('told only an open question', [snapshot([question])], _saved, reconcile, _saved),
           ('told a text', [snapshot([text])], 'Anew', reconcile, 'Anew'),
           ('told a text, then stopped', [snapshot([text])], 'Anew', ending(null, aborted: true), 'Anew'),
+          ('told a text, then only its agent', [snapshot([text]), only, agent], 'Anew', reconcile, 'Anew'),
+          ('told a text, then only its agent, then failed', [snapshot([text]), only, agent], 'Anew', failed, 'Anew'),
           ('told a text, then empty', [snapshot([text])], 'Anew', ending([]), ''),
           ('told a text, then stopped empty', [snapshot([text])], 'Anew', ending([], aborted: true), ''),
           ('told reasoning', [snapshot([thought])], 'On reflection', reconcile, 'On reflection'),

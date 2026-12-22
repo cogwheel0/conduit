@@ -1026,12 +1026,14 @@ Future<void> _runLibreChatTurn(
     confirmAssistant(update.responseMessageId);
     materialize();
     if (update.parts.isEmpty) return;
+    // Parts with nothing to show replace nothing, neither a saved reply nor
+    // what was streamed before a reconnect.
+    final shown = run.assistant!;
+    if ((shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty) &&
+        !holdsAnswer(update.parts)) {
+      return;
+    }
     if (lastParts == null) {
-      final shown = run.assistant!;
-      if ((shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty) &&
-          !holdsAnswer(update.parts)) {
-        return;
-      }
       // The live answer is all in its text until it ends.
       updateAssistant((message) => message.copyWith(output: null));
     }
