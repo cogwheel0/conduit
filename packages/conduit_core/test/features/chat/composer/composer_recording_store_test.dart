@@ -41,6 +41,9 @@ void main() {
 
     await check(writer.close()).throws<StateError>();
     check(said).equals(2);
+    // Stopping dictation closes it a second time.
+    await check(writer.close()).throws<StateError>();
+    check(said).equals(2);
     fails = false;
     await writer.flush();
     check(writer.savedBytes).equals(2);
