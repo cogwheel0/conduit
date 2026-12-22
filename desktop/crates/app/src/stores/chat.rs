@@ -1381,6 +1381,18 @@ impl ChatStore {
             .is_some_and(|m| m.role == "assistant" && m.queued.is_some())
     }
 
+    /// The newest answer only waits to be sent, and nothing is being written:
+    /// it is streaming still, but there is nothing to stop. Over once the
+    /// daemon has a reply of this account's to stop (`queue.stop`), which it
+    /// says as the answer goes out.
+    pub fn answer_waits(&self) -> bool {
+        self.answer_queued()
+            && !self.queue.stop
+            && !self.awaiting
+            && !self.live.as_ref().is_some_and(LiveTurn::streaming)
+            && !self.companions.iter().any(LiveTurn::streaming)
+    }
+
     /// `queue.get`: the chat's queue as the daemon has it now.
     pub fn refresh_queue(&mut self, cx: &mut Context<Self>) {
         if self.temporary {
@@ -3056,7 +3068,7 @@ impl ChatStore {
     // ── State ───────────────────────────────────────────────────────────
 
     /// An answer is being written, or one is on its way (Stop shows
-    /// instead of Send).
+    /// instead of Send, unless [`Self::answer_waits`]).
     pub fn is_streaming(&self) -> bool {
         self.awaiting
             || self.live.as_ref().is_some_and(LiveTurn::streaming)
@@ -8984,6 +8996,42 @@ mod tests {
         // Without the daemon's offer (its request failed for good, say),
         // Send sends.
         assert!(!offered(false, cx));
+    }
+
+    /// An answer in the outbox still counts as one being written, but there is
+    /// nothing to stop until the daemon says it goes out (`queue.stop`), which
+    /// may be before the chat is read again.
+    #[gpui_kit::test]
+    fn an_answer_waits_until_the_daemon_can_stop_it(cx: &mut TestAppContext) {
+        let waits = |stored: ChatResult, stop: bool, cx: &mut TestAppContext| {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::ChatsGet>(stored);
+            let (store, _) = open(&daemon, "c1", cx);
+            cx.run_until_parked();
+            store.update(cx, |s, cx| {
+                let mut queue = empty_queue("c1".into());
+                (queue.offer, queue.answering, queue.stop) = (true, true, stop);
+                s.on_event(&Event::QueueChanged(queue), cx);
+            });
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert!(s.is_streaming() && s.queue_offered());
+                s.answer_waits()
+            })
+        };
+        let answer = |queued: bool| {
+            let mut answer = message("a1", "assistant", "");
+            answer.streaming = true;
+            answer.queued = queued.then(QueuedCompletionDto::default);
+            chat("c1", vec![message("u1", "user", "hi"), answer])
+        };
+        assert!(waits(answer(true), false, cx), "in the outbox");
+        assert!(!waits(answer(true), true, cx), "going out");
+        assert!(!waits(answer(false), true, cx), "being written");
+        assert!(
+            !waits(answer(false), false, cx),
+            "another person's, in a shared chat"
+        );
     }
 
     #[gpui_kit::test]
