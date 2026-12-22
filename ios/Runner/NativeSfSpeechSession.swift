@@ -1,7 +1,7 @@
 import AVFoundation
 import Speech
 
-final class SFSpeechNativeSttSession: NativeSttSession {
+final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private static let segmentFinalizationDelay: TimeInterval = 1.2
 
   private let localeId: String?
@@ -33,7 +33,8 @@ final class SFSpeechNativeSttSession: NativeSttSession {
   )
   private let stateQueueKey = DispatchSpecificKey<UInt8>()
   private let engineMutationGate = NativeSttResourceMutationGate()
-  private let startupCompletion = NativeSttShutdownCompletion()
+  let startupCompletion = NativeSttShutdownCompletion()
+  let callAudioReady = NativeSttShutdownCompletion()
   private let shutdownCompletion = NativeSttShutdownCompletion()
 
   init(
@@ -63,18 +64,7 @@ final class SFSpeechNativeSttSession: NativeSttSession {
     cleanupForDeinit()
   }
 
-  func start() async throws {
-    do {
-      try await performStart()
-      startupCompletion.complete()
-    } catch {
-      startupCompletion.complete()
-      await stop()
-      throw error
-    }
-  }
-
-  private func performStart() async throws {
+  func prepare() async throws -> SFSpeechRecognizer {
     guard await requestSpeechAuthorization() else {
       throw NSError(
         domain: "NativeSttBridge",
@@ -92,7 +82,10 @@ final class SFSpeechNativeSttSession: NativeSttSession {
     }
     try await Self.requestMicrophonePermission()
     try checkActive()
+    return recognizer
+  }
 
+  func startCapture(_ recognizer: SFSpeechRecognizer) async throws {
     guard engineMutationGate.begin() else { throw CancellationError() }
     defer { engineMutationGate.end() }
     try withActiveResourceMutation {
@@ -359,6 +352,7 @@ final class SFSpeechNativeSttSession: NativeSttSession {
 
   private func beginStopping() -> Bool {
     engineMutationGate.close()
+    callAudioReady.complete()
     lifecycleLock.lock()
     defer { lifecycleLock.unlock() }
     guard !stopped else { return false }

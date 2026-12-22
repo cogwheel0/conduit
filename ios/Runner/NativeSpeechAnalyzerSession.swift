@@ -15,7 +15,12 @@ enum NativeSttSpeechAnalyzer {
 }
 
 @available(iOS 26.0, *)
-final class SpeechAnalyzerSttSession: NativeSttSession {
+final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
+  struct Preparation {
+    let transcriber: DictationTranscriber
+    let analyzer: SpeechAnalyzer
+  }
+
   private let localeId: String?
   private let preserveAudioSession: Bool
   private let emitPartialResults: Bool
@@ -40,7 +45,8 @@ final class SpeechAnalyzerSttSession: NativeSttSession {
   )
   private let audioConversionQueueKey = DispatchSpecificKey<UInt8>()
   private let engineMutationGate = NativeSttResourceMutationGate()
-  private let startupCompletion = NativeSttShutdownCompletion()
+  let startupCompletion = NativeSttShutdownCompletion()
+  let callAudioReady = NativeSttShutdownCompletion()
   private let shutdownCompletion = NativeSttShutdownCompletion()
   private let finishNotificationLock = NSLock()
   private var didNotifyFinished = false
@@ -81,20 +87,7 @@ final class SpeechAnalyzerSttSession: NativeSttSession {
     return await AssetInventory.status(forModules: [transcriber]) != .unsupported
   }
 
-  func start() async throws {
-    do {
-      try await performStart()
-      startupCompletion.complete()
-    } catch {
-      // Publish the end of startup before joining stop; an external stop may
-      // already be waiting to make its final rollback pass.
-      startupCompletion.complete()
-      await stop()
-      throw error
-    }
-  }
-
-  private func performStart() async throws {
+  func prepare() async throws -> Preparation {
     let requestedLocale = try await Self.requiredSupportedLocale(localeId: localeId)
     try checkActive()
     let transcriber = Self.makeTranscriber(locale: requestedLocale)
@@ -126,6 +119,13 @@ final class SpeechAnalyzerSttSession: NativeSttSession {
     try checkActive()
     try await Self.requestMicrophonePermission()
     try checkActive()
+    return Preparation(transcriber: transcriber, analyzer: analyzer)
+  }
+
+  func startCapture(_ preparation: Preparation) async throws {
+    let transcriber = preparation.transcriber
+    let analyzer = preparation.analyzer
+    let modules: [any SpeechModule] = [transcriber]
 
     // Hold engine mutation admission before the first input-node access. Voice
     // processing and format discovery can mutate AVAudioEngine internally;
@@ -414,6 +414,7 @@ final class SpeechAnalyzerSttSession: NativeSttSession {
 
   private func beginStopping() -> (shouldStop: Bool, hadTap: Bool) {
     engineMutationGate.close()
+    callAudioReady.complete()
     audioLifecycleLock.lock()
     defer { audioLifecycleLock.unlock() }
     guard !stopped else { return (false, false) }

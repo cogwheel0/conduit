@@ -12,6 +12,46 @@ protocol NativeSttSession: AnyObject {
   func stop() async
 }
 
+/// A recognizer, started in two halves so that a CallKit call's audio can
+/// come up between them.
+protocol NativeSttRecognizerSession: NativeSttSession {
+  associatedtype Preparation
+
+  /// Marks the end of startup, however it ended.
+  var startupCompletion: NativeSttShutdownCompletion { get }
+
+  /// Ends the wait for the call's audio. Stopping the session completes it.
+  var callAudioReady: NativeSttShutdownCompletion { get }
+
+  /// Everything that needs no microphone.
+  func prepare() async throws -> Preparation
+
+  /// Reads the input's format and starts the engine.
+  func startCapture(_ preparation: Preparation) async throws
+}
+
+extension NativeSttRecognizerSession {
+  /// [waitForCallAudio] runs before the first access to the microphone: an
+  /// engine that starts before CallKit has activated the call's audio can stay
+  /// silent for good (#1725).
+  func start(
+    waitForCallAudio: (NativeSttShutdownCompletion) async -> Void
+  ) async throws {
+    do {
+      let preparation = try await prepare()
+      await waitForCallAudio(callAudioReady)
+      try await startCapture(preparation)
+      startupCompletion.complete()
+    } catch {
+      // Publish the end of startup before joining stop; an external stop may
+      // already be waiting to make its final rollback pass.
+      startupCompletion.complete()
+      await stop()
+      throw error
+    }
+  }
+}
+
 /// A one-shot completion shared by every caller joining an in-progress stop.
 /// `stopped` closes audio admission, while this latch marks the later point at
 /// which queued conversion, analyzer teardown, and audio-session release have
@@ -652,6 +692,12 @@ final class NativeCallKitCallOwnership {
     return activation
   }
 
+  var hasActiveCall: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return activeCallId != nil
+  }
+
   func isActive(_ callId: String) -> Bool {
     guard let normalized = Self.normalize(callId) else { return false }
     lock.lock()
@@ -1069,6 +1115,16 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
     let analyzerEmit: ([String: Any]) -> Void = { [weak self] event in
       self?.emit(event, token: analyzerEventToken)
     }
+    // Only a call's recognizer runs in CallKit's audio session; dictation
+    // activates its own.
+    let waitForCallAudio: (NativeSttShutdownCompletion) async -> Void = {
+      [responseWaitCaptureOwner, callKitCallOwnership] ready in
+      guard preserveAudioSession, callKitCallOwnership.hasActiveCall else { return }
+      await responseWaitCaptureOwner.waitForCallKitAudio(
+        ready,
+        timeoutNanoseconds: Self.callKitActivationTimeoutNanoseconds
+      )
+    }
     var speechAnalyzerFailure: Error?
 
     if #available(iOS 26.0, *) {
@@ -1098,7 +1154,7 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
           return NativeSttAvailability.unavailable("Speech recognition start was cancelled")
         }
         do {
-          try await speechAnalyzerSession.start()
+          try await speechAnalyzerSession.start(waitForCallAudio: waitForCallAudio)
         } catch {
           eventDeliveryGate.deactivate(analyzerEventToken)
           let shutdown = lifecycle.retireIfCurrent(
@@ -1168,7 +1224,7 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
         return NativeSttAvailability.unavailable("Speech recognition start was cancelled")
       }
       do {
-        try await fallbackSession.start()
+        try await fallbackSession.start(waitForCallAudio: waitForCallAudio)
       } catch {
         eventDeliveryGate.deactivate(fallbackEventToken)
         let shutdown = lifecycle.retireIfCurrent(

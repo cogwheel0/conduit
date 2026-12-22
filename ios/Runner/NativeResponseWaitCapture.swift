@@ -199,6 +199,7 @@ final class NativeResponseWaitCaptureOwner {
   private var request: Request?
   private var installedSession: InstalledSession?
   private var callKitAudioActive = false
+  private var callKitAudioWaiters: [NativeSttShutdownCompletion] = []
 
   init(
     lifecycle: NativeSttLifecycleState,
@@ -344,6 +345,8 @@ final class NativeResponseWaitCaptureOwner {
   func callKitDidActivate() {
     lock.lock()
     callKitAudioActive = true
+    let waiters = callKitAudioWaiters
+    callKitAudioWaiters = []
     var completedAttempt: (Request, StartOutcome)?
     if let current = request, current.ready {
       completedAttempt = (current, startIfEligibleLocked(current))
@@ -352,6 +355,36 @@ final class NativeResponseWaitCaptureOwner {
     if let (current, outcome) = completedAttempt {
       _ = resolveStartOutcome(outcome, request: current)
     }
+    waiters.forEach { $0.complete() }
+  }
+
+  /// Returns once CallKit has activated the call's audio, or [ready] is
+  /// completed by its owner. After the timeout it returns as well: a
+  /// recognizer that starts early may still hear, one that never starts can't.
+  func waitForCallKitAudio(
+    _ ready: NativeSttShutdownCompletion,
+    timeoutNanoseconds: UInt64
+  ) async {
+    guard addCallKitAudioWaiter(ready) else { return }
+    if await !ready.wait(timeoutNanoseconds: timeoutNanoseconds) {
+      print("NativeSttBridge: CallKit did not activate the call's audio in time")
+    }
+    removeCallKitAudioWaiter(ready)
+  }
+
+  /// False when the call's audio is active already.
+  private func addCallKitAudioWaiter(_ ready: NativeSttShutdownCompletion) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard !callKitAudioActive else { return false }
+    callKitAudioWaiters.append(ready)
+    return true
+  }
+
+  private func removeCallKitAudioWaiter(_ ready: NativeSttShutdownCompletion) {
+    lock.lock()
+    callKitAudioWaiters.removeAll { $0 === ready }
+    lock.unlock()
   }
 
   func callKitDidDeactivate() {
