@@ -81,8 +81,8 @@ final class LibreChatTurnFinished extends LibreChatTurnUpdate {
   final bool aborted;
 
   /// Following gave up after [LibreChatTurnRunner.maxReconnects] dropped
-  /// connections: the server may still be writing the reply, so nothing
-  /// says it finished.
+  /// connections, and the server did not say it is still writing the reply:
+  /// nothing says the reply finished either.
   final bool lostTrack;
 }
 
@@ -100,17 +100,23 @@ final class LibreChatTurnFailed extends LibreChatTurnUpdate {
 ///
 /// A generation runs on the server whether or not anyone listens, so a
 /// subscription that drops is picked up again with `resume`, which starts
-/// from the server's snapshot. When following fails for good, the turn
-/// ends as [LibreChatTurnFinished] without a frame: the server still saves
-/// the reply, so fetching the conversation recovers it.
+/// from the server's snapshot. Once [maxReconnects] tries in a row brought
+/// nothing new, the server is asked before each further one whether it still
+/// writes the reply. When it does not, or cannot say, the turn ends as
+/// [LibreChatTurnFinished] without a frame: the server still saves the
+/// reply, so fetching the conversation recovers it.
 final class LibreChatTurnRunner {
   LibreChatTurnRunner(
     this._streams, {
     this.maxReconnects = 5,
     Future<void> Function(Duration delay)? sleep,
     CancelToken? cancelToken,
-  }) : _sleep = sleep ?? Future<void>.delayed,
-       _cancelToken = cancelToken;
+  }) : assert(maxReconnects > 0),
+       _sleep = sleep ?? Future<void>.delayed,
+       _cancelToken = cancelToken {
+    // Once here: a listener added by each wait would stay on the token.
+    cancelToken?.whenCancel.then((_) => endWait());
+  }
 
   final LibreChatStreamClient _streams;
   final int maxReconnects;
@@ -121,6 +127,34 @@ final class LibreChatTurnRunner {
   final CancelToken? _cancelToken;
 
   bool get _cancelled => _cancelToken?.isCancelled ?? false;
+
+  /// Ends the wait under way between two tries.
+  Completer<void>? _waiting;
+
+  /// Whether the next wait is passed over: it was ended before it began.
+  bool _skipsWait = false;
+
+  /// Tries the stream again without waiting, now or, while a request is
+  /// still out, after it: the turn was stopped, say, and its end is there
+  /// to read.
+  void endWait() {
+    final waiting = _waiting;
+    if (waiting == null) {
+      _skipsWait = true;
+    } else if (!waiting.isCompleted) {
+      waiting.complete();
+    }
+  }
+
+  Future<void> _wait(Duration delay) async {
+    if (_skipsWait) {
+      _skipsWait = false;
+      return;
+    }
+    final waiting = _waiting = Completer<void>();
+    await Future.any<void>([_sleep(delay), waiting.future]);
+    _waiting = null;
+  }
 
   /// Starts [request] and follows it to the end. Throws what
   /// [LibreChatStreamClient.start] throws when the server will not take it.
@@ -159,11 +193,15 @@ final class LibreChatTurnRunner {
           resume: resumeNext,
           cancelToken: _cancelToken,
         )) {
+          if (event is LibreChatStreamSync) {
+            yield* Stream.fromIterable(_snapshot(reducer, event));
+            continue;
+          }
           final changed = reducer.apply(event);
           // Only the reply moving on earns back the retry budget: a resume
           // snapshot comes first on every reconnect, so a stream that sends
           // one and drops would otherwise retry forever.
-          if (changed && event is! LibreChatStreamSync) failures = 0;
+          if (changed) failures = 0;
           switch (event) {
             case LibreChatStreamCreated(:final userMessage):
               yield LibreChatTurnCreated(userMessage);
@@ -187,23 +225,10 @@ final class LibreChatTurnRunner {
                 illegalRequest: event.isIllegalRequest,
               );
               return;
-            case LibreChatStreamSync():
-              final userMessage = reducer.userMessage;
-              if (userMessage != null) yield LibreChatTurnCreated(userMessage);
-              if (reducer.pendingAction != null) {
-                yield LibreChatTurnPaused(reducer.pendingAction!);
-              } else {
-                yield const LibreChatTurnPauseCleared();
-              }
-              final title = reducer.title;
-              if (title != null) yield LibreChatTurnTitled(title);
-              if (changed) yield _progress(reducer);
             default:
               if (changed) yield _progress(reducer);
           }
         }
-      } on LibreChatSessionExpiredException {
-        rethrow;
       } on LibreChatApiException catch (error) {
         if (_cancelled) return;
         DebugLogger.warning(
@@ -211,11 +236,8 @@ final class LibreChatTurnRunner {
           scope: 'librechat/turn',
           data: {'status': error.statusCode},
         );
-        // A refusal (a ban, a permission taken away) is not a dropped
-        // connection: asking again only repeats it, and the reply cannot
-        // be shown as finished when it was never followed.
-        if (_isRefusal(error.statusCode)) {
-          yield LibreChatTurnFailed(error.message);
+        if (_refusal(error) case final refused?) {
+          yield refused;
           return;
         }
       } on DioException catch (error) {
@@ -237,17 +259,102 @@ final class LibreChatTurnRunner {
       if (_cancelled) return;
       // The subscription ended without a final frame: the connection
       // dropped, or the server closed a paused stream. Pick it up again.
-      failures++;
-      if (failures > maxReconnects) {
-        yield LibreChatTurnFinished(
-          conversationId: conversationId,
-          lostTrack: true,
+      if (failures < maxReconnects) {
+        failures++;
+      } else {
+        // A long think or tool call sends nothing, and a proxy that drops
+        // quiet connections can use up every try while the reply goes on.
+        var status = const <String, dynamic>{};
+        try {
+          status = await _streams.status(
+            conversationId,
+            cancelToken: _cancelToken,
+          );
+        } on LibreChatApiException catch (error) {
+          if (_cancelled) return;
+          DebugLogger.warning(
+            'status-failed',
+            scope: 'librechat/turn',
+            data: {'status': error.statusCode},
+          );
+          if (_refusal(error) case final refused?) {
+            yield refused;
+            return;
+          }
+        }
+        if (_cancelled) return;
+        // Active proves nothing unless both sides name the generation: it
+        // may be a newer turn's.
+        if (status['active'] != true ||
+            generationCreatedAt == null ||
+            status['createdAt'] != generationCreatedAt) {
+          yield LibreChatTurnFinished(
+            conversationId: conversationId,
+            lostTrack: true,
+          );
+          return;
+        }
+        // The stream may never get as far as its snapshot, and the run may
+        // wait for the user: the status carries the same one.
+        final snapshot = status['resumeState'];
+        yield* Stream.fromIterable(
+          _snapshot(
+            reducer,
+            LibreChatStreamSync(
+              resumeState: {
+                if (snapshot is Map) ...Map<String, dynamic>.from(snapshot),
+                'pendingAction': status['pendingAction'],
+              },
+              pendingEvents: const [],
+            ),
+          ),
         );
-        return;
       }
-      await _sleep(Duration(milliseconds: 500 * (1 << (failures - 1))));
+      await _wait(Duration(milliseconds: 500 * (1 << (failures - 1))));
+      if (_cancelled) return;
       resumeNext = true;
     }
+  }
+
+  /// What [sync], from the stream or a status, tells anew. A pause, a title
+  /// and the reply are passed on only when they changed: the same ones come
+  /// with every try, and the user may have answered or renamed since.
+  static Iterable<LibreChatTurnUpdate> _snapshot(
+    LibreChatStreamReducer reducer,
+    LibreChatStreamSync sync,
+  ) sync* {
+    final replyId = reducer.responseMessageId;
+    final titled = reducer.title;
+    final paused = reducer.pendingAction;
+    final changed = reducer.apply(sync);
+    final userMessage = reducer.userMessage;
+    if (userMessage != null) yield LibreChatTurnCreated(userMessage);
+    final action = reducer.pendingAction;
+    final actionId = action?['actionId'];
+    if (action != null &&
+        (actionId == null || actionId != paused?['actionId'])) {
+      yield LibreChatTurnPaused(action);
+    } else if (action == null && paused != null) {
+      yield const LibreChatTurnPauseCleared();
+    }
+    final title = reducer.title;
+    if (title != null && title != titled) yield LibreChatTurnTitled(title);
+    if (changed || reducer.responseMessageId != replyId) {
+      yield _progress(reducer);
+    }
+  }
+
+  /// How the turn ends when a request that follows it failed with [error],
+  /// or null when asking again can still help. An ended session is thrown.
+  ///
+  /// A refusal (a ban, a permission taken away) is not a dropped connection:
+  /// asking again only repeats it, and the reply cannot be shown as finished
+  /// when it was never followed.
+  static LibreChatTurnFailed? _refusal(LibreChatApiException error) {
+    if (error is LibreChatSessionExpiredException) throw error;
+    return _isRefusal(error.statusCode)
+        ? LibreChatTurnFailed(error.message)
+        : null;
   }
 
   /// A client error the server would give again: any 4xx but 408 (timed

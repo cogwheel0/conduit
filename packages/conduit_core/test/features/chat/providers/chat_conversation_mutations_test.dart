@@ -2475,14 +2475,8 @@ void main() {
       });
     });
 
-    test('an unscoped id stamps the share id onto a colliding '
-        'on-device active chat', () async {
-      // BUG-SHAPED: shareConversation matches the active chat with
-      // conversationMatchesScopedId instead of the storage-aware
-      // _activeConversationMatchesSelection used by pin/archive. An unscoped
-      // id therefore matches a direct-local active chat, so an on-device
-      // conversation that was never shared ends up carrying the server's
-      // share id, while the list update lands on the Open WebUI row.
+    test('an unscoped id shares the Open WebUI chat, not a colliding '
+        'on-device active one', () async {
       final api = _MutationApi()..shareIdResult = 'share-xyz';
       final container = containerWith(
         pulls: <String>[],
@@ -2510,7 +2504,7 @@ void main() {
         expect(api.shareCalls, ['collision']);
         final active = container.read(activeConversationProvider)!;
         expect(isDirectLocalConversation(active), isTrue);
-        expect(active.shareId, 'share-xyz');
+        expect(active.shareId, isNull);
         expect(
           listedFor(container, _openWebUiScoped('collision')).shareId,
           'share-xyz',

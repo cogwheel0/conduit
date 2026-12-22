@@ -1150,6 +1150,76 @@ void main() {
     expect(scoped.read(activeConversationProvider), isNull);
   });
 
+  test('a move is stored with the chat, over a pull that read it '
+      'before', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.chatsDao.upsertEnvelopeStub(
+      id: 'srv-chat',
+      title: 'Seed swap',
+      createdAt: 1,
+      updatedAt: 1,
+      folderId: const Value('folder-old'),
+    );
+    final owui = NotingOwuiApi();
+    addTearDown(owui.dispose);
+    final scoped = ProviderContainer(
+      overrides: [
+        syncEngineProvider.overrideWith(() => engine),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
+        currentUserProvider2.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        appDatabaseProvider.overrideWithValue(db),
+        apiServiceProvider.overrideWithValue(owui),
+      ],
+    );
+    addTearDown(scoped.dispose);
+    final service = ChatsService(scoped, now: () => now);
+
+    for (final (folder, move) in [
+      (
+        'folder-one',
+        () => service.move(
+          const MoveChat(chatId: 'srv-chat', folderId: 'folder-one'),
+        ),
+      ),
+      (
+        'folder-two',
+        () => service.bulk(
+          const BulkChats(
+            chatIds: ['srv-chat'],
+            action: BulkChatAction.move,
+            folderId: 'folder-two',
+          ),
+        ),
+      ),
+    ]) {
+      final readAt = db.chatsDao.beginServerRead();
+      await move();
+
+      expect((await db.chatsDao.getChat('srv-chat'))!.folderId, folder);
+      await scoped.read(chatLocksProvider).runExclusive(
+        'srv-chat',
+        () => db.chatsDao.mergeServerChat(
+          readAt: readAt,
+          server: ChatBlobMapper.blobToRows(
+            chatId: 'srv-chat',
+            blob: const {'title': 'Seed swap'},
+            title: 'Seed swap',
+            folderId: 'folder-old',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        ),
+      );
+      expect((await db.chatsDao.getChat('srv-chat'))!.folderId, folder);
+    }
+    expect(owui.toggles, ['move srv-chat', 'move srv-chat']);
+  });
+
   // Macroscope 4652079206: a pin that waited for the chat while another
   // account took over went to that account, and was noted in its database.
   test('an Open WebUI pin or archive stays with the account that asked for '

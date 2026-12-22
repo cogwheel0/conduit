@@ -45,6 +45,7 @@ use crate::shell::sso::{self, DashboardOutcome};
 use crate::stores::Stores;
 use crate::stores::hermes_admin;
 use crate::views::forms::{self, HeaderRow};
+use crate::views::hermes::{is_plain_http, plain_http_question};
 use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::words;
@@ -803,14 +804,7 @@ impl HermesConnectionSheet {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
-        let l = cx.l10n().clone();
-        let spec = SheetSpec::new(
-            l.direct_mcp_insecure_credentials_title(),
-            l.hermes_insecure_credentials_message(),
-            l.direct_mcp_insecure_credentials_confirm(),
-            l.cancel(),
-        );
-        let ask = present_sheet(window, spec, cx);
+        let ask = present_sheet(window, plain_http_question(cx.l10n()), cx);
         let handle = window.window_handle();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if !ask.await {
@@ -1415,10 +1409,6 @@ fn put_in_use(now: HermesConnections, id: &str) -> Result<Option<String>, RpcErr
     } else {
         Err(RpcError::new(ErrorCode::SessionExpired))
     }
-}
-
-fn is_plain_http(e: &RpcError) -> bool {
-    e.args.get("reason").map(String::as_str) == Some("plainHttpConsent")
 }
 
 /// The daemon refused the headers.

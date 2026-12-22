@@ -78,6 +78,8 @@ final class LibreChatRun {
   /// Lets go of the run's hold on the app's running generations; once.
   void Function()? _releaseGeneration;
   void Function()? _settleLocally;
+  /// Has the runner read the stream now, if it waits to try again.
+  void Function()? _endWait;
   StreamSubscription<LibreChatTurnUpdate>? _subscription;
 
   /// Cancels the run's requests in flight: its start and its stream.
@@ -318,6 +320,7 @@ final class LibreChatRunRegistry {
             conversationId,
             generationCreatedAt: run.generationCreatedAt,
           );
+          run._endWait?.call();
         } on LibreChatApiException catch (error) {
           DebugLogger.warning(
             'abort-failed',
@@ -777,6 +780,7 @@ Future<void> _runLibreChatTurn(
     sleep: sleep,
     cancelToken: run._requests,
   );
+  run._endWait = runner.endWait;
   registry._add(run);
   owner.draftMessageId ??= () => run.userMessageId;
   // The account the turn runs for: a chat the server names is listed in its
@@ -978,15 +982,14 @@ Future<void> _runLibreChatTurn(
     }
     // The history the chat opened with already shows the reply (one
     // followed after reopening the chat): that row becomes the live reply,
-    // as far as the run has it, and the placeholder minted for it goes.
+    // with its saved text until the run has some, and the placeholder goes.
     final live = run.assistant!;
-    // A pause the stream reported first (a resumed run replays it before its
-    // progress) is the live reply's, which the saved row does not have:
-    // without it the question or approval would have no card.
+    // A pause told first (a resumed run replays it before its progress) is
+    // the live reply's: the saved row lacks it, and it would have no card.
     final pause = run.pendingAction;
     run.assistant = _withoutPending(
       existing.copyWith(
-        content: live.content,
+        content: live.content.isEmpty ? existing.content : live.content,
         output: live.output,
         isStreaming: live.isStreaming,
         metadata: pause == null
@@ -1009,6 +1012,7 @@ Future<void> _runLibreChatTurn(
   void progress(LibreChatTurnProgress update) {
     confirmAssistant(update.responseMessageId);
     materialize();
+    if (update.parts.isEmpty) return;
     lastParts = update.parts;
     final items = LibreChatMessageMapper.outputItems(
       update.parts,
@@ -1048,7 +1052,8 @@ Future<void> _runLibreChatTurn(
     }
     final last = projector.finish();
     if (last != null) content = last.content;
-    run.assistant = run.assistant!.copyWith(
+    // A question it still waited on ends with it.
+    run.assistant = _withoutPendingAction(run.assistant!).copyWith(
       content: content,
       output: endedItems ?? run.assistant!.output,
       isStreaming: false,
@@ -1061,19 +1066,15 @@ Future<void> _runLibreChatTurn(
       if (last != null) {
         visible.replaceMessageContentById(run.assistantMessageId, last.content);
       }
-      if (endedItems != null) {
-        visible.updateMessageById(
-          run.assistantMessageId,
-          (message) => message.copyWith(output: endedItems),
-        );
-      }
-      if (error != null) {
-        visible.updateMessageById(
-          run.assistantMessageId,
-          (message) =>
-              message.copyWith(error: ChatMessageError(content: error)),
-        );
-      }
+      visible.updateMessageById(
+        run.assistantMessageId,
+        (message) => _withoutPendingAction(message).copyWith(
+          output: endedItems ?? message.output,
+          error: error == null
+              ? message.error
+              : ChatMessageError(content: error),
+        ),
+      );
       visible.finishStreamingMessage(
         run.assistantMessageId,
         ownerConversationId: owner.notifierConversationId,
@@ -1503,14 +1504,14 @@ LibreChatPendingAction? libreChatPendingActionFor(
 
 /// Answers the approval or questions the LibreChat run writing reply
 /// [messageId] paused on, with [decisions] for tool calls or [answers] for
-/// questions. The run carries on on the stream it was already following.
+/// questions: only for pause [actionId], the one the user saw.
 ///
 /// LibreChat resumes only with the settings the turn paused with, so the
 /// body repeats the turn's own request; a turn followed after reopening its
 /// chat never sent one here, and repeats the selected model's instead.
 Future<void> resolveLibreChatPendingAction(
   dynamic ref,
-  String messageId, {
+  String messageId, String? actionId, {
   Map<String, LibreChatToolDecisionInput>? decisions,
   Map<String, String>? answers,
 }) async {
@@ -1522,7 +1523,8 @@ Future<void> resolveLibreChatPendingAction(
   final raw = run?.pendingAction;
   // A run the user stopped takes no answer, though the server has not let
   // it go yet: it would carry on past the Stop.
-  if (run == null || raw == null || streams == null || run._stopRequested) {
+  if (run == null || raw == null || streams == null || run._stopRequested ||
+      raw['actionId'] != actionId) {
     throw StateError('The paused LibreChat reply is no longer running.');
   }
   final answering = run._answering;
@@ -1554,6 +1556,8 @@ Future<void> resolveLibreChatPendingAction(
   } finally {
     if (identical(run._answering?.action, raw)) run._answering = null;
   }
+  // The reply goes on now, not when the runner tries the stream again.
+  run._endWait?.call();
   if (!_sameLibreChatPause(run.pendingAction, raw)) return;
   run.pendingAction = null;
   registry._publishAwaiting();
