@@ -2189,6 +2189,9 @@ impl Window {
                 handle
                     .update(&mut cx, |_, window, cx| {
                         window.active.set(active);
+                        // Conduit patch: a modifier held across a switch of
+                        // windows (Alt+Tab) is not a tap of it.
+                        window.pending_modifier.saw_other_input = true;
                         window.modifiers = window.platform_window.modifiers();
                         window.capslock = window.platform_window.capslock();
                         window
@@ -5914,6 +5917,10 @@ impl Window {
         if self.last_input_modality != old_modality {
             self.refresh();
         }
+        // Conduit patch: a modifier held for a click or the wheel is not a tap.
+        if matches!(event, PlatformInput::MouseDown(_) | PlatformInput::Scroll(_)) {
+            self.pending_modifier.saw_other_input = true;
+        }
 
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
@@ -6358,7 +6365,10 @@ impl Window {
             if self.pending_modifier.modifiers.number_of_modifiers() == 0
                 && event.modifiers.number_of_modifiers() == 1
             {
-                self.pending_modifier.saw_other_input = false
+                // Conduit patch: nor is one that went down while another
+                // window was active, which Windows reports as this one comes
+                // forward, before it is active.
+                self.pending_modifier.saw_other_input = !self.active.get()
             } else if event.modifiers.number_of_modifiers() > 1 {
                 self.pending_modifier.saw_other_input = true
             }

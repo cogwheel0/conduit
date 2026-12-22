@@ -169,6 +169,18 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
     app's `the_palette_is_modal_only_while_open` and
     `the_model_picker_is_modal_only_while_open`.
 
+14. `src/window.rs`, a modifier tapped on its own (`pending_modifier`):
+    a change of the window's active state, a modifier that went down while
+    the window was not active, a mouse press and the wheel each mean it was
+    not a tap, as a key already did.
+
+    Windows keeps Alt+Tab's Tab to itself, so the window hears of Alt
+    alone, and `WM_ACTIVATE` reports a held Alt as newly down before the
+    window is active. Switching windows therefore read as a tap of Alt and
+    opened the desktop app's main menu. Covered by `conduit-components`'
+    `switching_windows_with_alt_tab_leaves_the_menu_shut` and
+    `alt_with_the_mouse_leaves_the_menu_shut`.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.

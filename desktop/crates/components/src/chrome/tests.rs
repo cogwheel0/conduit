@@ -395,6 +395,82 @@ fn a_key_after_an_activation_makes_the_next_alt_the_users(cx: &mut TestAppContex
     assert!(is_open(&host, vcx));
 }
 
+/// Alt+Tab: Windows keeps the Tab to itself, so the window hears of Alt
+/// alone, and reports the modifiers held as it comes forward before GPUI
+/// calls it active. No part of a switch is a tap of Alt; the next tap is.
+#[gpui_kit::test]
+fn switching_windows_with_alt_tab_leaves_the_menu_shut(cx: &mut TestAppContext) {
+    let (host, _, vcx) = open_host(ChromeStyle::Windows, Menu::Rows, true, cx);
+    let (alt, none) = (Modifiers::alt(), Modifiers::none());
+    type Step = Box<dyn Fn(&mut VisualTestContext)>;
+    let keys = |m: Modifiers| -> Step { Box::new(move |vcx| vcx.simulate_modifiers_change(m)) };
+    let leave = || -> Step { Box::new(|vcx| vcx.deactivate_window()) };
+    let come = || -> Step {
+        Box::new(|vcx| {
+            vcx.update(|window, _| window.activate_window());
+            vcx.run_until_parked();
+        })
+    };
+    let mut opened = vec![];
+    for (switch, steps) in [
+        (
+            "away and back, Alt let go here",
+            vec![keys(alt), leave(), keys(alt), come(), keys(none)],
+        ),
+        (
+            "away and back, Alt let go elsewhere",
+            vec![keys(alt), leave(), keys(none), come()],
+        ),
+        (
+            "in from another window",
+            vec![leave(), keys(alt), come(), keys(none)],
+        ),
+        (
+            "in, Alt let go before the window is active",
+            vec![leave(), keys(alt), keys(none), come()],
+        ),
+    ] {
+        for step in steps {
+            step(vcx);
+        }
+        draw(vcx);
+        if is_open(&host, vcx) {
+            opened.push(switch);
+            vcx.simulate_keystrokes("escape");
+            draw(vcx);
+        }
+        assert!(field_focused(&host, vcx), "{switch}: took the focus");
+        for open in [true, false] {
+            vcx.simulate_modifiers_change(alt);
+            vcx.simulate_modifiers_change(none);
+            draw(vcx);
+            assert_eq!(is_open(&host, vcx), open, "{switch}: then a tap of Alt");
+        }
+    }
+    assert!(opened.is_empty(), "opened ☰: {opened:?}");
+}
+
+/// Alt held for a click or a turn of the wheel is not a tap.
+#[gpui_kit::test]
+fn alt_with_the_mouse_leaves_the_menu_shut(cx: &mut TestAppContext) {
+    let (host, _, vcx) = open_host(ChromeStyle::Windows, Menu::Rows, true, cx);
+    let at = point(px(200.), px(200.));
+    vcx.simulate_modifiers_change(Modifiers::alt());
+    vcx.simulate_click(at, Modifiers::alt());
+    vcx.simulate_modifiers_change(Modifiers::none());
+    draw(vcx);
+    assert!(!is_open(&host, vcx), "Alt and a click opened ☰");
+    vcx.simulate_modifiers_change(Modifiers::alt());
+    vcx.simulate_event(gpui_kit::ScrollEvent {
+        position: at,
+        modifiers: Modifiers::alt(),
+        ..Default::default()
+    });
+    vcx.simulate_modifiers_change(Modifiers::none());
+    draw(vcx);
+    assert!(!is_open(&host, vcx), "Alt and the wheel opened ☰");
+}
+
 #[gpui_kit::test]
 fn a_lone_alt_leaves_gnomes_menu_shut(cx: &mut TestAppContext) {
     let (host, _, vcx) = open_host(ChromeStyle::Gnome, Menu::Rows, true, cx);
