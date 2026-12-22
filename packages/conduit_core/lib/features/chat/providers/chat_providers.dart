@@ -302,6 +302,7 @@ part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_completions.dart';
+part 'chat_librechat_pauses.dart';
 part 'chat_librechat_turns.dart';
 part 'chat_message_structure.dart';
 part 'chat_model_controls.dart';
