@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -198,19 +199,6 @@ void main() {
     );
     expect(dataCleared, 1);
     expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
-
-    await resetWebViewCookieHelperForTesting();
-    expect(
-      await WebViewCookieHelper.wipeSignInStore(
-        clearCookiesForTesting: () async => true,
-        clearWebsiteDataForTesting: () async => true,
-      ),
-      isTrue,
-    );
-    // Only a full clear settles what the failed wipe owes, after a restart
-    // too: a later wipe does not clear the shared cache.
-    await SignInStoreMark.read();
-    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
   });
 
   test('an auth WebView opened while a sign-in window\'s wipe is still '
@@ -246,40 +234,206 @@ void main() {
     expect(events, ['website data cleared', 'purged']);
   });
 
-  test('a failed sign-in window wipe is still owed after a restart: the '
-      'first auth WebView purges before it loads, and only then is it '
-      'settled', () async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
-    PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
-    addTearDown(() async {
+  // What the store owes, on disk and in this run, after each thing that can
+  // happen to it. The next auth web view purges whatever is owed first.
+  group('what the sign-in store owes:', () {
+    late Directory dir;
+    setUp(() {
+      dir = SignInStoreMark.debugDirectory!;
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    });
+    tearDown(() async {
       await resetWebViewCookieHelperForTesting();
       PreferencesStore.debugReset();
     });
 
-    expect(
-      await WebViewCookieHelper.wipeSignInStore(
-        clearCookiesForTesting: () async => false,
-        clearWebsiteDataForTesting: () async => true,
-      ),
-      isFalse,
-    );
-    // A restart: the process forgets what it owed; the store does not.
-    await resetWebViewCookieHelperForTesting();
-    await SignInStoreMark.read();
-    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isTrue);
+    String? onDisk() {
+      final file = File('${dir.path}/sign_in_store_in_use');
+      return file.existsSync() ? file.readAsStringSync() : null;
+    }
 
-    var purged = 0;
-    expect(
-      await WebViewCookieHelper.ensurePendingLogoutDataCleared(
+    /// The purges the next auth web view makes, and whether it may load.
+    Future<(int, bool)> nextWebView({bool works = true}) async {
+      var purges = 0;
+      final may = await WebViewCookieHelper.ensurePendingLogoutDataCleared(
         clearAllDataForTesting: () async {
-          purged++;
-          return true;
+          purges++;
+          return works;
         },
+      );
+      return (purges, may);
+    }
+
+    Future<void> after(_Event event) async {
+      switch (event) {
+        case _Event.opened:
+          expect(await WebViewCookieHelper.openSignInWindow(), isTrue);
+        case _Event.closed:
+          WebViewCookieHelper.closeSignInWindow();
+        case _Event.wiped || _Event.cookiesStayed || _Event.dataStayed:
+          expect(
+            await WebViewCookieHelper.wipeSignInStore(
+              clearCookiesForTesting: () async => event != _Event.cookiesStayed,
+              clearWebsiteDataForTesting: () async =>
+                  event != _Event.dataStayed,
+            ),
+            event == _Event.wiped,
+          );
+        case _Event.purged:
+          expect((await nextWebView()).$2, isTrue);
+        case _Event.purgeFailed:
+          // It ran, and the page that asked for it may not load.
+          expect(await nextWebView(works: false), (1, false));
+        case _Event.signOutPurgeFailed:
+          await requestFullWebViewClearForTesting(() async => false);
+        case _Event.writesFail:
+          // Where the file would go is a file itself.
+          SignInStoreMark.debugDirectory = Directory(
+            (File('${dir.path}/blocked')..writeAsStringSync('')).path,
+          );
+        case _Event.writesWork:
+          SignInStoreMark.debugDirectory = dir;
+        case _Event.earlierRecord:
+          PreferencesStore.debugOverride(
+            InMemoryKeyValueStore({PreferenceKeys.webViewFullClearOwed: true}),
+          );
+        case _Event.restarted:
+          // What the process knew is gone; the disk is not.
+          await resetWebViewCookieHelperForTesting();
+      }
+    }
+
+    const failedUnwritten = [
+      _Event.opened,
+      _Event.closed,
+      _Event.writesFail,
+      _Event.cookiesStayed,
+      _Event.writesWork,
+    ];
+    for (final (name, events, disk, purges)
+        in <(String, List<_Event>, String?, int)>[
+          ('a wipe with nothing owed', [_Event.wiped], null, 0),
+          ('a window open', [_Event.opened], 'window', 1),
+          (
+            'a wipe while the window is open',
+            [_Event.opened, _Event.wiped],
+            'window',
+            1,
+          ),
+          (
+            'a wipe once the window closed',
+            [_Event.opened, _Event.closed, _Event.wiped],
+            null,
+            0,
+          ),
+          (
+            'cookies that stayed',
+            [_Event.opened, _Event.closed, _Event.cookiesStayed],
+            'full',
+            1,
+          ),
+          (
+            'website data that stayed',
+            [_Event.opened, _Event.closed, _Event.dataStayed],
+            'full',
+            1,
+          ),
+          ('a wipe that failed with no window', [_Event.dataStayed], 'full', 1),
+          (
+            'a wipe after one that failed',
+            [_Event.opened, _Event.closed, _Event.dataStayed, _Event.wiped],
+            'full',
+            1,
+          ),
+          (
+            'a purge after a wipe that failed',
+            [_Event.dataStayed, _Event.purged],
+            null,
+            0,
+          ),
+          // The full debt could not be written: the window's mark stands for it.
+          ('a failed wipe the disk did not take', failedUnwritten, 'window', 1),
+          (
+            'a wipe after a failed one the disk did not take',
+            [...failedUnwritten, _Event.wiped],
+            'window',
+            1,
+          ),
+          (
+            'a purge after a failed wipe the disk did not take',
+            [...failedUnwritten, _Event.purged],
+            null,
+            0,
+          ),
+          (
+            'a window opened after a purge that settled it all',
+            [_Event.dataStayed, _Event.purged, _Event.opened],
+            'window',
+            1,
+          ),
+          (
+            'a purge that failed after a crash, then a wipe',
+            [_Event.opened, _Event.restarted, _Event.purgeFailed, _Event.wiped],
+            'full',
+            1,
+          ),
+          (
+            'a sign-out purge that failed',
+            [_Event.signOutPurgeFailed],
+            'full',
+            1,
+          ),
+          // An earlier build's record is a full clear owed.
+          ('an earlier record', [_Event.earlierRecord], null, 1),
+          (
+            'a wipe over an earlier record',
+            [_Event.earlierRecord, _Event.wiped],
+            null,
+            1,
+          ),
+          (
+            'a window opened over an earlier record, wiped',
+            [_Event.earlierRecord, _Event.opened, _Event.closed, _Event.wiped],
+            'full',
+            1,
+          ),
+          (
+            'a purge of an earlier record',
+            [_Event.earlierRecord, _Event.purged],
+            null,
+            0,
+          ),
+        ]) {
+      test('$name leaves ${disk ?? 'no mark'} on disk, and $purges to purge '
+          'after a restart', () async {
+        for (final event in events) {
+          await after(event);
+        }
+        expect(onDisk(), disk);
+
+        await after(_Event.restarted);
+        expect(await nextWebView(), (purges, true));
+        // Settled for good, on disk too.
+        expect(onDisk(), isNull);
+        await after(_Event.restarted);
+        expect(await nextWebView(), (0, true));
+      });
+    }
+  });
+
+  // A sign-in window copies the account's proxy cookie into the store; a
+  // missing web view plugin must not throw out of that step, which runs
+  // after the server's sign-in request was begun.
+  test('setting session cookies with no web view plugin reports '
+      'false', () async {
+    debugIsWebViewSupportedOverride = true;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    check(
+      await WebViewCookieHelper.setSessionCookies(
+        'https://chat.example',
+        const {'proxy_session': 'value'},
       ),
-      isTrue,
-    );
-    expect(purged, 1);
-    expect(WebViewCookieHelper.requiresSuccessfulFullClear, isFalse);
+    ).isFalse();
   });
 
   test('only the newest full-clear completion releases its flag', () async {
@@ -373,4 +527,20 @@ void main() {
       },
     );
   });
+}
+
+/// What can happen to the store a sign-in window uses.
+enum _Event {
+  opened,
+  closed,
+  wiped,
+  cookiesStayed,
+  dataStayed,
+  purged,
+  purgeFailed,
+  signOutPurgeFailed,
+  writesFail,
+  writesWork,
+  earlierRecord,
+  restarted,
 }

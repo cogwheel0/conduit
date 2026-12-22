@@ -150,7 +150,7 @@ class WebViewCookieHelper {
   static bool get requiresSuccessfulFullClear =>
       _fullClearRequired ||
       PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true ||
-      (SignInStoreMark.known ?? SignInStoreDebt.none) != SignInStoreDebt.none;
+      (SignInStoreMark.owed ?? SignInStoreDebt.none) != SignInStoreDebt.none;
 
   /// Establishes a successful full-data boundary before a new auth WebView is
   /// created. Ordinary proxy navigation preserves cookies; only a prior failed
@@ -215,8 +215,8 @@ class WebViewCookieHelper {
   }
 
   /// A failed clean-up's debt: only a full clear settles it, in this run
-  /// and on disk. A failed write still leaves this run's flag, and a
-  /// window's own mark stays on disk. Not the incomplete-logout fence: that
+  /// and on disk. A failed write still leaves it owed in this run, and a
+  /// window's own mark on disk. Not the incomplete-logout fence: that
   /// one also keeps saved sign-ins from coming back, which a web view's
   /// leftovers must not do.
   static Future<void> _oweFullClear() async {
@@ -225,9 +225,11 @@ class WebViewCookieHelper {
   }
 
   /// A clean-up worked ([full] when it was a full clear): the store holds
-  /// no sign-in window's data, unless one is open.
+  /// no sign-in window's data, unless one is open. While a full clear is
+  /// owed or on its way, a wipe settles nothing: the mark on disk may be all
+  /// that tells the next run.
   static Future<void> _settleSignInStore({required bool full}) async {
-    if (_openSignInWindows > 0) return;
+    if (_openSignInWindows > 0 || (!full && _fullClearRequired)) return;
     await SignInStoreMark.settle(full: full);
   }
 
@@ -244,7 +246,7 @@ class WebViewCookieHelper {
       final success = await clearAllData();
       if (clearGeneration == _fullClearGeneration) {
         _fullClearRequired = !success;
-        if (success) await _settleSignInStore(full: true);
+        await (success ? _settleSignInStore(full: true) : _oweFullClear());
       }
       return success;
     });
