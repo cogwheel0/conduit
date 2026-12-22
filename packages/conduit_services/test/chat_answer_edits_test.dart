@@ -6,12 +6,15 @@ import 'dart:io';
 
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show selectedTerminalIdProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
         activeChatIdsProvider,
         activeConversationProvider,
+        isManualModelSelectionProvider,
         loadConversationProvider,
         selectedModelProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
@@ -271,6 +274,12 @@ void main() {
             model: 'kiln-model',
           ),
         );
+    // Picked by hand in this chat, on its own terminal.
+    runtime.container.read(selectedTerminalIdProvider.notifier).set('north');
+    runtime.container.read(isManualModelSelectionProvider.notifier).set(true);
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(agent, allowHidden: true);
     final activeSame = (await chats.get(chatId))!;
     expect(activeSame.messages.first.questionActions, isNot(contains('edit')));
     expect(activeSame.messages.last.answer?.canRegenerate, isFalse);
