@@ -321,9 +321,10 @@ bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
 }
 
 /// Whether a reply this account asked for is streaming, the one the composer
-/// offers to stop; not one still waiting to go out. In a chat shared with Allow replies another person's reply
-/// can be running; it streams here too, but only they can stop it, so
-/// Open WebUI's web client shows no Stop for it, and neither does Conduit.
+/// offers to stop; not one still waiting to go out. In a chat shared with
+/// Allow replies another person's reply can be running; it streams here too,
+/// but only they can stop it, so Open WebUI's web client shows no Stop for it,
+/// and neither does Conduit.
 final isOwnChatStreamingProvider = Provider<bool>(_isOwnChatStreaming);
 
 bool _isOwnChatStreaming(Ref ref) {
