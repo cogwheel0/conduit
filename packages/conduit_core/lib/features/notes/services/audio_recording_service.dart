@@ -16,6 +16,14 @@ class AudioRecordingException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when a recording was refused the microphone.
+final class NoteMicrophoneRefusedException implements Exception {
+  const NoteMicrophoneRefusedException();
+
+  @override
+  String toString() => 'Microphone permission denied';
+}
+
 /// Records the note's original audio to a file.
 ///
 /// The app backs this with `record` (AAC in an `.m4a`); tests substitute a
@@ -151,7 +159,7 @@ class AudioRecordingService {
     final hasPermission = await _recorder.hasPermission();
     _checkStart();
     if (!hasPermission) {
-      throw Exception('Microphone permission denied');
+      throw const NoteMicrophoneRefusedException();
     }
 
     // Generate unique file path

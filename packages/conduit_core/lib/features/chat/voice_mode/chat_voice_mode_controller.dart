@@ -72,6 +72,8 @@ ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
   _ChatVoiceModeFailure(:final kind) => kind,
   VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
   VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceInputSpeechRefusedException() =>
+    ChatVoiceModeError.speechRecognitionDenied,
   _ => ChatVoiceModeError.other,
 };
 

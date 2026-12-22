@@ -41,7 +41,12 @@ void main() {
     final original = PermissionHandlerPlatform.instance;
     final permissions = _Permissions();
     PermissionHandlerPlatform.instance = permissions;
-    addTearDown(() => PermissionHandlerPlatform.instance = original);
+    // The answer is kept for the app: granted, it is forgotten.
+    addTearDown(() async {
+      permissions.status = PermissionStatus.granted;
+      await ensureMicrophonePermission();
+      PermissionHandlerPlatform.instance = original;
+    });
     final client = _FakeAudioRecorderClient()..granted = false;
     final recorder = RecordNoteAudioRecorder.withClient(client);
 

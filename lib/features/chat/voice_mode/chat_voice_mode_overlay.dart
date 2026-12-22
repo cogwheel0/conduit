@@ -15,6 +15,7 @@ import '../../../shared/widgets/native_chrome_visibility.dart';
 import '../services/voice_input_service.dart';
 import '../widgets/voice_input_refusal_notice.dart';
 import 'chat_voice_mode_controller.dart';
+import 'voice_call_refused_notice.dart';
 import 'voice_mode_error_text.dart';
 
 /// What the call started at the given time was refused, read again for each
@@ -131,7 +132,11 @@ class _VoiceIsland extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final metrics = _VoiceIslandMetrics.of(context);
+        final metrics = _VoiceIslandMetrics.of(
+          context,
+          constraints.maxWidth -
+              AdaptiveFloatingIsland.expandedPadding.horizontal,
+        );
         final collapsedSize = Size(
           math.min(constraints.maxWidth, metrics.pillWidth),
           metrics.pillHeight,
@@ -183,7 +188,8 @@ class _VoiceIslandMetrics {
   /// intensity, and the text size and language rarely change.
   static (Object, _VoiceIslandMetrics)? _last;
 
-  static _VoiceIslandMetrics of(BuildContext context) {
+  /// For a panel whose content is [panelWidth] wide.
+  static _VoiceIslandMetrics of(BuildContext context, double panelWidth) {
     final l10n = AppLocalizations.of(context)!;
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
@@ -191,7 +197,16 @@ class _VoiceIslandMetrics {
       fontWeight: FontWeight.w700,
     );
     final smallStyle = AppTypography.small;
-    final key = (scaler, direction, l10n.localeName, labelStyle, smallStyle);
+    final refusalStyle = Theme.of(context).textTheme.bodySmall!;
+    final key = (
+      scaler,
+      direction,
+      l10n.localeName,
+      labelStyle,
+      smallStyle,
+      refusalStyle,
+      panelWidth,
+    );
     if (_last case (final lastKey, final metrics) when lastKey == key) {
       return metrics;
     }
@@ -249,10 +264,19 @@ class _VoiceIslandMetrics {
       labelLine + smallLine,
       TouchTarget.micro,
     ].reduce(math.max);
-    final error = math.max(
+    final error = [
       linesHeight(smallStyle, _errorMaxLines),
-      TouchTarget.micro,
-    );
+      for (final refusal in [
+        l10n.microphonePermissionDenied,
+        l10n.speechRecognitionPermissionDenied,
+      ])
+        VoiceCallRefusedNotice.heightFor(
+          context,
+          refusal,
+          refusalStyle,
+          panelWidth,
+        ),
+    ].reduce(math.max);
     final panelHeight =
         header + Spacing.sm + error + Spacing.md + TouchTarget.medium;
 
@@ -336,68 +360,42 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     final expandPowerSaveError =
         !onGlass &&
         snapshot.errorKind == ChatVoiceModeError.onDeviceSttPowerSave;
-    // The call knows a refused microphone by its kind. Speech recognition is
-    // asked for by the recognizer itself, whose failure names nothing.
-    final unnamed = snapshot.errorKind == ChatVoiceModeError.other;
-    final refusal =
-        unnamed || snapshot.errorKind == ChatVoiceModeError.microphoneDenied
-        ? ref.watch(_callRefusalProvider(snapshot.startedAt)).value
-        : null;
-    final refused = unnamed && refusal != VoiceInputRefusal.speechRecognition
+    final message =
+        voiceModeErrorText(
+          l10n,
+          kind: snapshot.errorKind,
+          message: snapshot.errorMessage,
+        ) ??
+        snapshot.errorMessage;
+    // Android asks for the microphone again after a first refusal.
+    final opensSettings = switch (snapshot.errorKind) {
+      ChatVoiceModeError.speechRecognitionDenied => true,
+      ChatVoiceModeError.microphoneDenied =>
+        voiceInputRefusalNotice(
+              l10n,
+              ref.watch(_callRefusalProvider(snapshot.startedAt)).value,
+            )?.opensSettings ??
+            false,
+      _ => false,
+    };
+    final error = snapshot.errorMessage == null
         ? null
-        : voiceInputRefusalNotice(l10n, refusal);
-    final opensSettings = refused?.opensSettings ?? false;
-    final errorText = snapshot.errorMessage == null
-        ? null
+        : opensSettings
+        ? VoiceCallRefusedNotice(
+            message: message!,
+            style: Theme.of(context).textTheme.bodySmall!,
+            onGlass: onGlass,
+            onOpenSettings: () => unawaited(
+              ref.read(voiceInputServiceProvider).openSystemSettings(),
+            ),
+          )
         : Text(
-            refused?.message ??
-                voiceModeErrorText(
-                  l10n,
-                  kind: snapshot.errorKind,
-                  message: snapshot.errorMessage,
-                ) ??
-                snapshot.errorMessage!,
+            message!,
             style: AppTypography.small.copyWith(
               color: Theme.of(context).colorScheme.error,
             ),
             maxLines: expandPowerSaveError ? null : _errorMaxLines,
             overflow: expandPowerSaveError ? null : TextOverflow.ellipsis,
-          );
-    final error = errorText == null || !opensSettings
-        ? errorText
-        : LayoutBuilder(
-            builder: (context, constraints) => Row(
-              children: [
-                Expanded(child: errorText),
-                const SizedBox(width: Spacing.sm),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: constraints.maxWidth * 0.6,
-                  ),
-                  child: AdaptiveButton.child(
-                    onPressed: () => unawaited(
-                      ref.read(voiceInputServiceProvider).openSystemSettings(),
-                    ),
-                    style: AdaptiveButtonStyle.plain,
-                    size: AdaptiveButtonSize.small,
-                    // The island keeps room for no more.
-                    minSize: Size.square(
-                      onGlass ? TouchTarget.micro : TouchTarget.medium,
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
-                    child: Text(
-                      l10n.openSettings,
-                      style: AppTypography.small.copyWith(
-                        color: theme.buttonPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-            ),
           );
     final controls = LayoutBuilder(
       builder: (context, constraints) {

@@ -15,6 +15,8 @@ import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/voice/voice_events.dart'
+    show VoiceInputSpeechRefusedException;
 import 'package:conduit_core/voice/voice_routing.dart';
 
 import 'native_stt_service.dart';
@@ -62,6 +64,11 @@ class VoiceInputService extends VoiceCapture {
       (error.message ?? '').contains(
         'Recorder has not yet been created or has already been disposed.',
       );
+  @override
+  Future<Object> nameStartFailure(Object error) async =>
+      await refusal() == VoiceInputRefusal.speechRecognition
+      ? VoiceInputSpeechRefusedException('$error')
+      : error;
   @override
   void onCaptureStarted() => ConduitHaptics.heavyImpact();
 

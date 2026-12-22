@@ -171,6 +171,10 @@ abstract class VoiceCapture implements VoiceModeInput {
   void onCaptureStarted();
   void onTranscribing(bool value);
   bool isDisposedRecorderError(Object error);
+
+  /// [error] of the device's recognizer as it started, or what the host knows
+  /// it to be ([VoiceInputSpeechRefusedException]).
+  Future<Object> nameStartFailure(Object error) async => error;
   @override
   bool get hasServerStt => _serverSpeech()?.canTranscribe == true;
   bool get recordingRecoverySupported =>
@@ -685,7 +689,7 @@ abstract class VoiceCapture implements VoiceModeInput {
         if (!_isListening) {
           return _textStreamController?.stream ?? const Stream<String>.empty();
         }
-        return _failStart(error);
+        return _failStart(await nameStartFailure(error));
       }
     } else if (shouldUseServer) {
       _usingServerStt = true;

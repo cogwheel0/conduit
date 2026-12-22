@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'dart:typed_data';
 import 'package:drift/native.dart';
+import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
@@ -566,6 +567,16 @@ void main() {
     expect(find.text('Speech recognition permission denied'), findsOneWidget);
     expect(find.text('Open Settings'), findsOneWidget);
     expect(find.byIcon(Icons.mic), findsOneWidget);
+  });
+
+  test('a call whose recognizer is refused as it starts fails with that',
+      () async {
+    final service = _RefusedRecognizerInput();
+    addTearDown(service.dispose);
+    await expectLater(
+      service.beginListeningEvents(),
+      throwsA(isA<VoiceInputSpeechRefusedException>()),
+    );
   });
 
   testWidgets('with nothing to recognize speech, dictation says it is not '

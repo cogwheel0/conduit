@@ -11,30 +11,38 @@ import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler_platform_interface/permission_handler_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
-/// A note recording the person refused the microphone: the overlay closes by
-/// itself, and what was refused is said over the note.
+/// A note recording that cannot start: the overlay closes by itself, and why
+/// is said over the note.
 void main() {
-  for (final refusal in [
-    VoiceInputRefusal.microphoneThisTime,
-    VoiceInputRefusal.microphone,
+  for (final (name, permission, settings) in [
+    ('declined once', PermissionStatus.denied, false),
+    ('refused for good', PermissionStatus.permanentlyDenied, true),
+    ('with the microphone granted', PermissionStatus.granted, false),
   ]) {
-    testWidgets('refused ($refusal), it says so, with Open Settings only where '
-        'they can undo it', (tester) async {
+    testWidgets('$name, it says so, with Open Settings only where they can '
+        'undo it', (tester) async {
+      final granted = permission == PermissionStatus.granted;
       const recorder = MethodChannel('com.llfbandit.record/messages');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        recorder,
-        (call) async => call.method == 'hasPermission' ? false : null,
-      );
-      addTearDown(
-        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          recorder,
-          null,
-        ),
-      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(recorder, (call) async {
+        if (call.method == 'start') throw PlatformException(code: 'record');
+        return call.method == 'hasPermission' ? granted : null;
+      });
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(paths, (_) async => '/tmp');
       final original = PermissionHandlerPlatform.instance;
-      PermissionHandlerPlatform.instance = _Declined();
-      addTearDown(() => PermissionHandlerPlatform.instance = original);
-      final voice = _RefusedVoice(refusal);
+      final permissions = _Permissions(permission);
+      PermissionHandlerPlatform.instance = permissions;
+      addTearDown(() async {
+        messenger
+          ..setMockMethodCallHandler(recorder, null)
+          ..setMockMethodCallHandler(paths, null);
+        // The answer is kept for the app: granted, it is forgotten.
+        permissions.status = PermissionStatus.granted;
+        await ensureMicrophonePermission();
+        PermissionHandlerPlatform.instance = original;
+      });
+      final voice = _Voice();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [voiceInputServiceProvider.overrideWithValue(voice)],
@@ -62,9 +70,14 @@ void main() {
       }
 
       expect(find.byType(AudioRecordingOverlay), findsNothing);
-      expect(find.text(l10n.microphonePermissionDenied), findsOneWidget);
+      expect(
+        find.text(
+          granted ? l10n.recordingFailed : l10n.microphonePermissionDenied,
+        ),
+        findsOneWidget,
+      );
       final button = find.text(l10n.openSettings);
-      if (refusal == VoiceInputRefusal.microphone) {
+      if (settings) {
         await tester.tap(button);
         expect(voice.settingsOpened, 1);
       } else {
@@ -75,22 +88,25 @@ void main() {
   }
 }
 
-class _Declined extends Fake
+class _Permissions extends Fake
     with MockPlatformInterfaceMixin
     implements PermissionHandlerPlatform {
+  _Permissions(this.status);
+
+  PermissionStatus status;
+
   @override
   Future<PermissionStatus> checkPermissionStatus(Permission permission) async =>
-      PermissionStatus.denied;
+      status;
 }
 
-class _RefusedVoice extends Fake implements VoiceInputService {
-  _RefusedVoice(this.refused);
-
-  final VoiceInputRefusal refused;
+class _Voice extends Fake implements VoiceInputService {
   int settingsOpened = 0;
 
+  /// Refused as well, which a recording does not ask for.
   @override
-  Future<VoiceInputRefusal?> refusal() async => refused;
+  Future<VoiceInputRefusal?> refusal() async =>
+      VoiceInputRefusal.speechRecognition;
 
   @override
   Future<bool> openSystemSettings() async {

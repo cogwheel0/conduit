@@ -27,6 +27,17 @@ final class VoiceInputPowerSaveException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when the system refused this device's recognizer speech
+/// recognition.
+final class VoiceInputSpeechRefusedException implements Exception {
+  const VoiceInputSpeechRefusedException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Thrown when neither this device nor the chat's server can recognize
 /// speech with the current settings.
 final class VoiceInputUnavailableException implements Exception {

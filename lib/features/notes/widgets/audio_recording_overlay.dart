@@ -48,7 +48,7 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
   bool get _isRecording => _recordingService.isRecording;
   bool get _isProcessing => _handoff.staging;
   bool _hasError = false;
-  bool _busy = false;
+  bool _refused = false;
   bool _cancelling = false;
   Duration _duration = Duration.zero;
   double _amplitude = 0.0;
@@ -103,19 +103,21 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
       });
     } catch (error) {
       if (!mounted || _cancelling) return;
-      _busy = error is RecorderBusy;
+      _refused = error is NoteMicrophoneRefusedException;
       setState(() => _hasError = true);
-      final voice = ref.read(voiceInputServiceProvider);
-      final refusal = _busy ? null : await voice.refusal();
+      final refusal = _refused
+          ? await readVoiceInputRefusal(deviceRecognizer: false)
+          : null;
       if (!mounted || _cancelling) return;
+      final voice = ref.read(voiceInputServiceProvider);
       final l10n = AppLocalizations.of(context)!;
       final opensSettings =
           voiceInputRefusalNotice(l10n, refusal)?.opensSettings ?? false;
       AdaptiveSnackBar.show(
         context,
-        message: (_busy
-            ? l10n.recordingFailed
-            : l10n.microphonePermissionDenied),
+        message: _refused
+            ? l10n.microphonePermissionDenied
+            : l10n.recordingFailed,
         type: AdaptiveSnackBarType.error,
         // The first second goes by behind this overlay on Android.
         duration: Duration(seconds: opensSettings ? 5 : 4),
@@ -320,9 +322,9 @@ class _AudioRecordingOverlayState extends ConsumerState<AudioRecordingOverlay>
                           duration: const Duration(milliseconds: 200),
                           child: Text(
                             _hasError
-                                ? (_busy
-                                      ? l10n.recordingFailed
-                                      : l10n.microphonePermissionDenied)
+                                ? (_refused
+                                      ? l10n.microphonePermissionDenied
+                                      : l10n.recordingFailed)
                                 : (_isRecording
                                       ? l10n.recordingAudio
                                       : l10n.preparingRecording),
