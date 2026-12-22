@@ -2,6 +2,27 @@ part of 'chats_service.dart';
 
 /// Changes of an Open WebUI chat made on its server.
 extension _ChatsServiceOnServer on ChatsService {
+  /// Refuses while signed out. An account that is only without a client goes
+  /// on: the core waits for that one, or says there is no connection.
+  void _refuseSignedOut() {
+    if (openWebUiAccountGone(_container)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unauthenticated,
+        debugMessage: 'sign in before changing a conversation',
+      );
+    }
+  }
+
+  /// The account's client, for a request that does not wait for one.
+  ApiService get _api {
+    _refuseSignedOut();
+    return _container.read(apiServiceProvider) ??
+        (throw const RpcError(
+          code: ConduitErrorCodes.connectionFailed,
+          debugMessage: 'the account has no connection',
+        ));
+  }
+
   /// Makes [change], a pin or archive of Open WebUI chat [id], and notes it,
   /// under the chat's lock: a pull that read the server before then writes
   /// nothing over the chat. Noted even when the request fails, which may be

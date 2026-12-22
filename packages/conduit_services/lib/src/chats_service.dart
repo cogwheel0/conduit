@@ -3192,27 +3192,6 @@ final class ChatsService {
     );
   }
 
-  /// Refuses while signed out. An account that is only without a client goes
-  /// on: the core waits for that one, or says there is no connection.
-  void _refuseSignedOut() {
-    if (openWebUiAccountGone(_container)) {
-      throw const RpcError(
-        code: ConduitErrorCodes.unauthenticated,
-        debugMessage: 'sign in before changing a conversation',
-      );
-    }
-  }
-
-  /// The account's client, for a request that does not wait for one.
-  ApiService get _api {
-    _refuseSignedOut();
-    return _container.read(apiServiceProvider) ??
-        (throw const RpcError(
-          code: ConduitErrorCodes.connectionFailed,
-          debugMessage: 'the account has no connection',
-        ));
-  }
-
   /// Re-reads the list after a server write.
   ///
   /// Pulls first: the write went to the server, and the list is a projection
