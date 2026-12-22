@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'dart:typed_data';
 import 'package:drift/native.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -591,6 +592,53 @@ void main() {
     expect(find.byIcon(Icons.mic), findsOneWidget);
   });
 
+  for (final (code, said) in const [
+    (
+      'ANDROID_SPEECH_5',
+      "On-device speech recognition isn't working on this phone. Switch "
+          'Speech to Text to Server in Settings → Voice.',
+    ),
+    (
+      'ANDROID_SPEECH_POWER_SAVE',
+      'Power saving mode may be blocking on-device speech recognition. Turn '
+          'off Power saving or switch Speech to text to Server.',
+    ),
+  ]) {
+    testWidgets('dictation whose recognizer fails with $code says why, also '
+        'when some audio was kept', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final store = ComposerDraftStore(db);
+      final ComposerDraftContext owner = (
+        owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
+        scope: 'new:', chatId: '', store: store, temporary: false,
+      );
+      final service = _FailingRecognizerInput(code);
+      try {
+        await pump(tester, draftOwner: owner, service: service);
+        await tester.tap(find.byIcon(Icons.mic));
+        await pumpDatabaseOperation(tester, () => service.started);
+        await tester.pumpAndSettle();
+        service.fail();
+        final kept = await pumpDatabaseOperation(tester, () => store.recordings.watch('new:', '').firstWhere((rows) => rows.any((row) => row.byteCount > 0)));
+        expect(kept, hasLength(1));
+        await pumpDatabaseOperation(tester, () => service.stopped);
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.text(said), findsOneWidget);
+        // Long enough to read.
+        await tester.pump(const Duration(seconds: 4));
+        expect(find.text(said), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpDatabaseOperation(tester, service.dispose);
+        container.dispose();
+        await pumpDatabaseOperation(tester, db.close);
+      }
+    });
+  }
+
   testWidgets('the microphone declined once says so, without Open Settings: '
       'the next press asks again', (tester) async {
     await pump(tester);
@@ -630,6 +678,58 @@ void main() {
     expect(pressed, isTrue);
     expect(voice.settingsOpened, 1);
   });
+}
+
+class _TakesSpeech extends Fake implements ServerSpeechProvider {
+  @override
+  bool get canTranscribe => true;
+}
+
+/// The app's own service, over an Android recognizer that takes some audio
+/// and then fails with [code].
+class _FailingRecognizerInput extends VoiceInputService {
+  _FailingRecognizerInput(String code) : this._(code, _FailingRecognizer());
+  _FailingRecognizerInput._(this.code, this._recognizer)
+    : super(nativeStt: _recognizer, serverSpeech: _TakesSpeech.new);
+
+  final String code;
+  final _FailingRecognizer _recognizer;
+
+  Future<void> get started => _recognizer.started.future;
+
+  /// Until the failed listen is over, its recording closed.
+  Future<void> get stopped => textStream.drain<void>().catchError((Object _) {});
+
+  void fail() => _recognizer.events
+    ..add(NativeSttEvent(type: 'audio', pcm: Uint8List(640)))
+    ..add(NativeSttEvent(type: 'error', code: code));
+
+  @override
+  PhoneVoiceHost get host => PhoneVoiceHost.android;
+  @override
+  Future<bool> checkPermissions() async => true;
+  @override
+  Future<VoiceInputRefusal?> refusal() async => null;
+}
+
+class _FailingRecognizer extends _RefusedRecognizer {
+  _FailingRecognizer() : super(missing: false);
+
+  final events = StreamController<NativeSttEvent>.broadcast();
+  final started = Completer<void>();
+
+  @override
+  Future<Stream<NativeSttEvent>> startListening({
+    String? localeId,
+    bool preserveAudioSession = false,
+    bool emitPartialResults = true,
+    bool accumulateResults = true,
+    bool allowOnlineFallback = false,
+    bool emitAudio = false,
+  }) async {
+    started.complete();
+    return events.stream;
+  }
 }
 
 /// The app's own service, over a recognizer iOS refuses, or with none.

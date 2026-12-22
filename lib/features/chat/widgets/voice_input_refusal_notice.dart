@@ -1,5 +1,15 @@
 import '../../../l10n/app_localizations.dart';
-import '../services/voice_input_permissions.dart';
+import '../services/voice_input_service.dart';
+
+/// What to say where dictation ended with [error], the same wherever it is
+/// started; null where nothing more is known than that it failed.
+String? voiceInputFailureText(AppLocalizations l10n, Object error) =>
+    switch (error) {
+      VoiceInputUnavailableException() => l10n.voiceInputUnavailable,
+      VoiceInputPowerSaveException() => l10n.voiceCallPowerSaveBlocked,
+      VoiceInputDeviceFailedException() => l10n.onDeviceSpeechNotWorking,
+      _ => null,
+    };
 
 /// What to say where dictation could not listen because of [refusal], the
 /// same wherever it is started; null where nothing was refused.

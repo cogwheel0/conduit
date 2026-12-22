@@ -12726,6 +12726,10 @@
   "@ttsVoiceRequiresNetwork": {
     "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
   },
+  "onDeviceSpeechNotWorking": "On-device speech recognition isn't working on this phone. Switch Speech to Text to Server in Settings → Voice.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, and a server could take the speech instead. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
   "voiceCallPowerSaveBlocked": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving or switch Speech to text to Server.",
   "@voiceCallPowerSaveBlocked": {
     "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."

@@ -7682,6 +7682,10 @@
   },
   "memoryServerOff": "Pamäte sú na tomto serveri vypnuté.",
   "ttsVoiceRequiresNetwork": "Vyžaduje sieť",
+  "onDeviceSpeechNotWorking": "Rozpoznávanie reči v zariadení na tomto telefóne nefunguje. V časti Nastavenia → Hlas prepnite Reč na text na Server.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, and a server could take the speech instead. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
   "voiceCallPowerSaveBlocked": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim alebo prepnite prevod reči na text na Server.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Pripojte sa k súkromným serverom cez svoj tailnet",

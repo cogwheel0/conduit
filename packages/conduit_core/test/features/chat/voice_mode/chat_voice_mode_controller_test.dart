@@ -620,23 +620,31 @@ void main() {
     },
   );
 
-  test('Android Power saving STT failure surfaces onDeviceSttPowerSave', () async {
-    final input = _FakeVoiceInputService()
-      ..beginListeningError = const VoiceInputPowerSaveException(
-        'Native STT ANDROID_SPEECH_POWER_SAVE: blocked',
-      );
-    final container = _callContainer(input, _AvailableCallKitService());
-    addTearDown(container.dispose);
+  for (final (error, kind) in const [
+    (
+      VoiceInputPowerSaveException('blocked'),
+      ChatVoiceModeError.onDeviceSttPowerSave,
+    ),
+    (
+      VoiceInputDeviceFailedException('failed'),
+      ChatVoiceModeError.onDeviceSttFailed,
+    ),
+  ]) {
+    test('an Android recognizer failure surfaces ${kind.name}', () async {
+      final input = _FakeVoiceInputService()..beginListeningError = error;
+      final container = _callContainer(input, _AvailableCallKitService());
+      addTearDown(container.dispose);
 
-    final result = await container
-        .read(chatVoiceModeControllerProvider.notifier)
-        .start(startNewConversation: false);
-    final snapshot = container.read(chatVoiceModeControllerProvider);
+      final result = await container
+          .read(chatVoiceModeControllerProvider.notifier)
+          .start(startNewConversation: false);
+      final snapshot = container.read(chatVoiceModeControllerProvider);
 
-    check(result).equals(ChatVoiceModeStartResult.failed);
-    check(snapshot.phase).equals(ChatVoiceModePhase.error);
-    check(snapshot.errorKind).equals(ChatVoiceModeError.onDeviceSttPowerSave);
-  });
+      check(result).equals(ChatVoiceModeStartResult.failed);
+      check(snapshot.phase).equals(ChatVoiceModePhase.error);
+      check(snapshot.errorKind).equals(kind);
+    });
+  }
 
   test('timeout clears the active CallKit call from error state', () async {
     final input = _FakeVoiceInputService()

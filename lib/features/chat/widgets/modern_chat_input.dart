@@ -6322,13 +6322,14 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               final saved = await recording.noteFailure(error);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
-              if (!saved) {
-                final l10n = AppLocalizations.of(context)!;
+              final l10n = AppLocalizations.of(context)!;
+              final why = voiceInputFailureText(l10n, error);
+              // A kept recording has its own notice, which does not say why.
+              if (why != null || !saved) {
                 unawaited(
                   _showVoiceRefused(
-                    error is VoiceInputUnavailableException
-                        ? l10n.voiceInputUnavailable
-                        : l10n.errorMessage,
+                    why ?? l10n.errorMessage,
+                    duration: Duration(seconds: why == null ? 2 : 6),
                   ),
                 );
               }
@@ -6455,25 +6456,33 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   // When on-device STT is unavailable we rely on server transcription.
 
-  void _showVoiceUnavailable(String message) {
+  void _showVoiceUnavailable(
+    String message, {
+    Duration duration = const Duration(seconds: 2),
+  }) {
     if (!mounted) return;
     if (widget.nativePage?.composerNotice(message) ?? false) return;
     AdaptiveSnackBar.show(
       context,
       message: message,
       type: AdaptiveSnackBarType.warning,
-      duration: const Duration(seconds: 2),
+      duration: duration,
     );
   }
 
   /// Dictation could not listen: what the person refused the app, with a way
   /// to its Settings where only they can undo it, or else [otherwise].
-  Future<void> _showVoiceRefused(String otherwise) async {
+  Future<void> _showVoiceRefused(
+    String otherwise, {
+    Duration duration = const Duration(seconds: 2),
+  }) async {
     final refusal = await _voiceInputService.refusal();
     if (!mounted) return;
     final l10n = AppLocalizations.of(context)!;
     final notice = voiceInputRefusalNotice(l10n, refusal);
-    if (notice == null) return _showVoiceUnavailable(otherwise);
+    if (notice == null) {
+      return _showVoiceUnavailable(otherwise, duration: duration);
+    }
     final (:message, :opensSettings) = notice;
     if (!opensSettings) return _showComposerNotice(message);
     void open() => unawaited(_voiceInputService.openSystemSettings());

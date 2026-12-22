@@ -14,6 +14,8 @@ library;
 
 import 'package:meta/meta.dart';
 
+import 'voice_events.dart';
+
 enum VoiceCallState {
   idle,
   connecting,
@@ -44,6 +46,10 @@ enum ChatVoiceModeError {
   /// The microphone permission is denied.
   microphoneDenied,
 
+  /// The device's recognizer does not work, and a server could take the
+  /// speech instead.
+  onDeviceSttFailed,
+
   /// The device's recognizer was refused speech recognition.
   speechRecognitionDenied,
 
@@ -67,6 +73,17 @@ enum ChatVoiceModeError {
   /// logs.
   other,
 }
+
+/// The kind of an [error] the voice input threw.
+ChatVoiceModeError voiceInputErrorKind(Object error) => switch (error) {
+  VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
+  VoiceInputDeviceFailedException() => ChatVoiceModeError.onDeviceSttFailed,
+  VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
+  VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
+  VoiceInputSpeechRefusedException() =>
+    ChatVoiceModeError.speechRecognitionDenied,
+  _ => ChatVoiceModeError.other,
+};
 
 enum ChatVoiceModeStartResult { started, alreadyActive, cancelled, failed }
 

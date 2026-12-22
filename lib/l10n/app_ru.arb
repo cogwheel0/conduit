@@ -5582,6 +5582,10 @@
   },
   "memoryServerOff": "На этом сервере память отключена.",
   "ttsVoiceRequiresNetwork": "Требуется сеть",
+  "onDeviceSpeechNotWorking": "Распознавание речи на устройстве не работает на этом телефоне. В разделе Настройки → Голос переключите «Речь в текст» на «Сервер».",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, and a server could take the speech instead. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
   "voiceCallPowerSaveBlocked": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение или переключите распознавание речи на Сервер.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Подключайтесь к приватным серверам через ваш tailnet",

@@ -35,6 +35,17 @@ final class VoiceInputMicrophoneRefusedException implements Exception {
   String toString() => 'Microphone permission denied.';
 }
 
+/// Thrown when this device's recognizer fails before it heard any words, and
+/// a server could take the speech instead.
+final class VoiceInputDeviceFailedException implements Exception {
+  const VoiceInputDeviceFailedException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Thrown when the system refused this device's recognizer speech
 /// recognition.
 final class VoiceInputSpeechRefusedException implements Exception {

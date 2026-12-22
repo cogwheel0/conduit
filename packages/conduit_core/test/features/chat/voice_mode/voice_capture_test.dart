@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
 import 'package:conduit_core/voice/capture_ports.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
@@ -18,6 +19,7 @@ typedef _Row = Map<String, dynamic>;
 
 class _Speech extends Fake implements NativeSpeechPort {
   Object? startError;
+  final events = StreamController<NativeSttEvent>.broadcast();
   bool available = true;
 
   @override
@@ -40,18 +42,25 @@ class _Speech extends Fake implements NativeSpeechPort {
     bool emitAudio = false,
   }) async {
     if (startError case final error?) throw error;
-    return StreamController<NativeSttEvent>.broadcast().stream;
+    return events.stream;
   }
   @override
   Future<void> stopListening() async {}
 }
 
+class _ServerSpeech extends Fake implements ServerSpeechProvider {
+  @override
+  bool get canTranscribe => true;
+}
+
 class _Capture extends VoiceCapture {
-  _Capture(Ref ref) : this._(ref, _Speech());
-  _Capture._(Ref ref, this.speech)
+  _Capture(Ref ref) : this._(ref, _Speech(), server: true);
+  _Capture.noServer(Ref ref) : this._(ref, _Speech(), server: false);
+  _Capture._(Ref ref, this.speech, {required bool server})
     : super(
         ref: ref,
         nativeStt: speech,
+        serverSpeech: () => server ? _ServerSpeech() : null,
         vadHandlerFactory: () => fail('unexpected server capture'),
       );
   final _Speech speech;
@@ -203,6 +212,47 @@ void main() {
       throwsA(isA<VoiceInputMicrophoneRefusedException>()),
     );
   });
+
+  for (final (:code, :heard, :server, :failed) in const [
+    (code: 'ANDROID_SPEECH_5', heard: null, server: true, failed: true),
+    (code: 'MLKIT_ERROR_8', heard: null, server: true, failed: true),
+    // It works, so something else went wrong.
+    (code: 'ANDROID_SPEECH_5', heard: 'two', server: true, failed: false),
+    // The advice is to switch to a server.
+    (code: 'ANDROID_SPEECH_5', heard: null, server: false, failed: false),
+    // A refused permission has words of its own.
+    (code: 'ANDROID_SPEECH_9', heard: null, server: true, failed: false),
+    // iOS reports silence this way too.
+    (code: 'SFSPEECH_ERROR', heard: null, server: true, failed: false),
+  ]) {
+    test('$code ${heard == null ? 'before any words' : 'after words'}, '
+        '${server ? 'with' : 'without'} a server that takes speech, '
+        '${failed ? 'means' : 'does not mean'} this phone\'s recognizer does '
+        'not work', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(
+        Provider(server ? _Capture.new : _Capture.noServer),
+      );
+      addTearDown(capture.dispose);
+      final errors = <Object>[];
+      (await capture.beginListeningEvents()).listen(
+        (_) {},
+        onError: errors.add,
+      );
+      if (heard != null) {
+        capture.speech.events.add(NativeSttEvent(type: 'result', text: heard));
+      }
+      capture.speech.events.add(NativeSttEvent(type: 'error', code: code));
+      await pumpEventQueue();
+      expect(
+        errors.single,
+        failed
+            ? isA<VoiceInputDeviceFailedException>()
+            : isA<NativeSttException>(),
+      );
+    });
+  }
 
   test(
     'cancel rolls back its own draft write and preserves later edits',

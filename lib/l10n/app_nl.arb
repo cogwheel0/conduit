@@ -5544,6 +5544,10 @@
   },
   "memoryServerOff": "Herinneringen staan uit op deze server.",
   "ttsVoiceRequiresNetwork": "Vereist netwerk",
+  "onDeviceSpeechNotWorking": "Spraakherkenning op het apparaat werkt niet op deze telefoon. Zet Spraak naar tekst op Server in Instellingen → Stem.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, and a server could take the speech instead. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
   "voiceCallPowerSaveBlocked": "De energiebesparingsmodus blokkeert mogelijk spraakherkenning op het apparaat. Zet energiebesparing uit of schakel spraak-naar-tekst over op Server.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Verbind met privéservers via je tailnet",

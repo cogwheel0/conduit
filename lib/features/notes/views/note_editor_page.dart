@@ -1178,9 +1178,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           setState(() => _isRecording = false);
           unawaited(
             _showDictationRefused(
-              otherwise: error is VoiceInputUnavailableException
-                  ? AppLocalizations.of(context)!.voiceInputUnavailable
-                  : null,
+              otherwise: voiceInputFailureText(
+                AppLocalizations.of(context)!,
+                error,
+              ),
             ),
           );
         },

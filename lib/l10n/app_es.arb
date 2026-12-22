@@ -5545,6 +5545,10 @@
   },
   "memoryServerOff": "Las memorias están desactivadas en este servidor.",
   "ttsVoiceRequiresNetwork": "Requiere red",
+  "onDeviceSpeechNotWorking": "El reconocimiento de voz en el dispositivo no funciona en este teléfono. Cambia Voz a texto a Servidor en Ajustes → Voz.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, and a server could take the speech instead. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
   "voiceCallPowerSaveBlocked": "El modo de ahorro de energía puede estar bloqueando el reconocimiento de voz en el dispositivo. Desactiva el ahorro de energía o cambia Voz a texto a Servidor.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Conéctate a servidores privados mediante tu tailnet",
