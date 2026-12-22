@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/composer/composer_recording_store.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
 
@@ -32,8 +33,9 @@ void main() {
       () async {
     var fails = true;
     var said = 0;
-    final writer = ComposerRecordingWriter((_) async {
+    final writer = ComposerRecordingWriter((pcm) async {
       if (fails) throw StateError('Synthetic disk failure');
+      return pcm.length;
     }, onFailure: () => said++)..add(Uint8List.fromList([1, 0]));
     await check(writer.flush()).throws<StateError>();
     await check(writer.flush()).throws<StateError>();
@@ -47,6 +49,93 @@ void main() {
     fails = false;
     await writer.flush();
     check(writer.savedBytes).equals(2);
+  });
+
+  // Dictation starts no recording before the last one is closed.
+  test('a recording past ten minutes keeps the first ten and closes', () async {
+    const limit = 16000 * 2 * 600;
+    final writer = await store.begin(
+      id: 'long',
+      scope: 'new:',
+      chatId: '',
+      onFailure: () => fail('ten minutes are saved'),
+    );
+    writer.add(Uint8List(limit - 2));
+    await writer.flush();
+    writer.add(Uint8List.fromList([1, 2, 3, 4]));
+    await writer.flush();
+    check(writer.savedBytes).equals(limit);
+    writer.add(Uint8List.fromList([5, 6]));
+    await writer.close();
+
+    check(writer.hasUnsaved).isFalse();
+    check(writer.savedBytes).equals(limit);
+    final row = (await store.watch('new:', '').first).single;
+    check(row.byteCount).equals(limit);
+    final pcm = await store.readPcm('long');
+    check(pcm.length).equals(limit);
+    check(pcm.sublist(limit - 2)).deepEquals([1, 2]);
+  });
+
+  test('a recording closes after its chat was deleted, taking no more '
+      'audio', () async {
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'kites',
+            title: 'Kites',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    Future<ComposerRecordingWriter> begin(String id) => store.begin(
+      id: id,
+      scope: 'chat',
+      chatId: 'kites',
+      onFailure: () => fail('nothing is left to save it for'),
+    );
+    final begun = await begin('begun');
+    final empty = await begin('empty');
+    begun.add(Uint8List.fromList([1, 2]));
+    await begun.flush();
+    // The chat's row stays until the server confirms the deletion.
+    await db.update(db.chats).write(const ChatsCompanion(deleted: Value(true)));
+    for (final writer in [begun, empty]) {
+      writer.add(Uint8List.fromList([3, 4]));
+      await writer.close();
+      check(writer.hasUnsaved).isFalse();
+    }
+
+    check(begun.savedBytes).equals(2);
+    check(await store.readPcm('begun')).deepEquals([1, 2]);
+    // Nothing saved: whoever closes it discards it.
+    check(empty.savedBytes).equals(0);
+  });
+
+  test('the saved recordings are those begun before it asked, not one begun '
+      'before it was answered', () async {
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'kites',
+            title: 'Kites',
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+    await record('before', 'kites');
+
+    final asked = store.savedIds('chat', 'kites');
+    final after = record('after', 'kites');
+
+    check(await asked).deepEquals(['before']);
+    await after;
+    check(await store.savedIds('chat', 'kites')).unorderedEquals([
+      'before',
+      'after',
+    ]);
   });
 
   test(
