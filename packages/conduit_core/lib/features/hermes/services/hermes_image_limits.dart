@@ -6,8 +6,8 @@ import 'package:conduit_core/services/file_refusal.dart';
 const _over = 'over';
 
 /// The decoded size of the image [dataUrl] of a message to Hermes. Refused
-/// when it is damaged, over [maxBytes], or over what [otherBytes], the
-/// message's other images, leave of [maxTotalBytes].
+/// when it is damaged, over [maxBytes] by itself, or over what [otherBytes],
+/// the message's other images, leave of [maxTotalBytes].
 int hermesImageByteLength(
   String dataUrl, {
   required String? name,
@@ -15,12 +15,11 @@ int hermesImageByteLength(
   int? maxTotalBytes,
   int otherBytes = 0,
 }) {
-  final total = maxTotalBytes ?? maxBytes;
-  final left = total - otherBytes;
+  final int bytes;
   try {
-    return decodedImageByteLength(
+    bytes = decodedImageByteLength(
       dataUrl,
-      maxDecodedBytes: maxBytes < left ? maxBytes : left,
+      maxDecodedBytes: maxBytes,
       tooLargeMessage: _over,
     );
   } on DirectChatInputException catch (error) {
@@ -28,12 +27,11 @@ int hermesImageByteLength(
         ? HermesChatInputException(
             FileRefusal(FileRefusalReason.fileUnreadable, name: _shown(name)),
           )
-        : hermesImagesTooLarge(
-            maxBytes <= left ? maxBytes : total,
-            // Too large by itself, whatever else the message holds.
-            name: maxBytes <= left ? name ?? '' : null,
-          );
+        : hermesImagesTooLarge(maxBytes, name: name ?? '');
   }
+  final total = maxTotalBytes ?? maxBytes;
+  if (otherBytes + bytes > total) throw hermesImagesTooLarge(total);
+  return bytes;
 }
 
 /// Images over [maxBytes] together, or the one called [name] over it alone.

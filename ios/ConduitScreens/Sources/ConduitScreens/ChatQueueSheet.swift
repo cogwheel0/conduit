@@ -284,6 +284,7 @@
           state.admissionFailed
           ? TranscriptWords(strings).queueRefusal(args: state.refusalArgs, text: state.refusal) : nil
         content.secondaryTextProperties.color = .secondaryLabel
+        content.secondaryTextProperties.numberOfLines = 0
       } else {
         content.text = state.admissionFailed ? strings.retry : strings.send
         content.textProperties.color = queue.isBusy("retry") ? .secondaryLabel : .tintColor

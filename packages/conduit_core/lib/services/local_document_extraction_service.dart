@@ -267,9 +267,7 @@ final class LocalDocumentExtractionException implements FileRefusalException {
       FileRefusalReason.fileUnsupported,
       name: documentName,
     ),
-    // UTF-16 without its mark reads as binary: every other byte is zero.
-    LocalDocumentExtractionError.invalidTextEncoding ||
-    LocalDocumentExtractionError.binaryContent => FileRefusal(
+    LocalDocumentExtractionError.invalidTextEncoding => FileRefusal(
       FileRefusalReason.notUtf8,
       name: documentName,
     ),
@@ -281,7 +279,9 @@ final class LocalDocumentExtractionException implements FileRefusalException {
       FileRefusalReason.fileEmpty,
       name: documentName,
     ),
-    LocalDocumentExtractionError.malformedDocument || LocalDocumentExtractionError.readFailed => FileRefusal(
+    LocalDocumentExtractionError.malformedDocument ||
+    LocalDocumentExtractionError.binaryContent ||
+    LocalDocumentExtractionError.readFailed => FileRefusal(
       FileRefusalReason.fileUnreadable,
       name: documentName,
     ),
@@ -779,7 +779,12 @@ String _decodeUtf8Text(Uint8List bytes, String name) {
   var suspiciousControls = 0;
   for (final rune in decoded.runes) {
     if (rune == 0) {
-      throw _documentFailure(LocalDocumentExtractionError.binaryContent, name);
+      throw _documentFailure(
+        _readsAsUtf16(bytes)
+            ? LocalDocumentExtractionError.invalidTextEncoding
+            : LocalDocumentExtractionError.binaryContent,
+        name,
+      );
     }
     if ((rune < 0x20 &&
             rune != 0x09 &&
@@ -794,6 +799,18 @@ String _decodeUtf8Text(Uint8List bytes, String name) {
     throw _documentFailure(LocalDocumentExtractionError.binaryContent, name);
   }
   return decoded;
+}
+
+/// Whether [bytes] are mostly Latin text in UTF-16 without its mark: zeros
+/// fill most of one half of each pair, and none the other.
+bool _readsAsUtf16(Uint8List bytes) {
+  if (bytes.length.isOdd) return false;
+  final zeros = [0, 0];
+  for (var i = 0; i < bytes.length; i++) {
+    if (bytes[i] == 0) zeros[i % 2]++;
+  }
+  return (zeros[0] == 0) != (zeros[1] == 0) &&
+      (zeros[0] + zeros[1]) * 4 > bytes.length;
 }
 
 void _validateDocxXmlComplexity(

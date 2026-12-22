@@ -376,26 +376,24 @@ final class ChatComposerRulesTests: XCTestCase {
     }
   }
 
-  func testARefusedFileIsSaidInTheAppsWords() {
+  /// The core's shared cases, as `turns.send` carries a refusal.
+  func testARefusedFileIsSaidInTheAppsWords() throws {
     let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
-    let words = TranscriptWords(english)
     func said(_ args: [String: String]) -> String {
-      words.refusal(NotSent(RpcError(code: .invalidParams, args: args.merging(["reason": "fileRefused"]) { $1 })))
+      TranscriptWords(english).refusal(
+        NotSent(RpcError(code: .invalidParams, args: args.merging(["reason": "fileRefused"]) { $1 })))
     }
-    XCTAssertEqual(
-      said(["refusal": "fileTooLarge", "name": "tides.txt", "limit": "8"]),
-      english.fileRefusalFileTooLarge(name: "tides.txt", size: 8))
-    XCTAssertEqual(
-      said(["refusal": "tooManyPages", "name": "tides.pdf", "limit": "50"]),
-      english.fileRefusalTooManyPages(name: "tides.pdf", pages: 50))
-    XCTAssertEqual(
-      said(["refusal": "unpacksTooLarge", "name": "tides.docx", "limit": "8"]),
-      english.fileRefusalUnpacksTooLarge(name: "tides.docx", size: 8))
-    XCTAssertEqual(
-      said(["refusal": "notUtf8", "name": "tides.txt"]), english.fileRefusalNotUtf8(name: "tides.txt"))
-    XCTAssertEqual(said(["refusal": "tooManyFiles", "limit": "4"]), english.fileRefusalTooManyFiles(count: 4))
-    XCTAssertEqual(
-      said(["refusal": "fileUnreadable"]), english.fileRefusalFileUnreadable(name: english.attachmentLabel))
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("file_refusals.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let cases = file["cases"] as! [[String: Any]]
+    XCTAssertFalse(cases.isEmpty)
+    for testCase in cases {
+      var args = ["refusal": testCase["reason"] as! String]
+      args["name"] = testCase["file"] as? String
+      args["limit"] = (testCase["limit"] as? Int).map(String.init)
+      XCTAssertEqual(said(args), testCase["expected"] as! String, testCase["name"] as! String)
+    }
     XCTAssertEqual(said(["refusal": "aLaterReason"]), english.errorMessage)
   }
 

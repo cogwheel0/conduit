@@ -155,6 +155,41 @@ mod tests {
     use super::*;
     use crate::stores::chat::empty_queue;
 
+    /// The core's shared cases, as the daemon carries a refusal.
+    #[test]
+    fn the_core_shared_file_refusal_cases() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+        const FILE: &str = "transcript/file_refusals.json";
+        let l10n = L10n::new("en");
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let f = case.take(&["reason", "file", "limit", "expected"]);
+                let mut args = BTreeMap::from([
+                    ("reason".to_string(), "fileRefused".to_string()),
+                    (
+                        "refusal".to_string(),
+                        str_at(f, "reason").unwrap().to_string(),
+                    ),
+                ]);
+                if let Some(name) = str_at(f, "file") {
+                    args.insert("name".into(), name.into());
+                }
+                if let Some(limit) = f.get("limit") {
+                    args.insert("limit".into(), limit.to_string());
+                }
+                (
+                    case.name.clone(),
+                    same(
+                        send_failure_text(&args, None, &l10n),
+                        str_at(f, "expected").unwrap().to_string(),
+                    ),
+                )
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+    }
+
     #[test]
     fn a_queues_refused_file_is_said_here_and_an_unknown_reason_in_the_sends_words() {
         let l10n = L10n::new("pl");

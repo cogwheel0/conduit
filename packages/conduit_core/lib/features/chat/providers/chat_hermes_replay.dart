@@ -141,22 +141,19 @@ Future<PreparedHermesTurn> _prepareHermesTurn(
       );
     }
     if (desktop || responsesPdf) {
-      final remaining = maxAllFileBytes - inputFileBytes;
       final name = sanitizeHermesDocumentFilename(state.fileName);
-      if (remaining <= 0) throw tooLargeTogether;
       final bytes = await _readBoundedHermesFile(
         state,
-        maxBytes: math.min(maxFileBytes, remaining),
-        // Over what the others left, not over what one file may be.
-        tooLarge: remaining < maxFileBytes
-            ? tooLargeTogether
-            : HermesChatInputException(
-                FileRefusal.over(
-                  FileRefusalReason.fileTooLarge,
-                  maxFileBytes,
-                  name: name,
-                ),
-              ),
+        maxBytes: maxFileBytes,
+        tooLarge: HermesChatInputException(
+          FileRefusal.over(
+            FileRefusalReason.fileTooLarge,
+            maxFileBytes,
+            name: name,
+          ),
+        ),
+        left: maxAllFileBytes - inputFileBytes,
+        tooLargeTogether: tooLargeTogether,
       );
       if (bytes.isEmpty) {
         throw HermesChatInputException(
@@ -250,10 +247,14 @@ Future<PreparedHermesTurn> _prepareHermesTurn(
   );
 }
 
+/// [state]'s bytes: at most [maxBytes], and at most what the message's other
+/// files [left]. One over both is [tooLarge] by itself, whatever goes with it.
 Future<Uint8List> _readBoundedHermesFile(
   FileUploadState state, {
   required int maxBytes,
   required HermesChatInputException tooLarge,
+  required int left,
+  required HermesChatInputException tooLargeTogether,
 }) async {
   final builder = BytesBuilder(copy: false);
   var length = 0;
@@ -261,7 +262,8 @@ Future<Uint8List> _readBoundedHermesFile(
     await for (final chunk in state.file.openRead()) {
       length += chunk.length;
       if (length > maxBytes) throw tooLarge;
-      builder.add(chunk);
+      // Past what is left, the rest is only counted.
+      if (length <= left) builder.add(chunk);
     }
   } on FileSystemException {
     // Its own text names the file's path on the device.
@@ -270,6 +272,7 @@ Future<Uint8List> _readBoundedHermesFile(
       documentName: sanitizeHermesDocumentFilename(state.fileName),
     );
   }
+  if (length > left) throw tooLargeTogether;
   return builder.takeBytes();
 }
 

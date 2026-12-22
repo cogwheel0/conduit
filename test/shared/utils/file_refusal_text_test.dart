@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/utils/file_refusal_text.dart';
 import 'package:conduit_core/services/file_refusal.dart';
@@ -5,6 +8,27 @@ import 'package:conduit_core/services/local_document_extraction_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  final shared = jsonDecode(
+    File(
+      'packages/conduit_core/test/fixtures/transcript/'
+      'file_refusals.json',
+    ).readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final raw in shared['cases'] as List<dynamic>) {
+    final wanted = raw as Map<String, dynamic>;
+    test('the core shared case: ${wanted['name']}', () {
+      final refusal = FileRefusal(
+        FileRefusalReason.values.byName(wanted['reason'] as String),
+        name: wanted['file'] as String?,
+        limit: wanted['limit'] as int?,
+      );
+      expect(
+        fileRefusalText(AppLocalizationsEn(), refusal),
+        wanted['expected'],
+      );
+    });
+  }
+
   for (final code in LocalDocumentExtractionError.values) {
     test('a document refused as ${code.name} is said without a path or the '
         'exception', () {
@@ -20,15 +44,4 @@ void main() {
       expect(said, isNot(contains(code.name)));
     });
   }
-
-  test('a file with no name is still said', () {
-    final l10n = AppLocalizationsEn();
-    expect(
-      fileRefusalText(
-        l10n,
-        const FileRefusal(FileRefusalReason.fileUnreadable),
-      ),
-      l10n.fileRefusalFileUnreadable(l10n.attachmentLabel),
-    );
-  });
 }

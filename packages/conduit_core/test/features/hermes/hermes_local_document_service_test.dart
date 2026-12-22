@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
-import 'package:conduit_core/services/file_refusal.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -171,24 +170,6 @@ void main() {
             ),
           )).code,
         ).equals(HermesLocalDocumentError.invalidTextEncoding);
-        // "Hi" in UTF-16, with its mark and without.
-        for (final bytes in const [
-          [0xff, 0xfe, 0x48, 0x00, 0x69, 0x00],
-          [0x48, 0x00, 0x69, 0x00],
-        ]) {
-          check(
-            (await _failureOf(
-              service.prepare(
-                HermesLocalDocumentSource.fromBytes(
-                  name: 'tides.txt',
-                  bytes: bytes,
-                ),
-              ),
-            )).refusal,
-          ).equals(
-            const FileRefusal(FileRefusalReason.notUtf8, name: 'tides.txt'),
-          );
-        }
         check(
           (await _failureOf(
             service.prepare(
@@ -269,14 +250,8 @@ void main() {
                 bytes: pdfBytes,
               ),
             ),
-          )).refusal,
-        ).equals(
-          const FileRefusal(
-            FileRefusalReason.tooManyPages,
-            name: 'long.pdf',
-            limit: 3,
-          ),
-        );
+          )).code,
+        ).equals(HermesLocalDocumentError.tooManyPages);
 
         final encrypted = HermesLocalDocumentService(
           pdfExtractor:
@@ -353,9 +328,6 @@ void main() {
       );
 
       check(error.code).equals(HermesLocalDocumentError.unsupportedType);
-      check(error.refusal).equals(
-        const FileRefusal(FileRefusalReason.fileUnsupported, name: 'real.pdf'),
-      );
     });
 
     test('extracts paragraph, table, tab, and break text from DOCX', () async {
@@ -468,14 +440,8 @@ void main() {
               ),
             ),
           ),
-        )).refusal,
-      ).equals(
-        const FileRefusal(
-          FileRefusalReason.unpacksTooLarge,
-          name: 'large.docx',
-          limit: 1,
-        ),
-      );
+        )).code,
+      ).equals(HermesLocalDocumentError.expandedTooLarge);
     });
 
     test(
