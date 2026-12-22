@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:xml/xml.dart';
@@ -177,11 +178,7 @@ final class LocalDocumentSource {
     try {
       declaredSize = await file.length();
     } catch (_) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.readFailed,
-        name,
-        '$name could not be read.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.readFailed, name);
     }
     return LocalDocumentSource._(
       name: name,
@@ -208,6 +205,7 @@ final class LocalDocumentSource {
 enum LocalDocumentExtractionError {
   tooManyFiles,
   sourceTooLarge,
+  expandedTooLarge,
   aggregateSourceTooLarge,
   aggregateCharacterLimit,
   unsupportedType,
@@ -220,22 +218,77 @@ enum LocalDocumentExtractionError {
   readFailed,
 }
 
-/// A safe, user-presentable preparation failure.
+/// A document that could not be prepared: [code] says what was wrong, and
+/// [refusal] what the user is told.
 ///
 /// [documentName] is always sanitized and never contains a local path.
-final class LocalDocumentExtractionException implements Exception {
+final class LocalDocumentExtractionException implements FileRefusalException {
   const LocalDocumentExtractionException({
     required this.code,
-    required this.message,
     this.documentName,
+    this.limit,
   });
 
   final LocalDocumentExtractionError code;
-  final String message;
   final String? documentName;
 
+  /// The limit it is over: a count of files or pages, or bytes.
+  final int? limit;
+
   @override
-  String toString() => message;
+  FileRefusal get refusal => switch (code) {
+    LocalDocumentExtractionError.tooManyFiles => FileRefusal(
+      FileRefusalReason.tooManyFiles,
+      limit: limit,
+    ),
+    LocalDocumentExtractionError.sourceTooLarge => FileRefusal.over(
+      FileRefusalReason.fileTooLarge,
+      limit ?? 0,
+      name: documentName,
+    ),
+    LocalDocumentExtractionError.aggregateSourceTooLarge => FileRefusal.over(
+      FileRefusalReason.tooLargeTogether,
+      limit ?? 0,
+    ),
+    LocalDocumentExtractionError.aggregateCharacterLimit => const FileRefusal(
+      FileRefusalReason.tooMuchText,
+    ),
+    LocalDocumentExtractionError.expandedTooLarge => FileRefusal.over(
+      FileRefusalReason.unpacksTooLarge,
+      limit ?? 0,
+      name: documentName,
+    ),
+    LocalDocumentExtractionError.tooManyPages => FileRefusal(
+      FileRefusalReason.tooManyPages,
+      name: documentName,
+      limit: limit,
+    ),
+    LocalDocumentExtractionError.unsupportedType => FileRefusal(
+      FileRefusalReason.fileUnsupported,
+      name: documentName,
+    ),
+    LocalDocumentExtractionError.invalidTextEncoding => FileRefusal(
+      FileRefusalReason.notUtf8,
+      name: documentName,
+    ),
+    LocalDocumentExtractionError.encryptedDocument => FileRefusal(
+      FileRefusalReason.fileLocked,
+      name: documentName,
+    ),
+    LocalDocumentExtractionError.emptyDocument => FileRefusal(
+      FileRefusalReason.fileEmpty,
+      name: documentName,
+    ),
+    LocalDocumentExtractionError.malformedDocument ||
+    LocalDocumentExtractionError.binaryContent ||
+    LocalDocumentExtractionError.readFailed => FileRefusal(
+      FileRefusalReason.fileUnreadable,
+      name: documentName,
+    ),
+  };
+
+  @override
+  String toString() => 'LocalDocumentExtractionException(${code.name})';
 }
 
 /// Text extracted from a PDF by the injected PDF implementation.
@@ -337,7 +390,7 @@ final class LocalDocumentExtractionService {
     if (sources.length > limits.maxFiles) {
       throw LocalDocumentExtractionException(
         code: LocalDocumentExtractionError.tooManyFiles,
-        message: 'Select no more than ${limits.maxFiles} documents.',
+        limit: limits.maxFiles,
       );
     }
     if (sources.isEmpty) {
@@ -352,19 +405,13 @@ final class LocalDocumentExtractionService {
     for (final source in sources) {
       final safeName = sanitizeLocalDocumentFilename(source.name);
       if (source.declaredSize > limits.maxSourceBytes) {
-        throw _documentFailure(
-          LocalDocumentExtractionError.sourceTooLarge,
-          safeName,
-          '$safeName exceeds the ${limits.maxSourceBytes}-byte document limit.',
-        );
+        throw _documentFailure(LocalDocumentExtractionError.sourceTooLarge, safeName, limit: limits.maxSourceBytes);
       }
       declaredTotal += source.declaredSize;
       if (declaredTotal > limits.maxAggregateSourceBytes) {
         throw LocalDocumentExtractionException(
           code: LocalDocumentExtractionError.aggregateSourceTooLarge,
-          message:
-              'The selected documents exceed the '
-              '${limits.maxAggregateSourceBytes}-byte combined limit.',
+          limit: limits.maxAggregateSourceBytes,
         );
       }
     }
@@ -379,27 +426,17 @@ final class LocalDocumentExtractionService {
       try {
         bytes = await source._readBytes(limits.maxSourceBytes);
       } catch (_) {
-        throw _documentFailure(
-          LocalDocumentExtractionError.readFailed,
-          safeName,
-          '$safeName could not be read.',
-        );
+        throw _documentFailure(LocalDocumentExtractionError.readFailed, safeName);
       }
 
       if (bytes.length > limits.maxSourceBytes) {
-        throw _documentFailure(
-          LocalDocumentExtractionError.sourceTooLarge,
-          safeName,
-          '$safeName exceeds the ${limits.maxSourceBytes}-byte document limit.',
-        );
+        throw _documentFailure(LocalDocumentExtractionError.sourceTooLarge, safeName, limit: limits.maxSourceBytes);
       }
       actualTotalBytes += bytes.length;
       if (actualTotalBytes > limits.maxAggregateSourceBytes) {
         throw LocalDocumentExtractionException(
           code: LocalDocumentExtractionError.aggregateSourceTooLarge,
-          message:
-              'The selected documents exceed the '
-              '${limits.maxAggregateSourceBytes}-byte combined limit.',
+          limit: limits.maxAggregateSourceBytes,
         );
       }
 
@@ -408,9 +445,6 @@ final class LocalDocumentExtractionService {
       if (remainingCharacters <= 0) {
         throw LocalDocumentExtractionException(
           code: LocalDocumentExtractionError.aggregateCharacterLimit,
-          message:
-              'The selected documents exceed the '
-              '${limits.maxAggregateCharacters}-character text limit.',
         );
       }
       final extracted = await _extract(
@@ -421,11 +455,7 @@ final class LocalDocumentExtractionService {
       );
       final normalizedText = _normalizeExtractedText(extracted.text);
       if (normalizedText.isEmpty) {
-        throw _documentFailure(
-          LocalDocumentExtractionError.emptyDocument,
-          safeName,
-          '$safeName contains no extractable text.',
-        );
+        throw _documentFailure(LocalDocumentExtractionError.emptyDocument, safeName);
       }
 
       final sourceCharacterCount = normalizedText.runes.length;
@@ -462,11 +492,7 @@ final class LocalDocumentExtractionService {
     required int maxCharacters,
   }) async {
     if (bytes.isEmpty) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.emptyDocument,
-        name,
-        '$name is empty.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.emptyDocument, name);
     }
 
     final extension = _extensionOf(name);
@@ -474,18 +500,10 @@ final class LocalDocumentExtractionService {
     final hasPdfSignature = _startsWith(bytes, const [0x25, 0x50, 0x44, 0x46]);
     final expectsPdf = extension == '.pdf' || mimeType == 'application/pdf';
     if ((expectsPdf || hasPdfSignature) && _pdfExtractor == null) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.unsupportedType,
-        name,
-        '$name is not a supported local document.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.unsupportedType, name);
     }
     if (expectsPdf && !hasPdfSignature) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.malformedDocument,
-        name,
-        '$name is not a valid PDF document.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.malformedDocument, name);
     }
     if (hasPdfSignature) {
       return _extractPdf(bytes, name, maxCharacters);
@@ -493,37 +511,21 @@ final class LocalDocumentExtractionService {
 
     final expectsDocx = extension == '.docx' || mimeType == _docxMimeType;
     if (expectsDocx && _hasOleCompoundFileSignature(bytes)) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.encryptedDocument,
-        name,
-        '$name is encrypted or password protected.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.encryptedDocument, name);
     }
     final hasZipSignature = _hasZipSignature(bytes);
     if (expectsDocx && !hasZipSignature) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.malformedDocument,
-        name,
-        '$name is not a valid DOCX document.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.malformedDocument, name);
     }
     if (hasZipSignature) {
       if (!expectsDocx) {
-        throw _documentFailure(
-          LocalDocumentExtractionError.unsupportedType,
-          name,
-          '$name is an unsupported archive.',
-        );
+        throw _documentFailure(LocalDocumentExtractionError.unsupportedType, name);
       }
       return _extractDocx(bytes, name);
     }
 
     if (!_isSupportedTextSource(extension, name, mimeType)) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.unsupportedType,
-        name,
-        '$name is not a supported UTF-8 text or DOCX document.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.unsupportedType, name);
     }
 
     return _ExtractedDocument(
@@ -543,11 +545,7 @@ final class LocalDocumentExtractionService {
       // expand without a character bound before Conduit sees the result, and
       // a Dart isolate cannot impose a process memory ceiling. Fail closed
       // until the engine offers an incremental or hard-bounded text API.
-      throw _documentFailure(
-        LocalDocumentExtractionError.unsupportedType,
-        name,
-        '$name is not a supported local document.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.unsupportedType, name);
     }
     late final LocalPdfExtraction extraction;
     try {
@@ -557,32 +555,20 @@ final class LocalDocumentExtractionService {
         maxCharacters: maxCharacters,
       );
     } on LocalPdfPasswordException {
-      throw _documentFailure(
-        LocalDocumentExtractionError.encryptedDocument,
-        name,
-        '$name is encrypted or password protected.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.encryptedDocument, name);
     } on LocalDocumentExtractionException {
       rethrow;
     } catch (_) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.malformedDocument,
-        name,
-        '$name could not be decoded as a PDF document.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.malformedDocument, name);
     }
     if (extraction.isEncrypted) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.encryptedDocument,
-        name,
-        '$name is encrypted or password protected.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.encryptedDocument, name);
     }
     if (extraction.pageCount > limits.maxPdfPages) {
       throw _documentFailure(
         LocalDocumentExtractionError.tooManyPages,
         name,
-        '$name exceeds the ${limits.maxPdfPages}-page PDF limit.',
+        limit: limits.maxPdfPages,
       );
     }
     return _ExtractedDocument(
@@ -610,11 +596,7 @@ final class LocalDocumentExtractionService {
         throw const FormatException('Mismatched ZIP entry count');
       }
       if (headers.any(_zipEntryIsEncrypted)) {
-        throw _documentFailure(
-          LocalDocumentExtractionError.encryptedDocument,
-          name,
-          '$name is encrypted or password protected.',
-        );
+        throw _documentFailure(LocalDocumentExtractionError.encryptedDocument, name);
       }
       if (headers.any(_zipEntryIsUnixSymlink)) {
         throw const FormatException('DOCX links are not allowed');
@@ -638,10 +620,9 @@ final class LocalDocumentExtractionService {
       final documentPart = documentParts.single;
       if (documentPart.uncompressedSize > limits.maxExpandedDocumentBytes) {
         throw _documentFailure(
-          LocalDocumentExtractionError.sourceTooLarge,
+          LocalDocumentExtractionError.expandedTooLarge,
           name,
-          '$name expands beyond the '
-          '${limits.maxExpandedDocumentBytes}-byte document limit.',
+          limit: limits.maxExpandedDocumentBytes,
         );
       }
 
@@ -652,10 +633,9 @@ final class LocalDocumentExtractionService {
         documentPart.file!.decompress(documentOutput);
       } on _ExpandedDocumentLimitException {
         throw _documentFailure(
-          LocalDocumentExtractionError.sourceTooLarge,
+          LocalDocumentExtractionError.expandedTooLarge,
           name,
-          '$name expands beyond the '
-          '${limits.maxExpandedDocumentBytes}-byte document limit.',
+          limit: limits.maxExpandedDocumentBytes,
         );
       }
       final documentBytes = documentOutput.getBytes();
@@ -664,10 +644,9 @@ final class LocalDocumentExtractionService {
       }
       if (documentBytes.length > limits.maxExpandedDocumentBytes) {
         throw _documentFailure(
-          LocalDocumentExtractionError.sourceTooLarge,
+          LocalDocumentExtractionError.expandedTooLarge,
           name,
-          '$name expands beyond the '
-          '${limits.maxExpandedDocumentBytes}-byte document limit.',
+          limit: limits.maxExpandedDocumentBytes,
         );
       }
       final xmlSource = utf8.decode(documentBytes, allowMalformed: false);
@@ -696,11 +675,7 @@ final class LocalDocumentExtractionService {
     } on LocalDocumentExtractionException {
       rethrow;
     } catch (_) {
-      throw _documentFailure(
-        LocalDocumentExtractionError.malformedDocument,
-        name,
-        '$name could not be decoded as a DOCX document.',
-      );
+      throw _documentFailure(LocalDocumentExtractionError.malformedDocument, name);
     } finally {
       for (final header in directory?.fileHeaders ?? const <ZipFileHeader>[]) {
         header.file?.closeSync();
@@ -798,20 +773,17 @@ String _decodeUtf8Text(Uint8List bytes, String name) {
   try {
     decoded = utf8.decode(bytes.sublist(start), allowMalformed: false);
   } on FormatException {
-    throw _documentFailure(
-      LocalDocumentExtractionError.invalidTextEncoding,
-      name,
-      '$name is not valid UTF-8 text.',
-    );
+    throw _documentFailure(LocalDocumentExtractionError.invalidTextEncoding, name);
   }
 
   var suspiciousControls = 0;
   for (final rune in decoded.runes) {
     if (rune == 0) {
       throw _documentFailure(
-        LocalDocumentExtractionError.binaryContent,
+        _readsAsUtf16(bytes)
+            ? LocalDocumentExtractionError.invalidTextEncoding
+            : LocalDocumentExtractionError.binaryContent,
         name,
-        '$name appears to contain binary data.',
       );
     }
     if ((rune < 0x20 &&
@@ -824,13 +796,21 @@ String _decodeUtf8Text(Uint8List bytes, String name) {
     }
   }
   if (suspiciousControls > 0) {
-    throw _documentFailure(
-      LocalDocumentExtractionError.binaryContent,
-      name,
-      '$name appears to contain binary data.',
-    );
+    throw _documentFailure(LocalDocumentExtractionError.binaryContent, name);
   }
   return decoded;
+}
+
+/// Whether [bytes] are mostly Latin text in UTF-16 without its mark: zeros
+/// fill most of one half of each pair, and none the other.
+bool _readsAsUtf16(Uint8List bytes) {
+  if (bytes.length.isOdd) return false;
+  final zeros = [0, 0];
+  for (var i = 0; i < bytes.length; i++) {
+    if (bytes[i] == 0) zeros[i % 2]++;
+  }
+  return (zeros[0] == 0) != (zeros[1] == 0) &&
+      (zeros[0] + zeros[1]) * 4 > bytes.length;
 }
 
 void _validateDocxXmlComplexity(
@@ -1284,10 +1264,10 @@ String _portableBasename(String value) {
 
 LocalDocumentExtractionException _documentFailure(
   LocalDocumentExtractionError code,
-  String name,
-  String message,
-) => LocalDocumentExtractionException(
+  String name, {
+  int? limit,
+}) => LocalDocumentExtractionException(
   code: code,
   documentName: name,
-  message: message,
+  limit: limit,
 );

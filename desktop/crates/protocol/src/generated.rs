@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-fec4ded224e5";
+pub const PROTOCOL_VERSION: &str = "wire-fda2ee08353e";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -15394,6 +15394,12 @@ pub struct QueueState {
     /// refused message's answer would say); null when it says nothing more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<String>,
+    /// The same reason for a UI to say in its own language, as the `args` of
+    /// a refused `turns.send` name it: `reason` (`fileRefused`), `refusal`
+    /// (which file reason) and the `name` and `limit` its sentence takes.
+    /// Null where there is none; `refusal` is for one a UI does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refusal_args: Option<BTreeMap<String, String>>,
     /// The answer the queue waited for failed: the queued messages hold
     /// until `queue.retry` (the user's Send), or until a later answer ends
     /// well, instead of following it into the same failure. A stopped or

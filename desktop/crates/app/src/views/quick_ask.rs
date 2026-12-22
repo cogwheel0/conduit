@@ -43,7 +43,7 @@ use crate::views::chat::composer::{
 };
 use crate::views::chat::rows::{RowHost, RowSink};
 use crate::views::chat::transcript::Transcript;
-use crate::views::chat_pane::send_refusal::send_failure_text;
+use crate::views::chat_pane::send_refusal::{action_failure_text, send_failure_text};
 use crate::views::chat_pane::{daemon_uploader, follow_daemon_http};
 
 /// The connection subscription key for the Quick Ask window's chat.
@@ -629,16 +629,14 @@ impl QuickAskView {
                         args,
                         ..
                     } => {
-                        this.notice = Some(if *action == crate::stores::chat::ChatAction::Send {
-                            let models = this.composer_store.read(cx).models.clone();
-                            send_failure_text(args, models.as_ref(), cx.l10n())
-                        } else {
-                            crate::views::chat_pane::failure_text(
-                                *action,
-                                reason.as_deref(),
-                                cx.l10n(),
-                            )
-                        });
+                        let models = this.composer_store.read(cx).models.clone();
+                        this.notice = Some(action_failure_text(
+                            *action,
+                            reason.as_deref(),
+                            args,
+                            models.as_ref(),
+                            cx.l10n(),
+                        ));
                         cx.notify();
                     }
                     _ => {}

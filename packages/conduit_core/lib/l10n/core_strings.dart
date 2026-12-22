@@ -948,6 +948,91 @@ abstract base class CoreStrings {
   ///
   /// Shown when the server refuses an import or an all-chats action because of the account's permissions.
   String get chatDataControlsForbidden;
+
+  /// Attachment
+  ///
+  /// Label shown beside attachment chips in messages.
+  String get attachmentLabel;
+
+  /// This Hermes server can't read images. Remove them to send your message.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no images. 'Hermes' is a product name; keep it.
+  String get fileRefusalImagesNotTaken;
+
+  /// This Hermes server can't read PDFs. Attach a text or DOCX file instead.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it.
+  String get fileRefusalPdfNotTaken;
+
+  /// {count, plural, one{You can attach 1 image.} other{You can attach up to {count} images.}}
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. More images than one message takes; {count} is the most.
+  String fileRefusalTooManyImages(int count);
+
+  /// {count, plural, one{You can attach 1 file.} other{You can attach up to {count} files.}}
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. More files than one message takes; {count} is the most.
+  String fileRefusalTooManyFiles(int count);
+
+  /// These files are larger than {size} MB together. Remove one or attach smaller ones.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. All the message's files, or images, together are over the limit; {size} is that limit in megabytes.
+  String fileRefusalTooLargeTogether(int size);
+
+  /// {name} is larger than {size} MB. Attach a smaller file.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is over the limit. {name} is the file's name; {size} is the limit in megabytes.
+  String fileRefusalFileTooLarge(Object name, int size);
+
+  /// {name} couldn't be read. Attach it again, or attach another copy.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is damaged, is gone from the device, or is not what its name says. {name} is the file's name.
+  String fileRefusalFileUnreadable(Object name);
+
+  /// {name} has no text to read. Attach another file.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is empty, or holds no text (a document of pictures only). {name} is the file's name.
+  String fileRefusalFileEmpty(Object name);
+
+  /// {name} isn't a type that can be read here. Attach a text or DOCX file.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file is of a type the app cannot read for this model. {name} is the file's name.
+  String fileRefusalFileUnsupported(Object name);
+
+  /// {name} has more than {pages} pages. Attach a shorter PDF.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One PDF has more pages than are read. {name} is the file's name; {pages} is the limit.
+  String fileRefusalTooManyPages(Object name, int pages);
+
+  /// {name} is larger than {size} MB once unpacked. Attach a shorter file.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One DOCX file, a compressed archive, is over the limit once unpacked, however small the file itself is. {name} is the file's name; {size} is the limit in megabytes.
+  String fileRefusalUnpacksTooLarge(Object name, int size);
+
+  /// {name} can't be read as text. Save it as UTF-8, then attach it again.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One text file is saved in another character encoding than UTF-8, or holds other data. {name} is the file's name. 'UTF-8' is what editors call the encoding; keep it.
+  String fileRefusalNotUtf8(Object name);
+
+  /// {name} is password protected. Remove the password, then attach it again.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. One file needs a password to open. {name} is the file's name.
+  String fileRefusalFileLocked(Object name);
+
+  /// These files hold too much text. Remove one or attach shorter ones.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files hold more text than one message takes.
+  String get fileRefusalTooMuchText;
+
+  /// Hermes can't use these files. Remove them, then attach them again from this device.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it.
+  String get fileRefusalAttachedElsewhere;
+
+  /// Files can't be sent again with Regenerate. Send your message again with the files attached.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
+  String get fileRefusalNotRegenerated;
 }
 
 final class _CoreStringsEn extends CoreStrings {
@@ -1504,6 +1589,57 @@ final class _CoreStringsEn extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'This account is not allowed to do that.';
+
+  @override
+  String get attachmentLabel => 'Attachment';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'This Hermes server can\'t read images. Remove them to send your message.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'This Hermes server can\'t read PDFs. Attach a text or DOCX file instead.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'You can attach 1 image.', other: 'You can attach up to $count images.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'You can attach 1 file.', other: 'You can attach up to $count files.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'These files are larger than $size MB together. Remove one or attach smaller ones.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name is larger than $size MB. Attach a smaller file.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => '$name couldn\'t be read. Attach it again, or attach another copy.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name has no text to read. Attach another file.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name isn\'t a type that can be read here. Attach a text or DOCX file.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name has more than $pages pages. Attach a shorter PDF.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name is larger than $size MB once unpacked. Attach a shorter file.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name can\'t be read as text. Save it as UTF-8, then attach it again.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name is password protected. Remove the password, then attach it again.';
+
+  @override
+  String get fileRefusalTooMuchText => 'These files hold too much text. Remove one or attach shorter ones.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes can\'t use these files. Remove them, then attach them again from this device.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Files can\'t be sent again with Regenerate. Send your message again with the files attached.';
 }
 
 final class _CoreStringsCs extends CoreStrings {
@@ -2060,6 +2196,57 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'Tento účet to nesmí dělat.';
+
+  @override
+  String get attachmentLabel => 'Příloha';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Tento server Hermes neumí číst obrázky. Odeberte je, ať lze zprávu odeslat.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Tento server Hermes neumí číst PDF. Přiložte místo toho textový soubor nebo DOCX.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Můžete přiložit 1 obrázek.', few: 'Můžete přiložit nejvýše $count obrázky.', many: 'Můžete přiložit nejvýše $count obrázku.', other: 'Můžete přiložit nejvýše $count obrázků.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Můžete přiložit 1 soubor.', few: 'Můžete přiložit nejvýše $count soubory.', many: 'Můžete přiložit nejvýše $count souboru.', other: 'Můžete přiložit nejvýše $count souborů.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Tyto soubory mají dohromady více než $size MB. Odeberte některý nebo přiložte menší.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => 'Soubor $name je větší než $size MB. Přiložte menší soubor.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => 'Soubor $name se nepodařilo přečíst. Přiložte ho znovu nebo přiložte jinou kopii.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => 'Soubor $name neobsahuje žádný text ke čtení. Přiložte jiný soubor.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => 'Soubor $name je typu, který zde nelze přečíst. Přiložte textový soubor nebo DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => 'Soubor $name má více než $pages stran. Přiložte kratší PDF.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => 'Soubor $name má po rozbalení více než $size MB. Přiložte kratší soubor.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Soubor $name nelze přečíst jako text. Uložte ho v kódování UTF-8 a přiložte ho znovu.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => 'Soubor $name je chráněn heslem. Odstraňte heslo a přiložte ho znovu.';
+
+  @override
+  String get fileRefusalTooMuchText => 'Tyto soubory obsahují příliš mnoho textu. Odeberte některý nebo přiložte kratší.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory.';
 }
 
 final class _CoreStringsDe extends CoreStrings {
@@ -2616,6 +2803,57 @@ final class _CoreStringsDe extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'Dieses Konto darf das nicht tun.';
+
+  @override
+  String get attachmentLabel => 'Anhang';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Dieser Hermes-Server kann keine Bilder lesen. Entferne sie, um deine Nachricht zu senden.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Dieser Hermes-Server kann keine PDFs lesen. Hänge stattdessen eine Text- oder DOCX-Datei an.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Du kannst 1 Bild anhängen.', other: 'Du kannst bis zu $count Bilder anhängen.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Du kannst 1 Datei anhängen.', other: 'Du kannst bis zu $count Dateien anhängen.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Diese Dateien sind zusammen größer als $size MB. Entferne eine oder hänge kleinere an.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name ist größer als $size MB. Hänge eine kleinere Datei an.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => '$name konnte nicht gelesen werden. Hänge die Datei noch einmal oder eine andere Kopie an.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name enthält keinen lesbaren Text. Hänge eine andere Datei an.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name hat einen Typ, der hier nicht gelesen werden kann. Hänge eine Text- oder DOCX-Datei an.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name hat mehr als $pages Seiten. Hänge eine kürzere PDF an.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name ist entpackt größer als $size MB. Hänge eine kürzere Datei an.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name kann nicht als Text gelesen werden. Speichere die Datei als UTF-8 und hänge sie noch einmal an.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name ist passwortgeschützt. Entferne das Passwort und hänge die Datei noch einmal an.';
+
+  @override
+  String get fileRefusalTooMuchText => 'Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.';
 }
 
 final class _CoreStringsEs extends CoreStrings {
@@ -3172,6 +3410,57 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'Esta cuenta no tiene permiso para hacerlo.';
+
+  @override
+  String get attachmentLabel => 'Adjunto';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Este servidor de Hermes no puede leer imágenes. Quítalas para enviar tu mensaje.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Este servidor de Hermes no puede leer PDF. Adjunta un archivo de texto o DOCX.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Puedes adjuntar 1 imagen.', many: 'Puedes adjuntar hasta $count imágenes.', other: 'Puedes adjuntar hasta $count imágenes.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Puedes adjuntar 1 archivo.', many: 'Puedes adjuntar hasta $count archivos.', other: 'Puedes adjuntar hasta $count archivos.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Estos archivos superan los $size MB en conjunto. Quita uno o adjunta otros más pequeños.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name supera los $size MB. Adjunta un archivo más pequeño.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => 'No se pudo leer $name. Vuelve a adjuntarlo o adjunta otra copia.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name no tiene texto que leer. Adjunta otro archivo.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name es de un tipo que no se puede leer aquí. Adjunta un archivo de texto o DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name tiene más de $pages páginas. Adjunta un PDF más corto.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name supera los $size MB al descomprimirse. Adjunta un archivo más corto.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name no se puede leer como texto. Guárdalo en UTF-8 y vuelve a adjuntarlo.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name está protegido con contraseña. Quita la contraseña y vuelve a adjuntarlo.';
+
+  @override
+  String get fileRefusalTooMuchText => 'Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.';
 }
 
 final class _CoreStringsFr extends CoreStrings {
@@ -3728,6 +4017,57 @@ final class _CoreStringsFr extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'Ce compte n\'est pas autorisé à effectuer cette action.';
+
+  @override
+  String get attachmentLabel => 'Pièce jointe';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Ce serveur Hermes ne peut pas lire les images. Retirez-les pour envoyer votre message.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Ce serveur Hermes ne peut pas lire les PDF. Joignez plutôt un fichier texte ou DOCX.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Vous pouvez joindre 1 image.', many: 'Vous pouvez joindre jusqu’à $count images.', other: 'Vous pouvez joindre jusqu’à $count images.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Vous pouvez joindre 1 fichier.', many: 'Vous pouvez joindre jusqu’à $count fichiers.', other: 'Vous pouvez joindre jusqu’à $count fichiers.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Ces fichiers dépassent $size Mo au total. Retirez-en un ou joignez-en de plus petits.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name dépasse $size Mo. Joignez un fichier plus petit.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => 'Impossible de lire $name. Joignez-le à nouveau ou joignez une autre copie.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name ne contient aucun texte à lire. Joignez un autre fichier.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name est d’un type qui ne peut pas être lu ici. Joignez un fichier texte ou DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name contient plus de $pages pages. Joignez un PDF plus court.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name dépasse $size Mo une fois décompressé. Joignez un fichier plus court.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Impossible de lire $name comme du texte. Enregistrez-le en UTF-8, puis joignez-le à nouveau.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name est protégé par un mot de passe. Retirez le mot de passe, puis joignez-le à nouveau.';
+
+  @override
+  String get fileRefusalTooMuchText => 'Ces fichiers contiennent trop de texte. Retirez-en un ou joignez-en de plus courts.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.';
 }
 
 final class _CoreStringsIt extends CoreStrings {
@@ -4284,6 +4624,57 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'Questo account non è autorizzato a farlo.';
+
+  @override
+  String get attachmentLabel => 'Allegato';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Questo server Hermes non può leggere le immagini. Rimuovile per inviare il messaggio.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Questo server Hermes non può leggere i PDF. Allega invece un file di testo o DOCX.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Puoi allegare 1 immagine.', many: 'Puoi allegare fino a $count immagini.', other: 'Puoi allegare fino a $count immagini.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Puoi allegare 1 file.', many: 'Puoi allegare fino a $count file.', other: 'Puoi allegare fino a $count file.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Insieme questi file superano $size MB. Rimuovine uno o allegane di più piccoli.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name supera $size MB. Allega un file più piccolo.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => 'Impossibile leggere $name. Allegalo di nuovo o allega un\'altra copia.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name non contiene testo da leggere. Allega un altro file.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name è di un tipo che non può essere letto qui. Allega un file di testo o DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name ha più di $pages pagine. Allega un PDF più breve.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name supera $size MB una volta decompresso. Allega un file più breve.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Impossibile leggere $name come testo. Salvalo in UTF-8, poi allegalo di nuovo.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name è protetto da password. Rimuovi la password, poi allegalo di nuovo.';
+
+  @override
+  String get fileRefusalTooMuchText => 'Questi file contengono troppo testo. Rimuovine uno o allegane di più brevi.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati.';
 }
 
 final class _CoreStringsJa extends CoreStrings {
@@ -4840,6 +5231,57 @@ final class _CoreStringsJa extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'このアカウントには、その操作を行う権限がありません。';
+
+  @override
+  String get attachmentLabel => '添付ファイル';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'この Hermes サーバーは画像を読み取れません。メッセージを送信するには画像を削除してください。';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'この Hermes サーバーは PDF を読み取れません。代わりにテキストまたは DOCX ファイルを添付してください。';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '添付できる画像は $count 枚までです。');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '添付できるファイルは $count 件までです。');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'ファイルの合計が $size MB を超えています。1 件削除するか、より小さいファイルを添付してください。';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name は $size MB を超えています。より小さいファイルを添付してください。';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => '$name を読み取れませんでした。もう一度添付するか、別のコピーを添付してください。';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name には読み取れるテキストがありません。別のファイルを添付してください。';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name はここでは読み取れない種類のファイルです。テキストまたは DOCX ファイルを添付してください。';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name は $pages ページを超えています。より短い PDF を添付してください。';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name は展開すると $size MB を超えます。より短いファイルを添付してください。';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name をテキストとして読み取れません。UTF-8 で保存してから、もう一度添付してください。';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name はパスワードで保護されています。パスワードを解除してから、もう一度添付してください。';
+
+  @override
+  String get fileRefusalTooMuchText => 'ファイルのテキストが多すぎます。1 件削除するか、より短いファイルを添付してください。';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。';
+
+  @override
+  String get fileRefusalNotRegenerated => '「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。';
 }
 
 final class _CoreStringsKo extends CoreStrings {
@@ -5396,6 +5838,57 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => '이 계정은 해당 작업을 할 수 없습니다.';
+
+  @override
+  String get attachmentLabel => '첨부';
+
+  @override
+  String get fileRefusalImagesNotTaken => '이 Hermes 서버는 이미지를 읽을 수 없습니다. 메시지를 보내려면 이미지를 제거하세요.';
+
+  @override
+  String get fileRefusalPdfNotTaken => '이 Hermes 서버는 PDF를 읽을 수 없습니다. 대신 텍스트 또는 DOCX 파일을 첨부하세요.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '이미지는 최대 $count개까지 첨부할 수 있습니다.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '파일은 최대 $count개까지 첨부할 수 있습니다.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => '파일 크기의 합이 ${size}MB를 넘습니다. 하나를 제거하거나 더 작은 파일을 첨부하세요.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name 파일이 ${size}MB를 넘습니다. 더 작은 파일을 첨부하세요.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => '$name 파일을 읽을 수 없습니다. 다시 첨부하거나 다른 사본을 첨부하세요.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name 파일에 읽을 텍스트가 없습니다. 다른 파일을 첨부하세요.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name 파일은 여기서 읽을 수 없는 형식입니다. 텍스트 또는 DOCX 파일을 첨부하세요.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name 파일이 $pages페이지를 넘습니다. 더 짧은 PDF를 첨부하세요.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name 파일은 압축을 풀면 ${size}MB를 넘습니다. 더 짧은 파일을 첨부하세요.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name 파일을 텍스트로 읽을 수 없습니다. UTF-8로 저장한 후 다시 첨부하세요.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name 파일은 암호로 보호되어 있습니다. 암호를 해제한 후 다시 첨부하세요.';
+
+  @override
+  String get fileRefusalTooMuchText => '파일에 텍스트가 너무 많습니다. 하나를 제거하거나 더 짧은 파일을 첨부하세요.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.';
+
+  @override
+  String get fileRefusalNotRegenerated => '재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요.';
 }
 
 final class _CoreStringsNl extends CoreStrings {
@@ -5952,6 +6445,57 @@ final class _CoreStringsNl extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'Dit account mag dat niet doen.';
+
+  @override
+  String get attachmentLabel => 'Bijlage';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Deze Hermes-server kan geen afbeeldingen lezen. Verwijder ze om je bericht te versturen.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Deze Hermes-server kan geen pdf\'s lezen. Voeg in plaats daarvan een tekst- of DOCX-bestand toe.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Je kunt 1 afbeelding toevoegen.', other: 'Je kunt maximaal $count afbeeldingen toevoegen.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Je kunt 1 bestand toevoegen.', other: 'Je kunt maximaal $count bestanden toevoegen.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Deze bestanden zijn samen groter dan $size MB. Verwijder er een of voeg kleinere toe.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name is groter dan $size MB. Voeg een kleiner bestand toe.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => '$name kon niet worden gelezen. Voeg het opnieuw toe of voeg een andere kopie toe.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name bevat geen tekst om te lezen. Voeg een ander bestand toe.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name is van een type dat hier niet kan worden gelezen. Voeg een tekst- of DOCX-bestand toe.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name heeft meer dan $pages pagina\'s. Voeg een kortere pdf toe.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name is uitgepakt groter dan $size MB. Voeg een korter bestand toe.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '$name kan niet als tekst worden gelezen. Sla het op als UTF-8 en voeg het opnieuw toe.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name is beveiligd met een wachtwoord. Verwijder het wachtwoord en voeg het bestand opnieuw toe.';
+
+  @override
+  String get fileRefusalTooMuchText => 'Deze bestanden bevatten te veel tekst. Verwijder er een of voeg kortere toe.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij.';
 }
 
 final class _CoreStringsPl extends CoreStrings {
@@ -6508,6 +7052,57 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'To konto nie ma uprawnień do wykonania tej operacji.';
+
+  @override
+  String get attachmentLabel => 'Załącznik';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Ten serwer Hermes nie odczytuje obrazów. Usuń je, aby wysłać wiadomość.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Ten serwer Hermes nie odczytuje plików PDF. Załącz zamiast tego plik tekstowy lub DOCX.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Możesz załączyć 1 obraz.', few: 'Możesz załączyć maksymalnie $count obrazy.', many: 'Możesz załączyć maksymalnie $count obrazów.', other: 'Możesz załączyć maksymalnie $count obrazu.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Możesz załączyć 1 plik.', few: 'Możesz załączyć maksymalnie $count pliki.', many: 'Możesz załączyć maksymalnie $count plików.', other: 'Możesz załączyć maksymalnie $count pliku.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Te pliki mają razem ponad $size MB. Usuń jeden lub załącz mniejsze.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => 'Plik $name ma ponad $size MB. Załącz mniejszy plik.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => 'Nie udało się odczytać pliku $name. Załącz go ponownie lub załącz inną kopię.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => 'Plik $name nie zawiera tekstu do odczytania. Załącz inny plik.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => 'Plik $name jest typu, którego nie można tu odczytać. Załącz plik tekstowy lub DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => 'Plik $name ma więcej niż $pages stron. Załącz krótszy plik PDF.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => 'Plik $name po rozpakowaniu ma ponad $size MB. Załącz krótszy plik.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Nie można odczytać pliku $name jako tekstu. Zapisz go w kodowaniu UTF-8, a następnie załącz ponownie.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => 'Plik $name jest chroniony hasłem. Usuń hasło, a następnie załącz go ponownie.';
+
+  @override
+  String get fileRefusalTooMuchText => 'Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.';
 }
 
 final class _CoreStringsRu extends CoreStrings {
@@ -7064,6 +7659,57 @@ final class _CoreStringsRu extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'Этому аккаунту это действие не разрешено.';
+
+  @override
+  String get attachmentLabel => 'Вложение';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Этот сервер Hermes не умеет читать изображения. Удалите их, чтобы отправить сообщение.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Этот сервер Hermes не умеет читать PDF. Приложите вместо него текстовый файл или DOCX.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Можно приложить не более $count изображения.', few: 'Можно приложить не более $count изображений.', many: 'Можно приложить не более $count изображений.', other: 'Можно приложить не более $count изображения.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Можно приложить не более $count файла.', few: 'Можно приложить не более $count файлов.', many: 'Можно приложить не более $count файлов.', other: 'Можно приложить не более $count файла.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Вместе эти файлы больше $size МБ. Удалите один из них или приложите файлы поменьше.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => 'Файл $name больше $size МБ. Приложите файл поменьше.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => 'Не удалось прочитать файл $name. Приложите его ещё раз или приложите другую копию.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => 'В файле $name нет текста для чтения. Приложите другой файл.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => 'Файл $name относится к типу, который здесь нельзя прочитать. Приложите текстовый файл или DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => 'В файле $name больше $pages страниц. Приложите PDF покороче.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => 'Файл $name после распаковки больше $size МБ. Приложите файл покороче.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Не удаётся прочитать файл $name как текст. Сохраните его в UTF-8 и приложите ещё раз.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => 'Файл $name защищён паролем. Снимите пароль и приложите файл ещё раз.';
+
+  @override
+  String get fileRefusalTooMuchText => 'В этих файлах слишком много текста. Удалите один из них или приложите файлы покороче.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.';
 }
 
 final class _CoreStringsSk extends CoreStrings {
@@ -7620,6 +8266,57 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => 'Tento účet to nesmie robiť.';
+
+  @override
+  String get attachmentLabel => 'Príloha';
+
+  @override
+  String get fileRefusalImagesNotTaken => 'Tento server Hermes nedokáže čítať obrázky. Odstráňte ich, aby sa správa dala odoslať.';
+
+  @override
+  String get fileRefusalPdfNotTaken => 'Tento server Hermes nedokáže čítať PDF. Priložte namiesto toho textový súbor alebo DOCX.';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Môžete priložiť 1 obrázok.', few: 'Môžete priložiť najviac $count obrázky.', many: 'Môžete priložiť najviac $count obrázka.', other: 'Môžete priložiť najviac $count obrázkov.');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, one: 'Môžete priložiť 1 súbor.', few: 'Môžete priložiť najviac $count súbory.', many: 'Môžete priložiť najviac $count súboru.', other: 'Môžete priložiť najviac $count súborov.');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => 'Tieto súbory majú spolu viac ako $size MB. Odstráňte niektorý alebo priložte menšie.';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => 'Súbor $name je väčší ako $size MB. Priložte menší súbor.';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => 'Súbor $name sa nepodarilo prečítať. Priložte ho znova alebo priložte inú kópiu.';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => 'Súbor $name neobsahuje žiadny text na čítanie. Priložte iný súbor.';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => 'Súbor $name je typu, ktorý sa tu nedá prečítať. Priložte textový súbor alebo DOCX.';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => 'Súbor $name má viac ako $pages strán. Priložte kratšie PDF.';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => 'Súbor $name má po rozbalení viac ako $size MB. Priložte kratší súbor.';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => 'Súbor $name sa nedá prečítať ako text. Uložte ho v kódovaní UTF-8 a priložte ho znova.';
+
+  @override
+  String fileRefusalFileLocked(Object name) => 'Súbor $name je chránený heslom. Odstráňte heslo a priložte ho znova.';
+
+  @override
+  String get fileRefusalTooMuchText => 'Tieto súbory obsahujú príliš veľa textu. Odstráňte niektorý alebo priložte kratšie.';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.';
+
+  @override
+  String get fileRefusalNotRegenerated => 'Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.';
 }
 
 final class _CoreStringsZh extends CoreStrings {
@@ -8176,6 +8873,57 @@ final class _CoreStringsZh extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => '此账户无权执行该操作。';
+
+  @override
+  String get attachmentLabel => '附件';
+
+  @override
+  String get fileRefusalImagesNotTaken => '此 Hermes 服务器无法读取图片。请移除图片后再发送消息。';
+
+  @override
+  String get fileRefusalPdfNotTaken => '此 Hermes 服务器无法读取 PDF。请改为附加文本或 DOCX 文件。';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '最多可以附加 $count 张图片。');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '最多可以附加 $count 个文件。');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => '这些文件合计超过 $size MB。请移除一个，或附加更小的文件。';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name 超过 $size MB。请附加更小的文件。';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => '无法读取 $name。请重新附加，或附加另一份副本。';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name 中没有可读取的文本。请附加其他文件。';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name 的类型无法在此读取。请附加文本或 DOCX 文件。';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name 超过 $pages 页。请附加更短的 PDF。';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name 解压后超过 $size MB。请附加更短的文件。';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '无法将 $name 作为文本读取。请将其保存为 UTF-8，然后重新附加。';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name 受密码保护。请移除密码后重新附加。';
+
+  @override
+  String get fileRefusalTooMuchText => '这些文件的文本过多。请移除一个，或附加更短的文件。';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。';
+
+  @override
+  String get fileRefusalNotRegenerated => '“重新生成”无法再次发送文件。请附上文件重新发送消息。';
 }
 
 final class _CoreStringsZhHant extends CoreStrings {
@@ -8732,4 +9480,55 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get chatDataControlsForbidden => '此帳戶無權執行該操作。';
+
+  @override
+  String get attachmentLabel => '附件';
+
+  @override
+  String get fileRefusalImagesNotTaken => '此 Hermes 伺服器無法讀取圖片。請移除圖片後再傳送訊息。';
+
+  @override
+  String get fileRefusalPdfNotTaken => '此 Hermes 伺服器無法讀取 PDF。請改為附加文字或 DOCX 檔案。';
+
+  @override
+  String fileRefusalTooManyImages(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '最多可以附加 $count 張圖片。');
+
+  @override
+  String fileRefusalTooManyFiles(int count) => intl.Intl.pluralLogic(count, locale: localeName, other: '最多可以附加 $count 個檔案。');
+
+  @override
+  String fileRefusalTooLargeTogether(int size) => '這些檔案合計超過 $size MB。請移除一個，或附加較小的檔案。';
+
+  @override
+  String fileRefusalFileTooLarge(Object name, int size) => '$name 超過 $size MB。請附加較小的檔案。';
+
+  @override
+  String fileRefusalFileUnreadable(Object name) => '無法讀取 $name。請重新附加，或附加另一份副本。';
+
+  @override
+  String fileRefusalFileEmpty(Object name) => '$name 中沒有可讀取的文字。請附加其他檔案。';
+
+  @override
+  String fileRefusalFileUnsupported(Object name) => '$name 的類型無法在此讀取。請附加文字或 DOCX 檔案。';
+
+  @override
+  String fileRefusalTooManyPages(Object name, int pages) => '$name 超過 $pages 頁。請附加較短的 PDF。';
+
+  @override
+  String fileRefusalUnpacksTooLarge(Object name, int size) => '$name 解壓縮後超過 $size MB。請附加較短的檔案。';
+
+  @override
+  String fileRefusalNotUtf8(Object name) => '無法將 $name 當作文字讀取。請將其儲存為 UTF-8，然後重新附加。';
+
+  @override
+  String fileRefusalFileLocked(Object name) => '$name 受密碼保護。請移除密碼後重新附加。';
+
+  @override
+  String get fileRefusalTooMuchText => '這些檔案的文字過多。請移除一個，或附加較短的檔案。';
+
+  @override
+  String get fileRefusalAttachedElsewhere => 'Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。';
+
+  @override
+  String get fileRefusalNotRegenerated => '「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。';
 }
