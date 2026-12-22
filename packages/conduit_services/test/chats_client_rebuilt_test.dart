@@ -361,6 +361,24 @@ void main() {
     expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
   });
 
+  test('a pin the server took but this device could not store is not '
+      'answered as done', () async {
+    await stored('srv-chat');
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE ON chats '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    final since = db.chatsDao.localEnvelopeClock;
+
+    await expectLater(
+      chats.setPinned('srv-chat', value: true),
+      throwsA(isA<Exception>()),
+    );
+
+    expect(asked.toggles, ['pin srv-chat']);
+    expect(db.chatsDao.envelopeChangedSince('srv-chat', since), isTrue);
+  });
+
   for (final (name, change) in <(String, Future<void> Function())>[
     ('rename', () => chats.rename('srv-chat', 'Seed swap')),
     (

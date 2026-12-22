@@ -75,6 +75,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../../services/fake_engine_io_server.dart';
+import '../../../support/answers_read_hook.dart';
 
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
@@ -1009,7 +1010,6 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
   /// The chat's title on the server: the one its creation sent, until it is
   /// renamed.
   String serverTitle = 'Plan a weekend in Oslo';
-  Completer<void>? titleGate;
 
   /// Holds the answer to the title's save, once the server has taken it
   /// ([renameApplied]).
@@ -1029,6 +1029,7 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
   Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) {
     settingsReads += 1;
     requests['settings'] = authSnapshot != null;
+    answering['settings']?.call();
     return super.getUserSettings(authSnapshot: authSnapshot);
   }
 
@@ -1042,7 +1043,6 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
     requests['title'] = authSnapshot != null;
     taskChatIds.add(chatId);
     taskMessages = messages;
-    await titleGate?.future;
     answering['title']?.call();
     return 'Weekend in Oslo';
   }
@@ -1104,58 +1104,6 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
   }
 }
 
-/// An engine whose outbox drain is a no-op, so a durable admission can be
-/// inspected exactly as it was written, before any runner picks it up.
-/// Lands [land] the first time a question's answers are read, from outside
-/// whatever transaction that read is in, before the read returns: as the
-/// drainer finishes an op meanwhile.
-class _AnswersReadHook extends QueryInterceptor {
-  Future<void> Function()? land;
-  bool landed = false;
-  Completer<void>? _sent;
-
-  /// Runs once, as the answers have been read.
-  void Function()? onRead;
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    final rows = await executor.runSelect(statement, args);
-    final answersRead =
-        statement.contains('FROM "messages"') &&
-        statement.contains('"parent_id" = ?');
-    final read = onRead;
-    if (read != null && answersRead) {
-      onRead = null;
-      read();
-    }
-    final landing = land;
-    if (landing != null && answersRead) {
-      land = null;
-      final sent = _sent = Completer<void>();
-      unawaited(Zone.root.run(landing).then((_) => landed = true));
-      await sent.future;
-    }
-    return rows;
-  }
-
-  @override
-  Future<int> runDelete(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) {
-    final sent = _sent;
-    _sent = null;
-    final deleting = executor.runDelete(statement, args);
-    sent?.complete();
-    return deleting;
-  }
-}
-
 /// Runs [onRead] once, as the next read of [table] (the outbox unless
 /// named) returns.
 class _ReadTap extends QueryInterceptor {
@@ -1180,6 +1128,8 @@ class _ReadTap extends QueryInterceptor {
   }
 }
 
+/// An engine whose outbox drain is a no-op, so a durable admission can be
+/// inspected exactly as it was written, before any runner picks it up.
 class _NoDrainSyncEngine extends _PersistingSyncEngine {
   _NoDrainSyncEngine(super.db, super.api);
 
@@ -4996,7 +4946,7 @@ void main() {
     ]) {
       test('a regeneration the server holds waits when only $label tells the '
           'earlier hold', () async {
-        final reads = _AnswersReadHook();
+        final reads = AnswersReadHook();
         if (landsAsRead) {
           await db.close();
           db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
@@ -5128,7 +5078,7 @@ void main() {
     }
 
     test('a regeneration goes only as the account that started it', () async {
-      final reads = _AnswersReadHook();
+      final reads = AnswersReadHook();
       await db.close();
       db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       await _seedChat(db, chatId);
@@ -6803,6 +6753,9 @@ void main() {
           ),
         );
 
+        // The titling and tagging the send left to itself.
+        late Future<void> made;
+
         ProviderContainer opened(
           _VoiceMetadataApi api, {
           _RemappingSyncEngine? engine,
@@ -6816,6 +6769,11 @@ void main() {
             rebuiltApi: rebuiltApi,
             syncEngine:
                 engine ?? _RemappingSyncEngine(db, api, remapOnDrain: true),
+            extraOverrides: [
+              voiceChatMetadataDetachedProvider.overrideWithValue(
+                (run) => made = run,
+              ),
+            ],
           );
           addTearDown(container.dispose);
           return container;
@@ -6829,21 +6787,10 @@ void main() {
           voice: exchange,
         );
 
-        Future<void> settle(
-          bool Function() done, [
-          Future<void> Function()? poll,
-        ]) async {
-          for (var i = 0; i < 200; i++) {
-            await poll?.call();
-            if (done()) return;
-            await Future<void>.delayed(const Duration(milliseconds: 5));
-          }
-        }
-
         test('is titled and tagged once its creation lands', () async {
           final api = _VoiceMetadataApi();
           await say(opened(api));
-          await settle(() => api.tagged.isNotEmpty);
+          await made;
 
           check(api.taskChatIds).deepEquals(['server-chat', 'server-chat']);
           check(api.taskMessages).isNotNull().deepEquals([
@@ -6863,11 +6810,8 @@ void main() {
             'tag': true,
           });
           // The list and the open chat show it without waiting for a pull.
-          String? stored;
-          await settle(() => stored == 'Weekend in Oslo', () async {
-            stored = (await db.chatsDao.getChat('server-chat'))?.title;
-          });
-          check(stored).equals('Weekend in Oslo');
+          check((await db.chatsDao.getChat('server-chat'))?.title)
+              .equals('Weekend in Oslo');
         });
 
         test('keeps a title the user gave it while it synced', () async {
@@ -6877,7 +6821,7 @@ void main() {
           // Renamed here or on the web before the creation landed.
           api.serverTitle = 'My trip';
           await engine.landCreation();
-          await settle(() => api.tagged.isNotEmpty);
+          await made;
 
           check(api.taskChatIds).deepEquals(['server-chat', 'server-chat']);
           check(api.renamed).isEmpty();
@@ -6885,23 +6829,23 @@ void main() {
         });
 
         test('waits for a rename still reaching the server', () async {
-          final api = _VoiceMetadataApi()..titleGate = Completer<void>();
+          final api = _VoiceMetadataApi();
           final container = opened(api);
-          await say(container);
-          await settle(() => api.taskChatIds.isNotEmpty);
           // The user renames the chat while its title is being generated.
           final renameSent = Completer<void>();
-          final renaming = container
-              .read(chatTitleLocksProvider)
-              .runExclusive('server-chat', () async {
+          api.answering['title'] = () => unawaited(
+            container.read(chatTitleLocksProvider).runExclusive(
+              'server-chat',
+              () async {
                 await renameSent.future;
                 api.serverTitle = 'My trip';
-              });
-          api.titleGate!.complete();
-          await Future<void>.delayed(const Duration(milliseconds: 20));
+              },
+            ),
+          );
+          await say(container);
+          await pumpEventQueue();
           renameSent.complete();
-          await renaming;
-          await settle(() => api.tagged.isNotEmpty);
+          await made;
 
           check(api.renamed).isEmpty();
           check(api.serverTitle).equals('My trip');
@@ -6944,13 +6888,39 @@ void main() {
               },
             };
           await say(opened(api));
-          await settle(() => api.settingsReads > 0);
-          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await made;
 
+          check(api.settingsReads).equals(1);
           check(api.taskChatIds).isEmpty();
           check(api.renamed).isEmpty();
           check(api.tagged).isEmpty();
         });
+
+        for (final (again, asks) in [('off', false), ('on', true), ('', false)]) {
+          test('reads settings it could not read once more, and '
+              '${again.isEmpty ? 'asks for nothing without' : 'finds $again'}',
+              () async {
+            final (api, rebuilt) = (_VoiceMetadataApi(), _VoiceMetadataApi());
+            ApiService? inUse;
+            final container = opened(api, rebuiltApi: () => inUse);
+            Never refuse() => throw StateError('the client is closed');
+            api.answering['settings'] = () {
+              inUse = rebuilt;
+              container.invalidate(apiServiceProvider);
+              refuse();
+            };
+            if (again == 'off') {
+              rebuilt.settings = const {'autoTags': false, 'title': {'auto': false}};
+            }
+            if (again.isEmpty) rebuilt.answering['settings'] = refuse;
+            await say(container);
+            await made;
+
+            check(api.taskChatIds).isEmpty();
+            check(rebuilt.taskChatIds.isNotEmpty).equals(asks);
+            check((api.settingsReads, rebuilt.settingsReads)).equals((1, 1));
+          });
+        }
 
         for (final (point, request) in [
           ('while the model writes the title', 'title'),
@@ -6978,7 +6948,7 @@ void main() {
             api.answering[request] = () =>
                 container.invalidate(openWebUiAuthSessionEpochProvider);
             await say(container);
-            await pumpEventQueue(times: 200);
+            await made;
 
             check(api.requests.keys.last).equals(request);
             check(api.renamed).isEmpty();

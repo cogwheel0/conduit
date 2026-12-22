@@ -896,7 +896,7 @@ Future<void> durableSend(
     final created = voiceCreatedChat;
     final session = sendMutationOwner.openWebUiAuthSessionEpoch;
     if (created != null && session != null) {
-      unawaited(
+      ref.read(voiceChatMetadataDetachedProvider)(
         _generateVoiceChatMetadata(
           ref,
           db: db,

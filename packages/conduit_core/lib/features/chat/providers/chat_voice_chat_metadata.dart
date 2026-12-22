@@ -10,13 +10,20 @@ final _accountContainerProvider = Provider<ProviderContainer>(
   (ref) => ref.container,
 );
 
+/// What the send does with the titling and tagging of a voice chat: it goes on
+/// without them. A test waits for their end here.
+@visibleForTesting
+final voiceChatMetadataDetachedProvider =
+    Provider<void Function(Future<void> run)>((ref) => unawaited);
+
 /// Titles and tags the chat a realtime call's first exchange created.
 ///
 /// The voice answered that exchange itself, so no chat completion ran to
 /// generate them. Mirrors Open WebUI 0.12.1's web client
 /// (`generateVoiceChatMetadata` in `Chat.svelte`): a generated title replaces
 /// the one from the first words unless the chat was renamed meanwhile, and
-/// generated tags are added, each as the user's settings allow. Every request
+/// generated tags are added, each as the user's settings allow, and neither
+/// while those cannot be read: the user may have turned them off. Every request
 /// goes as [session], the one that sent, through the client in use then
 /// ([sendAuthorizedInOpenWebUiSession]), so a sign-in change on the way ends
 /// the rest instead of sending the words with another account's credentials.
@@ -52,12 +59,16 @@ Future<void> _generateVoiceChatMetadata(
       userMessageId: userMessageId,
     );
     if (chatId == null) return;
-    Map<String, dynamic>? userSettings;
+    Future<Map<String, dynamic>> readSettings() => send(
+      (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+    );
+    Map<String, dynamic> userSettings;
     try {
-      userSettings = await send(
-        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
-      );
-    } catch (_) {}
+      userSettings = await readSettings();
+    } catch (_) {
+      // Once more: the client it went through may have been replaced.
+      userSettings = await readSettings();
+    }
     final tasks = _buildOpenWebUiBackgroundTasks(
       userSettings: userSettings,
       shouldGenerateTitle: true,
