@@ -380,14 +380,14 @@ class NativeSttBridgeTest {
             )
         )
 
-        val call = NativeDictationAudioSource.create(voiceCall = true, onAudio = null, onFailure = {})
+        val call = NativeDictationAudioSource.create(callMicrophone = true, onAudio = null, onFailure = {})
         val effect = ShadowAudioEffect.getAudioEffects().single()
         assertTrue(effect is AcousticEchoCanceler && effect.enabled)
         call.stop()
         call.closeDescriptor()
         assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
 
-        val dictation = NativeDictationAudioSource.create(voiceCall = false, onAudio = null, onFailure = {})
+        val dictation = NativeDictationAudioSource.create(callMicrophone = false, onAudio = null, onFailure = {})
         assertTrue(ShadowAudioEffect.getAudioEffects().isEmpty())
         dictation.stop()
         dictation.closeDescriptor()
@@ -402,7 +402,7 @@ class NativeSttBridgeTest {
     @Test
     @Config(sdk = [29])
     fun aCallOnAPhoneWithoutAnEchoCancellerLogsIt() = runBlocking {
-        val call = NativeDictationAudioSource.create(voiceCall = true, onAudio = null, onFailure = {})
+        val call = NativeDictationAudioSource.create(callMicrophone = true, onAudio = null, onFailure = {})
         call.stop()
         call.closeDescriptor()
 
@@ -410,6 +410,22 @@ class NativeSttBridgeTest {
             listOf("Call microphone: VOICE_COMMUNICATION, no echo canceller on this device"),
             callMicrophoneLogs(),
         )
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun dictationOnTheBluetoothRouteRecordsAsACallDoes() {
+        ChunkGate().also { source -> gate = source; ShadowAudioRecord.setSourceProvider { source } }
+        start("en-US", emitAudio = true, bluetoothRoute = true)
+        assertEquals(1, callMicrophoneLogs().count { it.startsWith("Call microphone: VOICE_COMMUNICATION,") })
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun dictationOffTheBluetoothRouteDoesNotRecordAsACallDoes() {
+        ChunkGate().also { source -> gate = source; ShadowAudioRecord.setSourceProvider { source } }
+        start("en-US", emitAudio = true)
+        assertEquals(emptyList<String>(), callMicrophoneLogs())
     }
 
     private fun startCall() = start("en-US", inCall = true, accumulateResults = false)
@@ -431,6 +447,7 @@ class NativeSttBridgeTest {
         inCall: Boolean = false,
         emitAudio: Boolean = false,
         accumulateResults: Boolean = true,
+        bluetoothRoute: Boolean = false,
     ): SpeechRecognizer {
         val result = IgnoreResult()
         bridge.onMethodCall(MethodCall("start", mapOf(
@@ -439,6 +456,7 @@ class NativeSttBridgeTest {
             "preserveAudioSession" to inCall,
             "emitAudio" to emitAudio,
             "accumulateResults" to accumulateResults,
+            "bluetoothRoute" to bluetoothRoute,
         )), result)
         // Startup briefly crosses Dispatchers.IO before binding the system
         // recognizer. Drain the main looper until that callback returns.

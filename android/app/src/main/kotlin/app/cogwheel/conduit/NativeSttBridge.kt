@@ -115,6 +115,8 @@ class NativeSttBridge internal constructor(
                 // Dart preserves the session for a voice call, whose
                 // coordinator owns the audio mode and route.
                 val voiceCall = call.argument<Boolean>("preserveAudioSession") ?: false
+                // Dart holds a call's Bluetooth route for this dictation.
+                val bluetoothRoute = call.argument<Boolean>("bluetoothRoute") ?: false
                 scope.launch {
                     pendingStarts += 1
                     try { start(
@@ -124,6 +126,7 @@ class NativeSttBridge internal constructor(
                         allowOnlineFallback,
                         emitAudio,
                         voiceCall,
+                        bluetoothRoute,
                         result
                     ) } finally { pendingStarts -= 1 }
                 }
@@ -248,6 +251,7 @@ class NativeSttBridge internal constructor(
         allowOnlineFallback: Boolean,
         emitAudio: Boolean,
         voiceCall: Boolean,
+        bluetoothRoute: Boolean,
         result: MethodChannel.Result
     ) {
         // A call listens through its own echo-cancelled microphone, which
@@ -293,7 +297,7 @@ class NativeSttBridge internal constructor(
                     if (takesAudio && (emitAudio || (voiceCall && !ignoresAudio))) {
                         val source = createPcmSource(
                             generation,
-                            voiceCall,
+                            voiceCall || bluetoothRoute,
                             emitAudio,
                             onUnread = if (emitAudio) null else {
                                 { platformRecognizerLeftAudioUnread(generation, onDevice) }
@@ -355,7 +359,7 @@ class NativeSttBridge internal constructor(
             if (ownMicrophone) {
                 createPcmSource(
                     generation,
-                    voiceCall,
+                    voiceCall || bluetoothRoute,
                     emitAudio,
                     // ML Kit reads its input in this process, so a gap is
                     // only a pause: audio is dropped until it reads again.
@@ -1206,7 +1210,7 @@ class NativeSttBridge internal constructor(
     /** Allocates off-main, gates delivery by generation, and retires cancelled allocations. */
     private suspend fun createPcmSource(
         generation: Int,
-        voiceCall: Boolean,
+        callMicrophone: Boolean,
         emitAudio: Boolean,
         onUnread: (() -> Unit)?,
     ): NativeDictationAudioSource {
@@ -1214,7 +1218,7 @@ class NativeSttBridge internal constructor(
         try {
             return withContext(Dispatchers.IO) {
                 NativeDictationAudioSource.create(
-                    voiceCall = voiceCall,
+                    callMicrophone = callMicrophone,
                     onUnread = onUnread,
                     createPipe = createPcmPipe,
                     onAudio = if (!emitAudio) null else { bytes ->

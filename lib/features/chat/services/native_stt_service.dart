@@ -6,6 +6,8 @@ import 'package:conduit_core/voice/capture_ports.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../platform/android_voice_route.dart';
+
 export 'package:conduit_core/voice/capture_ports.dart';
 
 class NativeSttService implements NativeSpeechPort {
@@ -23,6 +25,7 @@ class NativeSttService implements NativeSpeechPort {
   StreamSubscription<dynamic>? _eventSub;
   StreamController<NativeSttEvent>? _eventController;
   bool _eventsDetachedWithoutStop = false;
+  final _dictationRoute = AndroidDictationRoute();
 
   @override
   bool get isSupportedPlatform =>
@@ -117,6 +120,9 @@ class NativeSttService implements NativeSpeechPort {
     );
 
     try {
+      // A call's route belongs to its audio session coordinator.
+      final bluetoothRoute =
+          !preserveAudioSession && await _dictationRoute.take();
       final response = await _methodChannel.invokeMapMethod<Object?, Object?>(
         'start',
         <String, Object?>{
@@ -125,6 +131,7 @@ class NativeSttService implements NativeSpeechPort {
           'emitPartialResults': emitPartialResults,
           'accumulateResults': accumulateResults,
           'emitAudio': emitAudio,
+          if (bluetoothRoute) 'bluetoothRoute': true,
           'allowOnlineFallback': allowOnlineFallback,
         },
       );
@@ -210,6 +217,7 @@ class NativeSttService implements NativeSpeechPort {
     } on PlatformException {
       // Stop is best-effort because callers may already be unwinding errors.
     }
+    await _dictationRoute.release();
 
     await _closeEventDelivery();
   }

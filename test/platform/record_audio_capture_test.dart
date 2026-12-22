@@ -22,6 +22,19 @@ void main() {
       check(config.manageBluetooth).isTrue();
     });
 
+    test('records as a call does on the Bluetooth route', () {
+      final config = RecordAudioCapture.androidConfigFor(
+        voiceCallSession: false,
+        bluetoothRoute: true,
+      );
+
+      // AndroidDictationRoute holds the mode and the Bluetooth link; the
+      // plugin's own Bluetooth manager would clear the link under it.
+      check(config.audioSource).equals(AndroidAudioSource.voiceCommunication);
+      check(config.audioManagerMode).equals(AudioManagerMode.modeNormal);
+      check(config.manageBluetooth).isFalse();
+    });
+
     test('uses communication routing during voice calls', () {
       final config = RecordAudioCapture.androidConfigFor(
         voiceCallSession: true,
