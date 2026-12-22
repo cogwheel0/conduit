@@ -376,6 +376,29 @@ void main() {
     expect(container.read(activeConversationProvider)?.folderId, isNull);
   });
 
+  for (final (label, onDevice) in [
+    (
+      'scoped to the device\'s store',
+      const ChatStorageIdentity(
+        rawId: 'chat-kite',
+        storage: ChatStorageKind.directLocal,
+      ).scopedId,
+    ),
+    ('made on the device', 'direct-local:kite'),
+  ]) {
+    test('a move of a chat with an id $label reaches no server chat', () async {
+      await store('folder-sea');
+
+      await expectLater(
+        moveOpenWebUiConversation(container, onDevice, 'folder-sky'),
+        throwsStateError,
+      );
+
+      expect(api.sent, isEmpty);
+      expect(await stored(), 'folder-sea');
+    });
+  }
+
   test('a refused move leaves the folder known', () async {
     await store('folder-sea');
     api.refused = StateError('refused');

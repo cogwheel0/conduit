@@ -42,6 +42,16 @@ Future<void> moveOpenWebUiConversation(
   );
 }
 
+/// Refuses the id of a chat kept on this device: its raw id may name another
+/// chat on the server.
+void _requireNotOnDevice(String conversationId) {
+  final identity = ChatStorageIdentity.parse(conversationId);
+  if (identity.storage == ChatStorageKind.directLocal ||
+      identity.rawId.startsWith('direct-local:')) {
+    throw StateError('A chat kept on this device is not on the server.');
+  }
+}
+
 /// Makes [request], a change of Open WebUI chat [conversationId] on its
 /// server, then stores its answer with [store] and shows it with [show], in
 /// the same turn of the chat's lock: what writes the chat next shows its own.
@@ -66,6 +76,7 @@ Future<T> _changeOpenWebUiChat<T>(
   Future<void> Function()? afterwards,
 }) async {
   _requireNotLibreChat(conversationId);
+  _requireNotOnDevice(conversationId);
   final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   if (_readProvider(ref, apiServiceProvider) == null) {
     await untilOpenWebUiClientBack(ref, session);
