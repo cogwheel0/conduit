@@ -223,11 +223,14 @@ Future<bool> renameOpenWebUiConversation(
   String conversationId,
   String title,
 ) async {
-  final rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  var rawId = ChatStorageIdentity.parse(conversationId).rawId;
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  if (_readProvider(ref, apiServiceProvider) == null) {
+    rawId = await untilOpenWebUiClientBack(ref, session, rawId);
+  }
   if (_readProvider(ref, apiServiceProvider) == null) {
     throw StateError('No Open WebUI account is signed in.');
   }
-  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   final database = _readProvider(ref, appDatabaseProvider);
   final ChatLocks titleLocks = _readProvider(ref, chatTitleLocksProvider);
   final ChatLocks chatLocks = _readProvider(ref, chatLocksProvider);
@@ -1019,57 +1022,17 @@ Future<void> pinConversation(
     }
     return;
   }
-  try {
-    final api = _readProvider(ref, apiServiceProvider);
-    if (api == null) throw Exception('No API service available');
-    // The account's database as asked, leased so a switch to another
-    // account leaves it open until the pin the server took is stored in it.
-    final db = _readProvider(ref, appDatabaseProvider);
-    final locks = _readProvider(ref, chatLocksProvider);
-    final lease = db == null
-        ? null
-        : _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
-    try {
-      // The pin a queued update would put back (after a folder move cleared
-      // it) is the one the server took last, listed here or not: asked and
-      // stored under the lock that update's push takes.
-      await locks.runExclusive(rawId, () async {
-        await api.pinConversation(rawId, pinned);
-        await db?.chatsDao.updateEnvelope(rawId, pinned: Value(pinned));
-      });
-    } finally {
-      await lease?.release();
-    }
-
-    _readProvider(
-      ref,
-      conversationsProvider.notifier,
-    ).updateConversationFromRemote(
-      conversationId,
-      (conversation) => conversation.copyWith(pinned: pinned),
-    );
-
-    // Refresh conversations list to reflect the change
-    refreshConversationsCache(ref);
-
-    // Update active conversation if it's the one being pinned
-    final activeConversation = _readProvider(ref, activeConversationProvider);
-    if (_activeConversationMatchesSelection(
-      activeConversation,
-      conversationId,
-    )) {
-      _readProvider(
-        ref,
-        activeConversationProvider.notifier,
-      ).set(activeConversation!.copyWith(pinned: pinned));
-    }
-  } catch (e) {
-    DebugLogger.log(
-      'Error ${pinned ? 'pinning' : 'unpinning'} conversation: $e',
-      scope: 'chat/providers',
-    );
-    rethrow;
-  }
+  // The pin a queued update would put back (after a folder move cleared it)
+  // is the one the server took last: stored under the lock that update's
+  // push takes, listed here or not.
+  await _changeOpenWebUiChat<void>(
+    ref,
+    conversationId,
+    request: (api, rawId) => api.pinConversation(rawId, pinned),
+    store: (db, rawId, _) =>
+        db.chatsDao.updateEnvelope(rawId, pinned: Value(pinned)),
+    show: (chat, _) => chat.copyWith(pinned: pinned),
+  );
 }
 
 /// Marks an Open WebUI chat unread, as the web sidebar's "Mark as unread"
@@ -1304,136 +1267,6 @@ Future<void> archiveConversation(
     rethrow;
   }
 }
-
-/// Makes [request], a change of Open WebUI chat [conversationId]'s share
-/// link on its server, then stores and shows the link it answers with: null
-/// once the chat has none. A request that throws leaves the link known here.
-///
-/// The link is stored whether the chat list holds the chat or not, as no
-/// pull reads the chat again for it, and under the chat's lock with the
-/// request, so what is stored follows the order the server took them in. It
-/// goes to the database of the account that asked, leased through a switch
-/// to another account, but not to one another session has taken over. Whose
-/// answer it is goes by the auth session, never the client: a new route or
-/// new proxy cookies rebuild the client within a session. The server's part
-/// comes first: a database that cannot open (which leaves no
-/// lock either) or be written is only logged.
-Future<String?> _changeOpenWebUiShareLink(
-  dynamic ref,
-  String conversationId,
-  Future<String?> Function(ApiService api, String rawId) request,
-) async {
-  _requireNotLibreChat(conversationId);
-  ApiService api() =>
-      _readProvider(ref, apiServiceProvider) ??
-      (throw Exception('No API service available'));
-  api();
-  final rawId = ChatStorageIdentity.parse(conversationId).rawId;
-  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
-  bool current() =>
-      identical(session, _readProvider(ref, openWebUiAuthSessionEpochProvider));
-  void notStored(Object error, StackTrace stackTrace) => DebugLogger.error(
-    'share-link-not-stored',
-    scope: 'chat/share',
-    error: error,
-    stackTrace: stackTrace,
-  );
-  AppDatabase? db;
-  DatabaseLifetimeLease? lease;
-  ChatLocks? locks;
-  try {
-    locks = _readProvider(ref, chatLocksProvider);
-    db = _readProvider(ref, appDatabaseProvider);
-    if (db != null) {
-      lease = _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
-    }
-  } catch (error, stackTrace) {
-    notStored(error, stackTrace);
-  }
-  bool inUse(AppDatabase database) {
-    try {
-      return identical(database, _readProvider(ref, appDatabaseProvider));
-    } catch (_) {
-      // The next account's, which could not open.
-      return false;
-    }
-  }
-
-  Future<String?> change() async {
-    if (!current()) throw const OpenWebUiAccountChangedException();
-    final link = await request(api(), rawId);
-    try {
-      if (db != null && (current() || !inUse(db))) {
-        await db.chatsDao.updateEnvelope(rawId, shareId: Value(link));
-      }
-    } catch (error, stackTrace) {
-      notStored(error, stackTrace);
-    }
-    return link;
-  }
-
-  final String? shareId;
-  try {
-    shareId = await (locks?.runExclusive(rawId, change) ?? change());
-  } catch (error) {
-    DebugLogger.log(
-      'Error changing a share link: $error',
-      scope: 'chat/providers',
-    );
-    rethrow;
-  } finally {
-    await lease?.release();
-  }
-  if (!current()) return shareId;
-  _readProvider(
-    ref,
-    conversationsProvider.notifier,
-  ).updateConversationFromRemote(
-    conversationId,
-    (Conversation conversation) => conversation.copyWith(shareId: shareId),
-  );
-  refreshConversationsCache(ref);
-  final active = _readProvider(ref, activeConversationProvider);
-  if (active != null && conversationMatchesScopedId(active, conversationId)) {
-    _readProvider(
-      ref,
-      activeConversationProvider.notifier,
-    ).set(active.copyWith(shareId: shareId));
-  }
-  return shareId;
-}
-
-/// Shares Open WebUI chat [conversationId], or updates the link it has.
-/// Open WebUI answers with the chat, link and all, or refuses, so an answer
-/// without a link is a failure and never means the chat has none. The link's
-/// address is that of the client that published it.
-Future<ChatShareLink> shareConversation(
-  dynamic ref,
-  String conversationId,
-) async {
-  late final String serverUrl;
-  final shareId = await _changeOpenWebUiShareLink(ref, conversationId, (
-    api,
-    rawId,
-  ) async {
-    final shareId = await api.shareConversation(rawId);
-    if (shareId == null || shareId.isEmpty) {
-      throw StateError('Server did not return a share ID');
-    }
-    serverUrl = api.baseUrl;
-    return shareId;
-  });
-  return (
-    shareId: shareId!,
-    url: buildChatShareUrl(serverUrl: serverUrl, shareId: shareId),
-  );
-}
-
-Future<void> deleteSharedConversation(dynamic ref, String conversationId) =>
-    _changeOpenWebUiShareLink(ref, conversationId, (api, rawId) async {
-      await api.deleteSharedConversation(rawId);
-      return null;
-    });
 
 // Clone conversation
 Future<void> cloneConversation(dynamic ref, String conversationId) async {
