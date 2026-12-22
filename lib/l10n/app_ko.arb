@@ -4995,6 +4995,7 @@
   "pushExplainFailed": "다음에 Conduit를 열 때 자동으로 다시 시도합니다. 지금 다시 시도할 수도 있습니다.",
   "pushHermesCommandLatest": "플러그인의 최신 게시 버전을 설치합니다.",
   "pushHermesPluginUpdateForWaiting": "채팅이 대기 중일 때 알림을 받으려면 Hermes의 Conduit 플러그인을 업데이트하세요.",
+  "pushHermesPluginNewer": "푸시가 작동합니다. 이 앱에는 더 새로운 버전의 Conduit 플러그인이 포함되어 있습니다.",
   "pushHermesUpdateForWaiting": "채팅이 대기 중일 때 알림을 받으려면 Hermes를 0.21.6 이상으로 업데이트하세요.",
   "hermesJobCreatedNotifyFailed": "작업을 만들었지만 알림을 켜지 못했습니다.",
   "hermesJobUpdatedNotifyFailed": "작업을 저장했지만 알림을 변경하지 못했습니다.",
