@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-fec4ded224e5"
+public let protocolVersion = "wire-fda2ee08353e"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -37026,6 +37026,11 @@ public struct QueueState: Codable, Equatable, Sendable {
   /// Why the last batch was refused, in the send's own words (what a
   /// refused message's answer would say); null when it says nothing more.
   public var refusal: String?
+  /// The same reason for a UI to say in its own language, as the `args` of
+  /// a refused `turns.send` name it: `reason` (`fileRefused`), `refusal`
+  /// (which file reason) and the `name` and `limit` its sentence takes.
+  /// Null where there is none; [refusal] is for one a UI does not know.
+  public var refusalArgs: [String: String]?
   /// The answer the queue waited for failed: the queued messages hold
   /// until `queue.retry` (the user's Send), or until a later answer ends
   /// well, instead of following it into the same failure. A stopped or
@@ -37063,6 +37068,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     phase: QueuePhase = .idle,
     admissionFailed: Bool = false,
     refusal: String? = nil,
+    refusalArgs: [String: String]? = nil,
     held: Bool = false,
     sendNowOffered: Bool = false,
     offer: Bool = false,
@@ -37076,6 +37082,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     self.phase = phase
     self.admissionFailed = admissionFailed
     self.refusal = refusal
+    self.refusalArgs = refusalArgs
     self.held = held
     self.sendNowOffered = sendNowOffered
     self.offer = offer
@@ -37091,6 +37098,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     case phase
     case admissionFailed
     case refusal
+    case refusalArgs
     case held
     case sendNowOffered
     case offer
@@ -37107,6 +37115,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     self.phase = try container.decodeIfPresent(QueuePhase.self, forKey: .phase) ?? .idle
     self.admissionFailed = try container.decodeIfPresent(Bool.self, forKey: .admissionFailed) ?? false
     self.refusal = try container.decodeIfPresent(String.self, forKey: .refusal)
+    self.refusalArgs = try container.decodeIfPresent([String: String].self, forKey: .refusalArgs)
     self.held = try container.decodeIfPresent(Bool.self, forKey: .held) ?? false
     self.sendNowOffered = try container.decodeIfPresent(Bool.self, forKey: .sendNowOffered) ?? false
     self.offer = try container.decodeIfPresent(Bool.self, forKey: .offer) ?? false
@@ -37123,6 +37132,7 @@ public struct QueueState: Codable, Equatable, Sendable {
     try container.encode(self.phase, forKey: .phase)
     try container.encode(self.admissionFailed, forKey: .admissionFailed)
     try container.encodeIfPresent(self.refusal, forKey: .refusal)
+    try container.encodeIfPresent(self.refusalArgs, forKey: .refusalArgs)
     try container.encode(self.held, forKey: .held)
     try container.encode(self.sendNowOffered, forKey: .sendNowOffered)
     try container.encode(self.offer, forKey: .offer)

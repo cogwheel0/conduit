@@ -75,6 +75,99 @@ fn a_held_reply_on_a_polling_only_server_is_worded_here() {
     assert_eq!(error_text(&block, &l10n), l10n.held_reply_still_running());
 }
 
+/// The core's shared cases for an error's words, in German, so that stored
+/// English shows. The services name most of them by a type
+/// (`MessageBlockDto.type`); the block here has that type.
+#[test]
+fn the_core_shared_error_wording_cases() {
+    use crate::shared_cases::{cases, same, str_at, verdict};
+    const FILE: &str = "transcript/error_wording.json";
+    let l10n = L10n::new("de");
+    let english = L10n::new("en");
+    let results = cases(FILE)
+        .iter()
+        .map(|case| {
+            let f = case.take(&["error", "expected"]);
+            let content = f["error"].as_object().and_then(|e| str_at(e, "content"));
+            let (kind, words) = match str_at(f, "expected").unwrap() {
+                "directModelToolsUnsupported" => (
+                    Some("directToolsUnsupported"),
+                    l10n.direct_model_tools_unsupported(),
+                ),
+                "heldReplyStillRunning" => (
+                    Some("heldReplyStillRunning"),
+                    l10n.held_reply_still_running(),
+                ),
+                "channelSendError" => (Some("messageNotSent"), l10n.desktop_channel_send_failed()),
+                "tetherRelayInterrupted" => {
+                    (Some("tetherInterrupted"), l10n.tether_relay_interrupted())
+                }
+                "tetherRelayUnavailable" => {
+                    (Some("tetherUnavailable"), l10n.tether_relay_unavailable())
+                }
+                "tetherRelayBusy" => (Some("tetherBusy"), l10n.tether_relay_busy()),
+                "tailscaleAlwaysNotConnected" => (
+                    Some("tailscaleAlwaysNotConnected"),
+                    l10n.tailscale_always_not_connected(),
+                ),
+                "tailscaleAlwaysNotInBuild" => (
+                    Some("tailscaleAlwaysNotInBuild"),
+                    l10n.tailscale_always_not_in_build(),
+                ),
+                // Read back by its English sentence, so that is held here too.
+                "fileRefusalAttachedElsewhere" => {
+                    assert_eq!(content, Some(&*english.file_refusal_attached_elsewhere()));
+                    (
+                        Some("attachedElsewhere"),
+                        l10n.file_refusal_attached_elsewhere(),
+                    )
+                }
+                "fileRefusalNotRegenerated" => {
+                    assert_eq!(content, Some(&*english.file_refusal_not_regenerated()));
+                    (Some("notRegenerated"), l10n.file_refusal_not_regenerated())
+                }
+                "directModelTooManyImages" => (None, l10n.direct_model_too_many_images()),
+                "directToolLoopNoAnswer" => (None, l10n.direct_tool_loop_no_answer()),
+                "chatDataControlsResponseRunning" => {
+                    (None, l10n.chat_data_controls_response_running())
+                }
+                "serverText" => (None, content.unwrap().to_string()),
+                "generic" => (None, l10n.desktop_something_went_wrong()),
+                other => panic!("{other} is new: say what the Mac shows for it"),
+            };
+            let mut block = empty_block(MessageBlockKind::Error);
+            block.error = content.map(str::to_string);
+            block.r#type = kind.map(str::to_string);
+            (case.name.clone(), same(error_text(&block, &l10n), words))
+        })
+        .collect();
+    verdict(FILE, results, ERROR_WORDING_DIFFERENCES);
+}
+
+/// Cases on which the desktop differs from the core; their row is in
+/// docs/parity/desktop.md.
+const ERROR_WORDING_DIFFERENCES: &[(&str, &str)] = &[
+    (
+        "Direct: a provider that refuses too many images",
+        STORED_TEXT,
+    ),
+    (
+        "Apple: a refusal for too many images, as a Direct binding",
+        STORED_TEXT,
+    ),
+    ("Direct: a model that kept calling tools", STORED_TEXT),
+    (
+        "Open WebUI: a held regeneration while a reply still runs",
+        STORED_TEXT,
+    ),
+    (
+        "kept odd case: whitespace content is shown as it is, not as the generic sentence",
+        "the desktop says the plain sentence for an error of spaces alone",
+    ),
+];
+
+const STORED_TEXT: &str = "the services name no type for it, so the desktop shows the stored text";
+
 #[test]
 fn a_failed_relay_to_a_users_device_is_worded_here() {
     let l10n = L10n::new("en");

@@ -36,6 +36,8 @@ import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
@@ -71,6 +73,8 @@ import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
+    show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart'
     show kLibreChatRootParentId;
@@ -122,6 +126,7 @@ import 'package:conduit_core/sync/sync_api_client.dart'
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show chatSessionScopedQueuedCompletionOverrides, queuedAnswerIds;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart'
     show chatSessionScopedComposerBusyOverrides;
@@ -299,6 +304,7 @@ part 'chat_hermes_push_watch.dart';
 part 'chat_hermes_replay.dart';
 part 'chat_hermes_turns.dart';
 part 'chat_librechat_completions.dart';
+part 'chat_librechat_pauses.dart';
 part 'chat_librechat_turns.dart';
 part 'chat_message_structure.dart';
 part 'chat_model_controls.dart';
@@ -307,6 +313,7 @@ part 'chat_messages_done_recovery.dart';
 part 'chat_messages_notifier.dart';
 part 'chat_messages_task_monitor.dart';
 part 'chat_mutation_ownership.dart';
+part 'chat_open_model.dart';
 part 'chat_openapi_tools.dart';
 part 'chat_openwebui_changes.dart';
 part 'chat_openwebui_requests.dart';

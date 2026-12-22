@@ -200,24 +200,30 @@ void main() {
     },
   );
 
-  test('terminal empty discovery clears the deferred selection', () async {
-    final fixture = _createFixture();
-    addTearDown(fixture.container.dispose);
+  test(
+    'terminal empty discovery leaves a picked model, which cannot send',
+    () async {
+      final fixture = _createFixture();
+      addTearDown(fixture.container.dispose);
 
-    await fixture.container.read(modelsProvider.future);
-    await Future<void>.delayed(Duration.zero);
-    expect(
-      fixture.container.read(selectedModelProvider),
-      same(fixture.selected),
-    );
+      await fixture.container.read(modelsProvider.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        fixture.container.read(selectedModelProvider),
+        same(fixture.selected),
+      );
 
-    fixture.discovery.complete(DirectModelDiscoveryState());
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
+      fixture.discovery.complete(DirectModelDiscoveryState());
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
-    expect(fixture.container.read(selectedModelProvider), isNull);
-    expect(fixture.container.read(isManualModelSelectionProvider), isFalse);
-  });
+      expect(
+        fixture.container.read(selectedModelProvider),
+        same(fixture.selected),
+      );
+      expect(fixture.container.read(isManualModelSelectionProvider), isTrue);
+    },
+  );
 
   test('direct reconciliation logs omit remote model identity', () async {
     const remoteId = 'ID_LOG_SENTINEL';
@@ -227,6 +233,8 @@ void main() {
       remoteModelName: remoteName,
     );
     addTearDown(fixture.container.dispose);
+    // Chosen by the app: a model picked by hand stays.
+    fixture.container.read(isManualModelSelectionProvider.notifier).set(false);
     final stableId = fixture.selected.id;
     final logs = <String>[];
     final previousDebugPrint = debugPrint;
@@ -308,6 +316,8 @@ void main() {
 
     await fixture.container.read(modelsProvider.future);
     await Future<void>.delayed(Duration.zero);
+    // Chosen by the app: a model picked by hand stays.
+    fixture.container.read(isManualModelSelectionProvider.notifier).set(false);
     final discovery = fixture.container.read(
       directModelDiscoveryProvider.future,
     );

@@ -1473,7 +1473,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
           final comma = part.imageUrl.indexOf(',');
           if (!part.imageUrl.startsWith('data:image/') || comma < 0) {
             throw const HermesChatInputException(
-              'Desktop Gateway image uploads require local image data.',
+              FileRefusal(FileRefusalReason.attachedElsewhere),
             );
           }
           final result = _object(
