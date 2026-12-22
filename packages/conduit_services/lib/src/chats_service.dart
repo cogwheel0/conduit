@@ -27,6 +27,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         markAllConversationsReadOffered,
         markAllConversationsReadRetryable,
         markConversationUnread,
+        moveOpenWebUiConversation,
         isChatStreamingProvider,
         openWebUiChatActionAllowedProvider,
         selectChatBranch,
@@ -1570,7 +1571,7 @@ final class ChatsService {
           case BulkChatAction.delete:
             await _deleteConversation(id);
           case BulkChatAction.move:
-            await _api.moveConversationToFolder(id, request.folderId);
+            await _moveToFolder(id, request.folderId);
             await _afterEnvelopeChange(id);
         }
       } on Object catch (error) {
@@ -2912,15 +2913,23 @@ final class ChatsService {
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
-    final account = AccountScope.capture(_container);
-    await _api.moveConversationToFolder(request.chatId, request.folderId);
-    _onOpenChat(
-      request.chatId,
-      account,
-      (open) => open.copyWith(folderId: request.folderId),
-    );
+    await _moveToFolder(request.chatId, request.folderId);
     await _afterEnvelopeChange(request.chatId);
     return _refresh();
+  }
+
+  Future<void> _moveToFolder(String id, String? folderId) async {
+    // Refused while signed out, as the other Open WebUI writes here are.
+    _api;
+    try {
+      await moveOpenWebUiConversation(_container, id, folderId);
+    } on OpenWebUiAccountChangedException {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        args: <String, String>{'reason': 'account'},
+        debugMessage: 'the account changed before the chat was moved',
+      );
+    }
   }
 
   /// The chat's link: made, or updated to the chat as it is now

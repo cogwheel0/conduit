@@ -6,6 +6,7 @@ import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/database/daos/latest_known.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart'
@@ -295,34 +296,20 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   }
 
   int _observationClock = 0;
-  final _latestShareLinks = <String, ({int at, String? link})>{};
+  late final _shareLinks = LatestKnown(beginServerRead);
+  late final _folders = LatestKnown(beginServerRead);
 
   /// Starts a read of a chat on the server, and says when, for
   /// [mergeServerChat] to order it by. Open WebUI keeps the chat's date when
-  /// its share link changes, so nothing in the copies tells which is newer.
+  /// its share link or folder changes, so nothing in the copies tells which
+  /// is newer.
   int beginServerRead() => ++_observationClock;
 
-  /// The link to store for chat [chatId] from a copy read at [readAt] with
-  /// [read] in it: the latest one known, whether this device wrote it or a
-  /// pull read it. Known only for a chat whose link this device has changed
-  /// ([updateEnvelope]); any other takes [read]. A copy that does not say
-  /// when it was read is older than what is known. Called in the chat's lock.
-  String? _latestShareLink(String chatId, int? readAt, String? read) {
-    final known = _latestShareLinks[chatId];
-    return known == null || (readAt != null && readAt >= known.at)
-        ? read
-        : known.link;
-  }
-
-  /// A copy of chat [chatId] read at [readAt] was stored with [link]: the
-  /// latest one known, unless a later one is. Called once the write has
-  /// committed, still in the chat's lock: a copy the merge refused says
-  /// nothing of the link.
-  void _noteShareLinkRead(String chatId, int? readAt, String? link) {
-    final known = _latestShareLinks[chatId];
-    if (known == null || readAt == null || readAt < known.at) return;
-    _latestShareLinks[chatId] = (at: readAt, link: link);
-  }
+  /// This device moved chat [chatId] to [folderId] on the server. Called in
+  /// the chat's lock, once the server took the move. From then on every
+  /// folder stored for the chat, the server's own choice too, is the latest.
+  void noteFolderWritten(String chatId, String? folderId) =>
+      _folders.changed(chatId, folderId);
 
   int _titleClock = 0;
   final _titleWrittenAt = <String, int>{};
@@ -506,6 +493,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
           folderId.value != existing.folderId;
       final owner = ownerId != null && existing.userId == null;
       if (!pin && !archive && !folder && !owner) return false;
+      if (folder && _folders.tracks(chatId)) {
+        noteFolderWritten(chatId, folderId.value);
+      }
       await (update(chats)..where((t) => t.id.equals(chatId))).write(
         ChatsCompanion(
           pinned: pin ? Value(pinned) : const Value.absent(),
@@ -741,8 +731,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// shows.
   ///
   /// [readAt] is what [beginServerRead] gave before [server] was asked for;
-  /// without it, [shareId] is stored only for a chat whose link this device
-  /// has not changed.
+  /// without it, [shareId] and the copy's folder are stored only for a chat
+  /// whose link, or folder, this device has not changed.
   Future<ChatMergeWriteResult> mergeServerChat({
     required ChatRows server,
     int? readAt,
@@ -754,12 +744,15 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     bool refreshWhenClean = false,
     bool readBeforeLocalWrite = false,
   }) async {
+    final chatId = server.chat.id;
     String? link;
+    String? folder;
     final result = await transaction(() async {
-      link = _latestShareLink(server.chat.id, readAt, shareId);
-      final queued = await _queuedTurnWords(server.chat.id);
+      link = _shareLinks.choose(chatId, readAt, shareId);
+      folder = _folders.choose(chatId, readAt, server.chat.folderId);
+      final queued = await _queuedTurnWords(chatId);
       final merged = await _mergeServerChatRows(
-        server: server,
+        server: server.inFolder(folder),
         shareId: link,
         userId: userId,
         meta: meta,
@@ -768,10 +761,13 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         refreshWhenClean: refreshWhenClean,
         readBeforeLocalWrite: readBeforeLocalWrite,
       );
-      await _settleDroppedTurns(server.chat.id, queued);
+      await _settleDroppedTurns(chatId, queued);
       return merged;
     });
-    if (!result.staleRead) _noteShareLinkRead(server.chat.id, readAt, link);
+    if (!result.staleRead) {
+      _shareLinks.stored(chatId, readAt, link);
+      _folders.stored(chatId, readAt, folder);
+    }
     return result;
   }
 
@@ -1407,11 +1403,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     final stored = await transaction(() async {
       final existing = await getChat(chatId);
       if (existing == null) return false;
-      link = _latestShareLink(chatId, readAt, shareId);
+      link = _shareLinks.choose(chatId, readAt, shareId);
       await _refreshEnvelopeIfChanged(existing, meta, link);
       return true;
     });
-    if (stored) _noteShareLinkRead(chatId, readAt, link);
+    if (stored) _shareLinks.stored(chatId, readAt, link);
   }
 
   static Map<String, dynamic> _decodeMeta(String stored) {
@@ -1883,10 +1879,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   }) async {
     noteEnvelopeChanged(chatId);
     if (shareId.present) {
-      _latestShareLinks[chatId] = (
-        at: ++_observationClock,
-        link: shareId.value,
-      );
+      _shareLinks.changed(chatId, shareId.value);
+    }
+    if (folderId.present && _folders.tracks(chatId)) {
+      noteFolderWritten(chatId, folderId.value);
     }
     var keptTitle = title;
     if (keepTitleWrittenHere && title.present) {
@@ -2796,8 +2792,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   Future<int> clearServerWideShareLinks(String accountId) {
     // The latest known of each, so an older read landing after one that found
     // a link made elsewhere since does not undo it.
-    final at = ++_observationClock;
-    _latestShareLinks.updateAll((_, _) => (at: at, link: null));
+    _shareLinks.clearedAll();
     return customUpdate(
       'UPDATE chats SET share_id = NULL '
       'WHERE share_id IS NOT NULL AND $_serverWideReach',
