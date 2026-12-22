@@ -734,7 +734,7 @@ void main() {
     });
 
     setUp(() async {
-      configRead = Completer<ServerConfig?>();
+      configRead = Completer<ServerConfig?>()..complete(null);
       folder = Directory.systemTemp.createTempSync('conduit_rename');
       databases = DatabaseManager(
         databaseDirectory: () async => folder,
@@ -884,6 +884,8 @@ void main() {
       final rebuilt = _ServerApi(server);
 
       final renaming = renameOpenWebUiConversation(signedIn, _chatId, _renamed);
+      configRead = Completer<ServerConfig?>();
+      signedIn.invalidate(activeServerProvider);
       signedIn.read(signedInApi.notifier).rebuild(null);
       busy.complete();
       await save;

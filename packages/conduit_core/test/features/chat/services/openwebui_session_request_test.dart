@@ -89,6 +89,51 @@ void main() {
     expect(sentTo, ['https://away.test']);
   });
 
+  // A cookie renewal asks for the active account again by name, which a route
+  // change does not: Riverpod then keeps the configuration it had, and with
+  // it a client with the old cookies.
+  group('while a renewal reads the configuration again', () {
+    late Object asked;
+    late Completer<List<ServerConfig>> read;
+
+    Future<void> renew() async {
+      // Made here, in the zone of a test with its own clock.
+      configs = Future.value([_account('https://home.test')]);
+      await signedIn();
+      asked = session();
+      read = Completer<List<ServerConfig>>();
+      changeRoute(read.future);
+      container.invalidate(activeServerProvider);
+      expect(container.read(apiServiceProvider)?.baseUrl, 'https://home.test');
+    }
+
+    test('a request waits for the client it brings', () async {
+      await renew();
+
+      final sending = send(asked);
+      await pumpEventQueue();
+      expect(sentTo, isEmpty);
+      read.complete([_account('https://away.test')]);
+      await sending;
+
+      expect(sentTo, ['https://away.test']);
+    });
+
+    test('a request goes through the client there when none comes', () {
+      fakeAsync((time) {
+        unawaited(renew());
+        time.flushMicrotasks();
+        unawaited(send(asked));
+        time.flushMicrotasks();
+        expect(sentTo, isEmpty);
+
+        time.elapse(const Duration(seconds: 11));
+
+        expect(sentTo, ['https://home.test']);
+      });
+    });
+  });
+
   test(
     'a request whose session changes during that wait is not sent',
     () async {

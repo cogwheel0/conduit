@@ -3,21 +3,13 @@ library;
 
 import 'dart:async';
 
-import 'package:conduit_core/auth/api_auth_interceptor.dart'
-    show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-import 'package:conduit_core/models/conversation.dart';
-import 'package:conduit_core/models/folder.dart';
-import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show primaryAccountKindProvider, PrimaryAccountKind;
-import 'package:conduit_core/services/api_service.dart';
-import 'package:conduit_core/services/worker_manager.dart';
-import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -25,73 +17,14 @@ import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-/// Notes the client in use as each chat is pulled.
-final class _Engine extends SyncEngine {
-  final pulled = <(String, ApiService?)>[];
-
-  /// Runs while a chat is fetched.
-  void Function()? whilePulling;
-
-  @override
-  SyncStatus build() => const SyncStatus();
-
-  @override
-  Future<PullResult?> requestPull({required String reason}) async => null;
-
-  @override
-  Future<Conversation?> pullChatNow(String chatId) async {
-    pulled.add((chatId, ref.read(apiServiceProvider)));
-    whilePulling?.call();
-    return null;
-  }
-}
-
-final class _Conversations extends Conversations {
-  @override
-  Future<List<Conversation>> build() async => const <Conversation>[];
-}
-
-final class _Folders extends Folders {
-  @override
-  Future<List<Folder>> build() async => const <Folder>[];
-}
-
-/// The account's client, noting each change it sends.
-final class _Client extends ApiService {
-  _Client()
-    : super(
-        serverConfig: const ServerConfig(
-          id: 'server-owui',
-          name: 'Garden server',
-          url: 'https://garden.invalid',
-        ),
-        workerManager: WorkerManager(),
-      );
-
-  final sent = <String>[];
-
-  /// Runs while the server takes a new title.
-  void Function()? whileTitling;
-
-  @override
-  Future<void> updateConversation(
-    String id, {
-    String? title,
-    String? systemPrompt,
-    List<String>? models,
-    ApiAuthSnapshot? authSnapshot,
-  }) async {
-    whileTitling?.call();
-    sent.add('title $id');
-  }
-}
+import 'support/chats_service_fakes.dart';
 
 /// A new route or new proxy cookies rebuild an account's client within its
 /// session.
 void main() {
-  late _Engine engine;
-  late _Client asked;
-  late _Client rebuilt;
+  late PullCountingEngine engine;
+  late NotingOwuiApi asked;
+  late NotingOwuiApi rebuilt;
   late Object session;
   late ProviderContainer container;
   late ChatsService chats;
@@ -103,18 +36,19 @@ void main() {
   setUp(() {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
-    engine = _Engine();
-    asked = _Client();
+    engine = PullCountingEngine();
+    asked = NotingOwuiApi();
     addTearDown(asked.dispose);
-    rebuilt = _Client();
+    rebuilt = NotingOwuiApi();
     addTearDown(rebuilt.dispose);
     session = Object();
     var client = asked;
     container = ProviderContainer(
       overrides: [
         syncEngineProvider.overrideWith(() => engine),
-        conversationsProvider.overrideWith(_Conversations.new),
-        foldersProvider.overrideWith(_Folders.new),
+        conversationsProvider.overrideWith(ListedConversations.new),
+        foldersProvider.overrideWith(NoFolders.new),
+        modelsProvider.overrideWith(NoModels.new),
         currentUserProvider2.overrideWithValue(null),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
@@ -150,8 +84,9 @@ void main() {
 
     await chats.rename('srv-chat', 'Seed swap');
 
-    expect(asked.sent, ['title srv-chat']);
-    expect(engine.pulled, [('srv-chat', rebuilt)]);
+    expect(asked.toggles, ['rename srv-chat']);
+    expect(engine.pulled, ['srv-chat']);
+    expect(engine.clients, [same(rebuilt)]);
     expect(told, ['srv-chat']);
   });
 
@@ -174,5 +109,36 @@ void main() {
     await chats.rename('srv-chat', 'Seed swap');
 
     expect(told, isEmpty);
+  });
+
+  test('a generated title is never fetched again as another account, however '
+      'soon after its save the account changed', () async {
+    final afterChange = <int>[];
+    // Each turn of the microtasks between the save and the fetch.
+    for (var turns = 0; turns < 40; turns++) {
+      final asking = session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      asked.whileTitling = () {
+        Future<void> later() async {
+          for (var i = 0; i < turns; i++) {
+            await null;
+          }
+          session = Object();
+          container.invalidate(openWebUiAuthSessionEpochProvider);
+        }
+
+        unawaited(later());
+      };
+      engine.whilePulling = () {
+        if (!identical(session, asking)) afterChange.add(turns);
+      };
+
+      await chats.generateTitle('srv-chat');
+      await pumpEventQueue();
+    }
+
+    expect(afterChange, isEmpty);
+    // Some changed too late to matter.
+    expect(engine.pulled, isNotEmpty);
   });
 }

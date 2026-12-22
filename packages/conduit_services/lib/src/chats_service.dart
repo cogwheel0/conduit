@@ -1336,8 +1336,11 @@ final class ChatsService {
   /// chats whose timestamp moved, so it would never look at this one; and
   /// the windows are told only afterwards, or they would refetch the old
   /// copy.
-  Future<void> _afterEnvelopeChange(String chatId) async {
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
+  /// [madeIn] is the auth session the change was made in, when it was read
+  /// before an earlier wait; otherwise the one signed in now.
+  Future<void> _afterEnvelopeChange(String chatId, {Object? madeIn}) async {
+    final session =
+        madeIn ?? _container.read(openWebUiAuthSessionEpochProvider);
     // Another account in charge since: its sync, its chats and its windows
     // are not this change's. Asked after each wait.
     bool changedAccount() =>
@@ -2365,6 +2368,7 @@ final class ChatsService {
       );
     }
     try {
+      final session = _container.read(openWebUiAuthSessionEpochProvider);
       final GeneratedConversationTitle generated;
       try {
         generated = await generateConversationTitle(_container, chatId);
@@ -2379,7 +2383,7 @@ final class ChatsService {
       // Saved in an account signed out of since: not one of these chats.
       if (generated.outcome == ConversationTitleOutcome.saved &&
           generated.current) {
-        await _afterEnvelopeChange(chatId);
+        await _afterEnvelopeChange(chatId, madeIn: session);
       }
       return GeneratedTitle(
         outcome: switch (generated.outcome) {

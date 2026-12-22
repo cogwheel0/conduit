@@ -21,11 +21,12 @@ const _reloads = 2;
 /// client in use now: a new route or new proxy cookies rebuild the client
 /// within one session.
 ///
-/// Such a change reads the server's configuration again, and there is no
-/// client until it has: the request waits for the next one. Throws
-/// [OpenWebUiAccountChangedException], with nothing sent, when the session
-/// has changed or no client comes. The session is checked and the client read
-/// in the turn that makes the request.
+/// Either reads the server's configuration again. Until it has, there is no
+/// client, or only the one with the old cookies: the request waits for the
+/// next one, for a bounded time. When none comes it goes through the client
+/// there. Throws [OpenWebUiAccountChangedException], with nothing sent, when
+/// there is none, or once the session has changed. The session is checked
+/// and the client read in the turn that makes the request.
 Future<T> sendInOpenWebUiSession<T>(
   dynamic ref,
   Object session,
@@ -36,16 +37,16 @@ Future<T> sendInOpenWebUiSession<T>(
       throw const OpenWebUiAccountChangedException();
     }
     final api = ref.read(apiServiceProvider) as ApiService?;
-    if (api != null) return request(api);
     final AsyncValue<ServerConfig?> server = ref.read(activeServerProvider);
     if (reloads == _reloads || !server.isLoading) {
-      throw const OpenWebUiAccountChangedException();
+      if (api == null) throw const OpenWebUiAccountChangedException();
+      return request(api);
     }
     try {
       final Future<Object?> reload = ref.read(activeServerProvider.future);
       await reload.timeout(_reloadWait);
     } catch (_) {
-      throw const OpenWebUiAccountChangedException();
+      // Not read, or not in time: what is there now decides.
     }
   }
 }
