@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:riverpod/riverpod.dart' show Provider;
 
+import 'package:collection/collection.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -75,11 +76,11 @@ class OutboxDrainer {
     required RequestCompletionRunner completion,
     required List<SyncEntityAdapter> adapters,
     TerminalErrorClassifier? terminalClassifier,
-    void Function(Duration? wait)? onTimedWait,
+    void Function({int? timed, int? retry})? onWait,
     Future<void> Function()? testGate,
   }) : _db = db,
        _testGate = testGate,
-       _onTimedWait = onTimedWait,
+       _onWait = onWait,
        _clock = clock,
        _backoff = backoff,
        _isOnline = isOnline,
@@ -92,6 +93,12 @@ class OutboxDrainer {
 
   /// N=5 (§7.2): requestCompletion parks after this many failed attempts.
   static const int kCompletionMaxAttempts = 5;
+
+  /// How long a request waits before its second try, doubled for each after
+  /// it: the five lie about 15, 30, 60 and 120 seconds apart, so that a server
+  /// away for a few minutes does not end them. A chat's saves go on trying
+  /// after that; a request does not.
+  static const int kCompletionRetrySeconds = 15;
 
   /// How many times a re-arm of parked ops whose checks could not tell is
   /// repeated, each on a later drain after a backoff. Past it they wait for
@@ -119,11 +126,18 @@ class OutboxDrainer {
   /// app and the daemon, where nothing waits.
   final Future<void> Function()? _testGate;
 
-  /// Told as each drain ends how long until an op put off for a time of its
-  /// own ([TimedOutboxDeferral]) is due, or null when none waits: the host
-  /// drains again then. Read from the stored ops, so one that came due too
-  /// late for this drain, or was put off before a restart, is not lost.
-  final void Function(Duration? wait)? _onTimedWait;
+  /// Told as each drain ends when the first op put off for a time of its own
+  /// ([TimedOutboxDeferral]) is due, and the first to be tried again, in epoch
+  /// seconds; null when none waits. The host drains again then
+  /// ([OutboxWake]). The first is read from the stored ops, so one that came
+  /// due too late for this drain, or was put off before a restart, is not
+  /// lost.
+  final void Function({int? timed, int? retry})? _onWait;
+
+  /// When each op whose attempt failed is due again, by its seq, until it is
+  /// tried. The outbox does not say why an op waits: one waiting for
+  /// something else (a connection, another reply, a sign-in) is not here.
+  final Map<int, int> _retries = {};
 
   /// Queue-domain keys currently held by a worker. Claims are serialized through
   /// [_claimTail] so a returned op is reserved in this set before any other
@@ -204,6 +218,10 @@ class OutboxDrainer {
     }
     _draining = true;
     _heldThisDrain.clear();
+    // Due, and so tried now if it can be; one that cannot (a parked op goes
+    // first, say, or it is gone) is not come back to.
+    final now = _clock.nowEpochSeconds();
+    _retries.removeWhere((_, due) => due <= now);
     final drained = _drained = Completer<void>();
     try {
       await _recoverStrandedOnce();
@@ -235,22 +253,19 @@ class OutboxDrainer {
       _draining = false;
       _drained = null;
       drained.complete();
-      await _tellTimedWait();
+      await _tellWait();
     }
   }
 
-  Future<void> _tellTimedWait() async {
-    final tell = _onTimedWait;
+  Future<void> _tellWait() async {
+    final tell = _onWait;
     if (tell == null) return;
     try {
-      final due = await _db.outboxDao.earliestTimedDeferral();
-      // The clock says whole seconds, rounded down, and so may be up to one
-      // behind: a wait counted from it ends once the op is due, never before.
-      final seconds = due == null ? 0 : due - _clock.nowEpochSeconds();
-      tell(due == null ? null : Duration(seconds: seconds < 1 ? 1 : seconds));
+      final timed = await _db.outboxDao.earliestTimedDeferral();
+      tell(timed: timed, retry: _retries.values.minOrNull);
     } catch (error, stack) {
       DebugLogger.error(
-        'timed wait not read',
+        'wait not read',
         scope: 'outbox/drain',
         error: error,
         stackTrace: stack,
@@ -283,6 +298,9 @@ class OutboxDrainer {
   Future<void> _recoverStrandedOnce() async {
     if (_recovered) return;
     final reclaimed = await _db.outboxDao.resetInFlightToPending();
+    _retries.addAll(
+      await _db.outboxDao.retriesAfter(_clock.nowEpochSeconds()),
+    );
     await _db.outboxDao.releaseTailscaleRefused(
       nowEpochSeconds: _clock.nowEpochSeconds(),
     );
@@ -434,6 +452,7 @@ class OutboxDrainer {
 
       final busyKey = OutboxDao.busyKeyFor(op);
       _underWay.add(op.seq);
+      _retries.remove(op.seq);
       try {
         await _process(op);
       } finally {
@@ -673,7 +692,9 @@ class OutboxDrainer {
       return;
     }
 
-    final delayMs = _backoff.delayMsForAttempt(newAttempts - 1);
+    final delayMs = kind == OutboxKind.requestCompletion
+        ? kCompletionRetrySeconds * 1000 * (1 << (newAttempts - 1))
+        : _backoff.delayMsForAttempt(newAttempts - 1);
     // At LEAST 1s in the future: full jitter can legitimately return 0, but a
     // nextAttemptAt of `now` would make this same op re-claimable inside the
     // current drain pass (a busy-loop for non-parking sync ops). Pushing it a
@@ -689,6 +710,7 @@ class OutboxDrainer {
       error: message,
       nextAttemptAt: nextAttemptAt,
     );
+    _retries[op.seq] = nextAttemptAt;
   }
 
   /// Open WebUI's note and folder routes answer 401 when the session has

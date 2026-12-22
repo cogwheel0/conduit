@@ -14,6 +14,7 @@ import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/outbox_wake.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -45,6 +46,7 @@ final class LibreChatSyncEngine {
     SyncClock? clock,
     Backoff? backoff,
     bool Function()? isOnline,
+    bool Function()? mayRetry,
     bool Function(String conversationId)? isGenerating,
     Future<void> Function()? Function()? holdDatabase,
     RequestCompletionRunner? completion,
@@ -58,6 +60,11 @@ final class LibreChatSyncEngine {
        _isGenerating = isGenerating ?? _neverGenerating,
        _holdDatabase = holdDatabase {
     _adapter = LibreChatChatAdapter(this);
+    _wake = OutboxWake(
+      clock: _clock,
+      mayRetry: mayRetry ?? _isOnline,
+      drain: () => drain().ignore(),
+    );
     _drainer = OutboxDrainer(
       db: db,
       clock: _clock,
@@ -66,6 +73,9 @@ final class LibreChatSyncEngine {
       completion: completion ?? const _NoCompletionRunner(),
       adapters: [_adapter],
       terminalClassifier: _terminalStatus,
+      onWait: ({timed, retry}) {
+        if (!_closed) _wake.set(timed: timed, retry: retry);
+      },
       testGate: testGate,
     );
   }
@@ -116,6 +126,7 @@ final class LibreChatSyncEngine {
   );
   late final LibreChatChatAdapter _adapter;
   late final OutboxDrainer _drainer;
+  late final OutboxWake _wake;
   Future<PullResult>? _pull;
   bool _pullAgain = false;
   Future<void>? _drain;
@@ -153,6 +164,7 @@ final class LibreChatSyncEngine {
   /// still out is not cut off here; closing [api]'s client does that.
   Future<void> close() async {
     _closed = true;
+    _wake.cancel();
     // A fetch asked of a closed engine still runs ([pullChat]).
     while (_running.isNotEmpty) {
       await Future.wait<void>(_running.toList());

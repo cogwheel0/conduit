@@ -45,6 +45,7 @@ import 'package:conduit_core/sync/hive_cache_migrator.dart';
 
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/outbox_wake.dart';
 import 'package:conduit_core/sync/outbox_task_queue_migrator.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
@@ -117,7 +118,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// send. A single shared instance serializes the two paths through one
   /// `_draining` mutex and runs recovery exactly once.
   OutboxDrainer? _drainer;
-  Timer? _outboxWake;
+  OutboxWake? _outboxWake;
 
   AppDatabase? _boundDb;
   SyncApiClient? _boundClient;
@@ -873,15 +874,16 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       return null;
     }
     final drainerAuthEpoch = _authEpoch;
-    final drainerDb = db;
-    final drainerClient = client;
     final drainerChatLocks = _boundChatLocks;
     final drainerFolderLocks = _boundFolderLocks;
     final drainerNoteLocks = _boundNoteLocks;
-    final drainerClock = clock;
-    final drainerBackoff = backoff;
-    final drainerCompletion = completion;
     final drainerRemapper = _remapper;
+    _outboxWake?.cancel();
+    final wake = _outboxWake = OutboxWake(
+      clock: clock,
+      mayRetry: () => mayRetryOutbox(ref),
+      drain: () => drainOutbox().ignore(),
+    );
     late final OutboxDrainer drainer;
     return _drainer = drainer = OutboxDrainer(
       db: db,
@@ -889,35 +891,29 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       backoff: backoff,
       isOnline: () =>
           ref.mounted &&
-          identical(_boundDb, drainerDb) &&
-          identical(_boundClient, drainerClient) &&
+          identical(_boundDb, db) &&
+          identical(_boundClient, client) &&
           identical(_boundChatLocks, drainerChatLocks) &&
           identical(_boundFolderLocks, drainerFolderLocks) &&
           identical(_boundNoteLocks, drainerNoteLocks) &&
-          identical(_boundClock, drainerClock) &&
-          identical(_boundBackoff, drainerBackoff) &&
+          identical(_boundClock, clock) &&
+          identical(_boundBackoff, backoff) &&
           // The live provider, not the binding: nothing rebinds the engine
           // mid-drain when only the runner changes (it is not watched), and
           // a drain must not hand work to a runner from another session.
-          identical(
-            ref.read(requestCompletionRunnerProvider),
-            drainerCompletion,
-          ) &&
+          identical(ref.read(requestCompletionRunnerProvider), completion) &&
           identical(_remapper, drainerRemapper) &&
           _boundAuthenticated == true &&
           _authEpoch == drainerAuthEpoch &&
           ref.read(isOnlineProvider),
       completion: completion,
       adapters: adapters,
-      onTimedWait: (wait) => _wakeOutboxIn(drainer, wait),
+      onWait: ({timed, retry}) {
+        if (!identical(_drainer, drainer) || _closed || !ref.mounted) return;
+        wake.set(timed: timed, retry: retry);
+      },
       testGate: ref.read(outboxDrainGateProvider),
     );
-  }
-
-  void _wakeOutboxIn(OutboxDrainer drainer, Duration? wait) {
-    if (!identical(_drainer, drainer) || _closed || !ref.mounted) return;
-    _outboxWake?.cancel();
-    if (wait != null) _outboxWake = Timer(wait, () => drainOutbox().ignore());
   }
 
   void _clearStaleDrainerIfIdle(OutboxDrainer drainer) {
