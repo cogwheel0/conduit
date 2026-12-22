@@ -41,6 +41,7 @@ import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/utils/platform_scroll_physics.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
+import '../../../shared/utils/uncovered_page.dart';
 import '../../../core/services/media_upload_controller.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -124,7 +125,7 @@ class FolderPage extends ConsumerStatefulWidget {
   ConsumerState<FolderPage> createState() => _FolderPageState();
 }
 
-class _FolderPageState extends ConsumerState<FolderPage> {
+class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   bool _isSendingComposerMessage = false;
   double _inputHeight = 0;
   int _composerResetNonce = 0;
@@ -288,7 +289,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       key: const ValueKey<String>('folder-page-model-selector'),
       label: label,
       maxWidth: maxModelWidth,
-      onPressed: _showModelSelector,
+      onPressed: () => covering(_showModelSelector()),
     );
   }
 
@@ -416,10 +417,10 @@ class _FolderPageState extends ConsumerState<FolderPage> {
 
     switch (action) {
       case 'edit-folder':
-        _showEditFolderSheet(folder);
+        unawaited(covering(_showEditFolderSheet(folder)));
         return;
       case 'system-prompt':
-        _showSystemPromptSheet(folder);
+        unawaited(covering(_showSystemPromptSheet(folder)));
         return;
       case 'share-folder':
         // The sheet captures the session and this folder's id now.
@@ -495,12 +496,11 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       await ThemedSheets.showCustom<void>(
         context: context,
         isScrollControlled: true,
-        builder: (sheetContext) =>
-            ModelSelectorSheet(
-              models: models,
-              selectedModelId: ref.read(selectedModelProvider)?.id,
-              onPick: _pickSingleModel,
-            ),
+        builder: (sheetContext) => ModelSelectorSheet(
+          models: models,
+          selectedModelId: ref.read(selectedModelProvider)?.id,
+          onPick: _pickSingleModel,
+        ),
       );
     } catch (_) {
       return;
@@ -516,18 +516,9 @@ class _FolderPageState extends ConsumerState<FolderPage> {
   }
 
   void _clearAttachmentsForConversationBoundary() {
-    unawaited(
-      ref.read(mediaUploadControllerProvider).clearAttachments().catchError((
-        Object error,
-        StackTrace stackTrace,
-      ) {
-        DebugLogger.error(
-          'attachment-boundary-cleanup-failed',
-          scope: 'navigation/folder',
-          error: error,
-          stackTrace: stackTrace,
-        );
-      }),
+    _cleanUp(
+      ref.read(mediaUploadControllerProvider).clearAttachments(),
+      'attachment-boundary-cleanup-failed',
     );
   }
 
@@ -666,28 +657,29 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       if (file.status == FileUploadStatus.completed) ?file.fileId,
   ];
 
-  /// Whether the user is on this folder, also with a sheet or menu open. The
-  /// shell keeps this page mounted in a branch no longer shown, and a page
-  /// pushed over it keeps it mounted behind.
+  /// Whether this folder is what the user sees. The shell keeps this page
+  /// mounted in a branch no longer shown, and a page pushed over it keeps it
+  /// mounted behind.
   bool get _isShowing =>
       mounted &&
       NavigationService.isShowingNamed(
         context,
         RouteNames.folder,
         pathParameters: {'id': widget.folderId},
-        underOverlay: true,
       );
 
   void _retireSentFiles(
     MediaUploadController media,
     MediaAttachmentOwnershipSnapshot files,
-  ) => unawaited(
-    media.retireAttachmentOwnership(files).catchError((
-      Object error,
-      StackTrace stackTrace,
-    ) {
+  ) => _cleanUp(
+    media.retireAttachmentOwnership(files),
+    'sent-attachment-cleanup-failed',
+  );
+
+  void _cleanUp(Future<void> cleanup, String failure) => unawaited(
+    cleanup.catchError((Object error, StackTrace stackTrace) {
       DebugLogger.error(
-        'sent-attachment-cleanup-failed',
+        failure,
         scope: 'navigation/folder',
         error: error,
         stackTrace: stackTrace,
@@ -715,10 +707,14 @@ class _FolderPageState extends ConsumerState<FolderPage> {
     final container = ProviderScope.containerOf(context, listen: false);
     final owner = chat.captureChatSendOwner(container);
     final draft = _composerResetNonce;
+    final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
     var leftForChat = false;
     // Never over a page the user went to while the files were read.
-    bool maySay() => leftForChat || _isShowing;
+    Future<bool> maySay() async {
+      if (!leftForChat) await untilUncovered();
+      return leftForChat || _isShowing;
+    }
 
     try {
       final hasModel = await _ensureSelectedModel(container);
@@ -749,12 +745,13 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         attachmentIds: uploadedFileIds,
         attachmentStates: files.attachments,
       );
+      await untilUncovered();
       // The user may have gone elsewhere, begun opening a chat or started the
-      // draft again while the files were read. The message then stays in the
-      // field, unsent, and nothing takes them to a chat.
+      // draft again meanwhile. The message then stays in the field, unsent.
       if (!_isShowing ||
           draft != _composerResetNonce ||
-          container.read(conversationSelectionProvider).isLoading ||
+          selection !=
+              container.read(conversationSelectionProvider).generation ||
           !chat.chatSendOwnerIsCurrent(container, owner)) {
         return null;
       }
@@ -835,20 +832,24 @@ class _FolderPageState extends ConsumerState<FolderPage> {
       }
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
-      if (mounted && maySay()) showChatBackendNotReady(context, error.reason);
+      if (await maySay() && mounted) {
+        showChatBackendNotReady(context, error.reason);
+      }
       return null;
     } on HermesFilesRefusedException catch (error) {
       // Refused before anything was written: files taken for Hermes go to
       // Hermes or nowhere.
-      if (mounted && maySay()) showHermesFilesRefused(context, error.reason);
+      if (await maySay() && mounted) {
+        showHermesFilesRefused(context, error.reason);
+      }
       return null;
     } on ChatContextNotTakenException {
-      if (mounted && maySay()) showChatContextNotTaken(context);
+      if (await maySay() && mounted) showChatContextNotTaken(context);
       return null;
     } catch (e, stackTrace) {
       final refusal = pendingSend == null ? chat.sendFileRefusal(e) : null;
       if (refusal != null) {
-        if (mounted && maySay()) showSendFileRefused(context, refusal);
+        if (await maySay() && mounted) showSendFileRefused(context, refusal);
         return null;
       }
       // Finishes the optimistic placeholder so it does not stay streaming.
@@ -908,7 +909,8 @@ class _FolderPageState extends ConsumerState<FolderPage> {
         onAssistantPlaceholderCreated: onPrepared,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
-        onCommitted: () {
+        onCommitted: () async {
+          await untilUncovered();
           if (!_isShowing) return;
           ConduitHaptics.selectionClick();
           NavigationService.router.go(Routes.chat);
@@ -1278,10 +1280,7 @@ class _FolderPageState extends ConsumerState<FolderPage> {
                           });
                           try {
                             final trimmedUrl = url.trim();
-                            final page = await readUrlContext(
-                              api,
-                              trimmedUrl,
-                            );
+                            final page = await readUrlContext(api, trimmedUrl);
                             if (page.content.isEmpty) {
                               setError(
                                 page.youtube

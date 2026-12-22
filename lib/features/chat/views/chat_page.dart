@@ -2161,8 +2161,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // With no turn in the chat, it was refused before anything was written.
       final refusal = pendingSend == null ? sendFileRefusal(e) : null;
       if (refusal != null) {
-        // Only in the chat it was asked for: another may be open by now.
-        if (mounted && chatMutationTokenStillActive(ref, owner.chat)) {
+        // Only in the chat it was asked for: another chat or page may be open.
+        if (!mounted || !_onScreen) return false;
+        if (chatMutationTokenStillActive(ref, owner.chat)) {
           showSendFileRefused(context, refusal);
         }
         return false;

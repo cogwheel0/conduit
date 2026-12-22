@@ -2499,6 +2499,24 @@ void main() {
           expect(NavigationService.currentRoute, '/elsewhere');
         });
 
+        testWidgets('a page with Project Settings open takes the user to the '
+            'chat once they close it', (tester) async {
+          await sendHeld(tester);
+          await openSheet(tester);
+          final prompt = key('folder-project-system-prompt');
+          await tester.enterText(prompt, 'Not saved yet');
+
+          await release(tester);
+
+          await expectTurnAdmittedInWorkOnce(tester);
+          expect(NavigationService.currentRoute, '/folder/work');
+          expect(find.text('Not saved yet'), findsOneWidget);
+
+          Navigator.of(tester.element(prompt)).pop();
+          await settle(tester);
+          expect(NavigationService.currentRoute, '/chat');
+        });
+
         testWidgets('a page kept behind another route does not take the user '
             'to the chat either', (tester) async {
           await sendHeld(tester);

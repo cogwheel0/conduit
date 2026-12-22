@@ -53,13 +53,15 @@ class _MemoryFile extends Fake implements File {
   Stream<List<int>> openRead([int? start, int? end]) => Stream.value(bytes);
 }
 
-/// Opening a chat, and never done.
+/// Opening a chat, which is never done unless it fails.
 class _Opening extends ConversationSelection {
   void begin() => state = const ConversationSelectionState(
     generation: 1,
     pendingConversationId: 'another',
     isLoading: true,
   );
+
+  void fail() => state = const ConversationSelectionState(generation: 1);
 }
 
 FileUploadState _file(String name, String id, {File? file}) => FileUploadState(
@@ -268,32 +270,55 @@ void hermesFileTests() {
     );
   });
 
-  for (final refused in [false, true]) {
-    testWidgets('a file ${refused ? 'refused' : 'read'} with the model picker '
-        'open is ${refused ? 'said to be' : 'still sent'}', (tester) async {
-      final reading = await sendReading(tester, refused: refused);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('folder-page-model-selector')),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(find.byType(ModelSelectorSheet), findsOneWidget);
+  for (final (sheet, settings) in [
+    ('the model picker', false),
+    ('Project Settings', true),
+  ]) {
+    for (final refused in [false, true]) {
+      testWidgets('a file ${refused ? 'refused' : 'read'} with $sheet open is '
+          '${refused ? 'said to be' : 'sent'} once it closes', (tester) async {
+        final reading = await sendReading(tester, refused: refused);
+        if (settings) {
+          await tester.tap(
+            find.byKey(const ValueKey<String>('folder-page-overflow-button')),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Project Settings'));
+        } else {
+          await tester.tap(
+            find.byKey(const ValueKey<String>('folder-page-model-selector')),
+          );
+        }
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        final open = find.byType(
+          settings ? FolderProjectSettingsSheet : ModelSelectorSheet,
+        );
+        expect(open, findsOneWidget);
+        final reason = find.textContaining('contains no extractable text');
 
-      reading.finish();
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      expect(path(), refused ? '/folder/work' : '/chat');
-      expect(
-        find.textContaining('contains no extractable text'),
-        refused ? findsOneWidget : findsNothing,
-      );
-      expect(
-        reading.container.read(chatMessagesProvider),
-        refused ? isEmpty : isNotEmpty,
-      );
-      await tester.pumpAndSettle();
-      await reading.sent;
-    });
+        // Longer than a notice stays.
+        reading.finish();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 10));
+        expect(open, findsOneWidget);
+        expect(path(), '/folder/work');
+        expect(reason, findsNothing);
+        expect(reading.container.read(chatMessagesProvider), isEmpty);
+
+        Navigator.of(tester.element(open)).pop();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(path(), refused ? '/folder/work' : '/chat');
+        expect(reason, refused ? findsOneWidget : findsNothing);
+        expect(
+          reading.container.read(chatMessagesProvider),
+          refused ? isEmpty : isNotEmpty,
+        );
+        await tester.pumpAndSettle();
+        await reading.sent;
+      });
+    }
   }
 
   for (final (name, branches, leave, at) in [
@@ -318,12 +343,18 @@ void hermesFileTests() {
               .begin(),
       '/folder/work',
     ),
+    (
+      'another chat failed to open',
+      false,
+      (ProviderContainer container) =>
+          (container.read(conversationSelectionProvider.notifier) as _Opening)
+            ..begin()
+            ..fail(),
+      '/folder/work',
+    ),
   ]) {
     // The folder still shows while a chat opens, and so does a refusal.
-    for (final refused in [
-      false,
-      if (name != 'another chat is opening') true,
-    ]) {
+    for (final refused in [false, if (!name.startsWith('another chat')) true]) {
       testWidgets('a file ${refused ? 'refused' : 'read'} once $name takes '
           'nobody to a chat and says nothing', (tester) async {
         final reading = await sendReading(
