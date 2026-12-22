@@ -457,6 +457,11 @@ class SettingsController {
         return;
       }
 
+      if (event.id == nativePushAutoUpdateId && value is bool) {
+        await ref.read(pushPluginUpdatesProvider.notifier).setAutomatic(value);
+        return;
+      }
+
       if (await _handlePushOption(event.id)) return;
 
       if (await _handleMemoryEditorChange(

@@ -227,6 +227,7 @@ final class PushTargetState {
     this.transport,
     this.serverVersion,
     this.pluginVersion,
+    this.installedPluginVersion,
     this.bundledVersion,
     this.events = const <String>[],
   });
@@ -260,8 +261,12 @@ final class PushTargetState {
   /// The Open WebUI or Hermes version, when the probe learned it.
   final String? serverVersion;
 
-  /// The installed function's or plugin's version.
+  /// The version of the function or plugin the server runs.
   final String? pluginVersion;
+
+  /// The plugin's version on the server's disk, when the probe read it apart
+  /// from [pluginVersion]: newer until Hermes restarts.
+  final String? installedPluginVersion;
 
   /// The version of the function bundled with this app (Open WebUI only).
   final String? bundledVersion;
@@ -291,6 +296,7 @@ final class PushTargetState {
     bool clearTransport = false,
     String? serverVersion,
     String? pluginVersion,
+    String? installedPluginVersion,
     bool versionsExactly = false,
     String? bundledVersion,
     List<String>? events,
@@ -316,6 +322,9 @@ final class PushTargetState {
     pluginVersion: versionsExactly
         ? pluginVersion
         : pluginVersion ?? this.pluginVersion,
+    installedPluginVersion: versionsExactly
+        ? installedPluginVersion
+        : installedPluginVersion ?? this.installedPluginVersion,
     bundledVersion: bundledVersion ?? this.bundledVersion,
     events: events ?? this.events,
   );
@@ -336,6 +345,7 @@ final class PushTargetState {
       other.transport == transport &&
       other.serverVersion == serverVersion &&
       other.pluginVersion == pluginVersion &&
+      other.installedPluginVersion == installedPluginVersion &&
       other.bundledVersion == bundledVersion &&
       const ListEquality<String>().equals(other.events, events);
 
@@ -354,6 +364,7 @@ final class PushTargetState {
     transport,
     serverVersion,
     pluginVersion,
+    installedPluginVersion,
     bundledVersion,
     Object.hashAll(events),
   );

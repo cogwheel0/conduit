@@ -78,13 +78,11 @@ class HermesPushWatches {
   final Set<String> _versionReads = <String>{};
 
   /// Notes whether [connectionId]'s plugin version is being read again.
-  void readingVersion(String connectionId, {required bool reading}) {
-    if (reading) {
-      _versionReads.add(connectionId);
-    } else {
-      _versionReads.remove(connectionId);
-    }
-  }
+  /// One read runs at a time: false when one already does, which then
+  /// answers for this one too and is the only one to end it.
+  bool readingVersion(String connectionId, {required bool reading}) => reading
+      ? _versionReads.add(connectionId)
+      : _versionReads.remove(connectionId);
 
   /// The connections whose push subscription is being set up again.
   final Set<String> _resubscribing = <String>{};

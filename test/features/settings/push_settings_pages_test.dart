@@ -541,6 +541,206 @@ void main() {
       );
     });
 
+    test('says what its plugin update did while updates are automatic', () {
+      const failure = PushPluginUpdateFailure(
+        version: '1.5.1',
+        installed: '1.4.0',
+      );
+      String? lineFor(
+        PushPluginUpdateState updates, {
+        String plugin = '1.4.0',
+        PushStatus status = PushStatus.on,
+        String? bundled = '1.5.1',
+      }) {
+        final rows = _rowsOf(
+          buildPushTargetPage(
+            _l10n,
+            target: PushTargetState(
+              target: pushOwuiTarget,
+              status: status,
+              pluginVersion: plugin,
+              bundledVersion: bundled,
+            ),
+            title: 'x',
+            pushEnabled: true,
+            updates: updates,
+          ),
+        );
+        return rows
+            .where((row) => row.id.startsWith('push-target-plugin-update:'))
+            .map((row) => row.title)
+            .firstOrNull;
+      }
+
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            updatedTo: {_owuiScope: '1.5.1'},
+          ),
+          plugin: '1.5.1',
+        ),
+      ).equals('Updated to version 1.5.1');
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            failures: {_owuiScope: failure},
+          ),
+        ),
+      ).equals(
+        "The update to version 1.5.1 didn't finish. Push keeps working with "
+        'version 1.4.0.',
+      );
+      // Updated another way since: nothing is left unfinished.
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            failures: {_owuiScope: failure},
+          ),
+          plugin: '1.5.1',
+        ),
+      ).isNull();
+      // Push not working: the line would claim it does.
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            failures: {_owuiScope: failure},
+          ),
+          status: PushStatus.failed,
+        ),
+      ).isNull();
+      // After a relaunch, before a probe says which version the app carries.
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: true,
+            failures: {_owuiScope: failure},
+          ),
+          bundled: null,
+        ),
+      ).isNotNull();
+      // Off, the page is as before.
+      check(
+        lineFor(
+          const PushPluginUpdateState(
+            automatic: false,
+            failures: {_owuiScope: failure},
+          ),
+        ),
+      ).isNull();
+    });
+
+    test('says a version on Hermes disk waits for a restart, from the two '
+        'versions alone', () {
+      List<String> lines(
+        String? running,
+        String? onDisk, {
+        PushPluginUpdateState? updates,
+      }) => [
+        for (final row in _rowsOf(
+          buildPushTargetPage(
+            _l10n,
+            target: PushTargetState(
+              target: pushHermesApiTarget,
+              status: PushStatus.on,
+              pluginVersion: running,
+              installedPluginVersion: onDisk,
+              bundledVersion: '1.2.0',
+            ),
+            title: 'x',
+            pushEnabled: true,
+            updates: updates,
+          ),
+        ))
+          if (row.id.startsWith('push-target-plugin-')) row.title,
+      ];
+      final updated = PushPluginUpdateState(
+        automatic: true,
+        updatedTo: {pushHermesApiTarget.scope: '1.2.0'},
+      );
+      const waiting =
+          'Version 1.2.0 is installed. It takes full effect the next time '
+          'Hermes restarts.';
+      // In the app run that installed it; after a relaunch or on another
+      // phone; and with automatic updates off.
+      for (final updates in [
+        updated,
+        const PushPluginUpdateState(automatic: true),
+        const PushPluginUpdateState(automatic: false),
+      ]) {
+        check(lines('1.1.2', '1.2.0', updates: updates)).deepEquals([waiting]);
+      }
+      // One that didn't finish here, installed another way since.
+      check(
+        lines(
+          '1.1.2',
+          '1.2.0',
+          updates: PushPluginUpdateState(
+            automatic: true,
+            failures: {
+              pushHermesApiTarget.scope: const PushPluginUpdateFailure(
+                version: '1.2.0',
+                installed: '1.1.2',
+              ),
+            },
+          ),
+        ),
+      ).deepEquals([waiting]);
+      // An admin installed a newer one than the update that didn't finish;
+      // with no version read yet, the one it left stands.
+      for (final (onDisk, shown) in [('1.3.0', 0), (null, 1)]) {
+        check(
+          lines(
+            onDisk,
+            onDisk,
+            updates: PushPluginUpdateState(
+              automatic: true,
+              failures: {
+                pushHermesApiTarget.scope: const PushPluginUpdateFailure(
+                  version: '1.2.0',
+                  installed: '1.1.2',
+                  refused: true,
+                ),
+              },
+            ),
+          ),
+        ).length.equals(shown);
+      }
+      // Hermes restarted: it runs the version on its disk.
+      check(lines('1.2.0', null, updates: updated))
+          .deepEquals(['Updated to version 1.2.0']);
+      check(lines('1.2.0', null)).isEmpty();
+      check(lines('1.1.2', '1.1.2')).isEmpty();
+      // Another app put an older one back since.
+      check(lines('1.1.2', '1.1.2', updates: updated)).isEmpty();
+      // The plugin was removed since, so no version is known.
+      check(lines(null, null, updates: updated)).isEmpty();
+      // An update that didn't finish says so beside one waiting on disk.
+      check(
+        lines(
+          '1.0.0',
+          '1.1.2',
+          updates: PushPluginUpdateState(
+            automatic: true,
+            failures: {
+              pushHermesApiTarget.scope: const PushPluginUpdateFailure(
+                version: '1.2.0',
+                installed: '1.1.2',
+              ),
+            },
+          ),
+        ),
+      ).deepEquals([
+        "The update to version 1.2.0 didn't finish. Push keeps working with "
+            'version 1.0.0.',
+        'Version 1.1.2 is installed. It takes full effect the next time '
+            'Hermes restarts.',
+      ]);
+    });
+
     testWidgets('a page whose target is gone closes', (tester) async {
       final rig = await _pump(tester, pushStateWith([_owui(PushStatus.on)]));
       final pageId = pushTargetPageId(_owuiScope);
@@ -666,6 +866,26 @@ void main() {
     final privacy = rows.singleWhere((row) => row.id == pushPrivacyPageId);
     check(privacy.dismissOnSelect).equals(false);
     check(privacy.actionId).isNull();
+  });
+
+  test('the automatic update switch shows before push is on, so it can be '
+      'turned off first', () {
+    for (final push in [
+      null,
+      pushStateWith([_owui(PushStatus.on)]),
+    ]) {
+      final rows = [
+        for (final section in buildNativePushSections(
+          _l10n,
+          push,
+          autoUpdatePlugins: false,
+        ))
+          ...section.items,
+      ];
+      final row = rows.singleWhere((row) => row.id == nativePushAutoUpdateId);
+      check(row.kind).equals(NativeSheetItemKind.toggle);
+      check(row.value).equals(false);
+    }
   });
 
   group("an account's row menu", () {

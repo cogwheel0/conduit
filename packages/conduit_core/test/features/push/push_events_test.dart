@@ -53,6 +53,11 @@ void main() {
     const owui = OpenWebUiPushTarget(accountId: 'a', label: 'Ada');
     final cases = <String, (PushTargetState, bool, HermesWaitingUpdate?)>{
       'plugin old': (_state(plugin: '1.0.4'), true, HermesWaitingUpdate.plugin),
+      'plugin new on disk, waiting for a restart': (
+        _state(plugin: '1.0.4').copyWith(installedPluginVersion: '1.2.0'),
+        true,
+        null,
+      ),
       'plugin and Hermes old': (
         _state(plugin: '1.0.4', hermes: '0.21.4'),
         true,

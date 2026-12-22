@@ -51,6 +51,21 @@ final class PushServerSubscription {
   };
 }
 
+/// A backend that may replace its server's Conduit plugin by itself
+/// (`PushPluginUpdates`).
+abstract interface class PushPluginUpdatable {
+  /// Replaces the server's Conduit plugin with [carried], only if, read again
+  /// right before the write, it is still there, on, the Conduit one, and
+  /// strictly older ([pushPluginOlder]), and [mayWrite], asked last and
+  /// before every send, says so.
+  /// Answers the version now installed, as the server confirms it; null when
+  /// it wrote nothing because what it read, or [mayWrite], ruled it out.
+  /// Throws [PushBackendException]: `update_refused` when the server refuses
+  /// this version for good, anything else (a read that failed too) to try
+  /// again later.
+  Future<String?> updatePlugin(String carried, bool Function() mayWrite);
+}
+
 /// What a probe found on the server.
 enum PushProbeOutcome {
   /// Subscriptions can be written.
@@ -77,20 +92,26 @@ final class PushProbe {
     this.canInstallHermesPlugin = false,
     this.serverVersion,
     this.pluginVersion,
+    this.installedPluginVersion,
     this.bundledVersion,
+    this.pluginUpdatable = false,
   });
 
   const PushProbe.ready({
     bool updateAvailable = false,
     String? serverVersion,
     String? pluginVersion,
+    String? installedPluginVersion,
     String? bundledVersion,
+    bool pluginUpdatable = false,
   }) : this(
          PushProbeOutcome.ready,
          updateAvailable: updateAvailable,
          serverVersion: serverVersion,
          pluginVersion: pluginVersion,
+         installedPluginVersion: installedPluginVersion,
          bundledVersion: bundledVersion,
+         pluginUpdatable: pluginUpdatable,
        );
 
   final PushProbeOutcome outcome;
@@ -102,8 +123,22 @@ final class PushProbe {
   final String? hermesInstallCommand;
   final bool canInstallHermesPlugin;
   final String? serverVersion;
+
+  /// The version of the plugin the server runs, which its features go by.
   final String? pluginVersion;
+
+  /// The version on the server's disk, where it is read apart from the one
+  /// it runs (a Hermes dashboard): newer than [pluginVersion] until Hermes
+  /// restarts, and [pluginVersion] itself when a restart would load none.
+  /// Null when it wasn't or couldn't be read.
+  final String? installedPluginVersion;
   final String? bundledVersion;
+
+  /// This app may update the server's plugin to [bundledVersion] by itself:
+  /// it is the Conduit one, strictly older ([pushPluginOlder]), and this
+  /// account can replace it (an Open WebUI admin; a Hermes dashboard
+  /// connection to its own profile, with a pinned commit).
+  final bool pluginUpdatable;
 
   bool get isReady => outcome == PushProbeOutcome.ready;
 
@@ -189,4 +224,29 @@ abstract interface class PushBackend {
 
   /// Releases connections. The backend is not used afterwards.
   void close();
+}
+
+/// Whether plugin version [installed] is strictly older than [carried]:
+/// both plain dotted numbers (`1.5.1`), each part at most nine digits. A
+/// missing, newer, equal or unparseable version is not.
+bool pushPluginOlder(String? installed, String? carried) {
+  final x = pushPluginVersionParts(installed);
+  final y = pushPluginVersionParts(carried);
+  if (x == null || y == null) return false;
+  for (var i = 0; i < x.length || i < y.length; i++) {
+    final left = i < x.length ? x[i] : 0;
+    final right = i < y.length ? y[i] : 0;
+    if (left != right) return left < right;
+  }
+  return false;
+}
+
+/// [version]'s parts when it is a plain dotted number with parts of at most
+/// nine digits, else null.
+List<int>? pushPluginVersionParts(String? version) {
+  final text = version?.trim();
+  if (text == null || !RegExp(r'^\d{1,9}(\.\d{1,9})*$').hasMatch(text)) {
+    return null;
+  }
+  return [for (final part in text.split('.')) int.parse(part)];
 }

@@ -6,7 +6,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart'
     show kMaxHermesJsonResponseBytes;
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart'
-    show HermesDashboardUnavailable;
+    show HermesDashboardRequestWithdrawn, HermesDashboardUnavailable;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/services/hermes_push_backend.dart';
@@ -306,8 +306,12 @@ void main() {
       final probe = await backend.probe();
       check(probe.isReady).isTrue();
       check(probe.serverVersion).equals('0.21.6');
-      check(dashboard.calls)
-          .deepEquals(['GET /api/plugins/conduit/v1/hello', 'GET /api/status']);
+      // An older plugin than the pin's: its version on disk is read too.
+      check(dashboard.calls).deepEquals([
+        'GET /api/plugins/conduit/v1/hello',
+        'GET /api/dashboard/plugins/hub',
+        'GET /api/status',
+      ]);
     });
 
     test("a Hermes version that doesn't come is given up", () {
@@ -427,6 +431,53 @@ void main() {
         ..has((f) => f.detail, 'detail').equals('dashboard_unavailable');
     });
 
+    // A cookie session's own deadline, which is no Dio error.
+    test('a request that times out is a server that cannot be reached', () async {
+      const install = '/api/dashboard/agent-plugins/install';
+      const unreachable = PushFailure(PushFailureReason.serverUnreachable);
+      dashboard.timesOut = '/api/plugins/conduit/v1/hello';
+      check((await backend.probe()).failure).equals(unreachable);
+
+      for (final (path, row, call) in [
+        (
+          '/api/plugins/conduit/v1/events',
+          null,
+          () => backend.subscribe(_subscription),
+        ),
+        (install, null, backend.install),
+        (
+          '/api/dashboard/agent-plugins/conduit/enable',
+          {'name': 'conduit', 'runtime_status': 'inactive'},
+          backend.install,
+        ),
+        for (final step in [
+          '/api/profiles/active',
+          '/api/dashboard/plugins/hub',
+          install,
+        ])
+          (
+            step,
+            _row('1.0.0'),
+            () => backend.updatePlugin('1.2.0', () => true),
+          ),
+      ]) {
+        dashboard
+          ..timesOut = path
+          ..hubRow = row;
+        check(because: path, (await _backendError(call())).failure)
+            .equals(unreachable);
+      }
+
+      // The restart after a one-tap install stays best effort.
+      dashboard
+        ..timesOut = '/api/gateway/restart'
+        ..hubRow = null
+        ..gatewayIsRunning = true;
+      await backend.install();
+      check(dashboard.calls.last)
+          .equals('POST /api/gateway/restart?profile=default');
+    });
+
     test('ops go to the events route for the profile', () async {
       final backend = HermesDashboardPushBackend(
         client: dashboard,
@@ -458,6 +509,167 @@ void main() {
         'ref': _pin,
         'enable': true,
         'force': false,
+      });
+    });
+
+    test('an older plugin on its own profile may be updated by the app, '
+        'judged by the version on disk', () async {
+      dashboard.hubRow = _row('1.0.0');
+      final probe = await backend.probe();
+      check(probe.pluginVersion).equals('1.0.0');
+      check(probe.bundledVersion).equals(kConduitHermesPluginVersion);
+      check(probe.pluginUpdatable).isTrue();
+      check(probe.updateAvailable).isFalse();
+
+      // The dashboard still runs 1.0.0, whose features count, but 1.2.0 is
+      // on disk.
+      dashboard.hubRow = _row('1.2.0');
+      final updated = await backend.probe();
+      check(updated.pluginVersion).equals('1.0.0');
+      check(updated.installedPluginVersion).equals('1.2.0');
+      check(updated.pluginUpdatable).isFalse();
+
+      // Newer than this app's pin, put there by a newer app.
+      dashboard.hubRow = _row('1.3.0');
+      check((await backend.probe()).installedPluginVersion).equals('1.3.0');
+
+      // An admin's off stays off.
+      dashboard.hubRow = {..._row('1.0.0'), 'runtime_status': 'disabled'};
+      check((await backend.probe()).pluginUpdatable).isFalse();
+
+      // Nor does a restart load a copy that is off, or gone.
+      for (final row in [
+        {..._row('1.2.0'), 'runtime_status': 'disabled'},
+        null,
+      ]) {
+        dashboard.hubRow = row;
+        check((await backend.probe()).installedPluginVersion).equals('1.0.0');
+      }
+
+      // Not read is unknown, not none.
+      dashboard.hubStatus = 500;
+      final unread = await backend.probe();
+      check(unread.isReady).isTrue();
+      check(unread.installedPluginVersion).isNull();
+      check(unread.pluginUpdatable).isTrue();
+
+      final other = HermesDashboardPushBackend(
+        client: _Dashboard(),
+        profile: 'work',
+        pluginRef: _pin,
+      );
+      check((await other.probe()).pluginUpdatable).isFalse();
+    });
+
+    group('an automatic update', () {
+      setUp(() {
+        dashboard
+          ..hubRow = _row('1.0.0')
+          ..hubRowAfterInstall = _row('1.2.0');
+      });
+
+      test('reinstalls the pinned commit with force, and answers the version '
+          'on disk after it, restarting nothing', () async {
+        dashboard.gatewayIsRunning = true;
+        check(await backend.updatePlugin('1.2.0', () => true)).equals('1.2.0');
+        check(dashboard.calls).deepEquals([
+          'GET /api/profiles/active',
+          'GET /api/dashboard/plugins/hub',
+          'POST /api/dashboard/agent-plugins/install',
+          'GET /api/dashboard/plugins/hub',
+        ]);
+        check(dashboard.bodies.single as Map).deepEquals({
+          'identifier': 'cogwheel0/conduit-hermes-push',
+          'ref': _pin,
+          'enable': true,
+          'force': true,
+        });
+      });
+
+      for (final (name, setUpServer) in <(String, void Function(_Dashboard))>[
+        (
+          'a plugin on disk that is no longer older: never a downgrade',
+          (d) => d.hubRow = _row('1.3.0'),
+        ),
+        (
+          'a plugin an admin disabled',
+          (d) => d.hubRow = {..._row('1.0.0'), 'runtime_status': 'disabled'},
+        ),
+        (
+          'a Hermes without profiles to ask about',
+          (d) => d.profilesStatus = 404,
+        ),
+        (
+          'a dashboard serving another profile',
+          (d) => d.servedProfile = 'work',
+        ),
+        (
+          'a dashboard that does not say which profile it serves',
+          (d) => d.servedProfile = null,
+        ),
+        (
+          'another carried version than the pin',
+          (_) {},
+        ),
+      ]) {
+        test('leaves it alone for $name', () async {
+          setUpServer(dashboard);
+          final carried = name.startsWith('another carried') ? '1.3.0' : '1.2.0';
+          check(await backend.updatePlugin(carried, () => true)).isNull();
+          check(dashboard.calls)
+              .not((it) => it.contains('POST /api/dashboard/agent-plugins/install'));
+        });
+      }
+
+      for (final (status, body, refused) in [
+        (
+          400,
+          '{"detail":"Security scan blocked plugin install: dangerous verdict"}',
+          true,
+        ),
+        (200, '{"ok":false,"consent_required":true,"delta":{}}', true),
+        (400, '{"detail":"Clone failed: network unreachable"}', false),
+      ]) {
+        test('a $status answer $body is ${refused ? '' : 'not '}a refusal',
+            () async {
+          dashboard.installResponse = HermesDashboardResponse(status, body);
+          final error = await _backendError(backend.updatePlugin('1.2.0', () => true));
+          check(error.failure.detail == 'update_refused').equals(refused);
+        });
+      }
+
+      test('asks last whether it may write', () async {
+        List<String>? before;
+        final answer = await backend.updatePlugin('1.2.0', () {
+          before = [...dashboard.calls];
+          return false;
+        });
+        check(answer).isNull();
+        check(before).isNotNull().deepEquals([
+          'GET /api/profiles/active',
+          'GET /api/dashboard/plugins/hub',
+        ]);
+        check(dashboard.calls).deepEquals(before!);
+      });
+
+      for (final (name, setUpServer) in <(String, void Function(_Dashboard))>[
+        ('the profile', (d) => d.profilesStatus = 502),
+        ("the plugin's row", (d) => d.hubStatus = 502),
+      ]) {
+        test('fails, to be tried again, when $name cannot be read', () async {
+          setUpServer(dashboard);
+          final error = await _backendError(
+            backend.updatePlugin('1.2.0', () => true),
+          );
+          check(error.failure.detail).equals('502');
+          check(dashboard.bodies).isEmpty();
+        });
+      }
+
+      test('one the disk does not show is not confirmed', () async {
+        dashboard.hubRowAfterInstall = _row('1.0.0');
+        final error = await _backendError(backend.updatePlugin('1.2.0', () => true));
+        check(error.failure.detail).equals('not_confirmed');
       });
     });
 
@@ -539,6 +751,13 @@ Future<PushBackendException> _backendError(Future<Object?> future) async {
   }
   throw StateError('expected a PushBackendException');
 }
+
+/// The plugin's hub row, enabled, with [version] on disk.
+Map<String, Object?> _row(String version) => {
+  'name': 'conduit',
+  'version': version,
+  'runtime_status': 'enabled',
+};
 
 final class _Gateway implements HttpClientAdapter {
   final requests = <RequestOptions>[];
@@ -655,6 +874,17 @@ final class _Dashboard implements HermesDashboardClient {
   bool unavailable = false;
   bool gatewayIsRunning = false;
 
+  /// The path whose request runs into its session's deadline.
+  String? timesOut;
+
+  /// The profile `/api/profiles/active` says the dashboard serves.
+  String? servedProfile = 'default';
+  int profilesStatus = 200;
+
+  /// The hub row once an install went through.
+  Map<String, Object?>? hubRowAfterInstall;
+
+
   /// Whether `/api/status` never answers.
   bool statusHangs = false;
   HermesDashboardResponse installResponse = const HermesDashboardResponse(
@@ -672,6 +902,7 @@ final class _Dashboard implements HermesDashboardClient {
     String path, {
     Object? body,
     Map<String, dynamic>? query,
+    bool Function()? beforeSend,
   }) async {
     if (signedOut) throw StateError('Hermes sign-in is required.');
     if (unavailable) {
@@ -680,12 +911,25 @@ final class _Dashboard implements HermesDashboardClient {
     final suffix = query == null || query.isEmpty
         ? ''
         : '?${query.entries.map((e) => '${e.key}=${e.value}').join('&')}';
+    if (beforeSend?.call() == false) {
+      throw const HermesDashboardRequestWithdrawn();
+    }
     calls.add('$method $path$suffix');
+    if (path == timesOut) throw TimeoutException('deadline');
     if (body != null) bodies.add(body);
     if (statusHangs && path == '/api/status') {
       return Completer<HermesDashboardResponse>().future;
     }
+    if (path == '/api/dashboard/agent-plugins/install' &&
+        installResponse.ok &&
+        hubRowAfterInstall != null) {
+      hubRow = hubRowAfterInstall;
+    }
     return switch (path) {
+      '/api/profiles/active' => HermesDashboardResponse(
+        profilesStatus,
+        jsonEncode({'active': 'default', 'current': ?servedProfile}),
+      ),
       '/api/plugins/conduit/v1/hello' => hello,
       '/api/status' => const HermesDashboardResponse(
         200,

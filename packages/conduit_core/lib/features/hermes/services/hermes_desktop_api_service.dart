@@ -1298,13 +1298,20 @@ final class HermesDesktopApiService
   );
 
   /// [method] [path] against the dashboard with its authentication, answering
-  /// any status rather than throwing on one.
+  /// any status rather than throwing on one ([_rawRequest]).
   Future<HermesDashboardResponse> dashboardRequest(
     String method,
     String path, {
     Object? body,
     Map<String, dynamic>? query,
-  }) => _rawRequest(method, path, body: body, query: query);
+    bool Function()? beforeSend,
+  }) => _rawRequest(
+    method,
+    path,
+    body: body,
+    query: query,
+    beforeSend: beforeSend,
+  );
 
   /// Stops the job's running run (`POST /api/cron/jobs/{id}/cancel`).
   /// Throws [HermesJobStopUnsupportedException] on Hermes before 0.22.6.
