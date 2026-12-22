@@ -205,9 +205,13 @@ void main() {
 
   /// A stored chat with one question and its answer, which the app opens
   /// and a window shows.
-  Future<String> glazeChatOpenInApp() async {
+  Future<String> glazeChatOpenInApp({List<String>? savedModels}) async {
     const chatId = 'chat-glaze';
     owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze test');
+    if (savedModels != null) {
+      (owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>)['models'] =
+          savedModels;
+    }
     (owui.chats.stored[chatId]!['chat']
         as Map<String, dynamic>)['history'] = <String, dynamic>{
       'currentId': 'glaze-a',
@@ -287,6 +291,25 @@ void main() {
       ..has((e) => e.code, 'code').equals(code)
       ..has((e) => e.args['reason'], 'reason').equals(reason),
   );
+
+  test('a send that names no model asks for the one the open chat was saved '
+      'with, not a default the app selected since', () async {
+    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+    final app = runtime.container;
+    final models = await readSettled(app, modelsProvider.future);
+    app
+        .read(selectedModelProvider.notifier)
+        .set(models.firstWhere((m) => m.id == 'kiln-model'));
+
+    await turns.send(
+      SendTurn(chatId: chatId, text: 'And then?', openChat: true),
+    );
+    await hears((e) => e.event == ConduitEvents.turnFinished);
+    await appIdle(chatId);
+
+    expect(owui.chats.completions.last['model'], 'harbor-model');
+    expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+  });
 
   group('composer.setTemporary', () {
     test('turns the app composer\'s switch on and off for its new chat', () {
