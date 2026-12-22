@@ -31,16 +31,32 @@ void main() {
   group('helpers', () {
     test('the install command pins the commit and names the profile', () {
       check(hermesPluginInstallCommand(ref: '')).equals(
-        'hermes plugins install cogwheel0/conduit-hermes-push --enable'
-        ' && hermes gateway restart',
+        'hermes -p default plugins install cogwheel0/conduit-hermes-push'
+        ' --enable && hermes -p default gateway restart',
       );
       check(hermesPluginInstallCommand(profile: 'work', ref: 'a' * 40)).equals(
         "hermes -p 'work' plugins install cogwheel0/conduit-hermes-push"
         " --ref ${'a' * 40} --enable && hermes -p 'work' gateway restart",
       );
       check(hermesPluginInstallCommand(profile: 'default'))
-          .isNotNull()
-          .not((it) => it.contains(' -p '));
+          .equals(hermesPluginInstallCommand());
+    });
+
+    // Without `-p`, Hermes follows the profile last picked with
+    // `hermes profile use`.
+    test('the update command names its profile, the default one too', () {
+      for (final (profile, flag) in [
+        (null, '-p default'),
+        ('default', '-p default'),
+        ('work', "-p 'work'"),
+      ]) {
+        check(
+          hermesPluginUpdateCommand(profile: profile, ref: 'a' * 40),
+        ).equals(
+          'hermes $flag plugins install cogwheel0/conduit-hermes-push --force'
+          ' --ref ${'a' * 40} --enable',
+        );
+      }
     });
 
     test('a malformed pin is left out of the command', () {
@@ -140,6 +156,26 @@ void main() {
       check(jsonDecode(request.data as String) as Map)
           .deepEquals({'op': 'hello'});
       check(health.uri.toString()).equals('https://h.test/p/work/health');
+    });
+
+    test('a strictly older plugin comes with the command that updates it',
+        () async {
+      for (final (version, older) in [
+        ('1.0.0', true),
+        (kConduitHermesPluginVersion, false),
+        ('99.0.0', false),
+        ('1.0.0-dev', false),
+      ]) {
+        gateway.pluginVersion = version;
+        check(because: version, (await backend.probe()).hermesUpdateCommand)
+            .equals(
+          older
+              ? "hermes -p 'work' plugins install"
+                    ' cogwheel0/conduit-hermes-push --force'
+                    ' --ref $kConduitHermesPluginRef --enable'
+              : null,
+        );
+      }
     });
 
     // A body nobody reads is not left downloading.
@@ -330,9 +366,12 @@ void main() {
           404,
           '{"detail":"No such API endpoint: /api/plugins/conduit/v1/hello"}',
         );
-        dashboard.hubRow = {'name': 'conduit', 'runtime_status': 'enabled'};
+        dashboard.hubRow = _row('1.2.0');
         final probe = await backend.probe();
         check(probe.outcome).equals(PushProbeOutcome.restartHermes);
+        // On its disk, not running.
+        check(probe.installedPluginVersion).equals('1.2.0');
+        check(probe.pluginVersion).isNull();
       },
     );
 
@@ -404,9 +443,11 @@ void main() {
         404,
         '{"detail":"Plugin not found"}',
       );
-      dashboard.hubRow = {'name': 'conduit', 'runtime_status': 'disabled'};
-      check((await backend.probe()).outcome)
-          .equals(PushProbeOutcome.needsHermesPlugin);
+      dashboard.hubRow = {..._row('1.2.0'), 'runtime_status': 'disabled'};
+      final probe = await backend.probe();
+      check(probe.outcome).equals(PushProbeOutcome.needsHermesPlugin);
+      // Its version is on disk, and none runs.
+      check(probe.pluginVersion).isNull();
     });
 
     test('a dashboard without a plugin hub is too old', () async {
@@ -760,6 +801,7 @@ Map<String, Object?> _row(String version) => {
 };
 
 final class _Gateway implements HttpClientAdapter {
+  String pluginVersion = '1.0.0';
   final requests = <RequestOptions>[];
   final bodies = <Map<String, dynamic>>[];
   int status = 200;
@@ -839,7 +881,7 @@ final class _Gateway implements HttpClientAdapter {
       'hello' => {
         'ok': true,
         'plugin': 'conduit',
-        'version': '1.0.0',
+        'version': pluginVersion,
         'proto': 1,
       },
       'test' => {'ok': true, 'push_status': pushStatus},
