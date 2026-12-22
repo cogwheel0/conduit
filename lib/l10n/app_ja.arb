@@ -7054,6 +7054,7 @@
   "pushExplainFailed": "次に Conduit を開いたときに自動で再試行します。今すぐ再試行することもできます。",
   "pushHermesCommandLatest": "プラグインの最新の公開バージョンをインストールします。",
   "pushHermesPluginUpdateForWaiting": "チャットが対応待ちのときに通知を受けるには、Hermes の Conduit プラグインを更新してください。",
+  "pushHermesPluginNewer": "プッシュは機能しています。このアプリには、より新しいバージョンの Conduit プラグインが付属しています。",
   "pushHermesUpdateForWaiting": "チャットが対応待ちのときに通知を受けるには、Hermes を 0.21.6 以降に更新してください。",
   "hermesJobCreatedNotifyFailed": "ジョブは作成されましたが、通知をオンにできませんでした。",
   "hermesJobUpdatedNotifyFailed": "ジョブは保存されましたが、通知を変更できませんでした。",

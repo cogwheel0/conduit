@@ -5223,6 +5223,7 @@
   "pushExplainFailed": "Conduit 会在你下次打开时自动重试，你也可以现在重试。",
   "pushHermesCommandLatest": "这会安装插件最新发布的版本。",
   "pushHermesPluginUpdateForWaiting": "在 Hermes 中更新 Conduit 插件，即可在聊天等待时收到通知。",
+  "pushHermesPluginNewer": "推送正常工作。此应用自带更新版本的 Conduit 插件。",
   "pushHermesUpdateForWaiting": "将 Hermes 更新到 0.21.6 或更高版本，即可在聊天等待时收到通知。",
   "hermesJobCreatedNotifyFailed": "定时任务已创建，但无法为其开启通知。",
   "hermesJobUpdatedNotifyFailed": "定时任务已保存，但无法更改其通知。",

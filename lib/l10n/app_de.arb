@@ -5223,6 +5223,7 @@
   "pushExplainFailed": "Conduit versucht es beim nächsten Öffnen von selbst erneut. Du kannst es auch jetzt noch einmal versuchen.",
   "pushHermesCommandLatest": "Damit wird die neueste veröffentlichte Version des Plugins installiert.",
   "pushHermesPluginUpdateForWaiting": "Aktualisiere das Conduit-Plugin in Hermes, um benachrichtigt zu werden, wenn ein Chat wartet.",
+  "pushHermesPluginNewer": "Push funktioniert. Diese App enthält eine neuere Version des Conduit-Plugins.",
   "pushHermesUpdateForWaiting": "Aktualisiere Hermes auf 0.21.6 oder neuer, um benachrichtigt zu werden, wenn ein Chat wartet.",
   "hermesJobCreatedNotifyFailed": "Job erstellt, aber Benachrichtigungen konnten dafür nicht eingeschaltet werden.",
   "hermesJobUpdatedNotifyFailed": "Job gespeichert, aber seine Benachrichtigungen konnten nicht geändert werden.",

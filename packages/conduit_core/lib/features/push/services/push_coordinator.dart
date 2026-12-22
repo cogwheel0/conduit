@@ -1637,10 +1637,7 @@ class PushCoordinator extends _$PushCoordinator {
   }
 
   Future<bool> _install(PushTarget target) async {
-    _setTarget(
-      target.scope,
-      (t) => t.copyWith(status: PushStatus.settingUp, clearFailure: true),
-    );
+    _installBegins(target.scope);
     try {
       await _withBackend(target, (backend) => backend.install());
       return true;
@@ -2307,16 +2304,14 @@ class PushCoordinator extends _$PushCoordinator {
     final scope = target.scope;
     // About a server an edit has since moved the connection away from.
     if (_target(scope)?.serverIdentity != target.serverIdentity) return;
-    final record = _record(scope);
+    final record = _recordAfter(target, probe);
     final lastError = status == PushStatus.failed ? failure : null;
     if (record.lastError != lastError) {
-      unawaited(
-        _saveRecord(
-          scope,
-          lastError == null
-              ? record.copyWith(clearLastError: true)
-              : record.copyWith(lastError: lastError),
-        ),
+      _saveRecordSoon(
+        scope,
+        lastError == null
+            ? record.copyWith(clearLastError: true)
+            : record.copyWith(lastError: lastError),
       );
     }
     _setTarget(
@@ -2336,9 +2331,10 @@ class PushCoordinator extends _$PushCoordinator {
         transport: record.transport,
         events: record.events ?? const <String>[],
         serverVersion: _version(probe, probe?.serverVersion, t.serverVersion),
-        pluginVersion: _version(probe, probe?.pluginVersion, t.pluginVersion),
+        pluginVersion: _running(target, probe, t.pluginVersion),
         installedPluginVersion: _onDisk(probe, t.installedPluginVersion),
         bundledVersion: probe?.bundledVersion ?? t.bundledVersion,
+        hermesUpdateCommand: probe?.hermesUpdateCommand,
       ),
     );
     _scheduleDisplayConfig();

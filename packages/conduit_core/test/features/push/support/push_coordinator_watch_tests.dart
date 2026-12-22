@@ -123,6 +123,34 @@ void _hermesWatchClientTests() {
       await _stateWhere(h, (_) => version() == '1.1.0');
     });
 
+    // The page's read leaves the subscription to the turns, so one that found
+    // it running has not had its own.
+    test('a turn while the page reads the version leaves the read to the next '
+        'turn, not to ten minutes later', () async {
+      final h = await _Harness.start(targets: [_hermes], realHermes: true);
+      await h.coordinator.setEnabled(true);
+      final watches = h.container.read(hermesPushWatchesProvider);
+      final held = Completer<void>();
+      h.gateway
+        ..pluginVersion = '1.1.2'
+        ..helloHeld = held.future;
+      final asked = h.gateway.next('hello');
+      final page = h.coordinator.readPluginVersions(_hermes.scope);
+      await asked;
+      await h.coordinator.watchHermesSession('conn-1', 's-1');
+      check(watches.isWatched('conn-1', 's-1')).isTrue();
+      held.complete();
+      await page;
+      check(h.target(_hermes.scope).events)
+          .not((it) => it.contains('waiting'));
+
+      h.coordinator.watchHermesSession('conn-1', 's-2');
+      await _stateWhere(
+        h,
+        (s) => s.targets[_hermes.scope]!.events.contains('waiting'),
+      );
+    });
+
     // The plugin holds a watch per session, not per subscription: one sent
     // while the subscription that was on is set up again still counts.
     test('a turn while the subscription is set up again still sends its '
