@@ -10,10 +10,19 @@ library;
 /// A transcript update from the recognizer: the text so far, and whether the
 /// recognizer considers it finished.
 class VoiceTranscriptEvent {
-  const VoiceTranscriptEvent({required this.text, required this.isFinal});
+  const VoiceTranscriptEvent({
+    required this.text,
+    required this.isFinal,
+    this.stillCaption = false,
+  });
 
   final String text;
   final bool isFinal;
+
+  /// Final only because the caption stood still: the recognizer never said
+  /// the sentence was over. It comes later than a recognizer's own final, and
+  /// may stop anywhere in what was said.
+  final bool stillCaption;
 }
 
 /// Thrown when Android's on-device speech recognizer fails while Power saving
