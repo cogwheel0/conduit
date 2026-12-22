@@ -901,7 +901,7 @@ Future<void> runComparisonCompletion(
   } catch (_) {}
   requireOwner();
 
-  final bgTasks = turnUserSettings.backgroundTasks(
+  Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: primary.assistantMessageId,
@@ -910,14 +910,14 @@ Future<void> runComparisonCompletion(
     webSearchEnabled: enableWebSearch,
     imageGenerationEnabled: enableImageGeneration,
   );
-  final isBackgroundFlow =
+  bool isBackgroundFlow() =>
       toolIdsForApi.isNotEmpty ||
       terminalId != null ||
       (toolServers != null && toolServers.isNotEmpty) ||
       enableWebSearch ||
       enableImageGeneration ||
       enableCodeInterpreter ||
-      bgTasks.isNotEmpty;
+      turnUserSettings.asksForTasks;
 
   Map<String, dynamic>? promptVars;
   Map<String, dynamic>? userMessageMap;
@@ -1144,7 +1144,7 @@ Future<void> runComparisonCompletion(
         workerManager: ref.read(workerManagerProvider),
         webSearchEnabled: enableWebSearch,
         imageGenerationEnabled: enableImageGeneration,
-        isBackgroundFlow: isBackgroundFlow,
+        isBackgroundFlow: isBackgroundFlow(),
         modelUsesReasoning: _modelUsesReasoning(slot.model),
         toolsEnabled:
             toolIdsForApi.isNotEmpty ||

@@ -657,7 +657,7 @@ class _GatedCompletionApi extends ApiService implements _AssistantIdSource {
     Map<String, dynamic>? modelItem,
     String? sessionIdOverride,
     List<Map<String, dynamic>>? toolServers,
-    Map<String, dynamic>? backgroundTasks,
+    Map<String, dynamic> Function()? backgroundTasks,
     String? responseMessageId,
     Map<String, dynamic>? userSettings,
     Map<String, dynamic>? globalParams,
@@ -971,8 +971,8 @@ class _PersistingSyncEngine extends SyncEngine {
 class _RemappingSyncEngine extends _PersistingSyncEngine {
   _RemappingSyncEngine(super.db, super.api, {required this.remapOnDrain});
 
-  final bool remapOnDrain;
-  FutureOr<void> Function()? whileDraining;
+  bool remapOnDrain;
+  FutureOr<void> Function()? whileDraining, whileCreating;
   final _remaps = StreamController<RemapEvent>.broadcast(sync: true);
 
   @override
@@ -983,6 +983,9 @@ class _RemappingSyncEngine extends _PersistingSyncEngine {
     await whileDraining?.call();
     if (remapOnDrain) await landCreation();
   }
+
+  @override
+  Future<void> untilCreateTried(String chatId) async => whileCreating?.call();
 
   Future<String> localChatId() async => (await db.select(db.chats).get())
       .singleWhere((chat) => chat.id.startsWith('local:'))
@@ -6958,39 +6961,37 @@ void main() {
           });
         }
 
-        test('is titled though older writes took longer to send than it waits '
-            'for its own, and its call closed meanwhile', () {
-          onFakeTime(() async {
-            final api = _VoiceMetadataApi();
-            final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
-            final scope = ChatSessionScope.open(opened(api, engine: engine));
-            const model = Model(id: 'model-1', name: 'Model 1');
-            scope.container.read(selectedModelProvider.notifier).set(model);
-            engine.whileDraining = () {
-              scope.dispose();
-              return Future<void>.delayed(const Duration(minutes: 3));
-            };
-            await say(scope.container);
-            await made;
+        Future<void> older() => Future.delayed(const Duration(minutes: 3));
+        for (final (closed, arrange)
+            in <(String, void Function(_RemappingSyncEngine, _VoiceMetadataApi, void Function()))>[
+          ('it was sent', (engine, _, close) => engine.whileDraining = close),
+          ('the model wrote', (_, api, close) => api.answering['title'] = close),
+          ('older writes went first, for longer than it waits for its own',
+            (engine, _, close) => engine.whileDraining = () {
+              close();
+              return older();
+            }),
+          ('another drain, busy that long, had its chat', (engine, _, close) => engine
+            ..remapOnDrain = false
+            ..whileDraining = close
+            ..whileCreating = () => older().whenComplete(
+              () => Timer(const Duration(minutes: 1), engine.landCreation),
+            )),
+        ]) {
+          test('is saved, and titled, though its call closed while $closed', () {
+            onFakeTime(() async {
+              final api = _VoiceMetadataApi();
+              final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
+              final scope = ChatSessionScope.open(opened(api, engine: engine));
+              const model = Model(id: 'model-1', name: 'Model 1');
+              scope.container.read(selectedModelProvider.notifier).set(model);
+              arrange(engine, api, scope.dispose);
+              await say(scope.container);
+              await made;
 
-            check(api.renamed).deepEquals([('server-chat', 'Weekend in Oslo')]);
-          });
-        });
-
-        for (final draining in [true, false]) {
-          test('is saved, and titled, though the scope of its call closed '
-              'while ${draining ? 'it was sent' : 'the model wrote'}', () async {
-            final api = _VoiceMetadataApi();
-            final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
-            final scope = ChatSessionScope.open(opened(api, engine: engine));
-            const model = Model(id: 'model-1', name: 'Model 1');
-            scope.container.read(selectedModelProvider.notifier).set(model);
-            if (draining) engine.whileDraining = scope.dispose;
-            if (!draining) api.answering['title'] = scope.dispose;
-            await say(scope.container);
-            await made;
-
-            check(api.renamed).deepEquals([('server-chat', 'Weekend in Oslo')]);
+              check(api.renamed)
+                  .deepEquals([('server-chat', 'Weekend in Oslo')]);
+            });
           });
         }
       });
@@ -15930,7 +15931,7 @@ class _FanOutApi extends ApiService implements _AssistantIdSource {
     Map<String, dynamic>? modelItem,
     String? sessionIdOverride,
     List<Map<String, dynamic>>? toolServers,
-    Map<String, dynamic>? backgroundTasks,
+    Map<String, dynamic> Function()? backgroundTasks,
     String? responseMessageId,
     Map<String, dynamic>? userSettings,
     Map<String, dynamic>? globalParams,

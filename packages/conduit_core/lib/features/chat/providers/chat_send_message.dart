@@ -1446,7 +1446,7 @@ Future<void> _sendMessageInternal(
       } catch (_) {}
     }
 
-    final bgTasks =
+    Map<String, dynamic> bgTasks() =>
         turnUserSettings?.backgroundTasks(
           shouldGenerateTitle: shouldGenerateTitle,
         ) ??
@@ -1626,7 +1626,7 @@ Future<void> _sendMessageInternal(
             isBackgroundWebSearchPre ||
             imageGenerationEnabled ||
             codeInterpreterEnabled ||
-            bgTasks.isNotEmpty;
+            (turnUserSettings?.asksForTasks ?? false);
 
         final attached = await dispatchChatTransport(
           ref: ref,

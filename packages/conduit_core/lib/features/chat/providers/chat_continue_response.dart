@@ -199,7 +199,7 @@ Future<void> continueOpenWebUiAnswer(
   } catch (_) {}
   requireOwner();
   // Follow-ups only: the chat has its title, and its tags, already.
-  final bgTasks = turnUserSettings.backgroundTasks(
+  Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
     shouldGenerateTitle: false,
     webSearchEnabled: false,
     imageGenerationEnabled: false,

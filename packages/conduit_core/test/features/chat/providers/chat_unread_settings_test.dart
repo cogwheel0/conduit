@@ -17,6 +17,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/location_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -48,7 +49,6 @@ class _Server implements HttpClientAdapter {
 
   final List<Future<Object?> Function()> settings;
   int settingsReads = 0;
-  final secondRead = Completer<void>();
   final completions = <Map<String, dynamic>>[];
   final asked = Completer<void>();
 
@@ -69,9 +69,7 @@ class _Server implements HttpClientAdapter {
   ) async {
     switch (options.path) {
       case '/api/v1/users/user/settings':
-        final read = settings[settingsReads++];
-        if (settingsReads == 2) secondRead.complete();
-        return _json(await read());
+        return _json(await settings[settingsReads++]());
       case '/api/chat/completions':
         completions.add(
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
@@ -92,11 +90,10 @@ class _Server implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// Connects as the turn asks it to, once [ready].
+/// Connects as the turn asks it to.
 class _Socket extends SocketService {
-  _Socket(this.ready) : super(serverConfig: _server);
+  _Socket() : super(serverConfig: _server);
 
-  final Future<void> Function() ready;
   bool _connected = false;
 
   @override
@@ -108,9 +105,22 @@ class _Socket extends SocketService {
   @override
   Future<bool> ensureConnected({
     Duration timeout = const Duration(seconds: 2),
+  }) async => _connected = true;
+}
+
+/// Says when a turn asks for the location, its last question before the
+/// request.
+class _Location extends LocationService {
+  final asked = Completer<void>();
+
+  @override
+  Future<String?> resolveLocationForRequest(
+    Map<String, dynamic>? userSettings, {
+    ApiService? api,
+    Iterable<String?> prompts = const <String?>[],
   }) async {
-    await ready();
-    return _connected = true;
+    asked.complete();
+    return null;
   }
 }
 
@@ -278,8 +288,9 @@ void main() {
 
   tearDown(() => db.close());
 
-  /// The tasks [turn] asks for on [server], with the second read of the
-  /// settings answered first when [secondReadFirst].
+  /// The tasks [turn] asks for on [server]. With [atTheLast], that runs once
+  /// everything but the request itself is prepared, and the request waits for
+  /// it, as it does for a Stop under way in its chat.
   Future<Object?> tasksOf(
     ({
       String name,
@@ -289,7 +300,7 @@ void main() {
     })
     turn,
     _Server server, {
-    bool secondReadFirst = false,
+    Future<void> Function()? atTheLast,
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -297,6 +308,7 @@ void main() {
     );
     api.dio.httpClientAdapter = server;
     api.dio.interceptors.clear();
+    final location = _Location();
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
@@ -313,13 +325,8 @@ void main() {
           const Model(id: 'model-1', name: 'Model 1'),
         ),
         reviewerModeProvider.overrideWithValue(false),
-        socketServiceProvider.overrideWithValue(
-          _Socket(() async {
-            if (!secondReadFirst) return;
-            await server.secondRead.future;
-            await pumpEventQueue();
-          }),
-        ),
+        socketServiceProvider.overrideWithValue(_Socket()),
+        locationServiceProvider.overrideWithValue(location),
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
         selectedTerminalIdProvider.overrideWithValue(null),
         syncEngineProvider.overrideWith(_Quiet.new),
@@ -329,12 +336,32 @@ void main() {
     await container.read(activeServerProvider.future);
     container.read(chatMessagesProvider.notifier).setMessages(turn.messages);
 
+    if (atTheLast != null) {
+      unawaited(
+        api.holdingChatCompletions(_chatId, () async {
+          await location.asked.future;
+          await pumpEventQueue();
+          check(server.completions).isEmpty();
+          await atTheLast();
+          await pumpEventQueue();
+        }),
+      );
+    }
+
     // How the answer lands is not what is asked here, but a turn that ends
     // before it asked for one fails the test.
     await Future.any([server.asked.future, turn.run(container)]);
     await pumpEventQueue();
     return server.completions.single['background_tasks'];
   }
+
+  Map<String, dynamic> choices(bool on) => {
+    'ui': {
+      'title': {'auto': on},
+      'autoTags': on,
+      'autoFollowUps': on,
+    },
+  };
 
   for (final turn in _turns) {
     group(turn.name, () {
@@ -347,46 +374,48 @@ void main() {
         check(server.settingsReads).equals(2);
       });
 
-      test('goes out while the settings are read again', () async {
-        final server = _Server([
-          _unreachable,
-          () => Completer<Object?>().future,
-        ]);
+      test('follows a second read that ends just before the request', () async {
+        final again = Completer<Object?>();
+        final server = _Server([_unreachable, () => again.future]);
 
-        check(await tasksOf(turn, server))
-            .isA<Map<String, dynamic>>()
-            .isEmpty();
-        check(server.settingsReads).equals(2);
-      });
-
-      for (final on in [true, false]) {
-        test('follows a second read that finds them ${on ? 'on' : 'off'} in '
-            'time', () async {
-          final server = _Server([
-            _unreachable,
-            () async => {
-              'ui': {
-                'title': {'auto': on},
-                'autoTags': on,
-                'autoFollowUps': on,
-              },
-            },
-          ]);
-
-          check(await tasksOf(turn, server, secondReadFirst: true))
-              .isA<Map<String, dynamic>>()
-              .deepEquals(on ? turn.tasks : const {});
-        });
-      }
-
-      test('asks for the defaults when the account saved none', () async {
-        final server = _Server([() async => null]);
-
-        check(await tasksOf(turn, server))
-            .isA<Map<String, dynamic>>()
-            .deepEquals(turn.tasks);
-        check(server.settingsReads).equals(1);
+        final tasks = await tasksOf(
+          turn,
+          server,
+          atTheLast: () async => again.complete(choices(true)),
+        );
+        check(tasks).isA<Map<String, dynamic>>().deepEquals(turn.tasks);
       });
     });
   }
+
+  // One reader decides these for every turn.
+  test('a turn goes out while the settings are read again', () async {
+    final server = _Server([_unreachable, () => Completer<Object?>().future]);
+
+    check(await tasksOf(_turns.first, server))
+        .isA<Map<String, dynamic>>()
+        .isEmpty();
+    check(server.settingsReads).equals(2);
+  });
+
+  test('a second read that finds the tasks off asks for none', () async {
+    final again = Completer<Object?>();
+    final server = _Server([_unreachable, () => again.future]);
+
+    final tasks = await tasksOf(
+      _turns.first,
+      server,
+      atTheLast: () async => again.complete(choices(false)),
+    );
+    check(tasks).isA<Map<String, dynamic>>().isEmpty();
+  });
+
+  test('an account that saved nothing gets the defaults', () async {
+    final server = _Server([() async => null]);
+
+    check(await tasksOf(_turns.first, server))
+        .isA<Map<String, dynamic>>()
+        .deepEquals(_turns.first.tasks);
+    check(server.settingsReads).equals(1);
+  });
 }

@@ -184,7 +184,7 @@ Future<void> runQueuedCompletion(
   } catch (_) {}
   requireActiveOwner();
 
-  final bgTasks = turnUserSettings.backgroundTasks(
+  Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -354,7 +354,7 @@ Future<void> runQueuedCompletion(
         enableWebSearch ||
         enableImageGeneration ||
         enableCodeInterpreter ||
-        bgTasks.isNotEmpty;
+        turnUserSettings.asksForTasks;
 
     final attached = await dispatchChatTransport(
       ref: ref,
@@ -561,7 +561,7 @@ Future<void> runHeadlessCompletion(
   } catch (_) {}
   requireCurrentOwner();
 
-  final bgTasks = turnUserSettings.backgroundTasks(
+  Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,

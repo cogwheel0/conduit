@@ -1570,7 +1570,7 @@ Future<void> regenerateMessage(
       } catch (_) {}
     }
 
-    final bgTasks = turnUserSettings.backgroundTasks(
+    Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
       shouldGenerateTitle: shouldGenerateTitle,
       webSearchEnabled: webSearchEnabled,
       imageGenerationEnabled: imageGenerationEnabled,
@@ -1791,7 +1791,7 @@ Future<void> regenerateMessage(
           isBackgroundWebSearchPre ||
           imageGenerationEnabled ||
           codeInterpreterEnabled ||
-          bgTasks.isNotEmpty;
+          turnUserSettings.asksForTasks;
 
       final attached = await dispatchChatTransport(
         ref: ref,

@@ -216,17 +216,26 @@ final class _TurnUserSettings {
     }
   }
 
-  /// The tasks to ask for with what has been read by now.
+  /// Whether the last [backgroundTasks] asked for any.
+  bool asksForTasks = false;
+
+  /// The tasks to ask for with what has been read by now. A turn hands this
+  /// to [ApiService.sendMessageSession], which calls it as it builds the
+  /// request: a second read that ends before then still counts.
   Map<String, dynamic> backgroundTasks({
     required bool shouldGenerateTitle,
     bool webSearchEnabled = false,
     bool imageGenerationEnabled = false,
-  }) => _buildOpenWebUiBackgroundTasks(
-    userSettings: values ?? _readLater,
-    shouldGenerateTitle: shouldGenerateTitle,
-    webSearchEnabled: webSearchEnabled,
-    imageGenerationEnabled: imageGenerationEnabled,
-  );
+  }) {
+    final tasks = _buildOpenWebUiBackgroundTasks(
+      userSettings: values ?? _readLater,
+      shouldGenerateTitle: shouldGenerateTitle,
+      webSearchEnabled: webSearchEnabled,
+      imageGenerationEnabled: imageGenerationEnabled,
+    );
+    asksForTasks = tasks.isNotEmpty;
+    return tasks;
+  }
 }
 
 /// Null [userSettings] are settings that could not be read: no title, tags or
