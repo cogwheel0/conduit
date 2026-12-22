@@ -189,43 +189,69 @@ Future<void> _openImageViewer({
   }
 
   if (!context.mounted) return;
-  await _pushImageViewer(
-    context,
-    FullScreenImageViewer(
-      items: items,
-      initialIndex: initialIndex,
-      initialEntry: initialEntry,
-      initialAspectRatio: _decodedAspectRatioOf(context),
-      heroTag: heroTag,
+  await Navigator.of(context).push(
+    _imageViewerRoute(
+      FullScreenImageViewer(
+        items: items,
+        initialIndex: initialIndex,
+        initialEntry: initialEntry,
+        initialAspectRatio: _decodedAspectRatioOf(context),
+        heroTag: heroTag,
+      ),
     ),
   );
 }
 
-/// Shows the server's image file [fileId], which has no thumbnail on the
-/// page, full screen.
-Future<void> showImageFile(BuildContext context, String fileId) =>
-    _pushImageViewer(
-      context,
-      FullScreenImageViewer(
-        items: [ImageViewerItem(attachmentId: fileId)],
-        heroTag: 'linked-image-$fileId',
+/// Shows [content], the server's image file [fileId] as `getFileContent`
+/// gave it, full screen. Nothing more is read for it, so what shows is what
+/// the caller read with its account's credentials.
+///
+/// Not shown once [stillOpen] says that account's session has ended, and
+/// taken down when it ends ([openWebUiAuthSessionEpochProvider]). Returns when
+/// the viewer opens, not when it closes.
+Future<void> showImageFile(
+  BuildContext context, {
+  required String fileId,
+  required String content,
+  required bool isSvg,
+  required bool Function() stillOpen,
+}) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final navigator = Navigator.of(context);
+  final bytes = await container
+      .read(workerManagerProvider)
+      .schedule<String, Uint8List>(
+        _decodeImageData,
+        content,
+        debugLabel: 'decode_linked_image',
+      );
+  if (!stillOpen()) return;
+  final route = _imageViewerRoute(
+    FullScreenImageViewer(
+      items: [ImageViewerItem(attachmentId: fileId)],
+      initialEntry: ImageAttachmentCacheEntry(
+        bytes: bytes,
+        isSvg: isSvg || _isSvgBytes(bytes),
       ),
-    );
+      heroTag: 'linked-image-$fileId',
+    ),
+  );
+  final session = container.listen(openWebUiAuthSessionEpochProvider, (_, _) {
+    if (route.isActive) navigator.removeRoute(route);
+  });
+  unawaited(navigator.push(route).whenComplete(session.close));
+}
 
-Future<void> _pushImageViewer(
-  BuildContext context,
-  FullScreenImageViewer viewer,
-) => Navigator.of(context).push(
-  PageRouteBuilder<void>(
-    opaque: false,
-    fullscreenDialog: true,
-    transitionDuration: const Duration(milliseconds: 250),
-    reverseTransitionDuration: const Duration(milliseconds: 200),
-    pageBuilder: (context, animation, secondaryAnimation) => viewer,
-    transitionsBuilder: (context, animation, secondaryAnimation, child) =>
-        FadeTransition(opacity: animation, child: child),
-  ),
-);
+PageRouteBuilder<void> _imageViewerRoute(FullScreenImageViewer viewer) =>
+    PageRouteBuilder<void>(
+      opaque: false,
+      fullscreenDialog: true,
+      transitionDuration: const Duration(milliseconds: 250),
+      reverseTransitionDuration: const Duration(milliseconds: 200),
+      pageBuilder: (context, animation, secondaryAnimation) => viewer,
+      transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+          FadeTransition(opacity: animation, child: child),
+    );
 
 class _NativeViewerFiles {
   const _NativeViewerFiles(this.directory, this.files, this.initialIndex);

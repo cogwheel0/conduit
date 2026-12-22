@@ -89,6 +89,22 @@ bool isImageFile(dynamic file) {
   return contentType.startsWith('image/');
 }
 
+/// Whether a server's file [record] (`GET /api/v1/files/{id}`) is an image:
+/// by the type it declares, else by its name, since Open WebUI stores no type
+/// for an upload that gave none. A declared video is never one.
+bool isImageFileRecord(Map<String, dynamic> record) {
+  final meta = record['meta'];
+  final type =
+      (meta is Map ? meta['content_type'] : null) ??
+      record['content_type'] ??
+      record['mime'];
+  if (isVideoFile({...record, 'content_type': type})) return false;
+  if ('${type ?? ''}'.toLowerCase().startsWith('image/')) return true;
+  final name =
+      '${record['filename'] ?? record['name'] ?? (meta is Map ? meta['name'] : null) ?? ''}';
+  return inferFileTypeFromUrl(name) == 'image';
+}
+
 /// Extracts the file URL or ID from a file map.
 /// OpenWebUI stores either a full URL, data URL, or just the file ID.
 ///

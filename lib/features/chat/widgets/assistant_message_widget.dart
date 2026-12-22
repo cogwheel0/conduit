@@ -40,10 +40,6 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
     show directContextLengthOverridesProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show directModelAdvertisedContextLength;
-import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
-    show DirectModelId;
-import 'package:conduit_core/providers/account_change_chats.dart'
-    show ChatOwner, chatOwnerOf;
 import 'package:conduit_markdown/conduit_markdown.dart';
 
 import '../providers/text_to_speech_provider.dart';
@@ -111,6 +107,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'sources/openwebui_sources.dart';
 import '../providers/assistant_response_builder_provider.dart';
 
+import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/chat_turn_render_state.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
@@ -1974,14 +1971,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   void _handleMarkdownLinkTap(String url, String _) {
     const scope = 'chat/assistant';
-    // Only an Open WebUI answer links to that server's files. A Direct reply
-    // in a chat the account keeps names no such address.
-    final fromOpenWebUi =
-        chatOwnerOf(ref.read(activeConversationProvider)) ==
-            ChatOwner.openWebUi &&
-        DirectModelId.decode(widget.message.model ?? '') == null;
     unawaited(
-      fromOpenWebUi
+      answerLinksAreOpenWebUi(
+            ref.read(activeConversationProvider),
+            widget.message,
+            versionIndex: _activeVersionIndex,
+          )
           ? openMessageLink(context, ref, url, scope: scope)
           : launchExternalLink(url, scope: scope),
     );
