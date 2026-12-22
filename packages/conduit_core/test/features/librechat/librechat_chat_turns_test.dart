@@ -1378,43 +1378,74 @@ void main() {
     check(visible().last.content).equals('Partial answer, done');
   });
 
-  test('a saved reply that is only named keeps its reasoning and its text, '
-      'and ends with them when none is told', () async {
-    fake.addConversation(
-      'conv-live',
-      title: 'Live',
-      messageList: [
-        _message('u-live', 'Still going?', user: true),
-        {
-          ..._message('a-live', 'Partial', user: false, parent: 'u-live'),
-          'content': [
-            {'type': 'think', 'think': 'Let me see'},
-            {'type': 'text', 'text': 'Partial'},
-          ],
-        },
-      ],
-    );
-    statusOfLive();
-    final ended = container.read(libreChatTurnCompletionsProvider).first;
-    await open('conv-live');
-    final saved = visible().last;
-    check(jsonEncode(saved.output)).contains('Let me see');
-    await _until(() => chat.streams.isNotEmpty);
+  group('a reply saved with reasoning, and only named by the server', () {
+    late ChatMessage saved;
+    late Future<LibreChatTurnCompletion> ended;
 
-    final user = {'messageId': 'u-live', 'text': 'Still going?'};
-    final named = {'responseMessageId': 'a-live', 'userMessage': user};
-    chat.emit({'sync': true, 'resumeState': named});
-    await pumpEventQueue();
-    check(visible().last.isStreaming).isTrue();
-    check(visible().last.output).isNotNull().deepEquals(saved.output!);
+    setUp(() async {
+      fake.addConversation(
+        'conv-live',
+        title: 'Live',
+        messageList: [
+          _message('u-live', 'Still going?', user: true),
+          {
+            ..._message('a-live', 'Partial', user: false, parent: 'u-live'),
+            'content': [
+              {'type': 'think', 'think': 'Let me see'},
+              {'type': 'text', 'text': 'Partial'},
+            ],
+          },
+        ],
+      );
+      statusOfLive();
+      ended = container.read(libreChatTurnCompletionsProvider).first;
+      ended.ignore();
+      await open('conv-live');
+      saved = visible().last;
+      check(jsonEncode(saved.output)).contains('Let me see');
+      await _until(() => chat.streams.isNotEmpty);
+      final user = {'messageId': 'u-live', 'text': 'Still going?'};
+      final named = {'responseMessageId': 'a-live', 'userMessage': user};
+      chat.emit({'sync': true, 'resumeState': named});
+      await pumpEventQueue();
+      check(visible().last.isStreaming).isTrue();
+      check(visible().last.output).isNotNull().deepEquals(saved.output!);
+    });
 
-    chat
-      ..emit({'final': true, 'reconcile': true})
-      ..end();
-    final reply = (await ended).message;
-    check(reply.content).equals(saved.content);
-    check(reply.output).isNotNull().deepEquals(saved.output!);
-    check(visible().last.content).equals(saved.content);
+    test('loses its reasoning on screen once a new text is told', () async {
+      chat.text('a-live', 'Anew');
+      await _until(() => shown() == 'Anew');
+
+      check(visible().last.output ?? const []).isEmpty();
+    });
+
+    test('ends with what was saved when none of it is told', () async {
+      chat
+        ..emit({'final': true, 'reconcile': true})
+        ..end();
+      final reply = (await ended).message;
+      check(reply.content).equals(saved.content);
+      check(reply.output).isNotNull().deepEquals(saved.output!);
+      check(visible().last.content).equals(saved.content);
+    });
+
+    for (final aborted in [false, true]) {
+      final how = aborted ? 'stopped' : 'finished';
+      test('ends empty when the server $how it with nothing', () async {
+        chat
+          ..emit({
+            'final': true,
+            'aborted': aborted,
+            'responseMessage': {'messageId': 'a-live', 'content': <Object>[]},
+          })
+          ..end();
+        final reply = (await ended).message;
+        for (final message in [reply, visible().last]) {
+          check(message.content).isEmpty();
+          check(message.output ?? const []).isEmpty();
+        }
+      });
+    }
   });
 
   test('a refused start shows the server\'s reason', () async {

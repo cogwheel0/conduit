@@ -1016,6 +1016,13 @@ Future<void> _runLibreChatTurn(
     confirmAssistant(update.responseMessageId);
     materialize();
     if (update.parts.isEmpty) return;
+    if (lastParts == null && ownerActive()) {
+      // A saved reply's reasoning and tools give way with its text.
+      notifier().updateMessageById(
+        run.assistantMessageId,
+        (message) => message.copyWith(output: null),
+      );
+    }
     lastParts = update.parts;
     final items = LibreChatMessageMapper.outputItems(
       update.parts,
@@ -1159,6 +1166,14 @@ Future<void> _runLibreChatTurn(
           confirmAssistant(responseId is String ? responseId : null);
           final title = frame?.title;
           if (title != null) applyTitle(title);
+          final told = frame?.responseMessage?['content'];
+          if (lastParts == null && told is List && told.isEmpty) {
+            // The server saved the reply empty, a stopped one too: what it
+            // had saved before is gone there.
+            updateAssistant(
+              (message) => message.copyWith(content: '', output: null),
+            );
+          }
           settle(announce: !lostTrack);
         case LibreChatTurnFailed(:final message):
           materialize();
