@@ -90,6 +90,49 @@ void main() {
     );
   }
 
+  // Before 0.14.2, where the window's own session is adopted.
+  test('an adoption that throws puts the earlier proxy cookie back', () async {
+    final proxied = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => proxied.close(force: true));
+    proxied.listen((request) async {
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write(
+          jsonEncode({
+            'id': 'user-a',
+            'email': 'a@example.test',
+            'name': 'a',
+            'role': 'user',
+          }),
+        );
+      await request.response.close();
+    });
+    final local = serverA.copyWith(url: 'http://127.0.0.1:${proxied.port}');
+    OpenWebUiServerVersions.heard(local.url, '0.14.1');
+    await device.twoAccounts(a: kept, aServer: local);
+    final process = await device.start();
+    process.auth.onAuthIssue(AuthFailureKind.proxySessionExpired);
+    device.proxyCommitThrows = true;
+
+    await check(
+      renewProxySessionInPlace(
+        process.container,
+        activeServer: local,
+        capture: ProxyAuthCapture(
+          cookies: const {'proxy_session': 'renewed'},
+          token: captured,
+        ),
+      ),
+    ).throws<Object>();
+
+    final saved = await device.storage.getServerConfigsStrict();
+    check(saved.firstWhere((c) => c.id == local.id).customHeaders)
+        .deepEquals(local.customHeaders);
+    final after = await process.settled();
+    check(after.status).equals(AuthStatus.error);
+    check(after.token).equals(kept);
+  });
+
   // The renewal is the renewed account's alone: a change saved meanwhile to
   // another connection is not written over with the list it read before.
   test(
@@ -351,6 +394,30 @@ void main() {
       check(process.current.status)
           .not((it) => it.equals(AuthStatus.authenticated));
       check(process.current.token).isNull();
+    });
+
+    // The session renews, then the proxy turns the last question away. The
+    // rotated token is the only one the server still takes: it stays, behind
+    // the connection issue, as the earlier cookie no longer reaches the
+    // server.
+    test('a renewal that fails once the session renewed shows the connection '
+        'issue again, and keeps the renewed session', () async {
+      server.expireAccessTokens();
+      proxy.hooks['POST /api/v1/auths/sessions/refresh'] = () async {
+        // The renewal's own check of the new token is still let through.
+        proxy.hooks['GET /api/v1/auths/'] = () async =>
+            proxy.people.remove('proxy_session=renewed');
+      };
+
+      await check(renew('renewed')).throws<Object>();
+
+      final after = await process.settled();
+      check(after.status).equals(AuthStatus.error);
+      check(sameOpenWebUiSession(after.token, began)).isTrue();
+      check(after.token).isNotNull().not((it) => it.equals(began));
+      check(await storedCookies()).deepEquals(['proxy_session=old']);
+      check((await device.secure.readAll())['auth_token_v2'])
+          .equals(after.token);
     });
 
     // Every write a renewal makes to its route (the install, the confirming

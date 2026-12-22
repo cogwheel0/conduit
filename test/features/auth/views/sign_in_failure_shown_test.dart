@@ -91,8 +91,33 @@ void main() {
     await harness.unmount(tester);
   });
 
-  // The auth state's error is the active account's. Change Server opens the
-  // sign-in of a server that becomes active only with its first attempt.
+  testWidgets('a username typed before the saved one is read stays', (
+    tester,
+  ) async {
+    final savedRead = Completer<void>();
+    final harness = AdaptiveAuthHarness(
+      server: server,
+      savedUsername: 'avery@example.test',
+    )..savedSignInHeld = savedRead;
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.authentication),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(EditableText).first, 'riley@ex');
+    savedRead.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('riley@ex'), findsOneWidget);
+    expect(find.text('avery@example.test'), findsNothing);
+
+    await harness.unmount(tester);
+  });
+
+  // The auth state's error, and the saved sign-in, are the active account's.
+  // Change Server opens the sign-in of a server that becomes active only with
+  // its first attempt.
   for (final (name, onNewServer) in [
     ('is not told on the form of another server', true),
     ('is told when its own sign-in opens again', false),
@@ -107,6 +132,7 @@ void main() {
               )
             : server,
         activeServer: server,
+        savedUsername: 'avery@example.test',
         backendConfig: onNewServer ? const BackendConfig() : null,
         serverSays: const BackendConfig(),
         authState: const AuthState(
@@ -122,6 +148,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(TextField), findsNWidgets(2));
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText).first)
+            .controller
+            .text,
+        onNewServer ? '' : 'avery@example.test',
+      );
       expect(
         find.textContaining('Your account has been archived'),
         onNewServer ? findsNothing : findsOneWidget,
@@ -197,6 +230,11 @@ void main() {
           await tester.tap(find.text('LDAP'));
         case 'only tapped a field':
           await tester.tap(find.byType(EditableText).last);
+          await tester.tap(
+            find.byKey(
+              const ValueKey<String>('authentication-password-visibility'),
+            ),
+          );
       }
       await tester.pumpAndSettle();
       final before = fields();
@@ -207,7 +245,18 @@ void main() {
 
       expect(find.byKey(ValueKey(form)), findsOneWidget);
       expect(find.textContaining(shown), findsOneWidget);
-      if (form != 'api_key_form') expect(fields(), before);
+      if (form == 'api_key_form') {
+        // The keyboard stays, and the token is hidden.
+        expect(fields(), [('', true)]);
+        expect(
+          tester
+              .widget<EditableText>(find.byType(EditableText))
+              .obscureText,
+          isTrue,
+        );
+      } else {
+        expect(fields(), before);
+      }
 
       await harness.unmount(tester);
     });

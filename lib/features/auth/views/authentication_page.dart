@@ -344,6 +344,17 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                 .openWebUiPastedTokenRetired;
           } else if (!_typed && !_authModeChosen) {
             _authMode = AuthMode.token;
+            _obscurePassword = true;
+            // The cursor goes along, so the keyboard stays.
+            if ([
+              _usernameFocus,
+              _passwordFocus,
+              _ldapUsernameFocus,
+              _ldapPasswordFocus,
+            ].any((node) => node.hasFocus)) {
+              WidgetsBinding.instance
+                  .addPostFrameCallback((_) => _focusFirstEmptyField());
+            }
           }
         }
       });
@@ -365,7 +376,11 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         await _lastSignedInWithPastedToken(storage, account);
     if (!mounted) return;
     setState(() {
-      if (savedCredentials != null) {
+      // Change Server opens another server's page with the account still in use.
+      final server = _serverConfig;
+      if (savedCredentials != null &&
+          (server == null || savedCredentials['serverId'] == server.id) &&
+          _usernameController.text.isEmpty) {
         final typed = _typed;
         _usernameController.text = savedCredentials['username'] ?? '';
         _typed = typed;
@@ -401,7 +416,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   /// Puts the cursor where typing starts: the username, or the password when
   /// the username was remembered.
   void _focusFirstEmptyField() {
-    if (_twoStep != null) return;
+    if (!mounted || _twoStep != null) return;
     final FocusNode? node = switch (_authMode) {
       AuthMode.credentials =>
         _usernameController.text.trim().isEmpty

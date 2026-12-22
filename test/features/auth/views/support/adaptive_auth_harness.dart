@@ -70,7 +70,8 @@ class AdaptiveAuthHarness {
           ? null
           : {
               'username': savedUsername!,
-              'serverId': server.id,
+              // The account in use's, whichever server the page is for.
+              'serverId': (activeServer ?? server).id,
               'authType': ?savedAuthType,
             };
     });
