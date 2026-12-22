@@ -319,19 +319,29 @@ void main() {
           null,
         ),
       );
-      const target = PushTargetState(
-        target: pushHermesApiTarget,
-        status: PushStatus.needsHermesPlugin,
-        hermesInstallCommand: 'hermes plugins install x --enable',
-      );
-      final rig = await _pump(tester, pushStateWith([target]));
-      final pageId = pushTargetPageId(target.scope);
-      await rig.open(pageId);
+      for (final target in const [
+        PushTargetState(
+          target: pushHermesApiTarget,
+          status: PushStatus.needsHermesPlugin,
+          hermesInstallCommand: 'hermes plugins install x --enable',
+        ),
+        // Push works; a newer plugin comes with the app.
+        PushTargetState(
+          target: pushHermesApiTarget,
+          status: PushStatus.on,
+          hermesUpdateCommand: 'hermes plugins install x --force',
+        ),
+      ]) {
+        final rig = await _pump(tester, pushStateWith([target]));
+        final pageId = pushTargetPageId(target.scope);
+        await rig.open(pageId);
 
-      await rig.change(_action(target.scope), true);
+        await rig.change(_action(target.scope), true);
 
-      check(copied).equals('hermes plugins install x --enable');
-      check(rig.footers(pageId)).contains('Copied to clipboard');
+        check(copied)
+            .equals(target.hermesInstallCommand ?? target.hermesUpdateCommand);
+        check(rig.footers(pageId)).contains('Copied to clipboard');
+      }
     });
 
     testWidgets('asking the admin shares the import link and function id', (

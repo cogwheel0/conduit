@@ -95,6 +95,7 @@ final class PushProbe {
     this.installedPluginVersion,
     this.bundledVersion,
     this.pluginUpdatable = false,
+    this.hermesUpdateCommand,
   });
 
   const PushProbe.ready({
@@ -104,6 +105,7 @@ final class PushProbe {
     String? installedPluginVersion,
     String? bundledVersion,
     bool pluginUpdatable = false,
+    String? hermesUpdateCommand,
   }) : this(
          PushProbeOutcome.ready,
          updateAvailable: updateAvailable,
@@ -112,6 +114,7 @@ final class PushProbe {
          installedPluginVersion: installedPluginVersion,
          bundledVersion: bundledVersion,
          pluginUpdatable: pluginUpdatable,
+         hermesUpdateCommand: hermesUpdateCommand,
        );
 
   final PushProbeOutcome outcome;
@@ -139,6 +142,11 @@ final class PushProbe {
   /// account can replace it (an Open WebUI admin; a Hermes dashboard
   /// connection to its own profile, with a pinned commit).
   final bool pluginUpdatable;
+
+  /// The command that updates a Hermes plugin that works but is strictly
+  /// older than [bundledVersion] and reached through the gateway API, where
+  /// this app can't update it itself.
+  final String? hermesUpdateCommand;
 
   bool get isReady => outcome == PushProbeOutcome.ready;
 

@@ -92,17 +92,22 @@ NativeSheetSectionConfig _statusSection(
             : 'bell.slash',
         kind: NativeSheetItemKind.info,
       ),
-      if (command != null)
-        NativeSheetItemConfig(
-          id: 'push-target-command:$scope',
-          title: l10n.pushHermesCommandLabel,
-          subtitle: command,
-          sfSymbol: 'terminal',
-          kind: NativeSheetItemKind.info,
-        ),
+      if (command != null) _commandRow(l10n, scope, command),
     ],
   );
 }
+
+NativeSheetItemConfig _commandRow(
+  AppLocalizations l10n,
+  String scope,
+  String command,
+) => NativeSheetItemConfig(
+  id: 'push-target-command:$scope',
+  title: l10n.pushHermesCommandLabel,
+  subtitle: command,
+  sfSymbol: 'terminal',
+  kind: NativeSheetItemKind.info,
+);
 
 /// Where a fix that installs code links to that code.
 String? _sourceUrl(PushTargetAction action) => switch (action) {
@@ -164,9 +169,22 @@ NativeSheetSectionConfig? _actionSection(
       );
   }
   final source = _sourceUrl(action);
+  // Push works here, so this is an update the user can make on the server.
+  final update = target.status == PushStatus.on
+      ? target.hermesUpdateCommand
+      : null;
   return NativeSheetSectionConfig(
     footer: page.notice,
     items: [
+      if (update != null) ...[
+        NativeSheetItemConfig(
+          id: 'push-target-plugin-newer:$scope',
+          title: l10n.pushHermesPluginNewer,
+          sfSymbol: 'puzzlepiece.extension',
+          kind: NativeSheetItemKind.info,
+        ),
+        _commandRow(l10n, scope, update),
+      ],
       row,
       if (source != null)
         NativeSheetItemConfig(
@@ -761,7 +779,9 @@ class PushSettingsPages extends SettingsPageModule {
           ),
         );
       case PushTargetAction.copyCommand:
-        final command = target.hermesInstallCommand;
+        final command = target.status == PushStatus.on
+            ? target.hermesUpdateCommand
+            : target.hermesInstallCommand;
         if (command == null) return;
         await Clipboard.setData(ClipboardData(text: command));
         if (!_stillOpen(scope, visit)) return;
