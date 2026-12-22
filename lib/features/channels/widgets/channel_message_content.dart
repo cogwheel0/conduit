@@ -1,7 +1,9 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
-import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/markdown/markdown_config.dart';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
@@ -10,12 +12,13 @@ import '../../../shared/widgets/markdown/renderer/conduit_markdown_widget.dart';
 
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 
+import '../../chat/services/message_link_opener.dart';
 import '../../chat/widgets/enhanced_attachment.dart';
 import '../../chat/widgets/enhanced_image_attachment.dart';
 import '../../chat/widgets/image_gallery_scope.dart';
 
 /// Renders channel message text with the same Markdown pipeline used by chat.
-class ChannelMessageContent extends StatelessWidget {
+class ChannelMessageContent extends ConsumerWidget {
   /// Creates a Markdown-rendered channel message body.
   const ChannelMessageContent({
     super.key,
@@ -34,7 +37,7 @@ class ChannelMessageContent extends StatelessWidget {
   final MarkdownLinkTapCallback? onTapLink;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final normalized = ConduitMarkdownPreprocessor.normalize(content);
     if (normalized.trim().isEmpty) {
       return const SizedBox.shrink();
@@ -46,7 +49,9 @@ class ChannelMessageContent extends StatelessWidget {
       stateScopeId: stateScopeId,
       onLinkTap:
           onTapLink ??
-          (url, _) => launchExternalLink(url, scope: 'channels/markdown'),
+          (url, _) => unawaited(
+            openMessageLink(context, ref, url, scope: 'channels/markdown'),
+          ),
     );
   }
 }

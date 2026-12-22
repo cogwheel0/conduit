@@ -45,7 +45,11 @@ class ComposerDraftBinding {
   bool _loading = false;
   bool _loadFailed = false;
   bool _edited = false;
-  bool _failureShown = false;
+
+  /// Runs while a failure just reported is not said again: longer than its
+  /// notice stays, so typing on does not keep one over the input.
+  Timer? _failureSaid;
+  static const _failureQuiet = Duration(seconds: 30);
 
   /// The last prefill applied, while the input still holds it untouched, and
   /// which other new chats it may follow ([applyPrefill]).
@@ -161,7 +165,7 @@ class ComposerDraftBinding {
     _queued = null;
     _loading = false;
     _loadFailed = false;
-    _failureShown = false;
+    _failureSaid?.cancel();
     if (remapped &&
         previous != null &&
         previous.owner == next.owner &&
@@ -310,7 +314,7 @@ class ComposerDraftBinding {
     final write = ++_writes;
     try {
       await context.store?.save(context.scope, context.chatId, snapshot);
-      if (context == _context) _failureShown = false;
+      if (context == _context) _failureSaid?.cancel();
       _clearMovedFrom(context, write);
     } catch (error) {
       _logFailure('draft-save-failed', error);
@@ -356,11 +360,11 @@ class ComposerDraftBinding {
   }
 
   void _report(ComposerDraftContext context, {required bool loading}) {
-    if (_failureShown) return;
-    _failureShown = true;
+    if (_failureSaid?.isActive ?? false) return;
+    _failureSaid = Timer(_failureQuiet, () {});
     onFailure(loading, () {
       if (_disposed || context != _context || context != _requested) return;
-      _failureShown = false;
+      _failureSaid?.cancel();
       if (loading && !_edited) {
         unawaited(bind(context, reload: true));
       } else {
@@ -483,6 +487,7 @@ class ComposerDraftBinding {
     if (_disposed) return;
     final write = flush();
     _disposed = true;
+    _failureSaid?.cancel();
     _version++;
     _controller.removeListener(_changed);
     await write;
