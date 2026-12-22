@@ -716,6 +716,8 @@ void main() {
       check(lines('1.1.2', '1.1.2')).isEmpty();
       // Another app put an older one back since.
       check(lines('1.1.2', '1.1.2', updates: updated)).isEmpty();
+      // The plugin was removed since, so no version is known.
+      check(lines(null, null, updates: updated)).isEmpty();
       // An update that didn't finish says so beside one waiting on disk.
       check(
         lines(

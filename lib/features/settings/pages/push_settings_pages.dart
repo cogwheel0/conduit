@@ -290,8 +290,10 @@ NativeSheetSectionConfig? _pluginUpdateSection(
       ),
     if (onDisk != null && pushPluginOlder(running, onDisk))
       line('restart', l10n.pushPluginTakesEffectOnRestart(onDisk))
-    // Unless another app has put an older one back since.
-    else if (updated != null && !pushPluginOlder(onDisk, updated))
+    // Unless it was removed, or another app put an older one back, since.
+    else if (updated != null &&
+        onDisk != null &&
+        !pushPluginOlder(onDisk, updated))
       line('update', l10n.pushPluginUpdatedTo(updated)),
   ];
   return rows.isEmpty ? null : NativeSheetSectionConfig(items: rows);
