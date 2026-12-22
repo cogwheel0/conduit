@@ -5,10 +5,14 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_store.dart';
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
-    show libreChatDatabaseProvider;
+    show activeLibreChatAccountProvider, libreChatDatabaseProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -20,11 +24,13 @@ void main() {
   late AppDatabase local;
   late AppDatabase libreChat;
   late ProviderContainer container;
+  late String libreChatUser;
 
   setUp(() {
     server = AppDatabase(NativeDatabase.memory());
     local = AppDatabase(NativeDatabase.memory());
     libreChat = AppDatabase(NativeDatabase.memory());
+    libreChatUser = 'wren';
     container = ProviderContainer(
       overrides: [
         activeServerProvider.overrideWith((ref) async => null),
@@ -32,6 +38,19 @@ void main() {
         appDatabaseProvider.overrideWith((ref) => server),
         directLocalDatabaseProvider.overrideWithValue(local),
         libreChatDatabaseProvider.overrideWithValue(libreChat),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        activeLibreChatAccountProvider.overrideWith(
+          (ref) => LibreChatAccount(
+            id: LibreChatAccount.idFor(
+              'https://chat.example.com',
+              libreChatUser,
+            ),
+            server: const LibreChatServer(baseUrl: 'https://chat.example.com'),
+            userId: libreChatUser,
+          ),
+        ),
       ],
     );
   });
@@ -80,5 +99,43 @@ void main() {
       'Pack the kite.',
     );
     expect(await ComposerDraftStore(local).read('chat', 'harbour'), isNull);
+  });
+
+  ComposerDraftContext newLibreChatChat() => resolveComposerDraftContext(
+    container.read,
+    active: null,
+    selected: libreChatCatalog(
+      startupConfig: const {},
+      endpoints: const {
+        'Ollama': {'type': 'custom'},
+      },
+      models: const {
+        'Ollama': ['llama3.2'],
+      },
+    ).single,
+    pendingFolderId: null,
+    temporaryEnabled: false,
+  );
+
+  test('a new LibreChat chat keeps its draft in the account\'s database',
+      () async {
+    final context = newLibreChatChat();
+
+    expect(context.store, isNotNull);
+    await context.store!.save(context.scope, context.chatId, 'Pack the kite.');
+
+    expect(
+      await ComposerDraftStore(libreChat).read(context.scope, ''),
+      'Pack the kite.',
+    );
+    expect(await ComposerDraftStore(server).read(context.scope, ''), isNull);
+  });
+
+  test('two LibreChat accounts never share a new chat\'s draft', () {
+    final first = newLibreChatChat();
+    libreChatUser = 'heron';
+    container.invalidate(activeLibreChatAccountProvider);
+
+    expect(composerDraftKey(newLibreChatChat()), isNot(composerDraftKey(first)));
   });
 }

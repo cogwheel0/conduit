@@ -60,6 +60,10 @@ class AdaptiveSnackBar {
             style: status == null ? null : TextStyle(color: status.onBase),
           ),
           duration: duration,
+          // Material keeps one with an action until it is used, over whatever
+          // is at the bottom of the screen: a chat's message field. Only a
+          // screen reader's user needs that long to reach the action.
+          persist: action != null && MediaQuery.accessibleNavigationOf(context),
           backgroundColor:
               status?.base ??
               switch (type) {
