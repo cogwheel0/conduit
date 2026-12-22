@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show HermesDashboardResponse;
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
