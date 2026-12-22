@@ -15,6 +15,18 @@ const Set<String> _imageFileExtensions = {
   'tif',
 };
 
+/// The image files every phone's viewer draws, by extension. Another image
+/// is told by the type its server declares, or stays a file to share.
+const Set<String> _drawableImageExtensions = {
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+  'svg',
+};
+
 const Set<String> _videoFileExtensions = {
   'mp4',
   'mov',
@@ -89,9 +101,17 @@ bool isImageFile(dynamic file) {
   return contentType.startsWith('image/');
 }
 
+/// Whether a file named [name] is an image the viewer draws.
+bool isDrawableImageName(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot >= 0 &&
+      _drawableImageExtensions.contains(name.substring(dot + 1).toLowerCase());
+}
+
 /// Whether a server's file [record] (`GET /api/v1/files/{id}`) is an image:
-/// by the type it declares, else by its name, since Open WebUI stores no type
-/// for an upload that gave none. A declared video is never one.
+/// by the type it declares, else by its name ([isDrawableImageName]), since
+/// Open WebUI stores no type for an upload that gave none. A declared video is
+/// never one.
 bool isImageFileRecord(Map<String, dynamic> record) {
   final meta = record['meta'];
   final type =
@@ -102,7 +122,7 @@ bool isImageFileRecord(Map<String, dynamic> record) {
   if ('${type ?? ''}'.toLowerCase().startsWith('image/')) return true;
   final name =
       '${record['filename'] ?? record['name'] ?? (meta is Map ? meta['name'] : null) ?? ''}';
-  return inferFileTypeFromUrl(name) == 'image';
+  return isDrawableImageName(name);
 }
 
 /// Extracts the file URL or ID from a file map.

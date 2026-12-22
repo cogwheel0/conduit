@@ -137,6 +137,15 @@ void main() {
       false,
     ),
     ('nothing to go by', {'filename': 'png'}, false),
+    ('a name the viewer may not draw', {'filename': 'chart.tiff'}, false),
+    (
+      'its stored type, whatever its name',
+      {
+        'filename': 'chart.tiff',
+        'meta': {'content_type': 'image/tiff'},
+      },
+      true,
+    ),
   ]) {
     test('a file record is an image by $name: $expected', () {
       expect(isImageFileRecord(record), expected);
