@@ -19,6 +19,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowConnectivityManager
 import org.robolectric.shadows.ShadowNetwork
 
 @RunWith(RobolectricTestRunner::class)
@@ -77,6 +80,16 @@ class TailscaleNetworksPluginTest {
     }
 
     @Test
+    @Config(shadows = [ReadsBeforeRegistering::class])
+    fun aNetworkThatGoesWhileTheCallbackIsRegisteredIsNotKept() {
+        shadowOf(connectivity).setLinkProperties(null, link("wlan0"))
+        plugin.onListen(null, sink)
+        settle()
+
+        assertEquals(listOf(""), defaults())
+    }
+
+    @Test
     fun nothingIsSentOrRegisteredOnceDartStopsListening() {
         plugin.onListen(null, sink)
         val callback = shadowOf(connectivity).networkCallbacks.single()
@@ -91,16 +104,27 @@ class TailscaleNetworksPluginTest {
         assertTrue(sent.isEmpty())
     }
 
+    /** Lets the worker do what it already has, then loses the network. */
+    @Implements(ConnectivityManager::class)
+    class ReadsBeforeRegistering : ShadowConnectivityManager() {
+        @Implementation
+        override fun registerDefaultNetworkCallback(callback: ConnectivityManager.NetworkCallback) {
+            shadowOf(worker()!!.looper).idle()
+            setLinkProperties(null, null)
+            super.registerDefaultNetworkCallback(callback)
+        }
+    }
+
     private fun link(name: String) = LinkProperties().apply { interfaceName = name }
 
     private fun defaults() = sent.map { it.getString("defaultInterface") }
-
-    private fun worker() = Thread.getAllStackTraces().keys
-        .filterIsInstance<HandlerThread>()
-        .lastOrNull { it.name == "tailscale-networks" }
 
     private fun settle() {
         shadowOf(worker()!!.looper).idle()
         shadowOf(Looper.getMainLooper()).idle()
     }
 }
+
+private fun worker() = Thread.getAllStackTraces().keys
+    .filterIsInstance<HandlerThread>()
+    .lastOrNull { it.name == "tailscale-networks" }

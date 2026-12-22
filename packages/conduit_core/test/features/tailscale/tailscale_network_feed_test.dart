@@ -60,6 +60,17 @@ void main() {
     check(networks.hasListener).isFalse();
   });
 
+  test('a start fails with the reason the library did not take the list', () async {
+    feed = TailscaleNetworkFeed(
+      networks.stream,
+      (_) => throw ArgumentError('no such symbol'),
+    );
+    final opened = check(feed.open()).throws<ArgumentError>();
+    networks.add('wifi');
+    await opened;
+    check(networks.hasListener).isFalse();
+  });
+
   test('a start fails when no list ever comes, and can be tried again', () {
     fakeAsync((async) {
       Object? failure;
