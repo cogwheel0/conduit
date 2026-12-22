@@ -160,12 +160,15 @@ void _pluginUpdateTests() {
           );
         run(h.coordinator.setEnabled(true));
         check(h.status(_owui.scope)).equals(PushStatus.updateAvailable);
+        final platform = h.platform;
         h.dispose();
 
+        // The same device: its keys are still there, push works.
         h = run(
           _Harness.start(
             targets: [_owui],
             keepPreferences: true,
+            platform: platform,
             startCoordinator: false,
             clock: clockOf(async),
           ),
