@@ -9,6 +9,7 @@ Future<Model?> defaultModel(Ref ref) async {
     final reviewerAtStart = ref.read(reviewerModeProvider);
     final selectedAtStart = ref.read(selectedModelProvider);
     final manualAtStart = ref.read(isManualModelSelectionProvider);
+    final chatAtStart = ref.read(openChatModelProvider).openedChat;
     final apiAtStart = ref.read(apiServiceProvider);
     final ownerAtStart = apiAtStart == null
         ? null
@@ -19,6 +20,11 @@ Future<Model?> defaultModel(Ref ref) async {
           );
     final candidate = await _resolveDefaultModel(ref);
     if (!ref.mounted) return null;
+
+    // A chat opened while this ran kept the default from being selected.
+    // Resolve for it: its own model may be gone, with none selected.
+    final openedChat = ref.read(openChatModelProvider).openedChat;
+    if (openedChat != null && !identical(openedChat, chatAtStart)) continue;
 
     // A session that settled while this ran -- the same account and token,
     // its database certified meanwhile -- makes the resolver drop its result
@@ -76,6 +82,22 @@ Future<Model?> defaultModel(Ref ref) async {
 Future<Model?> _resolveDefaultModel(Ref ref) async {
   DebugLogger.log('provider-called', scope: 'models/default');
 
+  // The open chat's own model comes before any default. Only one that is no
+  // longer offered leaves the choice to what follows.
+  final openChat = ref.read(openChatModelProvider);
+  if (openChat.settle() case final settling?) {
+    try {
+      await settling;
+    } catch (_) {
+      return ref.mounted ? ref.read(selectedModelProvider) : null;
+    }
+    if (!ref.mounted) return null;
+  }
+  final openedChat = openChat.openedChat;
+  if (openChat.keeps(ref.read(selectedModelProvider))) {
+    return ref.read(selectedModelProvider);
+  }
+
   final storage = ref.read(optimizedStorageServiceProvider);
   // This provider is commonly consumed through a one-shot `.future` read.
   // Snapshot mutable inputs instead of subscribing across awaits: invalidating
@@ -87,7 +109,11 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
   final selectedAtResolutionStart = ref.read(selectedModelProvider);
   final manualAtResolutionStart = ref.read(isManualModelSelectionProvider);
   final restoreOwnerIsCurrent = ref.read(defaultModelRestoreGuardProvider);
-  bool restoreIsCurrent() => restoreOwnerIsCurrent?.call() ?? true;
+  bool restoreIsCurrent() {
+    final chat = openChat.openedChat;
+    return (chat == null || identical(chat, openedChat)) &&
+        (restoreOwnerIsCurrent?.call() ?? true);
+  }
 
   bool isGenuinelyNewManualSelection(
     Model? latestSelected,
@@ -678,7 +704,11 @@ Model? _modelForPreferredBackend(
 String? _accountlessDefaultModelId(Ref ref, Model? current) =>
     accountlessDefaultModelId(
       current: current,
-      manual: current != null && ref.read(isManualModelSelectionProvider),
+      // The open chat's own model is followed by its id, as a pick is.
+      manual:
+          current != null &&
+          (ref.read(isManualModelSelectionProvider) ||
+              ref.read(openChatModelProvider).keeps(current)),
       open: ref.read(preferredBackendProvider) == PreferredBackend.libreChat
           ? ref.read(activeConversationProvider)
           : null,

@@ -474,6 +474,13 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
     // Only react when default model value changes
     if (previous?.defaultModel == next.defaultModel) return;
 
+    // The open chat stays on its own model: the default is for new chats,
+    // each of which restores it.
+    bool chatDecides() => ref
+        .read(openChatModelProvider)
+        .decidesOver(ref.read(selectedModelProvider));
+    if (chatDecides()) return;
+
     // Reset manual selection flag when default model setting changes
     ref.read(isManualModelSelectionProvider.notifier).set(false);
 
@@ -529,7 +536,7 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
 
         selected ??= models.isNotEmpty ? models.first : null;
 
-        if (selected != null) {
+        if (selected != null && !chatDecides()) {
           ref.read(selectedModelProvider.notifier).set(selected);
           DebugLogger.log(
             'auto-apply',

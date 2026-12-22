@@ -99,7 +99,7 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
     show expandedFoldersProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatSessionRegistryProvider;
+    show chatSessionRegistryProvider, openChatModelProvider;
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';

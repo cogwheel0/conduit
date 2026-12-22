@@ -112,7 +112,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   bool _activeOpenWebUiContextCoherent = false;
   bool _openWebUiContextChangedSinceConversation = false;
   int _openWebUiContextRebindGeneration = 0;
-  int _modelRebindGeneration = 0;
   String? _activeStreamingTransportMessageId;
   // Live transports of the answers in one multi-model turn, by assistant id.
   // The single transport fields above can hold only one answer, so each slot
@@ -209,7 +208,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
         if (conversationUsesOpenWebUiStorage(next) &&
             !openWebUiAccountStorageIsCertified(ref)) {
-          _modelRebindGeneration += 1;
           _cancelMessageStream();
           _stopRemoteTaskMonitor();
           _stopNonTailToolTaskMonitor();
@@ -276,7 +274,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           return;
         }
 
-        final modelRebindGeneration = ++_modelRebindGeneration;
+        final openChatModel = ref.read(openChatModelProvider);
+        if (isSameStoredConversation(previous, next)) {
+          openChatModel.settle()?.ignore();
+        } else {
+          openChatModel.chatOpened();
+        }
         _answersFinishedWithoutTask.clear();
         // Cancel any existing message stream when switching conversations
         _cancelMessageStream();
@@ -314,8 +317,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
             );
           }
 
-          // Update selected model if conversation has a different model
-          _updateModelForConversation(next, generation: modelRebindGeneration);
           if (isLibreChatConversation(next)) {
             unawaited(_followLibreChatGenerationOnOpen(ref, next));
           }
@@ -2203,85 +2204,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _flushStreamingContentUpdate(reason: _StreamingContentFlushReason.stop);
     _syncStreamingBufferToState();
     _cancelMessageStream(clearStreamingContent: false);
-  }
-
-  Future<void> _updateModelForConversation(
-    Conversation conversation, {
-    required int generation,
-  }) async {
-    // Check if conversation has a model specified
-    if (conversation.model == null || conversation.model!.isEmpty) {
-      return;
-    }
-
-    final conversationModelId = conversation.model!.trim();
-    final currentSelectedModel = ref.read(selectedModelProvider);
-    final directRegistry = ref.read(directModelRegistryProvider);
-    final mutationOwner = captureChatMutationOwner(ref, conversation);
-
-    bool stillOwnsSelection() =>
-        !_disposed &&
-        generation == _modelRebindGeneration &&
-        identical(ref.read(directModelRegistryProvider), directRegistry) &&
-        identical(ref.read(selectedModelProvider), currentSelectedModel) &&
-        chatMutationTokenStillActive(ref, mutationOwner);
-
-    final currentDirectBinding = currentSelectedModel == null
-        ? null
-        : directRegistry.resolve(currentSelectedModel);
-
-    final currentMatchesPersistedModel =
-        currentSelectedModel?.id == conversationModelId;
-    final currentMatchesOpenWebUiDirectModel =
-        currentDirectBinding?.source == DirectModelSource.openWebUi &&
-        currentDirectBinding?.openWebUiModelId == conversationModelId;
-    if (currentMatchesOpenWebUiDirectModel ||
-        (currentMatchesPersistedModel &&
-            !directRegistry.hasOpenWebUiWireModel(conversationModelId))) {
-      return;
-    }
-
-    // A chat started with a coding agent reopens with it once its terminal
-    // offers it again; until then the current model stays, as before.
-    if (isTerminalAgentModelId(conversationModelId)) {
-      try {
-        final agent = await resolveTerminalAgentModel(
-          ref,
-          conversationModelId,
-          chatId: conversation.id,
-        );
-        if (agent == null || !stillOwnsSelection()) return;
-        ref
-            .read(selectedTerminalIdProvider.notifier)
-            .set(terminalAgentTerminalId(agent));
-        ref.read(selectedModelProvider.notifier).set(agent, allowHidden: true);
-      } catch (error) {
-        DebugLogger.warning(
-          'agent-model-restore-failed',
-          scope: 'chat/agents',
-          data: {'error': error.runtimeType.toString()},
-        );
-      }
-      return;
-    }
-
-    try {
-      final conversationModel = await modelSavedWithChat(
-        ref.read,
-        conversationModelId,
-        isCurrent: stillOwnsSelection,
-      );
-      if (conversationModel == null ||
-          identical(conversationModel, currentSelectedModel) ||
-          !stillOwnsSelection()) {
-        return;
-      }
-      ref
-          .read(selectedModelProvider.notifier)
-          .set(conversationModel, allowHidden: true);
-    } catch (e) {
-      // Model update failed - silently continue
-    }
   }
 
   void setMessageStream(

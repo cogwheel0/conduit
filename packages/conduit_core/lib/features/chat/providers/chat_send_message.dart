@@ -1076,6 +1076,7 @@ Future<void> _sendMessageInternal(
         title: 'New Chat',
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
+        model: selectedModel.id,
         messages: [userMessage, assistantPlaceholder],
         chatParams: draftChatParamsAtSendStart,
       );
@@ -1092,6 +1093,7 @@ Future<void> _sendMessageInternal(
         title: 'New Chat',
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
+        model: selectedModel.id,
         messages: [userMessage, assistantPlaceholder],
         folderId: pendingFolderId,
         chatParams: draftChatParamsAtSendStart,

@@ -136,6 +136,12 @@ extension _UploadExecution on MediaUploadCoordinator {
     final lowerName = fileName.toLowerCase();
     final bool isImage = allSupportedImageFormats.any(lowerName.endsWith);
 
+    // The model decides where the file goes: a chat still finding its own
+    // must not have it sent to the default's.
+    if (settleOpenChatModel(_ref) case final settling?) {
+      await settling;
+      _throwIfOperationNotActive(filePath, inflight);
+    }
     final selectedModel = _ref.read(selectedModelProvider);
     if (nativeShareIdentity != null &&
         nativeShareOwnership(selectedModel) !=

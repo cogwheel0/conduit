@@ -1,0 +1,451 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/media_upload.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/settings_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:riverpod/misc.dart' show Override;
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+const _server = ServerConfig(
+  id: 'account',
+  name: 'Home',
+  url: 'https://owui.example',
+);
+const _accountDefault = Model(id: 'account-default', name: 'Default');
+const _chatModel = Model(id: 'chat-model', name: 'The chat\'s');
+const _picked = Model(id: 'picked', name: 'Picked');
+const _hidden = Model(
+  id: 'hidden-model',
+  name: 'Hidden',
+  metadata: {'hidden': true},
+);
+
+final class _Storage implements OptimizedStorageService {
+  @override
+  Future<Model?> getLocalDefaultModel() async => null;
+
+  @override
+  Future<void> saveLocalDefaultModel(Model? model) async {}
+
+  @override
+  Future<void> saveLocalModels(List<Model> models) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError(invocation.memberName.toString());
+}
+
+final class _Api extends ApiService {
+  _Api(WorkerManager workers)
+    : super(serverConfig: _server, workerManager: workers);
+
+  @override
+  Future<List<Model>> getModels({
+    bool includeHidden = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => [_accountDefault, _chatModel, _picked, if (includeHidden) _hidden];
+}
+
+/// The model list, which arrives and changes when the test says.
+final class _Models extends Models {
+  _Models(this.first);
+  final Future<List<Model>> first;
+
+  @override
+  Future<List<Model>> build() => first;
+
+  void show(List<Model> models) => state = AsyncData(models);
+}
+
+final class _OpenChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => null;
+}
+
+final class _Settings extends AppSettingsNotifier {
+  @override
+  AppSettings build() => AppSettings(defaultModel: _accountDefault.id);
+
+  void change(String id) => state = state.copyWith(defaultModel: id);
+}
+
+final class _Preferred extends PreferredBackendController {
+  _Preferred(this.backend);
+  final PreferredBackend backend;
+  @override
+  PreferredBackend build() => backend;
+}
+
+final class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig();
+}
+
+final class _Discovery extends DirectModelDiscoveryController {
+  _Discovery(this.models);
+  final List<Model> models;
+
+  @override
+  Future<DirectModelDiscoveryState> build() async =>
+      DirectModelDiscoveryState(models: models);
+
+  void again() => state = AsyncData(DirectModelDiscoveryState(models: models));
+}
+
+Conversation _chat(
+  String? model, {
+  String id = 'saved',
+  ChatStorageKind storage = ChatStorageKind.openWebUi,
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: 'Saved',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+    model: model,
+  ),
+  storage,
+);
+
+void main() {
+  const listed = [_accountDefault, _chatModel, _picked];
+
+  /// An app signed in to an Open WebUI account whose default is another
+  /// model than the chat's, with the default resolver kept alive as the app
+  /// keeps it.
+  Future<
+    ({ProviderContainer container, Completer<List<Model>> list, _Models models})
+  >
+  signedIn({List<Override> overrides = const []}) async {
+    final workers = WorkerManager();
+    final api = _Api(workers);
+    final list = Completer<List<Model>>();
+    final models = _Models(list.future);
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        preferredBackendProvider.overrideWith(
+          () => _Preferred(PreferredBackend.owui),
+        ),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        isAuthLoadingProvider2.overrideWithValue(false),
+        authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+        authTokenProvider3.overrideWithValue('token'),
+        activeServerProvider.overrideWith((ref) async => _server),
+        apiServiceProvider.overrideWithValue(api),
+        socketServiceProvider.overrideWithValue(null),
+        appSettingsProvider.overrideWith(_Settings.new),
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        ...openWebUiStorageOpenOverrides(),
+        activeConversationProvider.overrideWith(_OpenChat.new),
+        modelsProvider.overrideWith(() => models),
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        directModelDiscoveryProvider.overrideWith(() => _Discovery(const [])),
+        ...overrides,
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      api.dispose();
+      workers.dispose();
+    });
+    await container.read(activeServerProvider.future);
+    container
+        .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+        .set(_server.id);
+    container
+      ..listen(chatMessagesProvider, (_, _) {})
+      ..listen(defaultModelProvider, (_, _) {})
+      ..listen(defaultModelSettingSelectionProvider, (_, _) {});
+    return (container: container, list: list, models: models);
+  }
+
+  void open(ProviderContainer container, Conversation chat) =>
+      container.read(activeConversationProvider.notifier).set(chat);
+
+  String? selected(ProviderContainer container) =>
+      container.read(selectedModelProvider)?.id;
+
+  test('a chat opened while the models load runs on its own model, whichever '
+      'of it and the default is found first', () async {
+    final app = await signedIn();
+    await pumpEventQueue();
+    open(app.container, _chat(_chatModel.id));
+    app.list.complete(listed);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_chatModel.id);
+  });
+
+  test('a default chosen while a hidden chat model is looked up is replaced '
+      'by it', () async {
+    final app = await signedIn();
+    open(app.container, _chat(_hidden.id));
+    app.list.complete(listed);
+    app.container.read(selectedModelProvider.notifier).set(_accountDefault);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_hidden.id);
+  });
+
+  for (final model in [_chatModel, _hidden]) {
+    test('${model.id}: a refreshed model list leaves the open chat on its '
+        'model', () async {
+      final app = await signedIn();
+      app.list.complete(listed);
+      await pumpEventQueue();
+      open(app.container, _chat(model.id));
+      await pumpEventQueue();
+      check(selected(app.container)).equals(model.id);
+
+      app.models.show([...listed]);
+      await pumpEventQueue();
+      check(selected(app.container)).equals(model.id);
+    });
+  }
+
+  test('a changed default model waits for the next new chat', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat(_chatModel.id));
+    await pumpEventQueue();
+    (app.container.read(appSettingsProvider.notifier) as _Settings).change(
+      _picked.id,
+    );
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_chatModel.id);
+
+    startNewChat(app.container);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_picked.id);
+  });
+
+  test('a model picked while the chat\'s is looked up is kept', () async {
+    final app = await signedIn();
+    open(app.container, _chat(_chatModel.id));
+    app.container.read(isManualModelSelectionProvider.notifier).set(true);
+    app.container.read(selectedModelProvider.notifier).set(_picked);
+    app.list.complete(listed);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_picked.id);
+    app.models.show([...listed]);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_picked.id);
+  });
+
+  test('a model picked in another chat is not this one\'s', () async {
+    final app = await signedIn();
+    app.container.read(isManualModelSelectionProvider.notifier).set(true);
+    app.container.read(selectedModelProvider.notifier).set(_picked);
+    open(app.container, _chat(_chatModel.id));
+    final ready = prepareChatTurnBackend(app.container);
+    app.list.complete(listed);
+    await ready;
+    check(selected(app.container)).equals(_chatModel.id);
+  });
+
+  test('a send waits for the model of a chat that is still being looked up',
+      () async {
+    final app = await signedIn();
+    open(app.container, _chat(_chatModel.id));
+    app.container.read(selectedModelProvider.notifier).set(_accountDefault);
+    var ready = false;
+    final preparing = prepareChatTurnBackend(app.container)
+        ?.then((_) => ready = true);
+    await pumpEventQueue();
+    check(ready).isFalse();
+    app.list.complete(listed);
+    await preparing;
+    check(selected(app.container)).equals(_chatModel.id);
+  });
+
+  test('a send whose chat\'s model cannot be read is refused, not sent with '
+      'the default', () async {
+    final app = await signedIn();
+    open(app.container, _chat(_chatModel.id));
+    app.container.read(selectedModelProvider.notifier).set(_accountDefault);
+    app.list.completeError(StateError('offline'));
+    await pumpEventQueue();
+    await check(
+      Future<void>.sync(() => prepareChatTurnBackend(app.container)),
+    ).throws<ChatBackendNotReadyException>();
+  });
+
+  test('a send asked for in a chat that was left meanwhile is refused',
+      () async {
+    final app = await signedIn();
+    open(app.container, _chat(_chatModel.id));
+    final preparing = Future<void>.sync(
+      () => prepareChatTurnBackend(app.container),
+    );
+    open(app.container, _chat(_picked.id, id: 'other'));
+    app.list.complete(listed);
+    await check(preparing).throws<ChatSendNotSent>();
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_picked.id);
+  });
+
+  test('a chat whose model is gone keeps the account\'s default', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    open(app.container, _chat('retired'));
+    await pumpEventQueue();
+    app.models.show([...listed]);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_accountDefault.id);
+    await prepareChatTurnBackend(app.container);
+    check(selected(app.container)).equals(_accountDefault.id);
+
+    (app.container.read(appSettingsProvider.notifier) as _Settings).change(
+      _picked.id,
+    );
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_picked.id);
+  });
+
+  test('a chat started here keeps the model it was started on before any copy '
+      'of it comes back from the server', () async {
+    final app = await signedIn();
+    app.list.complete(listed);
+    await pumpEventQueue();
+    // As a project's saved default is selected: not a pick by hand.
+    app.container.read(selectedModelProvider.notifier).set(_picked);
+    durableSend(app.container, 'Hello', null).ignore();
+    await pumpEventQueue();
+    check(app.container.read(activeConversationProvider)).isNotNull();
+
+    app.models.show([...listed]);
+    await pumpEventQueue();
+    check(selected(app.container)).equals(_picked.id);
+  });
+
+  test('a file attached while a Direct model of the chat is looked up stays '
+      'on this device', () async {
+    final registry = DirectModelRegistry();
+    final direct = registry
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: 'local',
+            name: 'Local',
+            adapterKey: kOllamaAdapterKey,
+            baseUrl: 'http://local.example',
+          ),
+          [DirectRemoteModel(id: 'sample')],
+        )
+        .single;
+    var askedServer = false;
+    final uploads = Provider(
+      (ref) => MediaUploadCoordinator(
+        ref,
+        convertImage: (_) async => null,
+        encodeImage: (_) async => null,
+        imageSize: (_) async => null,
+        cacheImage: (_, _, _, _) {},
+      ),
+    );
+    final app = await signedIn(
+      overrides: [
+        directModelRegistryProvider.overrideWithValue(registry),
+        attachmentUploadQueueProvider.overrideWith((ref) {
+          askedServer = true;
+          return null;
+        }),
+      ],
+    );
+    final folder = Directory.systemTemp.createTempSync('saved-chat-model');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final note = File('${folder.path}/note.txt')..writeAsStringSync('Hello');
+    open(
+      app.container,
+      _chat(direct.id, storage: ChatStorageKind.directLocal),
+    );
+    app.container.read(selectedModelProvider.notifier).set(_accountDefault);
+    app.container.read(attachedFilesProvider.notifier).addFiles([
+      LocalAttachment(file: note, displayName: 'note.txt'),
+    ]);
+    final upload = app.container
+        .read(uploads)
+        .upload(filePath: note.path, fileName: 'note.txt')
+        .then((_) => true, onError: (_) => false);
+    await pumpEventQueue();
+    app.list.complete([...listed, direct]);
+    check(await upload).isTrue();
+    check(askedServer).isFalse();
+  });
+
+  test('a Direct chat stays on its own connection\'s model when the '
+      'connections are read again, though the default is another\'s', () async {
+    final registry = DirectModelRegistry();
+    Model model(String profile) => registry
+        .replaceProfileModels(
+          DirectConnectionProfile(
+            id: profile,
+            name: profile,
+            adapterKey: kOllamaAdapterKey,
+            baseUrl: 'http://$profile.example',
+          ),
+          [DirectRemoteModel(id: 'sample')],
+        )
+        .single;
+    final cloud = model('cloud');
+    final local = model('local');
+    final discovery = _Discovery([cloud, local]);
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        preferredBackendProvider.overrideWith(
+          () => _Preferred(PreferredBackend.direct),
+        ),
+        isAuthenticatedProvider2.overrideWithValue(false),
+        isAuthLoadingProvider2.overrideWithValue(false),
+        authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
+        activeServerProvider.overrideWith((ref) async => null),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+        appSettingsProvider.overrideWithValue(
+          AppSettings(defaultModel: cloud.id),
+        ),
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        activeConversationProvider.overrideWith(_OpenChat.new),
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        directModelRegistryProvider.overrideWithValue(registry),
+        directModelDiscoveryProvider.overrideWith(() => discovery),
+      ],
+    );
+    addTearDown(container.dispose);
+    container
+      ..listen(chatMessagesProvider, (_, _) {})
+      ..listen(defaultModelProvider, (_, _) {});
+    await pumpEventQueue();
+    check(selected(container)).equals(cloud.id);
+
+    open(container, _chat(local.id, storage: ChatStorageKind.directLocal));
+    await pumpEventQueue();
+    check(selected(container)).equals(local.id);
+    discovery.again();
+    await pumpEventQueue();
+    check(selected(container)).equals(local.id);
+  });
+}

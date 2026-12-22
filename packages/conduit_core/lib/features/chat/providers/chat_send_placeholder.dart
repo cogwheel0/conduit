@@ -733,6 +733,7 @@ Future<void> durableSend(
         title: title,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
+        model: selectedModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,
         chatParams: draftChatParams,
@@ -1248,6 +1249,7 @@ Future<void> sendMessage(
   List<String>? toolIds,
   bool isVoiceMode = false,
 ]) async {
+  if (settleOpenChatModel(ref) case final settling?) await settling;
   await _sendMessageInternal(ref, message, attachments, toolIds, isVoiceMode);
 }
 
@@ -1258,6 +1260,7 @@ Future<void> sendMessageWithContainer(
   List<String>? toolIds,
   bool isVoiceMode = false,
 ]) async {
+  if (settleOpenChatModel(container) case final settling?) await settling;
   await _sendMessageInternal(
     container,
     message,

@@ -213,6 +213,10 @@ Future<void> regenerateHistoricalMessageById(
       isLibreChatReplyRunning(ref, openChat)) {
     throw const LibreChatReplyRunningException();
   }
+  if (settleOpenChatModel(ref) case final settling?) {
+    await settling;
+    if (ref.read(isChatStreamingProvider)) return;
+  }
   // Before the answer is archived: a backend that cannot take the turn
   // leaves the transcript as it was. Asked of the model that answers, which
   // for a comparison's column is the column's, not the composer's.

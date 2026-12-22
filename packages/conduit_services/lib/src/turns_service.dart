@@ -6189,6 +6189,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       return Model(id: id, name: id);
     }
+    await _settleAppChatModel();
     final current = await currentModel(_container);
     if (current != null) return current;
     Model? unpicked;

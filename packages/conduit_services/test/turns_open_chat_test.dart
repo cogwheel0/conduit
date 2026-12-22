@@ -364,6 +364,29 @@ void main() {
       expect(openInApp()!.id, chatId);
     });
 
+    test('a page\'s send in the open chat runs on the chat\'s own model, not '
+        'on a default the app selected since', () async {
+      final chatId = await chatOpenInApp('first');
+      show(<String>[chatId]);
+      final app = runtime.container;
+      app.read(isManualModelSelectionProvider.notifier).set(false);
+      app
+          .read(selectedModelProvider.notifier)
+          .set(const Model(id: 'account-default', name: 'Default'));
+
+      final accepted = await turns.send(
+        SendTurn(chatId: chatId, text: 'Second', openChat: true),
+      );
+      await hears(event(ConduitEvents.turnCompleted));
+
+      final answer = app
+          .read(chatMessagesProvider)
+          .singleWhere((m) => m.id == accepted.assistantMessageId);
+      expect(answer.model, model);
+      expect(app.read(selectedModelProvider)?.id, model);
+      expect(app.read(isManualModelSelectionProvider), isFalse);
+    });
+
     test('a window\'s send in the app\'s new chat makes the chat in the '
         'app', () async {
       expect(openInApp(), isNull);

@@ -51,6 +51,20 @@ extension OpenChatSend on TurnsService {
     }
   }
 
+  /// Has the app's open chat on its own model before a turn that names none
+  /// reads the app's selection ([settleOpenChatModel]).
+  Future<void> _settleAppChatModel() async {
+    if (!_followsAppChat) return;
+    try {
+      await settleOpenChatModel(_container);
+    } on ChatBackendNotReadyException {
+      throw const RpcError(
+        code: ConduitErrorCodes.notFound,
+        debugMessage: "the open chat's model could not be looked for",
+      );
+    }
+  }
+
   /// `composer.setTemporary`: the app composer's temporary chat switch, set
   /// as its bar's switch sets it, and only where the bar offers the switch
   /// ([chatBarActions]). Refused while the open chat's first send has read

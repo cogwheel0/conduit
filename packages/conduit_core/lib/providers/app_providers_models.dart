@@ -505,7 +505,7 @@ class Models extends _$Models {
         return models;
       }
 
-      if (_keepsLocalModelBesideLibreChat(ref, currentSelected) ||
+      if (_keepsLocalModel(ref, currentSelected) ||
           _awaitsHermesDesktopList(currentSelected)) {
         return models;
       }
@@ -975,16 +975,17 @@ bool _localModelStillSends(Ref ref, Model model) =>
         ref.read(directModelRegistryProvider).resolve(model) != null) ||
     (isHermesModel(model) && ref.read(hermesConfigProvider).isUsable);
 
-/// Whether [current], a Direct or Hermes model, stays selected while
-/// LibreChat owns the Chats tab: they stay on offer beside LibreChat's
-/// models, so one the user chose, or the open chat's, stays while it can
-/// still send.
-bool _keepsLocalModelBesideLibreChat(Ref ref, Model? current) =>
+/// Whether [current], a Direct or Hermes model, stays selected while it can
+/// still send: as the open chat's own, whichever backend is primary, or
+/// beside LibreChat's models, where one the user chose or an open chat's
+/// stays on offer.
+bool _keepsLocalModel(Ref ref, Model? current) =>
     current != null &&
-    ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
     _localModelStillSends(ref, current) &&
-    (ref.read(isManualModelSelectionProvider) ||
-        ref.read(activeConversationProvider) != null);
+    (ref.read(openChatModelProvider).keeps(current) ||
+        (ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
+            (ref.read(isManualModelSelectionProvider) ||
+                ref.read(activeConversationProvider) != null)));
 
 @visibleForTesting
 Model? replacementForUnavailableLocalModel({
@@ -1140,10 +1141,10 @@ class SelectedModel extends _$SelectedModel {
       return (shouldReconcile: false, model: null);
     }
 
+    if (_keepsLocalModel(ref, current)) {
+      return (shouldReconcile: true, model: current);
+    }
     if (preferredBackend == PreferredBackend.libreChat) {
-      if (_keepsLocalModelBesideLibreChat(ref, current)) {
-        return (shouldReconcile: true, model: current);
-      }
       final catalog = ref.read(libreChatModelCatalogProvider);
       if (!catalog.hasValue) return (shouldReconcile: false, model: null);
       return (
@@ -1186,10 +1187,7 @@ class SelectedModel extends _$SelectedModel {
         models: trustedModels,
         current: current,
         preferredBackend: preferredBackend,
-        preferredModelId:
-            current != null && ref.read(isManualModelSelectionProvider)
-            ? null
-            : ref.read(appSettingsProvider).defaultModel,
+        preferredModelId: _accountlessDefaultModelId(ref, current),
       ),
     );
   }

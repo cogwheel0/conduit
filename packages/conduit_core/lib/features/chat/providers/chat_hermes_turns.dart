@@ -717,17 +717,8 @@ bool _hermesConnectionSwitchOffered(dynamic ref, Model? model) {
   }
 }
 
-/// What a send or an edit keeps to before it writes or cuts anything. Where
-/// the mixed chat's switch offer applies
-/// ([_offerHermesConnectionSwitchForMixedChat]) it runs first; then the model
-/// that will answer, on the connection the offer ended on, is asked
-/// ([requireChatBackendReady]). Throws [ChatBackendNotReadyException] for a
-/// backend that cannot take the turn, and [StateError] when the chat, an
-/// account or the model changed while it waited.
-///
-/// Null when nothing had to be waited for, so the caller goes on in the same
-/// turn of the event loop.
-Future<void>? prepareChatTurnBackend(dynamic ref) {
+/// [prepareChatTurnBackend], once the open chat's model is selected.
+Future<void>? _prepareAnsweringBackend(dynamic ref) {
   if (!_hermesConnectionSwitchOffered(
     ref,
     ref.read(selectedModelProvider) as Model?,

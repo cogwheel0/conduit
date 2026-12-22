@@ -513,6 +513,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         title: title,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
+        model: (ref.read(selectedModelProvider) as Model?)?.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,
         chatParams: draftChatParams,
