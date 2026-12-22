@@ -10,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/io_client.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -26,7 +25,7 @@ import '../../../../core/network/image_header_utils.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
-import 'package:conduit_core/services/server_tls_http_client_factory.dart';
+import 'package:conduit_core/network/server_picture_client.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../../../theme/theme_extensions.dart';
@@ -414,12 +413,7 @@ _PdfCacheManagerResources _buildPdfCacheManager(
   String cacheKey, {
   required ServerConfig? server,
 }) {
-  final httpClient =
-      server != null &&
-          ServerTlsHttpClientFactory.requiresCustomHttpClient(server)
-      ? ServerTlsHttpClientFactory.createHttpClient(server)
-      : HttpClient();
-  final fileService = _PdfHttpFileService(IOClient(httpClient));
+  final fileService = _PdfHttpFileService(ServerPictureClient(server: server));
   return _PdfCacheManagerResources(
     cacheKey,
     CacheManager(_pdfCacheConfig(cacheKey, fileService: fileService)),
@@ -456,10 +450,14 @@ class _PdfCacheManagerResources {
   }
 }
 
+@visibleForTesting
+HttpFileService debugPdfFileService(ServerConfig? server) =>
+    _PdfHttpFileService(ServerPictureClient(server: server));
+
 class _PdfHttpFileService extends HttpFileService {
   _PdfHttpFileService(this._client) : super(httpClient: _client);
 
-  final IOClient _client;
+  final ServerPictureClient _client;
 
   void close() => _client.close();
 }

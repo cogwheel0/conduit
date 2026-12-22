@@ -78,6 +78,8 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/user_trusted_certificates.dart';
 
+import 'core/network/self_signed_image_cache_manager.dart'
+    show installDefaultImageCacheManager;
 import 'core/persistence/hive_bootstrap.dart';
 import 'core/utils/model_logos.dart';
 
@@ -272,6 +274,7 @@ void main() {
       WidgetsFlutterBinding.ensureInitialized();
       if (!kIsWeb) {
         TailscaleHttpOverrides.install();
+        installDefaultImageCacheManager();
       }
       // Conduit intentionally owns separate direct-local and per-server files.
       driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;

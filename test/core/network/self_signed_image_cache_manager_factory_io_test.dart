@@ -4,9 +4,12 @@ import 'dart:io';
 import 'package:cached_network_image_ce/src/cache/default_cache_manager.dart'
     as cached_network_image_ce;
 import 'package:cached_network_image_ce/cached_network_image.dart'
-    show FileInfo;
+    show BaseCacheManager, CachedNetworkImageProvider, FileInfo;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit/core/network/self_signed_image_cache_manager_factory_io.dart';
+import 'package:conduit/shared/widgets/jovial_svg_image.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/pdf_inline_view.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -141,67 +144,93 @@ void main() {
     }
   });
 
-  // Open WebUI answers a picture route with a redirect to the address its
-  // owner chose, on any site.
-  for (final (label, selfSigned) in [('plain', false), ('self-signed', true)]) {
-    test('a picture redirected to another site takes none of the $label '
-        'server\'s own headers there', () async {
-      final overrides = HttpOverrides.current;
-      HttpOverrides.global = null;
-      addTearDown(() => HttpOverrides.global = overrides);
-      final asked = <String, HttpHeaders>{};
-      Future<HttpServer> site(void Function(HttpRequest) answer) async {
-        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-        addTearDown(() => server.close(force: true));
-        server.listen((request) {
-          asked[request.uri.path] = request.headers;
-          answer(request);
-          request.response.close();
-        });
-        return server;
-      }
-
-      final elsewhere = await site((r) => r.response.add([1, 2, 3]));
-      final home = await site((r) {
-        final to = r.uri.path == '/start'
-            ? '/moved'
-            : 'http://127.0.0.1:${elsewhere.port}/picture';
-        r.response
-          ..statusCode = HttpStatus.found
-          ..headers.set(HttpHeaders.locationHeader, to);
-      });
-      final url = 'http://127.0.0.1:${home.port}';
-      final manager = buildSelfSignedImageCacheManager(
-        _server(
-          id: 'home',
-          url: url,
-          allowSelfSignedCertificates: selfSigned,
-          customHeaders: const {'X-Proxy-Key': 'synthetic'},
-        ),
-        cacheDirectoryProvider: () async => tempDir,
-      );
-      addTearDown(() async => manager?.dispose());
-      expect(manager, isNotNull);
-
-      final answers = manager!.getFileStream(
-        '$url/start',
-        headers: const {
-          'X-Proxy-Key': 'synthetic',
-          'Authorization': 'Bearer synthetic',
-          'User-Agent': 'Conduit',
-        },
-      );
-
-      final picture = await answers.first as FileInfo;
-      expect(await picture.file.readAsBytes(), [1, 2, 3]);
-      expect(asked['/moved']!.value('x-proxy-key'), 'synthetic');
-      expect(asked['/moved']!.value('authorization'), 'Bearer synthetic');
-      expect(asked['/picture']!.value('x-proxy-key'), isNull);
-      expect(asked['/picture']!.value('authorization'), isNull);
-      expect(asked['/picture']!.value('user-agent'), 'Conduit');
+  // Open WebUI answers a picture's address with a redirect to the one its
+  // owner gave, on any site.
+  test('every loader leaves the server\'s own headers behind when a picture '
+      'is on another site', () async {
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (_) async => tempDir.path,
+        );
+    final defaultManager = CachedNetworkImageProvider.defaultCacheManager;
+    installDefaultImageCacheManager();
+    addTearDown(() async {
+      await CachedNetworkImageProvider.defaultCacheManager.dispose();
+      CachedNetworkImageProvider.defaultCacheManager = defaultManager;
     });
-  }
+
+    final atHome = <String?>[];
+    final elsewhere = <String?>[];
+    Future<String> site(
+      List<String?> asked,
+      void Function(HttpResponse response) answer,
+    ) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        asked.add(request.headers.value('X-Proxy-Key'));
+        answer(request.response);
+        request.response.close();
+      });
+      return 'http://127.0.0.1:${server.port}';
+    }
+
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    final away = await site(elsewhere, (response) => response.write(svg));
+    final home = await site(
+      atHome,
+      (response) => response
+        ..statusCode = HttpStatus.found
+        ..headers.set(HttpHeaders.locationHeader, '$away/picture'),
+    );
+    final server = _server(
+      id: 'home',
+      url: home,
+      allowSelfSignedCertificates: true,
+    );
+    final own = buildSelfSignedImageCacheManager(
+      server,
+      cacheDirectoryProvider: () async => tempDir,
+    )!;
+    addTearDown(own.dispose);
+    Future<void> cached(BaseCacheManager manager, String url, Headers headers) =>
+        manager
+            .getFileStream(url, headers: headers)
+            .firstWhere((response) => response is FileInfo);
+
+    final loaders = <String, Future<void> Function(String url, Headers headers)>{
+      'the default picture cache': (url, headers) => cached(
+        CachedNetworkImageProvider.defaultCacheManager,
+        url,
+        headers,
+      ),
+      'the picture cache of a server with its own certificate settings':
+          (url, headers) => cached(own, url, headers),
+      'an SVG': (url, headers) async =>
+          await JovialSvgImage.network(url, headers: headers).loader(),
+      'a PDF': (url, headers) async {
+        final file = await debugPdfFileService(server)
+            .get(url, headers: headers);
+        await file.content.drain<void>();
+      },
+    };
+    for (final MapEntry(key: name, value: load) in loaders.entries) {
+      atHome.clear();
+      elsewhere.clear();
+      await load('$home/${loaders.keys.toList().indexOf(name)}', const {
+        'X-Proxy-Key': 'synthetic',
+      });
+      expect(atHome, ['synthetic'], reason: name);
+      expect(elsewhere, [null], reason: name);
+    }
+  });
 }
+
+typedef Headers = Map<String, String>;
 
 ServerConfig _server({
   required String id,
@@ -209,7 +238,6 @@ ServerConfig _server({
   bool allowSelfSignedCertificates = false,
   String? mtlsCertificateChainPem,
   String? mtlsPrivateKeyPem,
-  Map<String, String> customHeaders = const {},
 }) {
   return ServerConfig(
     id: id,
@@ -218,6 +246,5 @@ ServerConfig _server({
     allowSelfSignedCertificates: allowSelfSignedCertificates,
     mtlsCertificateChainPem: mtlsCertificateChainPem,
     mtlsPrivateKeyPem: mtlsPrivateKeyPem,
-    customHeaders: customHeaders,
   );
 }
