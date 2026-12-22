@@ -84,6 +84,9 @@ final class QueuedCompletionsService {
   bool isQueued(String chatId, String messageId) =>
       _queued[chatId]?.contains(messageId) ?? false;
 
+  /// [chatId]'s answers that wait to go out.
+  Set<String> queuedAnswers(String chatId) => {...?_queued[chatId]};
+
   /// Whether [messageId] in [chatId] was waiting to go out, and has not
   /// been followed since ([followed]).
   bool wasQueued(String chatId, String messageId) =>

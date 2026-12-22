@@ -209,6 +209,54 @@ void main() {
       ..has((e) => e.args['reason'], 'reason').equals(reason);
   }
 
+  // Nothing is followed in a chat only read, so its stored answer says. The
+  // Conduit that asked for a reply saves it as running with the chat.
+  const running = {'isStreaming': true, 'done': false};
+  for (final (whose, author, mark, stop) in [
+    ("another person's reply", 'user-ben', running, false),
+    ('a reply a crash left running', 'user-ada', running, true),
+    ('a finished reply', 'user-ben', {'isStreaming': true, 'done': true}, null),
+  ]) {
+    test('queue.get of a chat only read says of $whose whether it is to '
+        'stop', () async {
+      const chatId = 'chat-pantry';
+      owui.chats.seed(chatId, userId: 'user-ada');
+      final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+      chat['history'] = <String, dynamic>{
+        'currentId': 'jam-a',
+        'messages': <String, dynamic>{
+          'jam-q': <String, dynamic>{
+            'id': 'jam-q',
+            'parentId': null,
+            'childrenIds': <String>['jam-a'],
+            'role': 'user',
+            'content': 'Is the jam set?',
+            'user_id': author,
+            'timestamp': 1764000000,
+          },
+          'jam-a': <String, dynamic>{
+            'id': 'jam-a',
+            'parentId': 'jam-q',
+            'childrenIds': <String>[],
+            'role': 'assistant',
+            'content': 'Nearly',
+            'model': 'harbor-model',
+            'user_id': author,
+            'timestamp': 1764000001,
+            ...mark,
+          },
+        },
+      };
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      expect(turns.hasScope(chatId), isFalse);
+
+      final state = await turns.queueRead(chatId);
+      expect((state.answering, state.stop), (stop != null, stop ?? false));
+    });
+  }
+
   test('while the app answers, the queue says so, Stop is this account\'s, '
       'and the window is told when that ends', () async {
     final chatId = await chatOpenInApp();
