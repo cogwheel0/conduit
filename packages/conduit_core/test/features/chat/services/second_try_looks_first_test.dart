@@ -210,21 +210,23 @@ class _App {
     container.invalidate(openWebUiAuthSessionEpochProvider);
   }
 
+  void open() => container
+      .read(activeConversationProvider.notifier)
+      .set(
+        withChatStorageProvenance(
+          Conversation(
+            id: _chat,
+            title: 'Herons',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+          ChatStorageKind.openWebUi,
+        ),
+      );
+
   /// Retry on answer [id], which shows Send Failed.
   Future<void> retry(String id) async {
-    container
-        .read(activeConversationProvider.notifier)
-        .set(
-          withChatStorageProvenance(
-            Conversation(
-              id: _chat,
-              title: 'Herons',
-              createdAt: DateTime(2026),
-              updatedAt: DateTime(2026),
-            ),
-            ChatStorageKind.openWebUi,
-          ),
-        );
+    open();
     final info = container.listen(
       queuedCompletionInfoByMessageProvider.future,
       (_, _) {},
@@ -328,16 +330,17 @@ void main() {
   }) => test(
     name,
     () => onFakeTime(() async {
-      final server = FakeOpenWebUiServer()
-        ..seedChat(
-          id: _chat,
-          blob: const {
-            'title': 'Herons',
-            'history': {'messages': <String, dynamic>{}, 'currentId': null},
-          },
-          createdAt: 1,
-          updatedAt: 1,
-        );
+      final server =
+          FakeOpenWebUiServer(nowEpochSeconds: _TestClock().nowEpochSeconds)
+            ..seedChat(
+              id: _chat,
+              blob: const {
+                'title': 'Herons',
+                'history': {'messages': <String, dynamic>{}, 'currentId': null},
+              },
+              createdAt: 1,
+              updatedAt: 1,
+            );
       final db = AppDatabase(NativeDatabase.memory());
       final app = _App(db, _Web(server, version));
       try {
@@ -709,6 +712,71 @@ void main() {
       });
     }
   }
+
+  for (final (name, version, saved) in <(String, String, Map<String, Object?>)>[
+    ('finished', '0.14.3', finished),
+    (
+      'ended in an error',
+      '0.14.3',
+      {
+        'done': true,
+        'error': {'content': 'No such model'},
+      },
+    ),
+    ('unmarked, from an older server', '0.8.12', {'content': 'Grey ones.'}),
+  ]) {
+    secondTry('a failed request whose answer a pull brings ($name) is settled '
+        'with it, and what waited behind it goes', (app, web) async {
+      await app.send(['a1']);
+      await _park(app);
+      await app.send(['b1'], question: 'q2');
+      check(web.answersAsked).deepEquals(['a1']);
+
+      await Future<void>.delayed(const Duration(minutes: 1));
+      web.write('a1', saved);
+      await app.engine.requestPull(reason: 'test');
+      await Future<void>.delayed(const Duration(seconds: 5));
+
+      check(
+        (await app.ops()).map((op) => op.payload),
+      ).not((it) => it.any((op) => op.contains('"assistantMessageId":"a1"')));
+      check(await app.text('a1')).equals('${saved['content'] ?? ''}');
+      check(web.answersAsked).deepEquals(['a1', 'b1']);
+    }, version: version);
+  }
+
+  secondTry('Cancel pressed as the answer comes takes nothing away', (
+    app,
+    web,
+  ) async {
+    await app.send(['a1']);
+    await _park(app);
+    app.open();
+    final info = app.container.listen(
+      queuedCompletionInfoByMessageProvider.future,
+      (_, _) {},
+    );
+    final failed = (await info.read())['a1']!;
+    web.write('a1', finished);
+    await app.engine.pullChatNow(_chat);
+
+    await app.container.read(queuedCompletionActionsProvider).cancel(failed);
+    info.close();
+    check(await app.ops()).isEmpty();
+    check(await app.text('a1')).equals('Grey ones.');
+    check(web.messages.keys).contains('a1');
+  });
+
+  secondTry('an answer still being written leaves its failed request', (
+    app,
+    web,
+  ) async {
+    await app.send(['a1']);
+    await _park(app);
+    web.write('a1', {...taken, 'content': 'Grey'});
+    await app.engine.pullChatNow(_chat);
+    check((await app.ops()).single.status).equals(OutboxStatus.failed);
+  });
 
   secondTry('a copy of the chat older than the device\'s does not tell that a '
       'request never arrived', (app, web) async {

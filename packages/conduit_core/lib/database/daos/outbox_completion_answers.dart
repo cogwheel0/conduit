@@ -66,6 +66,52 @@ CompletionTried? _triedOf(OutboxOp op, Map<String, dynamic> payload) =>
             : null,
     };
 
+/// Whether answer [row] says it has ended, or null when it does not say. One
+/// whose request was refused here before it went has not.
+bool? answerEnded(MessageRow row) => switch (jsonDecode(row.payload)) {
+  {'metadata': {'completionRefused': true}} => false,
+  {'done': final bool done} => done,
+  _ => null,
+};
+
+/// Requests that failed here, though the server took one of their tries.
+extension OutboxLandedAnswers on OutboxDao {
+  /// The failed requests of chat [chatId] with an answer still to come.
+  Future<List<int>> failedUnanswered(String chatId) async => [
+    for (final op
+        in await (select(outboxOps)..where(
+              (t) =>
+                  t.chatId.equals(chatId) &
+                  t.kind.equals(OutboxKind.requestCompletion.name) &
+                  t.status.equals(OutboxStatus.failed),
+            ))
+            .get())
+      if (!await _answered(chatId, op)) op.seq,
+  ];
+
+  /// Ends those of [failed] whose answers a pull of chat [chatId] has brought
+  /// since: there is nothing left to retry or cancel, or to hold up what waits
+  /// behind them.
+  Future<void> settleAnswered(String chatId, List<int> failed) async {
+    for (final seq in failed) {
+      final op = await opBySeq(seq);
+      if (op != null && await _answered(chatId, op)) await markDone(seq);
+    }
+  }
+
+  /// Whether all its answers have ended. A server that marks none has given
+  /// one with words.
+  Future<bool> _answered(String chatId, OutboxOp op) async {
+    final ids = requestCompletionAnswerIds(op.payload);
+    for (final id in ids) {
+      final row = await attachedDatabase.messagesDao.getMessage(chatId, id);
+      if (row == null) return false;
+      if (!(answerEnded(row) ?? row.content.trim().isNotEmpty)) return false;
+    }
+    return ids.isNotEmpty;
+  }
+}
+
 extension OutboxCompletionTries on OutboxDao {
   /// The request made for answer [assistantMessageId] of chat [chatId] that has
   /// no reply yet, or null when none was.

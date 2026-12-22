@@ -705,7 +705,12 @@ class QueuedCompletionActions {
     if (!result.committed) return 0;
     final removed = result.value ?? 0;
     if (removed == 0) return 0;
-    if (!info._isCurrent(_ref)) return removed;
+    // An answer that had landed stayed: the page keeps it too.
+    final kept = await db.messagesDao.getMessage(
+      info.chatId,
+      info.assistantMessageId,
+    );
+    if (kept != null || !info._isCurrent(_ref)) return removed;
 
     final active = _ref.read(activeConversationProvider);
     if (active != null && info._ownsActiveConversation(_ref)) {
