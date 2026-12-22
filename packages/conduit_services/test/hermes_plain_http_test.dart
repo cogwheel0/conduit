@@ -151,21 +151,29 @@ void main() {
       expect((await admin.connections()).connections, isEmpty);
     });
 
-    test('asks nothing when no credentials go out', () async {
+    test('asks as the phone does: without a key too, and never for this '
+        'device', () async {
       for (final (name, edit) in [
-        // Only its public status is read.
         ('a gateway', gateway),
         ('an API server without a key', server.copyWith(apiKey: null)),
-        (
-          'this device',
-          server.copyWith(baseUrl: 'http://127.0.0.1:8642'),
-        ),
       ]) {
         dials.dialed.clear();
-        final result = await call(() => hermes.test(edit));
+        await expectLater(
+          call(() => hermes.test(edit)),
+          asksConsent,
+          reason: name,
+        );
+        expect(dials.dialed, isEmpty, reason: name);
+        final result = await call(() => hermes.test(agreed(edit)));
         expect(result.reason, 'unreachable', reason: name);
         expect(dials.dialed, hasLength(1), reason: name);
       }
+      dials.dialed.clear();
+      final result = await call(
+        () => hermes.test(server.copyWith(baseUrl: 'http://127.0.0.1:8642')),
+      );
+      expect(result.reason, 'unreachable');
+      expect(dials.dialed, hasLength(1));
     });
 
     test('uses a saved key only for the same endpoint, agreed or not',

@@ -346,13 +346,7 @@ final class HermesService {
     if (HermesConfig.connectionOrigin(draft.baseUrl) == null) {
       return const HermesTestResult(reason: 'invalid');
     }
-    // Access headers go with every request, and an API server is sent its key.
-    // A gateway is only asked for its public status.
-    final sendsCredentials =
-        draft.accessHeaders.isNotEmpty ||
-        draft.mode == HermesBackendMode.responsesApi &&
-            (draft.apiKey?.isNotEmpty ?? false);
-    if (sendsCredentials && !draft.mayUsePlainHttp) throw _plainHttpConsent;
+    if (!draft.mayUsePlainHttp) throw _plainHttpConsent;
     try {
       if (draft.mode == HermesBackendMode.desktopGateway) {
         final service = HermesDesktopApiService(config: draft);
