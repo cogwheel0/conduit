@@ -324,8 +324,13 @@ const maxModelQuestions = 8;
 /// [ChatSendNotSent] once [chat] is no longer the open one, and
 /// [ChatBackendNotReadyException] when it may not send, or its model could
 /// not be found out. A future only when there was something to wait for.
-FutureOr<Model?> chatTurnModel(dynamic ref, Conversation? chat) {
-  final owner = captureChatMutationOwner(ref, chat);
+/// [askedAs] is who asked, where that was before a wait of the caller's own.
+FutureOr<Model?> chatTurnModel(
+  dynamic ref,
+  Conversation? chat, {
+  ChatMutationOwnerToken? askedAs,
+}) {
+  final owner = askedAs ?? captureChatMutationOwner(ref, chat);
   final ChatModelRead read = ref.read;
   Model? use(Model? model) {
     if (!identical(read(selectedModelProvider), model)) {
@@ -440,14 +445,14 @@ void showChatModel(
 /// turn of the event loop.
 Future<void>? prepareChatTurnBackend(dynamic ref) {
   final chat = ref.read(activeConversationProvider) as Conversation?;
+  final owner = captureChatMutationOwner(ref, chat);
+  FutureOr<Model?> ask() => chatTurnModel(ref, chat, askedAs: owner);
   final offer = _hermesConnectionSwitchOffered(ref, chat)
       ? _offerHermesConnectionSwitchForMixedChat(ref)
       : null;
-  final model = offer is Future<void>
-      ? offer.then((_) => chatTurnModel(ref, chat))
-      : chatTurnModel(ref, chat);
+  final model = offer is Future<void> ? offer.then((_) => ask()) : ask();
   final ready = model is Future<Model?>
       ? model.then<void>((_) => _requireAnsweringBackendReady(ref))
       : _requireAnsweringBackendReady(ref);
-  return ready?.then((_) => chatTurnModel(ref, chat));
+  return ready?.then((_) => ask());
 }

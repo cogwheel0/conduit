@@ -962,6 +962,31 @@ void main() {
       check(bound.service.sessionIds).isEmpty();
     });
 
+    test('does not send as another account that has a chat of the same id '
+        'open by the time the switch is answered', () async {
+      late ProviderContainer container;
+      final bound = await bind(
+        accept: false,
+        connectionIdentity: otherIdentity,
+        prompt: () async {
+          final chat = container.read(activeConversationProvider);
+          container.invalidate(appDatabaseProvider);
+          container.read(activeConversationProvider.notifier).set(null);
+          container.read(activeConversationProvider.notifier).set(chat);
+          return false;
+        },
+      );
+      container = bound.container;
+      addTearDown(container.dispose);
+
+      await check(
+        sendMessageWithContainer(container, 'for the bound chat', null),
+      ).throws<ChatSendNotSent>();
+
+      check(bound.asked).deepEquals(<String>['Other agent']);
+      check(bound.service.sessionIds).isEmpty();
+    });
+
     // The saved connection that owns the chat's session may answer where the
     // active one cannot: the switch is offered before the send is refused.
     test('a send is offered the switch though the active connection cannot '
