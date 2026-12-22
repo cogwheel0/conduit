@@ -1,12 +1,12 @@
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show ComposerDraftRead;
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
-import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show visionCapableModelsProvider;
-import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesCapabilitiesProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/foundation.dart';
@@ -41,7 +41,7 @@ Future<List<LocalAttachment>> pickPhotosForChat(
   } finally {
     if (pending != null) {
       try {
-        await PendingPhotoPick.forget();
+        await pending.forget();
       } catch (error) {
         _logFailure('pending-photo-not-forgotten', error);
       }
@@ -62,13 +62,13 @@ final lostPhotoPickProvider = Provider<Future<void>>((ref) async {
   final pick = PendingPhotoPick.take();
   if (pick == null) return;
   try {
-    await _bringBack(ref, pick);
+    await _bringBack(ref, PhotoPickReturn(ref, pick));
   } catch (error) {
     _logFailure('lost-photo-failed', error);
   }
 });
 
-Future<void> _bringBack(Ref ref, PendingPhotoPick pick) async {
+Future<void> _bringBack(Ref ref, PhotoPickReturn back) async {
   // The plugin may still be copying what was picked when the app is back.
   var photos = const <LocalAttachment>[];
   for (var attempt = 0; attempt < 10 && photos.isEmpty; attempt++) {
@@ -84,23 +84,29 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick) async {
   }
   if (photos.isEmpty || !ref.mounted) return;
 
-  final shown = await returnToPhotoPick(
-    ref,
-    pick,
-    openChat: (chat) async {
+  final shown = await back.show(
+    openChat: (chat, stillWanted) async {
       final result = await ref
           .read(conversationSelectionProvider.notifier)
-          .select(chat);
+          .selectWhile(chat, stillWanted);
       return result.disposition == ConversationSelectionDisposition.committed;
     },
   );
-  if (!shown || !ref.mounted || !_takesPhotos(ref)) return;
+  if (!shown || !ref.mounted) return;
+  // As the message box offers its camera, by what a Hermes server reports.
+  final model = ref.read(selectedModelProvider)!;
+  if (isHermesModel(model)) await ref.read(hermesCapabilitiesProvider.future);
+  if (!ref.mounted ||
+      ref.read(fileAttachmentServiceProvider) == null ||
+      !composerAttachmentKinds(ref.read, model).image) {
+    return;
+  }
 
   final uploads = ref.read(mediaUploadControllerProvider);
   await acceptPickedAttachments(
     photos,
     convertImages: true,
-    owns: () => ref.mounted && pick.isShown(ref.read),
+    owns: () => ref.mounted && back.pick.isShown(ref.read),
     addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
     upload: (attachment, size) => uploads.upload(
       filePath: attachment.file.path,
@@ -108,16 +114,6 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick) async {
       fileSize: size,
     ),
   );
-}
-
-/// What the chat page asks before it opens a photo picker.
-bool _takesPhotos(Ref ref) {
-  final model = ref.read(selectedModelProvider);
-  return ref.read(fileAttachmentServiceProvider) != null &&
-      ref.read(visionCapableModelsProvider).isNotEmpty &&
-      (model == null ||
-          !isHermesModel(model) ||
-          hermesFilesAllowedInChat(ref.read(activeConversationProvider)?.id));
 }
 
 void _logFailure(String event, Object error) => DebugLogger.warning(

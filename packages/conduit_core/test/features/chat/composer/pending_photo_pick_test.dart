@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:conduit_core/conduit_core.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesOpeningSessionIdProvider;
+import 'package:conduit_core/features/navigation/providers/conversation_selection.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -14,6 +20,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:drift/native.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
@@ -41,10 +48,27 @@ class _Selected extends SelectedModel {
 }
 
 class _Models extends Models {
-  _Models(this.models);
+  _Models(this.models, this.gate);
   final List<Model> models;
+  final Future<void>? gate;
   @override
-  Future<List<Model>> build() async => models;
+  Future<List<Model>> build() async {
+    await gate;
+    return models;
+  }
+}
+
+class _Isolation extends OpenWebUiAccountStorageIsolation {
+  @override
+  void build() {}
+}
+
+class _Account extends Notifier<String> {
+  _Account(this.first);
+  final String first;
+  @override
+  String build() => first;
+  void use(String id) => state = id;
 }
 
 class _Temporary extends TemporaryChatEnabled {
@@ -54,16 +78,31 @@ class _Temporary extends TemporaryChatEnabled {
   bool build() => on;
 }
 
-final _ref = Provider<Ref>((ref) => ref);
+final _account = NotifierProvider<_Account, String>(() => _Account('red'));
 
-Conversation _chat(String id) => withChatStorageProvenance(
+final _selection =
+    NotifierProvider<
+      ConversationSelectionController,
+      ConversationSelectionState
+    >(ConversationSelectionController.new);
+
+/// The recovery, made at launch as the app makes it.
+final _back = Provider<PhotoPickReturn?>((ref) {
+  final pick = PendingPhotoPick.take();
+  return pick == null ? null : PhotoPickReturn(ref, pick);
+});
+
+Conversation _chat(
+  String id, [
+  ChatStorageKind storage = ChatStorageKind.openWebUi,
+]) => withChatStorageProvenance(
   Conversation(
     id: id,
     title: 'Example',
     createdAt: DateTime.utc(2026),
     updatedAt: DateTime.utc(2026),
   ),
-  ChatStorageKind.openWebUi,
+  storage,
 );
 
 /// The photo picker's message box, remembered over a restart.
@@ -79,29 +118,36 @@ void main() {
     await database.close();
   });
 
-  /// One run of the app.
+  /// One run of the app. [chatLoad] and [modelLoad] hold a load open.
   ProviderContainer run({
     String account = 'red',
     String user = 'wren',
     bool ready = true,
     Conversation? active,
-    Model? selected = _heron,
+    Model selected = _heron,
     List<Model> models = const [_heron, _finch],
     bool temporary = false,
+    bool temporaryByDefault = false,
+    Future<Conversation>? chatLoad,
+    Future<void>? modelLoad,
   }) {
     final container = ProviderContainer(
       overrides: [
+        _account.overrideWith(() => _Account(account)),
         chatEntryReadyProvider.overrideWithValue(ready),
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.openWebUi,
         ),
-        activeServerProvider.overrideWith(
-          (ref) async => ServerConfig(
-            id: account,
-            name: account,
-            url: 'https://$account.example.com',
-          ),
+        appSettingsProvider.overrideWithValue(
+          AppSettings(temporaryChatByDefault: temporaryByDefault),
         ),
+        temporaryChatEnforcedProvider.overrideWithValue(false),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authTokenProvider3.overrideWithValue('synthetic'),
+        activeServerProvider.overrideWith((ref) async {
+          final id = ref.watch(_account);
+          return ServerConfig(id: id, name: id, url: 'https://$id.example.com');
+        }),
         currentUserProvider2.overrideWithValue(
           User(
             id: user,
@@ -111,15 +157,30 @@ void main() {
           ),
         ),
         openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
         appDatabaseProvider.overrideWithValue(database),
+        directLocalDatabaseProvider.overrideWithValue(database),
         apiServiceProvider.overrideWithValue(null),
         activeConversationProvider.overrideWith(() => _Active(active)),
         selectedModelProvider.overrideWith(() => _Selected(selected)),
-        modelsProvider.overrideWith(() => _Models(models)),
-        temporaryChatEnabledProvider.overrideWith(() => _Temporary(temporary)),
+        modelsProvider.overrideWith(() => _Models(models, modelLoad)),
+        if (temporary)
+          temporaryChatEnabledProvider.overrideWith(() => _Temporary(true)),
+        for (final id in ['harbour', 'pier'])
+          for (final storage in ChatStorageKind.values)
+            loadConversationProvider(conversationScopedId(_chat(id, storage)))
+                .overrideWith(
+                  (ref) => id == 'harbour' && chatLoad != null
+                      ? chatLoad
+                      : Future.value(_chat(id, storage)),
+                ),
       ],
     );
     addTearDown(container.dispose);
+    container
+        .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+        .set(account);
+    container.read(openWebUiDatabaseAccessProvider.notifier).open();
     return container;
   }
 
@@ -130,114 +191,228 @@ void main() {
     before.dispose();
   }
 
-  Future<bool> comeBack(
-    ProviderContainer after, {
-    bool chatOpens = true,
-    List<String>? asked,
-  }) async {
-    final pick = PendingPhotoPick.take()!;
+  /// The recovery in [after], opening chats as the app does.
+  Future<bool> comeBack(ProviderContainer after) async {
+    final back = after.read(_back)!;
     await after.read(activeServerProvider.future);
-    return returnToPhotoPick(
-      after.read(_ref),
-      pick,
+    return back.show(
       timeout: Duration.zero,
-      openChat: (chat) async {
-        asked?.add(chat.id);
-        if (chatOpens) {
-          after.read(activeConversationProvider.notifier).set(chat);
-        }
-        return chatOpens;
+      openChat: (chat, stillWanted) async {
+        final result = await after
+            .read(_selection.notifier)
+            .selectWhile(chat, stillWanted);
+        return result.disposition == ConversationSelectionDisposition.committed;
       },
     );
   }
+
+  String? shownChat(ProviderContainer container) =>
+      container.read(activeConversationProvider)?.id;
 
   test('a saved chat is opened again, with the model it had', () async {
     await closedBehindPicker(run(active: _chat('harbour'), selected: _finch));
     final after = run();
 
     expect(await comeBack(after), isTrue);
-    expect(after.read(activeConversationProvider)?.id, 'harbour');
+    expect(shownChat(after), 'harbour');
     expect(after.read(selectedModelProvider)?.id, 'finch');
   });
 
   test('a new chat comes back without opening one', () async {
     await closedBehindPicker(run(selected: _finch));
-    final asked = <String>[];
     final after = run();
 
-    expect(await comeBack(after, asked: asked), isTrue);
-    expect(asked, isEmpty);
+    expect(await comeBack(after), isTrue);
+    expect(shownChat(after), isNull);
     expect(after.read(selectedModelProvider)?.id, 'finch');
   });
 
-  for (final (name, after, opens)
-      in <(String, ProviderContainer Function(), bool)>[
-        ('another account is in use', () => run(account: 'blue'), true),
-        (
-          'another user signed in on the server',
-          () => run(user: 'crane'),
-          true,
-        ),
-        ('signed out', () => run(ready: false), true),
-        ('the chat is gone', run, false),
-        (
-          'another chat was opened meanwhile',
-          () => run(active: _chat('pier')),
-          true,
-        ),
-        ('its model is no longer offered', () => run(models: [_finch]), true),
-        ('a temporary chat was started', () => run(temporary: true), true),
-      ]) {
-    test('nothing comes back when $name', () async {
-      await closedBehindPicker(run(active: _chat('harbour')));
+  test('a saved chat comes back where new chats start temporary', () async {
+    await closedBehindPicker(run(active: _chat('harbour')));
 
-      expect(await comeBack(after(), chatOpens: opens), isFalse);
+    expect(await comeBack(run(temporaryByDefault: true)), isTrue);
+  });
+
+  for (final (name, launch) in <(String, ProviderContainer Function())>[
+    ('another account is in use', () => run(account: 'blue')),
+    ('another user signed in on the server', () => run(user: 'crane')),
+    ('signed out', () => run(ready: false)),
+    ('its model is no longer offered', () => run(models: [_finch])),
+  ]) {
+    test('nothing opens when $name', () async {
+      await closedBehindPicker(run(active: _chat('harbour')));
+      final after = launch();
+
+      expect(await comeBack(after), isFalse);
+      expect(shownChat(after), isNull);
     });
   }
 
-  test('a chat of another account is never asked for', () async {
+  test('nothing comes back when the chat is gone', () async {
     await closedBehindPicker(run(active: _chat('harbour')));
-    final asked = <String>[];
+    final load = Completer<Conversation>();
+    final after = run(chatLoad: load.future, selected: _finch);
+    final back = comeBack(after);
+    await pumpEventQueue();
+    load.completeError(StateError('gone'));
 
-    await comeBack(run(account: 'blue'), asked: asked);
-
-    expect(asked, isEmpty);
-  });
-
-  test('a model picked since the restart stays, without the photo', () async {
-    await closedBehindPicker(run(active: _chat('harbour')));
-    final after = run(selected: _finch);
-    after.read(isManualModelSelectionProvider.notifier).set(true);
-
-    expect(await comeBack(after), isFalse);
+    expect(await back, isFalse);
+    expect(shownChat(after), isNull);
     expect(after.read(selectedModelProvider)?.id, 'finch');
   });
 
-  test('an account still loading after the restart is waited for', () async {
+  /// What the person can do before the photo is back, and the chat that is
+  /// then on screen.
+  final actions =
+      <String, (FutureOr<void> Function(ProviderContainer), String?)>{
+        'starts a temporary chat': (
+          (after) =>
+              after.read(temporaryChatEnabledProvider.notifier).set(true),
+          null,
+        ),
+        'starts a new chat in a folder': (
+          (after) => after.read(pendingFolderIdProvider.notifier).set('boats'),
+          null,
+        ),
+        'opens another chat': (
+          (after) => after.read(_selection.notifier).select(_chat('pier')),
+          'pier',
+        ),
+        'opens a chat of the same id from another store': (
+          (after) => after
+              .read(activeConversationProvider.notifier)
+              .set(_chat('harbour', ChatStorageKind.directLocal)),
+          'harbour',
+        ),
+        'opens another chat, then a new one': (
+          (after) async {
+            await after.read(_selection.notifier).select(_chat('pier'));
+            after.read(activeConversationProvider.notifier).set(null);
+          },
+          null,
+        ),
+        'opens a Hermes session': (
+          (after) => after
+              .read(hermesOpeningSessionIdProvider.notifier)
+              .set('session'),
+          null,
+        ),
+        'picks a model': (
+          (after) =>
+              after.read(isManualModelSelectionProvider.notifier).set(true),
+          null,
+        ),
+        'changes the account': (
+          (after) async {
+            after.read(_account.notifier).use('blue');
+            await after.read(activeServerProvider.future);
+            after
+                .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+                .set('blue');
+          },
+          null,
+        ),
+      };
+  for (final MapEntry(key: name, value: (act, chat)) in actions.entries) {
+    test('recovery stops when the person $name while it waits', () async {
+      // For the models of a new chat, for those of a saved one, and for the
+      // saved chat itself.
+      for (final (picked, waitsForChat) in [
+        (null, false),
+        (_chat('harbour'), false),
+        (_chat('harbour'), true),
+      ]) {
+        await closedBehindPicker(run(active: picked));
+        final load = Completer<Conversation>();
+        final after = run(
+          selected: _finch,
+          chatLoad: waitsForChat ? load.future : null,
+          modelLoad: waitsForChat ? null : load.future,
+        );
+        final back = comeBack(after);
+        await pumpEventQueue();
+        await act(after);
+        load.complete(_chat('harbour'));
+
+        expect(await back, isFalse);
+        expect(shownChat(after), chat);
+        expect(after.read(selectedModelProvider)?.id, 'finch');
+      }
+    });
+  }
+
+  test('recovery leaves a chat the person is still opening', () async {
     await closedBehindPicker(run(active: _chat('harbour')));
+    final models = Completer<void>();
+    final after = run(modelLoad: models.future);
+    final back = comeBack(after);
+    await pumpEventQueue();
+    final opening = after.read(_selection.notifier).select(_chat('pier'));
+    models.complete();
+
+    expect(await back, isFalse);
+    expect(
+      (await opening).disposition,
+      ConversationSelectionDisposition.committed,
+    );
+    expect(shownChat(after), 'pier');
+  });
+
+  test('an account still loading after the restart is waited for', () async {
+    await closedBehindPicker(run());
     final after = run();
-    final pick = PendingPhotoPick.take()!;
+    final back = after.read(_back)!;
 
     // Its server is not read yet, so the account is not known at first.
     fakeAsync((async) {
       bool? shown;
-      returnToPhotoPick(
-        after.read(_ref),
-        pick,
-        openChat: (chat) async {
-          after.read(activeConversationProvider.notifier).set(chat);
-          return true;
-        },
-      ).then((value) => shown = value);
+      back.show(openChat: (_, _) async => false).then((value) => shown = value);
       async.elapse(const Duration(seconds: 1));
       expect(shown, isTrue);
     });
+  });
+
+  test('a chat of the same id from another store is not the pick\'s', () async {
+    final container = run(active: _chat('harbour'));
+    await container.read(activeServerProvider.future);
+    final pick = PendingPhotoPick.capture(container.read)!;
+    expect(pick.isShown(container.read), isTrue);
+
+    container
+        .read(activeConversationProvider.notifier)
+        .set(_chat('harbour', ChatStorageKind.directLocal));
+
+    expect(pick.isShown(container.read), isFalse);
   });
 
   test('a temporary chat remembers nothing', () async {
     await closedBehindPicker(run(temporary: true));
 
     expect(PendingPhotoPick.take(), isNull);
+  });
+
+  test('a picker that ends late leaves the next one\'s record', () async {
+    final container = run(active: _chat('harbour'));
+    await container.read(activeServerProvider.future);
+    PendingPhotoPick capture(int second) => withClock(
+      Clock.fixed(DateTime.utc(2026, 3, 4, 12, 0, second)),
+      () => PendingPhotoPick.capture(container.read)!,
+    );
+    final first = capture(1);
+    final second = capture(2);
+    await first.remember();
+    await second.remember();
+
+    await first.forget();
+    expect(
+      PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick),
+      isTrue,
+    );
+    await second.forget();
+    expect(
+      PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick),
+      isFalse,
+    );
   });
 
   test('what was remembered is read once, and not after a day', () async {
