@@ -201,6 +201,9 @@ Future<void> _until(bool Function() condition) async {
   fail('Condition never held. ${_describeChat?.call() ?? ''}');
 }
 
+/// Stands for all a saved reply shows, in the table of what one ends with.
+const _saved = '(saved)';
+
 Map<String, dynamic> _message(
   String id,
   String text, {
@@ -1378,74 +1381,145 @@ void main() {
     check(visible().last.content).equals('Partial answer, done');
   });
 
-  group('a reply saved with reasoning, and only named by the server', () {
-    late ChatMessage saved;
-    late Future<LibreChatTurnCompletion> ended;
+  // What a reopened reply shows while it runs, and what it ends with. The
+  // saved one ([_saved]) gives way as a whole, once the live parts have
+  // something to show, and to a final reply whatever that says.
+  group('a reply saved with reasoning', () {
+    const user = {'messageId': 'u-live', 'text': 'Still going?'};
+    Map<String, dynamic> snapshot(List<Object>? parts, {bool named = true}) => {
+      'sync': true,
+      'resumeState': {
+        if (named) 'responseMessageId': 'a-live',
+        'userMessage': user,
+        'aggregatedContent': ?parts,
+      },
+    };
+    Map<String, dynamic> ending(List<Object>? parts, {bool aborted = false}) =>
+        {
+          'final': true,
+          'aborted': aborted,
+          'responseMessage': parts == null
+              ? null
+              : {'messageId': 'a-live', 'content': parts},
+        };
+    const agent = {
+      'event': 'on_agent_update',
+      'data': {
+        'agent_update': {'index': 0, 'agentId': 'agent-1'},
+      },
+    };
+    const reconcile = {'final': true, 'reconcile': true};
+    const failed = {'error': 'Model unavailable'};
+    const text = {'type': 'text', 'text': 'Anew'};
+    const blank = {'type': 'text', 'text': '  \n'};
+    const thought = {'type': 'think', 'think': 'On reflection'};
+    const thinking = {'type': 'think', 'think': ''};
+    const tool = {
+      'type': 'tool_call',
+      'tool_call': {'id': 'call-1', 'name': 'look_up', 'args': '{}'},
+    };
+    final only = snapshot(null);
+    final unnamed = snapshot([], named: false);
 
-    setUp(() async {
-      fake.addConversation(
-        'conv-live',
-        title: 'Live',
-        messageList: [
-          _message('u-live', 'Still going?', user: true),
-          {
-            ..._message('a-live', 'Partial', user: false, parent: 'u-live'),
-            'content': [
-              {'type': 'think', 'think': 'Let me see'},
-              {'type': 'text', 'text': 'Partial'},
-            ],
-          },
-        ],
-      );
-      statusOfLive();
-      ended = container.read(libreChatTurnCompletionsProvider).first;
-      ended.ignore();
-      final opened = chat.nextStream;
-      await open('conv-live');
-      saved = visible().last;
-      check(jsonEncode(saved.output)).contains('Let me see');
-      await opened;
-      final user = {'messageId': 'u-live', 'text': 'Still going?'};
-      final named = {'responseMessageId': 'a-live', 'userMessage': user};
-      chat.emit({'sync': true, 'resumeState': named});
-      await pumpEventQueue();
-      check(visible().last.isStreaming).isTrue();
-      check(visible().last.output).isNotNull().deepEquals(saved.output!);
-    });
+    // A text the reply holds: [_saved] for all of the saved one, '' for none.
+    for (final (label, told, live, end, ended)
+        in <
+          (
+            String,
+            List<Map<String, dynamic>>,
+            String,
+            Map<String, dynamic>,
+            String,
+          )
+        >[
+          ('only named', [only], _saved, reconcile, _saved),
+          ('only named, then stopped', [only], _saved, ending(null, aborted: true), _saved),
+          ('only named, then failed', [only], _saved, failed, _saved),
+          ('only named, then empty', [only], _saved, ending([]), ''),
+          ('only named, then stopped empty', [only], _saved, ending([], aborted: true), ''),
+          ('only named, then blank', [only], _saved, ending([blank]), ''),
+          ('told its agent', [only, agent], _saved, reconcile, _saved),
+          ('told a blank text', [snapshot([blank])], _saved, reconcile, _saved),
+          ('told of thinking yet to say anything', [snapshot([thinking])], _saved, failed, _saved),
+          ('told a text', [snapshot([text])], 'Anew', reconcile, 'Anew'),
+          ('told a text, then stopped', [snapshot([text])], 'Anew', ending(null, aborted: true), 'Anew'),
+          ('told a text, then empty', [snapshot([text])], 'Anew', ending([]), ''),
+          ('told a text, then stopped empty', [snapshot([text])], 'Anew', ending([], aborted: true), ''),
+          ('told reasoning', [snapshot([thought])], 'On reflection', reconcile, 'On reflection'),
+          ('told a tool step', [snapshot([tool])], 'look_up', reconcile, 'look_up'),
+          ('told its agent before its name, then a text', [unnamed, agent, snapshot([text])], 'Anew', reconcile, 'Anew'),
+          ('told a text before its name', [snapshot([text], named: false), only], 'Anew', reconcile, 'Anew'),
+        ]) {
+      test(label, () async {
+        fake.addConversation(
+          'conv-live',
+          title: 'Live',
+          messageList: [
+            _message('u-live', 'Still going?', user: true),
+            {
+              ..._message('a-live', 'Partial', user: false, parent: 'u-live'),
+              'content': [
+                {'type': 'think', 'think': 'Let me see'},
+                {'type': 'text', 'text': 'Partial'},
+              ],
+            },
+          ],
+        );
+        statusOfLive();
+        final completion = container.read(libreChatTurnCompletionsProvider).first;
+        final opened = chat.nextStream;
+        await open('conv-live');
+        final saved = visible().last;
+        check(jsonEncode(saved.output)).contains('Let me see');
+        await opened;
 
-    test('loses its reasoning on screen once a new text is told', () async {
-      chat.text('a-live', 'Anew');
-      await pumpEventQueue();
-      check(shown()).equals('Anew');
-
-      check(visible().last.output ?? const []).isEmpty();
-    });
-
-    test('ends with what was saved when none of it is told', () async {
-      chat
-        ..emit({'final': true, 'reconcile': true})
-        ..end();
-      final reply = (await ended).message;
-      check(reply.content).equals(saved.content);
-      check(reply.output).isNotNull().deepEquals(saved.output!);
-      check(visible().last.content).equals(saved.content);
-    });
-
-    for (final aborted in [false, true]) {
-      final how = aborted ? 'stopped' : 'finished';
-      test('ends empty when the server $how it with nothing', () async {
-        chat
-          ..emit({
-            'final': true,
-            'aborted': aborted,
-            'responseMessage': {'messageId': 'a-live', 'content': <Object>[]},
-          })
-          ..end();
-        final reply = (await ended).message;
-        for (final message in [reply, visible().last]) {
-          check(message.content).isEmpty();
-          check(message.output ?? const []).isEmpty();
+        void holds(String content, ChatMessage message, String expected) {
+          if (expected == _saved) {
+            check(content).equals(saved.content);
+            check(message.output).isNotNull().deepEquals(saved.output!);
+            return;
+          }
+          final all = '$content ${jsonEncode(message.output ?? const [])}';
+          check(all).not((it) => it.contains('Let me see'));
+          check(all).not((it) => it.contains('Partial'));
+          if (expected.isEmpty) {
+            check(content).isEmpty();
+            check(message.output ?? const []).isEmpty();
+          } else {
+            check(content).contains(expected);
+          }
         }
+
+        told.forEach(chat.emit);
+        await pumpEventQueue();
+        check(visible().map((message) => message.id))
+            .deepEquals(['u-live', 'a-live']);
+        check(visible().last.isStreaming).isTrue();
+        holds(shown(), visible().last, live);
+        // The live answer is all in its text until it ends, as in any stream.
+        if (live != _saved) check(visible().last.output).isNull();
+        // Left and opened again, it shows the same.
+        final conversation = active();
+        container.read(activeConversationProvider.notifier).set(null);
+        await pumpEventQueue();
+        container.read(activeConversationProvider.notifier).set(conversation);
+        await pumpEventQueue();
+        holds(shown(), visible().last, live);
+
+        if (identical(end, failed)) {
+          chat.streams.last.add(
+            Uint8List.fromList(
+              utf8.encode('event: error\ndata: ${jsonEncode(end)}\n\n'),
+            ),
+          );
+        } else {
+          chat.emit(end);
+        }
+        chat.end();
+        final reply = (await completion).message;
+        holds(reply.content, reply, ended);
+        holds(visible().last.content, visible().last, ended);
+        check(visible().last.isStreaming).isFalse();
       });
     }
   });

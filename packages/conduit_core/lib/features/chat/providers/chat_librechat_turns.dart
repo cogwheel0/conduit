@@ -951,6 +951,16 @@ Future<void> _runLibreChatTurn(
     );
   }
 
+  // The reply's parts as the stream last reported them: re-read as ended
+  // once the run settles, so a tool cut short stops showing as running.
+  // Null while a saved reply stands: it gives way as a whole, once the parts
+  // hold something that lasts (the agent's name, blank text and a thought
+  // yet to say anything do not), and the parts are the whole answer from
+  // then on.
+  List<Map<String, dynamic>>? lastParts;
+  bool holdsAnswer(List<Map<String, dynamic>>? parts) =>
+      parts != null && LibreChatMessageMapper.outputItems(parts).isNotEmpty;
+
   void confirmAssistant(String? serverId) {
     if (serverId == null ||
         serverId.isEmpty ||
@@ -985,15 +995,15 @@ Future<void> _runLibreChatTurn(
     // with its saved text, reasoning and tools until the run has some, and
     // the placeholder goes.
     final live = run.assistant!;
+    final answered = holdsAnswer(lastParts);
+    if (!answered) lastParts = null;
     // A pause told first (a resumed run replays it before its progress) is
     // the live reply's: the saved row lacks it, and it would have no card.
     final pause = run.pendingAction;
     run.assistant = _withoutPending(
       existing.copyWith(
-        content: live.content.isEmpty ? existing.content : live.content,
-        output: (live.output ?? const []).isEmpty
-            ? existing.output
-            : live.output,
+        content: answered ? live.content : existing.content,
+        output: answered ? null : existing.output,
         isStreaming: live.isStreaming,
         metadata: pause == null
             ? existing.metadata
@@ -1008,20 +1018,18 @@ Future<void> _runLibreChatTurn(
       ..updateMessageById(serverId, (_) => run.assistant!);
   }
 
-  // The reply's parts as the stream last reported them: re-read as ended
-  // once the run settles, so a tool cut short stops showing as running.
-  List<Map<String, dynamic>>? lastParts;
-
   void progress(LibreChatTurnProgress update) {
     confirmAssistant(update.responseMessageId);
     materialize();
     if (update.parts.isEmpty) return;
-    if (lastParts == null && ownerActive()) {
-      // A saved reply's reasoning and tools give way with its text.
-      notifier().updateMessageById(
-        run.assistantMessageId,
-        (message) => message.copyWith(output: null),
-      );
+    if (lastParts == null) {
+      final shown = run.assistant!;
+      if ((shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty) &&
+          !holdsAnswer(update.parts)) {
+        return;
+      }
+      // The live answer is all in its text until it ends.
+      updateAssistant((message) => message.copyWith(output: null));
     }
     lastParts = update.parts;
     final items = LibreChatMessageMapper.outputItems(
@@ -1046,7 +1054,7 @@ Future<void> _runLibreChatTurn(
       case null:
         break;
     }
-    run.assistant = run.assistant!.copyWith(content: content, output: items);
+    run.assistant = run.assistant!.copyWith(content: content);
   }
 
   var settled = false;
@@ -1061,13 +1069,10 @@ Future<void> _runLibreChatTurn(
       projector.project(parseOpenWebUIStructuredOutput(endedItems));
     }
     final last = projector.finish();
-    if (last != null) content = last.content;
+    if (parts != null) content = last?.content ?? '';
     // A question it still waited on ends with it.
     run.assistant = _withoutPendingAction(run.assistant!).copyWith(
-      // Nothing told of it: what was saved stands.
-      content: parts == null && last == null
-          ? run.assistant!.content
-          : content,
+      content: parts == null ? run.assistant!.content : content,
       output: endedItems ?? run.assistant!.output,
       isStreaming: false,
       error: error == null
@@ -1076,8 +1081,8 @@ Future<void> _runLibreChatTurn(
     );
     if (ownerActive()) {
       final visible = notifier();
-      if (last != null) {
-        visible.replaceMessageContentById(run.assistantMessageId, last.content);
+      if (parts != null) {
+        visible.replaceMessageContentById(run.assistantMessageId, content);
       }
       visible.updateMessageById(
         run.assistantMessageId,
@@ -1166,13 +1171,14 @@ Future<void> _runLibreChatTurn(
           confirmAssistant(responseId is String ? responseId : null);
           final title = frame?.title;
           if (title != null) applyTitle(title);
-          final told = frame?.responseMessage?['content'];
-          if (lastParts == null && told is List && told.isEmpty) {
-            // The server saved the reply empty, a stopped one too: what it
-            // had saved before is gone there.
-            updateAssistant(
-              (message) => message.copyWith(content: '', output: null),
-            );
+          // A final reply is the whole answer, an empty one too, stopped or
+          // not: the server saved it so.
+          final reply = frame?.responseMessage?['content'];
+          if (reply is List) {
+            lastParts = [
+              for (final part in reply)
+                if (part is Map) Map<String, dynamic>.from(part),
+            ];
           }
           settle(announce: !lostTrack);
         case LibreChatTurnFailed(:final message):
