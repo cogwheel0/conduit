@@ -51,6 +51,7 @@ import 'package:riverpod/riverpod.dart';
 import 'event_bus.dart';
 import 'hermes_connection.dart';
 import 'hermes_dashboard_cookies.dart';
+import 'hermes_job_runs.dart';
 import 'hermes_service.dart';
 import 'settled.dart';
 
@@ -73,8 +74,8 @@ const Duration _kDeliveryOptionsTtl = Duration(seconds: 60);
 /// `hermes.jobs.*`) and `hermes.catalog`.
 ///
 /// What the phone's pages keep in their state -- a Run Now waiting for its
-/// run, a Stop waiting for its run to end -- is kept here, per connection,
-/// so the window only polls the list while it shows it.
+/// run, a Stop waiting for its run to end -- is kept here, per connection
+/// ([HermesJobRuns]), so the window only polls the list while it shows it.
 final class HermesAdminService {
   HermesAdminService(
     this._container, {
@@ -83,7 +84,6 @@ final class HermesAdminService {
     DaemonHermesDashboardCookies? dashboardCookies,
   }) : _events = events,
        _dashboardCookies = dashboardCookies {
-    // A connection switch leaves nothing of the previous one's jobs to settle.
     _serviceWatch = _container.listen<HermesBackendService?>(
       hermesApiServiceProvider,
       (previous, next) {
@@ -103,7 +103,12 @@ final class HermesAdminService {
   final HermesService? hermes;
   ProviderSubscription<HermesBackendService?>? _serviceWatch;
 
-  void dispose() => _serviceWatch?.close();
+  bool _disposed = false;
+
+  void dispose() {
+    _disposed = true;
+    _serviceWatch?.close();
+  }
 
   HermesConfigController get _config =>
       _container.read(hermesConfigProvider.notifier);
@@ -170,9 +175,16 @@ final class HermesAdminService {
       if (error is! RpcError && error is! TailscaleRouteRefused) rethrow;
       if (error case RpcError(code: ConduitErrorCodes.sessionExpired)) rethrow;
       _check(scope);
-      final notices = List<HermesJobNotice>.of(_notices);
-      _notices.clear();
-      return HermesJobs(savedId: saved, listFailed: true, notices: notices);
+      final service = _container.read(hermesApiServiceProvider);
+      if (service == null) rethrow;
+      // The rows last answered, with what the change itself told.
+      return _answer(
+        _runs.shown,
+        _container.read(hermesCapabilitiesProvider).value ??
+            hermesCapabilitiesFallback(service),
+        scheduling: service is HermesDesktopApiService,
+        options: _deliveryOptions?.options,
+      ).copyWith(savedId: saved, listFailed: true);
     }
   }
 
@@ -198,9 +210,8 @@ final class HermesAdminService {
       });
 
   void _forgetConnection() {
-    _stopping.clear();
-    _runPending.clear();
-    _notices.clear();
+    // Another gateway's runs wait until it is in use again.
+    _jobRuns.removeWhere((_, runs) => runs.isSettled);
     _stopUnsupported = false;
     _deliveryOptions = null;
     _mcpTools.clear();
@@ -1077,16 +1088,16 @@ final class HermesAdminService {
   // Scheduled agents
   // ---------------------------------------------------------------------------
 
-  /// Jobs with a Stop sent, to the run each targets: null until Hermes
-  /// answers the Stop, empty when it named no run.
-  final Map<String, String?> _stopping = <String, String?>{};
+  /// Each gateway's runs, by its identity: a client rebuilt for it (other
+  /// credentials) keeps them.
+  final Map<String, HermesJobRuns> _jobRuns = <String, HermesJobRuns>{};
 
-  /// Jobs whose Run Now Hermes has not answered yet (it answers when the
-  /// run ends).
-  final Set<String> _runPending = <String>{};
+  /// The runs of the gateway in use.
+  HermesJobRuns get _runs => _jobRuns.putIfAbsent(
+    hermesConnectionIdentity(_container.read(hermesConfigProvider)),
+    HermesJobRuns.new,
+  );
 
-  /// What the next list says once.
-  final List<HermesJobNotice> _notices = <HermesJobNotice>[];
   bool _stopUnsupported = false;
 
   ({
@@ -1109,9 +1120,8 @@ final class HermesAdminService {
     if (read.hasError && !read.hasValue && !read.isLoading) {
       _container.invalidate(hermesJobsProvider);
     }
-    final quiet = _container.read(hermesJobsProvider).value == null
-        ? null
-        : await refusingAlways(_jobs.refreshQuietly);
+    final first = _container.read(hermesJobsProvider).value == null;
+    final quiet = first ? null : await refusingAlways(_jobs.refreshQuietly);
     final List<HermesJob> list =
         quiet ??
         await readSettled<List<HermesJob>>(
@@ -1120,7 +1130,10 @@ final class HermesAdminService {
         );
     // Stops settled and notices said are this connection's.
     _check(scope);
-    _settleStops(list);
+    final runs = _runs;
+    // A quiet read that failed answers the rows from before it.
+    if (first || quiet != null) runs.settle(list);
+    runs.shown = list;
     final capabilities = await readSettled(
       _container,
       hermesCapabilitiesProvider.future,
@@ -1128,82 +1141,27 @@ final class HermesAdminService {
     final scheduling = service is HermesDesktopApiService;
     final options = scheduling ? await _cachedDeliveryOptions(service) : null;
     _check(scope);
-    final notices = List<HermesJobNotice>.of(_notices);
-    _notices.clear();
-    return HermesJobs(
-      jobs: <HermesJobDto>[for (final job in list) _job(job, options)],
-      writable: capabilities.jobsAdmin,
+    return _answer(
+      list,
+      capabilities,
       scheduling: scheduling,
-      notices: notices,
+      options: options,
     );
   });
 
-  /// Settles each Stop by the run it targeted, never by "some run is
-  /// live", as the phone's page does.
-  void _settleStops(List<HermesJob> jobs) {
-    for (final MapEntry(key: id, value: execution) in Map<String, String?>.of(
-      _stopping,
-    ).entries) {
-      if (execution == null) continue;
-      final job = jobs.where((j) => j.id == id).firstOrNull;
-      final outcome = hermesJobStopOutcome(job, execution);
-      if (outcome == HermesJobStopOutcome.pending) continue;
-      _stopping.remove(id);
-      _notices.add(
-        HermesJobNotice(
-          jobId: id,
-          kind: outcome == HermesJobStopOutcome.cancelled
-              ? 'stopped'
-              : 'finishedBeforeStop',
-        ),
-      );
-    }
-  }
-
-  HermesJobDto _job(HermesJob job, delivery.HermesDeliveryOptions? options) {
-    final running = job.runInFlight || _runPending.contains(job.id);
-    return HermesJobDto(
-      id: job.id,
-      name: job.name,
-      prompt: job.prompt,
-      schedule: job.schedule,
-      scheduleText: describeHermesCronSchedule(job.schedule),
-      cadence: hermesCadenceDto(parseHermesCronSchedule(job.schedule)),
-      enabled: job.enabled,
-      lastStatus: job.lastStatus,
-      lastError: job.lastError,
-      lastRunAtMs: job.lastRun?.millisecondsSinceEpoch,
-      nextRunAtMs: job.nextRun?.millisecondsSinceEpoch,
-      state: job.state,
-      // Routes the core could not read are not shown as `local`: an edit
-      // of what is shown would replace them.
-      deliver: <HermesDeliveryTargetDto>[
-        // A phone's Notify Me (`conduit`) is its own switch, not a target
-        // this Mac lists or edits; a save keeps it as it was.
-        if (job.deliveryKnown)
-          for (final target in parseHermesDeliveryTargets(job.deliveryTarget))
-            if (target != kConduitHermesPluginName)
-              _target(
-                options?.optionFor(target) ??
-                    describeHermesDeliveryTarget(target),
-              ),
-      ],
-      deliveryKnown: job.deliveryKnown,
-      lastDeliveryError: job.lastDeliveryError,
-      catchUp: _catchUpName(job.catchUpChoice),
-      running: running,
-      stopping: _stopping.containsKey(job.id),
-      lastCancelReason: running ? null : job.lastCancelReason,
-    );
-  }
-
-  static HermesDeliveryTargetDto _target(HermesDeliveryOption option) =>
-      HermesDeliveryTargetDto(
-        target: option.target,
-        kind: option.kind.name,
-        name: option.name,
-        available: option.available,
-      );
+  /// [list] as the window draws it, with what is known of its runs, and the
+  /// notices not said yet.
+  HermesJobs _answer(
+    List<HermesJob> list,
+    HermesCapabilities capabilities, {
+    required bool scheduling,
+    delivery.HermesDeliveryOptions? options,
+  }) => HermesJobs(
+    jobs: <HermesJobDto>[for (final job in list) _runs.dto(job, options)],
+    writable: capabilities.jobsAdmin,
+    scheduling: scheduling,
+    notices: _runs.takeNotices(),
+  );
 
   Future<delivery.HermesDeliveryOptions?> _cachedDeliveryOptions(
     HermesBackendService service,
@@ -1243,7 +1201,7 @@ final class HermesAdminService {
                 in (options ?? delivery.HermesDeliveryOptions.localOnly)
                     .checklist
                     .options)
-              _target(option),
+              hermesDeliveryTargetDto(option),
           ],
         );
       });
@@ -1370,10 +1328,11 @@ final class HermesAdminService {
   /// at once (a run already going) is refused here.
   Future<HermesJobs> runJob(String id, {String? connection}) =>
       _change(connection, (scope) async {
-        if (_runPending.contains(id)) return _jobsAfter();
+        final runs = _runs;
+        if (runs.pending.contains(id)) return _jobsAfter();
         final service = _container.read(hermesApiServiceProvider);
         if (service == null) return _jobsAfter();
-        _runPending.add(id);
+        runs.pending.add(id);
         final done = Completer<Object?>();
         unawaited(
           _jobs
@@ -1388,20 +1347,18 @@ final class HermesAdminService {
           onTimeout: () => _stillRunning,
         );
         if (!identical(early, _stillRunning)) {
-          // The pending mark is the next connection's once it is in use.
+          runs.pending.remove(id);
           _check(scope);
-          _runPending.remove(id);
           if (early != null) throw early;
           _announce();
           return _jobsAfter();
         }
         unawaited(
           done.future.then((error) {
-            if (!_current(scope)) return;
-            _runPending.remove(id);
-            if (error != null) {
-              _notices.add(HermesJobNotice(jobId: id, kind: 'runFailed'));
-            }
+            runs.pending.remove(id);
+            // Its client went with the switch: the run may be going still.
+            if (_disposed || !_current(scope)) return;
+            if (error != null) runs.say(id, 'runFailed');
             _announce();
           }),
         );
@@ -1414,46 +1371,63 @@ final class HermesAdminService {
   /// a later list.
   Future<HermesJobs> stopJob(String id, {String? connection}) =>
       _change(connection, (scope) async {
-        if (_stopping.containsKey(id)) return _jobsAfter();
+        final runs = _runs;
+        if (runs.stopping.containsKey(id)) return _jobsAfter();
         if (_stopUnsupported) {
-          _notices.add(HermesJobNotice(jobId: id, kind: 'stopUnsupported'));
+          runs.say(id, 'stopUnsupported');
           return _jobsAfter();
         }
-        _stopping[id] = null;
+        runs.stopping[id] = null;
+        String? said;
         try {
-          final result = await _jobs.stopRun(id);
-          // Settled after another connection came into use: what it found
-          // is the last connection's, not the next one's to keep.
+          said = await _stopRefusal(runs, id);
           _check(scope);
-          if (result.beforeStart) {
-            _stopping.remove(id);
-            _runPending.remove(id);
-            _notices.add(HermesJobNotice(jobId: id, kind: 'stopped'));
-          } else if (!result.cancelled) {
-            _stopping.remove(id);
-            _notices.add(HermesJobNotice(jobId: id, kind: 'nothingToStop'));
-          } else {
-            _stopping[id] = result.executionId ?? '';
+          if (said == null) {
+            final result = await _jobs.stopRun(id);
+            if (result.beforeStart) {
+              runs.pending.remove(id);
+              said = 'stopped';
+            } else if (!result.cancelled) {
+              said = 'nothingToStop';
+            } else {
+              runs.stopping[id] = result.executionId ?? '';
+            }
           }
         } on HermesJobStopUnsupportedException {
-          _check(scope);
-          _stopping.remove(id);
-          _stopUnsupported = true;
-          _notices.add(HermesJobNotice(jobId: id, kind: 'stopUnsupported'));
+          if (_current(scope)) _stopUnsupported = true;
+          said = 'stopUnsupported';
         } on Object {
-          _check(scope);
-          _stopping.remove(id);
-          _notices.add(HermesJobNotice(jobId: id, kind: 'stopFailed'));
+          said = 'stopFailed';
         }
+        // Kept for the gateway it was sent to, though another is in use now.
+        if (said != null) runs.stopping.remove(id);
+        _check(scope);
+        if (said != null) runs.say(id, said);
         return _jobsAfter();
       });
+
+  /// [HermesJobRuns.stopRefusal], from the jobs as they are now. A Run Now
+  /// still out is asked of no list: the live run is its run, or it waits to
+  /// be sent and the Stop withdraws it. Nor is a gateway without Stop.
+  Future<String?> _stopRefusal(HermesJobRuns runs, String id) async {
+    if (runs.pending.contains(id) ||
+        _container.read(hermesApiServiceProvider) is! HermesDesktopApiService) {
+      return null;
+    }
+    try {
+      return runs.stopRefusal(id, await _jobs.current(id, live: true));
+    } on HermesJobNotFoundException {
+      return 'nothingToStop';
+    }
+  }
 
   Future<HermesJobs> deleteJob(String id, {String? connection}) =>
       _change(connection, (scope) async {
         await _jobs.delete(id);
         _check(scope);
-        _stopping.remove(id);
-        _runPending.remove(id);
+        _runs
+          ..stopping.remove(id)
+          ..pending.remove(id);
         _announce();
         return _jobsAfter();
       });
@@ -1958,12 +1932,6 @@ final class HermesAdminService {
   static HermesDesktopAuthKind _authKind(String name) =>
       HermesDesktopAuthKind.values.where((k) => k.name == name).firstOrNull ??
       HermesDesktopAuthKind.legacyToken;
-
-  static String _catchUpName(HermesJobCatchUp value) => switch (value) {
-    HermesJobCatchUp.hermesDefault => 'default',
-    HermesJobCatchUp.runOnce => 'runOnce',
-    HermesJobCatchUp.skip => 'skip',
-  };
 
   static HermesJobCatchUp? _catchUp(String? name) => switch (name) {
     null => null,

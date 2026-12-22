@@ -912,6 +912,37 @@ mod tests {
         });
     }
 
+    /// A Run Now whose list could not be read after shows the row it came
+    /// with, the run going, though the list is refused when read again.
+    #[gpui_kit::test]
+    fn a_run_whose_list_was_refused_shows_running(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let job = |running: bool, unread: bool| -> conduit_protocol::HermesJobs {
+            serde_json::from_value(json!({"listFailed": unread, "jobs": [{
+                "id": "j1", "name": "Morning watering", "prompt": "Water",
+                "schedule": "0 9 * * *", "running": running,
+            }]}))
+            .unwrap()
+        };
+        daemon.returns::<methods::HermesRunJob>(job(true, true));
+        use_connection(&stores, vcx, "a");
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_jobs(job(false, false), cx));
+        let reads = daemon.calls::<methods::HermesJobs>().len();
+        vcx.update(|_, cx| run_now(&stores, "j1", cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::HermesJobs>().len(), reads + 1);
+        stores.hermes_admin.read_with(vcx, |a, _| {
+            let running = a
+                .jobs
+                .as_ref()
+                .and_then(crate::stores::hermes_admin::Loaded::ready)
+                .map(|j| j.jobs[0].running);
+            assert_eq!(running, Some(true), "the run lost its mark");
+        });
+    }
+
     /// Run Now answered for the last connection leaves the busy mark of the
     /// same job's Run Now on the connection in use.
     #[gpui_kit::test]

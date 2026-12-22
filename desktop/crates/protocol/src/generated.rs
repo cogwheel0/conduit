@@ -9853,8 +9853,9 @@ pub struct HermesJobs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saved_id: Option<String>,
     /// The change this answers was made, but the jobs could not be read
-    /// again after it: `jobs` is not the list (keep the one shown and read
-    /// it again). `savedId` still names what the change wrote.
+    /// again after it: read them again. `jobs` are the rows last answered,
+    /// with the run just started or stopped marked; empty, keep the ones
+    /// shown. `savedId` still names what the change wrote.
     #[serde(default)]
     pub list_failed: bool,
 }

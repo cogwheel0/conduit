@@ -1584,8 +1584,7 @@ impl HermesAdminStore {
 
     /// The jobs `ticket`'s read or action answered with: taken unless
     /// another connection came into use or something asked later was taken
-    /// first, or its list could not be read; what it says once, its notices,
-    /// is kept either way. Whether they were.
+    /// first; its notices are kept either way. Whether they were.
     pub fn answer_jobs(
         &mut self,
         ticket: Ticket,
@@ -1600,13 +1599,14 @@ impl HermesAdminStore {
             self.changed(cx);
             return false;
         }
-        // Made, but not read again after: the list shown stays, read anew.
-        if jobs.list_failed {
-            self.changed(cx);
-            self.refresh_jobs(cx);
-            return true;
+        // Made, but not read after: with no rows the ones shown stay. Read anew.
+        let unread = std::mem::take(&mut jobs.list_failed);
+        if !unread || !jobs.jobs.is_empty() {
+            self.take_jobs(jobs, cx);
         }
-        self.take_jobs(jobs, cx);
+        if unread {
+            self.refresh_jobs(cx);
+        }
         true
     }
 

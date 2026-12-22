@@ -4208,8 +4208,9 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   /// merges with what the job stores (its delivery), never taken from a list
   /// read before, which another device may have changed since. A read that
   /// fails fails it; a job no longer listed is [HermesJobNotFoundException].
-  Future<HermesJob> current(String id) async {
-    final jobs = await _load(_service);
+  /// [live] for a run being watched ([_load]).
+  Future<HermesJob> current(String id, {bool live = false}) async {
+    final jobs = await _load(_service, live: live);
     return jobs.where((job) => job.id == id).firstOrNull ??
         (throw const HermesJobNotFoundException());
   }

@@ -23164,8 +23164,9 @@ public struct HermesJobs: Codable, Equatable, Sendable {
   /// editor saves to from then on.
   public var savedId: String?
   /// The change this answers was made, but the jobs could not be read
-  /// again after it: [jobs] is not the list (keep the one shown and read
-  /// it again). [savedId] still names what the change wrote.
+  /// again after it: read them again. [jobs] are the rows last answered,
+  /// with the run just started or stopped marked; empty, keep the ones
+  /// shown. [savedId] still names what the change wrote.
   public var listFailed: Bool
 
   public init(
