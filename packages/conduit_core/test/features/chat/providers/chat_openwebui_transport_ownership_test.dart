@@ -76,6 +76,7 @@ import 'package:test/test.dart';
 
 import '../../../services/fake_engine_io_server.dart';
 import '../../../support/answers_read_hook.dart';
+import '../../../support/on_fake_time.dart';
 
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
@@ -971,7 +972,7 @@ class _RemappingSyncEngine extends _PersistingSyncEngine {
   _RemappingSyncEngine(super.db, super.api, {required this.remapOnDrain});
 
   final bool remapOnDrain;
-  void Function()? whileDraining;
+  FutureOr<void> Function()? whileDraining;
   final _remaps = StreamController<RemapEvent>.broadcast(sync: true);
 
   @override
@@ -979,7 +980,7 @@ class _RemappingSyncEngine extends _PersistingSyncEngine {
 
   @override
   Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
-    whileDraining?.call();
+    await whileDraining?.call();
     if (remapOnDrain) await landCreation();
   }
 
@@ -6956,6 +6957,25 @@ void main() {
             check(api.renamed).isEmpty();
           });
         }
+
+        test('is titled though older writes took longer to send than it waits '
+            'for its own, and its call closed meanwhile', () {
+          onFakeTime(() async {
+            final api = _VoiceMetadataApi();
+            final engine = _RemappingSyncEngine(db, api, remapOnDrain: true);
+            final scope = ChatSessionScope.open(opened(api, engine: engine));
+            const model = Model(id: 'model-1', name: 'Model 1');
+            scope.container.read(selectedModelProvider.notifier).set(model);
+            engine.whileDraining = () {
+              scope.dispose();
+              return Future<void>.delayed(const Duration(minutes: 3));
+            };
+            await say(scope.container);
+            await made;
+
+            check(api.renamed).deepEquals([('server-chat', 'Weekend in Oslo')]);
+          });
+        });
 
         for (final draining in [true, false]) {
           test('is saved, and titled, though the scope of its call closed '
