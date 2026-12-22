@@ -1,21 +1,18 @@
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
 
 import 'dart:async';
-import 'dart:convert' show base64Decode;
 import 'dart:io' show File, Platform;
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:dio/dio.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:fleather/fleather.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -47,7 +44,6 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart'
 import 'package:conduit_core/features/notes/utils/note_persistence.dart';
 
 import '../utils/note_context_actions.dart';
-import '../utils/note_file_download.dart';
 import '../utils/note_file_link_insertion.dart';
 import '../widgets/note_pages_sheet.dart';
 
@@ -59,6 +55,7 @@ import '../../navigation/utils/sidebar_page_back.dart';
 import '../../navigation/widgets/sidebar_page_leading_button.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
+import '../../../shared/utils/server_file_share.dart';
 import '../../../shared/utils/file_type_utils.dart';
 import '../../../shared/widgets/adaptive_route_shell.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
@@ -2611,10 +2608,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final fileId = file['id']?.toString();
     final api = ref.read(apiServiceProvider);
     if (fileId == null || api == null || !_isOpenSessionCurrent) return;
-    final renderObject = context.findRenderObject();
-    final shareOrigin = renderObject is RenderBox && renderObject.hasSize
-        ? renderObject.localToGlobal(Offset.zero) & renderObject.size
-        : null;
+    final shareOrigin = shareOriginOf(context);
     final rawName = file['name']?.toString() ?? '';
     final name = rawName.trim().isEmpty ? fileId : rawName;
     // The file is the account's that opened the page, read with its
@@ -2622,39 +2616,14 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
     final auth = api.captureAuthSnapshot();
     bool stillOpen() => mounted && _isOpenSessionCurrent;
     try {
-      final content = await api.getFileContent(
-        fileId,
-        authSnapshot: auth,
-        maxBytes: kNoteFileShareMaxBytes,
+      await shareServerFile(
+        api: api,
+        auth: auth,
+        fileId: fileId,
+        name: name,
+        stillOpen: stillOpen,
+        shareOrigin: shareOrigin,
       );
-      if (!stillOpen()) return;
-      final encoded = content.startsWith('data:')
-          ? content.substring(content.indexOf(',') + 1)
-          : content;
-      // A folder of this download's own, gone once the share sheet closes,
-      // so a second tap cannot write over a file being shared and the note's
-      // file does not stay behind.
-      final folder = await createNoteFileDownloadFolder(
-        (await getTemporaryDirectory()).path,
-        fileId,
-      );
-      try {
-        final path = '${folder.path}/${noteFileDownloadName(name)}';
-        // Up to the share limit of bytes: decoded off the UI isolate, so the
-        // editor does not stall.
-        final bytes = await compute(base64Decode, encoded);
-        if (!stillOpen()) return;
-        await File(path).writeAsBytes(bytes, flush: true);
-        if (!stillOpen()) return;
-        await SharePlus.instance.share(
-          ShareParams(
-            files: <XFile>[XFile(path, name: name)],
-            sharePositionOrigin: shareOrigin,
-          ),
-        );
-      } finally {
-        await folder.delete(recursive: true);
-      }
     } catch (_) {
       if (mounted) _showError(l10n.errorMessage);
     }

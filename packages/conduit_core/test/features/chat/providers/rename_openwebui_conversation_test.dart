@@ -123,6 +123,15 @@ final class _SignedInApi extends Notifier<ApiService?> {
   ApiService? build() => initial;
 
   void signInElsewhere() => state = _ServerApi(FakeOpenWebUiServer());
+
+  void rebuild(ApiService? client) => state = client;
+}
+
+final class _Session extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void change() => state = Object();
 }
 
 final class _NoModels extends Models {
@@ -709,7 +718,10 @@ void main() {
     late DatabaseManager databases;
     late NotifierProvider<_SignedInApi, ApiService?> signedInApi;
     late NotifierProvider<_SignedInDatabase, AppDatabase> signedInDatabase;
+    late NotifierProvider<_Session, Object> session;
     late ProviderContainer signedIn;
+    // Holds a read of the account's configuration.
+    late Completer<ServerConfig?> configRead;
 
     // The account's database is opened again once it has closed.
     setUpAll(() {
@@ -722,6 +734,7 @@ void main() {
     });
 
     setUp(() async {
+      configRead = Completer<ServerConfig?>()..complete(null);
       folder = Directory.systemTemp.createTempSync('conduit_rename');
       databases = DatabaseManager(
         databaseDirectory: () async => folder,
@@ -740,6 +753,7 @@ void main() {
       signedInDatabase = NotifierProvider<_SignedInDatabase, AppDatabase>(
         () => _SignedInDatabase(accountA),
       );
+      session = NotifierProvider<_Session, Object>(_Session.new);
       signedIn = ProviderContainer(
         overrides: [
           openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
@@ -748,7 +762,10 @@ void main() {
           ),
           databaseManagerProvider.overrideWithValue(databases),
           apiServiceProvider.overrideWith((ref) => ref.watch(signedInApi)),
-          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          activeServerProvider.overrideWith((ref) => configRead.future),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(session),
+          ),
         ],
       );
     });
@@ -826,6 +843,81 @@ void main() {
       expect(locks.inner, same(renameLocks));
     });
 
+    test('a rename answered once the session\'s client was rebuilt is the '
+        'signed-in account\'s', () async {
+      final gate = api.gate = Completer<void>();
+      final renaming = renameOpenWebUiConversation(signedIn, _chatId, _renamed);
+      await api.asked.future;
+      signedIn.read(signedInApi.notifier).rebuild(_ServerApi(server));
+      gate.complete();
+
+      expect(await renaming, isTrue);
+      final chats = signedIn.read(appDatabaseProvider)!.chatsDao;
+      expect((await chats.getChat(_chatId))!.title, _renamed);
+    });
+
+    test('a rename that waited for the chat goes through the client rebuilt '
+        'meanwhile', () async {
+      final busy = Completer<void>();
+      final save = signedIn
+          .read(chatLocksProvider)
+          .runExclusive(_chatId, () => busy.future);
+      final rebuilt = _ServerApi(server);
+
+      final renaming = renameOpenWebUiConversation(signedIn, _chatId, _renamed);
+      signedIn.read(signedInApi.notifier).rebuild(rebuilt);
+      busy.complete();
+      await save;
+
+      expect(await renaming, isTrue);
+      expect(rebuilt.asked.isCompleted, isTrue);
+      expect(api.asked.isCompleted, isFalse);
+      expect(serverTitle(), _renamed);
+    });
+
+    test('a rename whose turn comes while a route change reads the '
+        'configuration goes through the client it brings', () async {
+      final busy = Completer<void>();
+      final save = signedIn
+          .read(chatLocksProvider)
+          .runExclusive(_chatId, () => busy.future);
+      final rebuilt = _ServerApi(server);
+
+      final renaming = renameOpenWebUiConversation(signedIn, _chatId, _renamed);
+      configRead = Completer<ServerConfig?>();
+      signedIn.invalidate(activeServerProvider);
+      signedIn.read(signedInApi.notifier).rebuild(null);
+      busy.complete();
+      await save;
+      await pumpEventQueue();
+      signedIn.read(signedInApi.notifier).rebuild(rebuilt);
+      configRead.complete(null);
+
+      expect(await renaming, isTrue);
+      expect(rebuilt.asked.isCompleted, isTrue);
+      expect(serverTitle(), _renamed);
+    });
+
+    test('a rename that waited for the chat while the session changed is not '
+        'sent', () async {
+      final busy = Completer<void>();
+      final save = signedIn
+          .read(chatLocksProvider)
+          .runExclusive(_chatId, () => busy.future);
+
+      final refused = expectLater(
+        renameOpenWebUiConversation(signedIn, _chatId, _renamed),
+        throwsA(isA<OpenWebUiAccountChangedException>()),
+      );
+      signedIn.read(session.notifier).change();
+      busy.complete();
+      await save;
+      await refused;
+
+      expect(api.asked.isCompleted, isFalse);
+      expect(serverTitle(), _title);
+    });
+
     for (final (:name, :write, :refused, :hold) in titleWrites) {
       test(
         '$name the server took as another server\'s account was signed '
@@ -835,6 +927,7 @@ void main() {
           final writing = write(signedIn);
           await held.reached;
           final accountB = databases.openForServerId('account-b');
+          signedIn.read(session.notifier).change();
           signedIn.read(signedInApi.notifier).signInElsewhere();
           signedIn.read(signedInDatabase.notifier).set(accountB);
           // No milestone to wait for: room for a database closed under the

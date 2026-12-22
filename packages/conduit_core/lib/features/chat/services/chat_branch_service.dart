@@ -666,12 +666,18 @@ final class ChatBranchService {
       throw const ChatBranchException(ChatBranchFailure.unavailable);
     }
     final readGeneration = locks.generation;
+    final readAt = database.chatsDao.beginServerRead();
     final envelope = await loader(chatId);
     _requireOwner();
     if (envelope == null || envelope['id'] != chatId) {
       throw const ChatBranchException(ChatBranchFailure.unavailable);
     }
-    await _storeEnvelope(chatId, envelope, readGeneration: readGeneration);
+    await _storeEnvelope(
+      chatId,
+      envelope,
+      readGeneration: readGeneration,
+      readAt: readAt,
+    );
   }
 
   /// Stores a server envelope through the database's three-way merge, under the
@@ -685,6 +691,7 @@ final class ChatBranchService {
     String chatId,
     Map<String, dynamic> envelope, {
     int? readGeneration,
+    int? readAt,
     ChatBranchFailure staleFailure = ChatBranchFailure.unavailable,
   }) async {
     final chat = envelope['chat'];
@@ -716,6 +723,7 @@ final class ChatBranchService {
       }
       await database.chatsDao.mergeServerChat(
         server: rows,
+        readAt: readAt,
         shareId: shareId is String ? shareId : null,
         userId: envelope['user_id']?.toString(),
         meta: meta,
