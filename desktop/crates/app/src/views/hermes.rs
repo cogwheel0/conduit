@@ -27,6 +27,7 @@ use crate::stores::Stores;
 use crate::views::forms::{
     self, field, form_buttons, form_error, form_group, form_note, form_row, normalize_url,
 };
+use crate::views::onboarding::{OnboardingView, Step};
 use crate::views::words;
 
 /// `HermesSettings.mode`: the API server (with a key) or the desktop
@@ -61,6 +62,9 @@ pub(crate) fn plain_http_question(l: &L10n) -> SheetSpec {
 pub struct HermesView {
     stores: Stores,
     pub onboarding: bool,
+    /// The first run this form is a step of. It keeps the form when the
+    /// person goes Back.
+    pub host: Option<WeakEntity<OnboardingView>>,
     pub saved: Option<HermesSettings>,
     pub mode: &'static str,
     pub base_url: Entity<InputState>,
@@ -111,6 +115,7 @@ impl HermesView {
         let mut this = Self {
             stores,
             onboarding,
+            host: None,
             saved: None,
             mode: MODES[0],
             base_url,
@@ -313,9 +318,11 @@ impl HermesView {
     }
 
     /// Whether the form still says `edit`, for the connection in use then
-    /// (when this window knew it).
+    /// (when this window knew it), and is still the step shown.
     fn still(&self, edit: &HermesSettingsEdit, connection: &Option<String>, cx: &App) -> bool {
-        self.form(cx).as_ref() == Some(edit)
+        let host = self.host.as_ref().and_then(|h| h.upgrade());
+        host.is_none_or(|h| h.read(cx).step == Step::Hermes)
+            && self.form(cx).as_ref() == Some(edit)
             && (connection.is_none()
                 || *connection == self.stores.hermes_admin.read(cx).connection())
     }
@@ -607,7 +614,7 @@ mod tests {
     use gpui_kit::TestAppContext;
     use serde_json::json;
 
-    use super::HermesView;
+    use super::{HermesView, OnboardingView, Step};
     use crate::l10n::ActiveL10n as _;
     use crate::stores::Stores;
     use crate::stores::rpc::fake::FakeDaemon;
@@ -710,6 +717,14 @@ mod tests {
         gpui_kit::Entity<HermesView>,
         &'a mut gpui_kit::VisualTestContext,
     ) {
+        let (daemon, stores) = refusing(cx);
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| HermesView::new(stores, true, window, cx));
+        fill(&view, mode, vcx);
+        (daemon, view, vcx)
+    }
+
+    fn refusing(cx: &mut TestAppContext) -> (FakeDaemon, Stores) {
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::HermesSettings>(HermesSettings::default());
         let unless_agreed = |answer: serde_json::Value| {
@@ -732,8 +747,14 @@ mod tests {
             cx.set_global(crate::shell::sheet::HeldAnswers::default());
             Stores::for_test(daemon.rpc(), &scratch, cx)
         });
-        let (view, vcx) =
-            cx.add_window_view(move |window, cx| HermesView::new(stores, true, window, cx));
+        (daemon, stores)
+    }
+
+    fn fill(
+        view: &gpui_kit::Entity<HermesView>,
+        mode: &'static str,
+        vcx: &mut gpui_kit::VisualTestContext,
+    ) {
         vcx.run_until_parked();
         view.update_in(vcx, |v, window, cx| {
             v.mode = mode;
@@ -743,7 +764,6 @@ mod tests {
             v.api_key
                 .update(cx, |i, cx| i.set_value("an-invented-key", window, cx));
         });
-        (daemon, view, vcx)
     }
 
     /// Answers the question that is up; none up fails.
@@ -855,6 +875,44 @@ mod tests {
         put_in_use(vcx, "0a1b2c3d:8");
         answer(vcx, true);
         assert_eq!(daemon.calls::<methods::HermesSaveSettings>().len(), 2);
+        view.read_with(vcx, |v, _| assert!(!v.busy));
+    }
+
+    /// Back while Connect or Test is out, or while the question is up: what
+    /// was refused is not asked over the chooser, nor sent. The form is
+    /// kept, and asks again once the person is back on it.
+    #[gpui_kit::test]
+    fn going_back_drops_what_was_refused(cx: &mut TestAppContext) {
+        let (daemon, stores) = refusing(cx);
+        let (first_run, vcx) =
+            cx.add_window_view(move |window, cx| OnboardingView::new(stores, window, cx));
+        let go = |vcx: &mut gpui_kit::VisualTestContext, step| {
+            first_run.update_in(vcx, |o, window, cx| o.go(step, window, cx))
+        };
+        go(vcx, Step::Hermes);
+        let view = first_run.read_with(vcx, |o, _| o.hermes_view().unwrap());
+        fill(&view, "responses", vcx);
+
+        let held = daemon.hold::<methods::HermesSaveSettings>();
+        view.update_in(vcx, |v, window, cx| v.save(window, cx));
+        go(vcx, Step::Choose);
+        drop(held);
+        no_question(vcx);
+
+        go(vcx, Step::Hermes);
+        let held = daemon.hold::<methods::HermesTest>();
+        view.update_in(vcx, |v, window, cx| v.test(window, cx));
+        go(vcx, Step::Choose);
+        drop(held);
+        no_question(vcx);
+
+        go(vcx, Step::Hermes);
+        view.update_in(vcx, |v, window, cx| v.save(window, cx));
+        vcx.run_until_parked();
+        go(vcx, Step::Choose);
+        answer(vcx, true);
+        assert_eq!(daemon.calls::<methods::HermesSaveSettings>().len(), 2);
+        assert_eq!(daemon.calls::<methods::HermesTest>().len(), 1);
         view.read_with(vcx, |v, _| assert!(!v.busy));
     }
 
