@@ -33,6 +33,8 @@
 //! | `regen_busy` | Generate Recovery Codes | its own answer or failure | Generate, Manage/Cancel, the recovery toggle, Sign In Again |
 //! | `sign_in_busy` | Sign In Again | its own answer or failure | Sign In Again, Generate |
 //!
+//! Sign In Again also waits for `key_busy` and an open replacement.
+//!
 //! Each is also freed by [`AccountSecurityPane::forget`] (another account,
 //! a sign-out), which drops every answer still out; no other read frees one.
 //! `regen_note` goes when the code is edited, the toggle is used, Manage is
@@ -69,6 +71,8 @@ use crate::stores::Stores;
 use crate::views::forms;
 use crate::views::two_step::{SetupState, qr_image, setup_card};
 
+mod key_section;
+
 pub struct AccountSecurityPane {
     stores: Stores,
     /// The account this pane was opened for: an answer that comes back
@@ -85,6 +89,12 @@ pub struct AccountSecurityPane {
     signed_in: bool,
     /// The last read failed: nothing is shown as current.
     pub load_failed: bool,
+    /// The read after a key action failed: the key's controls go, and
+    /// two-step verification stays as it is.
+    pub key_unread: bool,
+    /// What the last key action came to, told in the key's section (Settings
+    /// draws no toasts) until the next one.
+    pub key_note: Option<KeyNote>,
     /// The API key's value, or its hint, only while it is shown.
     pub key: Option<String>,
     /// What `key` holds.
@@ -184,6 +194,15 @@ pub enum Shown {
     NewOnce,
 }
 
+/// What a key action came to, when nothing else in the section says so.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KeyNote {
+    Created,
+    Deleted,
+    Copied,
+    Failed,
+}
+
 /// The account an answer was asked for, and the pane's generation then.
 type Asked = (Option<String>, u64);
 
@@ -281,6 +300,9 @@ impl AccountSecurityPane {
             cx.observe_window_activation(window, |this: &mut Self, window, cx| {
                 if !window.is_window_active() {
                     this.hide_key(cx);
+                } else if this.key_sign_in_first && !this.key_busy {
+                    // Back from the browser, where the line sends for a key.
+                    this.read_key_status(cx);
                 }
             }),
             // Minimised, hidden with the app or on another Space, the window
@@ -312,6 +334,8 @@ impl AccountSecurityPane {
             security: None,
             signed_in,
             load_failed: false,
+            key_unread: false,
+            key_note: None,
             key: None,
             key_is: Shown::Key,
             key_busy: false,
@@ -383,6 +407,8 @@ impl AccountSecurityPane {
         self.key_busy = false;
         self.key_change_out = false;
         self.unknown = false;
+        self.key_unread = false;
+        self.key_note = None;
         self.two_step_busy = false;
         self.manage_open = false;
         self.recovery = false;
@@ -847,10 +873,17 @@ impl AccountSecurityPane {
         self.setup_round += 1;
     }
 
+    /// Whether Sign In Again acts: not over an authenticator replacement, which
+    /// it would drop, nor while the key's status is read, which may find that
+    /// there is nothing to sign in again for.
+    fn can_sign_in_again(&self) -> bool {
+        !self.sign_in_busy && !self.regen_busy && !self.replacing && !self.key_busy
+    }
+
     /// Sign In Again: ends this account's session, keeping its data, so it
     /// can sign in afresh.
     pub fn sign_in_again(&mut self, cx: &mut Context<Self>) {
-        if self.sign_in_busy || self.regen_busy {
+        if !self.can_sign_in_again() {
             return;
         }
         let Some(account_id) = self.account_id(cx) else {
@@ -962,6 +995,9 @@ impl AccountSecurityPane {
                                 && let Some(shown) = &mut s.security
                             {
                                 shown.has_api_key = true;
+                            } else if part == Part::Key && !s.load_failed && s.security.is_some() {
+                                s.key_unread = true;
+                                s.key = None;
                             } else {
                                 s.load_failed = true;
                                 s.key = None;
@@ -982,6 +1018,13 @@ impl AccountSecurityPane {
         self.key_busy = true;
         cx.notify();
         self.refresh(cx);
+    }
+
+    /// Reads the key's status again; the two-step section stays as it is.
+    pub fn read_key_status(&mut self, cx: &mut Context<Self>) {
+        self.key_busy = true;
+        cx.notify();
+        self.read(Part::Key, cx);
     }
 
     /// The two-step row's Try Again: the key section stays as it is. Only
@@ -1013,6 +1056,7 @@ impl AccountSecurityPane {
             security.two_step_unread = shown.two_step_unread;
         }
         self.load_failed = false;
+        self.key_unread = false;
         self.security = Some(security);
         cx.notify();
     }
@@ -1052,9 +1096,7 @@ impl AccountSecurityPane {
     fn changed_unknown(&mut self, cx: &mut Context<Self>) {
         self.unknown = true;
         self.key = None;
-        self.key_busy = true;
-        self.read(Part::Key, cx);
-        cx.notify();
+        self.read_key_status(cx);
     }
 
     // The API key.
@@ -1062,6 +1104,7 @@ impl AccountSecurityPane {
     /// Show Key, or Hide Key; for a hint, Show Key Hint or Hide Key Hint;
     /// and Done, which drops a key that will not be shown again.
     pub fn toggle_key(&mut self, cx: &mut Context<Self>) {
+        self.key_note = None;
         if self.key.take().is_some() {
             cx.notify();
             return;
@@ -1088,6 +1131,7 @@ impl AccountSecurityPane {
         if !self.can_copy() {
             return;
         }
+        self.key_note = None;
         if let Some(key) = self.key.clone() {
             self.write_key(key, cx);
             return;
@@ -1095,10 +1139,10 @@ impl AccountSecurityPane {
         self.read_key(true, cx);
     }
 
-    fn write_key(&self, key: String, cx: &mut App) {
+    fn write_key(&mut self, key: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(key));
-        let copied = cx.l10n().desktop_copied();
-        self.toast(NoticeLevel::Success, copied, cx);
+        self.key_note = Some(KeyNote::Copied);
+        cx.notify();
     }
 
     /// The key from the server, to show it or (`copy`) to copy it: only if
@@ -1126,10 +1170,7 @@ impl AccountSecurityPane {
                         // A hint where a key was asked for (the server
                         // changed meanwhile) is never copied: the section is
                         // read again, and says so.
-                        Ok(value) if copy && value.hint => {
-                            s.key_busy = true;
-                            s.read(Part::Key, cx);
-                        }
+                        Ok(value) if copy && value.hint => s.read_key_status(cx),
                         Ok(value) if copy => s.write_key(value.key, cx),
                         Ok(value) => {
                             s.key_is = if value.hint { Shown::Hint } else { Shown::Key };
@@ -1137,10 +1178,8 @@ impl AccountSecurityPane {
                         }
                         Err(e) => {
                             log::warn!("profile.apiKey.get: {}", e.code.as_str());
-                            let text = cx.l10n().desktop_action_failed();
-                            s.toast(NoticeLevel::Error, text, cx);
-                            s.key_busy = true;
-                            s.read(Part::Key, cx);
+                            s.key_note = Some(KeyNote::Failed);
+                            s.read_key_status(cx);
                         }
                     }
                     cx.notify();
@@ -1181,6 +1220,7 @@ impl AccountSecurityPane {
         self.key_busy = true;
         self.key_change_out = true;
         self.unknown = false;
+        self.key_note = None;
         self.key = None;
         cx.notify();
         let asked = self.key_asked(cx);
@@ -1197,12 +1237,11 @@ impl AccountSecurityPane {
                     s.key_sign_in_failed = false;
                     match result {
                         Ok(made) => {
-                            let text = if made.is_some() {
-                                cx.l10n().desktop_account_api_key_created()
+                            s.key_note = Some(if made.is_some() {
+                                KeyNote::Created
                             } else {
-                                cx.l10n().desktop_account_api_key_deleted()
-                            };
-                            s.toast(NoticeLevel::Success, text, cx);
+                                KeyNote::Deleted
+                            });
                             if let Some(ApiKeyCreated {
                                 key: Some(key),
                                 shown_once,
@@ -1225,8 +1264,7 @@ impl AccountSecurityPane {
                         }
                         Err(e) => {
                             log::warn!("profile.apiKey: {}", e.code.as_str());
-                            let text = cx.l10n().desktop_action_failed();
-                            s.toast(NoticeLevel::Error, text, cx);
+                            s.key_note = Some(KeyNote::Failed);
                             s.read(Part::Key, cx);
                         }
                     }
@@ -1362,7 +1400,7 @@ impl AccountSecurityPane {
                     "account-two-step-sign-in-again",
                     l10n.desktop_two_step_sign_in_again(),
                 )
-                .disabled(self.sign_in_busy || self.regen_busy)
+                .disabled(!self.can_sign_in_again())
                 .on_click(on(|s, _, cx| s.sign_in_again(cx)))
                 .into_any_element(),
                 cx,
@@ -1578,179 +1616,6 @@ impl AccountSecurityPane {
             )
             .into_any_element()
     }
-
-    fn api_key_section(&self, l10n: &L10n, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let security = self.security.as_ref()?;
-        if !security.api_key_offered {
-            return None;
-        }
-        let view = cx.entity().downgrade();
-        let on = |f: fn(&mut Self, &mut Window, &mut Context<Self>)| -> ClickHandler {
-            let view = view.clone();
-            Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                let _ = view.update(cx, |v, cx| f(v, window, cx));
-            })
-        };
-        let t = cx.conduit().clone();
-        let busy = self.key_busy;
-        let mut note = None;
-        let control = if security.has_api_key {
-            let shown = self.key.clone();
-            let kind = shown.as_ref().map(|_| self.key_is);
-            // What is shown, or what a read would show, is a hint.
-            let hint = match kind {
-                Some(kind) => kind == Shown::Hint,
-                None => security.api_key_shown_once,
-            };
-            note = match kind {
-                Some(Shown::NewOnce) => Some(l10n.desktop_account_api_key_shown_once()),
-                _ if hint => Some(l10n.desktop_account_api_key_hint_note()),
-                _ => None,
-            };
-            let value = div()
-                .id("account-api-key-value")
-                .min_w_0()
-                .font_family(mono_font())
-                .text_size(px(t.metrics.control))
-                .line_height(relative(1.4))
-                .text_color(if shown.is_some() {
-                    t.roles.text
-                } else {
-                    t.roles.text_subtle
-                })
-                // Hidden to VoiceOver too: only the word for it is read.
-                .role(Role::Label)
-                .aria_label(match &shown {
-                    Some(key) => SharedString::from(key.clone()),
-                    None => l10n.desktop_account_api_key_hidden().into(),
-                })
-                .child(match &shown {
-                    Some(key) => SharedString::from(key.clone()),
-                    None => SharedString::from("••••••••••••••••"),
-                });
-            let reveal = Button::new(
-                "account-api-key-show",
-                match kind {
-                    // Nothing shows it again: it goes for good.
-                    Some(Shown::NewOnce) => l10n.desktop_done(),
-                    Some(Shown::Hint) => l10n.desktop_account_api_key_hide_hint(),
-                    Some(Shown::Key) => l10n.desktop_account_api_key_hide(),
-                    None if hint => l10n.desktop_account_api_key_show_hint(),
-                    None => l10n.desktop_account_api_key_show(),
-                },
-            )
-            .disabled(busy)
-            .on_click(on(|s, _, cx| s.toggle_key(cx)));
-            let copy = self.can_copy().then(|| {
-                Button::new("account-api-key-copy", l10n.desktop_account_api_key_copy())
-                    .icon(conduit_components::assets::IconName::Copy)
-                    .disabled(busy)
-                    .on_click(on(|s, _, cx| s.copy_key(cx)))
-            });
-            let buttons = div().flex().flex_wrap().justify_end().gap(px(8.));
-            // Copy comes first for a key that can only be copied now.
-            let buttons = if kind == Some(Shown::NewOnce) {
-                buttons.children(copy).child(reveal)
-            } else {
-                buttons.child(reveal).children(copy)
-            };
-            div()
-                .debug_selector(|| "api-key-held".into())
-                .flex()
-                .flex_col()
-                .items_end()
-                .gap(px(8.))
-                .child(value)
-                .child(
-                    buttons
-                        .child(
-                            Button::new(
-                                "account-api-key-new",
-                                l10n.desktop_account_api_key_create_new(),
-                            )
-                            .disabled(busy)
-                            .on_click(on(|s, _, cx| s.create_key(cx))),
-                        )
-                        .child(
-                            Button::new("account-api-key-delete", l10n.desktop_delete_ellipsis())
-                                .disabled(busy)
-                                .on_click(on(|s, window, cx| s.delete_key(window, cx))),
-                        ),
-                )
-                .into_any_element()
-        } else {
-            Button::new(
-                "account-api-key-create",
-                l10n.desktop_account_api_key_create(),
-            )
-            .disabled(busy)
-            .on_click(on(|s, _, cx| s.create_key(cx)))
-            .into_any_element()
-        };
-        let note = note.map(|text| {
-            div()
-                .px(px(12.))
-                .py(px(10.))
-                .child(forms::form_note(text, false, cx))
-                .into_any_element()
-        });
-        let row = settings_row(
-            Some(IconName::KeyRound),
-            l10n.api_key(),
-            Some(l10n.desktop_account_api_key_description().into()),
-            control,
-            cx,
-        )
-        .debug_selector(|| "api-key-row".into())
-        .into_any_element();
-        Some(
-            settings_section(
-                l10n.api_key(),
-                None,
-                std::iter::once(row)
-                    .chain(note)
-                    .chain(self.key_sign_in_rows(l10n, cx))
-                    .collect(),
-                cx,
-            )
-            .into_any_element(),
-        )
-    }
-
-    /// Create API Key was refused for a sign-in too old: the line with Sign
-    /// In Again, and that one failing. Shown whether or not the status could
-    /// be read.
-    fn key_sign_in_rows(&self, l10n: &L10n, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if !self.key_sign_in_first {
-            return vec![];
-        }
-        let view = cx.entity().downgrade();
-        let again = Button::new(
-            "account-api-key-sign-in-again",
-            l10n.desktop_two_step_sign_in_again(),
-        )
-        .disabled(self.sign_in_busy || self.regen_busy)
-        .on_click(Rc::new(
-            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                let _ = view.update(cx, |v, cx| v.sign_in_again(cx));
-            },
-        ));
-        let text = l10n.desktop_account_api_key_sign_in_again();
-        // Shown to everyone: the refusal doesn't say how they signed in.
-        let sso = l10n.desktop_account_api_key_sign_in_again_sso();
-        let row = settings_row(None, text, Some(sso.into()), again, cx)
-            .debug_selector(|| "key-sign-in-first".into())
-            .into_any_element();
-        let failed = self.key_sign_in_failed.then(|| {
-            div()
-                .debug_selector(|| "key-sign-in-failed".into())
-                .px(px(12.))
-                .py(px(10.))
-                .child(forms::form_note(l10n.desktop_action_failed(), false, cx))
-                .into_any_element()
-        });
-        std::iter::once(row).chain(failed).collect()
-    }
 }
 
 impl Render for AccountSecurityPane {
@@ -1759,11 +1624,7 @@ impl Render for AccountSecurityPane {
         // A read that failed shows nothing as current: what was shown before
         // may no longer be what the server holds.
         if self.load_failed {
-            let text = if self.unknown {
-                l10n.desktop_account_change_unverified()
-            } else {
-                l10n.desktop_action_failed()
-            };
+            let text = l10n.desktop_action_failed();
             let sign_in = self.key_sign_in_rows(&l10n, cx);
             let sign_in =
                 (!sign_in.is_empty()).then(|| settings_section(l10n.api_key(), None, sign_in, cx));
@@ -1791,22 +1652,13 @@ impl Render for AccountSecurityPane {
                 .child(failed)
                 .children(sign_in);
         }
-        // A change whose outcome is not known: nothing is shown as current
-        // until the read after it lands.
-        if self.unknown && self.key_busy {
-            return div().id("account-security");
-        }
         let two_step = self.two_step_section(&l10n, window, cx);
         let api_key = self.api_key_section(&l10n, cx);
-        let unknown = self
-            .unknown
-            .then(|| forms::form_note(l10n.desktop_account_change_outcome_unknown(), false, cx));
         div()
             .id("account-security")
             .flex()
             .flex_col()
             .gap(px(22.))
-            .children(unknown)
             .children(two_step)
             .children(api_key)
     }

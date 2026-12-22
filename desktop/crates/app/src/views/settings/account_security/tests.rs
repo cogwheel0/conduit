@@ -1200,7 +1200,7 @@ fn a_key_shown_once_stays_when_the_read_after_it_fails(cx: &mut TestAppContext) 
     vcx.run_until_parked();
 
     view.read_with(vcx, |v, _| {
-        assert!(!v.load_failed, "the section with the key was taken away");
+        assert!(!v.load_failed && !v.key_unread, "the key was taken away");
         assert_eq!(v.key.as_deref(), Some("demo-key-made"));
         assert!(v.can_copy() && !v.key_busy);
         assert!(v.security.as_ref().is_some_and(|s| s.has_api_key));
@@ -1277,7 +1277,7 @@ fn a_change_lost_with_the_daemon_is_not_known_and_unverified_if_unread(cx: &mut 
     vcx.run_until_parked();
     view.read_with(vcx, |v, _| {
         assert!(v.unknown, "told as failed");
-        assert!(v.load_failed, "the old state shown as current");
+        assert!(v.key_unread, "the old state shown as current");
     });
     assert_eq!(daemon.calls::<methods::ProfileApiKeyCreate>().len(), 1);
 }
@@ -1431,15 +1431,15 @@ fn an_unknown_change_shows_no_state_until_a_read_succeeds(cx: &mut TestAppContex
     )));
     view.update(vcx, |v, cx| v.create_key(cx));
     vcx.run_until_parked();
-    assert!(view.read_with(vcx, |v, _| v.load_failed));
+    assert!(view.read_with(vcx, |v, _| v.key_unread));
     let held = daemon.hold::<methods::ProfileSecurity>();
-    view.update(vcx, |v, cx| v.retry(cx));
+    view.update(vcx, |v, cx| v.read_key_status(cx));
     vcx.run_until_parked();
     assert!(
-        view.read_with(vcx, |v, _| v.load_failed),
+        view.read_with(vcx, |v, _| v.key_unread),
         "the old state came back before Try Again's read"
     );
     held.release();
     vcx.run_until_parked();
-    assert!(!view.read_with(vcx, |v, _| v.load_failed));
+    assert!(!view.read_with(vcx, |v, _| v.key_unread));
 }
