@@ -827,6 +827,45 @@ void main() {
       });
     }
 
+    const listed = [
+      {'id': 'p', 'name': 'Project', 'created_at': 1, 'updated_at': 2},
+      {'id': 'shared', 'name': 'Shared', 'created_at': 1, 'updated_at': 2},
+    ];
+
+    test('with the folders does not bring it back, and one read after it does: '
+        'the server still has it', () async {
+      final before = await db.foldersDao.folderIdsBeforePull();
+      final folders = container.read(foldersProvider.notifier);
+      await container.read(foldersProvider.future);
+      await folders.deleteFolderKeepingContents('p');
+
+      await db.foldersDao.replaceServerFolders(listed, idsBeforePull: before);
+      check(await db.foldersDao.getFolder('p')).isNull();
+      check(await db.foldersDao.getFolder('shared')).isNotNull();
+
+      final after = await db.foldersDao.folderIdsBeforePull();
+      await db.foldersDao.replaceServerFolders(listed, idsBeforePull: after);
+      check(await db.foldersDao.getFolder('p')).isNotNull();
+      // Its chats show in it again too.
+      await db.chatsDao.mergeServerChat(server: copyIn('p'));
+      check((await db.chatsDao.getChat('kite'))!.folderId).equals('p');
+    });
+
+    test('is taken as it is when the server refused to delete the folder',
+        () async {
+      final before = await db.foldersDao.folderIdsBeforePull();
+      final folders = container.read(foldersProvider.notifier);
+      await container.read(foldersProvider.future);
+      api.deleteGate = Completer<void>()..completeError(StateError('refused'));
+      await check(folders.deleteFolderKeepingContents('p')).throws<StateError>();
+
+      await db.foldersDao.replaceServerFolders(listed, idsBeforePull: before);
+      await db.chatsDao.mergeServerChat(server: copyIn('p'));
+
+      check(await db.foldersDao.getFolder('p')).isNotNull();
+      check((await db.chatsDao.getChat('kite'))!.folderId).equals('p');
+    });
+
     test('leaves a chat in another folder there', () async {
       final folders = container.read(foldersProvider.notifier);
       await container.read(foldersProvider.future);

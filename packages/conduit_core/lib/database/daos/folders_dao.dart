@@ -34,7 +34,8 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
 
   /// This device deleted [folderIds] on the server, which took their chats
   /// out of them. A copy of a chat read before can still name one, and lands
-  /// any time after; an id never comes back, so its age does not matter.
+  /// any time after. Holds until a list asked for later still has the folder
+  /// ([replaceServerFolders]).
   void noteDeletedHere(Set<String> folderIds) => _deletedHere.addAll(folderIds);
 
   bool isDeletedHere(String? folderId) => _deletedHere.contains(folderId);
@@ -77,6 +78,9 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   ///     upserted server-origin (`dirty=false, deleted=false`), keeping the
   ///     local `is_expanded` while the server has yet to confirm the user
   ///     opening or closing it.
+  ///   * a folder deleted here ([noteDeletedHere]) is SKIPPED in a payload
+  ///     asked for while this device still held it ([idsBeforePull]). In a
+  ///     later one the server really has it, and it is stored again.
   ///   * a local row ABSENT from the payload is purged ONLY when it is neither
   ///     dirty nor deleted (a dirty/absent row is a local-create not yet
   ///     pushed and must survive).
@@ -97,6 +101,10 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
         final id = raw['id'];
         if (id is! String || id.isEmpty) continue;
         serverIds.add(id);
+        if (_deletedHere.contains(id)) {
+          if (idsBeforePull?.contains(id) ?? false) continue;
+          _deletedHere.remove(id);
+        }
         final local = localById[id];
         if (local != null && (local.dirty || local.deleted)) {
           // Local pending edit/create/tombstone wins; leave the row untouched.
