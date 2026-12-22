@@ -62,3 +62,55 @@
 "native.user" = "Użytkownik";
 "push.fallback.title" = "Conduit";
 "push.fallback.body" = "Nowe powiadomienie";
+
+/* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
+"Quick access to chat, camera, photos, and voice." = "Szybki dostęp do czatu, aparatu, zdjęć i głosu.";
+"Recording audio" = "Nagrywanie dźwięku";
+"Recording interrupted" = "Nagrywanie przerwane";
+"%@ seconds saved" = "Zapisano: %@ s";
+"Stop recording" = "Zatrzymaj nagrywanie";
+"Recording interrupted. Open Conduit to recover the saved audio." = "Nagrywanie przerwane. Otwórz Conduit, aby odzyskać zapisany dźwięk.";
+
+/* CarPlay (ConduitCarPlaySceneDelegate.swift). Keep the short ones short. */
+"carplay.updateIOS" = "Zaktualizuj iOS, aby używać Conduit w CarPlay";
+"carplay.requiresIOS" = "CarPlay wymaga iOS 26.4";
+"carplay.starting" = "Conduit się uruchamia";
+"carplay.startingShort" = "Uruchamianie";
+"carplay.listening" = "Conduit słucha";
+"carplay.listeningShort" = "Słucham";
+"carplay.paused" = "Rozmowa wstrzymana";
+"carplay.pausedShort" = "Wstrzymano";
+"carplay.openOnPhone" = "Otwórz Conduit na iPhonie";
+"carplay.unavailable" = "Conduit niedostępny";
+"carplay.start" = "Start";
+"carplay.pause" = "Wstrzymaj";
+"carplay.resume" = "Wznów";
+"carplay.end" = "Zakończ";
+
+/* Native sheets and App Intents. */
+"native.pin" = "Przypnij";
+"native.unpin" = "Odepnij";
+"native.save" = "Zapisz";
+"native.message" = "Wiadomość";
+"native.send" = "Wyślij";
+"native.keepServerDetails" = "Zachowaj dane serwera";
+"native.sheet.code.tab" = "Tab";
+"native.sheet.searches" = "Wyszukiwania";
+"native.sheet.sources" = "Źródła";
+"appIntent.imageTooLarge" = "Obraz jest za duży (maksymalnie 20 MB).";
+
+/* What the app says after a share that failed (ios/ShareExtension). */
+"share.timedOut" = "Przekroczono czas importu, zanim wczytano wszystkie załączniki.";
+"share.onlyFirstFiles" = "Zaimportowano tylko pierwsze udostępnione załączniki (limit: %ld).";
+"share.onlyFirstItems" = "Przetworzono tylko pierwsze udostępnione elementy (limit: %ld).";
+"share.noStorage" = "Nie udało się zarezerwować miejsca na udostępnioną zawartość.";
+"share.imageOverLimit" = "Udostępniony obraz przekracza limit rozmiaru.";
+"share.imageTooLarge" = "Udostępniony obraz jest za duży, aby go zaimportować.";
+"share.attachmentFailedReason" = "Nie udało się zaimportować udostępnionego załącznika: %@";
+"share.attachmentFailed" = "Nie udało się zaimportować udostępnionego pliku.";
+"share.textTooLarge" = "Udostępniony tekst jest za długi, aby go zaimportować.";
+"share.textUnreadable" = "Nie udało się odczytać udostępnionego tekstu.";
+"share.urlTooLarge" = "Udostępniony adres URL jest za długi, aby go zaimportować.";
+"share.totalOverLimit" = "Udostępnione załączniki przekraczają łączny limit rozmiaru.";
+"share.fileOverLimit" = "Plik przekracza limit rozmiaru: %@";
+"share.fileFailed" = "Nie udało się zaimportować: %@";

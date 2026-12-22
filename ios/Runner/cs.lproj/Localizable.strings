@@ -62,3 +62,55 @@
 "native.user" = "Uživatel";
 "push.fallback.title" = "Conduit";
 "push.fallback.body" = "Nové oznámení";
+
+/* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
+"Quick access to chat, camera, photos, and voice." = "Rychlý přístup k chatu, fotoaparátu, fotkám a hlasu.";
+"Recording audio" = "Nahrává se zvuk";
+"Recording interrupted" = "Nahrávání přerušeno";
+"%@ seconds saved" = "Uloženo: %@ s";
+"Stop recording" = "Zastavit nahrávání";
+"Recording interrupted. Open Conduit to recover the saved audio." = "Nahrávání bylo přerušeno. Otevřete Conduit a obnovte uložený zvuk.";
+
+/* CarPlay (ConduitCarPlaySceneDelegate.swift). Keep the short ones short. */
+"carplay.updateIOS" = "Pro Conduit v CarPlay aktualizujte iOS";
+"carplay.requiresIOS" = "CarPlay vyžaduje iOS 26.4";
+"carplay.starting" = "Conduit se spouští";
+"carplay.startingShort" = "Spouštění";
+"carplay.listening" = "Conduit poslouchá";
+"carplay.listeningShort" = "Poslouchám";
+"carplay.paused" = "Konverzace je pozastavena";
+"carplay.pausedShort" = "Pozastaveno";
+"carplay.openOnPhone" = "Otevřete Conduit na iPhonu";
+"carplay.unavailable" = "Conduit není k dispozici";
+"carplay.start" = "Spustit";
+"carplay.pause" = "Pozastavit";
+"carplay.resume" = "Pokračovat";
+"carplay.end" = "Ukončit";
+
+/* Native sheets and App Intents. */
+"native.pin" = "Připnout";
+"native.unpin" = "Odepnout";
+"native.save" = "Uložit";
+"native.message" = "Zpráva";
+"native.send" = "Odeslat";
+"native.keepServerDetails" = "Ponechat údaje o serveru";
+"native.sheet.code.tab" = "Tab";
+"native.sheet.searches" = "Hledání";
+"native.sheet.sources" = "Zdroje";
+"appIntent.imageTooLarge" = "Obrázek je příliš velký (maximum je 20 MB).";
+
+/* What the app says after a share that failed (ios/ShareExtension). */
+"share.timedOut" = "Import vypršel dřív, než se načetly všechny přílohy.";
+"share.onlyFirstFiles" = "Počet importovaných sdílených příloh: %ld. Další se do limitu nevešly.";
+"share.onlyFirstItems" = "Počet zpracovaných sdílených položek: %ld. Další se do limitu nevešly.";
+"share.noStorage" = "Pro sdílený obsah se nepodařilo vyhradit úložiště.";
+"share.imageOverLimit" = "Sdílený obrázek překračuje limit velikosti.";
+"share.imageTooLarge" = "Sdílený obrázek je na import příliš velký.";
+"share.attachmentFailedReason" = "Sdílenou přílohu se nepodařilo importovat: %@";
+"share.attachmentFailed" = "Sdílený soubor se nepodařilo importovat.";
+"share.textTooLarge" = "Sdílený text je na import příliš dlouhý.";
+"share.textUnreadable" = "Sdílený text se nepodařilo přečíst.";
+"share.urlTooLarge" = "Sdílená adresa URL je na import příliš dlouhá.";
+"share.totalOverLimit" = "Sdílené přílohy překračují celkový limit velikosti.";
+"share.fileOverLimit" = "Soubor překračuje limit velikosti: %@";
+"share.fileFailed" = "Import se nezdařil: %@";

@@ -62,3 +62,55 @@
 "native.user" = "User";
 "push.fallback.title" = "Conduit";
 "push.fallback.body" = "New notification";
+
+/* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
+"Quick access to chat, camera, photos, and voice." = "Quick access to chat, camera, photos, and voice.";
+"Recording audio" = "Recording audio";
+"Recording interrupted" = "Recording interrupted";
+"%@ seconds saved" = "%@ seconds saved";
+"Stop recording" = "Stop recording";
+"Recording interrupted. Open Conduit to recover the saved audio." = "Recording interrupted. Open Conduit to recover the saved audio.";
+
+/* CarPlay (ConduitCarPlaySceneDelegate.swift). Keep the short ones short. */
+"carplay.updateIOS" = "Update iOS to use Conduit CarPlay";
+"carplay.requiresIOS" = "CarPlay requires iOS 26.4";
+"carplay.starting" = "Conduit is starting";
+"carplay.startingShort" = "Starting";
+"carplay.listening" = "Conduit is listening";
+"carplay.listeningShort" = "Listening";
+"carplay.paused" = "Conversation paused";
+"carplay.pausedShort" = "Paused";
+"carplay.openOnPhone" = "Open Conduit on iPhone";
+"carplay.unavailable" = "Conduit unavailable";
+"carplay.start" = "Start";
+"carplay.pause" = "Pause";
+"carplay.resume" = "Resume";
+"carplay.end" = "End";
+
+/* Native sheets and App Intents. */
+"native.pin" = "Pin";
+"native.unpin" = "Unpin";
+"native.save" = "Save";
+"native.message" = "Message";
+"native.send" = "Send";
+"native.keepServerDetails" = "Keep server details";
+"native.sheet.code.tab" = "Tab";
+"native.sheet.searches" = "Searches";
+"native.sheet.sources" = "Sources";
+"appIntent.imageTooLarge" = "Image is too large (20 MB maximum).";
+
+/* What the app says after a share that failed (ios/ShareExtension). */
+"share.timedOut" = "Share import timed out before every attachment finished loading.";
+"share.onlyFirstFiles" = "Only the first %ld shared attachments were imported.";
+"share.onlyFirstItems" = "Only the first %ld shared items were processed.";
+"share.noStorage" = "Unable to reserve durable storage for this share.";
+"share.imageOverLimit" = "The shared image exceeds the share import size limit.";
+"share.imageTooLarge" = "The shared image is too large to import.";
+"share.attachmentFailedReason" = "Could not import shared attachment: %@";
+"share.attachmentFailed" = "Could not import shared file attachment.";
+"share.textTooLarge" = "Shared text is too large to import.";
+"share.textUnreadable" = "Shared text could not be decoded.";
+"share.urlTooLarge" = "Shared URL is too large to import.";
+"share.totalOverLimit" = "The shared attachments exceed the total import size limit.";
+"share.fileOverLimit" = "%@ exceeds the share import size limit.";
+"share.fileFailed" = "Could not import %@.";

@@ -62,3 +62,55 @@
 "native.user" = "Utilisateur";
 "push.fallback.title" = "Conduit";
 "push.fallback.body" = "Nouvelle notification";
+
+/* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
+"Quick access to chat, camera, photos, and voice." = "Accès rapide au chat, à l’appareil photo, aux photos et à la voix.";
+"Recording audio" = "Enregistrement audio en cours";
+"Recording interrupted" = "Enregistrement interrompu";
+"%@ seconds saved" = "Enregistré : %@ s";
+"Stop recording" = "Arrêter l’enregistrement";
+"Recording interrupted. Open Conduit to recover the saved audio." = "Enregistrement interrompu. Ouvrez Conduit pour récupérer l’audio enregistré.";
+
+/* CarPlay (ConduitCarPlaySceneDelegate.swift). Keep the short ones short. */
+"carplay.updateIOS" = "Mettez iOS à jour pour utiliser Conduit dans CarPlay";
+"carplay.requiresIOS" = "CarPlay nécessite iOS 26.4";
+"carplay.starting" = "Conduit démarre";
+"carplay.startingShort" = "Démarrage";
+"carplay.listening" = "Conduit écoute";
+"carplay.listeningShort" = "Écoute";
+"carplay.paused" = "Conversation en pause";
+"carplay.pausedShort" = "En pause";
+"carplay.openOnPhone" = "Ouvrez Conduit sur l’iPhone";
+"carplay.unavailable" = "Conduit indisponible";
+"carplay.start" = "Démarrer";
+"carplay.pause" = "Pause";
+"carplay.resume" = "Reprendre";
+"carplay.end" = "Terminer";
+
+/* Native sheets and App Intents. */
+"native.pin" = "Épingler";
+"native.unpin" = "Détacher";
+"native.save" = "Enregistrer";
+"native.message" = "Message";
+"native.send" = "Envoyer";
+"native.keepServerDetails" = "Conserver les informations du serveur";
+"native.sheet.code.tab" = "Tab";
+"native.sheet.searches" = "Recherches";
+"native.sheet.sources" = "Sources";
+"appIntent.imageTooLarge" = "L’image est trop volumineuse (20 Mo maximum).";
+
+/* What the app says after a share that failed (ios/ShareExtension). */
+"share.timedOut" = "L’importation a expiré avant le chargement de toutes les pièces jointes.";
+"share.onlyFirstFiles" = "Seules les %ld premières pièces jointes partagées ont été importées.";
+"share.onlyFirstItems" = "Seuls les %ld premiers éléments partagés ont été traités.";
+"share.noStorage" = "Impossible de réserver de l’espace pour le contenu partagé.";
+"share.imageOverLimit" = "L’image partagée dépasse la taille maximale.";
+"share.imageTooLarge" = "L’image partagée est trop volumineuse pour être importée.";
+"share.attachmentFailedReason" = "Impossible d’importer la pièce jointe partagée : %@";
+"share.attachmentFailed" = "Impossible d’importer le fichier partagé.";
+"share.textTooLarge" = "Le texte partagé est trop long pour être importé.";
+"share.textUnreadable" = "Impossible de lire le texte partagé.";
+"share.urlTooLarge" = "L’URL partagée est trop longue pour être importée.";
+"share.totalOverLimit" = "Les pièces jointes partagées dépassent la taille totale maximale.";
+"share.fileOverLimit" = "Le fichier dépasse la taille maximale : %@";
+"share.fileFailed" = "Échec de l’importation : %@";

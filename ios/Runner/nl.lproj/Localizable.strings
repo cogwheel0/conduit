@@ -62,3 +62,55 @@
 "native.user" = "Gebruiker";
 "push.fallback.title" = "Conduit";
 "push.fallback.body" = "Nieuwe melding";
+
+/* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
+"Quick access to chat, camera, photos, and voice." = "Snelle toegang tot chat, camera, foto’s en spraak.";
+"Recording audio" = "Audio wordt opgenomen";
+"Recording interrupted" = "Opname onderbroken";
+"%@ seconds saved" = "Opgeslagen: %@ s";
+"Stop recording" = "Opname stoppen";
+"Recording interrupted. Open Conduit to recover the saved audio." = "Opname onderbroken. Open Conduit om de opgeslagen audio te herstellen.";
+
+/* CarPlay (ConduitCarPlaySceneDelegate.swift). Keep the short ones short. */
+"carplay.updateIOS" = "Werk iOS bij om Conduit in CarPlay te gebruiken";
+"carplay.requiresIOS" = "CarPlay vereist iOS 26.4";
+"carplay.starting" = "Conduit wordt gestart";
+"carplay.startingShort" = "Starten";
+"carplay.listening" = "Conduit luistert";
+"carplay.listeningShort" = "Luistert";
+"carplay.paused" = "Gesprek gepauzeerd";
+"carplay.pausedShort" = "Gepauzeerd";
+"carplay.openOnPhone" = "Open Conduit op de iPhone";
+"carplay.unavailable" = "Conduit niet beschikbaar";
+"carplay.start" = "Start";
+"carplay.pause" = "Pauze";
+"carplay.resume" = "Hervatten";
+"carplay.end" = "Stop";
+
+/* Native sheets and App Intents. */
+"native.pin" = "Vastpinnen";
+"native.unpin" = "Losmaken";
+"native.save" = "Opslaan";
+"native.message" = "Bericht";
+"native.send" = "Verzenden";
+"native.keepServerDetails" = "Servergegevens bewaren";
+"native.sheet.code.tab" = "Tab";
+"native.sheet.searches" = "Zoekopdrachten";
+"native.sheet.sources" = "Bronnen";
+"appIntent.imageTooLarge" = "De afbeelding is te groot (maximaal 20 MB).";
+
+/* What the app says after a share that failed (ios/ShareExtension). */
+"share.timedOut" = "De import duurde te lang; niet alle bijlagen zijn geladen.";
+"share.onlyFirstFiles" = "Alleen de eerste %ld gedeelde bijlagen zijn geïmporteerd.";
+"share.onlyFirstItems" = "Alleen de eerste %ld gedeelde items zijn verwerkt.";
+"share.noStorage" = "Er kon geen opslag worden gereserveerd voor de gedeelde inhoud.";
+"share.imageOverLimit" = "De gedeelde afbeelding is groter dan de limiet.";
+"share.imageTooLarge" = "De gedeelde afbeelding is te groot om te importeren.";
+"share.attachmentFailedReason" = "Gedeelde bijlage kon niet worden geïmporteerd: %@";
+"share.attachmentFailed" = "Het gedeelde bestand kon niet worden geïmporteerd.";
+"share.textTooLarge" = "De gedeelde tekst is te lang om te importeren.";
+"share.textUnreadable" = "De gedeelde tekst kon niet worden gelezen.";
+"share.urlTooLarge" = "De gedeelde URL is te lang om te importeren.";
+"share.totalOverLimit" = "De gedeelde bijlagen zijn samen groter dan de limiet.";
+"share.fileOverLimit" = "Bestand is groter dan de limiet: %@";
+"share.fileFailed" = "Importeren mislukt: %@";

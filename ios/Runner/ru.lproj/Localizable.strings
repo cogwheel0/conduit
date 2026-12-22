@@ -62,3 +62,55 @@
 "native.user" = "Пользователь";
 "push.fallback.title" = "Conduit";
 "push.fallback.body" = "Новое уведомление";
+
+/* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
+"Quick access to chat, camera, photos, and voice." = "Быстрый доступ к чату, камере, фото и голосу.";
+"Recording audio" = "Идёт запись аудио";
+"Recording interrupted" = "Запись прервана";
+"%@ seconds saved" = "Сохранено: %@ с";
+"Stop recording" = "Остановить запись";
+"Recording interrupted. Open Conduit to recover the saved audio." = "Запись прервана. Откройте Conduit, чтобы восстановить сохранённое аудио.";
+
+/* CarPlay (ConduitCarPlaySceneDelegate.swift). Keep the short ones short. */
+"carplay.updateIOS" = "Обновите iOS, чтобы использовать Conduit в CarPlay";
+"carplay.requiresIOS" = "Для CarPlay нужна iOS 26.4";
+"carplay.starting" = "Conduit запускается";
+"carplay.startingShort" = "Запуск";
+"carplay.listening" = "Conduit слушает";
+"carplay.listeningShort" = "Слушаю";
+"carplay.paused" = "Разговор на паузе";
+"carplay.pausedShort" = "Пауза";
+"carplay.openOnPhone" = "Откройте Conduit на iPhone";
+"carplay.unavailable" = "Conduit недоступен";
+"carplay.start" = "Начать";
+"carplay.pause" = "Пауза";
+"carplay.resume" = "Продолжить";
+"carplay.end" = "Завершить";
+
+/* Native sheets and App Intents. */
+"native.pin" = "Закрепить";
+"native.unpin" = "Открепить";
+"native.save" = "Сохранить";
+"native.message" = "Сообщение";
+"native.send" = "Отправить";
+"native.keepServerDetails" = "Сохранить данные сервера";
+"native.sheet.code.tab" = "Tab";
+"native.sheet.searches" = "Поисковые запросы";
+"native.sheet.sources" = "Источники";
+"appIntent.imageTooLarge" = "Изображение слишком большое (не более 20 МБ).";
+
+/* What the app says after a share that failed (ios/ShareExtension). */
+"share.timedOut" = "Время импорта истекло до загрузки всех вложений.";
+"share.onlyFirstFiles" = "Импортированы только первые вложения (не более %ld).";
+"share.onlyFirstItems" = "Обработаны только первые объекты (не более %ld).";
+"share.noStorage" = "Не удалось выделить место для переданного содержимого.";
+"share.imageOverLimit" = "Переданное изображение превышает допустимый размер.";
+"share.imageTooLarge" = "Переданное изображение слишком большое для импорта.";
+"share.attachmentFailedReason" = "Не удалось импортировать вложение: %@";
+"share.attachmentFailed" = "Не удалось импортировать переданный файл.";
+"share.textTooLarge" = "Переданный текст слишком длинный для импорта.";
+"share.textUnreadable" = "Не удалось прочитать переданный текст.";
+"share.urlTooLarge" = "Переданный URL слишком длинный для импорта.";
+"share.totalOverLimit" = "Вложения превышают допустимый общий размер.";
+"share.fileOverLimit" = "Файл превышает допустимый размер: %@";
+"share.fileFailed" = "Не удалось импортировать: %@";

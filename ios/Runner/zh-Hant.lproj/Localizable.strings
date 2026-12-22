@@ -62,3 +62,55 @@
 "native.user" = "使用者";
 "push.fallback.title" = "Conduit";
 "push.fallback.body" = "新通知";
+
+/* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
+"Quick access to chat, camera, photos, and voice." = "快速使用聊天、相機、照片和語音。";
+"Recording audio" = "正在錄音";
+"Recording interrupted" = "錄音已中斷";
+"%@ seconds saved" = "已儲存 %@ 秒";
+"Stop recording" = "停止錄音";
+"Recording interrupted. Open Conduit to recover the saved audio." = "錄音已中斷。開啟 Conduit 以復原已儲存的音訊。";
+
+/* CarPlay (ConduitCarPlaySceneDelegate.swift). Keep the short ones short. */
+"carplay.updateIOS" = "請更新 iOS 以在 CarPlay 中使用 Conduit";
+"carplay.requiresIOS" = "CarPlay 需要 iOS 26.4";
+"carplay.starting" = "Conduit 正在啟動";
+"carplay.startingShort" = "正在啟動";
+"carplay.listening" = "Conduit 正在聆聽";
+"carplay.listeningShort" = "正在聆聽";
+"carplay.paused" = "對話已暫停";
+"carplay.pausedShort" = "已暫停";
+"carplay.openOnPhone" = "請在 iPhone 上開啟 Conduit";
+"carplay.unavailable" = "Conduit 無法使用";
+"carplay.start" = "開始";
+"carplay.pause" = "暫停";
+"carplay.resume" = "繼續";
+"carplay.end" = "結束";
+
+/* Native sheets and App Intents. */
+"native.pin" = "置頂";
+"native.unpin" = "取消置頂";
+"native.save" = "保存";
+"native.message" = "訊息";
+"native.send" = "發送";
+"native.keepServerDetails" = "保留伺服器資訊";
+"native.sheet.code.tab" = "Tab";
+"native.sheet.searches" = "搜尋";
+"native.sheet.sources" = "來源";
+"appIntent.imageTooLarge" = "圖片過大（最大 20 MB）。";
+
+/* What the app says after a share that failed (ios/ShareExtension). */
+"share.timedOut" = "匯入逾時，部分附件尚未載入完成。";
+"share.onlyFirstFiles" = "僅匯入了前 %ld 個分享的附件。";
+"share.onlyFirstItems" = "僅處理了前 %ld 個分享的項目。";
+"share.noStorage" = "無法為分享內容保留儲存空間。";
+"share.imageOverLimit" = "分享的圖片超過大小限制。";
+"share.imageTooLarge" = "分享的圖片過大，無法匯入。";
+"share.attachmentFailedReason" = "無法匯入分享的附件：%@";
+"share.attachmentFailed" = "無法匯入分享的檔案。";
+"share.textTooLarge" = "分享的文字過長，無法匯入。";
+"share.textUnreadable" = "無法讀取分享的文字。";
+"share.urlTooLarge" = "分享的 URL 過長，無法匯入。";
+"share.totalOverLimit" = "分享的附件超過總大小限制。";
+"share.fileOverLimit" = "檔案超過大小限制：%@";
+"share.fileFailed" = "無法匯入：%@";

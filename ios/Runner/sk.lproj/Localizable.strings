@@ -62,3 +62,55 @@
 "native.user" = "Používateľ";
 "push.fallback.title" = "Conduit";
 "push.fallback.body" = "Nové upozornenie";
+
+/* The home screen widget and the recording on the Lock Screen (ios/ConduitWidget). */
+"Quick access to chat, camera, photos, and voice." = "Rýchly prístup k chatu, fotoaparátu, fotkám a hlasu.";
+"Recording audio" = "Nahráva sa zvuk";
+"Recording interrupted" = "Nahrávanie prerušené";
+"%@ seconds saved" = "Uložené: %@ s";
+"Stop recording" = "Zastaviť nahrávanie";
+"Recording interrupted. Open Conduit to recover the saved audio." = "Nahrávanie bolo prerušené. Otvorte Conduit a obnovte uložený zvuk.";
+
+/* CarPlay (ConduitCarPlaySceneDelegate.swift). Keep the short ones short. */
+"carplay.updateIOS" = "Ak chcete používať Conduit v CarPlay, aktualizujte iOS";
+"carplay.requiresIOS" = "CarPlay vyžaduje iOS 26.4";
+"carplay.starting" = "Conduit sa spúšťa";
+"carplay.startingShort" = "Spúšťanie";
+"carplay.listening" = "Conduit počúva";
+"carplay.listeningShort" = "Počúvam";
+"carplay.paused" = "Konverzácia je pozastavená";
+"carplay.pausedShort" = "Pozastavené";
+"carplay.openOnPhone" = "Otvorte Conduit na iPhone";
+"carplay.unavailable" = "Conduit nie je k dispozícii";
+"carplay.start" = "Spustiť";
+"carplay.pause" = "Pozastaviť";
+"carplay.resume" = "Pokračovať";
+"carplay.end" = "Ukončiť";
+
+/* Native sheets and App Intents. */
+"native.pin" = "Pripnúť";
+"native.unpin" = "Odopnúť";
+"native.save" = "Uložiť";
+"native.message" = "Správa";
+"native.send" = "Odoslať";
+"native.keepServerDetails" = "Ponechať údaje o serveri";
+"native.sheet.code.tab" = "Tab";
+"native.sheet.searches" = "Vyhľadávania";
+"native.sheet.sources" = "Zdroje";
+"appIntent.imageTooLarge" = "Obrázok je príliš veľký (maximum je 20 MB).";
+
+/* What the app says after a share that failed (ios/ShareExtension). */
+"share.timedOut" = "Čas importu vypršal skôr, ako sa načítali všetky prílohy.";
+"share.onlyFirstFiles" = "Počet importovaných zdieľaných príloh: %ld. Ďalšie sa do limitu nezmestili.";
+"share.onlyFirstItems" = "Počet spracovaných zdieľaných položiek: %ld. Ďalšie sa do limitu nezmestili.";
+"share.noStorage" = "Pre zdieľaný obsah sa nepodarilo vyhradiť úložisko.";
+"share.imageOverLimit" = "Zdieľaný obrázok prekračuje limit veľkosti.";
+"share.imageTooLarge" = "Zdieľaný obrázok je na import príliš veľký.";
+"share.attachmentFailedReason" = "Zdieľanú prílohu sa nepodarilo importovať: %@";
+"share.attachmentFailed" = "Zdieľaný súbor sa nepodarilo importovať.";
+"share.textTooLarge" = "Zdieľaný text je na import príliš dlhý.";
+"share.textUnreadable" = "Zdieľaný text sa nepodarilo prečítať.";
+"share.urlTooLarge" = "Zdieľaná adresa URL je na import príliš dlhá.";
+"share.totalOverLimit" = "Zdieľané prílohy prekračujú celkový limit veľkosti.";
+"share.fileOverLimit" = "Súbor prekračuje limit veľkosti: %@";
+"share.fileFailed" = "Import zlyhal: %@";

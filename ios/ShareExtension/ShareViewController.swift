@@ -15,6 +15,13 @@ private let maxSharedTextBytes = nativeShareMaximumTextBytes
 private let maxSharedUrlBytes = nativeShareMaximumURLBytes
 private let preferredFileNameTimeout: TimeInterval = 2
 private let linkedImageAddressTimeout: TimeInterval = 2
+
+/// A text from the app's Localizable.strings, which this target carries too.
+private func shareLocalized(_ key: String, _ english: String, _ arguments: CVarArg...) -> String {
+  let text = NSLocalizedString(key, value: english, comment: "")
+  return arguments.isEmpty ? text : String(format: text, arguments: arguments)
+}
+
 final class ShareLoadDeadline {
   private let lock = NSLock()
   private var active = true
@@ -176,7 +183,7 @@ final class ShareViewController: UIViewController {
     guard loadWatchdog == nil else { return }
     let watchdog = DispatchWorkItem { [weak self] in
       guard let self, loadDeadline.isActive else { return }
-      recordImportError("Share import timed out before every attachment finished loading.")
+      recordImportError(shareLocalized("share.timedOut", "Share import timed out before every attachment finished loading."))
       completeShareLoading()
     }
     loadWatchdog = watchdog
@@ -290,10 +297,10 @@ final class ShareViewController: UIViewController {
     }
     expectedImportFileCount = fileBackedCount
     if discoveredFileBackedCount > fileBackedCount {
-      recordImportError("Only the first \(maxSharedFileCount) shared attachments were imported.")
+      recordImportError(shareLocalized("share.onlyFirstFiles", "Only the first %ld shared attachments were imported.", maxSharedFileCount))
     }
     if skippedForItemLimit {
-      recordImportError("Only the first \(maxSharedItemCount) shared items were processed.")
+      recordImportError(shareLocalized("share.onlyFirstItems", "Only the first %ld shared items were processed.", maxSharedItemCount))
     }
     startLoadWatchdog(
       interval: nativeShareLoadWatchdogInterval(
@@ -302,7 +309,7 @@ final class ShareViewController: UIViewController {
       )
     )
     guard let statusJSON = shareImportStatusJSON(isInProgress: true) else {
-      recordImportError("Unable to reserve durable storage for this share.")
+      recordImportError(shareLocalized("share.noStorage", "Unable to reserve durable storage for this share."))
       DispatchQueue.main.async(execute: completion)
       return
     }
@@ -328,7 +335,7 @@ final class ShareViewController: UIViewController {
           return
         }
         guard reserved else {
-          recordImportError("Unable to reserve durable storage for this share.")
+          recordImportError(shareLocalized("share.noStorage", "Unable to reserve durable storage for this share."))
           completion()
           return
         }
@@ -545,7 +552,7 @@ final class ShareViewController: UIViewController {
       // a keyed archive under an image name. Its pixels need the item itself.
       if let size = fileSize(url),
          size > min(maxSharedImageBytes, remainingAggregateBytes()) {
-        recordImportError("The shared image exceeds the share import size limit.")
+        recordImportError(shareLocalized("share.imageOverLimit", "The shared image exceeds the share import size limit."))
         completion()
         return
       }
@@ -590,7 +597,7 @@ final class ShareViewController: UIViewController {
           image,
           typeIdentifier: identifier
         ) else {
-          recordImportError("The shared image is too large to import.")
+          recordImportError(shareLocalized("share.imageTooLarge", "The shared image is too large to import."))
           return
         }
         encoded = result
@@ -630,10 +637,10 @@ final class ShareViewController: UIViewController {
   private func recordFileBackedLoadError(_ error: Error?) {
     if let error {
       recordImportError(
-        "Could not import shared attachment: \(error.localizedDescription)"
+        shareLocalized("share.attachmentFailedReason", "Could not import shared attachment: %@", error.localizedDescription)
       )
     } else {
-      recordImportError("Could not import shared file attachment.")
+      recordImportError(shareLocalized("share.attachmentFailed", "Could not import shared file attachment."))
     }
   }
 
@@ -648,7 +655,7 @@ final class ShareViewController: UIViewController {
       guard let self else { return }
       guard loadDeadline.isActive else { return }
       if let error {
-        recordImportError("Could not import shared attachment: \(error.localizedDescription)")
+        recordImportError(shareLocalized("share.attachmentFailedReason", "Could not import shared attachment: %@", error.localizedDescription))
         return
       }
       handleLoadedItem(
@@ -738,7 +745,7 @@ final class ShareViewController: UIViewController {
     case .text:
       if let text = data as? String {
         guard text.utf8.count <= maxSharedTextBytes else {
-          recordImportError("Shared text is too large to import.")
+          recordImportError(shareLocalized("share.textTooLarge", "Shared text is too large to import."))
           return
         }
         appendMedia(
@@ -747,11 +754,11 @@ final class ShareViewController: UIViewController {
         )
       } else if let textData = data as? Data {
         guard textData.count <= maxSharedTextBytes else {
-          recordImportError("Shared text is too large to import.")
+          recordImportError(shareLocalized("share.textTooLarge", "Shared text is too large to import."))
           return
         }
         guard let text = String(data: textData, encoding: .utf8) else {
-          recordImportError("Shared text could not be decoded.")
+          recordImportError(shareLocalized("share.textUnreadable", "Shared text could not be decoded."))
           return
         }
         appendMedia(
@@ -762,13 +769,13 @@ final class ShareViewController: UIViewController {
     case .url:
       if let url = data as? URL {
         guard url.absoluteString.utf8.count <= maxSharedUrlBytes else {
-          recordImportError("Shared URL is too large to import.")
+          recordImportError(shareLocalized("share.urlTooLarge", "Shared URL is too large to import."))
           return
         }
         appendMedia(SharedMediaFile(value: url.absoluteString, type: type), ordinal: ordinal)
       } else if let text = data as? String {
         guard text.utf8.count <= maxSharedUrlBytes else {
-          recordImportError("Shared URL is too large to import.")
+          recordImportError(shareLocalized("share.urlTooLarge", "Shared URL is too large to import."))
           return
         }
         appendMedia(SharedMediaFile(value: text, type: type), ordinal: ordinal)
@@ -799,11 +806,11 @@ final class ShareViewController: UIViewController {
     let remaining = remainingAggregateBytes()
     let allowedBytes = min(maxBytes, remaining)
     guard allowedBytes > 0 else {
-      recordImportError("The shared attachments exceed the total import size limit.")
+      recordImportError(shareLocalized("share.totalOverLimit", "The shared attachments exceed the total import size limit."))
       return
     }
     if let size = fileSize(sourceURL), size > allowedBytes {
-      recordImportError("\(name) exceeds the share import size limit.")
+      recordImportError(shareLocalized("share.fileOverLimit", "%@ exceeds the share import size limit.", name))
       return
     }
     guard let destinationURL = destinationURL(
@@ -820,7 +827,7 @@ final class ShareViewController: UIViewController {
       }
     ) else {
       guard loadDeadline.isActive else { return }
-      recordImportError("Could not import \(name).")
+      recordImportError(shareLocalized("share.fileFailed", "Could not import %@.", name))
       return
     }
 
@@ -874,7 +881,7 @@ final class ShareViewController: UIViewController {
       )
       try data.write(to: sourceURL)
     } catch {
-      recordImportError("Could not import \(originalName).")
+      recordImportError(shareLocalized("share.fileFailed", "Could not import %@.", originalName))
       return
     }
     stageFile(
