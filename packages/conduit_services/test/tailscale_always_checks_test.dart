@@ -17,19 +17,7 @@ import 'package:conduit_services/src/tailscale_refusal_error.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
-
-/// Every client's connections, noted and never made.
-final class _Dials extends HttpOverrides {
-  final List<String> dialed = [];
-
-  @override
-  HttpClient createHttpClient(SecurityContext? context) =>
-      super.createHttpClient(context)
-        ..connectionFactory = (uri, proxyHost, proxyPort) {
-          dialed.add(uri.host);
-          return Future.error(const SocketException('test stops here'));
-        };
-}
+import 'support/dials.dart';
 
 void main() {
   late Directory temporary;
@@ -37,7 +25,7 @@ void main() {
   late HermesService hermes;
   late HermesAdminService admin;
   late DirectService direct;
-  late _Dials dials;
+  late Dials dials;
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('tailscale-always-test');
@@ -65,7 +53,7 @@ void main() {
       status: const TailscaleStatus(state: TailscaleConnectionState.needsLogin),
     );
     addTearDown(TailscaleRouter.instance.reset);
-    dials = _Dials();
+    dials = Dials();
   });
 
   Future<T> call<T>(Future<T> Function() run) => HttpOverrides.runZoned(
