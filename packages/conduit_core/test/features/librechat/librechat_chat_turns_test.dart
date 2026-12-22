@@ -49,6 +49,8 @@ import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/scripted_librechat_chat.dart';
+
 const _root = '00000000-0000-0000-0000-000000000000';
 
 final class _Preferred extends PreferredBackendController {
@@ -77,167 +79,6 @@ final class _PageRef {
   T read<T>(ProviderListenable<T> provider) {
     if (closed) throw StateError('The page has closed.');
     return _container.read(provider);
-  }
-}
-
-/// LibreChat's generation routes, scripted: each start is recorded and
-/// answered from [startAnswers] (else "started"), and each subscription gets
-/// a stream the test writes frames into.
-final class _ScriptedChat {
-  _ScriptedChat(this.fake) {
-    fake
-      ..on('POST', '/api/agents/chat/([^/]+)', (request, match) {
-        final body = Map<String, dynamic>.from(request.data as Map);
-        starts.add(body);
-        if (startAnswers.isNotEmpty) return startAnswers.removeAt(0)(body);
-        final id = body['conversationId'] as String? ?? newConversationId;
-        return FakeLibreChatResponse.json({
-          'streamId': id,
-          'conversationId': id,
-          'generationCreatedAt': 42,
-          'status': 'started',
-        });
-      })
-      ..on('POST', '/api/agents/chat/abort', (request, match) async {
-        aborts.add(Map<String, dynamic>.from(request.data as Map));
-        _abortSeen.add(null);
-        await abortHold?.future;
-        emit({
-          'final': true,
-          'aborted': true,
-          'responseMessage': {
-            'messageId': lastResponseId,
-            'content': [
-              {'type': 'text', 'text': 'Stopped here'},
-            ],
-          },
-        });
-        end();
-        return FakeLibreChatResponse.json({'success': true});
-      })
-      ..on(
-        'GET',
-        '/api/agents/chat/status/(.+)',
-        (request, match) => FakeLibreChatResponse.json({'active': false}),
-      )
-      ..on('GET', '/api/agents/chat/stream/(.+)', (request, match) {
-        final controller = StreamController<Uint8List>();
-        streams.add(controller);
-        _streamOpened.add(null);
-        return FakeLibreChatResponse(
-          200,
-          contentType: 'text/event-stream',
-          stream: controller.stream,
-        );
-      })
-      ..on(
-        'GET',
-        '/api/endpoints',
-        (request, match) => FakeLibreChatResponse.json({
-          'Ollama': {
-            'order': 1,
-            'type': 'custom',
-            'modelDisplayLabel': 'Ollama',
-          },
-        }),
-      )
-      ..on(
-        'GET',
-        '/api/models',
-        (request, match) => FakeLibreChatResponse.json({
-          'Ollama': ['llama3.2'],
-        }),
-      )
-      ..on(
-        'GET',
-        '/api/agents',
-        (request, match) =>
-            FakeLibreChatResponse.json({'data': <Object>[], 'has_more': false}),
-      );
-  }
-
-  final FakeLibreChatServer fake;
-  final List<Map<String, dynamic>> starts = <Map<String, dynamic>>[];
-  final List<Map<String, dynamic>> aborts = <Map<String, dynamic>>[];
-
-  /// Holds the server's answer to an abort, and its aborted frame, until it
-  /// completes.
-  Completer<void>? abortHold;
-
-  final _streamOpened = StreamController<void>.broadcast(sync: true);
-  final _abortSeen = StreamController<void>.broadcast(sync: true);
-
-  /// The next reply stream the server opens.
-  Future<void> get nextStream => _streamOpened.stream.first;
-
-  /// The next abort the server is asked for.
-  Future<void> get nextAbort => _abortSeen.stream.first;
-  final List<StreamController<Uint8List>> streams =
-      <StreamController<Uint8List>>[];
-  final List<FakeLibreChatResponse Function(Map<String, dynamic>)>
-  startAnswers = <FakeLibreChatResponse Function(Map<String, dynamic>)>[];
-  String newConversationId = 'conv-new';
-  String lastResponseId = 'a-srv';
-
-  void emit(Map<String, dynamic> json) => emitOn(streams.last, json);
-
-  /// Sends [json] on [stream] alone, one of several following a reply.
-  void emitOn(StreamController<Uint8List> stream, Map<String, dynamic> json) =>
-      stream.add(
-        Uint8List.fromList(
-          utf8.encode('event: message\ndata: ${jsonEncode(json)}\n\n'),
-        ),
-      );
-
-  void end() {
-    if (!streams.last.isClosed) unawaited(streams.last.close());
-  }
-
-  void created(String userId, String text, {String parent = _root}) => emit({
-    'created': true,
-    'message': {
-      'messageId': userId,
-      'parentMessageId': parent,
-      'text': text,
-      'isCreatedByUser': true,
-    },
-  });
-
-  void text(String responseId, String chunk, {String step = 'step-text'}) {
-    lastResponseId = responseId;
-    emit({
-      'event': 'on_run_step',
-      'data': {
-        'id': step,
-        'runId': responseId,
-        'index': 0,
-        'stepDetails': {'type': 'message_creation'},
-      },
-    });
-    emit({
-      'event': 'on_message_delta',
-      'data': {
-        'id': step,
-        'delta': {
-          'content': [
-            {'type': 'text', 'text': chunk},
-          ],
-        },
-      },
-    });
-  }
-
-  void finish(String responseId, String full) {
-    emit({
-      'final': true,
-      'responseMessage': {
-        'messageId': responseId,
-        'content': [
-          {'type': 'text', 'text': full},
-        ],
-      },
-    });
-    end();
   }
 }
 
@@ -360,6 +201,9 @@ Future<void> _until(bool Function() condition) async {
   fail('Condition never held. ${_describeChat?.call() ?? ''}');
 }
 
+/// Stands for all a saved reply shows, in the table of what one ends with.
+const _saved = '(saved)';
+
 Map<String, dynamic> _message(
   String id,
   String text, {
@@ -380,7 +224,7 @@ Map<String, dynamic> _message(
 void main() {
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   late FakeLibreChatServer fake;
-  late _ScriptedChat chat;
+  late ScriptedLibreChat chat;
   late AppDatabase libreChatDb;
   late AppDatabase owuiDb;
   late AppDatabase directDb;
@@ -402,7 +246,7 @@ void main() {
     PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
     await PreferencesStore.ensureInitialized();
     fake = FakeLibreChatServer()..addUser();
-    chat = _ScriptedChat(fake);
+    chat = ScriptedLibreChat(fake);
     sleeps = <Duration>[];
     sleepGate = null;
     onSleep = null;
@@ -1535,6 +1379,154 @@ void main() {
     chat.finish('a-live', 'Partial answer, done');
     await _until(() => !visible().last.isStreaming);
     check(visible().last.content).equals('Partial answer, done');
+  });
+
+  // What a reopened reply shows while it runs, and what it ends with. The
+  // saved one ([_saved]) gives way as a whole, once the live parts have
+  // something to show, and to a final reply whatever that says.
+  group('a reply saved with reasoning', () {
+    const user = {'messageId': 'u-live', 'text': 'Still going?'};
+    Map<String, dynamic> snapshot(List<Object>? parts, {bool named = true}) => {
+      'sync': true,
+      'resumeState': {
+        if (named) 'responseMessageId': 'a-live',
+        'userMessage': user,
+        'aggregatedContent': ?parts,
+      },
+    };
+    Map<String, dynamic> ending(List<Object>? parts, {bool aborted = false}) =>
+        {
+          'final': true,
+          'aborted': aborted,
+          'responseMessage': parts == null
+              ? null
+              : {'messageId': 'a-live', 'content': parts},
+        };
+    const agent = {
+      'event': 'on_agent_update',
+      'data': {
+        'agent_update': {'index': 0, 'agentId': 'agent-1'},
+      },
+    };
+    const reconcile = {'final': true, 'reconcile': true};
+    const failed = {'error': 'Model unavailable'};
+    const text = {'type': 'text', 'text': 'Anew'};
+    const blank = {'type': 'text', 'text': '  \n'};
+    const thought = {'type': 'think', 'think': 'On reflection'};
+    const thinking = {'type': 'think', 'think': ''};
+    const tool = {
+      'type': 'tool_call',
+      'tool_call': {'id': 'call-1', 'name': 'look_up', 'args': '{}'},
+    };
+    const question = {
+      'type': 'tool_call',
+      'tool_call': {'id': 'call-2', 'name': 'ask_user', 'args': '{}'},
+    };
+    final only = snapshot(null);
+    final unnamed = snapshot([], named: false);
+
+    // A text the reply holds: [_saved] for all of the saved one, '' for none.
+    for (final (label, told, live, end, ended)
+        in <
+          (
+            String,
+            List<Map<String, dynamic>>,
+            String,
+            Map<String, dynamic>,
+            String,
+          )
+        >[
+          ('only named', [only], _saved, reconcile, _saved),
+          ('only named, then stopped', [only], _saved, ending(null, aborted: true), _saved),
+          ('only named, then failed', [only], _saved, failed, _saved),
+          ('only named, then empty', [only], _saved, ending([]), ''),
+          ('only named, then stopped empty', [only], _saved, ending([], aborted: true), ''),
+          ('only named, then blank', [only], _saved, ending([blank]), ''),
+          ('told its agent', [only, agent], _saved, reconcile, _saved),
+          ('told a blank text', [snapshot([blank])], _saved, reconcile, _saved),
+          ('told of thinking yet to say anything', [snapshot([thinking])], _saved, failed, _saved),
+          ('told only an open question', [snapshot([question])], _saved, reconcile, _saved),
+          ('told a text', [snapshot([text])], 'Anew', reconcile, 'Anew'),
+          ('told a text, then stopped', [snapshot([text])], 'Anew', ending(null, aborted: true), 'Anew'),
+          ('told a text, then empty', [snapshot([text])], 'Anew', ending([]), ''),
+          ('told a text, then stopped empty', [snapshot([text])], 'Anew', ending([], aborted: true), ''),
+          ('told reasoning', [snapshot([thought])], 'On reflection', reconcile, 'On reflection'),
+          ('told a tool step', [snapshot([tool])], 'look_up', reconcile, 'look_up'),
+          ('told its agent before its name, then a text', [unnamed, agent, snapshot([text])], 'Anew', reconcile, 'Anew'),
+          ('told a text before its name', [snapshot([text], named: false), only], 'Anew', reconcile, 'Anew'),
+        ]) {
+      test(label, () async {
+        fake.addConversation(
+          'conv-live',
+          title: 'Live',
+          messageList: [
+            _message('u-live', 'Still going?', user: true),
+            {
+              ..._message('a-live', 'Partial', user: false, parent: 'u-live'),
+              'content': [
+                {'type': 'think', 'think': 'Let me see'},
+                {'type': 'text', 'text': 'Partial'},
+              ],
+            },
+          ],
+        );
+        statusOfLive();
+        final completion = container.read(libreChatTurnCompletionsProvider).first;
+        final opened = chat.nextStream;
+        await open('conv-live');
+        final saved = visible().last;
+        check(jsonEncode(saved.output)).contains('Let me see');
+        await opened;
+
+        void holds(String content, ChatMessage message, String expected) {
+          if (expected == _saved) {
+            check(content).equals(saved.content);
+            check(message.output).isNotNull().deepEquals(saved.output!);
+            return;
+          }
+          final all = '$content ${jsonEncode(message.output ?? const [])}';
+          check(all).not((it) => it.contains('Let me see'));
+          check(all).not((it) => it.contains('Partial'));
+          if (expected.isEmpty) {
+            check(content).isEmpty();
+            check(message.output ?? const []).isEmpty();
+          } else {
+            check(content).contains(expected);
+          }
+        }
+
+        told.forEach(chat.emit);
+        await pumpEventQueue();
+        check(visible().map((message) => message.id))
+            .deepEquals(['u-live', 'a-live']);
+        check(visible().last.isStreaming).isTrue();
+        holds(shown(), visible().last, live);
+        // The live answer is all in its text until it ends, as in any stream.
+        if (live != _saved) check(visible().last.output).isNull();
+        // Left and opened again, it shows the same.
+        final conversation = active();
+        container.read(activeConversationProvider.notifier).set(null);
+        await pumpEventQueue();
+        container.read(activeConversationProvider.notifier).set(conversation);
+        await pumpEventQueue();
+        holds(shown(), visible().last, live);
+
+        if (identical(end, failed)) {
+          chat.streams.last.add(
+            Uint8List.fromList(
+              utf8.encode('event: error\ndata: ${jsonEncode(end)}\n\n'),
+            ),
+          );
+        } else {
+          chat.emit(end);
+        }
+        chat.end();
+        final reply = (await completion).message;
+        holds(reply.content, reply, ended);
+        holds(visible().last.content, visible().last, ended);
+        check(visible().last.isStreaming).isFalse();
+      });
+    }
   });
 
   test('a refused start shows the server\'s reason', () async {

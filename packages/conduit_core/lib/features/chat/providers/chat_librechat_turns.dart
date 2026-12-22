@@ -951,6 +951,20 @@ Future<void> _runLibreChatTurn(
     );
   }
 
+  // The reply's parts as the stream last reported them: re-read as ended
+  // once the run settles, so a tool cut short stops showing as running.
+  // Null while a saved reply stands: it gives way as a whole, once the parts
+  // hold something that lasts (the agent's name, blank text, a thought yet to
+  // say anything and an open question, which has its own card, do not), and
+  // the parts are the whole answer from then on.
+  List<Map<String, dynamic>>? lastParts;
+  bool holdsAnswer(List<Map<String, dynamic>>? parts) =>
+      parts != null &&
+      LibreChatMessageMapper.outputItems(parts).isNotEmpty &&
+      parseOpenWebUIStructuredOutput(
+        LibreChatMessageMapper.outputItems(parts, inProgress: true),
+      ).isNotEmpty;
+
   void confirmAssistant(String? serverId) {
     if (serverId == null ||
         serverId.isEmpty ||
@@ -982,15 +996,18 @@ Future<void> _runLibreChatTurn(
     }
     // The history the chat opened with already shows the reply (one
     // followed after reopening the chat): that row becomes the live reply,
-    // with its saved text until the run has some, and the placeholder goes.
+    // with its saved text, reasoning and tools until the run has some, and
+    // the placeholder goes.
     final live = run.assistant!;
+    final answered = holdsAnswer(lastParts);
+    if (!answered) lastParts = null;
     // A pause told first (a resumed run replays it before its progress) is
     // the live reply's: the saved row lacks it, and it would have no card.
     final pause = run.pendingAction;
     run.assistant = _withoutPending(
       existing.copyWith(
-        content: live.content.isEmpty ? existing.content : live.content,
-        output: live.output,
+        content: answered ? live.content : existing.content,
+        output: answered ? null : existing.output,
         isStreaming: live.isStreaming,
         metadata: pause == null
             ? existing.metadata
@@ -1005,14 +1022,19 @@ Future<void> _runLibreChatTurn(
       ..updateMessageById(serverId, (_) => run.assistant!);
   }
 
-  // The reply's parts as the stream last reported them: re-read as ended
-  // once the run settles, so a tool cut short stops showing as running.
-  List<Map<String, dynamic>>? lastParts;
-
   void progress(LibreChatTurnProgress update) {
     confirmAssistant(update.responseMessageId);
     materialize();
     if (update.parts.isEmpty) return;
+    if (lastParts == null) {
+      final shown = run.assistant!;
+      if ((shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty) &&
+          !holdsAnswer(update.parts)) {
+        return;
+      }
+      // The live answer is all in its text until it ends.
+      updateAssistant((message) => message.copyWith(output: null));
+    }
     lastParts = update.parts;
     final items = LibreChatMessageMapper.outputItems(
       update.parts,
@@ -1036,7 +1058,7 @@ Future<void> _runLibreChatTurn(
       case null:
         break;
     }
-    run.assistant = run.assistant!.copyWith(content: content, output: items);
+    run.assistant = run.assistant!.copyWith(content: content);
   }
 
   var settled = false;
@@ -1051,10 +1073,10 @@ Future<void> _runLibreChatTurn(
       projector.project(parseOpenWebUIStructuredOutput(endedItems));
     }
     final last = projector.finish();
-    if (last != null) content = last.content;
+    if (parts != null) content = last?.content ?? '';
     // A question it still waited on ends with it.
     run.assistant = _withoutPendingAction(run.assistant!).copyWith(
-      content: content,
+      content: parts == null ? run.assistant!.content : content,
       output: endedItems ?? run.assistant!.output,
       isStreaming: false,
       error: error == null
@@ -1063,8 +1085,8 @@ Future<void> _runLibreChatTurn(
     );
     if (ownerActive()) {
       final visible = notifier();
-      if (last != null) {
-        visible.replaceMessageContentById(run.assistantMessageId, last.content);
+      if (parts != null) {
+        visible.replaceMessageContentById(run.assistantMessageId, content);
       }
       visible.updateMessageById(
         run.assistantMessageId,
@@ -1153,6 +1175,15 @@ Future<void> _runLibreChatTurn(
           confirmAssistant(responseId is String ? responseId : null);
           final title = frame?.title;
           if (title != null) applyTitle(title);
+          // A final reply is the whole answer, an empty one too, stopped or
+          // not: the server saved it so.
+          final reply = frame?.responseMessage?['content'];
+          if (reply is List) {
+            lastParts = [
+              for (final part in reply)
+                if (part is Map) Map<String, dynamic>.from(part),
+            ];
+          }
           settle(announce: !lostTrack);
         case LibreChatTurnFailed(:final message):
           materialize();
@@ -1484,108 +1515,6 @@ Future<void> _regenerateLibreChatMessage(
     assistant: placeholder,
     model: model,
     replaces: previous?.id,
-  );
-}
-
-/// The pending action of the LibreChat run writing reply [messageId], or
-/// null when none waits.
-LibreChatPendingAction? libreChatPendingActionFor(
-  dynamic ref,
-  String messageId,
-) {
-  final registry =
-      ref.read(libreChatRunRegistryProvider) as LibreChatRunRegistry;
-  final run = registry.forMessage(messageId);
-  // Once Stop is pressed the pause is over, though the server still holds
-  // it until its aborted frame comes: nothing more is put to the user.
-  final action = run == null || run._stopRequested ? null : run.pendingAction;
-  return action == null ? null : LibreChatPendingAction(action);
-}
-
-/// Answers the approval or questions the LibreChat run writing reply
-/// [messageId] paused on, with [decisions] for tool calls or [answers] for
-/// questions: only for pause [actionId], the one the user saw.
-///
-/// LibreChat resumes only with the settings the turn paused with, so the
-/// body repeats the turn's own request; a turn followed after reopening its
-/// chat never sent one here, and repeats the selected model's instead.
-Future<void> resolveLibreChatPendingAction(
-  dynamic ref,
-  String messageId, String? actionId, {
-  Map<String, LibreChatToolDecisionInput>? decisions,
-  Map<String, String>? answers,
-}) async {
-  final registry =
-      ref.read(libreChatRunRegistryProvider) as LibreChatRunRegistry;
-  final streams =
-      ref.read(libreChatStreamClientProvider) as LibreChatStreamClient?;
-  final run = registry.forMessage(messageId);
-  final raw = run?.pendingAction;
-  // A run the user stopped takes no answer, though the server has not let
-  // it go yet: it would carry on past the Stop.
-  if (run == null || raw == null || streams == null || run._stopRequested ||
-      raw['actionId'] != actionId) {
-    throw StateError('The paused LibreChat reply is no longer running.');
-  }
-  final answering = run._answering;
-  if (answering != null && _sameLibreChatPause(answering.action, raw)) {
-    return answering.request;
-  }
-  final action = LibreChatPendingAction(raw);
-  final turn = run.turn.isNotEmpty
-      ? run.turn
-      : _libreChatTurnSettingsFor(
-          ref.read(selectedModelProvider) as Model?,
-          run.conversationId,
-        );
-  final body = answers != null
-      ? action.resumeWithAnswers(
-          answers: answers,
-          turn: turn,
-          generationCreatedAt: run.generationCreatedAt,
-        )
-      : action.resumeWithDecisions(
-          decisions: decisions ?? const {},
-          turn: turn,
-          generationCreatedAt: run.generationCreatedAt,
-        );
-  final request = streams.resumeAfterAction(body);
-  run._answering = (action: raw, request: request);
-  try {
-    await request;
-  } finally {
-    if (identical(run._answering?.action, raw)) run._answering = null;
-  }
-  // The reply goes on now, not when the runner tries the stream again.
-  run._endWait?.call();
-  if (!_sameLibreChatPause(run.pendingAction, raw)) return;
-  run.pendingAction = null;
-  registry._publishAwaiting();
-  final assistant = run.assistant;
-  if (assistant != null) run.assistant = _withoutPendingAction(assistant);
-  // The caller's ref may be a page's, gone if it closed during the resume;
-  // the run's registry outlives it.
-  registry._ref
-      .read(chatMessagesProvider.notifier)
-      .updateMessageById(run.assistantMessageId, _withoutPendingAction);
-}
-
-/// Whether [a] and [b] are the same pause: one map, or one `actionId` -- a
-/// reconnect's snapshot reports the pause it already had as a new map.
-bool _sameLibreChatPause(Map<String, dynamic>? a, Map<String, dynamic>? b) {
-  if (identical(a, b)) return true;
-  final id = a?['actionId'];
-  return id is String && id.isNotEmpty && id == b?['actionId'];
-}
-
-ChatMessage _withoutPendingAction(ChatMessage message) {
-  final metadata = message.metadata;
-  if (metadata == null || !metadata.containsKey(kLibreChatPendingActionKey)) {
-    return message;
-  }
-  return message.copyWith(
-    metadata: Map<String, dynamic>.of(metadata)
-      ..remove(kLibreChatPendingActionKey),
   );
 }
 
