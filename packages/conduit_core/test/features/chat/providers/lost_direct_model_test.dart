@@ -12,7 +12,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
-import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
+import 'package:conduit_core/features/chat/realtime_call/realtime_call_availability.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -239,9 +239,11 @@ void main() {
   void open(_App app, Conversation chat) =>
       app.container.read(activeConversationProvider.notifier).set(chat);
 
-  void pick(_App app, Model model) {
-    app.container.read(isManualModelSelectionProvider.notifier).set(true);
+  void pick(_App app, Model model, {bool selectFirst = false}) {
+    final manual = app.container.read(isManualModelSelectionProvider.notifier);
+    if (!selectFirst) manual.set(true);
     app.container.read(selectedModelProvider.notifier).set(model);
+    if (selectFirst) manual.set(true);
   }
 
   Model? selected(_App app) => app.container.read(selectedModelProvider);
@@ -365,9 +367,13 @@ void main() {
           await pumpEventQueue();
           open(app, _chat(localId));
           await pumpEventQueue();
-          pick(app, cloud);
-          await prepareChatTurnBackend(app.container);
-          check(selected(app)).identicalTo(cloud);
+          for (final selectFirst in [false, true]) {
+            open(app, _chat(localId, id: 'chat-$selectFirst'));
+            await pumpEventQueue();
+            pick(app, cloud, selectFirst: selectFirst);
+            await prepareChatTurnBackend(app.container);
+            check(selected(app)).identicalTo(cloud);
+          }
         },
       );
 
@@ -760,63 +766,66 @@ void main() {
         );
   });
 
-  test('a call in a chat that may not send is not admitted; one for a new '
-      'chat takes the default', () async {
-    final app = await start(signedIn: false);
-    final cloud = mint(app, 'cloud');
-    app.discovery.list([cloud]);
-    await pumpEventQueue();
-    open(app, _chat(DirectModelId.encode(kAppleOnDeviceProfileId, 'sample')));
-    await pumpEventQueue();
-    check(selected(app)).isNull();
-    final admission = Provider(
-      (ref) =>
-          (bool newChat) => resolveVoiceCallEligibility(ref, newChat: newChat),
-    );
-    final here = await app.container.read(admission)(false);
-    check(here.canStart).isFalse();
-    check(selected(app)).isNull();
-    final elsewhere = await app.container.read(admission)(true);
-    check(elsewhere.canStart).isTrue();
-    check(elsewhere.model).identicalTo(cloud);
-    check(selected(app)).isNull();
-  });
+  test(
+    'a call in the open chat has no realtime voice but its own model\'s',
+    () async {
+      final app = await start(signedIn: false);
+      final cloud = mint(app, 'cloud');
+      app.discovery.list([cloud, mint(app, 'local')]);
+      await pumpEventQueue();
+      Future<RealtimeCallBlock?> block() async =>
+          (await app.container.read(realtimeCallRouteResolverProvider)(cloud))
+              .block;
+      open(app, _chat(cloud.id));
+      await pumpEventQueue();
+      // Its own: only the voice is not set up here.
+      check(await block()).equals(RealtimeCallBlock.voiceProviderIncomplete);
+      open(app, _chat(localId, id: 'other'));
+      await pumpEventQueue();
+      check(await block()).equals(RealtimeCallBlock.unsupportedBackend);
+    },
+  );
 
-  test('a call for a new chat takes the default though the open chat has its '
-      'own model, and is refused where that has no calls', () async {
+  test('a LibreChat chat whose model is gone takes the configured default, '
+      'not the first model listed', () async {
     final libre = libreChatCatalog(
       startupConfig: const {},
       endpoints: const {
         'Sample': {'order': 0},
       },
       models: const {
-        'Sample': ['kept'],
+        'Sample': ['first', 'configured', 'gone'],
       },
-    ).single;
-    final fallback = StateProvider<Model?>((ref) => null);
+    );
+    Model named(String name) => libre.firstWhere((m) => m.id.contains(name));
     final app = await start(
       signedIn: false,
+      primary: PreferredBackend.libreChat,
       overrides: [
-        defaultModelProvider.overrideWith((ref) async => ref.watch(fallback)),
+        libreChatModelCatalogProvider.overrideWith(
+          (ref) async => [named('first'), named('configured')],
+        ),
       ],
     );
-    final cloud = mint(app, 'cloud');
-    final local = mint(app, 'local');
-    app.discovery.list([cloud, local]);
-    app.container.read(fallback.notifier).state = cloud;
-    await pumpEventQueue();
-    open(app, _chat(localId));
-    await pumpEventQueue();
-    check(selected(app)).identicalTo(local);
-    final admission = Provider(
-      (ref) =>
-          () => resolveVoiceCallEligibility(ref, newChat: true),
+    app.discovery.list(const []);
+    (app.container.read(appSettingsProvider.notifier) as _Settings).change(
+      named('configured').id,
     );
-    check((await app.container.read(admission)()).model).identicalTo(cloud);
-
-    app.container.read(fallback.notifier).state = libre;
-    check((await app.container.read(admission)()).reason)
-        .equals(VoiceCallEligibilityReason.backendUnsupported);
+    await pumpEventQueue();
+    open(
+      app,
+      withChatStorageProvenance(
+        _chat(named('gone').id),
+        ChatStorageKind.libreChat,
+      ),
+    );
+    await app.container.read(modelsProvider.notifier).refresh();
+    await pumpEventQueue();
+    final model = await chatTurnModel(
+      app.container,
+      app.container.read(activeConversationProvider),
+    );
+    check(model?.id).equals(named('configured').id);
   });
 
   test(

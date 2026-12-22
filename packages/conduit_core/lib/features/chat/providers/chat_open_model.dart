@@ -110,7 +110,9 @@ ChatModel chatModelNow(
   }
   return instead != null &&
           instead.id != id &&
-          ModelService.of(instead) == service
+          ModelService.of(instead) == service &&
+          // Its session is on another gateway, which is another service.
+          !(service.isHermes && _hermesSessionIsElsewhere((read: read)))
       ? UsesModel(instead)
       : const NoModel();
 }

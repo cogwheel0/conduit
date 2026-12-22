@@ -694,7 +694,10 @@ String? _accountlessDefaultModelId(Ref ref, Model? current) =>
     accountlessDefaultModelId(
       current: current,
       manual: current != null && _pickedElsewhere(ref),
-      open: ref.read(preferredBackendProvider) == PreferredBackend.libreChat
+      // One with a model of its own needs no default of its own.
+      open:
+          ref.read(preferredBackendProvider) == PreferredBackend.libreChat &&
+              !chatOwnsSelection(ref.container.read)
           ? ref.read(activeConversationProvider)
           : null,
       configured: ref.read(appSettingsProvider).defaultModel,

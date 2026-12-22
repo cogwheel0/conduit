@@ -29,10 +29,7 @@ class VoiceCallLauncher {
 
   Future<void> launch({required bool startNewConversation}) async {
     _refuseOpenLibreChatChat(startNewConversation);
-    final eligibility = await resolveVoiceCallEligibility(
-      _ref,
-      newChat: startNewConversation,
-    );
+    final eligibility = await resolveVoiceCallEligibility(_ref);
     if (!eligibility.canStart) {
       // Why the call can't start is meant for the user; the host words it
       // through `voiceModeErrorText`.

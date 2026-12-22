@@ -841,10 +841,12 @@ void main() {
           if (goneModel == null)
             selectedModelProvider.overrideWith(_SelectedHermesModel.new)
           else ...[
-            selectedModelProvider.overrideWithValue(null),
             modelsProvider.overrideWith(_NoModels.new),
             hermesDesktopModelsProvider.overrideWith((ref) async => const []),
-            defaultModelProvider.overrideWith((ref) async => null),
+            // What the active connection offers.
+            defaultModelProvider.overrideWith(
+              (ref) async => hermesSyntheticModel(),
+            ),
           ],
           reviewerModeProvider.overrideWithValue(false),
           webSearchEnabledProvider.overrideWith(_NoWebSearch.new),

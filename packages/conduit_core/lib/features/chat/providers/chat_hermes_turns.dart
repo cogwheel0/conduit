@@ -718,7 +718,12 @@ bool _hermesConnectionSwitchOffered(dynamic ref, Conversation? chat) {
   final onHermes = model == null
       ? ModelService.saved(savedId, chat).isHermes
       : isHermesModel(model);
-  if (!onHermes) return false;
+  return onHermes && _hermesSessionIsElsewhere(ref);
+}
+
+/// Whether the open mixed chat's session is on another saved connection than
+/// the active one.
+bool _hermesSessionIsElsewhere(dynamic ref) {
   try {
     return _hermesConnectionOwningMixedChatSession(ref) != null;
   } catch (_) {
