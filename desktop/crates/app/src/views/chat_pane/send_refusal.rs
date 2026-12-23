@@ -75,7 +75,9 @@ fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
 
 /// What the window says when the chat's `action` failed: a send in the words
 /// above, any other that a file stopped (Regenerate) by that file's reason,
-/// or one that names a `model` and no reason (the chat's is gone), else [`super::failure_text`]'s.
+/// one that needed the account's settings (Continue) by that, or one that
+/// names a `model` and no reason (the chat's is gone), else
+/// [`super::failure_text`]'s.
 pub fn action_failure_text(
     action: ChatAction,
     reason: Option<&str>,
@@ -86,6 +88,7 @@ pub fn action_failure_text(
     match (action, reason) {
         (ChatAction::Send, _) => Some(send_failure_text(args, models, l10n)),
         (_, Some("fileRefused")) => file_refusal_text(args, l10n),
+        (_, Some("settingsUnread")) => Some(l10n.settings_unread()),
         (_, None) if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
         _ => not_ready_text(reason, l10n),
     }
@@ -181,6 +184,39 @@ fn model_names(ids: Option<&str>, models: Option<&ModelList>, l10n: &L10n) -> (S
 mod tests {
     use super::*;
     use crate::stores::chat::empty_queue;
+
+    /// Continue Response refused for want of the account's settings says so;
+    /// a reason this build does not know keeps the plain words.
+    #[test]
+    fn continue_says_why_it_was_not_asked_for() {
+        let l10n = L10n::new("en");
+        let said = |reason| {
+            let args = BTreeMap::from([("reason".to_string(), String::from(reason))]);
+            action_failure_text(ChatAction::Continue, Some(reason), &args, None, &l10n)
+        };
+        assert_eq!(said("settingsUnread"), l10n.settings_unread());
+        assert_eq!(said("laterOn"), l10n.desktop_action_failed());
+    }
+
+    /// An answer that stopped retrying for the same reason says it in its
+    /// banner, in place of the general words.
+    #[test]
+    fn a_queued_answer_says_why_it_stopped() {
+        use crate::stores::chat::QueuedState;
+        use crate::views::chat::rows::queued_words;
+        let l10n = L10n::new("en");
+        let line = |error_type: Option<&str>| {
+            let queued = conduit_protocol::QueuedCompletionDto {
+                failed: true,
+                error_type: error_type.map(str::to_string),
+                ..Default::default()
+            };
+            queued_words(QueuedState::of(&queued), &l10n).1
+        };
+        assert_eq!(line(Some("settingsUnread")), l10n.settings_unread());
+        assert_eq!(line(Some("laterOn")), l10n.desktop_queued_failed_message());
+        assert_eq!(line(None), l10n.desktop_queued_failed_message());
+    }
 
     /// The core's shared cases, as the daemon carries a refusal.
     #[test]
