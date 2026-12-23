@@ -21,6 +21,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
@@ -208,28 +209,28 @@ void main() {
           addTearDown(container.dispose);
           final outcomes = <bool>[];
           late final CalendarSignInFollowUp followUp;
-          final sync = Provider<void Function()>(
+          final sync = Provider<Future<void> Function()>(
             (ref) =>
-                () => unawaited(
-                  calendarAgendaOf(
-                    ref,
-                    'acct-a',
-                    _now,
-                    _now,
-                    signInFollowUp: followUp,
-                  ).then<void>(
-                    (_) {},
-                    onError: (Object e) => outcomes.add(calendarReadRefused(e)),
-                  ),
-                ),
+                () =>
+                    calendarAgendaOf(
+                      ref,
+                      'acct-a',
+                      _now,
+                      _now,
+                      signInFollowUp: followUp,
+                    ).then<void>(
+                      (_) {},
+                      onError: (Object e) =>
+                          outcomes.add(calendarReadRefused(e)),
+                    ),
           );
           followUp = CalendarSignInFollowUp(() => container.read(sync)());
-          container.read(sync)();
+          unawaited(container.read(sync)());
 
           async.elapse(const Duration(hours: 1));
           for (var i = 0; i < later; i++) {
             check(async.pendingTimers).isEmpty();
-            container.read(sync)();
+            unawaited(container.read(sync)());
             async.elapse(const Duration(hours: 1));
           }
           check(outcomes).deepEquals(refused);
@@ -237,6 +238,21 @@ void main() {
         });
       });
     }
+
+    test('a follow-up that ends without reading the sign-in leaves the next '
+        'failure its own', () {
+      fakeAsync((async) {
+        var syncs = 0;
+        final followUp = CalendarSignInFollowUp(() async {
+          syncs++;
+        }, delays: const [Duration(seconds: 30)]);
+        for (var failure = 1; failure <= 2; failure++) {
+          followUp.failed();
+          async.elapse(const Duration(minutes: 1));
+          check(syncs).equals(failure);
+        }
+      });
+    });
   });
 
   group('calendar reminders of the active account', () {
@@ -298,7 +314,7 @@ void main() {
           text: (reminder) => (title: reminder.title, body: ''),
         ),
       );
-      followUp = CalendarSignInFollowUp(() {});
+      followUp = CalendarSignInFollowUp(() async {});
       addTearDown(followUp.dispose);
       unawaited(container.read(scheduler).sync());
       async.flushMicrotasks();
@@ -307,7 +323,7 @@ void main() {
         reading.complete();
         async.flushMicrotasks();
       }
-      if (live is _LiveApi && live.reads > 0) return 'synced';
+      if (live is _LiveApi && !live.refuses && live.reads > 0) return 'synced';
       if (port.cancelled.isNotEmpty) return 'cancelled';
       if (async.pendingTimers.isNotEmpty) return 'retry';
       return 'kept';
@@ -353,6 +369,29 @@ void main() {
       }
     }
 
+    // The live client's token was refused: what the saved sign-in says
+    // decides, unless the session is not known to have ended.
+    for (final (status, signIn, label, expected) in [
+      (AuthStatus.tokenExpired, saved, 'saved', 'kept'),
+      (AuthStatus.tokenExpired, fails, 'read failed', 'retry'),
+      (AuthStatus.tokenExpired, none, 'missing', 'cancelled'),
+      (AuthStatus.authenticated, saved, 'saved', 'cancelled'),
+    ]) {
+      test('a refused token, ${status.name}, sign-in $label: $expected', () {
+        fakeAsync((async) {
+          check(
+            syncOnce(
+              async,
+              live: _LiveApi(refuses: true),
+              status: status,
+              signIn: signIn,
+              access: true,
+            ),
+          ).equals(expected);
+        });
+      });
+    }
+
     test('a sign-in found gone after another account became active cancels '
         'nothing', () {
       fakeAsync((async) {
@@ -384,7 +423,7 @@ final class _Account extends SettledActiveAccountId {
 
 /// The live client of `acct-a`, with an empty agenda.
 final class _LiveApi extends ApiService {
-  _LiveApi()
+  _LiveApi({this.refuses = false})
     : super(
         serverConfig: const ServerConfig(
           id: 'acct-a',
@@ -395,6 +434,7 @@ final class _LiveApi extends ApiService {
         authToken: 'token-a',
       );
 
+  final bool refuses;
   int reads = 0;
 
   @override
@@ -405,6 +445,14 @@ final class _LiveApi extends ApiService {
     required ApiAuthSnapshot authSnapshot,
   }) async {
     reads++;
+    if (refuses) {
+      final options = RequestOptions(path: '/api/v1/calendar/events');
+      throw DioException.badResponse(
+        statusCode: 401,
+        requestOptions: options,
+        response: Response(requestOptions: options, statusCode: 401),
+      );
+    }
     return const [];
   }
 }

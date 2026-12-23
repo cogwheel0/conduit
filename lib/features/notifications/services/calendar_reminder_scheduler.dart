@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -130,8 +131,23 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
 
   final live = liveOpenWebUiClient(ref, accountId);
   if (live != null) {
-    if (accountId == activeId) signInFollowUp?.settled();
-    return read(live);
+    if (accountId != activeId) return read(live);
+    signInFollowUp?.settled();
+    try {
+      return await read(live);
+    } on DioException catch (error) {
+      if (error.response?.statusCode != 401 ||
+          ref.read(authStatusProvider) != AuthStatus.tokenExpired) {
+        rethrow;
+      }
+      // The token was refused, not the calendar: the saved sign-in may bring
+      // the session back.
+      stillOwned();
+      final gone = await _signInGone(ref, signInFollowUp);
+      stillOwned();
+      if (gone) rethrow;
+      throw StateError('The session may come back');
+    }
   }
   // The active account's token lives in the live client, never the vault, so
   // without one only the auth state says whether its session can come back:
@@ -191,18 +207,28 @@ class CalendarSignInFollowUp {
     ],
   });
 
-  final void Function() _sync;
+  final Future<void> Function() _sync;
   final List<Duration> delays;
   Timer? _timer;
   int _used = 0;
+  int _failures = 0;
 
   void failed() {
+    _failures++;
     if (_timer?.isActive ?? false) return;
     if (_used == delays.length) {
       _used = 0;
       return;
     }
-    _timer = Timer(delays[_used++], _sync);
+    _timer = Timer(delays[_used++], _followUp);
+  }
+
+  /// One that ends without a failed read (reminders off, no access) ends the
+  /// run too: the next failure begins another.
+  Future<void> _followUp() async {
+    final failures = _failures;
+    await _sync();
+    if (_failures == failures) _used = 0;
   }
 
   void settled() {
@@ -289,7 +315,7 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
   ref.onDispose(scheduler.dispose);
 
   void resync() => unawaited(scheduler.sync());
-  signInFollowUp = CalendarSignInFollowUp(resync);
+  signInFollowUp = CalendarSignInFollowUp(scheduler.sync);
   ref.onDispose(signInFollowUp.dispose);
 
   // Turning reminders on or off, or a sound change, applies right away.

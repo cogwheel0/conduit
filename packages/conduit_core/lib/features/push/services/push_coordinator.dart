@@ -936,7 +936,8 @@ class PushCoordinator extends _$PushCoordinator {
         if (full ||
             everyTarget ||
             stale(target) ||
-            (!_settledOn(target.scope, ref) &&
+            ((!_settledOn(target.scope, ref) ||
+                    _record(target.scope).unanswered) &&
                 (!throttle || _mayRetry(target.scope, now))))
           _reconcile(target),
     ]);
@@ -1134,6 +1135,10 @@ class PushCoordinator extends _$PushCoordinator {
           // queued no resubscribe of its own.
           origin: _record(scope).origin,
         );
+        // Until its answer is stored, what the server has is not known.
+        record = record.copyWith(clearSubscribedAt: true);
+        await _saveRecord(scope, record);
+        checkpoint();
         try {
           if (needTest) {
             record = await _subscribeAndTest(

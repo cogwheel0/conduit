@@ -35,6 +35,7 @@ part 'support/push_coordinator_watch_tests.dart';
 part 'support/push_coordinator_waiting_tests.dart';
 part 'support/push_coordinator_lost_keys_tests.dart';
 part 'support/push_coordinator_plugin_update_tests.dart';
+part 'support/push_coordinator_restart_tests.dart';
 
 void main() {
   late _Harness h;
@@ -829,25 +830,6 @@ void main() {
       ).deepEquals({'cc' * 32});
     });
 
-    test('a restart within a day checks only what is not on', () async {
-      h = await _Harness.start(targets: [_owui, _owui2]);
-      h.server(_owui2).probe = const PushProbe(
-        PushProbeOutcome.needsAdminSetup,
-      );
-      await h.coordinator.setEnabled(true);
-      h.dispose();
-
-      final platform = h.platform;
-      h = await _Harness.start(
-        targets: [_owui, _owui2],
-        keepPreferences: true,
-        platform: platform,
-      );
-      await h.until(() => h.log.contains('probe ${_owui2.scope}'));
-      await pumpEventQueue();
-      check(h.log).not((it) => it.contains('probe ${_owui.scope}'));
-      check(h.status(_owui.scope)).equals(PushStatus.on);
-    });
   });
 
   group('removing', () {
@@ -1830,6 +1812,7 @@ void main() {
   });
 
   _hermesWatchClientTests();
+  _restartTests();
   _hermesWaitingTests();
   _lostKeysTests();
   _pluginUpdateTests();

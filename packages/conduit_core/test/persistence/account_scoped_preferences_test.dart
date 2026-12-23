@@ -506,6 +506,53 @@ void main() {
     },
   );
 
+  test('the scheduled tasks switch still being stored as another account '
+      'takes over is not shown for that one', () async {
+    final paused = Completer<void>();
+    final resume = Completer<void>();
+    String key(String accountId) => accountScopedPreferenceKey(
+      PreferenceKeys.notificationOpenWebUiScheduledEnabled,
+      accountId,
+    );
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore(),
+      writeInterceptor: (_, written, _) async {
+        if (written == key('a')) {
+          paused.complete();
+          await resume.future;
+        }
+        return null;
+      },
+    );
+    await PreferencesStore.put(
+      PreferenceKeys.accountScopedSettingsMigrated,
+      true,
+    );
+    await activate('a');
+    final container = ProviderContainer(
+      overrides: [settledActiveAccountIdProvider.overrideWith(_Settled.new)],
+    );
+    addTearDown(container.dispose);
+    final settled = container.read(settledActiveAccountIdProvider.notifier)
+        as _Settled;
+
+    final turnedOn = container
+        .read(appSettingsProvider.notifier)
+        .setNotificationOpenWebUiScheduledEnabled(true);
+    await paused.future;
+    await activate('b');
+    settled.settle('b');
+    container.read(appSettingsProvider);
+    resume.complete();
+    await turnedOn;
+
+    check(
+      container.read(appSettingsProvider).notificationOpenWebUiScheduledEnabled,
+    ).isFalse();
+    check(PreferencesStore.getBool(key('a'))).equals(true);
+    check(PreferencesStore.getBool(key('b'))).isNull();
+  });
+
   test('server notification prefs show once written, after a switch away '
       'and back', () async {
     final paused = Completer<void>();
