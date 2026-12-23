@@ -1301,12 +1301,13 @@ Future<void> regenerateMessage(
 
   // For real API, proceed with regeneration using existing conversation messages
   try {
-    Map<String, dynamic>? userSettingsData;
-    String? userSystemPrompt;
-    try {
-      userSettingsData = await api!.getUserSettings();
-      userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
-    } catch (_) {}
+    final turnUserSettings = await _TurnUserSettings.read(
+      ref,
+      session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
+      first: () => api!.getUserSettings(),
+    );
+    final userSettingsData = turnUserSettings.values;
+    final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
     if (!ownsCurrentPreparationState()) return;
     requireRegenerationOwner();
 
@@ -1569,8 +1570,7 @@ Future<void> regenerateMessage(
       } catch (_) {}
     }
 
-    final bgTasks = _buildOpenWebUiBackgroundTasks(
-      userSettings: userSettingsData,
+    Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
       shouldGenerateTitle: shouldGenerateTitle,
       webSearchEnabled: webSearchEnabled,
       imageGenerationEnabled: imageGenerationEnabled,
@@ -1791,7 +1791,7 @@ Future<void> regenerateMessage(
           isBackgroundWebSearchPre ||
           imageGenerationEnabled ||
           codeInterpreterEnabled ||
-          bgTasks.isNotEmpty;
+          turnUserSettings.asksForTasks;
 
       final attached = await dispatchChatTransport(
         ref: ref,
