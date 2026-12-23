@@ -1,4 +1,5 @@
 import 'package:conduit_core/models/channel_message.dart';
+import 'package:conduit_core/network/server_origin.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/utils/user_avatar_utils.dart';
 
@@ -46,9 +47,9 @@ String? channelSenderPictureUrl(ApiService? api, ChannelMessage message) {
   if (webhookId == null) {
     return resolveUserProfileImageUrl(api, message.user?.profileImageUrl);
   }
-  if (api == null) return null;
-  // Joined, not resolved: a server under a path keeps its path.
-  final base = api.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-  final id = Uri.encodeComponent(webhookId);
-  return '$base/api/v1/channels/webhooks/$id/profile/image';
+  return joinServerAddress(
+    api?.baseUrl,
+    '/api/v1/channels/webhooks/${Uri.encodeComponent(webhookId)}'
+    '/profile/image',
+  );
 }

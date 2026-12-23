@@ -190,7 +190,8 @@ Dart side, `conduitd`, the services it hosts and the protocol have their own
 suites (`dart test` in `apps/daemon`, `packages/conduit_services` and
 `packages/conduit_protocol`), and
 `dart tool/generate_rust.dart --check` in `packages/conduit_protocol`
-fails when `desktop/crates/protocol/src/generated.rs` is stale.
+fails when `desktop/crates/protocol/src/generated.rs` or the protocol
+version's entries are stale.
 `dart tool/check_changed.dart`, from the repository root, runs the fast
 ones of these for what a branch changed (`cargo fmt`, `cargo check`, the
 codegen check, and the Dart analyzers and tests). CI runs the Rust checks,
