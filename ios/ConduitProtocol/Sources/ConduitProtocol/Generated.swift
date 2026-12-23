@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-da4d7dd37220"
+public let protocolVersion = "wire-712025f56705"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -7045,6 +7045,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `directToolsUnsupported` (the model refused tool definitions; advise
   /// turning web search off), `heldReplyStillRunning` (a polling-only
   /// server may still be writing the reply; open the chat again later),
+  /// `settingsUnread` (the account's settings, which hold a tool server or
+  /// terminal picked for the turn, could not be read; no answer was asked for),
   /// and a failed relay to one of the user's Tether devices:
   /// `tetherInterrupted` (it may have run; check before repeating it),
   /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.
@@ -14704,8 +14706,13 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// It waits for the connection to come back, and goes out on its own
   /// then.
   public var offline: Bool
-  /// The last failure, in the server's or the core's words.
+  /// The last failure, in the server's or the core's words. Absent when
+  /// [errorType] names it.
   public var error: String?
+  /// Why it stopped retrying, when the apps have their own words for that,
+  /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
+  /// does not know reads as a failure without one. Absent otherwise.
+  public var errorType: String?
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.
   public var reasoningEffortRejected: Bool
@@ -14714,8 +14721,8 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// again, so only Remove is offered.
   public var parentGone: Bool
   /// Why it waits, when that is its server being set to always use
-  /// Tailscale while Tailscale is not connected: the refusal's `reason`
-  /// (`off`, `needsLogin`, `notInBuild`, …), as an `RpcError` of
+  /// Tailscale while Tailscale can't reach it: the refusal's `reason`
+  /// (`off`, `needsLogin`, `notInBuild`, `noRoute`, …), as an `RpcError` of
   /// `net.tailscaleNotConnected` names it. A screen then says that instead
   /// of waiting for the server to be reachable. Null otherwise, and while
   /// the refusal is still pending (the node starting).
@@ -14725,6 +14732,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     failed: Bool = false,
     offline: Bool = false,
     error: String? = nil,
+    errorType: String? = nil,
     reasoningEffortRejected: Bool = false,
     parentGone: Bool = false,
     alwaysRefused: String? = nil
@@ -14732,6 +14740,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     self.failed = failed
     self.offline = offline
     self.error = error
+    self.errorType = errorType
     self.reasoningEffortRejected = reasoningEffortRejected
     self.parentGone = parentGone
     self.alwaysRefused = alwaysRefused
@@ -14741,6 +14750,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     case failed
     case offline
     case error
+    case errorType
     case reasoningEffortRejected
     case parentGone
     case alwaysRefused
@@ -14751,6 +14761,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     self.failed = try container.decodeIfPresent(Bool.self, forKey: .failed) ?? false
     self.offline = try container.decodeIfPresent(Bool.self, forKey: .offline) ?? false
     self.error = try container.decodeIfPresent(String.self, forKey: .error)
+    self.errorType = try container.decodeIfPresent(String.self, forKey: .errorType)
     self.reasoningEffortRejected = try container.decodeIfPresent(Bool.self, forKey: .reasoningEffortRejected) ?? false
     self.parentGone = try container.decodeIfPresent(Bool.self, forKey: .parentGone) ?? false
     self.alwaysRefused = try container.decodeIfPresent(String.self, forKey: .alwaysRefused)
@@ -14761,6 +14772,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     try container.encode(self.failed, forKey: .failed)
     try container.encode(self.offline, forKey: .offline)
     try container.encodeIfPresent(self.error, forKey: .error)
+    try container.encodeIfPresent(self.errorType, forKey: .errorType)
     try container.encode(self.reasoningEffortRejected, forKey: .reasoningEffortRejected)
     try container.encode(self.parentGone, forKey: .parentGone)
     try container.encodeIfPresent(self.alwaysRefused, forKey: .alwaysRefused)
@@ -38362,6 +38374,9 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
   /// Not tried: the server is set to Always use Tailscale, which this build
   /// lacks.
   case tailscaleAlwaysNotInBuild
+  /// Not tried: the server is set to Always use Tailscale, which has no route
+  /// to its address.
+  case tailscaleAlwaysNoRoute
   case notOpenWebUi
   case serverUnavailable
   case serverError
@@ -38403,6 +38418,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case "unreachable": self = .unreachable
     case "tailscaleAlwaysNotConnected": self = .tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": self = .tailscaleAlwaysNotInBuild
+    case "tailscaleAlwaysNoRoute": self = .tailscaleAlwaysNoRoute
     case "notOpenWebUi": self = .notOpenWebUi
     case "serverUnavailable": self = .serverUnavailable
     case "serverError": self = .serverError
@@ -38443,6 +38459,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case .unreachable: return "unreachable"
     case .tailscaleAlwaysNotConnected: return "tailscaleAlwaysNotConnected"
     case .tailscaleAlwaysNotInBuild: return "tailscaleAlwaysNotInBuild"
+    case .tailscaleAlwaysNoRoute: return "tailscaleAlwaysNoRoute"
     case .notOpenWebUi: return "notOpenWebUi"
     case .serverUnavailable: return "serverUnavailable"
     case .serverError: return "serverError"
@@ -49293,8 +49310,9 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   case serverRedirect
   /// The server must go through inbuilt Tailscale (set to Always, or a
   /// tailnet address while inbuilt Tailscale is on) and the node is not
-  /// ready, so the request was not sent. `args.reason` says why: starting,
-  /// needsLogin, error, off or notInBuild.
+  /// ready, or has no route to a server set to Always, so the request was not
+  /// sent. `args.reason` says why: starting, needsLogin, error, off,
+  /// notInBuild or noRoute.
   ///
   /// `net.tailscaleNotConnected`
   case tailscaleNotConnected

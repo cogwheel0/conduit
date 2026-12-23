@@ -195,6 +195,10 @@ enum ServerAddressProblemCode {
   /// Not tried: the server is set to Always use Tailscale, which this build
   /// lacks.
   tailscaleAlwaysNotInBuild,
+
+  /// Not tried: the server is set to Always use Tailscale, which has no route
+  /// to its address.
+  tailscaleAlwaysNoRoute,
   notOpenWebUi,
   serverUnavailable,
   serverError,

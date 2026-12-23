@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-da4d7dd37220";
+pub const PROTOCOL_VERSION: &str = "wire-712025f56705";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3185,6 +3185,8 @@ pub struct MessageBlockDto {
     /// `directToolsUnsupported` (the model refused tool definitions; advise
     /// turning web search off), `heldReplyStillRunning` (a polling-only
     /// server may still be writing the reply; open the chat again later),
+    /// `settingsUnread` (the account's settings, which hold a tool server or
+    /// terminal picked for the turn, could not be read; no answer was asked for),
     /// and a failed relay to one of the user's Tether devices:
     /// `tetherInterrupted` (it may have run; check before repeating it),
     /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.
@@ -6392,9 +6394,15 @@ pub struct QueuedCompletionDto {
     /// then.
     #[serde(default)]
     pub offline: bool,
-    /// The last failure, in the server's or the core's words.
+    /// The last failure, in the server's or the core's words. Absent when
+    /// `errorType` names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why it stopped retrying, when the apps have their own words for that,
+    /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
+    /// does not know reads as a failure without one. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry
     /// Without Reasoning Effort is offered.
     #[serde(default)]
@@ -6405,8 +6413,8 @@ pub struct QueuedCompletionDto {
     #[serde(default)]
     pub parent_gone: bool,
     /// Why it waits, when that is its server being set to always use
-    /// Tailscale while Tailscale is not connected: the refusal's `reason`
-    /// (`off`, `needsLogin`, `notInBuild`, …), as an `RpcError` of
+    /// Tailscale while Tailscale can't reach it: the refusal's `reason`
+    /// (`off`, `needsLogin`, `notInBuild`, `noRoute`, …), as an `RpcError` of
     /// `net.tailscaleNotConnected` names it. A screen then says that instead
     /// of waiting for the server to be reachable. Null otherwise, and while
     /// the refusal is still pending (the node starting).
@@ -16011,6 +16019,10 @@ pub enum ServerAddressProblemCode {
     /// lacks.
     #[serde(rename = "tailscaleAlwaysNotInBuild")]
     TailscaleAlwaysNotInBuild,
+    /// Not tried: the server is set to Always use Tailscale, which has no route
+    /// to its address.
+    #[serde(rename = "tailscaleAlwaysNoRoute")]
+    TailscaleAlwaysNoRoute,
     #[serde(rename = "notOpenWebUi")]
     NotOpenWebUi,
     #[serde(rename = "serverUnavailable")]
@@ -20665,8 +20677,9 @@ pub enum ErrorCode {
     ServerRedirect,
     /// The server must go through inbuilt Tailscale (set to Always, or a
     /// tailnet address while inbuilt Tailscale is on) and the node is not
-    /// ready, so the request was not sent. `args.reason` says why: starting,
-    /// needsLogin, error, off or notInBuild.
+    /// ready, or has no route to a server set to Always, so the request was not
+    /// sent. `args.reason` says why: starting, needsLogin, error, off,
+    /// notInBuild or noRoute.
     ///
     /// `net.tailscaleNotConnected`
     TailscaleNotConnected,

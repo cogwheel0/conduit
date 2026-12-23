@@ -32,7 +32,7 @@ Future<void> showHermesBackgroundWorkSheet(BuildContext context) =>
         maxHeight: MediaQuery.sizeOf(context).height * 0.9,
       ),
       padding: EdgeInsets.zero,
-      // The sheet draws its own handle so its list scrolls within it.
+      // The sheet draws its own handle.
       showHandle: false,
       builder: (_) => const HermesBackgroundWorkSheet(),
     );

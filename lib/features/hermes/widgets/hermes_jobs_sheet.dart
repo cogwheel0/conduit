@@ -236,6 +236,7 @@ class HermesJobsSheet extends ConsumerWidget {
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -278,12 +279,13 @@ class HermesJobsSheet extends ConsumerWidget {
           ),
         ),
         Divider(height: 1, color: theme.cardBorder),
-        Expanded(
+        Flexible(
           child: jobsAsync.when(
             skipLoadingOnRefresh: true,
             data: (jobs) {
               if (jobs.isEmpty) return const _JobsEmptyState();
               return ListView.separated(
+                shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(vertical: Spacing.sm),
                 itemCount: jobs.length,
                 separatorBuilder: (_, _) => Padding(
@@ -297,8 +299,15 @@ class HermesJobsSheet extends ConsumerWidget {
                 ),
               );
             },
-            loading: () => const Center(child: AdaptiveProgressIndicator()),
+            loading: () => const Padding(
+              padding: EdgeInsets.all(Spacing.xl),
+              child: Center(
+                heightFactor: 1,
+                child: AdaptiveProgressIndicator(),
+              ),
+            ),
             error: (_, _) => Center(
+              heightFactor: 1,
               child: Padding(
                 padding: const EdgeInsets.all(Spacing.xl),
                 child: Text(
@@ -481,6 +490,7 @@ class _JobsEmptyState extends StatelessWidget {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
     return Center(
+      heightFactor: 1,
       child: Padding(
         padding: const EdgeInsets.all(Spacing.xl),
         child: Column(

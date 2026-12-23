@@ -50,6 +50,7 @@ void main() {
                     backendState: 'Running',
                     proxyPort: 50000,
                     proxyUsername: 'u',
+                    proxyTailnetUsername: 'u-tailnet',
                     proxyPassword: 'p',
                   )
                 : const TailscaleStatus(
@@ -114,6 +115,7 @@ void main() {
           state: TailscaleConnectionState.connected,
           proxyPort: 54321,
           proxyUsername: 'u-session',
+          proxyTailnetUsername: 'u-session-tailnet',
           proxyPassword: 'p-secret',
         ),
       );
@@ -443,7 +445,10 @@ void main() {
           time.flushMicrotasks();
           if (routing == ServerTailscaleRouting.never) {
             final rule = webViewRuleDomains(router);
-            expect(rule.androidBypassed, ['direct.internal.lan']);
+            expect(rule.androidBypassed, [
+              'https://direct.internal.lan:443',
+              'wss://direct.internal.lan:443',
+            ]);
             expect(rule.excluded, isEmpty);
           }
           gate.dispose();

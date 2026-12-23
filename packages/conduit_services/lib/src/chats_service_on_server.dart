@@ -110,6 +110,29 @@ extension _ChatsServiceOnServer on ChatsService {
     return TagList(tags: ChatsService._tagsFrom(sent.answer));
   }
 
+  /// The tags [read] gives of chat [chatId], or of the account when null, once
+  /// the account has a client. Refused once another account or connection is
+  /// in charge ([_stillThe]).
+  Future<TagList> _readTags(
+    String? chatId,
+    Future<List<Map<String, dynamic>>> Function(ApiService api, String id) read,
+  ) async {
+    final session = _container.read(openWebUiAuthSessionEpochProvider);
+    var id = chatId ?? '';
+    if (_moved(id) case final moved?) id = await moved;
+    _refuseSignedOut();
+    return _asSession('the tags were read', () async {
+      if (_container.read(apiServiceProvider) == null) {
+        id = await untilOpenWebUiClientBack(_container, session, id);
+      }
+      return sendInOpenWebUiSession(_container, session, (api) async {
+        final rows = await read(api, id);
+        _stillThe(session, api);
+        return TagList(tags: ChatsService._tagsFrom(rows));
+      });
+    });
+  }
+
   /// Runs [change], which goes by the session that asked for it, and refuses
   /// as the windows tell the two apart: another account is in charge, whose
   /// it is not to hear of, or this one has no connection. [before] ends the

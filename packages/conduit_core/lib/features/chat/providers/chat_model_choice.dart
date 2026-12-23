@@ -55,9 +55,10 @@ Future<Model?> modelSavedWithChat(
 );
 
 /// The model [modelId] names, as [offeredNow] finds it once what it waits for
-/// has come. With [byWireId], a trusted direct model Open WebUI stores by
-/// that provider-facing id comes before a model whose own id it is. Without
-/// [waitForLibreChat] no list still on its way is waited for.
+/// has come; null too while LibreChat's list cannot be read. With [byWireId],
+/// a trusted direct model Open WebUI stores by that provider-facing id comes
+/// before a model whose own id it is. Without [waitForLibreChat] no list
+/// still on its way is waited for.
 Future<Model?> _offeredModel(
   T Function<T>(ProviderListenable<T> provider) read,
   String modelId, {
@@ -81,7 +82,14 @@ Future<Model?> _offeredModel(
         return model;
       case FindingModel(:final find, :final loading)
           when waitForLibreChat || !loading:
-        await find();
+        try {
+          await find();
+        } on Object {
+          // LibreChat's list could not be read: nobody can say. A caller
+          // that acts on a model waits until it is shown.
+          if (service.isLibreChat) return null;
+          rethrow;
+        }
       case _:
         return null;
     }

@@ -16,6 +16,7 @@ final class AlwaysRefusalTests: XCTestCase {
     XCTAssertEqual(refusal(["routing": "always", "reason": "off"]), .notConnected)
     XCTAssertEqual(refusal(["routing": "always"]), .notConnected)
     XCTAssertEqual(refusal(["routing": "always", "reason": "notInBuild"]), .notInBuild)
+    XCTAssertEqual(refusal(["routing": "always", "reason": "noRoute"]), .noRoute)
     XCTAssertNil(refusal(["reason": "off"]))
     XCTAssertNil(refusal(["routing": "direct", "reason": "off"]))
     XCTAssertNil(refusal(["routing": "always"], .serverError))
@@ -24,6 +25,7 @@ final class AlwaysRefusalTests: XCTestCase {
 
     XCTAssertEqual(AlwaysRefusal.notConnected.words(strings), strings.tailscaleAlwaysNotConnected)
     XCTAssertEqual(AlwaysRefusal.notInBuild.words(strings), strings.tailscaleAlwaysNotInBuild)
+    XCTAssertEqual(AlwaysRefusal.noRoute.words(strings), strings.tailscaleAlwaysNoRoute)
     XCTAssertNotEqual(strings.tailscaleAlwaysNotConnected, strings.tailscaleAlwaysNotInBuild)
   }
 
