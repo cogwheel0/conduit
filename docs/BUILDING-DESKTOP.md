@@ -199,10 +199,10 @@ the codegen check, the notices check and the release bundle
 
 Every push to `main` that touches the desktop runs the tests. The packaging
 (the release bundle, the Windows installer, the Linux packages, their
-notices and install smokes) runs on `main` every two hours, if anything the
-packages can depend on changed since it last passed; a failed one is a
-red Desktop run on `main` that names the commits it covers, and is repeated
-until one passes. macOS runners are few, so pull requests run less:
+notices, update feeds and install smokes) runs on `main` every two hours, if
+anything the packages can depend on changed since it last passed; a failed
+one is a red Desktop run on `main` that names the commits it covers, and is
+repeated until one passes. macOS runners are few, so pull requests run less:
 
 - A pull request into `main` runs **Workspace (macOS)**. It runs the
   release bundle (and with it the notices check) only when it changes
