@@ -5572,6 +5572,18 @@
   },
   "memoryServerOff": "此服务器已关闭记忆功能。",
   "ttsVoiceRequiresNetwork": "需要网络",
+  "onDeviceSpeechNotWorking": "本机语音识别在此设备上无法使用。",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "本机语音识别在此设备上无法使用。请在“设置 → 语音”中将“语音转文字”切换为“服务器”。",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "省电模式可能会阻止设备端语音识别。请关闭省电模式。",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "省电模式可能会阻止设备端语音识别。请关闭省电模式，或将语音转文字切换为服务器。",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "通过你的 tailnet 连接私有服务器",

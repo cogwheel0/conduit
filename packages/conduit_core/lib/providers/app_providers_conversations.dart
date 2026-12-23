@@ -372,7 +372,7 @@ class Conversations extends _$Conversations {
     await Future<void>.delayed(Duration.zero);
   }
 
-  void removeConversation(String id) {
+  void removeConversation(String id, {bool alreadyDeleted = false}) {
     final identity = ChatStorageIdentity.parse(id);
     final current = state.asData?.value;
     final index = current == null
@@ -384,6 +384,10 @@ class Conversations extends _$Conversations {
         final updated = <Conversation>[...current]..removeAt(index);
         _replaceState(updated);
       }
+    }
+    if (alreadyDeleted) {
+      ref.read(_folderConversationRefreshTickProvider.notifier).bumpIfMounted();
+      return;
     }
     // The caller already confirmed any required remote deletion. Drop the row
     // from the database that owns it. Local-only direct chats never touch the

@@ -183,7 +183,7 @@
   "desktopHermesStatus": "状態",
   "desktopHermesUnreachable": "接続できません",
   "desktopHermesRefresh": "更新",
-  "desktopHermesStatusFailed": "サーバーの状態を読み込めませんでした。",
+  "desktopServerStatusFailed": "サーバーの状態を読み込めませんでした。",
   "desktopHermesReviewSchedules": "スケジュールを確認",
   "desktopHermesScheduledAgentsFooter": "エージェントがスケジュールに従って実行するプロンプトです。サイドバーの Hermes セクションにもあります。",
   "desktopHermesSkillsFooter": "Hermes のチャットで / と入力すると使えます。",

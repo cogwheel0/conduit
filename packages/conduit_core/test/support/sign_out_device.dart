@@ -575,6 +575,7 @@ final class _Storage extends OptimizedStorageService {
     Map<String, String>? rememberedCredentials,
     Map<String, String>? expectedSavedCredentials,
     BrowserSessionCommit? browserSession,
+    Map<String, String>? sessionHeaders,
     void Function()? onRollbackUncertain,
   }) {
     final fails = _device.commitFailsAfterShown;
@@ -590,6 +591,7 @@ final class _Storage extends OptimizedStorageService {
       rememberedCredentials: rememberedCredentials,
       expectedSavedCredentials: expectedSavedCredentials,
       browserSession: browserSession,
+      sessionHeaders: sessionHeaders,
       onRollbackUncertain: onRollbackUncertain,
     );
   }

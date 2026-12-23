@@ -15,6 +15,8 @@ import 'package:meta/meta.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart'
+    show openWebUiSavedAddressesProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
@@ -642,7 +644,10 @@ Future<void> reloadAfterRoutesEdited(
     // Unknown: the clients are rebuilt, as for any edit.
   }
   if (connectionChanged) container.invalidate(serverConfigsProvider);
-  container.invalidate(openWebUiAccountsProvider);
+  container
+    ..invalidate(openWebUiAccountsProvider)
+    // The routing of an address not in use counts too.
+    ..invalidate(openWebUiSavedAddressesProvider);
   unawaited(
     container
         .read(openWebUiRouteResolverProvider.notifier)

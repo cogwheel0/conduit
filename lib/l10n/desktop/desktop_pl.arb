@@ -183,7 +183,7 @@
   "desktopHermesStatus": "Stan",
   "desktopHermesUnreachable": "Niedostępny",
   "desktopHermesRefresh": "Odśwież",
-  "desktopHermesStatusFailed": "Nie udało się odczytać stanu serwera.",
+  "desktopServerStatusFailed": "Nie udało się odczytać stanu serwera.",
   "desktopHermesReviewSchedules": "Przejrzyj harmonogramy",
   "desktopHermesScheduledAgentsFooter": "Polecenia, które agent uruchamia według harmonogramu. Są też w sekcji Hermes na pasku bocznym.",
   "desktopHermesSkillsFooter": "Wpisz / w czacie Hermes, aby użyć którejś z nich.",

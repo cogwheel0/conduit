@@ -207,6 +207,9 @@ pub enum ClientEvent {
         expected: i64,
         got: i64,
     },
+    /// The subscription sent again for the last [`ClientEvent::Gap`] was
+    /// answered: the events before this one hold all that is still open.
+    CaughtUp,
 }
 
 struct PendingCall {
@@ -255,6 +258,8 @@ impl RpcClient {
             queue: VecDeque::new(),
             delayed: vec![],
             subscription: None,
+            catching_up: None,
+            gap_before_subscription: false,
             next_id: 1,
             state: None,
         };
@@ -418,7 +423,7 @@ type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 enum Inflight {
     User(PendingCall),
     Ping,
-    Internal(&'static str),
+    Subscribe,
 }
 
 enum End {
@@ -445,6 +450,11 @@ struct Connection {
     /// Calls the daemon answered `daemonUnavailable`, due again at a time.
     delayed: Vec<(Instant, PendingCall)>,
     subscription: Option<Value>,
+    /// The subscription sent again for the last gap.
+    catching_up: Option<u64>,
+    /// A gap came with no subscription to send again: the next one sent
+    /// catches up.
+    gap_before_subscription: bool,
     next_id: u64,
     state: Option<ConnectionState>,
 }
@@ -739,12 +749,19 @@ impl Connection {
                     connected: false,
                 };
             }
-            inflight.insert(id, Inflight::Internal("events.subscribe"));
+            inflight.insert(id, Inflight::Subscribe);
         }
         self.set_state(ConnectionState::Connected(handshake));
         let mut last_seq = 0i64;
+        self.gap_before_subscription = false;
         for v in early {
-            self.on_message(v, &mut inflight, &mut last_seq, &mut None);
+            if let Some(reply) = self.on_message(v, &mut inflight, &mut last_seq, &mut None)
+                && bounded(self.config.ping_timeout, sink.send(reply))
+                    .await
+                    .is_err()
+            {
+                return self.lost(inflight, "closed".into());
+            }
         }
 
         // Everything that waited for a session goes now.
@@ -785,7 +802,10 @@ impl Connection {
                         if bounded(self.config.ping_timeout, sink.send(Self::request_frame(id, "events.subscribe", &sub))).await.is_err() {
                             return self.lost(inflight, "closed while subscribing".into());
                         }
-                        inflight.insert(id, Inflight::Internal("events.subscribe"));
+                        inflight.insert(id, Inflight::Subscribe);
+                        if std::mem::take(&mut self.gap_before_subscription) {
+                            self.catching_up = Some(id);
+                        }
                     }
                     Some(Cmd::Retry) => {}
                     Some(Cmd::Shutdown) | None => {
@@ -969,7 +989,8 @@ impl Connection {
                 match serde_json::from_value::<EventEnvelope>(params) {
                     Ok(envelope) => {
                         let expected = *last_seq + 1;
-                        if envelope.seq != expected {
+                        let lost = envelope.seq != expected;
+                        if lost {
                             let _ = self.events.send(ClientEvent::Gap {
                                 expected,
                                 got: envelope.seq,
@@ -977,6 +998,16 @@ impl Connection {
                         }
                         *last_seq = envelope.seq;
                         let _ = self.events.send(ClientEvent::Event(envelope));
+                        if lost {
+                            let Some(sub) = self.subscription.clone() else {
+                                self.gap_before_subscription = true;
+                                return None;
+                            };
+                            let id = self.id();
+                            inflight.insert(id, Inflight::Subscribe);
+                            self.catching_up = Some(id);
+                            return Some(Self::request_frame(id, "events.subscribe", &sub));
+                        }
                     }
                     Err(e) => log::warn!("bad event envelope: {e}"),
                 }
@@ -986,9 +1017,11 @@ impl Connection {
         let id = v.get("id").and_then(Value::as_u64)?;
         match inflight.remove(&id)? {
             Inflight::Ping => *unanswered_since = None,
-            Inflight::Internal(what) => {
+            Inflight::Subscribe => {
                 if let Some(error) = v.get("error") {
-                    log::warn!("{what} failed: {}", error_from_wire(error));
+                    log::warn!("events.subscribe failed: {}", error_from_wire(error));
+                } else if self.catching_up == Some(id) {
+                    let _ = self.events.send(ClientEvent::CaughtUp);
                 }
             }
             Inflight::User(mut call) => {
@@ -1116,9 +1149,44 @@ mod tests {
             queue: VecDeque::new(),
             delayed: Vec::new(),
             subscription: None,
+            catching_up: None,
+            gap_before_subscription: false,
             next_id: 0,
             state: None,
         }
+    }
+
+    /// A view's own subscribe, or the one a second gap overtook, answers for
+    /// events lost after it was sent: neither is the end of the catching up.
+    #[test]
+    fn only_the_subscription_sent_for_the_last_gap_catches_up() {
+        let (events, mut heard) = mpsc::unbounded_channel();
+        let mut conn = connection();
+        conn.events = events;
+        conn.subscription = Some(json!({"events": ["ui.request"], "scopes": []}));
+        let mut inflight = HashMap::from([(900, Inflight::Subscribe)]);
+        let mut last_seq = 0;
+        let mut feed = |v: Value| {
+            let sent = conn.on_message(v, &mut inflight, &mut last_seq, &mut None);
+            sent.map(|m| serde_json::from_str::<Value>(m.to_text().unwrap()).unwrap())
+        };
+        let event = |seq: i64| {
+            json!({"jsonrpc": "2.0", "method": "event", "params": {
+                "event": "auth.changed", "seq": seq, "payload": {}
+            }})
+        };
+        assert_eq!(feed(event(1)), None);
+        let first = feed(event(3)).expect("subscribes again");
+        assert_eq!(first["method"], "events.subscribe");
+        assert_eq!(first["params"]["events"], json!(["ui.request"]));
+        let second = feed(event(5)).expect("subscribes again");
+        let mut caught_up = |id: &Value| {
+            feed(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+            std::iter::from_fn(|| heard.try_recv().ok()).any(|e| e == ClientEvent::CaughtUp)
+        };
+        assert!(!caught_up(&json!(900)));
+        assert!(!caught_up(&first["id"]));
+        assert!(caught_up(&second["id"]));
     }
 
     /// A connection whose endpoint and command senders stay open.

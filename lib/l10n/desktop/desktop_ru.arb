@@ -183,7 +183,7 @@
   "desktopHermesStatus": "Состояние",
   "desktopHermesUnreachable": "Недоступен",
   "desktopHermesRefresh": "Обновить",
-  "desktopHermesStatusFailed": "Не удалось получить состояние сервера.",
+  "desktopServerStatusFailed": "Не удалось получить состояние сервера.",
   "desktopHermesReviewSchedules": "Просмотреть расписания",
   "desktopHermesScheduledAgentsFooter": "Запросы, которые агент выполняет по расписанию. Они также есть в разделе Hermes на боковой панели.",
   "desktopHermesSkillsFooter": "Введите / в чате Hermes, чтобы использовать навык.",

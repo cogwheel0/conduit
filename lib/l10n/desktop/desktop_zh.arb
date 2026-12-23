@@ -183,7 +183,7 @@
   "desktopHermesStatus": "状态",
   "desktopHermesUnreachable": "无法连接",
   "desktopHermesRefresh": "刷新",
-  "desktopHermesStatusFailed": "无法读取服务器状态。",
+  "desktopServerStatusFailed": "无法读取服务器状态。",
   "desktopHermesReviewSchedules": "查看计划",
   "desktopHermesScheduledAgentsFooter": "代理按计划运行的提示词。它们也在边栏的 Hermes 部分中。",
   "desktopHermesSkillsFooter": "在 Hermes 聊天中输入 / 即可使用。",

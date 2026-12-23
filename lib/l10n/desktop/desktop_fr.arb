@@ -183,7 +183,7 @@
   "desktopHermesStatus": "État",
   "desktopHermesUnreachable": "Injoignable",
   "desktopHermesRefresh": "Actualiser",
-  "desktopHermesStatusFailed": "Impossible de lire l’état du serveur.",
+  "desktopServerStatusFailed": "Impossible de lire l’état du serveur.",
   "desktopHermesReviewSchedules": "Voir les plannings",
   "desktopHermesScheduledAgentsFooter": "Des invites que l’agent exécute selon un planning. Elles figurent aussi dans la section Hermes de la barre latérale.",
   "desktopHermesSkillsFooter": "Tapez / dans une conversation Hermes pour en utiliser une.",

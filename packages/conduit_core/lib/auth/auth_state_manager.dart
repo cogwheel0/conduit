@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 // Types are used through app_providers.dart
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/user.dart';
@@ -687,7 +688,7 @@ class AuthStateManager extends _$AuthStateManager {
     Map<String, String>? rememberedCredentials,
     BrowserSessionCommit? browserSession,
     bool Function()? canCommit,
-    bool invalidateServerProviders = false,
+    Map<String, String>? sessionHeaders,
   }) async {
     final retained = _retainedSessionToken(token);
     rememberedCredentials = _rememberingRetained(
@@ -706,6 +707,7 @@ class AuthStateManager extends _$AuthStateManager {
       final committed = await storage.commitExistingServerSession(
         ownership: ownership,
         token: token,
+        sessionHeaders: sessionHeaders,
         rememberedCredentials: rememberedCredentials,
         browserSession: browserSession,
         canCommit: () =>
@@ -725,10 +727,7 @@ class AuthStateManager extends _$AuthStateManager {
             publish: () {
               _setIncompleteLogoutFenceInMemory(false);
               _updateApiServiceToken(token);
-              if (invalidateServerProviders) {
-                ref.invalidate(activeServerProvider);
-                ref.invalidate(apiServiceProvider);
-              }
+              if (sessionHeaders != null) _invalidateServerProviders();
               if (_authAttemptSuperseded(attemptRevision)) {
                 throw StateError(
                   'Authentication attempt was superseded during publication.',
@@ -2157,20 +2156,7 @@ class AuthStateManager extends _$AuthStateManager {
       final bool signedIn;
       var revoked = false;
       if (await isActive()) {
-        final api = ref.read(apiServiceProvider);
-        final token = api?.authToken;
-        final snapshot = api?.captureAuthSnapshot();
-        _rememberRemotelyRevokedToken(token);
-        if (api != null) {
-          try {
-            await api
-                .logout(authSnapshot: snapshot)
-                .timeout(_signOutServerLimit);
-            revoked = true;
-          } catch (error) {
-            _logAuthenticationFailure('server-logout-failed', error);
-          }
-        }
+        revoked = await _endRemovedSession(storage, accountId);
       }
 
       // A switch can finish while the server is asked. The account is then
@@ -2583,25 +2569,6 @@ class AuthStateManager extends _$AuthStateManager {
       };
     } catch (_) {
       return const <String, ServerConfig>{};
-    }
-  }
-
-  /// Asks the server to end [accountId]'s vaulted session, through a client
-  /// that lives only for that request. Best effort.
-  Future<void> _revokeVaultedSession(
-    OptimizedStorageService storage,
-    String accountId,
-  ) async {
-    try {
-      // The token and where it was kept for, read together: a server edit
-      // between two reads would send the old token to its new address.
-      for (final session in await storage.vaultedSessions(
-        accountIds: {accountId},
-      )) {
-        await _revokeSession(config: session.config, token: session.token);
-      }
-    } catch (error) {
-      _logAuthenticationFailure('vaulted-session-revoke-failed', error);
     }
   }
 
