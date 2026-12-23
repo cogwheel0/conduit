@@ -79,6 +79,11 @@ fn origin_of(url: &url::Url) -> (String, String, Option<u16>) {
     )
 }
 
+/// The path `server` is served under (`/webui`), or nothing.
+fn path_prefix(server: &url::Url) -> &str {
+    server.path().trim_end_matches('/')
+}
+
 /// An Open WebUI file id in a path: `/api/v1/files/{id}` or
 /// `/api/v1/files/{id}/content` (the daemon's own rule for message files).
 pub fn file_id(path: &str) -> Option<String> {
@@ -126,7 +131,9 @@ pub fn percent_decode(s: &str) -> String {
 /// origin of the address `raw` resolves to, and nothing else. A path
 /// (`/api/v1/files/…`, as Open WebUI stores an image a tool returned) is
 /// resolved against the server first, so one that resolves elsewhere
-/// (`/\\host/…`: a backslash reads as a slash) is that other site.
+/// (`/\\host/…`: a backslash reads as a slash) is that other site. One on
+/// the server is then under the path the server is served under, which the
+/// server doesn't know and never writes (the core's `joinServerAddress`).
 pub fn classify(raw: &str, server: Option<&ServerOrigin>) -> LinkTarget {
     let raw = raw.trim();
     if raw.starts_with("data:") {
@@ -137,7 +144,12 @@ pub fn classify(raw: &str, server: Option<&ServerOrigin>) -> LinkTarget {
         let Some(base) = &base else {
             return LinkTarget::Unsupported;
         };
-        base.join(raw)
+        base.join(raw).map(|mut url| {
+            if origin_of(&url) == origin_of(base) {
+                url.set_path(&format!("{}{}", path_prefix(base), url.path()));
+            }
+            url
+        })
     } else {
         url::Url::parse(raw)
     };
@@ -153,7 +165,9 @@ pub fn classify(raw: &str, server: Option<&ServerOrigin>) -> LinkTarget {
     if let (Some(server), Some(base)) = (server, &base)
         && origin_of(&url) == origin_of(base)
     {
-        if let Some(id) = file_id(url.path()) {
+        let path = url.path();
+        let below = path.strip_prefix(path_prefix(base)).unwrap_or(path);
+        if let Some(id) = file_id(below) {
             return LinkTarget::ServerFile(FileRef {
                 server_id: server.id.clone(),
                 file_id: id,
@@ -844,6 +858,44 @@ pub(crate) mod tests {
                 },
                 "{raw}"
             );
+        }
+    }
+
+    #[test]
+    fn a_path_is_under_the_path_the_server_is_served_under() {
+        for (url, root) in [
+            ("https://owui.example.test", "https://owui.example.test"),
+            (
+                "https://owui.example.test/webui",
+                "https://owui.example.test/webui",
+            ),
+            (
+                "https://owui.example.test/webui/",
+                "https://owui.example.test/webui",
+            ),
+        ] {
+            let s = ServerOrigin {
+                id: "acct-1".into(),
+                url: url.into(),
+            };
+            let file = LinkTarget::ServerFile(FileRef {
+                server_id: "acct-1".into(),
+                file_id: "f-42".into(),
+            });
+            assert_eq!(
+                classify("/static/logo.png", Some(&s)),
+                LinkTarget::Server(format!("{root}/static/logo.png"))
+            );
+            assert_eq!(classify("/api/v1/files/f-42/content", Some(&s)), file);
+            assert_eq!(
+                classify(&format!("{root}/api/v1/files/f-42/content"), Some(&s)),
+                file
+            );
+            // A path that names another host is that site, whatever the prefix.
+            assert!(matches!(
+                classify("/\\elsewhere.test/a.png", Some(&s)),
+                LinkTarget::Remote { .. }
+            ));
         }
     }
 

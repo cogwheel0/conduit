@@ -23,6 +23,29 @@ bool imageUrlIsServerOrigin(String? serverBaseUrl, String imageUrl) {
           _effectivePort(serverUri, serverUri.scheme.toLowerCase());
 }
 
+/// The path the server at [server] is served under (`/webui`), or nothing.
+String serverPathPrefix(Uri server) =>
+    server.path.replaceFirst(RegExp(r'/+$'), '');
+
+/// The full address of [path], which the server at [serverUrl] gives without
+/// its host (`/api/v1/files/f1/content`), or null with no usable server.
+///
+/// Joined, not resolved: a server under a path (`https://host/webui`) doesn't
+/// know that path, so what it gives never holds it, and resolving would lose
+/// it. A redirect's `Location` is the other kind: resolve that.
+String? joinServerAddress(String? serverUrl, String path) {
+  final server = Uri.tryParse(serverUrl?.trim() ?? '');
+  if (server == null || !_isHttpScheme(server.scheme) || server.host.isEmpty) {
+    return null;
+  }
+  final root = serverUrl!
+      .trim()
+      .split(RegExp('[?#]'))
+      .first
+      .replaceFirst(RegExp(r'/+$'), '');
+  return path.startsWith('/') ? '$root$path' : '$root/$path';
+}
+
 bool _isHttpScheme(String scheme) {
   final lower = scheme.toLowerCase();
   return lower == 'http' || lower == 'https';
