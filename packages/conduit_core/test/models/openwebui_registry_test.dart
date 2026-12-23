@@ -146,6 +146,66 @@ void main() {
       check(edited.servers).length.equals(1);
     });
 
+    test('a captured cookie stays only on the address it was captured at', () {
+      const home = 'https://chat.example.com';
+      ServerConfig signedIn(String id, {String url = home, String? cookie}) =>
+          config(
+            id,
+            url: url,
+            headers: {'X-Tenant': 't', 'Cookie': cookie ?? 'proxy=$id'},
+          );
+      final shared = OpenWebUiRegistry.empty.mergeServerConfigs([
+        signedIn('a'),
+        signedIn('b'),
+      ]);
+      final [a, b] = shared.projectAll();
+
+      for (final (because, saved, cookies) in [
+        // A proxy may issue the same cookie again, on another port for one.
+        (
+          'a signed in at another port, given the same cookie',
+          [a.copyWith(url: '$home:8443'), b],
+          ['proxy=a', null],
+        ),
+        (
+          'a signed in with a client certificate',
+          [
+            a.copyWith(
+              mtlsCertificateChainPem: 'chain',
+              mtlsPrivateKeyPem: 'key',
+            ),
+            b,
+          ],
+          ['proxy=a', null],
+        ),
+        (
+          'both moved the address, b last',
+          [
+            signedIn('a', url: 'https://one.example.org', cookie: 'proxy=new'),
+            signedIn('b', url: 'https://two.example.org'),
+          ],
+          [null, 'proxy=b'],
+        ),
+        (
+          'the same address, spelled otherwise',
+          [a.copyWith(url: '$home/'), b],
+          ['proxy=a', 'proxy=b'],
+        ),
+        (
+          'the same address, reached otherwise',
+          [a.copyWith(allowSelfSignedCertificates: true), b],
+          ['proxy=a', 'proxy=b'],
+        ),
+      ]) {
+        final merged = shared.mergeServerConfigs(saved);
+        check(because: because, [
+          for (final id in ['a', 'b']) merged.project(id)!.customHeaders,
+        ]).deepEquals([
+          for (final cookie in cookies) {'X-Tenant': 't', 'Cookie': ?cookie},
+        ]);
+      }
+    });
+
     test('of two different edits to a shared endpoint, the later wins', () {
       final shared = OpenWebUiRegistry.empty.mergeServerConfigs([
         config('a', url: 'https://chat.example.com'),

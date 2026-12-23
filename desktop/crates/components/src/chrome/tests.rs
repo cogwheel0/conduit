@@ -395,6 +395,155 @@ fn a_key_after_an_activation_makes_the_next_alt_the_users(cx: &mut TestAppContex
     assert!(is_open(&host, vcx));
 }
 
+/// The injected Alt can reach the window before GPUI calls it active, and
+/// GPUI drops it as part of the switch. That settles what the activation
+/// owed: the next Alt is the user's.
+#[gpui_kit::test]
+fn an_injected_alt_dropped_in_the_switch_is_no_longer_owed(cx: &mut TestAppContext) {
+    let (host, _, vcx) = open_host(ChromeStyle::Windows, Menu::Rows, true, cx);
+    let (alt, none) = (Modifiers::alt(), Modifiers::none());
+    for (dropped, activations) in [
+        ("across it", 1),
+        ("before it", 1),
+        ("before it", 2),
+        ("before it", 3),
+    ] {
+        vcx.deactivate_window();
+        vcx.update(|window, cx| {
+            for _ in 0..activations {
+                super::activate(window, cx);
+            }
+            window.dispatch_event(modifiers(alt), cx);
+            if dropped == "before it" {
+                window.dispatch_event(modifiers(none), cx);
+            }
+        });
+        vcx.run_until_parked();
+        vcx.simulate_modifiers_change(none);
+        draw(vcx);
+        assert!(!is_open(&host, vcx), "{dropped}: the injected Alt opened ☰");
+        for _ in 1..activations {
+            vcx.simulate_modifiers_change(alt);
+            vcx.simulate_modifiers_change(none);
+            draw(vcx);
+            assert!(!is_open(&host, vcx), "a later activation's Alt opened ☰");
+        }
+        for open in [true, false] {
+            vcx.simulate_modifiers_change(alt);
+            vcx.simulate_modifiers_change(none);
+            draw(vcx);
+            assert_eq!(
+                is_open(&host, vcx),
+                open,
+                "{dropped}, {activations}: the user's Alt"
+            );
+        }
+    }
+}
+
+fn modifiers(modifiers: Modifiers) -> gpui_kit::PlatformInput {
+    gpui_kit::PlatformInput::ModifiersChanged(gpui_kit::ModifiersChangedEvent {
+        modifiers,
+        ..Default::default()
+    })
+}
+
+/// Alt+Tab: Windows keeps the Tab to itself, so the window hears of Alt
+/// alone, and reports the modifiers held as it comes forward before GPUI
+/// calls it active. No part of a switch is a tap of Alt; the next tap is.
+#[gpui_kit::test]
+fn switching_windows_with_alt_tab_leaves_the_menu_shut(cx: &mut TestAppContext) {
+    let (host, _, vcx) = open_host(ChromeStyle::Windows, Menu::Rows, true, cx);
+    let (alt, none) = (Modifiers::alt(), Modifiers::none());
+    type Step = Box<dyn Fn(&mut VisualTestContext)>;
+    let keys = |m: Modifiers| -> Step { Box::new(move |vcx| vcx.simulate_modifiers_change(m)) };
+    let leave = || -> Step { Box::new(|vcx| vcx.deactivate_window()) };
+    let come = || -> Step {
+        Box::new(|vcx| {
+            vcx.update(|window, _| window.activate_window());
+            vcx.run_until_parked();
+        })
+    };
+    let mut opened = vec![];
+    for (switch, steps) in [
+        (
+            "away and back, Alt let go here",
+            vec![keys(alt), leave(), keys(alt), come(), keys(none)],
+        ),
+        (
+            "away and back, Alt let go elsewhere",
+            vec![keys(alt), leave(), keys(none), come()],
+        ),
+        (
+            "in from another window",
+            vec![leave(), keys(alt), come(), keys(none)],
+        ),
+        (
+            "in, Alt let go before the window is active",
+            vec![leave(), keys(alt), keys(none), come()],
+        ),
+    ] {
+        for step in steps {
+            step(vcx);
+        }
+        draw(vcx);
+        if is_open(&host, vcx) {
+            opened.push(switch);
+            vcx.simulate_keystrokes("escape");
+            draw(vcx);
+        }
+        assert!(field_focused(&host, vcx), "{switch}: took the focus");
+        for open in [true, false] {
+            vcx.simulate_modifiers_change(alt);
+            vcx.simulate_modifiers_change(none);
+            draw(vcx);
+            assert_eq!(is_open(&host, vcx), open, "{switch}: then a tap of Alt");
+        }
+    }
+    assert!(opened.is_empty(), "opened ☰: {opened:?}");
+}
+
+/// Alt held for a click, a turn of the wheel or part of a drag is not a tap.
+#[gpui_kit::test]
+fn alt_with_the_mouse_leaves_the_menu_shut(cx: &mut TestAppContext) {
+    let (host, _, vcx) = open_host(ChromeStyle::Windows, Menu::Rows, true, cx);
+    let at = point(px(200.), px(200.));
+    vcx.simulate_modifiers_change(Modifiers::alt());
+    vcx.simulate_click(at, Modifiers::alt());
+    vcx.simulate_modifiers_change(Modifiers::none());
+    draw(vcx);
+    assert!(!is_open(&host, vcx), "Alt and a click opened ☰");
+    vcx.simulate_modifiers_change(Modifiers::alt());
+    vcx.simulate_event(gpui_kit::ScrollEvent {
+        position: at,
+        modifiers: Modifiers::alt(),
+        ..Default::default()
+    });
+    vcx.simulate_modifiers_change(Modifiers::none());
+    draw(vcx);
+    assert!(!is_open(&host, vcx), "Alt and the wheel opened ☰");
+    // A drag begun before Alt: dropped with Alt held, or going on after it.
+    let left = gpui_kit::MouseButton::Left;
+    for dropped_first in [true, false] {
+        vcx.simulate_mouse_down(at, left, Modifiers::none());
+        vcx.simulate_modifiers_change(Modifiers::alt());
+        if dropped_first {
+            vcx.simulate_mouse_up(at, left, Modifiers::alt());
+            vcx.simulate_modifiers_change(Modifiers::none());
+        } else {
+            vcx.simulate_mouse_move(point(px(220.), px(200.)), left, Modifiers::alt());
+            vcx.simulate_modifiers_change(Modifiers::none());
+            vcx.simulate_mouse_up(at, left, Modifiers::none());
+        }
+        draw(vcx);
+        assert!(!is_open(&host, vcx), "a drag opened ☰ ({dropped_first})");
+    }
+    vcx.simulate_modifiers_change(Modifiers::alt());
+    vcx.simulate_modifiers_change(Modifiers::none());
+    draw(vcx);
+    assert!(is_open(&host, vcx), "a tap of Alt after them opens ☰");
+}
+
 #[gpui_kit::test]
 fn a_lone_alt_leaves_gnomes_menu_shut(cx: &mut TestAppContext) {
     let (host, _, vcx) = open_host(ChromeStyle::Gnome, Menu::Rows, true, cx);
