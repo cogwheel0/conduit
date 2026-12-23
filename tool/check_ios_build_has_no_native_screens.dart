@@ -1,7 +1,7 @@
 // Refuses an iOS build that holds native-screen code, so a build made with
 // CONDUIT_NATIVE_SCREENS (for TestFlight) never goes to App Store review.
 //
-//   dart run tool/check_ios_build_has_no_native_screens.dart <build>
+//   dart tool/check_ios_build_has_no_native_screens.dart <build>
 //
 // <build> is a `Runner.app`, an `.ipa`, or an `.xcarchive`. It looks in the
 // app's executable and in Flutter's `App.framework/App` for names only the
@@ -160,7 +160,7 @@ String _bundleName(String appPath) {
 void main(List<String> args) {
   if (args.length != 1) {
     stderr.writeln(
-      'usage: dart run tool/check_ios_build_has_no_native_screens.dart '
+      'usage: dart tool/check_ios_build_has_no_native_screens.dart '
       '<Runner.app | .ipa | .xcarchive>',
     );
     exit(2);
