@@ -153,7 +153,12 @@ void _requireChatMutationOpenWebUiAuthSession(
 
 bool chatMutationTokenStillActive(dynamic ref, ChatMutationOwnerToken token) {
   if (token.usesOpenWebUiContext &&
-      (!identical(_readAppDatabaseOrNull(ref), token.openWebUiDatabase) ||
+      // One named before the account's store opened holds once it is open.
+      (token.openWebUiDatabase != null &&
+              !identical(
+                _readAppDatabaseOrNull(ref),
+                token.openWebUiDatabase,
+              ) ||
           !identical(_readApiServiceOrNull(ref), token.openWebUiApi) ||
           !identical(
             _readOpenWebUiAuthSessionEpoch(ref),

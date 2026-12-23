@@ -183,7 +183,7 @@
   "desktopHermesStatus": "Stav",
   "desktopHermesUnreachable": "Nedostupný",
   "desktopHermesRefresh": "Obnoviť",
-  "desktopHermesStatusFailed": "Stav servera sa nepodarilo načítať.",
+  "desktopServerStatusFailed": "Stav servera sa nepodarilo načítať.",
   "desktopHermesReviewSchedules": "Zobraziť plány",
   "desktopHermesScheduledAgentsFooter": "Výzvy, ktoré agent spúšťa podľa plánu. Nájdete ich aj v sekcii Hermes na bočnom paneli.",
   "desktopHermesSkillsFooter": "Ak chcete niektorú použiť, napíšte v chate Hermes znak /.",

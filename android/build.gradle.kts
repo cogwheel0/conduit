@@ -1,5 +1,9 @@
 allprojects {
     repositories {
+        // Robolectric's Android jars, where Robolectric and CI put them.
+        mavenLocal {
+            content { includeModule("org.robolectric", "android-all-instrumented") }
+        }
         google()
         mavenCentral()
     }
