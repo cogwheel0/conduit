@@ -3,7 +3,7 @@
 // it next to the local Open WebUI and names it in TERMINAL_SERVER_CONNECTIONS
 // (the "Build box" system terminal), with the key it is given here.
 //
-//   dart run tool/local_owui/fake_terminal.dart --port 8153 --key <key>
+//   dart tool/local_owui/fake_terminal.dart --port 8153 --key <key>
 //
 // Runs until it is sent SIGTERM or SIGINT.
 import 'dart:async';

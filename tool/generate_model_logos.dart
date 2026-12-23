@@ -1,7 +1,7 @@
 // Regenerates the bundled model logos from models.dev.
 //
-//   dart run tool/generate_model_logos.dart
-//   dart run tool/generate_model_logos.dart --names-only
+//   dart tool/generate_model_logos.dart
+//   dart tool/generate_model_logos.dart --names-only
 //
 // Writes assets/model_logos/<id>.svg for every models.dev provider with a
 // real logo, plus assets/model_logos/catalog.json, the index Direct

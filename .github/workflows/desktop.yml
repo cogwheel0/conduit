@@ -264,14 +264,14 @@ jobs:
       - name: Fail if generated.rs drifted from the Dart source
         run: |
           git diff --exit-code -- desktop/crates/protocol/src/generated.rs || {
-            echo "::error::generated.rs is stale: run 'dart run tool/generate_rust.dart' in packages/conduit_protocol and commit it."
+            echo "::error::generated.rs is stale: run 'dart tool/generate_rust.dart' in packages/conduit_protocol and commit it."
             exit 1
           }
       - name: Fail if the Swift protocol types drifted from the Dart source
         working-directory: packages/conduit_protocol
         run: |
           dart run tool/generate_swift.dart --check || {
-            echo "::error::Generated.swift is stale: run 'dart run tool/generate_swift.dart' in packages/conduit_protocol and commit it."
+            echo "::error::Generated.swift is stale: run 'dart tool/generate_swift.dart' in packages/conduit_protocol and commit it."
             exit 1
           }
 

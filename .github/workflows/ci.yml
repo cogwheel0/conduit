@@ -672,13 +672,13 @@ jobs:
       - name: Fail if the iOS strings drifted from the ARBs
         run: |
           dart tool/generate_ios_strings.dart --check || {
-            echo "::error::ios/ConduitStrings is stale or a listed key is missing: run 'dart run tool/generate_ios_strings.dart' and commit what it writes."
+            echo "::error::ios/ConduitStrings is stale or a listed key is missing: run 'dart tool/generate_ios_strings.dart' and commit what it writes."
             exit 1
           }
       - name: Fail if the core's strings drifted from the ARBs
         run: |
           dart tool/generate_core_strings.dart --check || {
-            echo "::error::packages/conduit_core/lib/l10n/core_strings.dart is stale or a listed key is missing: run 'dart run tool/generate_core_strings.dart' and commit what it writes."
+            echo "::error::packages/conduit_core/lib/l10n/core_strings.dart is stale or a listed key is missing: run 'dart tool/generate_core_strings.dart' and commit what it writes."
             exit 1
           }
 
