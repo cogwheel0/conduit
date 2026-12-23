@@ -17,6 +17,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show queuedCompletionMutationAdmissionProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
+import 'package:conduit_core/models/chat_comparison.dart'
+    show kMessageModelIdxMetadataKey;
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
@@ -322,6 +325,75 @@ void main() {
       await until(() => completed.contains(answerId));
     },
   );
+
+  test('a comparison that waited in the outbox is followed with every column '
+      'once it goes out', () async {
+    final chats = owui.chats..seed(chatId, userId: 'user-ada');
+    // The account's model, as one picked or offered by default: without one
+    // no comparison is taken.
+    runtime.container
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'gpt-5', name: 'gpt-5'));
+    final started = <TurnStarted>[];
+    final ended = <String>[];
+    final waiting = <String>[];
+    events.attach('probe', (envelope) {
+      switch (envelope.event) {
+        case ConduitEvents.turnStarted:
+          started.add(TurnStarted.fromJson(envelope.payload));
+        case ConduitEvents.turnCompleted || ConduitEvents.turnFailed:
+          ended.add(envelope.payload['messageId']! as String);
+        case ConduitEvents.turnFinished when envelope.payload['queued'] == true:
+          waiting.add(envelope.payload['messageId']! as String);
+      }
+    });
+    await clock.during(
+      turns.send(
+        const SendTurn(chatId: chatId, model: 'gpt-5', text: 'Herons?'),
+      ),
+    );
+    subscribeWindow(events, turns, 'probe', <String>[chatId]);
+    await until(() => ended.isNotEmpty);
+
+    chats.stopServer();
+    final sent = await clock.during(
+      turns.send(
+        const SendTurn(
+          chatId: chatId,
+          model: 'gpt-5',
+          compareModels: <String>['gpt-5', 'gpt-5'],
+          text: 'And egrets?',
+        ),
+      ),
+    );
+    final main = sent.assistantMessageId;
+    final db = runtime.container.read(appDatabaseProvider)!;
+    await clock.during(
+      db.outboxDao
+          .watchChatQueuesWithCompletions(chatId: chatId)
+          .firstWhere((ops) => ops.any((op) => op.attempts > 0)),
+    );
+    runtime.reportNetwork(online: false);
+    await until(() => queued.isQueued(chatId, main));
+    final columns = <String>[
+      for (final m in turns.openMessages(chatId)!)
+        if (m.metadata?[kMessageModelIdxMetadataKey] is int) m.id,
+    ];
+    expect(columns, hasLength(2));
+    // As it began to wait, each column ended queued, or a window that was
+    // told of it would show it streaming.
+    expect(waiting, unorderedEquals(columns));
+    started.clear();
+    ended.clear();
+
+    chats.startServer();
+    runtime.reportNetwork(online: true);
+    await until(() => started.any((s) => s.messageId == main));
+
+    final turn = started.singleWhere((s) => s.messageId == main);
+    expect(<String>{main, ...turn.companionIds}, columns.toSet());
+    await until(() => ended.toSet().containsAll(columns));
+  });
 
   test('a Cancel that removes the answer stops following it', () async {
     final answerId = await queuedAnswer();

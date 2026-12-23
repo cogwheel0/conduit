@@ -20,20 +20,7 @@ extension _HeldTurns on TurnsService {
   /// answer a pull stored meanwhile; a later answer comes with a later fetch.
   /// A comparison's other answers end held first, the same way.
   void _endHeld(_ChatSession session, _Turn turn) {
-    final companions = <TurnFinished>[];
-    for (final entry in turn.companions.entries) {
-      if (entry.value.finished) continue;
-      entry.value.finished = true;
-      _remember(entry.key);
-      final finished = TurnFinished(
-        chatId: turn.chatId,
-        messageId: entry.key,
-        ok: true,
-        held: true,
-      );
-      companions.add(finished);
-      _events.emit(ConduitEventSpecs.turnFinished, finished);
-    }
+    final companions = _endWaitingCompanions(turn, held: true);
     turn.finished = true;
     _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
@@ -44,6 +31,31 @@ extension _HeldTurns on TurnsService {
     }
     _scheduleLinger(session);
     _emitHeld(session, turn.chatId, turn.messageId, companions: companions);
+  }
+
+  /// Ends each of [turn]'s other answers still to come as the turn's own is
+  /// about to: its request waits, at the server ([held]) or in the outbox.
+  List<TurnFinished> _endWaitingCompanions(
+    _Turn turn, {
+    bool held = false,
+    bool queued = false,
+  }) {
+    final ended = <TurnFinished>[];
+    for (final entry in turn.companions.entries) {
+      if (entry.value.finished) continue;
+      entry.value.finished = true;
+      _remember(entry.key);
+      final finished = TurnFinished(
+        chatId: turn.chatId,
+        messageId: entry.key,
+        ok: true,
+        held: held,
+        queued: queued,
+      );
+      ended.add(finished);
+      _events.emit(ConduitEventSpecs.turnFinished, finished);
+    }
+    return ended;
   }
 
   /// Tells the windows [messageId]'s turn ended held, after [companions], its
