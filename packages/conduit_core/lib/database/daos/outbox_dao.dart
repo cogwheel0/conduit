@@ -183,6 +183,7 @@ class RequestCompletionPayload {
     if (heldQuestionId != null) 'heldQuestionId': heldQuestionId,
     if (heldEarlierIds.isNotEmpty) 'heldEarlierIds': heldEarlierIds,
     if (queue) 'queue': true,
+    'tried': false,
   };
 
   static RequestCompletionPayload fromJson(Map<String, dynamic> json) {

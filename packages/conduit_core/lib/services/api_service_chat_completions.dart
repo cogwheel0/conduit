@@ -110,7 +110,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     Map<String, dynamic>? modelItem,
     String? sessionIdOverride,
     List<Map<String, dynamic>>? toolServers,
-    Map<String, dynamic>? backgroundTasks,
+
+    /// The tasks to ask for besides the answer. Asked where the request is
+    /// built, after every wait of this send, so that settings read by then
+    /// decide them.
+    Map<String, dynamic> Function()? backgroundTasks,
     String? responseMessageId,
     Map<String, dynamic>? userSettings,
     Map<String, dynamic>? globalParams,
@@ -309,7 +313,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         isVoiceMode: isVoiceMode,
         modelItem: modelItem,
         toolServers: toolServers,
-        backgroundTasks: backgroundTasks,
+        backgroundTasks: backgroundTasks?.call(),
         userSettings: userSettings,
         globalParams: globalParams,
         chatParams: chatParams,
@@ -841,6 +845,14 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       }
     }
     return null;
+  }
+
+  /// Whether the server marks an answer as it takes the request for it, with
+  /// `done: false` (Open WebUI 0.9.0 and later). False while its version
+  /// cannot be told.
+  Future<bool> marksAnswersTaken() async {
+    await _readServerVersionIfUnknown();
+    return _chatRequestMetadataFormat == _ChatRequestMetadataFormat.modernV09;
   }
 
   // === Tasks control (parity with Web client) ===

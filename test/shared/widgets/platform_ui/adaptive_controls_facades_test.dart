@@ -1,5 +1,10 @@
+import 'dart:io';
+
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:cupertino_native_better/cupertino_native_better.dart'
+    show PlatformVersion;
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoActivityIndicator;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,6 +37,117 @@ void main() {
     await tester.pumpAndSettle();
     await dialog;
     expect(find.byType(CNButton), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  // The native button holds a title sent with a width until it has that
+  // width, or 0.3 s; a later title sent without one is shown at once.
+  testWidgets(
+    'a native button as wide as its parent shows its last label after a quick '
+    'busy state',
+    (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+      PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
+      PlatformUiCapabilities.debugNativeIOS26Override = true;
+      // The suite's own setting is the package's fallbacks.
+      PlatformVersion.debugForceFallbacks = false;
+      addTearDown(() => PlatformVersion.debugForceFallbacks = true);
+      String? shown;
+      final titles = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      Map<String, double> sizeOf(String? title) => {
+        'width': 10.0 * (title?.length ?? 0),
+        'height': 40,
+      };
+      Future<Object?> native(MethodCall call) async {
+        final arguments = call.arguments;
+        switch (call.method) {
+          case 'getIntrinsicSize':
+            return sizeOf(shown);
+          case 'measureTitle':
+            return sizeOf((arguments as Map)['title'] as String);
+          case 'setButtonTitle':
+            final title = (arguments as Map)['title'] as String;
+            final width = arguments['atWidth'] as double?;
+            if (width != null && width != 300) {
+              await Future<void>.delayed(const Duration(milliseconds: 300));
+            }
+            titles.add(shown = title);
+        }
+        return null;
+      }
+
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+        call,
+      ) async {
+        if (call.method == 'create') {
+          messenger.setMockMethodCallHandler(
+            MethodChannel(
+              'CupertinoNativeButton_${(call.arguments as Map)['id']}',
+            ),
+            native,
+          );
+        }
+        return null;
+      });
+
+      Future<void> show(String label) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 300,
+                child: AdaptiveButton(
+                  label: label,
+                  onPressed: () {},
+                  padding: const EdgeInsets.all(8),
+                  minSize: const Size(300, 50),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      shown = 'Connect';
+      await show('Connect');
+      await show('Connecting…');
+      await show('Connect');
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(titles, contains('Connecting…'));
+      expect(shown, 'Connect');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    // The package shows its native button only on an Apple host.
+    skip: !Platform.isMacOS,
+  );
+
+  testWidgets('a native button is sized to its label only where its parent '
+      'leaves the width open', (tester) async {
+    PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+    PlatformUiCapabilities.debugIOSMajorVersionOverride = 26;
+    PlatformUiCapabilities.debugNativeIOS26Override = true;
+    for (final width in [300.0, null]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox(
+              width: width,
+              child: AdaptiveButton(label: 'Connect', onPressed: () {}),
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester.widget<CNButton>(find.byType(CNButton)).config.shrinkWrap,
+        width == null,
+      );
+    }
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
