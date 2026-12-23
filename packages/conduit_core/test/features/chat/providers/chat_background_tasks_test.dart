@@ -6,7 +6,7 @@ void main() {
   group('buildOpenWebUiBackgroundTasksForTest', () {
     test('defaults follow-up generation to enabled on later turns', () {
       final tasks = buildOpenWebUiBackgroundTasksForTest(
-        userSettings: null,
+        userSettings: const {},
         shouldGenerateTitle: false,
       );
 
@@ -15,7 +15,7 @@ void main() {
 
     test('defaults title, tags, and follow-ups to enabled on first turn', () {
       final tasks = buildOpenWebUiBackgroundTasksForTest(
-        userSettings: null,
+        userSettings: const {},
         shouldGenerateTitle: true,
       );
 

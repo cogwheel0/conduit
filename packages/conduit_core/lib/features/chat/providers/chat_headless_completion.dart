@@ -63,12 +63,13 @@ Future<void> runQueuedCompletion(
   requireActiveOwner();
   final activeConversation = ref.read(activeConversationProvider);
 
-  Map<String, dynamic>? userSettingsData;
-  String? userSystemPrompt;
-  try {
-    userSettingsData = await api.getUserSettings();
-    userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
-  } catch (_) {}
+  final turnUserSettings = await _TurnUserSettings.read(
+    ref,
+    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
+    first: () => api.getUserSettings(),
+  );
+  final userSettingsData = turnUserSettings.values;
+  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireActiveOwner();
   _rememberOpenWebUiUserSettings(
     ref,
@@ -183,8 +184,7 @@ Future<void> runQueuedCompletion(
   } catch (_) {}
   requireActiveOwner();
 
-  final bgTasks = _buildOpenWebUiBackgroundTasks(
-    userSettings: userSettingsData,
+  Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -359,7 +359,7 @@ Future<void> runQueuedCompletion(
         enableWebSearch ||
         enableImageGeneration ||
         enableCodeInterpreter ||
-        bgTasks.isNotEmpty;
+        turnUserSettings.asksForTasks;
 
     final attached = await dispatchChatTransport(
       ref: ref,
@@ -481,12 +481,13 @@ Future<void> runHeadlessCompletion(
     return;
   }
 
-  Map<String, dynamic>? userSettingsData;
-  String? userSystemPrompt;
-  try {
-    userSettingsData = await api.getUserSettings();
-    userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
-  } catch (_) {}
+  final turnUserSettings = await _TurnUserSettings.read(
+    ref,
+    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
+    first: () => api.getUserSettings(),
+  );
+  final userSettingsData = turnUserSettings.values;
+  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireCurrentOwner();
   _rememberOpenWebUiUserSettings(
     ref,
@@ -565,8 +566,7 @@ Future<void> runHeadlessCompletion(
   } catch (_) {}
   requireCurrentOwner();
 
-  final bgTasks = _buildOpenWebUiBackgroundTasks(
-    userSettings: userSettingsData,
+  Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,

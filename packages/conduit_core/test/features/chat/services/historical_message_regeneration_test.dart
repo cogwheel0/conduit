@@ -300,7 +300,7 @@ class _RecordingCompletionApi extends ApiService {
     Map<String, dynamic>? modelItem,
     String? sessionIdOverride,
     List<Map<String, dynamic>>? toolServers,
-    Map<String, dynamic>? backgroundTasks,
+    Map<String, dynamic> Function()? backgroundTasks,
     String? responseMessageId,
     Map<String, dynamic>? userSettings,
     Map<String, dynamic>? globalParams,
