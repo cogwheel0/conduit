@@ -20,7 +20,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
-    show selectedTerminalIdProvider;
+    show ToolsList, selectedTerminalIdProvider, toolsListProvider;
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -183,6 +183,16 @@ Conversation _chat(
   ),
   storage,
 );
+
+final class _Tools extends ToolsList {
+  int reads = 0;
+
+  @override
+  Future<List<Tool>> build() async => const [];
+
+  @override
+  Future<void> refresh() async => reads++;
+}
 
 void main() {
   const listed = [_accountDefault, _chatModel, _picked];
@@ -773,6 +783,62 @@ void main() {
     app.models.show([...listed]);
     await pumpEventQueue();
     check(selected(app.container)).equals(_picked.id);
+  });
+
+  test('an answer that could not reach a tool\'s server has the tools read '
+      'again, once, however its status came', () async {
+    final app = await signedIn(
+      overrides: [toolsListProvider.overrideWith(_Tools.new)],
+    );
+    final chat = app.container.read(chatMessagesProvider.notifier);
+    int reads() =>
+        (app.container.read(toolsListProvider.notifier) as _Tools).reads;
+    const failed = ChatStatusUpdate(action: 'tool_connection', done: true);
+    ChatMessage answer(
+      String id, {
+      bool streaming = false,
+      List<ChatStatusUpdate> statuses = const [],
+    }) => ChatMessage(
+      id: id,
+      role: 'assistant',
+      content: 'Hello',
+      timestamp: DateTime.utc(2026),
+      isStreaming: streaming,
+      statusHistory: statuses,
+    );
+    Conversation saved(List<ChatMessage> messages) =>
+        _chat(_chatModel.id).copyWith(messages: messages);
+
+    // With the finished answer the server holds, and no status before it.
+    open(app.container, saved([answer('a1', streaming: true)]));
+    await pumpEventQueue();
+    check(reads()).equals(0);
+    open(app.container, saved([answer('a1', statuses: [failed])]));
+    await pumpEventQueue();
+    check(app.container.read(chatMessagesProvider).single.statusHistory)
+        .isNotEmpty();
+    check(reads()).equals(1);
+
+    // As it streams, and again with what follows.
+    chat.addMessage(answer('a2', streaming: true));
+    chat.appendStatusUpdate('a2', failed);
+    check(reads()).equals(2);
+    chat.appendStatusUpdate(
+      'a2',
+      const ChatStatusUpdate(action: 'web_search', done: true),
+    );
+    chat.finishStreamingMessage('a2');
+    await pumpEventQueue();
+    check(reads()).equals(2);
+
+    // Another status says nothing of a sign-in.
+    chat.addMessage(
+      answer(
+        'a3',
+        statuses: const [ChatStatusUpdate(action: 'web_search', done: true)],
+      ),
+    );
+    check(reads()).equals(2);
   });
 
   test('a file attached while a Direct model of the chat is looked up stays '

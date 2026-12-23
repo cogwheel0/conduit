@@ -145,6 +145,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   bool _initialized = false;
   bool _disposed = false;
+  final _toolFailures = ToolConnectionFailures();
 
   List<ChatMessage> get messagesSnapshot => state;
 
@@ -156,6 +157,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   @override
   List<ChatMessage> build() {
+    listenSelf((previous, next) {
+      if (_toolFailures.newIn(previous, next)) {
+        unawaited(ref.read(toolsListProvider.notifier).refresh());
+      }
+    });
     if (!_initialized) {
       _initialized = true;
       final lifecycle = ref.read(appLifecycleProvider);
