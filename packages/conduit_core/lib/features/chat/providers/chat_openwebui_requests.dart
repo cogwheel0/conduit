@@ -171,6 +171,75 @@ Future<String> _preseedAssistantAndPersist(
 String? _extractSystemPromptFromSettings(Map<String, dynamic>? settings) =>
     systemPromptFromSettings(settings);
 
+/// The account's settings as one turn has them.
+///
+/// Not read is not the same as not set. An account that saved none gets Open
+/// WebUI's defaults, but Open WebUI's own page does not open while it cannot
+/// read them, so it never asks for a title, tags or follow-ups the account may
+/// have turned off.
+final class _TurnUserSettings {
+  _TurnUserSettings._(this.values);
+
+  /// Reads them with [first]. When that fails they are read once more as
+  /// [session], through the client in use by then. This does not wait for that
+  /// read, so the answer does not either; [settled] does.
+  static Future<_TurnUserSettings> read(
+    dynamic ref, {
+    required Object session,
+    required Future<Map<String, dynamic>> Function() first,
+  }) async {
+    try {
+      return _TurnUserSettings._(await first());
+    } catch (_) {
+      final unread = _TurnUserSettings._(null);
+      unread.settled = unread._readAgain(ref, session);
+      return unread;
+    }
+  }
+
+  /// What the first read gave; null when it failed.
+  final Map<String, dynamic>? values;
+  Map<String, dynamic>? _readLater;
+
+  /// Ends once no read is under way, and never fails.
+  Future<void> settled = Future<void>.value();
+
+  Future<void> _readAgain(dynamic ref, Object session) async {
+    try {
+      _readLater = await sendAuthorizedInOpenWebUiSession(
+        ref,
+        session,
+        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+      );
+    } catch (_) {
+      DebugLogger.warning('user-settings-unread', scope: 'chat/providers');
+    }
+  }
+
+  /// Whether the last [backgroundTasks] asked for any.
+  bool asksForTasks = false;
+
+  /// The tasks to ask for with what has been read by now. A turn hands this
+  /// to [ApiService.sendMessageSession], which calls it as it builds the
+  /// request: a second read that ends before then still counts.
+  Map<String, dynamic> backgroundTasks({
+    required bool shouldGenerateTitle,
+    bool webSearchEnabled = false,
+    bool imageGenerationEnabled = false,
+  }) {
+    final tasks = _buildOpenWebUiBackgroundTasks(
+      userSettings: values ?? _readLater,
+      shouldGenerateTitle: shouldGenerateTitle,
+      webSearchEnabled: webSearchEnabled,
+      imageGenerationEnabled: imageGenerationEnabled,
+    );
+    asksForTasks = tasks.isNotEmpty;
+    return tasks;
+  }
+}
+
+/// Null [userSettings] are settings that could not be read: no title, tags or
+/// follow-ups then.
 Map<String, dynamic> _buildOpenWebUiBackgroundTasks({
   required Map<String, dynamic>? userSettings,
   required bool shouldGenerateTitle,
@@ -207,9 +276,11 @@ Map<String, dynamic> _buildOpenWebUiBackgroundTasks({
   return <String, dynamic>{
     // Default to the same enabled behavior as the web client, but still honor
     // explicit backend-synced user settings when they disable generation.
-    if (shouldGenerateTitle && autoTitle) 'title_generation': true,
-    if (shouldGenerateTitle && autoTags) 'tags_generation': true,
-    if (autoFollowUps) 'follow_up_generation': true,
+    if (userSettings != null) ...{
+      if (shouldGenerateTitle && autoTitle) 'title_generation': true,
+      if (shouldGenerateTitle && autoTags) 'tags_generation': true,
+      if (autoFollowUps) 'follow_up_generation': true,
+    },
     if (webSearchEnabled) 'web_search': true,
     if (imageGenerationEnabled) 'image_generation': true,
   };
