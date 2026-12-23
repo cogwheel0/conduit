@@ -118,7 +118,7 @@ final class _HeadlessDashboardPage implements HermesDashboardPage {
       ) {
     _webView = HeadlessInAppWebView(
       initialUrlRequest: URLRequest(
-        url: WebUri(root.toString()),
+        url: WebUri(hermesDashboardPageAddress(root).toString()),
         headers: headers,
       ),
       initialSettings: InAppWebViewSettings(

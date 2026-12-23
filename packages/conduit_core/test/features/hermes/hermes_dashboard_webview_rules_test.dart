@@ -55,25 +55,40 @@ void main() {
     ).isTrue();
   });
 
-  test('a sign-in page asks for its server by the name the web view rule '
-      'names, however the address is typed', () {
-    for (final typed in [
-      'http://bücher.example',
-      // As some keyboards write it: a decomposed ü, full-width letters, an
-      // ideographic full stop. A web view reads each as a plain name.
-      'http://bu\u0308cher.example',
-      'http://\uff46\uff49\uff4c\uff45\uff53.example',
-      'http://nas\u3002example',
-      'http://NAS.example',
-      'http://[FD7A:115C:A1E0::1]:9119',
+  test('a sign-in page opens under the name the web view rule names, and '
+      'every other use keeps the address as typed', () {
+    // The address typed, the host the page opens at, the host the rule names.
+    for (final (typed, opens, rule) in [
+      // Names a web view reads as the rule does.
+      ('b\u00fccher.example', 'xn--bcher-kva.example', 'xn--bcher-kva.example'),
+      ('B\u00dcCHER.example', 'xn--bcher-kva.example', 'xn--bcher-kva.example'),
+      ('stra\u00dfe.example', 'xn--strae-oqa.example', 'xn--strae-oqa.example'),
+      ('b\u00fccher.example.', 'xn--bcher-kva.example.', 'xn--bcher-kva.example'),
+      // Names a web view reads as another: a decomposed \u00fc, full-width
+      // letters, ideographic full stops.
+      ('bu\u0308cher.example', 'xn--bucher-xyd.example', 'xn--bucher-xyd.example'),
+      (
+        '\uff46\uff49\uff4c\uff45\uff53.example',
+        'xn--qi7cbjm0b.example',
+        'xn--qi7cbjm0b.example',
+      ),
+      ('nas\u3002example', 'xn--nasexample-ph3i', 'xn--nasexample-ph3i'),
+      // Left as typed.
+      ('NAS.example', 'nas.example', 'nas.example'),
+      ('nas.example.', 'nas.example.', 'nas.example'),
+      ('10.77.5', '10.77.5', '10.77.0.5'),
+      ('[FD7A:115C:A1E0::1]', 'fd7a:115c:a1e0::1', 'fd7a:115c:a1e0::1'),
+      ('[fe80::1%25en0]', 'fe80::1%25en0', 'fe80::1'),
     ]) {
+      final baseUrl = 'http://$typed:9119/v1';
       final router = TailscaleRouter()
         ..setServerOverrides([
-          (url: typed, routing: ServerTailscaleRouting.always),
+          (url: baseUrl, routing: ServerTailscaleRouting.always),
         ]);
-      final host = hermesDashboardRoot(typed).host;
-      check(because: typed, router.alwaysHosts).deepEquals({host});
-      check(because: typed, host).not((it) => it.contains('%'));
+      final root = hermesDashboardRoot(baseUrl);
+      check(because: typed, hermesDashboardLoginUrl(root).host).equals(opens);
+      check(because: typed, router.alwaysHosts).deepEquals({rule});
+      check(because: typed, root.host).equals(Uri.parse(baseUrl).host);
     }
   });
 

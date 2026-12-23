@@ -24,23 +24,34 @@ const Set<String> kHermesDashboardRetainedCookieNames = {
 };
 
 /// The dashboard root for a configured Hermes base URL: the base URL
-/// without a trailing `/v1` API segment. A name typed in other letters is
-/// written as the web view rule names it ([tailscaleHostKey]): a web view
-/// reads some of them as another name, which the rule would not cover.
+/// without a trailing `/v1` API segment.
 Uri hermesDashboardRoot(String baseUrl) {
   final base = Uri.parse(baseUrl.trim());
-  return base.replace(
-    host: base.host.contains('%') ? tailscaleHostKey(base.host) : null,
-    path: base.path.replaceFirst(RegExp(r'/v1/?$'), ''),
-  );
+  return base.replace(path: base.path.replaceFirst(RegExp(r'/v1/?$'), ''));
 }
 
 /// [path] (starting with `/`) under the dashboard [root].
 Uri hermesDashboardUrl(Uri root, String path) =>
     root.replace(path: '${root.path == '/' ? '' : root.path}$path');
 
-/// The dashboard's own sign-in page.
-Uri hermesDashboardLoginUrl(Uri root) => hermesDashboardUrl(root, '/login');
+/// The dashboard's own sign-in page, as a web view opens it
+/// ([hermesDashboardPageAddress]).
+Uri hermesDashboardLoginUrl(Uri root) =>
+    hermesDashboardPageAddress(hermesDashboardUrl(root, '/login'));
+
+/// [url] as a web view is given it to open: a name in letters outside ASCII
+/// is written as the web view rule names it ([tailscaleHostKey]). Left as
+/// typed, a web view reads some letters (full-width ones, an ideographic
+/// full stop) as another name, which the rule does not cover. Only for
+/// opening a page: requests and cookies keep the address as configured.
+Uri hermesDashboardPageAddress(Uri url) {
+  final host = url.host;
+  // A colon is an IPv6 address, whose `%` is its zone.
+  if (!host.contains('%') || host.contains(':')) return url;
+  // The key drops final dots, which can name another virtual host.
+  final dots = RegExp(r'\.*$').stringMatch(host)!;
+  return url.replace(host: '${tailscaleHostKey(host)}$dots');
+}
 
 /// The endpoint that answers 2xx only for a signed-in dashboard session.
 Uri hermesDashboardAuthCheckUrl(Uri root) =>
