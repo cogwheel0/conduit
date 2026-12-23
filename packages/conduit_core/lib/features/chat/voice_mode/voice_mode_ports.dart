@@ -187,7 +187,7 @@ abstract interface class VoiceAudioSessionPort {
   Stream<Object> get responseCaptureFailures;
 
   /// True as the system takes the audio (Siri, an alarm), false as it says
-  /// that is over, which it may never do. Only where the host can tell its
+  /// that the call may go on by itself, which it may never do. Only where the host can tell its
   /// own recognizer and speech from the rest of the system (iOS).
   Stream<bool> get interruptions;
 

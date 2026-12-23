@@ -13,6 +13,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'audio_interruptions.dart';
 import 'call_audio_accessories.dart';
 
 /// What a route change got from the platform: whether it took, and whether
@@ -165,12 +166,9 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       _responseCaptureFailureController.stream;
 
   @override
-  Stream<bool> get interruptions => !Platform.isIOS
-      ? const Stream<bool>.empty()
-      : Stream.fromFuture(_ensureSession()).asyncExpand(
-          (session) =>
-              session.interruptionEventStream.map((event) => event.begin),
-        );
+  Stream<bool> get interruptions => Platform.isIOS
+      ? audioInterruptions(_ensureSession())
+      : const Stream<bool>.empty();
 
   Future<Object?> _handleIosVoiceAudioRouteCall(MethodCall call) async {
     if (call.method != 'responseWaitCaptureFailed') {

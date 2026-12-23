@@ -52,8 +52,8 @@ MicrophoneWish microphoneFor({
 /// on hold, or an interruption (Siri, an alarm).
 enum SystemHold { call, interruption }
 
-/// What the microphone's rule reads, in one place so that no change can miss
-/// it: each wakes [onChange], once the code making it is through, so that it
+/// What the microphone and the speech go by, in one place so that no change can
+/// miss them: each wakes [onChange], once the code making it is through, so that it
 /// is never seen halfway.
 final class MicrophoneFacts {
   MicrophoneFacts(this.onChange);
@@ -78,9 +78,13 @@ final class MicrophoneFacts {
   var _bargeInFailed = false;
   var _turn = 0;
   var _returns = 0;
+  var _over = false;
 
   /// Paused by the person, or by the system until it gives the audio back.
   bool get paused => _pausedByPerson || _holds.isNotEmpty;
+
+  /// Whether a reply may be heard.
+  bool get maySpeak => !paused && !_over;
 
   /// Whether a reply is under way or being asked for.
   bool get replying => _awaitingReply || _doing == ChatVoiceModePhase.sending;
@@ -111,6 +115,12 @@ final class MicrophoneFacts {
     _changed();
   }
 
+  /// The call is over, from the moment somebody hangs up.
+  void hangUp() {
+    _over = true;
+    _changed();
+  }
+
   void pause() {
     _pausedByPerson = true;
     _changed();
@@ -129,8 +139,9 @@ final class MicrophoneFacts {
   /// The system gives the audio back. A call taken off hold is back whole,
   /// whatever else was never said to be over.
   void giveBack(SystemHold hold) {
+    final wasPaused = paused;
     hold == SystemHold.call ? _holds.clear() : _holds.remove(hold);
-    if (!paused) _returns++;
+    if (wasPaused && !paused) _returns++;
     _changed();
   }
 
@@ -157,6 +168,7 @@ final class MicrophoneFacts {
     _awaitingReply = false;
     _doing = ChatVoiceModePhase.starting;
     _bargeInFailed = false;
+    _over = false;
   }
 }
 

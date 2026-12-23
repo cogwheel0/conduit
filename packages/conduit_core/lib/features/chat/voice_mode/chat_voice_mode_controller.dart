@@ -45,6 +45,7 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dar
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
@@ -277,8 +278,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   Timer? _elapsedTimer;
   Timer? _backgroundKeepAliveTimer;
 
+  /// What the listen under way has heard and nobody has sent yet, and whether
+  /// its latest result had words.
   String _currentTranscript = '';
-  String _lastFedAssistantText = '';
+  bool _heardWords = false;
   String? _backgroundLeaseId;
   String? _activeCallId;
   String? _activeAssistantMessageId;
@@ -289,6 +292,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   late _ChatVoiceModeServiceLifecycleGate _serviceLifecycleGate;
   VoiceModeInput? _voiceInput;
   VoiceModeSpeech? _textToSpeech;
+
+  /// The reply of the Standard call under way, as it is spoken.
+  ChatVoiceSpeech? _speech;
   VoiceCallKitPort? _callKit;
   Set<String> _assistantMessageIdsBeforeTurn = <String>{};
   bool get _awaitingAssistant => _facts.awaitingReply;
@@ -298,7 +304,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// still waiting on playback can tell the turn it stopped has been replaced.
   int get _assistantTurn => _facts.turn;
   bool _assistantFinalized = false;
-  bool _streamingTtsStarted = false;
   bool _iosAudioSessionManagedExternally = false;
   bool _markedCallConnected = false;
 
@@ -310,10 +315,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   ProviderSubscription<Conversation?>? _realtimeChatSub;
 
   /// What the person asked for, and what the call is doing: all the
-  /// microphone goes by. Setting any of it makes the microphone look.
-  late final MicrophoneFacts _facts = MicrophoneFacts(
-    () => _inBackground(_microphone?.look(), 'microphone'),
-  );
+  /// microphone and the speech go by. Setting any of it makes both look.
+  late final MicrophoneFacts _facts = MicrophoneFacts(() {
+    _inBackground(_microphone?.look(), 'microphone');
+    _inBackground(_speech?.look(), 'speech');
+  });
 
   /// A pause holds the reply too; a mute closes only the microphone.
   bool get _paused => _facts.paused;
@@ -326,10 +332,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   set _doing(ChatVoiceModePhase value) => _facts.doing = value;
 
   /// Whether the speech of the reply under way has begun.
-  bool _speechBegun = false;
-  bool _assistantFinalizationDeferred = false;
-  String? _pendingPausedAssistantText;
-  String? _pendingPausedAssistantFinalText;
+  bool get _speechBegun => _speech?.begun ?? false;
   final Queue<_FinalTranscript> _pendingFinalTranscripts = Queue();
   String? _lastSubmittedTranscript;
   bool _stoppingFromCallKit = false;
@@ -595,6 +598,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           final VoiceModeSpeech tts =
               _textToSpeech ?? ref.read(voiceModeSpeechProvider);
           _textToSpeech = tts;
+          _speech = ChatVoiceSpeech(tts, _facts);
           _callKit ??= ref.read(voiceCallKitProvider);
           final settings = ref.read(appSettingsProvider);
 
@@ -987,14 +991,20 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _pendingStartReadinessCancellation != null;
 
   Future<void> stop() {
-    _cancelStart();
-    _closeMicrophone();
+    _hangUp();
     return _enqueue(() => _stopInternal(endCallKit: true));
   }
 
-  /// Hanging up closes the microphone now, whatever the call waits for.
-  void _closeMicrophone() =>
-      _inBackground(_microphone?.close(), 'microphone-close');
+  /// The call is over from the press, whatever it waits for: nothing it began
+  /// counts any more, it says nothing, and the microphone closes. The rest
+  /// is taken down in its turn.
+  void _hangUp() {
+    _cancelStart();
+    ++_token;
+    _facts.hangUp();
+    _inBackground(_microphone?.close(), 'microphone-close');
+    _inBackground(_speech?.look(), 'speech');
+  }
 
   /// Stops a start under way before it goes further. A realtime voice still
   /// connecting ends now: its microphone and connection must not wait for
@@ -1025,8 +1035,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   Future<void> pause() {
     return _enqueueThenMicrophone(() async {
-      if (!state.canPause) return;
       final realtime = _realtime;
+      // The system may have paused the call while this waited its turn; the
+      // person's pause still counts, and outlasts that one.
+      final held = state.isActive && realtime == null && _paused;
+      if (!state.canPause && !held) return;
       if (realtime != null) {
         // Stops talking and listening, and holds its answers until resume.
         realtime
@@ -1035,21 +1048,21 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      await _hold();
+      _hold();
     });
   }
 
   /// Pauses the call for the person.
-  Future<void> _hold() async {
+  void _hold() {
     _facts.pause();
-    await _takeHold();
+    _takeHold();
   }
 
-  /// The facts say paused: shows it, and holds the reply. Neither waits for
-  /// the microphone.
-  Future<void> _takeHold() async {
+  /// The facts say paused: shows it, and quiets the reply now. Nothing here
+  /// waits for either.
+  void _takeHold() {
     state = _shown;
-    if (_awaitingAssistant) await _textToSpeech!.pause();
+    _inBackground(_speech?.look(), 'speech');
   }
 
   /// The system took the call's audio, or gave it back. That counts at once,
@@ -1059,14 +1072,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final wasPaused = _paused;
     if (began) {
       _facts.hold(hold);
-      if (!wasPaused) _inBackground(_takeHold(), 'system-hold');
+      if (!wasPaused) _takeHold();
       return;
     }
     _facts.giveBack(hold);
     if (!wasPaused || _paused) return;
     _inBackground(
       _enqueue(() async {
-        if (state.isActive && !_paused) await _goOn(wasPaused: true);
+        // A Realtime call that was only starting then has a voice of its own.
+        if (state.isActive && !_paused && _realtime == null) _goOn();
       }),
       'system-hold-over',
     );
@@ -1098,7 +1112,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      await _carryOn();
+      _carryOn();
     });
   }
 
@@ -1122,44 +1136,45 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     );
   }
 
-  Future<void> toggleMute() {
-    return _enqueueThenMicrophone(() async {
-      if (!state.isActive && state.phase != ChatVoiceModePhase.paused) {
-        return;
-      }
-      final realtime = _realtime;
-      if (realtime != null) {
-        if (realtime.state.muted) {
-          // Unmuting ends a pause too: the call is back.
-          realtime
-            ..setPaused(false)
-            ..setMuted(false);
-        } else {
-          realtime.setMuted(true);
-        }
-        return;
-      }
+  Future<void> toggleMute() => _enqueueThenMicrophone(() async {
+    _setMuted(!(_realtime?.state.muted ?? _muted));
+  });
 
-      if (!_muted) {
-        _facts.mute();
-        state = _shown.copyWith(intensity: 0);
-        return;
-      }
+  /// Mutes or unmutes as the system says, which may say it twice.
+  void _systemMuted(bool muted) => _inBackground(
+    _enqueueThenMicrophone(() async => _setMuted(muted)),
+    'system-mute',
+  );
 
-      await _carryOn();
-    });
+  void _setMuted(bool muted) {
+    if (!state.isActive) return;
+    final realtime = _realtime;
+    if (realtime != null) {
+      if (muted == realtime.state.muted) return;
+      // Unmuting ends a pause too: the call is back.
+      if (!muted) realtime.setPaused(false);
+      realtime.setMuted(muted);
+      return;
+    }
+    if (muted == _muted) return;
+    if (muted) {
+      _facts.mute();
+      state = _shown.copyWith(intensity: 0);
+    } else {
+      _carryOn();
+    }
   }
 
   /// The way out of a pause and of a mute: back to the reply under way or
   /// asked for, or to listening.
-  Future<void> _carryOn() {
-    final wasPaused = _paused;
+  void _carryOn() {
     _facts.comeBack();
-    return _goOn(wasPaused: wasPaused);
+    _goOn();
   }
 
-  /// The facts let the call go on.
-  Future<void> _goOn({required bool wasPaused}) async {
+  /// The facts let the call go on, and with them the microphone and the
+  /// speech.
+  void _goOn() {
     _doing = !_replying
         ? _microphone?.isListening ?? false
               ? ChatVoiceModePhase.listening
@@ -1168,26 +1183,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         ? ChatVoiceModePhase.speaking
         : ChatVoiceModePhase.sending;
     state = _shown.copyWith(clearErrorMessage: true);
-    // Nor does the reply wait for the microphone.
-    if (_replying && wasPaused) await _goOnWithReply(_token);
-  }
-
-  /// Speaks what a pause held of the reply under way.
-  Future<void> _goOnWithReply(int token) async {
-    final turn = _assistantTurn;
-    final speechHeld = _speechBegun;
-    await _flushPausedAssistantTts(token);
-    if (!_isCurrent(token) ||
-        turn != _assistantTurn ||
-        !_awaitingAssistant) {
-      return;
-    }
-    if (speechHeld) {
-      await _textToSpeech!.resume();
-    } else if (!_assistantFinalized) {
-      _handleAssistantContentChanged();
-      _handleChatMessagesChanged(ref.read(chatMessagesProvider));
-    }
   }
 
   Future<void> toggleSpeakerphone() {
@@ -1229,8 +1224,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       await tts.stop();
       if (!stillThisTurn()) return;
       _assistantFinalized = true;
-      _speechBegun = false;
-      _dropHeldReply();
+      _speech?.drop();
       if (_awaitingAssistant) {
         try {
           ref.read(stopGenerationProvider)();
@@ -1245,7 +1239,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         await _resumeAfterAssistantSpeech(token, playedOut: false);
         return;
       }
-      _streamingTtsStarted = false;
       if (state.canStopSpeaking) {
         state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
         _doing = ChatVoiceModePhase.starting;
@@ -1326,14 +1319,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       case VoiceCallKitEnded(callId: final endedCallId):
         if (endedCallId == callId) {
           _stoppingFromCallKit = true;
-          _cancelStart();
-          _closeMicrophone();
+          _hangUp();
           unawaited(_enqueue(() => _stopInternal(endCallKit: false)));
         }
       case VoiceCallKitMuteToggled(callId: final mutedCallId, :final isMuted):
-        if (mutedCallId == callId && isMuted != state.isMuted) {
-          _inBackground(toggleMute(), 'toggle-mute');
-        }
+        if (mutedCallId == callId) _systemMuted(isMuted);
       case VoiceCallKitHoldChanged(callId: final heldCallId, :final isOnHold):
         if (heldCallId == callId) {
           _systemHolding(SystemHold.call, began: isOnHold);
@@ -1353,14 +1343,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
                 _assistantSpeechChunks.isNotEmpty) {
               _handleTtsChunkStarted(0);
             }
-            _speechBegun = true;
+            _inBackground(_speech!.begins(), 'speech');
             _doing = ChatVoiceModePhase.speaking;
             state = _shown;
-            if (_paused) {
-              // An engine still preparing the speech has nothing to pause
-              // when it is told to, and begins later.
-              _inBackground(_textToSpeech!.pause(), 'pause-speech');
-            }
           }
         case TtsCompleted():
           if (_assistantFinalized && _awaitingAssistant) {
@@ -1535,6 +1520,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// A listen opens, or one opened under a reply goes on after it.
   void _listening() {
     _currentTranscript = '';
+    _heardWords = false;
     // Under a reply, that stays shown.
     if (!_replying) {
       _doing = ChatVoiceModePhase.listening;
@@ -1603,6 +1589,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (!_isCurrent(token) || state.isMuted) return;
 
     _currentTranscript = event.text;
+    if (event.isFinal) _heardWords = event.text.trim().isNotEmpty;
     if (state.isActive && !_paused) {
       state = state.copyWith(transcript: event.text);
     }
@@ -1639,13 +1626,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     await _drainFinalTranscripts(transcript, token);
   }
 
-  /// The listen ended by itself: what it had heard counts as said. False
-  /// when that was nothing.
+  /// The listen ended by itself: what it had heard and nobody sent counts as
+  /// said. False when it had heard nothing.
   bool _listenEnded(int token) {
     final transcript = _voiceInput!.lastCompletedTranscriptSendable
         ? _currentTranscript.trim()
         : '';
-    if (transcript.isEmpty) return false;
+    if (transcript.isEmpty) return _heardWords;
     _inBackground(
       _handleFinalTranscript((text: transcript, stillCaption: false), token),
       'listening-done',
@@ -1703,6 +1690,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           }
           if (!_isCurrent(token) || state.isMuted) return;
           _lastSubmittedTranscript = transcript;
+          // Sent, they are the listen's no more.
+          if (_currentTranscript.trim() == transcript) _currentTranscript = '';
           await _sendTranscript(transcript, token);
         }
       } finally {
@@ -1780,19 +1769,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       errorMessage: 'No speech detected.',
       errorKind: ChatVoiceModeError.noSpeech,
     );
-    await _hold();
+    _hold();
   }
 
-  /// The person speaks: whatever was held of the reply before is over.
+  /// The person speaks: the reply before is over, held or not.
   void _beginTurn() {
     _facts.nextTurn();
-    _dropHeldReply();
-  }
-
-  void _dropHeldReply() {
-    _assistantFinalizationDeferred = false;
-    _pendingPausedAssistantText = null;
-    _pendingPausedAssistantFinalText = null;
+    _speech?.drop();
   }
 
   Future<void> _sendTranscript(String transcript, int token) async {
@@ -1812,12 +1795,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      _streamingTtsStarted = true;
       _assistantFinalized = false;
       _awaitingAssistant = true;
-      _speechBegun = false;
+      _speech!.open();
       _doing = ChatVoiceModePhase.sending;
-      _lastFedAssistantText = '';
       _activeAssistantMessageId = null;
       _assistantSpeechChunks = const <String>[];
       _activeAssistantSpeechChunkIndex = -1;
@@ -1856,11 +1837,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   Future<void> _interruptAssistantForBargeIn(int token) async {
     if (!_isCurrent(token)) return;
     _beginTurn();
-    // Before the waits: what still arrives of the old reply is not held, and
-    // a Resume finds no speech of it to go on with.
-    _streamingTtsStarted = false;
-    _speechBegun = false;
-
     DebugLogger.info('barge-in', scope: 'chat/voice_mode');
     final tts = _textToSpeech!;
     await tts.stopStreamingTts();
@@ -1880,9 +1856,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _awaitingAssistant = false;
     _doing = ChatVoiceModePhase.starting;
     _assistantFinalized = true;
-    _speechBegun = false;
     _activeAssistantMessageId = null;
-    _lastFedAssistantText = '';
     _assistantSpeechChunks = const <String>[];
     _activeAssistantSpeechChunkIndex = -1;
     _assistantMessageIdsBeforeTurn = <String>{};
@@ -1892,7 +1866,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   void _handleAssistantContentChanged([List<ChatMessage>? messages]) {
     if (_disposed ||
         !_awaitingAssistant ||
-        !_streamingTtsStarted ||
+        !(_speech?.isOpen ?? false) ||
         _assistantFinalized) {
       return;
     }
@@ -1904,23 +1878,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
     _syncAssistantSpeechChunks(text);
     state = state.copyWith(assistantPreview: text);
-    if (_paused) {
-      _pendingPausedAssistantText = text;
-      return;
-    }
-
-    if (text == _lastFedAssistantText) {
-      return;
-    }
-
-    _lastFedAssistantText = text;
-    _inBackground(_textToSpeech!.feedStreamingText(text), 'feed-tts');
+    _inBackground(_speech!.say(text), 'feed-tts');
   }
 
   void _handleChatMessagesChanged(List<ChatMessage> messages) {
     if (_disposed ||
         !_awaitingAssistant ||
-        !_streamingTtsStarted ||
+        !(_speech?.isOpen ?? false) ||
         _assistantFinalized) {
       return;
     }
@@ -1964,41 +1928,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _syncAssistantSpeechChunks(finalText);
     state = state.copyWith(assistantPreview: finalText);
 
-    if (_paused) {
-      _assistantFinalized = true;
-      _assistantFinalizationDeferred = true;
-      _pendingPausedAssistantText = finalText;
-      _pendingPausedAssistantFinalText = finalText;
-      return;
-    }
-
     _assistantFinalized = true;
-    await _textToSpeech!.finishStreamingTts(finalText: finalText);
-  }
-
-  Future<void> _flushPausedAssistantTts(int token) async {
-    final tts = _textToSpeech!;
-    final deferredFinalText = _pendingPausedAssistantFinalText;
-    final pendingText = _pendingPausedAssistantText;
-    _pendingPausedAssistantText = null;
-    _pendingPausedAssistantFinalText = null;
-
-    if (_assistantFinalizationDeferred) {
-      _assistantFinalizationDeferred = false;
-      final finalText = deferredFinalText ?? pendingText ?? '';
-      _lastFedAssistantText = finalText;
-      await tts.finishStreamingTts(finalText: finalText);
-      return;
-    }
-
-    if (!_isCurrent(token) ||
-        pendingText == null ||
-        pendingText == _lastFedAssistantText) {
-      return;
-    }
-
-    _lastFedAssistantText = pendingText;
-    await tts.feedStreamingText(pendingText);
+    await _speech!.say(finalText, whole: true);
   }
 
   Future<void> _resumeAfterAssistantSpeech(
@@ -2010,18 +1941,16 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
 
     _awaitingAssistant = false;
-    _speechBegun = false;
+    _speech?.drop();
     _facts.bargeInFailed = false;
     _doing = ChatVoiceModePhase.starting;
-    _streamingTtsStarted = false;
     _pendingFinalTranscripts.clear();
     _lastSubmittedTranscript = null;
     _activeAssistantMessageId = null;
-    _lastFedAssistantText = '';
     // Barge-in keeps the recognizer listening through playback, so the end
-    // of the reply can still come back as a transcript.
-    final heardReply =
-        (_microphone?.isListening ?? false) && _voiceInput!.isListening;
+    // of the reply can still come back as a transcript. The recognizer hears
+    // from its start, before the microphone counts as open.
+    final heardReply = _voiceInput?.isListening ?? false;
     _finishedReplyChunks = heardReply
         ? _spokenChunks(playedOut: playedOut)
         : const <String>[];
@@ -2386,19 +2315,17 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _socketBackgroundLease = null;
     _usesOpenWebUiTransport = false;
     _currentTranscript = '';
-    _lastFedAssistantText = '';
+    _heardWords = false;
     _activeCallId = null;
     _activeAssistantMessageId = null;
     _assistantMessageIdsBeforeTurn = <String>{};
     _assistantFinalized = false;
-    _streamingTtsStarted = false;
     _iosAudioSessionManagedExternally = false;
     _markedCallConnected = false;
     _facts.reset();
     _firstListenFailure = null;
     _awaitingFirstListen = false;
-    _speechBegun = false;
-    _dropHeldReply();
+    _speech = null;
     _pendingFinalTranscripts.clear();
     _lastSubmittedTranscript = null;
     _sendingTranscript = false;
@@ -2454,7 +2381,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   void _handleTtsChunkStarted(int chunkIndex) {
-    if (!_awaitingAssistant || !_streamingTtsStarted) {
+    if (!_awaitingAssistant || !(_speech?.isOpen ?? false)) {
       return;
     }
 
@@ -2481,7 +2408,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   void _handleTtsWordProgress(int start, int end) {
     if (!_awaitingAssistant ||
-        !_streamingTtsStarted ||
+        !(_speech?.isOpen ?? false) ||
         state.spokenResponse.trim().isEmpty) {
       return;
     }

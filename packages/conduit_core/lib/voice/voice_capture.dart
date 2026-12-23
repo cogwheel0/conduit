@@ -899,7 +899,8 @@ abstract class VoiceCapture implements VoiceModeInput {
       }
       if (_nativeCaptureDetachedForResponseWait) {
         _nativeCaptureDetachedForResponseWait = false;
-        await _nativeStt.stopListening();
+        // Once stopped it closes its events, which must not be a new listen's.
+        await _inFlight(_nativeStt.stopListening());
       }
       if (_usingServerStt ||
           _serverVadRecorderSession?.isHoldingForResponse == true) {
@@ -911,9 +912,14 @@ abstract class VoiceCapture implements VoiceModeInput {
       return;
     }
 
-    final stop = _stopActiveListening(
-      holdServerRecorderForResponseWait: holdServerRecorderForResponseWait,
+    final hold = holdServerRecorderForResponseWait;
+    await _inFlight(
+      _stopActiveListening(holdServerRecorderForResponseWait: hold),
     );
+  }
+
+  /// Waits for [stop], as does every listen that starts meanwhile.
+  Future<void> _inFlight(Future<void> stop) async {
     _stopsInFlight.add(stop);
     try {
       await stop;

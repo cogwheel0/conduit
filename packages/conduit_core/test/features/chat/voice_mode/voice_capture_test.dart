@@ -46,13 +46,20 @@ class _Speech extends Fake implements NativeSpeechPort {
     bool allowOnlineFallback = false,
     bool emitAudio = false,
   }) async {
+    starts++;
     if (startError case final error?) throw error;
     return events.stream;
   }
   int stops = 0;
+  int starts = 0;
+  Completer<void>? stopGate;
   Completer<void>? detachGate;
   @override
-  Future<void> stopListening() async => stops++;
+  Future<void> stopListening() async {
+    stops++;
+    await stopGate?.future;
+  }
+
   @override
   Future<void> detachListeningEvents() async => detachGate?.future;
 }
@@ -236,6 +243,29 @@ void main() {
       expect(container.read(recorderOwnershipProvider).use, isNull);
     });
   }
+
+  test('a listen waits for the recognizer the wait for a reply was given to '
+      'stop', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new))
+      ..host = PhoneVoiceHost.ios;
+    addTearDown(capture.dispose);
+    await capture.beginListeningEvents();
+    await capture.prepareResponseWaitHandoff();
+    final gate = capture.speech.stopGate = Completer<void>();
+    final stopping = capture.stopListening();
+    final starting = capture.beginListeningEvents();
+    await pumpEventQueue();
+    expect(capture.speech.starts, 1);
+
+    gate.complete();
+    await stopping;
+    await starting;
+    expect(capture.speech.starts, 2);
+    expect(capture.isListening, isTrue);
+    await capture.stopListening();
+  });
 
   test('a recognizer refused as it starts says so to whoever listens to what '
       'it returned, and leaves nothing running', () async {

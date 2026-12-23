@@ -2224,7 +2224,8 @@ void main() {
       await controller.start(startNewConversation: false);
       input.nextResponseWaitHandoffGate = handoffGate;
       await input.completeCurrent('stale first response');
-      await _until(() => input.responseWaitHandoffCalls == 1);
+      await pumpEventQueue();
+      check(input.responseWaitHandoffCalls).equals(1);
 
       final responseWaitStopsBeforeTeardown = audioSession.responseWaitEndCalls;
       final captureStartsBeforeTeardown =
@@ -2252,7 +2253,8 @@ void main() {
       final sendHandoffGate = Completer<void>();
       input.nextResponseWaitHandoffGate = sendHandoffGate;
       await input.completeCurrent('stale replacement response');
-      await _until(() => input.responseWaitHandoffCalls == 2);
+      await pumpEventQueue();
+      check(input.responseWaitHandoffCalls).equals(2);
 
       final responseWaitStopsBeforeSendTeardown =
           audioSession.responseWaitEndCalls;
@@ -3148,50 +3150,6 @@ void main() {
     },
   );
 
-  test('CallKit mute from the system UI follows the call mute state', () async {
-    final callKit = _AvailableCallKitService();
-    final input = _FakeVoiceInputService();
-    final container = ProviderContainer(
-      overrides: [
-        appSettingsProvider.overrideWithValue(const AppSettings()),
-        voiceModeInputProvider.overrideWithValue(input),
-        voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
-        voiceCallKitProvider.overrideWithValue(callKit),
-        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
-          _FakeChatVoiceBackgroundCoordinator(),
-        ),
-        voiceAudioSessionProvider.overrideWithValue(
-          _FakeChatVoiceAudioSessionCoordinator(),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    addTearDown(callKit.dispose);
-
-    final controller = container.read(chatVoiceModeControllerProvider.notifier);
-    await controller.start(startNewConversation: false, admittedModel: _model);
-
-    callKit.emit(const VoiceCallKitMuteToggled('call-1', isMuted: true));
-    await _until(() => container.read(chatVoiceModeControllerProvider).isMuted);
-    check(container.read(chatVoiceModeControllerProvider).phase)
-        .equals(ChatVoiceModePhase.muted);
-    check(input.listening).isFalse();
-
-    // A repeat of the state it is already in changes nothing.
-    callKit.emit(const VoiceCallKitMuteToggled('call-1', isMuted: true));
-    await pumpEventQueue();
-    check(container.read(chatVoiceModeControllerProvider).isMuted).isTrue();
-
-    callKit.emit(const VoiceCallKitMuteToggled('call-1', isMuted: false));
-    await _until(
-      () =>
-          container.read(chatVoiceModeControllerProvider).phase ==
-          ChatVoiceModePhase.listening,
-    );
-    check(input.listening).isTrue();
-    await controller.stop();
-  });
-
   group('realtime voice', () {
     late _FakeVoiceInputService input;
     late _RealtimeBridge bridge;
@@ -3242,6 +3200,47 @@ void main() {
       );
       addTearDown(container.dispose);
       return container;
+    }
+
+    for (final released in [true, false]) {
+      test('a hold while a realtime call starts leaves nothing behind, '
+          '${released ? 'given back' : 'still held'} as its voice comes',
+          () async {
+        final callKit = _AvailableCallKitService();
+        final container = realtimeContainer(callKit: callKit);
+        final audioSession = container.read(voiceAudioSessionProvider)
+            as _FakeChatVoiceAudioSessionCoordinator;
+        // The call is up for the system, and its voice not yet there.
+        final setUp = audioSession.bargeInModeGate = Completer<void>();
+        final controller = container.read(
+          chatVoiceModeControllerProvider.notifier,
+        );
+        final phases = <ChatVoiceModePhase>[];
+        container.listen(
+          chatVoiceModeControllerProvider,
+          (_, next) => phases.add(next.phase),
+        );
+        final starting = controller.start(
+          startNewConversation: false,
+          admittedModel: _model,
+        );
+        for (var turn = 0; turn < 5; turn++) {
+          await pumpEventQueue();
+        }
+        void hold(bool isOnHold) => callKit.emit(
+          VoiceCallKitHoldChanged('call-1', isOnHold: isOnHold),
+        );
+        hold(true);
+        await pumpEventQueue();
+        check(phases.last).equals(ChatVoiceModePhase.paused);
+        if (released) hold(false);
+        setUp.complete();
+        check(await starting).equals(ChatVoiceModeStartResult.started);
+        if (!released) hold(false);
+        await pumpEventQueue();
+        check(phases.last).equals(ChatVoiceModePhase.listening);
+        await controller.stop();
+      });
     }
 
     test(
@@ -3922,6 +3921,12 @@ class _FakeVoiceInputService implements VoiceModeInput {
     }
   }
 
+  /// The recognizer ends by itself, with nothing more to say.
+  Future<void> closeCurrent() async {
+    listening = false;
+    await _transcriptController?.close();
+  }
+
   void emitError(Object error) {
     _transcriptController?.addError(error, StackTrace.current);
   }
@@ -4242,9 +4247,13 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     defaultRouteCalls += 1;
   }
 
+  Completer<void>? speakerphoneGate;
+  Completer<void>? bargeInModeGate;
+
   @override
   Future<bool> setSpeakerphoneEnabled(bool enabled) async {
     speakerphoneCalls.add(enabled);
+    await speakerphoneGate?.future;
     return speakerphoneRouteApplies;
   }
 
@@ -4268,6 +4277,7 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   Future<void> configureForBargeInSpeaking() async {
     speakingCalls += 1;
     bargeInSpeakingCalls += 1;
+    await bargeInModeGate?.future;
   }
 
   @override

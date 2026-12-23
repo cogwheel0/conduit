@@ -642,6 +642,80 @@ void _pauseTests() {
     await call.controller.stop();
   });
 
+  test('a reply held again on its way back stays quiet', () async {
+    final call = await _startQuietCall(bargeIn: true);
+    await call.say('is the kettle ready');
+    call.tts.emitStarted();
+    await pumpEventQueue();
+    await call.controller.pause();
+    await call.answer();
+    final gate = call.tts.nextFinishGate = Completer<void>();
+    final resuming = call.controller.resume();
+    await pumpEventQueue();
+    check(call.tts.nextFinishGate).isNull();
+
+    call.audio.interruptionEvents.add(true);
+    await pumpEventQueue();
+    gate.complete();
+    await resuming;
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.paused);
+    check(call.tts.resumeCalls).equals(0);
+    await call.controller.stop();
+  });
+
+  test('hanging up as the words wait to go sends and says nothing', () async {
+    final call = await _startQuietCall();
+    final gate = call.input.nextResponseWaitHandoffGate = Completer<void>();
+    await call.say('is the kettle ready');
+    check(call.input.nextResponseWaitHandoffGate).isNull();
+    // The call waits behind a speaker change that never ends.
+    final route = call.audio.speakerphoneGate = Completer<void>();
+    final switching = call.controller.toggleSpeakerphone();
+    await pumpEventQueue();
+
+    final stopping = call.controller.stop();
+    await pumpEventQueue();
+    gate.complete();
+    await pumpEventQueue();
+    check(call.sent).isEmpty();
+    check(call.tts.startedStreaming).isFalse();
+    route.complete();
+    await switching;
+    await stopping;
+    check(call.sent).isEmpty();
+    check(call.state.phase).equals(ChatVoiceModePhase.ended);
+  });
+
+  test('hanging up quiets the reply though the call is still busy', () async {
+    final call = await _startQuietCall();
+    await call.say('is the kettle ready');
+    await call.answer();
+    final route = call.audio.speakerphoneGate = Completer<void>();
+    final switching = call.controller.toggleSpeakerphone();
+    await pumpEventQueue();
+    final stopping = call.controller.stop();
+    await pumpEventQueue();
+    check(call.tts.pauseCalls).equals(1);
+    check(call.audio.responseWaitCapturing).isFalse();
+    route.complete();
+    await switching;
+    await stopping;
+  });
+
+  test('words sent once are not sent again when their listen ends', () async {
+    final call = await _startQuietCall(bargeIn: true);
+    await call.say('is the kettle ready');
+    await call.answer();
+    // The listen ends just as the reply does, before it is listened on.
+    call.input.completedTranscriptSendable = true;
+    call.tts.emitCompleted();
+    unawaited(call.input.closeCurrent());
+    await pumpEventQueue();
+    check(call.sent).deepEquals(['is the kettle ready']);
+    await call.controller.stop();
+  });
+
   test('an interruption nobody says is over ends with Resume', () async {
     final call = await _startQuietCall();
     call.audio.interruptionEvents.add(true);
@@ -1055,5 +1129,129 @@ void _pauseTests() {
     await call.say('is the kettle ready');
     check(call.state.phase).equals(ChatVoiceModePhase.error);
     check(call.sent).isEmpty();
+  });
+
+  test('a pause asked for before the system took the audio outlasts it',
+      () async {
+    final call = await _startQuietCall();
+    final route = call.audio.speakerphoneGate = Completer<void>();
+    final switching = call.controller.toggleSpeakerphone();
+    await pumpEventQueue();
+    final pausing = call.controller.pause();
+    call.audio.interruptionEvents.add(true);
+    await pumpEventQueue();
+    route.complete();
+    await switching;
+    await pausing;
+
+    call.audio.interruptionEvents.add(false);
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.paused);
+    check(call.input.isListening).isFalse();
+    await call.controller.resume();
+    check(call.state.phase).equals(ChatVoiceModePhase.listening);
+    await call.controller.stop();
+  });
+
+  test('the end of a reply is not taken for words though the microphone was '
+      'still opening under it', () async {
+    final call = await _startQuietCall(bargeIn: true);
+    await call.say('is the kettle ready');
+    await call.answer();
+    call.tts.emitChunkStarted(0);
+    await call.controller.toggleMute();
+    final gate = call.audio.nextResponseWaitEndGate = Completer<void>();
+    final unmuting = call.controller.toggleMute();
+    await pumpEventQueue();
+    check(call.audio.nextResponseWaitEndGate).isNull();
+    check(call.input.isListening).isTrue();
+    await call.endSpeech();
+    gate.complete();
+    await unmuting;
+    await pumpEventQueue();
+
+    await call.say('the kettle is ready');
+    check(call.sent).deepEquals(['is the kettle ready']);
+    await call.say('and where are the cups');
+    check(call.sent).length.equals(2);
+    await call.controller.stop();
+  });
+
+  test('CallKit mute from the system UI follows the call mute state', () async {
+    final callKit = _AvailableCallKitService();
+    final input = _FakeVoiceInputService();
+    final container = ProviderContainer(
+      overrides: [
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        voiceModeInputProvider.overrideWithValue(input),
+        voiceModeSpeechProvider.overrideWithValue(_FakeTextToSpeechService()),
+        voiceCallKitProvider.overrideWithValue(callKit),
+        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
+          _FakeChatVoiceBackgroundCoordinator(),
+        ),
+        voiceAudioSessionProvider.overrideWithValue(
+          _FakeChatVoiceAudioSessionCoordinator(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(callKit.dispose);
+
+    final controller = container.read(chatVoiceModeControllerProvider.notifier);
+    await controller.start(startNewConversation: false, admittedModel: _model);
+
+    callKit.emit(const VoiceCallKitMuteToggled('call-1', isMuted: true));
+    await _until(() => container.read(chatVoiceModeControllerProvider).isMuted);
+    check(container.read(chatVoiceModeControllerProvider).phase)
+        .equals(ChatVoiceModePhase.muted);
+    check(input.listening).isFalse();
+
+    // A repeat of the state it is already in changes nothing.
+    callKit.emit(const VoiceCallKitMuteToggled('call-1', isMuted: true));
+    await pumpEventQueue();
+    check(container.read(chatVoiceModeControllerProvider).isMuted).isTrue();
+
+    callKit.emit(const VoiceCallKitMuteToggled('call-1', isMuted: false));
+    await _until(
+      () =>
+          container.read(chatVoiceModeControllerProvider).phase ==
+          ChatVoiceModePhase.listening,
+    );
+    check(input.listening).isTrue();
+    await controller.stop();
+  });
+
+  test('the system mute is followed as it says, however often', () async {
+    final input = _FakeVoiceInputService();
+    final callKit = _AvailableCallKitService();
+    final container = _callContainer(input, callKit);
+    addTearDown(container.dispose);
+    final audio = container.read(voiceAudioSessionProvider)
+        as _FakeChatVoiceAudioSessionCoordinator;
+    final controller = container.read(chatVoiceModeControllerProvider.notifier);
+    await controller.start(startNewConversation: false);
+    for (final (events, muted) in [
+      ([true, true], true),
+      ([false, false], false),
+      ([true, false], false),
+      ([true, false, true], true),
+      ([true], true),
+    ]) {
+      // They arrive while the call is still busy with something else.
+      final route = audio.speakerphoneGate = Completer<void>();
+      final switching = controller.toggleSpeakerphone();
+      await pumpEventQueue();
+      for (final isMuted in events) {
+        callKit.emit(VoiceCallKitMuteToggled('call-1', isMuted: isMuted));
+      }
+      await pumpEventQueue();
+      route.complete();
+      await switching;
+      await pumpEventQueue();
+      final state = container.read(chatVoiceModeControllerProvider);
+      check(because: '$events', state.isMuted).equals(muted);
+      check(because: '$events', input.isListening).equals(!muted);
+    }
+    await controller.stop();
   });
 }

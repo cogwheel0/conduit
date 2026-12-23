@@ -367,6 +367,19 @@ void main() {
     }
   });
 
+  test('audio given back to a call that was not held begins nothing', () {
+    final facts = MicrophoneFacts(() {})
+      ..hold(SystemHold.interruption)
+      ..comeBack();
+    final period = facts.period;
+    facts.giveBack(SystemHold.interruption);
+    check(facts.period).equals(period);
+    facts
+      ..hold(SystemHold.interruption)
+      ..giveBack(SystemHold.interruption);
+    check(facts.period).not((it) => it.equals(period));
+  });
+
   test('a pause while a listen opens does not wait for it', () async {
     final (:host, :call, :microphone) = _microphone();
     host.holdAt = 2;
