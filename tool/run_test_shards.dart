@@ -1,6 +1,6 @@
 // Runs a package's whole test suite through a few combined entrypoints.
 //
-//   dart run tool/run_test_shards.dart [--package=DIR] [--shards=N] [test options]
+//   dart tool/run_test_shards.dart [--package=DIR] [--shards=N] [test options]
 //
 // `flutter test` and `dart test` compile test files one at a time and load a
 // full program for each, so with a few hundred files most of the run is

@@ -13,7 +13,7 @@ void exportGeneratedFile(
   final current = file.existsSync() ? file.readAsStringSync() : null;
   if (args.contains('--check')) {
     if (current != content) {
-      stderr.writeln('$path is stale; run dart run $script');
+      stderr.writeln('$path is stale; run dart $script');
       exitCode = 1;
     }
     return;
