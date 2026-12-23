@@ -428,6 +428,7 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
           _cancelMessageStream();
           schedulePullChatNow(_ref, owner.chatId);
           _recheckEarlierAnswers();
+          unawaited(_takeStoredCopyThatGoesOn(owner));
         } else if (followed &&
             _tailIsAnotherPersons &&
             _remoteTaskMonitorMessageId != _messages.last.id) {
@@ -482,6 +483,7 @@ extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
             ?polledRemoteId,
           });
           _recheckEarlierAnswers();
+          unawaited(_takeStoredCopyThatGoesOn(owner));
         } else {
           completionNeedsRetry = true;
         }

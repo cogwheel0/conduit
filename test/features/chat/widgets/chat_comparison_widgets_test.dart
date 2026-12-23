@@ -41,7 +41,6 @@ import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchSiblings;
 import 'package:conduit_core/features/chat/services/chat_comparison_service.dart';
 import 'package:drift/native.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_de.dart';
@@ -57,6 +56,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../support/temporary_folder.dart';
 
 class _SilentTextToSpeechController extends TextToSpeechController {
   @override
@@ -384,20 +385,9 @@ void main() {
 
     setUp(() {
       db = AppDatabase(NativeDatabase.memory());
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            const MethodChannel('plugins.flutter.io/path_provider'),
-            (call) async => Directory.systemTemp.path,
-          );
+      useTemporaryFolder();
     });
-    tearDown(() async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(
-            const MethodChannel('plugins.flutter.io/path_provider'),
-            null,
-          );
-      await db.close();
-    });
+    tearDown(() => db.close());
 
     Future<ProviderContainer> pumpHost(
       WidgetTester tester,

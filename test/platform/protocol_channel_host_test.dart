@@ -101,7 +101,7 @@ void main() {
       await swift.call(
         'phone',
         ConduitMethods.systemHandshake,
-        const HandshakeRequest(
+        HandshakeRequest(
           protocolVersion: kConduitProtocolVersion,
           clientName: 'test',
           clientVersion: '0.0.0',
@@ -277,7 +277,7 @@ void main() {
         'jsonrpc': '2.0',
         'id': 1,
         'method': ConduitMethods.systemHandshake,
-        'params': const HandshakeRequest(
+        'params': HandshakeRequest(
           protocolVersion: kConduitProtocolVersion,
           clientName: 'test',
           clientVersion: '0.0.0',

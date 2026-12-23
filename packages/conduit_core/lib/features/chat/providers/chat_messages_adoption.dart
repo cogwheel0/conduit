@@ -13,8 +13,9 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     AppDatabase db,
     List<MessageRow> rows,
     int generation,
-    OpenWebUiCompletionOwner? openWebUiOwner,
-  ) async {
+    OpenWebUiCompletionOwner? openWebUiOwner, {
+    bool onlyIfItGoesOn = false,
+  }) async {
     final conversationId = watchedConversation.id;
     if (_disposed ||
         generation != _dbMessagesGeneration ||
@@ -75,6 +76,11 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
           chatStorageKindOf(watchedConversation) == ChatStorageKind.libreChat
           ? stampLibreChatProvenance(conversation)
           : conversation;
+      if (onlyIfItGoesOn) {
+        final shown = _messages.lastOrNull?.id;
+        final index = adopted.messages.indexWhere((m) => m.id == shown);
+        if (index < 0 || index == adopted.messages.length - 1) return;
+      }
       _adoptServerMessages(adopted.messages, source: 'database watch');
     } catch (error, stackTrace) {
       DebugLogger.error(
@@ -471,6 +477,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
 
     final needsCleanup = _shouldCleanupStreamingFromServer(serverMessages);
 
+    _heldOffMessages = null;
     _clearStreamingBuffer();
     _streamingSyncTimer?.cancel();
     _streamingSyncTimer = null;

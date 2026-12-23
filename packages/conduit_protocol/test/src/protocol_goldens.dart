@@ -1220,7 +1220,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a",
   "messageId": "msg-assistant-1",
   "model": "gpt-4o",
-  "companionIds": []
+  "companionIds": [],
+  "over": []
 }''',
 
   'turnDelta': r'''
@@ -5788,7 +5789,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       },
       "isActive": true,
       "hasSession": true,
-      "lastUsedMs": 1767225600000
+      "lastUsedMs": 1767225600000,
+      "tailscaleRouting": "auto"
     }
   ],
   "primary": "libreChat",
@@ -5802,7 +5804,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "baseUrl": "https://chat.example.org/chat",
   "title": "chat.example.org",
   "isActive": false,
-  "hasSession": false
+  "hasSession": false,
+  "tailscaleRouting": "auto"
 }''',
 
   'libreChatFeatures': r'''
@@ -5868,6 +5871,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "https://chat.example.org",
   "email": "rowan@example.test",
   "password": "pw",
+  "tailscaleRouting": "always",
   "force": false
 }''',
 
@@ -5882,7 +5886,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'libreChatSsoStart': r'''
 {
   "url": "https://chat.example.org",
-  "provider": "openid"
+  "provider": "openid",
+  "tailscaleRouting": "always"
 }''',
 
   'libreChatSsoPlan': r'''
@@ -5905,6 +5910,25 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "force": false,
   "startId": "sso-start-1"
+}''',
+
+  'libreChatSetRouting': r'''
+{
+  "accountId": "librechat:0f1e",
+  "tailscaleRouting": "always",
+  "force": false
+}''',
+
+  'libreChatSetRoutingResult': r'''
+{
+  "outcome": "blockedByActiveReply",
+  "accounts": {
+    "accounts": [],
+    "addingAccount": false,
+    "libreChatAccounts": [],
+    "primary": "openWebUi",
+    "libreChatSession": "none"
+  }
 }''',
 
   'libreChatSignInResult': r'''
@@ -9318,6 +9342,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "parentGone": false
 }''',
 
+  'queuedCompletionSettingsUnread': r'''
+{
+  "failed": true,
+  "offline": false,
+  "errorType": "settingsUnread",
+  "reasoningEffortRejected": false,
+  "parentGone": false
+}''',
+
   'queuedCompletionAlwaysRefused': r'''
 {
   "failed": false,
@@ -11126,7 +11159,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "model": "fake-model",
   "companionIds": [
     "msg-b1"
-  ]
+  ],
+  "over": []
 }''',
 
   'handoffRequest': r'''

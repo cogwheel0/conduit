@@ -5978,6 +5978,7 @@
   "directModelTooManyImages": "Tento model přijímá v jednom požadavku méně obrázků, než tento chat odeslal. Snižte Obrázky na požadavek v nastavení Přímá připojení a zkuste to znovu. Pokud samotná tato zpráva obsahuje více obrázků, než model přijímá, odešlete ji znovu s menším počtem obrázků.",
   "directToolLoopNoAnswer": "Model stále používal nástroje, aniž by odpověděl. Zkuste to znovu, nebo vypněte vyhledávání na webu a nástroje.",
   "heldReplyStillRunning": "Server na této odpovědi stále pracuje. Otevřete tento chat později znovu, abyste ji viděli.",
+  "settingsUnread": "Nepodařilo se načíst vaše nastavení na serveru, proto nebyla vyžádána žádná odpověď. Zkuste to znovu.",
   "directContextLimitOllamaNote": "U modelů Ollama na vašem vlastním serveru je zde zvolený limit zároveň velikostí kontextového okna, se kterou Ollama model načte. Větší okno spotřebuje více paměti.",
   "directContextCompactionModelCount": "{count, plural, one{{count} model} few{{count} modely} many{{count} modelu} other{{count} modelů}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -6695,6 +6696,7 @@
   "accountsSignOutStopsReply": "Odhlášení ji zastaví.",
   "accountsSwitchAnyway": "Přesto přepnout",
   "accountsAddressChangeStopsReply": "Změna používané adresy ji zastaví.",
+  "libreChatConnectionChangeStopsReply": "Změna způsobu, jakým se Conduit připojuje k tomuto serveru, ji zastaví.",
   "accountsAddressChangeAnyway": "Přesto změnit",
   "accountsSignOutAnyway": "Přesto se odhlásit",
   "accountsServerAddresses": "Adresy",
@@ -7839,5 +7841,6 @@
   "commandNoOutput": "Žádný výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení.",
+  "tailscaleAlwaysNoRoute": "Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec."
 }

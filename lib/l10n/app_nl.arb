@@ -3840,6 +3840,7 @@
   "directModelTooManyImages": "Dit model accepteert minder afbeeldingen per verzoek dan deze chat heeft verstuurd. Verlaag Afbeeldingen per verzoek in de instellingen voor Directe verbindingen en probeer het opnieuw. Als dit bericht alleen al meer afbeeldingen heeft dan het model accepteert, verstuur het dan opnieuw met minder afbeeldingen.",
   "directToolLoopNoAnswer": "Het model bleef hulpmiddelen gebruiken zonder antwoord te geven. Probeer het opnieuw of zet webzoeken en hulpmiddelen uit.",
   "heldReplyStillRunning": "De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien.",
+  "settingsUnread": "Je instellingen op de server konden niet worden gelezen, dus er is geen antwoord opgevraagd. Probeer het opnieuw.",
   "directContextLimitOllamaNote": "Voor Ollama-modellen op je eigen server is een hier gekozen limiet ook het contextvenster waarmee Ollama het model laadt. Een groter venster gebruikt meer geheugen.",
   "directContextCompactionModelCount": "{count, plural, =1{1 model} other{{count} modellen}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4557,6 +4558,7 @@
   "accountsSignOutStopsReply": "Als je uitlogt, wordt het gestopt.",
   "accountsSwitchAnyway": "Toch wisselen",
   "accountsAddressChangeStopsReply": "Als je het gebruikte adres wijzigt, wordt het gestopt.",
+  "libreChatConnectionChangeStopsReply": "Als je wijzigt hoe Conduit verbinding maakt met deze server, wordt het gestopt.",
   "accountsAddressChangeAnyway": "Toch wijzigen",
   "accountsSignOutAnyway": "Toch uitloggen",
   "accountsServerAddresses": "Adressen",
@@ -5701,5 +5703,6 @@
   "commandNoOutput": "Geen uitvoer",
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
+  "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",
   "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding."
 }

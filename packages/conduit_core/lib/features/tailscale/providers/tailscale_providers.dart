@@ -30,7 +30,8 @@ final tailscaleReadyProvider = Provider<bool>(
 );
 
 /// Counts the moments a request refused before may go again: inbuilt
-/// Tailscale becoming ready or turned off (#1860). What waits on a server
+/// Tailscale becoming ready or turned off (#1860), or getting a route to a
+/// server set to Always it had none to. What waits on a server
 /// coming back listens for it to go up: it probes again, sends what the
 /// outbox held for it and pulls.
 final tailscaleReleasesProvider = NotifierProvider<TailscaleReleases, int>(
@@ -45,12 +46,16 @@ class TailscaleReleases extends Notifier<int> {
     });
     final router = ref.watch(tailscaleRouterProvider);
     var switchOn = router.config.enabled;
+    var withoutRoute = router.hostsWithoutRoute;
     final changes = router.changes.listen((_) {
       // Turned off: a tailnet address set to Automatic is the system
       // Tailscale app's to carry now.
       final turnedOff = switchOn && !router.config.enabled;
       switchOn = router.config.enabled;
-      if (turnedOff) state++;
+      final hadNoRoute = withoutRoute;
+      withoutRoute = router.hostsWithoutRoute;
+      final reached = hadNoRoute.any((host) => !withoutRoute.contains(host));
+      if (turnedOff || reached) state++;
     });
     ref.onDispose(changes.cancel);
     return 0;
@@ -119,6 +124,12 @@ class TailscaleController extends Notifier<TailscaleSnapshot> {
 
     _eventSub?.cancel();
     _eventSub = runtime.events.listen(_handleRuntimeEvent);
+    ref
+        .read(tailscaleRouterProvider)
+        .attachNode(
+          askNode: runtime.routeTo,
+          tellTailnetOnly: runtime.setTailnetOnlyHosts,
+        );
 
     ref.onDispose(() {
       _disposed = true;

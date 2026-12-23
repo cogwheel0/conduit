@@ -132,6 +132,27 @@ class ChannelsList extends _$ChannelsList {
     state = AsyncValue.data(next);
   }
 
+  /// Applies the server's answer to an edit to the channel's row and to the
+  /// open channel.
+  void applyEditResponse(Channel response) {
+    var listed = false;
+    for (final channel in state.value ?? const <Channel>[]) {
+      if (channel.id == response.id) {
+        updateChannel(channel.withEditResponse(response));
+        listed = true;
+        break;
+      }
+    }
+    // A list still loading may bring the channel as it was before the edit.
+    if (!listed) _invalidatePendingRequestForMutation();
+    final active = ref.read(activeChannelProvider);
+    if (active?.id == response.id) {
+      ref
+          .read(activeChannelProvider.notifier)
+          .set(active!.withEditResponse(response));
+    }
+  }
+
   /// Sets whether [channelId] notifies the signed-in user for every message
   /// or for mentions only, and applies the value the server stored to the
   /// list and to the open channel. Mirrors Open WebUI's ChannelMenu.svelte.
@@ -457,6 +478,36 @@ class ChannelTypingUsers extends _$ChannelTypingUsers {
 @Riverpod(keepAlive: true)
 Map<String, Set<String>> loadedThreadRoots(Ref ref) => <String, Set<String>>{};
 
+/// Reads the message that began a thread, for a thread opened by its id.
+///
+/// The read of one message names a webhook's maker, so a webhook's is taken
+/// from its thread, which names the webhook. The server puts the first
+/// message behind the oldest replies, so all the replies are skipped.
+Future<ChannelMessage?> readThreadRoot(
+  ApiService api,
+  String channelId,
+  String messageId,
+) async {
+  final json = await api.getChannelMessage(channelId, messageId);
+  if (json == null) return null;
+  final root = ChannelMessage.fromJson(json);
+  if (root.webhookId == null || root.namesItsWebhook) return root;
+  try {
+    final oldest = await api.getMessageThread(
+      channelId,
+      messageId,
+      skip: root.replyCount,
+    );
+    final named = oldest
+        .map(ChannelMessage.fromJson)
+        .where((message) => message.id == messageId)
+        .firstOrNull;
+    return named == null ? root : root.copyWith(user: named.user);
+  } catch (_) {
+    return root;
+  }
+}
+
 /// Fetches thread replies for a parent message.
 @Riverpod(keepAlive: true)
 class ThreadMessages extends _$ThreadMessages {
@@ -638,11 +689,17 @@ class ThreadMessages extends _$ThreadMessages {
 
 /// [updated] with what the bare `MessageModel` of an edit cannot carry taken
 /// from [previous]: the sender, reactions and reply counts. Only a payload
-/// without a sender is bare; a full message replaces the row as it is.
+/// without a sender is bare; a full message replaces the row as it is, but
+/// for a webhook's name ([ChannelMessage.webhookId]).
 ChannelMessage _keepingMetadataOfBareUpdate(
   ChannelMessage previous,
   ChannelMessage updated,
 ) {
+  if (previous.namesItsWebhook &&
+      updated.user != null &&
+      !updated.namesItsWebhook) {
+    return updated.copyWith(user: previous.user);
+  }
   if (updated.user != null || previous.user == null) return updated;
   return updated.copyWith(
     user: previous.user,

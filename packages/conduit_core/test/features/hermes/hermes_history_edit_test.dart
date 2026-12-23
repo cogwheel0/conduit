@@ -23,7 +23,6 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage, undoLastHermesTurn;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
-import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -52,6 +51,8 @@ import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+import 'support/rest_transcript.dart';
 
 final class _MockWebSocketChannel extends Mock implements WebSocketChannel {}
 
@@ -398,59 +399,6 @@ class _SeededRunMessages extends ChatMessagesNotifier {
   List<ChatMessage> build() => initial;
 }
 
-/// An API server holding [_transcript] that records the sessions it makes.
-class _RestTranscript extends HermesApiService {
-  _RestTranscript([this.rows = _transcript])
-    : super(
-        config: const HermesConfig(
-          enabled: true,
-          baseUrl: 'https://hermes.example',
-          apiKey: 'synthetic-key',
-        ),
-      );
-
-  final created = <String?>[];
-  final deleted = <String>[];
-  int forks = 0;
-
-  /// Runs once the new session is made, before it is answered.
-  void Function()? onCreated;
-
-  @override
-  Future<void> deleteSession(String id, {CancelToken? cancelToken}) async {
-    deleted.add(id);
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> getSessionMessages(
-    String id, {
-    CancelToken? cancelToken,
-  }) async => [for (final row in rows) Map<String, dynamic>.from(row)];
-
-  final List<Map<String, Object?>> rows;
-
-  @override
-  Future<String> createSession({
-    String? title,
-    CancelToken? cancelToken,
-  }) async {
-    created.add(title);
-    onCreated?.call();
-    return 'api_copy';
-  }
-
-  @override
-  Future<String> forkSession(String id) async {
-    forks++;
-    return 'api_fork';
-  }
-
-  @override
-  Future<List<Map<String, dynamic>>> listSessions({
-    bool excludeScheduledRuns = false,
-  }) async => const [];
-}
-
 final _picnic = markNativeHermesConversation(
   Conversation(
     id: 'local:hermes_stored-1',
@@ -511,6 +459,13 @@ final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
 }
 
 final class _DesktopConfig extends HermesConfigController {
+  /// Its connection is being changed: nothing new is admitted on it.
+  bool changing = false;
+
+  @override
+  int? captureSessionActionAdmission() =>
+      changing ? null : super.captureSessionActionAdmission();
+
   @override
   HermesConfig build() => HermesConfig(
     enabled: true,
@@ -1808,6 +1763,39 @@ void main() {
       check(changed.calls('prompt.submit')).isEmpty();
     });
 
+    test('an edit after a reply, that gives up as the connection changes, '
+        'shows the chat as it was, and says so', () async {
+      final gateway = _Gateway();
+      gateway.handler = (method, params) {
+        if (method == 'prompt.submit') scheduleMicrotask(gateway.finishTurn);
+        return null;
+      };
+      final container = await _turnContainer(
+        _service(gateway, _Rest(_transcript)),
+        _keptChat,
+        runMessages: true,
+      );
+      container.listen(chatMessagesProvider, (_, _) {});
+      List<(String, String)> page() => [
+        for (final message in container.read(chatMessagesProvider))
+          (message.id, message.content),
+      ];
+      await regenerateHistoricalMessageById(container, 'k2');
+      final shown = page();
+      (container.read(
+        hermesConfigProvider.notifier,
+      ) as _DesktopConfig).changing = true;
+
+      await check(
+        resendEditedUserMessage(
+          container,
+          messageId: 'k1',
+          newText: 'And cake?',
+        ),
+      ).throws<StateError>();
+      check(page()).deepEquals(shown);
+    });
+
     test('a kept prompt whose replay Hermes never took stays unsent',
         () async {
       final gateway = _Gateway();
@@ -2449,7 +2437,7 @@ void main() {
 
     test('an API server chat opens a new session with the transcript '
         'through the reply, not a fork', () async {
-      final service = _RestTranscript();
+      final service = RestTranscript(_transcript);
       final database = AppDatabase(NativeDatabase.memory());
       addTearDown(database.close);
       final copiedHistory = HermesCopiedHistoryStore(database);
@@ -2497,7 +2485,7 @@ void main() {
     // nothing, but left the copy on the server and its history here.
     test('an API server branch made while the connection changed is removed',
         () async {
-      final service = _RestTranscript();
+      final service = RestTranscript(_transcript);
       final database = AppDatabase(NativeDatabase.memory());
       addTearDown(database.close);
       final copiedHistory = HermesCopiedHistoryStore(database);
@@ -2519,7 +2507,7 @@ void main() {
             .documentTrustPrincipalId(),
       );
       service.onCreated = () =>
-          container.read(connection.notifier).use(_RestTranscript());
+          container.read(connection.notifier).use(RestTranscript(_transcript));
 
       final branch = await container
           .read(hermesSessionsProvider.notifier)
@@ -2543,7 +2531,7 @@ void main() {
     test('an API server branch whose newest reply alone outgrows the '
         'device is removed', () async {
       final huge = 'x' * (1024 * 1024 + 16);
-      final service = _RestTranscript([
+      final service = RestTranscript([
         {'id': 11, 'role': 'user', 'content': 'Write it all out'},
         {'id': 12, 'role': 'assistant', 'content': huge},
       ]);
@@ -2574,7 +2562,7 @@ void main() {
 
     test('an API server branch whose history cannot be kept is removed',
         () async {
-      final service = _RestTranscript();
+      final service = RestTranscript(_transcript);
       final database = AppDatabase(NativeDatabase.memory());
       addTearDown(database.close);
       await database.customSelect('SELECT 1').get();

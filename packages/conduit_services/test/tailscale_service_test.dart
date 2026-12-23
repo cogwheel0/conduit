@@ -49,6 +49,7 @@ final class _TestTailscaleRuntime implements TailscaleRuntimePort {
         tailnetName: 'demo.ts.net',
         proxyPort: 50000,
         proxyUsername: 'u',
+        proxyTailnetUsername: 'u-tailnet',
         proxyPassword: 'p',
         peers: <TailscalePeer>[
           TailscalePeer(
@@ -66,6 +67,13 @@ final class _TestTailscaleRuntime implements TailscaleRuntimePort {
 
   @override
   Future<TailscaleStatus?> refreshStatus() async => null;
+
+  @override
+  Future<TailscaleRouteAnswer> routeTo(String host, int port) async =>
+      TailscaleRouteAnswer.tailnet;
+
+  @override
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
 
   @override
   Future<void> logout() async {}
@@ -235,8 +243,22 @@ void main() {
         service.webviewProxy(
           TailscaleWebViewProxyRequest(targetUrl: url, routing: routing),
         );
-    check((await draft('https://draft.internal.lan/', 'always')).matchDomains)
-        .contains('draft.internal.lan');
+    final added = await draft('https://draft.internal.lan/', 'always');
+    check(added.matchDomains).contains('draft.internal.lan');
+    // Also once a check of it has found no route: left out, the window would
+    // reach it over the ordinary network.
+    TailscaleRouter.instance.attachNode(
+      askNode: (_, _) async => TailscaleRouteAnswer.none,
+      tellTailnetOnly: (_) {},
+    );
+    await TailscaleRouter.instance.askForRoute(
+      Uri.parse('https://draft.internal.lan/'),
+    );
+    final unreachable = await draft('https://draft.internal.lan/', 'always');
+    check(unreachable.matchDomains).contains('draft.internal.lan');
+    check(unreachable.username).equals(added.username);
+    // Over the tailnet or not at all.
+    check(added.username).equals('u-tailnet');
     final draftHere = await draft('http://localhost:3000/', 'always');
     check(draftHere.matchDomains).contains('localhost');
     check(draftHere.excludedDomains).not((it) => it.contains('localhost'));
@@ -469,6 +491,7 @@ void main() {
             backendState: 'Running',
             proxyPort: 50000,
             proxyUsername: 'u',
+            proxyTailnetUsername: 'u-tailnet',
             proxyPassword: 'p',
           ),
         );
@@ -490,6 +513,7 @@ void main() {
             backendState: 'Running',
             proxyPort: 50000,
             proxyUsername: 'u',
+            proxyTailnetUsername: 'u-tailnet',
             proxyPassword: 'p',
           ),
         );
@@ -588,6 +612,7 @@ void main() {
               backendState: 'Running',
               proxyPort: 50000,
               proxyUsername: 'u',
+              proxyTailnetUsername: 'u-tailnet',
               proxyPassword: 'p',
             ),
           );
@@ -598,7 +623,9 @@ void main() {
           time.elapse(Duration.zero);
           check(rule).isNotNull()
             ..has((it) => it.port, 'port').equals(50000)
-            ..has((it) => it.username, 'username').equals('u')
+            // Over the tailnet or not at all: any host could be set to
+            // Always.
+            ..has((it) => it.username, 'username').equals('u-tailnet')
             ..has((it) => it.matchDomains, 'matchDomains').isEmpty()
             ..has((it) => it.excludedDomains, 'excludedDomains').isEmpty();
         });

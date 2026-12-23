@@ -27,6 +27,7 @@ String chatBackendNotReadyMessage(
   ChatBackendNotReady.hermesNotConfigured => l10n.chatBackendHermesNotSetUp,
   ChatBackendNotReady.hermesTurnedOff => l10n.chatBackendHermesTurnedOff,
   ChatBackendNotReady.modelUnavailable => l10n.chatBackendModelUnavailable,
+  ChatBackendNotReady.modelsUnread => l10n.errorMessage,
 };
 
 /// Says a message was not sent because the context attached to it (notes,

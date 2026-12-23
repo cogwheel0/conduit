@@ -8,6 +8,8 @@ import 'package:conduit/features/hermes/widgets/hermes_jobs_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/sheet_handle.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +99,76 @@ void main() {
     expect(find.text('Nächste Ausführung nicht gemeldet'), findsOneWidget);
   });
 
+  Future<Rect> openJobsSheet(
+    WidgetTester tester,
+    HermesJobsController Function() controller,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 874);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 34);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hermesJobsProvider.overrideWith(controller),
+          hermesCapabilitiesProvider.overrideWith(
+            (ref) async => const HermesCapabilities(),
+          ),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => showHermesJobsSheet(context),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    return tester.getRect(find.byType(ConduitModalSheetSurface));
+  }
+
+  testWidgets('the opened jobs sheet scrolls a long list within its height', (
+    tester,
+  ) async {
+    final surface = await openJobsSheet(tester, _ManyJobsController.new);
+
+    check(surface.height).isCloseTo(874 * 0.78, 0.01);
+    check(surface.bottom).equals(874);
+    check(tester.getTopLeft(find.byType(SheetHandle)).dy).equals(surface.top);
+    expect(find.text('Schedule 1').hitTestable(), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Schedule 20'),
+      300,
+      scrollable: find.descendant(
+        of: find.byType(HermesJobsSheet),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Schedule 20').hitTestable(), findsOneWidget);
+    check(tester.getRect(find.byType(HermesJobsSheet)).bottom)
+        .isLessOrEqual(874 - 34);
+  });
+
+  testWidgets('the opened jobs sheet is no taller than one schedule needs', (
+    tester,
+  ) async {
+    final surface = await openJobsSheet(tester, _PendingJobsController.new);
+
+    expect(find.text('Daily summary').hitTestable(), findsOneWidget);
+    check(surface.height).isLessThan(874 / 2);
+    check(surface.bottom).equals(874);
+  });
+
   testWidgets('jobs sheet failure logs never include a raw job id', (
     tester,
   ) async {
@@ -175,6 +247,19 @@ class _PendingJobsController extends HermesJobsController {
   Future<void> setEnabled(String id, bool enabled) async {
     toggleCalls.add((id, enabled));
   }
+}
+
+class _ManyJobsController extends HermesJobsController {
+  @override
+  Future<List<HermesJob>> build() async => [
+    for (var index = 1; index <= 20; index++)
+      HermesJob(
+        id: 'job-$index',
+        name: 'Schedule $index',
+        prompt: 'Summarize updates',
+        schedule: '0 9 * * *',
+      ),
+  ];
 }
 
 class _FailingJobsController extends HermesJobsController {

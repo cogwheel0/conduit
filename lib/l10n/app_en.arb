@@ -8128,6 +8128,8 @@
   "@directToolLoopNoAnswer": {"description": "Error shown when a Direct model kept asking for tools instead of answering after Conduit stopped offering them."},
   "heldReplyStillRunning": "The server is still working on this reply. Open this chat again later to see it.",
   "@heldReplyStillRunning": {"description": "Error shown on a reply when Conduit stopped waiting for the server to finish it, without a live connection; the server may still be writing it."},
+  "settingsUnread": "Couldn't read your settings on the server, so no answer was requested. Try again.",
+  "@settingsUnread": {"description": "Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent."},
   "directContextLimitOllamaNote": "For Ollama models on your own server, a limit you choose here is also the context window Ollama loads the model with. A larger window uses more memory.",
   "@directContextLimitOllamaNote": {"description": "Note under the Direct context limit list: for local Ollama models the chosen limit is also sent as the context window, which costs memory."},
   "directContextCompactionModelCount": "{count, plural, =1{1 model} other{{count} models}}",
@@ -10034,6 +10036,10 @@
   "accountsAddressChangeStopsReply": "Changing the address in use stops it.",
   "@accountsAddressChangeStopsReply": {
     "description": "Body of the confirmation shown before saving or removing the server address in use while a reply is still streaming."
+  },
+  "libreChatConnectionChangeStopsReply": "Changing how Conduit connects to this server stops it.",
+  "@libreChatConnectionChangeStopsReply": {
+    "description": "Body of the confirmation shown before a LibreChat server's Tailscale routing is changed while a reply from it is still streaming. \"it\" is the reply."
   },
   "accountsAddressChangeAnyway": "Change Anyway",
   "@accountsAddressChangeAnyway": {
@@ -13372,6 +13378,10 @@
   "tailscaleAlwaysNotInBuild": "This server is set to always use Tailscale, which isn't included in this build.",
   "@tailscaleAlwaysNotInBuild": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library."
+  },
+  "tailscaleAlwaysNoRoute": "This server is set to always use Tailscale, but Tailscale has no route to its address.",
+  "@tailscaleAlwaysNoRoute": {
+    "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet)."
   },
   "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all.",
   "@tailscaleAlwaysNote": {

@@ -142,6 +142,7 @@ import 'platform/quick_actions_service.dart';
 import 'core/providers/app_startup_providers.dart';
 import 'features/notifications/services/calendar_reminder_scheduler.dart';
 import 'features/notifications/services/local_notification_service.dart';
+import 'features/notifications/services/removed_connection_notifications.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 
@@ -542,29 +543,10 @@ void main() {
               );
             };
           }),
-          // A deleted Hermes connection takes its push subscription and its
-          // posted notifications with it. Push goes first, while the
-          // connection's key still works.
-          hostHermesConnectionRemovingProvider.overrideWith((ref) {
-            return (connectionId) async {
-              await ref
-                  .read(pushSignOutHookProvider)
-                  .beforeHermesConnectionRemoved(connectionId);
-              final scope = NotificationScope.hermes(connectionId).value;
-              try {
-                await ref
-                    .read(localNotificationServiceProvider)
-                    .cancelScope(scope);
-              } catch (error, stackTrace) {
-                DebugLogger.error(
-                  'hermes-removal-notification-clear-failed',
-                  scope: 'notifications/system',
-                  error: error,
-                  stackTrace: stackTrace,
-                );
-              }
-            };
-          }),
+          hostHermesConnectionRemovingProvider.overrideWith(
+            (ref) =>
+                (connectionId) => clearRemovedHermesConnection(ref, connectionId),
+          ),
           // The in-memory selection, so a language change applies to the
           // next request before the preference write lands.
           appLanguageTagProvider.overrideWith(
