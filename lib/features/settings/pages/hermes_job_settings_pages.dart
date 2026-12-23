@@ -789,7 +789,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
     _listening = true;
     _ref.listen<AsyncValue<List<HermesJob>>>(hermesJobsProvider, (_, next) {
       final jobs = next.value;
-      if (jobs != null) _onJobs(jobs);
+      jobs != null ? _onJobs(jobs) : _syncPolling();
       if (_listShown || _shownJobs.isNotEmpty) unawaited(_applyShown());
     });
     // What the server lets this account change: the pages shown offer no
@@ -835,6 +835,10 @@ class HermesJobSettingsPages extends SettingsPageModule {
   Future<void> hydrate(String detailId, AppLocalizations l10n) async {
     _l10n = l10n;
     _listen();
+    final read = _ref.read(hermesJobsProvider);
+    if (read.hasError && !read.hasValue && !read.isLoading) {
+      _ref.invalidate(hermesJobsProvider);
+    }
     if (detailId == hermesJobsPageId) {
       _listShown = true;
       await _apply(l10n, hermesJobsPageId);
@@ -1034,15 +1038,17 @@ class HermesJobSettingsPages extends SettingsPageModule {
   /// shown: quickly while there is a run to watch, slowly otherwise.
   void _syncPolling([List<HermesJob>? jobs]) {
     final shown = _listShown || _shownJobs.isNotEmpty;
-    final current = jobs ?? _ref.read(hermesJobsProvider).value;
-    if (!shown || !_desktop || current == null) {
+    final read = _ref.read(hermesJobsProvider);
+    final current = jobs ?? read.value;
+    // One that could not be read is asked for again as an idle one is.
+    if (!shown || !_desktop || (current == null && !read.hasError)) {
       _stopPolling();
       return;
     }
     final watching =
         _stopping.isNotEmpty ||
         _runPending.isNotEmpty ||
-        current.any((job) => job.runInFlight);
+        (current?.any((job) => job.runInFlight) ?? false);
     final interval = watching ? _liveRunPollInterval : _idlePollInterval;
     if (_pollTimer != null && _pollInterval == interval) return;
     _pollTimer?.cancel();
@@ -1059,7 +1065,25 @@ class HermesJobSettingsPages extends SettingsPageModule {
   void _poll() {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
-    unawaited(_ref.read(hermesJobsProvider.notifier).refreshQuietly());
+    unawaited(_readAgain());
+  }
+
+  /// Reads the list again. One that can't be read says nothing of how the
+  /// Stops Hermes took went: Stop is offered again, as on the Mac.
+  Future<void> _readAgain() async {
+    final service = _ref.read(hermesApiServiceProvider);
+    final read = await _ref.read(hermesJobsProvider.notifier).refreshQuietly();
+    // A client replaced meanwhile answers nothing; the new one reads its own.
+    if (read != null ||
+        !_ref.mounted ||
+        !identical(_ref.read(hermesApiServiceProvider), service)) {
+      return;
+    }
+    final before = _stopping.length;
+    _stopping.removeWhere((_, run) => run != null);
+    if (_stopping.length == before) return;
+    _syncPolling();
+    await _applyShown();
   }
 
   Future<void> _readDeliveryOptions() async {
@@ -1529,7 +1553,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
       if (_stopping.containsKey(jobId)) {
         _stopping[jobId] = result.executionId ?? '';
       }
-      await notifier.refreshQuietly();
+      await _readAgain();
     } on HermesJobStopUnsupportedException {
       if (switched()) return;
       _stopping.remove(jobId);

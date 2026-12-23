@@ -1130,8 +1130,7 @@ final class HermesAdminService {
       if (runs.rows != null || read.value != null) {
         list = await refusingAlways(_jobs.refreshQuietly);
       }
-      // With rows to show, a failed read is not waited for: it is tried
-      // again for most of a minute.
+      // With rows to show, a failed read is not asked for a second time.
       if (runs.rows == null) {
         list ??= await readSettled(_container, hermesJobsProvider.future);
       }

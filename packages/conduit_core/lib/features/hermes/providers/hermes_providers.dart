@@ -3883,10 +3883,9 @@ class HermesSessionsController
   }
 }
 
-// Riverpod's default retry, and the daemon's on a dropped connection, read
-// a list ten more times over 38 s while a pull, or a first load, waits on
-// the last: a stopped gateway took that long to say so. A pull, and each
-// change that invalidates the list, is the retry.
+// Riverpod's default retry, and the daemon's, read a list ten more times over
+// 38 s while a pull, or a first load, waits on the last. A pull, a page's poll
+// or opening, and each change that invalidates the list, is the retry.
 Duration? _doNotRetryHermesListRead(int retryCount, Object error) => null;
 
 final hermesSessionsProvider =
@@ -4322,6 +4321,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
 final hermesJobsProvider =
     AsyncNotifierProvider<HermesJobsController, List<HermesJob>>(
       HermesJobsController.new,
+      retry: _doNotRetryHermesListRead,
     );
 
 /// How long the delivery picker waits for each of its lists. Rooms come over
@@ -4393,7 +4393,7 @@ final hermesJobRunsProvider = FutureProvider.autoDispose
           .whereType<HermesSessionSummary>()
           .take(20)
           .toList(growable: false);
-    });
+    }, retry: _doNotRetryHermesListRead);
 
 /// Collision-free address for a Hermes run inside a conversation.
 ///
