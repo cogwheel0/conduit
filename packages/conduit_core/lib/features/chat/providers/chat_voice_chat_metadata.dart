@@ -1,7 +1,8 @@
 part of 'chat_providers.dart';
 
-/// How long a chat a realtime call created waits for its server id before it
-/// is titled; offline any longer, it keeps the title from its first words.
+/// How long a chat a realtime call created waits for its server id, once its
+/// creation was tried, before it is titled; offline any longer, it keeps the
+/// title from its first words.
 const _voiceChatServerIdWait = Duration(minutes: 2);
 
 /// The root container, where a provider nothing overrides is made: it
@@ -38,6 +39,7 @@ Future<void> _generateVoiceChatMetadata(
   required String modelId,
   required String content,
   required String initialTitle,
+  required Future<void> drained,
 }) async {
   final ProviderContainer account = ref.read(_accountContainerProvider);
   bool current() =>
@@ -57,22 +59,18 @@ Future<void> _generateVoiceChatMetadata(
       syncEngine,
       localChatId: localChatId,
       userMessageId: userMessageId,
+      drained: drained,
     );
     if (chatId == null) return;
-    Future<Map<String, dynamic>> readSettings() => send(
-      (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+    final userSettings = await _TurnUserSettings.read(
+      account,
+      session: session,
+      first: () => send(
+        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+      ),
     );
-    Map<String, dynamic> userSettings;
-    try {
-      userSettings = await readSettings();
-    } catch (_) {
-      // Once more: the client it went through may have been replaced.
-      userSettings = await readSettings();
-    }
-    final tasks = _buildOpenWebUiBackgroundTasks(
-      userSettings: userSettings,
-      shouldGenerateTitle: true,
-    );
+    await userSettings.settled;
+    final tasks = userSettings.backgroundTasks(shouldGenerateTitle: true);
     final messages = [
       <String, dynamic>{'role': 'user', 'content': content},
     ];
@@ -160,13 +158,16 @@ Future<void> _generateVoiceChatMetadata(
 }
 
 /// The server id of the chat created as [localChatId], once its creation
-/// has synced; null when it is gone, or still unsynced after
-/// [_voiceChatServerIdWait].
+/// has synced; null when it is gone, or still unsynced
+/// [_voiceChatServerIdWait] after its creation was tried. Older writes go out
+/// first, and [drained] does not say they have: a drain asked for while
+/// another runs returns at once, and that other one sends the chat.
 Future<String?> _createdChatServerId(
   AppDatabase db,
   SyncEngine syncEngine, {
   required String localChatId,
   required String userMessageId,
+  required Future<void> drained,
 }) async {
   // Listen before looking, so a remap committing in between is not missed.
   final remapped = syncEngine.remapEvents
@@ -174,8 +175,7 @@ Future<String?> _createdChatServerId(
         (event) => event.entityKind == 'chat' && event.fromId == localChatId,
       )
       .map((event) => event.toId)
-      .first
-      .timeout(_voiceChatServerIdWait);
+      .first;
   final owner = await resolveDurableChatMessageOwner(
     db,
     recordedChatId: localChatId,
@@ -187,7 +187,11 @@ Future<String?> _createdChatServerId(
     return owner;
   }
   try {
-    return await remapped;
+    await Future.any<void>([
+      remapped,
+      drained.then((_) => syncEngine.untilCreateTried(localChatId)),
+    ]);
+    return await remapped.timeout(_voiceChatServerIdWait);
   } on Object {
     return null;
   }
