@@ -10,18 +10,22 @@
 use std::collections::HashMap;
 
 use conduit_protocol::{
-    ComputerScope, ComputerStatus, TerminalAttach, TerminalDisplayFile, TerminalScope,
-    TerminalSelect, TerminalServerDto, TerminalServers, methods,
+    ChatFileTerminalDto, ComputerScope, ComputerStatus, TerminalAttach, TerminalDisplayFile,
+    TerminalScope, TerminalSelect, TerminalServerDto, TerminalServers, methods,
 };
-use gpui_kit::{AnyWindowHandle, App, Global, Task};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Global, Task, Window};
 
+use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 
-/// Handles attached for showing files, by chat and server: a chat's file
-/// requests reuse its session.
+/// A chat, a server, and the model asked for, if any.
+type ShowKey = (String, String, Option<String>);
+
+/// Handles attached for showing files: a chat's file requests reuse its
+/// session.
 #[derive(Default)]
-struct ShowHandles(HashMap<(String, String), String>);
+struct ShowHandles(HashMap<ShowKey, String>);
 
 impl Global for ShowHandles {}
 
@@ -58,37 +62,72 @@ pub fn display_file(
             log::info!("a shown file, but the chat has no terminal selected");
             return;
         };
-        let key = (chat.clone(), server.clone());
-        let cached = cx.update(|cx| cx.default_global::<ShowHandles>().0.get(&key).cloned());
-        let handle = match cached {
-            Some(handle) => handle,
-            None => match attach(&rpc, &server, &chat).await {
-                Some(handle) => {
-                    cx.update(|cx| {
-                        cx.default_global::<ShowHandles>()
-                            .0
-                            .insert(key.clone(), handle.clone())
-                    });
-                    handle
-                }
-                None => return,
-            },
+        let Some(handle) = attached(&rpc, (chat, server, None), cx).await else {
+            return;
         };
         let path = request.path.clone();
         let page = request.page;
         let _ = window.update(cx, |_, window, cx| {
-            super::viewer::show(stores, handle, path, page, window, cx);
+            let failed = cx.l10n().terminal_failed_to_load_files();
+            super::viewer::show(stores, handle, path, page, failed, window, cx);
         });
     })
     .detach();
 }
 
-async fn attach(rpc: &Rpc, server: &str, chat: &str) -> Option<String> {
+/// Opens a file an answer of `model` in `chat` shows, from the terminal it
+/// names (`at`): the daemon finds that among the account's own, selected or
+/// not, and refuses any other.
+pub fn open_shown_file(
+    chat: String,
+    at: ChatFileTerminalDto,
+    model: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
+        return;
+    };
+    let rpc = stores.connection.read(cx).rpc();
+    let window = window.window_handle();
+    cx.spawn(async move |cx| {
+        let handle = attached(&rpc, (chat, at.server_id, model), cx).await;
+        let _ = window.update(cx, |_, window, cx| {
+            let failed = cx.l10n().native_chat_page_file_not_opened();
+            match handle {
+                Some(handle) => {
+                    super::viewer::show(stores, handle, at.path, at.page, failed, window, cx)
+                }
+                None => stores.toasts.update(cx, |t, cx| {
+                    t.show(conduit_protocol::NoticeLevel::Error, failed, cx)
+                }),
+            }
+        });
+    })
+    .detach();
+}
+
+/// The handle kept for `key`, or a new one.
+async fn attached(rpc: &Rpc, key: ShowKey, cx: &mut AsyncApp) -> Option<String> {
+    let cached = cx.update(|cx| cx.default_global::<ShowHandles>().0.get(&key).cloned());
+    if cached.is_some() {
+        return cached;
+    }
+    let handle = attach(rpc, &key).await?;
+    cx.update(|cx| {
+        cx.default_global::<ShowHandles>()
+            .0
+            .insert(key, handle.clone())
+    });
+    Some(handle)
+}
+
+async fn attach(rpc: &Rpc, (chat, server, model): &ShowKey) -> Option<String> {
     match rpc
         .call::<methods::TerminalAttach>(&TerminalAttach {
-            server_id: server.to_string(),
-            scope_id: chat.to_string(),
-            model_id: None,
+            server_id: server.clone(),
+            scope_id: chat.clone(),
+            model_id: model.clone(),
         })
         .await
     {
@@ -100,7 +139,8 @@ async fn attach(rpc: &Rpc, server: &str, chat: &str) -> Option<String> {
     }
 }
 
-/// Forgets every handle kept for showing files (a new daemon session).
+/// Forgets every handle kept for showing files (a new daemon session, or
+/// another account, whose change ends them there).
 pub fn forget_handles(cx: &mut App) {
     cx.default_global::<ShowHandles>().0.clear();
 }
@@ -307,5 +347,35 @@ mod tests {
             [serde_json::json!({"serverId": "per-chat", "scopeId": "chat-lighthouse"})],
             "the daemon was not told which chat the terminal is for"
         );
+    }
+    /// The answer's own model reaches the daemon, a session serves the next
+    /// file on the same machine only, and no terminal is selected for it.
+    #[gpui_kit::test]
+    fn a_shown_file_attaches_to_the_terminal_it_names(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::TerminalAttach>(conduit_protocol::TerminalAttached {
+            handle: "h1".into(),
+            cwd: "/".into(),
+            supported: true,
+            ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
+        });
+        let rpc = daemon.rpc();
+        let open = |model: Option<&str>, cx: &mut TestAppContext| {
+            let key = ("c1".into(), "box".into(), model.map(Into::into));
+            let rpc = rpc.clone();
+            let task = cx.spawn(async move |mut cx| attached(&rpc, key, &mut cx).await);
+            cx.foreground_executor().block_test(task)
+        };
+        for model in [Some("nova-reply"), Some("nova-reply"), None] {
+            assert_eq!(open(model, cx).as_deref(), Some("h1"));
+        }
+        assert_eq!(
+            daemon.calls::<methods::TerminalAttach>(),
+            [
+                serde_json::json!({"serverId": "box", "scopeId": "c1", "modelId": "nova-reply"}),
+                serde_json::json!({"serverId": "box", "scopeId": "c1"}),
+            ]
+        );
+        assert!(daemon.calls::<methods::TerminalSelect>().is_empty());
     }
 }

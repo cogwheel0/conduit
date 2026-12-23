@@ -1728,6 +1728,7 @@ impl ChatPane {
             ConnectionEvent::Daemon(event) => {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
+                        crate::views::terminal::chat::forget_handles(cx);
                         self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),

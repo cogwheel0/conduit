@@ -63,13 +63,35 @@ pub fn shown(content: &TerminalFileContent) -> Shown {
     }
 }
 
+/// `name`, a file's name or path from a terminal, as it is shown: what could
+/// make it read as another one (control characters, and the marks that turn
+/// the reading direction round) is a `_`, as the core has it
+/// (`undisguisedName`). What is read or saved goes by the exact path.
+pub fn undisguised_name(name: &str) -> String {
+    let disguises = |c: char| {
+        matches!(
+            c,
+            '\0'..='\x1f'
+                | '\x7f'
+                | '\u{61c}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
+    };
+    name.replace(disguises, "_")
+}
+
 /// Reads `path` through `handle` and shows it. `page` is where a PDF
-/// opens (1-based; the first when none).
+/// opens (1-based; the first when none), and `failed` what is said when it
+/// cannot be read.
 pub fn show(
     stores: Stores,
     handle: String,
     path: String,
     page: Option<i64>,
+    failed: String,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -85,9 +107,8 @@ pub fn show(
             Err(e) => {
                 log::warn!("terminal.read: {e}");
                 cx.update(|cx| {
-                    let text = cx.l10n().terminal_failed_to_load_files();
                     stores.toasts.update(cx, |t, cx| {
-                        t.show(conduit_protocol::NoticeLevel::Error, text, cx)
+                        t.show(conduit_protocol::NoticeLevel::Error, failed, cx)
                     });
                 });
                 return;
@@ -98,6 +119,7 @@ pub fn show(
         } else {
             content.name.clone()
         };
+        let name = undisguised_name(&name);
         let bytes = content
             .base64
             .as_deref()
@@ -343,7 +365,7 @@ impl Render for FileSheet {
                     .font_family(mono_font())
                     .text_color(r.text_subtle)
                     .truncate()
-                    .child(SharedString::from(self.path.clone())),
+                    .child(SharedString::from(undisguised_name(&self.path))),
             )
             .child(body)
     }
@@ -359,6 +381,17 @@ mod tests {
             content_type: kind.into(),
             text: text.map(Into::into),
             base64: b64.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn a_shown_name_cannot_pass_for_another() {
+        for (name, shown) in [
+            ("/srv/report\u{202e}gnp.exe", "/srv/report_gnp.exe"),
+            ("\u{2066}a\u{2069}\u{200f}b\n.txt", "_a__b_.txt"),
+            ("/srv/\u{5d2}\u{5d0}.txt", "/srv/\u{5d2}\u{5d0}.txt"),
+        ] {
+            assert_eq!(undisguised_name(name), shown);
         }
     }
 

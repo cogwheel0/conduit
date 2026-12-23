@@ -284,11 +284,13 @@ impl FilesView {
         let Some(handle) = self.handle.clone() else {
             return;
         };
+        let failed = cx.l10n().terminal_failed_to_load_files();
         super::viewer::show(
             self.stores.clone(),
             handle,
             path.to_string(),
             None,
+            failed,
             window,
             cx,
         );
@@ -816,7 +818,7 @@ impl Render for FilesView {
                                 cx.listener(move |f, _, _, cx| f.navigate(target.clone(), cx)),
                             )
                     })
-                    .child(SharedString::from(name)),
+                    .child(SharedString::from(super::viewer::undisguised_name(&name))),
             );
         }
         let this = cx.entity().downgrade();
