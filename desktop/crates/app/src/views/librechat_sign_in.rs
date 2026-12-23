@@ -1320,7 +1320,7 @@ mod tests {
         stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
         let view = vcx
             .update(|window, cx| cx.new(|cx| LibreChatSignInView::new(stores.clone(), window, cx)));
-        let mut check = |vcx: &mut gpui_kit::VisualTestContext, at: &str, pick: Option<&str>| {
+        let check = |vcx: &mut gpui_kit::VisualTestContext, at: &str, pick: Option<&str>| {
             daemon.once::<methods::LibrechatProbe>(Ok(conduit_protocol::LibreChatProbeResult {
                 outcome: LibreChatProbeOutcome::Unreachable,
                 server: None,
