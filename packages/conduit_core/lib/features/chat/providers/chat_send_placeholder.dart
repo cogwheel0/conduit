@@ -41,6 +41,7 @@ final class ChatSendVoiceContext {
   const ChatSendVoiceContext.delegated({
     required this.userVoice,
     this.spokenContext,
+    this.onStarted,
   }) : reply = null;
 
   /// The user's words and the voice's own [reply] to them. The turn is stored
@@ -48,12 +49,17 @@ final class ChatSendVoiceContext {
   const ChatSendVoiceContext.answered({
     required this.userVoice,
     required ChatVoiceReply this.reply,
-  }) : spokenContext = null;
+  }) : spokenContext = null,
+       onStarted = null;
 
   /// The user message's `meta.voice`.
   final Map<String, Object?> userVoice;
   final ChatVoiceReply? reply;
   final String? spokenContext;
+
+  /// Runs as the words leave for their Hermes run: before that, nothing of
+  /// them has reached Hermes.
+  final void Function()? onStarted;
 }
 
 /// The user message of a voice turn, marked with where it was said.

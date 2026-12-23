@@ -147,6 +147,11 @@ void main() {
     expect(ended.chatId, chatId);
 
     // The same words typed ask the same, but for the turns before them.
+    final typed = Completer<void>();
+    events.attach('typed', (envelope) {
+      if (envelope.event == ConduitEvents.turnFinished) typed.complete();
+    });
+    addTearDown(() => events.detach('typed'));
     await turns.send(
       SendTurn(
         chatId: chatId,
@@ -154,7 +159,7 @@ void main() {
         model: agent.id,
       ),
     );
-    await _until(() => hermesServer.runRequests.last != asked);
+    await typed.future;
     Map<String, dynamic> alone(Map<String, dynamic> run) =>
         {...run}..remove('conversation_history');
     expect(alone(hermesServer.runRequests.last), alone(asked));
@@ -242,43 +247,27 @@ void main() {
       submitted.complete();
       return {'status': 'streaming'};
     };
-    final steered = Completer<void>();
-    gateway.answers['session.steer'] = (_) {
-      steered.complete();
-      return {'status': 'queued'};
-    };
     final turn = await call.read(host).delegate(
       words,
       userVoice: const {'call_id': 'call'},
       spokenContext: 'User: $words',
     );
-    // Said before Hermes has the request: it goes after it, not ahead of it.
-    expect(submits(), hasLength(2));
-    final adding = turn.add('Thanks');
+    // Placed in the chat, it has not gone out to Hermes yet.
+    expect(turn.started, isFalse);
     await submitted.future;
+    expect(turn.started, isTrue);
     expect(submits().last, {
       ...typed,
       'surface': 'voice-live',
       'voice_context': 'User: $words',
     });
 
-    gateway.event('rt-stored-1', 'message.start', {});
-    await steered.future;
-    final asked = [for (final (method, _) in gateway.calls) method];
-    expect(
-      asked.lastIndexOf('prompt.submit'),
-      lessThan(asked.indexOf('session.steer')),
-    );
-    expect(await adding, isTrue);
-    expect(gateway.paramsOf('session.steer').single['text'], 'Thanks');
-    expect(submits(), hasLength(3));
-    expect(gateway.paramsOf('session.interrupt'), isEmpty);
     final ended = turn.changes.drain<void>();
     gateway
+      ..event('rt-stored-1', 'message.start', {})
       ..event('rt-stored-1', 'message.complete', {'text': 'Going out.'})
       ..event('rt-stored-1', 'session.info', {'running': false});
     await ended;
-    expect(await turn.add('Too late'), isFalse);
   });
 }
 

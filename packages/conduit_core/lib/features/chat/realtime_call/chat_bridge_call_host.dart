@@ -7,15 +7,6 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
-import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
-import 'package:conduit_core/features/hermes/models/hermes_config.dart'
-    show HermesDesktopTurnState;
-import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesActiveSessionProvider, hermesApiServiceProvider;
-import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
-    show HermesSteerUncertain;
-import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
-    show HermesDesktopApiService;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -166,6 +157,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     ChatSendPlaceholderHandle? placeholder;
     _ChatTurn? turn;
     var sendFailed = false;
+    var started = false;
     final sending = _ref.read(chatVoiceSendProvider)(
       _ref,
       text,
@@ -174,6 +166,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
       voice: ChatSendVoiceContext.delegated(
         userVoice: userVoice,
         spokenContext: spokenContext,
+        onStarted: () => started = true,
       ),
       onAssistantPlaceholderCreated: (handle) {
         _sent(handle);
@@ -204,6 +197,7 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     final chatTurn = turn = _ChatTurn(
       _ref,
       assistantMessageId,
+      started: () => started,
       onClosed: _turns.remove,
     );
     _turns.add(chatTurn);
@@ -374,8 +368,10 @@ final class _ChatTurn implements DelegatedTurn {
   _ChatTurn(
     this._ref,
     this.assistantMessageId, {
+    required bool Function() started,
     required void Function(_ChatTurn) onClosed,
-  }) : _onClosed = onClosed {
+  }) : _started = started,
+       _onClosed = onClosed {
     _subscription = _ref.listen<List<ChatMessage>>(
       chatMessagesProvider,
       (_, messages) => _follow(messages),
@@ -384,6 +380,7 @@ final class _ChatTurn implements DelegatedTurn {
   }
 
   final Ref _ref;
+  final bool Function() _started;
   final void Function(_ChatTurn) _onClosed;
   late final ProviderSubscription<List<ChatMessage>> _subscription;
   final _changes = StreamController<DelegatedTurnState>.broadcast();
@@ -392,6 +389,9 @@ final class _ChatTurn implements DelegatedTurn {
 
   @override
   final String assistantMessageId;
+
+  @override
+  bool get started => _started();
 
   @override
   var state = DelegatedTurnState.working;
@@ -446,58 +446,6 @@ final class _ChatTurn implements DelegatedTurn {
   Stream<DelegatedTurnState> get changes => _changes.stream;
 
   @override
-  Future<bool> add(String words) async {
-    if (!await _taken()) return false;
-    try {
-      return await _ref
-          .read(hermesBusyTurnControllerProvider)
-          .submit(
-            action: HermesBusyTurnAction.steer,
-            text: words,
-            // Not this chat's word for it, which holds from before Hermes has
-            // the request: words sent then would run ahead of it.
-            localStreaming: false,
-          );
-    } on HermesSteerUncertain {
-      return false;
-    }
-  }
-
-  /// Waits until Hermes runs the turn. False when it ended before that.
-  Future<bool> _taken() async {
-    if (_changes.isClosed || !_ref.mounted) return false;
-    final service = _ref.read(hermesApiServiceProvider);
-    if (service is! HermesDesktopApiService) return false;
-    final taken = Completer<bool>();
-    StreamSubscription<HermesDesktopTurnState>? states;
-    // A new chat gets its session on the way.
-    final session = _ref.listen(hermesActiveSessionProvider, (_, id) {
-      unawaited(states?.cancel());
-      states = id == null
-          ? null
-          : service.turnStatesFor(id).listen((state) {
-              if (state == HermesDesktopTurnState.running &&
-                  !taken.isCompleted) {
-                taken.complete(true);
-              }
-            });
-    }, fireImmediately: true);
-    final ended = _changes.stream.listen(
-      null,
-      onDone: () {
-        if (!taken.isCompleted) taken.complete(false);
-      },
-    );
-    try {
-      return await taken.future && !_changes.isClosed;
-    } finally {
-      session.close();
-      unawaited(states?.cancel());
-      unawaited(ended.cancel());
-    }
-  }
-
-  @override
   Future<void> cancel() async {
     if (_changes.isClosed || !_ref.mounted) return;
     _cancelled = true;
@@ -520,6 +468,9 @@ final class _DeferredTurn implements DelegatedTurn {
   String? get assistantMessageId => null;
 
   @override
+  bool get started => false;
+
+  @override
   DelegatedTurnState get state => DelegatedTurnState.deferred;
 
   @override
@@ -527,9 +478,6 @@ final class _DeferredTurn implements DelegatedTurn {
 
   @override
   String get answer => '';
-
-  @override
-  Future<bool> add(String words) async => false;
 
   @override
   Future<void> cancel() async {}

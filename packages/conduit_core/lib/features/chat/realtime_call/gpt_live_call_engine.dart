@@ -61,22 +61,25 @@ final class _Fragment {
 /// A new one begins with the user's next words once these have gone to a
 /// request, or the voice has answered them.
 final class _UserTurn {
-  _UserTurn({this.unread = ''});
+  _UserTurn({this.unread = '', this.during});
 
   var words = '';
 
   /// When the latest of them were heard.
   DateTime? at;
 
-  /// The request the words went to, or are about.
+  /// The request that was running when they began. They are about that one,
+  /// and only the voice passes them on.
+  final _Delegation? during;
+
+  /// The request the words went to.
   _Delegation? request;
 
   /// What the voice said since the latest words.
   var reply = '';
 
-  /// What of an answer from the chat the voice may still read out. A turn
-  /// passes on only one that came during it: talked over, the voice may go on
-  /// reading, but not for ever.
+  /// What of an answer from the chat the voice may still read out, for as
+  /// long as it says nothing of its own: talked over, it may go on reading.
   String unread;
   var _answered = false;
   var _readFrom = 0;
@@ -95,7 +98,10 @@ final class _UserTurn {
     _readFrom = 0;
   }
 
-  _UserTurn next() => _UserTurn(unread: _answered ? _leftToRead : '');
+  _UserTurn next({_Delegation? during}) => _UserTurn(
+    unread: _answered || ownReply.isEmpty ? _leftToRead : '',
+    during: during,
+  );
 
   String get _leftToRead {
     var left = unread;
@@ -181,9 +187,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   final _held = <(String, String, _Delegation)>[];
 
   var _userTurn = _UserTurn();
-
-  /// Runs out once the user's words are finished.
-  Timer? _wordsTimer;
 
   /// Runs out once both sides have been quiet for a promise to be forgotten.
   Timer? _quietTimer;
@@ -397,10 +400,10 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   void _follow(String delta, {required bool user}) {
     if (user) {
       final now = _clock();
-      if (!_goesOn(_userTurn, now)) _userTurn = _userTurn.next();
+      if (!_goesOn(_userTurn, now)) {
+        _userTurn = _userTurn.next(during: _busy ? _running : null);
+      }
       _userTurn.heardUser(delta, now);
-      _wordsTimer?.cancel();
-      _wordsTimer = Timer(_wordsSettle, _wordsFinished);
     } else {
       _userTurn.reply += delta;
     }
@@ -415,20 +418,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     if (turn.request != null) return false;
     final pause = now.difference(at);
     return pause < _wordsSettle ||
-        turn.reply.trim().isEmpty && pause <= _contextWindow;
-  }
-
-  /// Words said while a request runs are about that one. The voice passes
-  /// them on for a request it opened itself; for one it forgot, the call does.
-  void _wordsFinished() {
-    final running = _running;
-    if (_ended || _paused || running == null || running.settled) return;
-    if (_userTurn.request != null || _userTurn.words.trim().isEmpty) return;
-    if (running.recovered) {
-      unawaited(_addTo(running));
-    } else {
-      _userTurn.request = running;
-    }
+        turn.reply.trim().isEmpty &&
+            pause <= _contextWindow &&
+            !(turn.during?.settled ?? false);
   }
 
   void _awaitQuiet() {
@@ -444,6 +436,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     final at = turn.at;
     if (at == null ||
         turn.request != null ||
+        turn.during != null ||
         _busy ||
         _clock().difference(at) > _contextWindow ||
         !gptLivePromisesWork(turn.ownReply)) {
@@ -455,49 +448,35 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   void _onDelegated(String id) {
     final running = _running;
     if (!_ended && running != null && running.recovered) {
-      if (!running.settled) {
-        // Its answer goes to the delegation the voice now waits on.
+      final same = identical(_userTurn.request, running);
+      if (!running.settled && (same || running.id == null)) {
+        // The delegation the voice owed for it, whatever was said since: the
+        // answer goes there, and the request the user waits for goes on.
         running.id = id;
-        _tell(running, 'session.thinking.append', _workingNote);
-        if (_userTurn.request == null) unawaited(_addTo(running));
+        _tell(
+          running,
+          'session.thinking.append',
+          same
+              ? _workingNote
+              : 'The chat is still working on the request before this. What '
+                    'the user said since was not passed on.',
+        );
         return;
       }
-      // Nothing was said since: however late, it is the same request.
-      if (running.accepted && identical(_userTurn.request, running)) {
+      // Nothing was said since: however late, it is the same request. Once it
+      // went out it may have done something, even if it failed.
+      if (same && (running.turn?.started ?? false)) {
         _tell(
           _Delegation(id),
           'session.thinking.append',
-          'The chat has already dealt with this request.',
+          running.failed
+              ? 'This request failed. The user can ask again.'
+              : 'The chat has already dealt with this request.',
         );
         return;
       }
     }
     unawaited(_delegate(_Delegation(id), _latestRequest()));
-  }
-
-  /// Gives [delegation], which the call handed over itself, what the user
-  /// said since. It may be "Thanks" or "no, stop" or more work, in any
-  /// language: the chat's model tells which, and the request the user waits
-  /// for goes on. Hermes's client goes by English phrases and a count of
-  /// words instead (`isVoiceRequestWords` in its `voice-stop-word.ts`).
-  Future<void> _addTo(_Delegation delegation) async {
-    final words = _plain(_userTurn.words);
-    _userTurn.request = delegation;
-    if (words.isEmpty) return;
-    var added = false;
-    try {
-      added = await (await delegation.placed)?.add(words) ?? false;
-    } on Object {
-      // Said below.
-    }
-    if (added) return;
-    // Its own notice: the request's end must not take back that it failed.
-    _tell(
-      _Delegation(delegation.id),
-      'session.commentary.append',
-      'What you just said may not have reached the chat. Say it again if it '
-          'still matters.',
-    );
   }
 
   static const _workingNote =
@@ -560,8 +539,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       return;
     }
     delegation.turn = turn;
-    delegation.accepted = turn.state != DelegatedTurnState.deferred;
-    delegation.place(turn);
     if (turn.state == DelegatedTurnState.deferred) {
       _settle(
         delegation,
@@ -602,6 +579,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
               : turn.answer,
         );
       case DelegatedTurnState.failed:
+        delegation.failed = true;
         _settle(delegation, 'That request failed. Nothing is running now.');
       case DelegatedTurnState.cancelled:
         _settle(delegation, 'That request was stopped.');
@@ -619,7 +597,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   /// Hands the voice what to say about [delegation], and closes it.
   void _settle(_Delegation delegation, String result) {
     delegation.settled = true;
-    delegation.place(null);
     unawaited(delegation.subscription?.cancel());
     _dropHeldNotices(delegation);
     _userTurn.answered(result);
@@ -677,7 +654,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     for (final (type, content, delegation) in held) {
       _tell(delegation, type, content);
     }
-    _wordsFinished();
     _awaitQuiet();
   }
 
@@ -696,7 +672,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   Future<void> _end() async {
     _ended = true;
     _speechTimer?.cancel();
-    _wordsTimer?.cancel();
     _quietTimer?.cancel();
     // Nothing more is heard while the session confirms its close.
     _media.setMicrophoneEnabled(false);
@@ -748,17 +723,8 @@ final class _Delegation {
   /// Null while the voice has opened none for it.
   String? id;
 
-  /// Whether the chat took it as a turn.
-  var accepted = false;
-
-  final _placed = Completer<DelegatedTurn?>();
-
-  /// Its turn once the chat has it, or null when it got none.
-  Future<DelegatedTurn?> get placed => _placed.future;
-
-  void place(DelegatedTurn? turn) {
-    if (!_placed.isCompleted) _placed.complete(turn);
-  }
+  /// Whether its turn failed.
+  var failed = false;
 
   /// The hand-over to the chat, until [turn] is set.
   Future<DelegatedTurn>? placing;

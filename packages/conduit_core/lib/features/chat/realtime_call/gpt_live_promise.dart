@@ -5,9 +5,9 @@
 ///
 /// The words are Hermes's own, English only, from `voice-live-promise.ts` in
 /// its desktop client (`apps/desktop/src/lib`, v1.0.8): change them when it
-/// does. What waits for the user ([_condition]) and a colon or question mark
-/// inside a time or an address are read here only. The gateway names neither
-/// the words nor the call's language.
+/// does. Conditions ([_dependsOnUser]) and a colon or question mark inside a
+/// time or an address are read here only. The gateway names neither the words
+/// nor the call's language.
 library;
 
 /// Hermes tells the voice to keep its hand-off line to twelve words; a much
@@ -47,14 +47,34 @@ final _promise = RegExp(
 /// fifty-six."); not "10:30" or an address.
 final _notWaiting = RegExp(r'''\?(?=["')\]]*(?:\s|$))|:\s''');
 
-/// A promise that waits for the user: "After you confirm, I'll send it",
-/// "I'll send it once you say so".
+/// What a promise can hang on: anything conditional, and the user's word.
 final _condition = RegExp(
-  r"^(?:.*[\s,.!])?(?:after|once|when|if|as soon as|unless|until|before)\b.*(?:i'?ll|i will|i'?m going to|i'?m gonna)\b"
-  r'|\b(?:after|once|when|as soon as|unless|until) you\b'
-  r'|\bif you (?:want|like|agree|confirm|approve|say)\b',
+  r'\b(?:if|once|when|whenever|after|unless|until|till|as soon as|as long as|provided|assuming|pending)\b'
+  r"|\b(?:with|need|want|get) your\b|\bneed you\b|\byour (?:ok|okay|permission|approval|confirmation|go-ahead)\b"
+  r'|\b(?:confirm|approve|let me know|tell me|say (?:so|yes|the word))\b',
   caseSensitive: false,
 );
+
+/// The conditions that are none of the user's, all there are: what the voice
+/// goes to find out, what it does first itself, and "once more".
+final _ownCondition = RegExp(
+  r"\b(?:check|see|find out|look up) (?:if|when)\b"
+  r"|\b(?:once|when|after|as soon as|until) i(?:'ve|'m)?\b"
+  r'|\bonce (?:more|again)\b|\bafter (?:that|this)\b',
+  caseSensitive: false,
+);
+
+final _user = RegExp(r"\byou(?:r|rs|'re|'ve|'ll|'d)?\b", caseSensitive: false);
+
+/// Whether doing it may wait for the user. A promise that is missed only
+/// leaves things as they were; one kept without the user's consent does not,
+/// so everything conditional counts but [_ownCondition].
+bool _dependsOnUser(String text) {
+  if (!_condition.hasMatch(text)) return false;
+  final rest = text.replaceAll(RegExp(r'\bfor you\b', caseSensitive: false), '');
+  return _user.hasMatch(rest) ||
+      _condition.hasMatch(rest.replaceAll(_ownCondition, ''));
+}
 
 bool gptLivePromisesWork(String reply) {
   final text = reply
@@ -64,6 +84,6 @@ bool gptLivePromisesWork(String reply) {
   return text.isNotEmpty &&
       text.split(' ').length <= _maxWords &&
       !_notWaiting.hasMatch(text) &&
-      !_condition.hasMatch(text) &&
+      !_dependsOnUser(text) &&
       _promise.hasMatch(text);
 }

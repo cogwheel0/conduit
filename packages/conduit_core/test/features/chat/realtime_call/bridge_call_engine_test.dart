@@ -139,6 +139,9 @@ final class _Audio implements RealtimePcmAudioPort {
 }
 
 final class _Turn implements DelegatedTurn {
+  @override
+  bool get started => true;
+
   _Turn({this.assistantMessageId = 'answer-1'});
 
   final _changes = StreamController<DelegatedTurnState>.broadcast();
@@ -166,9 +169,6 @@ final class _Turn implements DelegatedTurn {
 
   @override
   void close() => closed = true;
-
-  @override
-  Future<bool> add(String words) async => false;
 
   @override
   Future<void> cancel() async {

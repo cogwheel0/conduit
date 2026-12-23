@@ -32,10 +32,9 @@ abstract interface class DelegatedTurn {
   /// The answer to read out, once [state] is completed.
   String get answer;
 
-  /// Gives the turn more of the user's words, to take into account as it
-  /// works, once the chat's model has begun on it; if it ends just then, they
-  /// follow it. False when they may not have reached it.
-  Future<bool> add(String words);
+  /// Whether the request has left for Hermes, which may have done something
+  /// with it. Never for another backend.
+  bool get started;
 
   /// Stops the turn and returns once it is stopped.
   Future<void> cancel();
