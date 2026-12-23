@@ -20,6 +20,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+const _pinned = kConduitHermesPluginVersion;
+
 void main() {
   test('a plugin is older only by a plain version compare', () {
     for (final (installed, carried, older) in [
@@ -200,10 +202,10 @@ void main() {
         check(probe).isNotNull()
           ..has((it) => it.isReady, 'ready').isTrue()
           ..has((it) => it.pluginVersion, 'running').equals('1.0.0')
-          ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0')
+          ..has((it) => it.installedPluginVersion, 'on disk').equals(_pinned)
           ..has((it) => it.serverVersion, 'Hermes').equals('1.0.4');
         check(container.read(pushPluginUpdatesProvider).updatedTo)
-            .deepEquals({target.scope: '1.2.0'});
+            .deepEquals({target.scope: _pinned});
       });
     });
 
@@ -217,7 +219,7 @@ void main() {
           async.elapse(const Duration(minutes: 2));
           check(probe).isNotNull()
             ..has((it) => it.pluginVersion, 'running').equals('1.0.0')
-            ..has((it) => it.installedPluginVersion, 'on disk').equals('1.2.0')
+            ..has((it) => it.installedPluginVersion, 'on disk').equals(_pinned)
             // Not read now is unknown, not the one read before.
             ..has((it) => it.serverVersion, 'Hermes').isNull();
         });
@@ -244,7 +246,7 @@ void main() {
         runs.complete(run, cancelToken: token);
         updates().probe(target, backend, () {});
         async.elapse(const Duration(minutes: 1));
-        check(dashboard.installed).equals('1.2.0');
+        check(dashboard.installed).equals(_pinned);
       });
     });
 
@@ -261,7 +263,7 @@ void main() {
           ..has((it) => it.installedPluginVersion, 'on disk').equals('1.0.0');
         check(container.read(pushPluginUpdatesProvider).failures).deepEquals({
           target.scope: const PushPluginUpdateFailure(
-            version: '1.2.0',
+            version: _pinned,
             installed: '1.0.0',
           ),
         });
@@ -270,7 +272,7 @@ void main() {
         async.elapse(const Duration(minutes: 2));
         updates().probe(target, backend, () {}).then((it) => probe = it);
         async.elapse(const Duration(minutes: 1));
-        check(probe?.installedPluginVersion).equals('1.2.0');
+        check(probe?.installedPluginVersion).equals(_pinned);
         check(container.read(pushPluginUpdatesProvider).failures).isEmpty();
         check(dashboard.installs).equals(1);
       });
@@ -341,7 +343,7 @@ void main() {
         check(container.read(pushPluginUpdatesProvider).failures).isNotEmpty();
 
         // Someone ran the install command on the server.
-        dashboard.installed = '1.2.0';
+        dashboard.installed = _pinned;
         updates().probe(target, backend, () {});
         async.elapse(const Duration(minutes: 1));
         check(container.read(pushPluginUpdatesProvider).failures).isEmpty();
@@ -369,7 +371,7 @@ void main() {
         runs.complete(run, cancelToken: token);
         updates().probe(target, backend, () {});
         async.elapse(const Duration(minutes: 1));
-        check(dashboard.installed).equals('1.2.0');
+        check(dashboard.installed).equals(_pinned);
       });
     });
   });
@@ -445,13 +447,13 @@ final class _Dashboard implements HermesDashboardClient {
         }
         installs++;
         if (installTimesOut) {
-          Timer(const Duration(minutes: 2), () => installed = '1.2.0');
+          Timer(const Duration(minutes: 2), () => installed = _pinned);
           await Future<void>.delayed(const Duration(seconds: 30));
           throw TimeoutException('deadline');
         }
         await Future<void>.delayed(const Duration(seconds: 20));
         if (installAnswer case final answer?) return answer;
-        installed = '1.2.0';
+        installed = _pinned;
         _installedNow = true;
         return const HermesDashboardResponse(
           200,

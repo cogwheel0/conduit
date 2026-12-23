@@ -1,0 +1,398 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+final class _Preferred extends PreferredBackendController {
+  @override
+  PreferredBackend build() => PreferredBackend.libreChat;
+}
+
+final class _NoChatOpen extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => null;
+}
+
+/// The screen while a LibreChat reply runs and its server goes away.
+void main() {
+  late FakeLibreChatServer fake;
+  late ProviderContainer container;
+  late bool online;
+  late List<StreamController<Uint8List>> streams;
+  late Completer<void> following;
+  late StreamController<bool> screen;
+  late StreamIterator<bool> awake;
+
+  late Map<String, dynamic> resumeState;
+  late bool lostAtStream;
+  late bool warned;
+
+  setUpAll(() {
+    warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
+
+  setUp(() async {
+    PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
+    await PreferencesStore.ensureInitialized();
+    addTearDown(PreferencesStore.debugReset);
+    online = true;
+    resumeState = {};
+    lostAtStream = false;
+    streams = [];
+    following = Completer<void>();
+    screen = StreamController<bool>();
+    awake = StreamIterator(screen.stream);
+    fake = FakeLibreChatServer()
+      ..addUser()
+      ..on('POST', '/api/agents/chat/([^/]+)', (request, match) =>
+          FakeLibreChatResponse.json({
+            'streamId': 'c1',
+            'conversationId': 'c1',
+            'generationCreatedAt': 7,
+            'status': 'started',
+          }))
+      ..on('POST', '/api/agents/chat/abort', (request, match) =>
+          throw const SocketException('Network is unreachable'))
+      ..on('GET', '/api/agents/chat/stream/c1', (request, match) {
+        if (lostAtStream) online = lostAtStream = false;
+        if (!online) throw const SocketException('Network is unreachable');
+        streams.add(StreamController<Uint8List>());
+        if (!following.isCompleted) following.complete();
+        if (request.uri.queryParameters['resume'] == 'true') {
+          streams.last.add(
+            utf8.encode(
+              'data: ${jsonEncode({'sync': true, 'resumeState': resumeState})}'
+              '\n\n',
+            ),
+          );
+        }
+        return FakeLibreChatResponse(
+          200,
+          contentType: 'text/event-stream',
+          stream: streams.last.stream,
+        );
+      })
+      ..on('GET', '/api/agents/chat/status/c1', (request, match) {
+        if (!online) throw const SocketException('Network is unreachable');
+        return FakeLibreChatResponse.json({
+          'active': true,
+          'createdAt': 7,
+          'resumeState': resumeState,
+        });
+      })
+      ..on('GET', '/api/endpoints', (request, match) =>
+          FakeLibreChatResponse.json({
+            'Ollama': {'type': 'custom'},
+          }))
+      ..on('GET', '/api/models', (request, match) =>
+          FakeLibreChatResponse.json({
+            'Ollama': ['llama3.2'],
+          }))
+      ..on('GET', '/api/agents', (request, match) =>
+          FakeLibreChatResponse.json({'data': <Object>[], 'has_more': false}));
+    final libreChatDb = AppDatabase(NativeDatabase.memory());
+    final owuiDb = AppDatabase(NativeDatabase.memory());
+    final directDb = AppDatabase(NativeDatabase.memory());
+    container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: owuiDb),
+        preferredBackendProvider.overrideWith(_Preferred.new),
+        secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+        libreChatHttpAdapterProvider.overrideWithValue(fake),
+        libreChatDatabaseProvider.overrideWithValue(libreChatDb),
+        directLocalDatabaseProvider.overrideWithValue(directDb),
+        isOnlineProvider.overrideWithValue(true),
+        activeConversationProvider.overrideWith(_NoChatOpen.new),
+        isAuthenticatedProvider2.overrideWithValue(false),
+        reviewerModeProvider.overrideWithValue(false),
+        socketServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(null),
+        libreChatTurnSleepProvider.overrideWithValue(
+          (_) => Future<void>.delayed(Duration.zero),
+        ),
+        libreChatStopFallbackProvider.overrideWithValue(Duration.zero),
+        chatWakelockToggleProvider.overrideWithValue(({
+          required bool enable,
+        }) async => screen.add(enable)),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      for (final stream in streams) {
+        unawaited(stream.close());
+      }
+      await libreChatDb.close();
+      await owuiDb.close();
+      await directDb.close();
+    });
+    container
+      ..listen(chatMessagesProvider, (_, _) {})
+      ..listen(chatWakelockCoordinatorProvider, (_, _) {});
+    const server = LibreChatServer(baseUrl: 'https://chat.example.com');
+    final auth = LibreChatAuthService(server, adapter: fake);
+    final signedIn = await auth.signIn(
+      email: 'dev@example.com',
+      password: 'devpassword',
+    ) as LibreChatSignedIn;
+    auth.close();
+    await container
+        .read(libreChatAccountsProvider)
+        .saveSignedIn(server: server, session: signedIn.session);
+    await container.read(libreChatSessionProvider.future);
+    final catalog = await container.read(libreChatModelCatalogProvider.future);
+    container.read(selectedModelProvider.notifier).set(catalog.single);
+  });
+
+  /// What the screen is told next: to stay awake, or that it may sleep.
+  Future<bool> told() async {
+    check(await awake.moveNext()).isTrue();
+    return awake.current;
+  }
+
+  bool running() =>
+      container.read(chatMessagesProvider).last.isStreaming &&
+      container.read(localChatGenerationActiveProvider);
+
+  /// The reply as its run has it, with what is still to reach the list.
+  ChatMessage live() => container
+      .read(libreChatRunRegistryProvider)
+      .forConversation('c1')!
+      .assistant!;
+
+  /// Has a reply under way, then loses the server, until the screen may sleep.
+  Future<void> replyThenOffline() async {
+    await sendMessageWithContainer(container, 'Hi', null);
+    await following.future;
+    check(await told()).isTrue();
+    online = false;
+    unawaited(streams.last.close());
+    check(await told()).isFalse();
+  }
+
+  test('the screen may sleep while the server of a running reply cannot be '
+      'reached, and stays awake again once it says something', () async {
+    await replyThenOffline();
+    check(running()).isTrue();
+
+    online = true;
+    check(await told()).isTrue();
+    check(running()).isTrue();
+  });
+
+  test('a reply stopped while its server cannot be reached leaves the next '
+      'one its screen', () async {
+    await replyThenOffline();
+
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.stop(run.forConversation('c1')!);
+    check(running()).isFalse();
+
+    final release = holdLocalChatGeneration(container);
+    check(await told()).isTrue();
+    release();
+    check(await told()).isFalse();
+  });
+
+  test('stopping a reply whose server cannot be reached never lets the screen '
+      'sleep under another one', () async {
+    await replyThenOffline();
+    final release = holdLocalChatGeneration(container);
+    check(await told()).isTrue();
+
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.stop(run.forConversation('c1')!);
+    release();
+    await pumpEventQueue();
+    unawaited(screen.close());
+    check(await told()).isFalse();
+    check(await awake.moveNext()).isFalse();
+  });
+
+  /// Opens a chat whose reply still runs, and loses its server before the
+  /// stream says a word. [saved] is what the history has of the reply.
+  Future<void> openThenOffline({String? saved}) async {
+    fake.addConversation(
+      'c1',
+      messageList: [
+        {
+          'messageId': 'u1',
+          'parentMessageId': '00000000-0000-0000-0000-000000000000',
+          'isCreatedByUser': true,
+          'text': 'Still going?',
+          'createdAt': '2026-10-18T10:00:00.000Z',
+        },
+        if (saved != null)
+          {
+            'messageId': 'a1',
+            'parentMessageId': 'u1',
+            'isCreatedByUser': false,
+            'text': saved,
+            'createdAt': '2026-10-18T10:00:01.000Z',
+          },
+      ],
+    );
+    lostAtStream = true;
+    container
+        .read(activeConversationProvider.notifier)
+        .set(await container.read(loadConversationProvider('c1').future));
+    check(await told()).isTrue();
+    check(await told()).isFalse();
+  }
+
+  List<String> shown() => [
+    for (final message in container.read(chatMessagesProvider)) message.id,
+  ];
+
+  for (final named in [false, true]) {
+    test('a reply followed in a reopened chat shows, to be stopped, when its '
+        'server is lost before it says a word (${named ? '' : 'not '}named)', () async {
+      if (named) resumeState = {'responseMessageId': 'a1'};
+      await openThenOffline();
+      check(running()).isTrue();
+      check(container.read(isOwnChatStreamingProvider)).isTrue();
+
+      container.read(stopGenerationProvider)();
+      final run = container.read(libreChatRunRegistryProvider);
+      await run.forConversation('c1')?.done;
+      check(shown()).deepEquals(['u1']);
+      check(
+        container.read(activeConversationProvider)!.messages.map((it) => it.id),
+      ).deepEquals(['u1']);
+      check(
+        isLibreChatReplyRunning(
+          container,
+          container.read(activeConversationProvider),
+        ),
+      ).isFalse();
+    });
+  }
+
+  test('a reply the reopened chat has in part is the one shown running, and '
+      'keeps its text when stopped offline', () async {
+    resumeState = {'responseMessageId': 'a1'};
+    await openThenOffline(saved: 'Partial');
+    check(shown()).deepEquals(['u1', 'a1']);
+    check(running()).isTrue();
+
+    container.read(stopGenerationProvider)();
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.forConversation('c1')?.done;
+    check(shown()).deepEquals(['u1', 'a1']);
+    check(running()).isFalse();
+    check(container.read(chatMessagesProvider).last.content).equals('Partial');
+  });
+
+  test('what the server has of a reply shows when the chat is reopened, and '
+      'stays when it is stopped offline', () async {
+    resumeState = {
+      'responseMessageId': 'a1',
+      'aggregatedContent': [
+        {'type': 'text', 'text': 'Half a'},
+      ],
+    };
+    await openThenOffline();
+    check(shown()).deepEquals(['u1', 'a1']);
+    check(live().content).equals('Half a');
+    check(running()).isTrue();
+
+    container.read(stopGenerationProvider)();
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.forConversation('c1')?.done;
+    check(shown()).deepEquals(['u1', 'a1']);
+    check(running()).isFalse();
+    check(container.read(chatMessagesProvider).last.content).equals('Half a');
+  });
+
+  test('a question the reopened chat did not have goes above the reply already '
+      'shown', () async {
+    await openThenOffline();
+    resumeState = {
+      'userMessage': {
+        'messageId': 'u2',
+        'parentMessageId': 'u1',
+        'text': 'And now?',
+      },
+      'responseMessageId': 'a2',
+      'aggregatedContent': [
+        {'type': 'text', 'text': 'Yes'},
+      ],
+    };
+    online = true;
+    check(await told()).isTrue();
+    await pumpEventQueue();
+    check(shown()).deepEquals(['u1', 'u2', 'a2']);
+    check(live().content).equals('Yes');
+    check(
+      container.read(chatMessagesProvider).last.metadata?['parentId'],
+    ).equals('u2');
+  });
+
+  test('a question that took the place of a wordless thought is still there '
+      'when the reply is stopped offline', () async {
+    await sendMessageWithContainer(container, 'Hi', null);
+    await following.future;
+    check(await told()).isTrue();
+    Future<void> resumeWith(List<Map<String, dynamic>> parts) async {
+      resumeState = {'responseMessageId': 'a1', 'aggregatedContent': parts};
+      following = Completer<void>();
+      unawaited(streams.last.close());
+      await following.future;
+      await pumpEventQueue();
+    }
+
+    await resumeWith([
+      {'type': 'think', 'think': ''},
+    ]);
+    check(live().content).isNotEmpty();
+    await resumeWith([
+      {
+        'type': 'tool_call',
+        'tool_call': {
+          'id': 'call-1',
+          'name': 'ask_user_question',
+          'args': '{"questions":[{"question":"Which city?"}]}',
+        },
+      },
+    ]);
+    online = false;
+    unawaited(streams.last.close());
+    check(await told()).isFalse();
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.stop(run.forConversation('c1')!);
+
+    final reply = container.read(chatMessagesProvider).last;
+    check(reply.output ?? const []).any(
+      (it) => it.has((item) => item['name'], 'name').equals(
+        'ask_user_question',
+      ),
+    );
+    check(reply.content).contains('ask_user_question');
+  });
+}

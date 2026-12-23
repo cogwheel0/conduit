@@ -105,6 +105,9 @@ abstract class _ApiServiceBase {
 
   final Dio _dio;
   final ServerConfig serverConfig;
+
+  /// What routes a client checking an address about to be saved.
+  final TailscaleRouter Function()? routerFor;
   final WorkerManager _workerManager;
   final PublicHealthAddressResolver _publicHealthAddressResolver;
   final PublicHealthSocketConnector _publicHealthSocketConnector;
@@ -182,6 +185,7 @@ abstract class _ApiServiceBase {
     Duration publicHealthPinnedConnectTimeout = const Duration(seconds: 30),
     Duration publicHealthRequestTimeout = const Duration(seconds: 30),
     bool reportsRouteRefusals = false,
+    this.routerFor,
   }) : _dio = Dio(
          BaseOptions(
            baseUrl: serverConfig.url,
@@ -217,11 +221,7 @@ abstract class _ApiServiceBase {
         'must be greater than zero',
       );
     }
-    ServerTlsHttpClientFactory.configureDio(
-      _dio,
-      serverConfig,
-      userAgent: ConduitUserAgent.value,
-    );
+    _configureServerDio(this, _dio, userAgent: ConduitUserAgent.value);
 
     _authInterceptor = ApiAuthInterceptor(
       serverUrl: serverConfig.url,
@@ -425,11 +425,7 @@ abstract class _ApiServiceBase {
         // Server-specific trust and mTLS material must never be reused for an
         // off-origin redirect. A fresh client per hop keeps that boundary
         // explicit and makes connection-pool cleanup deterministic.
-        ServerTlsHttpClientFactory.configureDio(
-          redirectDio,
-          serverConfig,
-          userAgent: ConduitUserAgent.value,
-        );
+        _configureServerDio(this, redirectDio, userAgent: ConduitUserAgent.value);
       } else {
         _configurePinnedPublicHealthDio(
           redirectDio,

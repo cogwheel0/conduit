@@ -47,10 +47,14 @@ final class PushSubscriptionRecord {
   /// The notification kinds last sent to the server.
   final List<String>? events;
 
-  /// When the server last accepted this subscription.
+  /// When the server last accepted this subscription; null from before a
+  /// request that changes it until its answer is stored.
   final DateTime? subscribedAt;
 
   bool get hasSubscription => sid != null;
+
+  /// Whether what the server holds of this subscription is not known.
+  bool get unanswered => hasSubscription && subscribedAt == null;
 
   PushSubscriptionRecord copyWith({
     String? sid,
