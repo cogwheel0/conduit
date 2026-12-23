@@ -58,9 +58,8 @@ bool dmWithOnlyArchivedMembers(Channel channel, {required String? userId}) {
 
 /// Whether [userId] may post in channel [channelId] as far as the phone can
 /// tell before it posts: not in a direct message whose other members are
-/// all archived, nor in a channel they may only read. The open channel
-/// ([active]) answers when it is this one, else its row in the channel list
-/// ([listed]) while it loads, which does not hold `write_access`; null when
+/// all archived. The open channel ([active]) answers when it is this one,
+/// else its row in the channel list ([listed]) while it loads; null when
 /// neither has come.
 bool? channelAcceptsPosts(
   String channelId, {
@@ -68,13 +67,11 @@ bool? channelAcceptsPosts(
   List<Channel>? listed,
   required String? userId,
 }) {
-  final open = active?.id == channelId ? active : null;
-  final channel = open ?? listed?.where((c) => c.id == channelId).firstOrNull;
+  final channel = active?.id == channelId
+      ? active
+      : listed?.where((c) => c.id == channelId).firstOrNull;
   if (channel == null) return null;
-  if (dmWithOnlyArchivedMembers(channel, userId: userId)) return false;
-  // Members of a group or a direct message may write (routers/channels.py,
-  // new_message_handler).
-  return open == null || open.isDm || open.isGroup || open.writeAccess;
+  return !dmWithOnlyArchivedMembers(channel, userId: userId);
 }
 
 /// An omitted description stays omitted. An explicit blank clears it.

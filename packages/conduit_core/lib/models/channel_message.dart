@@ -120,17 +120,8 @@ sealed class ChannelMessage with _$ChannelMessage {
     pinnedAt: response.pinnedAt,
   );
 
-  /// Whether a channel webhook posted this message. Its [userId] is the user
-  /// who made the webhook; [user] names the webhook itself.
-  bool get isWebhookMessage => user?.role == 'webhook';
-
-  /// The sender's picture. The server keeps a webhook's and gives no address
-  /// for it, as Open WebUI's Message.svelte knows.
-  String? get userProfileImage {
-    if (!isWebhookMessage) return user?.profileImageUrl;
-    final id = Uri.encodeComponent(user!.id);
-    return '/api/v1/channels/webhooks/$id/profile/image';
-  }
+  /// Profile image URL from the embedded user object.
+  String? get userProfileImage => user?.profileImageUrl;
 
   /// Converts the nanosecond epoch timestamp to [DateTime].
   DateTime? get createdDateTime => createdAt != null
@@ -150,9 +141,6 @@ sealed class ChannelMessageUser with _$ChannelMessageUser {
     required String id,
     String? name,
     String? email,
-
-    /// The user's role, or `webhook`.
-    String? role,
     @JsonKey(name: 'profile_image_url') String? profileImageUrl,
   }) = _ChannelMessageUser;
 

@@ -21,10 +21,7 @@
     {"name":"while it loads, its row in the channel list","channelId":"d","viewer":"a","listed":[{"id":"x","type":"dm"},{"id":"d","type":"dm","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000}]}],"expected":false},
     {"name":"another open channel is not this one's answer","channelId":"d","viewer":"a","active":{"id":"x","type":"group"},"expected":null},
     {"name":"the open channel is newer than its list row","channelId":"d","viewer":"a","active":{"id":"d","type":"dm","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch"}]},"listed":[{"id":"d","type":"dm","users":[{"id":"a","name":"Ash"},{"id":"b","name":"Birch","archived_at":1700000000}]}],"expected":true},
-    {"name":"a channel with no archived peer","channelId":"g","viewer":"a","listed":[{"id":"g","type":"group"}],"expected":true},
-    {"name":"the open channel, which the viewer may only read","channelId":"p","viewer":"a","active":{"id":"p","write_access":false},"expected":false},
-    {"name":"the open channel, which the viewer may write to","channelId":"p","viewer":"a","active":{"id":"p","write_access":true},"expected":true},
-    {"name":"a list row does not say whether the viewer may write","channelId":"p","viewer":"a","listed":[{"id":"p"}],"expected":true}
+    {"name":"a channel with no archived peer","channelId":"g","viewer":"a","listed":[{"id":"g","type":"group"}],"expected":true}
   ],
   "fields":[
     {"name":"  ","description":"topic","expected":null},

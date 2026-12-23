@@ -475,9 +475,6 @@ class _Socket implements SocketService {
   final StreamController<void> _reconnects = StreamController<void>.broadcast();
   final List<String> emitted = <String>[];
 
-  @override
-  bool get isConnected => true;
-
   void channel(Map<String, dynamic> event) {
     for (final handler in List.of(_channel)) {
       handler(event, null);

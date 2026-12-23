@@ -26,11 +26,12 @@ bool? channelAcceptsPostsHere(
   userId: read(currentUserProvider2)?.id,
 );
 
-/// The open channel's composer, or the "Read-only" notice in its place where
-/// the user may not post ([channelAcceptsPosts]). Until either the channel or its list row
+/// The open channel's composer, or the "Read-only" notice in its place on a
+/// direct message whose other members are all archived
+/// ([dmWithOnlyArchivedMembers]). Until either the channel or its list row
 /// has come, the composer takes no input and offers no attachment, unless
-/// the channel could not be read ([lookupFailed]): only what is known takes
-/// posting away.
+/// the channel could not be read ([lookupFailed]): only a member known to
+/// be archived takes posting away.
 class ChannelComposer extends ConsumerWidget {
   const ChannelComposer({
     super.key,
@@ -59,7 +60,7 @@ class ChannelComposer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accepts = channelAcceptsPostsHere(ref.watch, channelId);
-    if (accepts == false) return const ChannelReadOnlyNotice();
+    if (accepts == false) return const _ReadOnlyNotice();
     final enabled = accepts ?? lookupFailed;
     final input = RepaintBoundary(
       child: ProviderScope(
@@ -143,9 +144,8 @@ class _ReplyBanner extends StatelessWidget {
   }
 }
 
-/// Stands where a message box would, in a channel and in its threads.
-class ChannelReadOnlyNotice extends StatelessWidget {
-  const ChannelReadOnlyNotice({super.key});
+class _ReadOnlyNotice extends StatelessWidget {
+  const _ReadOnlyNotice();
 
   @override
   Widget build(BuildContext context) {
