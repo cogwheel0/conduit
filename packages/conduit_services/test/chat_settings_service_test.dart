@@ -303,5 +303,20 @@ void main() {
       );
       check(stored.chatId).equals(chatId);
     });
+
+    test('a window\'s chat saved with no model has its settings', () async {
+      await advanced();
+      const chatId = 'chat-plain';
+      owui.chats.seed(chatId, userId: 'user-ada', title: 'Glaze notes');
+      await runtime.container
+          .read(syncEngineProvider.notifier)
+          .pullChatNow(chatId);
+      final own = await settings.get(
+        const ChatSettingsQuery(chatId: chatId, modelId: 'harbor-model'),
+      );
+      check(own.entry).not((it) => it.equals(ChatSettingsEntry.none));
+      final plain = await settings.get(const ChatSettingsQuery(chatId: chatId));
+      check(plain.entry).equals(own.entry);
+    });
   });
 }

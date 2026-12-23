@@ -359,6 +359,7 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(reason(.unsupported), .noModels)
     XCTAssertEqual(reason(.unauthenticated), .notReady)
     XCTAssertEqual(reason(.notFound), .notReady)
+    XCTAssertEqual(reason(.notFound, ["model": "retired"]), .modelGone)
     XCTAssertEqual(reason(.serverError), .failed)
     XCTAssertEqual(NotSent(CancellationError()), .failed)
     XCTAssertEqual(
@@ -760,6 +761,9 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(words.editRefusal(.composerHolds), english.nativeChatPageNotSent, "said, and the edit stays")
     XCTAssertEqual(words.editRefusal(.notReady), english.nativeChatPageNotSent)
     XCTAssertEqual(words.editRefusal(.replyRunning), english.chatDataControlsResponseRunning)
+    XCTAssertEqual(words.editRefusal(.modelGone), english.chatBackendModelUnavailable)
+    XCTAssertEqual(
+      words.notSent(.modelGone), "\(english.nativeChatPageNotSent) · \(english.chatBackendModelUnavailable)")
     XCTAssertNil(words.editRefusal(.chatClosed))
     XCTAssertNil(words.editRefusal(.stopped))
   }
