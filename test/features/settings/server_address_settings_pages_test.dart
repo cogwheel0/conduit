@@ -15,6 +15,7 @@ import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart';
@@ -589,11 +590,22 @@ void main() {
 
       await rig.change(row('self-signed', 'lan'), false);
       expect(rig.page(editor).edited, isFalse);
+
+      await rig.change(
+        row('tailscale-routing', 'lan'),
+        ServerTailscaleRouting.always.storageValue,
+      );
+      expect(rig.page(editor).edited, isTrue);
+
+      await rig.change(
+        row('tailscale-routing', 'lan'),
+        ServerTailscaleRouting.auto.storageValue,
+      );
+      expect(rig.page(editor).edited, isFalse);
     });
 
-    testWidgets('an address that answers is saved, and its editor closes', (
-      tester,
-    ) async {
+    testWidgets('an address that answers is saved with the Tailscale routing '
+        'chosen for it, and its editor closes', (tester) async {
       final previousOverrides = HttpOverrides.current;
       HttpOverrides.global = _RealHttpOverrides();
       addTearDown(() => HttpOverrides.global = previousOverrides);
@@ -622,6 +634,10 @@ void main() {
       final editor = serverAddressPageId('home', null);
       await rig.open(editor);
       await rig.change(row('url', null), origin);
+      await rig.change(
+        row('tailscale-routing', null),
+        ServerTailscaleRouting.never.storageValue,
+      );
 
       final tapped = rig.module.handleChange(row('save', null), true, _l10n);
       // The tap is answered at once; the check and save run on their own,
@@ -639,6 +655,7 @@ void main() {
       await saving;
 
       expect(saved.last, hasLength(3));
+      expect(stored.last.tailscaleRouting, ServerTailscaleRouting.never);
       expect(rig.closed, contains(editor));
     });
 

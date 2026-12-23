@@ -116,6 +116,7 @@ final class ServersService {
     // stays.
     final updated = await _storage.editServerConfig(
       id,
+      replacesHeaders: draft.customHeaders != null,
       (existing) => existing.copyWith(
         name: name,
         url: url,
@@ -334,9 +335,16 @@ final class ServersService {
     // to: resolved first (the probe carries no header), so a saved address
     // reached again by its host alone keeps its values.
     if (formatted != null && !core.hasExplicitHttpScheme(form.url)) {
-      formatted = await core.upgradeSchemeLessServerUrl(
-        formatted,
-        routing: ServerTailscaleRouting.fromStorage(form.tailscaleRouting),
+      formatted = await core.resolveServerAddressInput(
+        form.url,
+        routeAt: (url) => core.addressCheckRoute(
+          _container,
+          url,
+          serverId: server.id,
+          endpointId: endpointId,
+          editedFrom: saved,
+          routing: ServerTailscaleRouting.fromStorage(form.tailscaleRouting),
+        ),
       );
     }
     final draft = _draftFor(saved, resolvedUrl: formatted);
@@ -620,10 +628,19 @@ final class ServersService {
       capturedCookies: proxy.cookies,
     );
     final config = checked.config.copyWith(customHeaders: headers);
+    final route = core.addressCheckRoute(
+      _container,
+      config.url,
+      serverId: checked.serverId,
+      endpointId: checked.endpointId,
+      editedFrom: checked.saved,
+      routing: config.tailscaleRouting,
+    );
     final api = ApiService(
-      serverConfig: config,
+      serverConfig: config.copyWith(tailscaleRouting: route.routing),
       workerManager: _container.read(workerManagerProvider),
       authToken: proxy.token,
+      routerFor: route.routerFor,
     );
     try {
       final answered = await refusingAlways(api.verifyAndGetConfig);

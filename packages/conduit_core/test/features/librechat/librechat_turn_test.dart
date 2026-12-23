@@ -381,10 +381,6 @@ void main() {
       ('says the reply is over', status(active: false)),
       ('runs a newer reply', status(active: true, createdAt: 8)),
       ('does not say which it runs', status(active: true, createdAt: null)),
-      (
-        'cannot say',
-        FakeLibreChatResponse.json({'code': 'SERVER_NOT_READY'}, statusCode: 503),
-      ),
     ]) {
       test('a reply given up on ends once the server $name', () async {
         fake.on(
@@ -401,6 +397,44 @@ void main() {
         ).isTrue();
       });
     }
+
+    test('a reply is neither over nor failed while nobody can say, and is '
+        'picked up once the server is back', () async {
+      var subscriptions = 0;
+      fake.on(
+        'GET',
+        '/api/agents/chat/stream/c1',
+        (request, match) => ++subscriptions < 8
+            ? throw const SocketException('Network is unreachable')
+            : _sse(_fixture('resume_mid_text.sse')),
+      );
+      var asked = 0;
+      fake.on(
+        'GET',
+        '/api/agents/chat/status/c1',
+        (request, match) => switch (++asked) {
+          1 => throw const SocketException('Network is unreachable'),
+          2 => FakeLibreChatResponse.json(
+            {'code': 'SERVER_NOT_READY'},
+            statusCode: 503,
+          ),
+          // A captive portal's page, or a proxy's.
+          3 => FakeLibreChatResponse.text('<html>Sign in to the Wi-Fi</html>'),
+          4 => FakeLibreChatResponse.json({'message': 'Service unavailable'}),
+          _ => status(active: true),
+        },
+      );
+      final updates = await runner.run(request).toList();
+      check(subscriptions).equals(8);
+      check(asked).equals(5);
+      check(updates.whereType<LibreChatTurnFailed>()).isEmpty();
+      check(
+        updates.whereType<LibreChatTurnReach>().map((it) => it.reached),
+      ).deepEquals([false, true]);
+      check(updates.whereType<LibreChatTurnFinished>().single)
+        ..has((it) => it.frame, 'frame').isNotNull()
+        ..has((it) => it.lostTrack, 'lostTrack').isFalse();
+    });
 
     test('a turn whose generation is not known is not taken for the one '
         'running', () async {
