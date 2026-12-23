@@ -20,6 +20,11 @@ const _hermes = HermesPushTarget(
 // Harness
 // ---------------------------------------------------------------------------
 
+/// Every test here runs on fake time: the coordinator's waits, and
+/// [_Harness.until], pass at once and never depend on how busy the machine is.
+void test(String name, FutureOr<void> Function() body) =>
+    real.test(name, () => onFakeTime(() async => body()));
+
 /// A subscription's reply events, which every target lists by default.
 const _replies = ['reply', 'reply_failed'];
 
@@ -197,9 +202,9 @@ final class _Harness {
     bool Function() condition, {
     Duration timeout = const Duration(seconds: 5),
   }) async {
-    final deadline = DateTime.now().add(timeout);
+    final deadline = clock.now().add(timeout);
     while (!condition()) {
-      if (DateTime.now().isAfter(deadline)) {
+      if (clock.now().isAfter(deadline)) {
         throw TimeoutException('condition not met; log: $log');
       }
       await Future<void>.delayed(const Duration(milliseconds: 5));

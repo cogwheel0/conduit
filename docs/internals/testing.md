@@ -72,10 +72,17 @@ and files in one entrypoint share an isolate. A test must pass alone
 ```bash
 flutter test test/features/chat/some_test.dart     # one app test file
 cd packages/conduit_core && dart test test/...     # one package test file
-dart run tool/check_changed.dart                   # fast checks for this branch
-dart run tool/run_test_shards.dart                 # the whole app suite
-dart run tool/known_failures.dart <results.json>   # do these failures also fail on main?
+dart tool/check_changed.dart                       # fast checks for this branch
+dart tool/run_test_shards.dart                     # the whole app suite
+dart tool/known_failures.dart <results.json>       # do these failures also fail on main?
 ```
+
+Do not start a `dart run` or another `dart test` while a `dart test` runs in the
+same worktree. Each of them writes `.dart_tool/native_assets.yaml`, which the
+whole pub workspace shares, with the path of its own temporary copy of the
+SQLite library, and deletes that copy when it ends. Test files loaded after that
+fail with "Couldn't resolve native function 'sqlite3_initialize'". The tools are
+therefore run as `dart tool/<name>.dart`: without `run`, nothing is written.
 
 Tests use `flutter_test` or `package:test`, `package:checks` for assertions,
 and `mocktail` for mocks.

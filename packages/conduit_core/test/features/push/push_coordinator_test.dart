@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart' show clock;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart'
     show kMaxHermesJobDeliverCharacters;
@@ -28,7 +29,10 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:test/test.dart';
+import 'package:test/test.dart' hide test;
+import 'package:test/test.dart' as real show test;
+
+import '../../support/on_fake_time.dart';
 
 part 'support/push_coordinator_harness.dart';
 part 'support/push_coordinator_watch_tests.dart';
@@ -133,12 +137,12 @@ void main() {
             nonce: nonce,
           ),
         );
-      final started = DateTime.now();
+      final started = clock.now();
       await h.coordinator.setEnabled(true);
       check(h.target(_hermes.scope).failure).equals(
         const PushFailure(PushFailureReason.deliveryFailed, detail: 'gone'),
       );
-      check(DateTime.now().difference(started))
+      check(clock.now().difference(started))
           .isLessThan(_Harness.timings.testTimeout);
     });
   });
@@ -880,11 +884,11 @@ void main() {
       final sid = h.record(_owui.scope).sid!;
       h.server(_owui).unsubscribeHangs = true;
 
-      final started = DateTime.now();
+      final started = clock.now();
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(DateTime.now().difference(started))
+      check(clock.now().difference(started))
           .isLessThan(const Duration(seconds: 2));
       // The keys are gone anyway; the server copy is retried later.
       check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
@@ -1370,11 +1374,11 @@ void main() {
       final setup = h.coordinator.setEnabled(true);
       final sid = await waitForSubscribe(h.server(_owui));
 
-      final started = DateTime.now();
+      final started = clock.now();
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(DateTime.now().difference(started))
+      check(clock.now().difference(started))
           .isLessThan(const Duration(seconds: 1));
       // The unsubscribe got the sign-out's time.
       check(h.server(_owui).unsubscribes).contains(sid);
