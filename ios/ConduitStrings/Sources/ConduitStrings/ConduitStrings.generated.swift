@@ -617,6 +617,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje příliš mnoho PDF nebo příliš dlouhá PDF. Začněte nový chat a přiložte ta, která ještě potřebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
         "fileRefusalNotRegenerated": .text("Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory."),
+        "chatStatusSearchingKnowledge": .format("Hledání ve znalostech: „%1$@“"),
+        "chatStatusSearching": .text("Vyhledávání"),
+        "chatStatusQuerying": .text("Dotazování"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenalezeny žádné zdroje", .one: "Nalezen %1$ld zdroj", .few: "Nalezeny %1$ld zdroje", .other: "Nalezeno %1$ld zdrojů"])]),
+        "chatStatusProcessing": .text("Zpracování"),
       ])
     case "de":
       return (.oneOther, [
@@ -1224,6 +1229,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst."),
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
         "fileRefusalNotRegenerated": .text("Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut."),
+        "chatStatusSearchingKnowledge": .format("Wissen wird nach „%1$@“ durchsucht"),
+        "chatStatusSearching": .text("Suche läuft"),
+        "chatStatusQuerying": .text("Abfrage läuft"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Keine Quellen gefunden", .one: "%1$ld Quelle abgerufen", .other: "%1$ld Quellen abgerufen"])]),
+        "chatStatusProcessing": .text("Wird verarbeitet"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1831,6 +1841,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites."),
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
         "fileRefusalNotRegenerated": .text("Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos."),
+        "chatStatusSearchingKnowledge": .format("Buscando «%1$@» en Conocimiento"),
+        "chatStatusSearching": .text("Buscando"),
+        "chatStatusQuerying": .text("Consultando"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No se encontraron fuentes", .one: "Se obtuvo %1$ld fuente", .other: "Se obtuvieron %1$ld fuentes"])]),
+        "chatStatusProcessing": .text("Procesando"),
       ])
     case "fr":
       return (.french, [
@@ -2438,6 +2453,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin."),
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
         "fileRefusalNotRegenerated": .text("Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints."),
+        "chatStatusSearchingKnowledge": .format("Recherche de « %1$@ » dans les connaissances"),
+        "chatStatusSearching": .text("Recherche en cours"),
+        "chatStatusQuerying": .text("Interrogation en cours"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Aucune source trouvée", .one: "%1$ld source récupérée", .other: "%1$ld sources récupérées"])]),
+        "chatStatusProcessing": .text("Traitement en cours"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -3045,6 +3065,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Questa chat contiene troppi PDF o PDF troppo lunghi. Inizia una nuova chat e allega quelli che ti servono ancora."),
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
         "fileRefusalNotRegenerated": .text("Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati."),
+        "chatStatusSearchingKnowledge": .format("Ricerca di “%1$@” nella conoscenza"),
+        "chatStatusSearching": .text("Ricerca in corso"),
+        "chatStatusQuerying": .text("Interrogazione in corso"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nessuna fonte trovata", .one: "%1$ld fonte recuperata", .other: "%1$ld fonti recuperate"])]),
+        "chatStatusProcessing": .text("Elaborazione in corso"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3652,6 +3677,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。"),
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
         "fileRefusalNotRegenerated": .text("「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。"),
+        "chatStatusSearchingKnowledge": .format("ナレッジで「%1$@」を検索中"),
+        "chatStatusSearching": .text("検索中"),
+        "chatStatusQuerying": .text("問い合わせ中"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "ソースが見つかりませんでした", .other: "%1$ld 件のソースを取得しました"])]),
+        "chatStatusProcessing": .text("処理中"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -4259,6 +4289,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요."),
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
         "fileRefusalNotRegenerated": .text("재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요."),
+        "chatStatusSearchingKnowledge": .format("지식에서 “%1$@” 검색 중"),
+        "chatStatusSearching": .text("검색 중"),
+        "chatStatusQuerying": .text("질의 중"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "출처를 찾지 못했습니다", .other: "출처 %1$ld개를 가져왔습니다"])]),
+        "chatStatusProcessing": .text("처리 중"),
       ])
     case "nl":
       return (.oneOther, [
@@ -4866,6 +4901,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Deze chat bevat te veel of te lange pdf's. Begin een nieuwe chat en voeg de pdf's toe die je nog nodig hebt."),
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
         "fileRefusalNotRegenerated": .text("Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij."),
+        "chatStatusSearchingKnowledge": .format("Kennis doorzoeken op ‘%1$@’"),
+        "chatStatusSearching": .text("Zoeken"),
+        "chatStatusQuerying": .text("Bevragen"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Geen bronnen gevonden", .one: "%1$ld bron opgehaald", .other: "%1$ld bronnen opgehaald"])]),
+        "chatStatusProcessing": .text("Bezig met verwerken"),
       ])
     case "pl":
       return (.polish, [
@@ -5473,6 +5513,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz."),
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
         "fileRefusalNotRegenerated": .text("Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami."),
+        "chatStatusSearchingKnowledge": .format("Przeszukiwanie wiedzy: „%1$@”"),
+        "chatStatusSearching": .text("Wyszukiwanie"),
+        "chatStatusQuerying": .text("Wysyłanie zapytań"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nie znaleziono źródeł", .one: "Pobrano %1$ld źródło", .few: "Pobrano %1$ld źródła", .many: "Pobrano %1$ld źródeł", .other: "Pobrano %1$ld źródła"])]),
+        "chatStatusProcessing": .text("Przetwarzanie"),
       ])
     case "ru":
       return (.russian, [
@@ -6080,6 +6125,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны."),
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
         "fileRefusalNotRegenerated": .text("Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы."),
+        "chatStatusSearchingKnowledge": .format("Поиск в базе знаний: «%1$@»"),
+        "chatStatusSearching": .text("Поиск"),
+        "chatStatusQuerying": .text("Выполнение запросов"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Источники не найдены", .one: "Найден %1$ld источник", .few: "Найдено %1$ld источника", .many: "Найдено %1$ld источников", .other: "Найдено %1$ld источника"])]),
+        "chatStatusProcessing": .text("Обработка"),
       ])
     case "sk":
       return (.czech, [
@@ -6687,6 +6737,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
         "fileRefusalNotRegenerated": .text("Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi."),
+        "chatStatusSearchingKnowledge": .format("Vyhľadávanie v znalostiach: „%1$@“"),
+        "chatStatusSearching": .text("Vyhľadávanie"),
+        "chatStatusQuerying": .text("Dopytovanie"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenašli sa žiadne zdroje", .one: "Načítaný %1$ld zdroj", .few: "Načítané %1$ld zdroje", .other: "Načítaných %1$ld zdrojov"])]),
+        "chatStatusProcessing": .text("Spracúva sa"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -7294,6 +7349,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
         "fileRefusalNotRegenerated": .text("“重新生成”无法再次发送文件。请附上文件重新发送消息。"),
+        "chatStatusSearchingKnowledge": .format("正在知识库中搜索“%1$@”"),
+        "chatStatusSearching": .text("正在搜索"),
+        "chatStatusQuerying": .text("正在查询"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "未找到来源", .other: "已获取 %1$ld 个来源"])]),
+        "chatStatusProcessing": .text("正在处理"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -7901,6 +7961,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
         "fileRefusalNotRegenerated": .text("「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。"),
+        "chatStatusSearchingKnowledge": .format("正在知識庫中搜尋「%1$@」"),
+        "chatStatusSearching": .text("正在搜尋"),
+        "chatStatusQuerying": .text("正在查詢"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "找不到來源", .other: "已取得 %1$ld 個來源"])]),
+        "chatStatusProcessing": .text("正在處理"),
       ])
     default:
       return (.oneOther, [
@@ -8508,6 +8573,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need."),
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
         "fileRefusalNotRegenerated": .text("Files can't be sent again with Regenerate. Send your message again with the files attached."),
+        "chatStatusSearchingKnowledge": .format("Searching Knowledge for “%1$@”"),
+        "chatStatusSearching": .text("Searching"),
+        "chatStatusQuerying": .text("Querying"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No sources found", .one: "Retrieved %1$ld source", .other: "Retrieved %1$ld sources"])]),
+        "chatStatusProcessing": .text("Processing"),
       ])
     }
   }
@@ -9051,6 +9121,9 @@ extension ConduitStrings {
     ("fileRefusalTooMuchChatPdfText", \.fileRefusalTooMuchChatPdfText),
     ("fileRefusalAttachedElsewhere", \.fileRefusalAttachedElsewhere),
     ("fileRefusalNotRegenerated", \.fileRefusalNotRegenerated),
+    ("chatStatusSearching", \.chatStatusSearching),
+    ("chatStatusQuerying", \.chatStatusQuerying),
+    ("chatStatusProcessing", \.chatStatusProcessing),
   ]
 
   /// Archived
@@ -12206,4 +12279,33 @@ extension ConduitStrings {
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
   public var fileRefusalNotRegenerated: String { self.table.text("fileRefusalNotRegenerated") }
+
+  /// Searching Knowledge for “{query}”
+  ///
+  /// A line of an answer's status timeline while it searches the Knowledge (Workspace › Knowledge) for {query}, the words it searched for.
+  public func chatStatusSearchingKnowledge(query a1: String) -> String {
+    self.table.format("chatStatusSearchingKnowledge", [a1 as NSString])
+  }
+
+  /// Searching
+  ///
+  /// A line of an answer's status timeline once its web searches are under way.
+  public var chatStatusSearching: String { self.table.text("chatStatusSearching") }
+
+  /// Querying
+  ///
+  /// A line of an answer's status timeline once its knowledge queries are under way.
+  public var chatStatusQuerying: String { self.table.text("chatStatusQuerying") }
+
+  /// {count, plural, =0{No sources found} one{Retrieved {count} source} other{Retrieved {count} sources}}
+  ///
+  /// A line of an answer's status timeline: how many sources its search found ({count}).
+  public func chatStatusSources(count a1: Int) -> String {
+    self.table.format("chatStatusSources", [a1])
+  }
+
+  /// Processing
+  ///
+  /// A line of an answer's status timeline for an update that says nothing more.
+  public var chatStatusProcessing: String { self.table.text("chatStatusProcessing") }
 }

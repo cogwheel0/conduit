@@ -3852,6 +3852,31 @@
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
   },
+  "channelTypingOne": "{name} is typing…",
+  "@channelTypingOne": {
+    "description": "Line above a channel's composer while one person ({name}) is typing.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "channelTypingTwo": "{first} and {second} are typing…",
+  "@channelTypingTwo": {
+    "description": "Line above a channel's composer while two people are typing.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "channelTypingMany": "Several people are typing…",
+  "@channelTypingMany": {
+    "description": "Line above a channel's composer while three or more people are typing."
+  },
   "channelMembers": "{count} {count, plural, =1{member} other{members}}",
   "@channelMembers": {
     "description": "Member count display in channel header",
@@ -10254,6 +10279,40 @@
   "modelPickerApplePccSubtitle": "On Apple's private servers",
   "@modelPickerApplePccSubtitle": {
     "description": "One-line subtitle under Apple Private Cloud Compute in the model picker (the other rows show a model id there): where the model runs. Sentence case, short; the title already says Private Cloud Compute."
+  },
+  "modelPickerHermesSubtitle": "Your self-hosted Hermes agent",
+  "@modelPickerHermesSubtitle": {
+    "description": "One-line subtitle under the Hermes agent in the model picker (the other rows show a model id there). 'Hermes' is a product name; keep it."
+  },
+  "chatStatusSearchingKnowledge": "Searching Knowledge for “{query}”",
+  "@chatStatusSearchingKnowledge": {
+    "description": "A line of an answer's status timeline while it searches the Knowledge (Workspace › Knowledge) for {query}, the words it searched for.",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStatusSearching": "Searching",
+  "@chatStatusSearching": {
+    "description": "A line of an answer's status timeline once its web searches are under way."
+  },
+  "chatStatusQuerying": "Querying",
+  "@chatStatusQuerying": {
+    "description": "A line of an answer's status timeline once its knowledge queries are under way."
+  },
+  "chatStatusSources": "{count, plural, =0{No sources found} one{Retrieved {count} source} other{Retrieved {count} sources}}",
+  "@chatStatusSources": {
+    "description": "A line of an answer's status timeline: how many sources its search found ({count}).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStatusProcessing": "Processing",
+  "@chatStatusProcessing": {
+    "description": "A line of an answer's status timeline for an update that says nothing more."
   },
   "accountsSavedServers": "Saved Servers",
   "@accountsSavedServers": {

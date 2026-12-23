@@ -722,3 +722,11 @@ fileRefusalTooMuchText
 fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
 fileRefusalNotRegenerated
+
+# The core's own lines of an answer's status timeline
+# (ios/ConduitScreens/Sources/ConduitScreens/TranscriptWords.swift).
+chatStatusSearchingKnowledge
+chatStatusSearching
+chatStatusQuerying
+chatStatusSources
+chatStatusProcessing
