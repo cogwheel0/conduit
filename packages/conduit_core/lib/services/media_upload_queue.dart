@@ -227,7 +227,7 @@ extension _UploadExecution on MediaUploadCoordinator {
               .resolve(currentModel);
           if (directBinding == null) {
             throw const DirectChatInputException(
-              'The selected direct model is no longer available.',
+              kDirectModelUnavailableMessage,
             );
           }
           onLocalOwnershipAcquired?.call(inflight);
