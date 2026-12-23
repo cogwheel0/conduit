@@ -348,76 +348,63 @@ final chatWakelockToggleProvider = Provider<ChatWakelockToggle>(
   (ref) => WakelockPort.hostDefault.toggle,
 );
 
-final _localChatGenerationCountProvider =
-    NotifierProvider<_LocalChatGenerationCount, int>(
-      _LocalChatGenerationCount.new,
-    );
-
-/// How many of those wait for a server that can't be reached.
-final _unreachableChatGenerationCountProvider =
-    NotifierProvider<_LocalChatGenerationCount, int>(
-      _LocalChatGenerationCount.new,
+/// The generations this process runs, and how many of them have a server that
+/// can be reached. One state, so nothing sees one count without the other.
+final _localChatGenerationsProvider =
+    NotifierProvider<_LocalChatGenerations, ({int running, int reachable})>(
+      _LocalChatGenerations.new,
     );
 
 /// True while any Direct, Hermes, or outbox generation owned by this process
 /// is still running, regardless of which chat is visible.
 final localChatGenerationActiveProvider = Provider<bool>(
-  (ref) => ref.watch(_localChatGenerationCountProvider) > 0,
+  (ref) => ref.watch(_localChatGenerationsProvider).running > 0,
 );
 
 /// Marks a process-owned generation as running until the returned callback
 /// runs. Releasing twice is a no-op. A run that keeps going after the user
 /// switches chats is otherwise invisible to [isChatStreamingProvider].
 void Function() holdLocalChatGeneration(dynamic ref) =>
-    _holdChatGeneration(ref, _localChatGenerationCountProvider);
+    _ChatGenerationHold(ref).release;
 
 /// [holdLocalChatGeneration] for a run that outlasts a server it can't reach:
 /// until [reached] again it goes on running, but does not keep the screen
 /// awake.
-final class _RemoteChatGeneration {
-  _RemoteChatGeneration(this._ref) : _end = holdLocalChatGeneration(_ref);
+final class _ChatGenerationHold {
+  _ChatGenerationHold(dynamic ref)
+    : _generations =
+          ref.read(_localChatGenerationsProvider.notifier)
+              as _LocalChatGenerations {
+    _generations.change(running: 1, reachable: 1);
+  }
 
-  final dynamic _ref;
-  final void Function() _end;
-  void Function()? _endUnreachable;
+  final _LocalChatGenerations _generations;
+  bool _reached = true;
+  bool _released = false;
 
   set reached(bool reached) {
-    _endUnreachable?.call();
-    _endUnreachable = reached
-        ? null
-        : _holdChatGeneration(_ref, _unreachableChatGenerationCountProvider);
+    if (_released || reached == _reached) return;
+    _reached = reached;
+    _generations.change(reachable: reached ? 1 : -1);
   }
 
   void release() {
-    _end();
-    _endUnreachable?.call();
+    if (_released) return;
+    _released = true;
+    _generations.change(running: -1, reachable: _reached ? -1 : 0);
   }
 }
 
-void Function() _holdChatGeneration(
-  dynamic ref,
-  NotifierProvider<_LocalChatGenerationCount, int> count,
-) {
-  final counter = ref.read(count.notifier) as _LocalChatGenerationCount;
-  counter.hold();
-  var released = false;
-  return () {
-    if (released) return;
-    released = true;
-    counter.release();
-  };
-}
-
-class _LocalChatGenerationCount extends Notifier<int> {
+class _LocalChatGenerations extends Notifier<({int running, int reachable})> {
   @override
-  int build() => 0;
+  ({int running, int reachable}) build() => (running: 0, reachable: 0);
 
-  void hold() {
-    if (ref.mounted) state++;
-  }
-
-  void release() {
-    if (ref.mounted && state > 0) state--;
+  void change({int running = 0, int reachable = 0}) {
+    if (!ref.mounted) return;
+    state = (
+      running: state.running + running,
+      reachable: state.reachable + reachable,
+    );
   }
 }
 
@@ -457,13 +444,6 @@ final chatWakelockCoordinatorProvider = Provider<void>((ref) {
   }
 
   void sync() => apply(visibleStreaming || ownedGenerationActive);
-  void count() {
-    ownedGenerationActive =
-        ref.read(_localChatGenerationCountProvider) >
-        ref.read(_unreachableChatGenerationCountProvider);
-    sync();
-  }
-
   ref.listen<bool>(chatMessagesProvider.select(_messagesKeepScreenAwake), (
     _,
     streaming,
@@ -473,9 +453,10 @@ final chatWakelockCoordinatorProvider = Provider<void>((ref) {
   }, fireImmediately: true);
   // Listen to the counter itself: notifier state changes notify
   // synchronously, whereas a derived provider rebuild waits for the scheduler.
-  ref.listen<int>(_localChatGenerationCountProvider, (_, _) => count());
-  ref.listen<int>(_unreachableChatGenerationCountProvider, (_, _) => count());
-  count();
+  ref.listen(_localChatGenerationsProvider, (_, generations) {
+    ownedGenerationActive = generations.reachable > 0;
+    sync();
+  }, fireImmediately: true);
   ref.onDispose(() => apply(false));
 });
 

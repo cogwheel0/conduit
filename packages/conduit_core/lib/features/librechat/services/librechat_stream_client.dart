@@ -359,8 +359,8 @@ final class LibreChatStreamClient {
         options: Options(headers: _protocolHeader),
       );
       final data = response.data;
-      // A captive portal's page, or a proxy's, says nothing of the reply.
-      if (data is! Map) {
+      // A captive portal's page, or a proxy's JSON, says nothing of the reply.
+      if (data is! Map || data['active'] is! bool) {
         throw const LibreChatApiException(
           message: 'The LibreChat server sent an unexpected reply.',
         );

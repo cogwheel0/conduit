@@ -12,6 +12,7 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -45,13 +46,25 @@ void main() {
   late StreamController<bool> screen;
   late StreamIterator<bool> awake;
 
-  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  late Map<String, dynamic> resumeState;
+  late bool lostAtStream;
+  late bool warned;
+
+  setUpAll(() {
+    warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  });
+  tearDownAll(
+    () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+  );
 
   setUp(() async {
     PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
     await PreferencesStore.ensureInitialized();
     addTearDown(PreferencesStore.debugReset);
     online = true;
+    resumeState = {};
+    lostAtStream = false;
     streams = [];
     following = Completer<void>();
     screen = StreamController<bool>();
@@ -68,12 +81,16 @@ void main() {
       ..on('POST', '/api/agents/chat/abort', (request, match) =>
           throw const SocketException('Network is unreachable'))
       ..on('GET', '/api/agents/chat/stream/c1', (request, match) {
+        if (lostAtStream) online = lostAtStream = false;
         if (!online) throw const SocketException('Network is unreachable');
         streams.add(StreamController<Uint8List>());
         if (!following.isCompleted) following.complete();
         if (request.uri.queryParameters['resume'] == 'true') {
           streams.last.add(
-            utf8.encode('data: {"sync":true,"resumeState":{}}\n\n'),
+            utf8.encode(
+              'data: ${jsonEncode({'sync': true, 'resumeState': resumeState})}'
+              '\n\n',
+            ),
           );
         }
         return FakeLibreChatResponse(
@@ -159,6 +176,12 @@ void main() {
       container.read(chatMessagesProvider).last.isStreaming &&
       container.read(localChatGenerationActiveProvider);
 
+  /// The reply as its run has it, with what is still to reach the list.
+  ChatMessage live() => container
+      .read(libreChatRunRegistryProvider)
+      .forConversation('c1')!
+      .assistant!;
+
   /// Has a reply under way, then loses the server, until the screen may sleep.
   Future<void> replyThenOffline() async {
     await sendMessageWithContainer(container, 'Hi', null);
@@ -191,5 +214,133 @@ void main() {
     check(await told()).isTrue();
     release();
     check(await told()).isFalse();
+  });
+
+  test('stopping a reply whose server cannot be reached never lets the screen '
+      'sleep under another one', () async {
+    await replyThenOffline();
+    final release = holdLocalChatGeneration(container);
+    check(await told()).isTrue();
+
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.stop(run.forConversation('c1')!);
+    release();
+    await pumpEventQueue();
+    unawaited(screen.close());
+    check(await told()).isFalse();
+    check(await awake.moveNext()).isFalse();
+  });
+
+  /// Opens a chat whose reply still runs, and loses its server before the
+  /// stream says a word.
+  Future<void> openThenOffline() async {
+    fake.addConversation(
+      'c1',
+      messageList: [
+        {
+          'messageId': 'u1',
+          'parentMessageId': '00000000-0000-0000-0000-000000000000',
+          'isCreatedByUser': true,
+          'text': 'Still going?',
+          'createdAt': '2026-10-18T10:00:00.000Z',
+        },
+      ],
+    );
+    lostAtStream = true;
+    container
+        .read(activeConversationProvider.notifier)
+        .set(await container.read(loadConversationProvider('c1').future));
+    check(await told()).isTrue();
+    check(await told()).isFalse();
+  }
+
+  List<String> shown() => [
+    for (final message in container.read(chatMessagesProvider)) message.id,
+  ];
+
+  test('a reply followed in a reopened chat shows, to be stopped, when its '
+      'server is lost before it says a word', () async {
+    await openThenOffline();
+    check(running()).isTrue();
+    check(container.read(isOwnChatStreamingProvider)).isTrue();
+
+    container.read(stopGenerationProvider)();
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.forConversation('c1')?.done;
+    check(shown()).deepEquals(['u1']);
+    check(
+      isLibreChatReplyRunning(
+        container,
+        container.read(activeConversationProvider),
+      ),
+    ).isFalse();
+  });
+
+  test('a question the reopened chat did not have goes above the reply already '
+      'shown', () async {
+    await openThenOffline();
+    resumeState = {
+      'userMessage': {
+        'messageId': 'u2',
+        'parentMessageId': 'u1',
+        'text': 'And now?',
+      },
+      'responseMessageId': 'a2',
+      'aggregatedContent': [
+        {'type': 'text', 'text': 'Yes'},
+      ],
+    };
+    online = true;
+    check(await told()).isTrue();
+    await pumpEventQueue();
+    check(shown()).deepEquals(['u1', 'u2', 'a2']);
+    check(live().content).equals('Yes');
+    check(
+      container.read(chatMessagesProvider).last.metadata?['parentId'],
+    ).equals('u2');
+  });
+
+  test('a question that took the place of a wordless thought is still there '
+      'when the reply is stopped offline', () async {
+    await sendMessageWithContainer(container, 'Hi', null);
+    await following.future;
+    check(await told()).isTrue();
+    Future<void> resumeWith(List<Map<String, dynamic>> parts) async {
+      resumeState = {'responseMessageId': 'a1', 'aggregatedContent': parts};
+      final before = streams.length;
+      unawaited(streams.last.close());
+      while (streams.length == before) {
+        await pumpEventQueue();
+      }
+      await pumpEventQueue();
+    }
+
+    await resumeWith([
+      {'type': 'think', 'think': ''},
+    ]);
+    check(live().content).isNotEmpty();
+    await resumeWith([
+      {
+        'type': 'tool_call',
+        'tool_call': {
+          'id': 'call-1',
+          'name': 'ask_user_question',
+          'args': '{"questions":[{"question":"Which city?"}]}',
+        },
+      },
+    ]);
+    online = false;
+    unawaited(streams.last.close());
+    check(await told()).isFalse();
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.stop(run.forConversation('c1')!);
+
+    final reply = container.read(chatMessagesProvider).last;
+    check(reply.output ?? const []).any(
+      (it) => it.has((item) => item['name'], 'name').equals(
+        'ask_user_question',
+      ),
+    );
+    check(reply.content).contains('ask_user_question');
   });
 }

@@ -791,7 +791,7 @@ Future<void> _runLibreChatTurn(
       ?.database;
   final startConversationId = owner.conversationId;
   if (startConversationId != null) registry._bind(run, startConversationId);
-  final held = _RemoteChatGeneration(runRef);
+  final held = _ChatGenerationHold(runRef);
   run._releaseGeneration = held.release;
   final projector = StructuredOutputStreamingProjector();
   var content = assistant.content;
@@ -817,7 +817,8 @@ Future<void> _runLibreChatTurn(
     }
   }
 
-  // A followed turn shows its messages once the stream says what they are.
+  // A followed turn shows its messages once the stream says what they are, or
+  // once its server is lost: a reply nobody sees could not be stopped.
   // A reply the history already shows becomes the live one in its row.
   void materialize() {
     if (materialized) return;
@@ -929,6 +930,14 @@ Future<void> _runLibreChatTurn(
           'parentId': serverId,
         },
       );
+      if (materialized && ownerActive()) {
+        // The reply is on screen without its question: both again, in order.
+        final shown = runRef.read(chatMessagesProvider);
+        if (!shown.any((message) => message.id == serverId)) {
+          notifier().removeMessageById(run.assistantMessageId);
+        }
+        materialized = false;
+      }
       return;
     }
     if (ownerActive()) {
@@ -967,6 +976,12 @@ Future<void> _runLibreChatTurn(
         block is! StructuredOutputReasoningBlock ||
         block.text.trim().isNotEmpty,
   );
+  // Whether the reply shows more than a thought yet to say anything.
+  bool showsAnswer() {
+    if (lastParts case final parts?) return holdsAnswer(blocksOf(parts));
+    final shown = run.assistant!;
+    return shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty;
+  }
 
   void confirmAssistant(String? serverId) {
     if (serverId == null ||
@@ -1033,11 +1048,7 @@ Future<void> _runLibreChatTurn(
     final blocks = blocksOf(update.parts);
     // Parts with nothing to show replace nothing, neither a saved reply nor
     // what was streamed before a reconnect.
-    final shown = run.assistant!;
-    if ((shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty) &&
-        !holdsAnswer(blocks)) {
-      return;
-    }
+    if (!holdsAnswer(blocks) && showsAnswer()) return;
     if (lastParts == null) {
       // The live answer is all in its text until it ends.
       updateAssistant((message) => message.copyWith(output: null));
@@ -1106,6 +1117,15 @@ Future<void> _runLibreChatTurn(
         requireConversationOwner: true,
         persistTurn: false,
       );
+      // A followed reply the server never said a word of leaves no empty one.
+      final ended = run.assistant!;
+      if (following &&
+          error == null &&
+          isUnconfirmedLibreChatMessage(ended) &&
+          ended.content.isEmpty &&
+          (ended.output ?? const []).isEmpty) {
+        visible.removeMessageById(ended.id);
+      }
     }
     registry._finish(run);
     if (announce) {
@@ -1171,6 +1191,7 @@ Future<void> _runLibreChatTurn(
           if (run.assistant != null) updateAssistant(_withoutPendingAction);
         case LibreChatTurnReach(:final reached):
           held.reached = reached;
+          if (!reached) materialize();
         case LibreChatTurnTitled(:final title):
           applyTitle(title);
         case LibreChatTurnFinished(:final frame, :final lostTrack):
