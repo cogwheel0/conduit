@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File, HttpHeaders;
+import 'dart:io' show File, HttpHeaders, SocketException;
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
+import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/tool_sign_in.dart';
@@ -15,6 +16,7 @@ import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:dio/dio.dart';
@@ -34,6 +36,7 @@ final class _Server implements HttpClientAdapter {
   final arrived = Completer<void>();
   ResponseBody Function() authorize = () => redirect(signIn());
   ResponseBody Function()? callback;
+  bool listFails = false;
 
   static String signIn({
     String site = 'https://login.example/authorize',
@@ -89,6 +92,7 @@ final class _Server implements HttpClientAdapter {
       signedIn = true;
       return redirect('https://public.example/', cookies: const []);
     }
+    if (listFails) throw SocketException('unreachable');
     return json(200, [
       {'id': _ferry, 'name': 'Ferry desk', 'authenticated': signedIn},
     ]);
@@ -108,10 +112,8 @@ final class _Tools extends ToolsList {
   @override
   Future<List<Tool>> build() async => _read();
 
-  Future<List<Tool>> _read() async => [
-    for (final json in await ref.read(apiServiceProvider)!.getTools())
-      Tool.fromJson(json),
-  ];
+  Future<List<Tool>> _read() =>
+      ToolsService(ref.read(apiServiceProvider)!).getTools();
 
   @override
   Future<void> refresh() async {
@@ -313,6 +315,21 @@ void main() {
       await signIns().begin(_ferry);
       check(await failure(signIns().complete(answer()))).isNull();
       check(server.asked('/callback')).length.equals(2);
+    });
+
+    test('says the server was out of reach when that is all it knows, and not '
+        'when the list came through', () async {
+      server.listFails = true;
+      await signIns().begin(_ferry);
+      await check(signIns().complete(answer())).throws<ApiError>();
+
+      server.listFails = false;
+      server.callback = () {
+        server.signedIn = true;
+        throw const FormatException('connection lost');
+      };
+      await signIns().begin(_ferry);
+      check(await failure(signIns().complete(answer()))).isNull();
     });
 
     test('is given up ten minutes later', () async {

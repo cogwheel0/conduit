@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/error/api_error.dart' show ApiError;
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
@@ -136,11 +137,18 @@ final class ComposerService {
             : ConduitErrorCodes.signInFailed,
         args: <String, String>{'reason': error.failure.name},
       );
-    } on DioException catch (error) {
+    } on Exception catch (error) {
+      // An ApiError is the tools', read to see how it went.
+      if (error is! DioException && error is! ApiError) rethrow;
       // Tailscale's own refusal is said as any refused call's is.
       if (tailscaleRefusalIn(error) != null) rethrow;
+      final status = switch (error) {
+        DioException(:final response) => response?.statusCode,
+        ApiError(:final statusCode) => statusCode,
+        _ => null,
+      };
       throw RpcError(
-        code: error.response?.statusCode == 401
+        code: status == 401
             ? ConduitErrorCodes.sessionExpired
             : ConduitErrorCodes.connectionFailed,
       );

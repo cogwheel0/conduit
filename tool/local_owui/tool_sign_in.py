@@ -2,7 +2,7 @@
 tools with OAuth 2.1, as an admin does under Connectors, or takes them away;
 or lets the sign-ins the server holds run out.
 
-Usage: python3 -I tool_sign_in.py --env-file FILE --data DIR --origin URL on|off|expire
+Usage: python3 -I tool_sign_in.py --env-file FILE --data DIR --url URL --origin URL on|off|expire
 
 `expire` sets the stored sign-ins' expiry into the past, in the instance's
 own database: the server then renews them at its next look, and drops them
@@ -28,6 +28,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--env-file', required=True)
     parser.add_argument('--data', required=True)
+    parser.add_argument('--url', required=True)  # The server's: the env file may name an older port.
     parser.add_argument('--origin', required=True)
     parser.add_argument('mode', choices=('on', 'off', 'expire'))
     args = parser.parse_args()
@@ -41,7 +42,7 @@ def main():
         return
 
     env = read_env(args.env_file)
-    base = env['OWUI_URL']
+    base = args.url
     token = call(base, 'POST', '/api/v1/auths/signin',
                  {'email': env['OWUI_EMAIL'], 'password': env['OWUI_PASSWORD']})['token']
     connections = [c for c in call(base, 'GET', CONFIG, token=token)['TOOL_SERVER_CONNECTIONS']

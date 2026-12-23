@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
@@ -134,6 +135,22 @@ void main() {
       _ToolSignIns.status = status;
       await expectLater(
         composer.beginToolSignIn(const ToolSignInStart(toolId: 'x')),
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
+      );
+    }
+    // The list, read to see how it went, words its failures as its own.
+    addTearDown(() => _ToolSignIns.unread = null);
+    for (final (error, code) in [
+      (const ApiError.network(), ConduitErrorCodes.connectionFailed),
+      (const ApiError.timeout(), ConduitErrorCodes.connectionFailed),
+      (
+        const ApiError.authentication(statusCode: 401),
+        ConduitErrorCodes.sessionExpired,
+      ),
+    ]) {
+      _ToolSignIns.unread = error;
+      await expectLater(
+        composer.completeToolSignIn(const WebSignInCallback(callbackUrl: '')),
         throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
       );
     }
@@ -878,6 +895,7 @@ final class _NotFound implements HttpClientAdapter {
 final class _ToolSignIns extends ToolSignIns {
   static ToolSignInFailure? failure;
   static int? status;
+  static ApiError? unread;
 
   @override
   String? build() => null;
@@ -902,8 +920,10 @@ final class _ToolSignIns extends ToolSignIns {
   }
 
   @override
-  Future<Tool> complete(String callbackUrl) async =>
-      const Tool(id: 'server:mcp:ferry', name: 'Ferry desk');
+  Future<Tool> complete(String callbackUrl) async => switch (unread) {
+    final error? => throw error,
+    null => const Tool(id: 'server:mcp:ferry', name: 'Ferry desk'),
+  };
 
   @override
   bool cancel(String attempt) => attempt == 'attempt-1';

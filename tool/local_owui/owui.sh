@@ -661,7 +661,7 @@ proxy() {
 
 tool_sign_in() {
   "$VENV/bin/python" -I "$TOOL_DIR/tool_sign_in.py" --env-file "$ENV_FILE" --data "$DATA" \
-    --origin "http://localhost:$TOOL_PORT" "$1"
+    --url "$URL" --origin "http://localhost:$TOOL_PORT" "$1"
 }
 
 tool_sign_in_command() {
@@ -681,6 +681,9 @@ tool_sign_in_command() {
     start)
       if ! alive fake_tool_sign_in; then
         need_free_port 'tools that need a sign-in' "$TOOL_PORT"
+        # It will know none of the sign-ins the server may still hold. Before
+        # it runs, so a failure here is met again by the next start.
+        tool_sign_in expire
         echo "$TOOL_PORT" > "$STATE/tool_port"
         nohup "$VENV/bin/python" -I "$TOOL_DIR/fake_tool_sign_in.py" \
           --port "$TOOL_PORT" --log "$STATE/tool_sign_in_requests.jsonl" \
@@ -688,8 +691,6 @@ tool_sign_in_command() {
         pid_record "$STATE/fake_tool_sign_in.pid" $!
         wait_listening 'tools that need a sign-in' "$TOOL_PORT" || exit 1
         pid_refresh "$STATE/fake_tool_sign_in.pid"
-        # It knows none of the sign-ins the server may still hold.
-        tool_sign_in expire
       fi
       # Again after a restart of the server, which forgets its connectors.
       tool_sign_in on

@@ -156,6 +156,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   @override
   List<ChatMessage> build() {
+    listenSelf((previous, next) {
+      if (answerEndedWithoutTool(previous, next)) {
+        unawaited(ref.read(toolsListProvider.notifier).refresh());
+      }
+    });
     if (!_initialized) {
       _initialized = true;
       final lifecycle = ref.read(appLifecycleProvider);

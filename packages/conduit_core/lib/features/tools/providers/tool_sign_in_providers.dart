@@ -105,7 +105,8 @@ class ToolSignIns extends Notifier<String?> {
   }
 
   /// Hands the server [callbackUrl], the navigation the page caught, and
-  /// answers the tool once the server lists it as signed in. Once only: the
+  /// answers the tool once the server lists it as signed in, or fails with
+  /// the list's own error when that can't be read. Once only: the
   /// sign-in ends here whatever the outcome, but the callback of another
   /// leaves it waiting.
   Future<Tool> complete(String callbackUrl) async {
@@ -148,9 +149,13 @@ class ToolSignIns extends Notifier<String?> {
       throw const ToolSignInException(ToolSignInFailure.superseded);
     }
     final list = ref.read(toolsListProvider);
-    final tool = list.hasError
-        ? null
-        : list.value?.where((tool) => tool.id == request.toolId).firstOrNull;
+    // Not known, then: a list that failed still holds the one before it.
+    if (list.hasError) {
+      Error.throwWithStackTrace(list.error!, list.stackTrace!);
+    }
+    final tool = list.value
+        ?.where((tool) => tool.id == request.toolId)
+        .firstOrNull;
     if (tool == null || tool.needsSignIn) {
       throw const ToolSignInException(ToolSignInFailure.notFinished);
     }
