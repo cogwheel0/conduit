@@ -10,6 +10,8 @@ and responses are JSON objects; errors are ``{"ok": false, "error": "<code>"}``.
     {"op": "unsubscribe", "sid": "..."}
     {"op": "list"}                                  -> {"ok": true, "sids": [...]}
     {"op": "watch", "session_id": "...", "ttl": 3600}
+                                                       (or "invalid_session_id", also for a session of
+                                                       a kind Conduit doesn't use, such as Telegram's)
     {"op": "unwatch", "session_id": "..."}          -> {"ok": true, "ended": <watches ended>}
                                                        (or "lineage_unavailable": nothing ended)
     {"op": "test", "sid": "...", "nonce": "..."}    -> {"ok": true, "push_status": 201}
@@ -132,6 +134,12 @@ def _watch(req: Mapping[str, Any], store: Store, now: float) -> Dict[str, Any]:
     ttl = req.get("ttl", DEFAULT_WATCH_TTL)
     if isinstance(ttl, bool) or not isinstance(ttl, int) or ttl <= 0:
         raise OpError("invalid_ttl")
+    try:
+        used = hooks.conduit_uses(store.dir.parent, session_id)
+    except Exception:
+        used = True  # Unknown for now: every push asks again, and a failed lookup pushes nothing.
+    if not used:
+        raise OpError("invalid_session_id")
     expires = store.watch(session_id, min(ttl, MAX_WATCH_TTL), now)
     return {"ok": True, "expires": expires}
 
