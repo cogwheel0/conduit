@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -80,7 +81,7 @@ void main() {
       bool empty = false,
       _CreatingApi? withApi,
       Map<String, dynamic> chatParams = const {},
-      bool foldersFail = false,
+      bool listed = true,
     }) {
       api = withApi ?? _CreatingApi();
       final container = ProviderContainer(
@@ -88,7 +89,7 @@ void main() {
           ...openWebUiStorageOpenOverrides(),
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
           apiServiceProvider.overrideWithValue(api),
-          foldersProvider.overrideWith(() => _Folders(fails: foldersFail)),
+          foldersProvider.overrideWith(() => _Folders(listed)),
           chatMessagesProvider.overrideWith(_SeededMessages.new),
           activeConversationProvider.overrideWith(
             () => _SeededActive(
@@ -136,15 +137,33 @@ void main() {
       check(api.created.single.folderId).isNull();
     });
 
-    test('a chat is not saved outside its folder while the folders cannot be '
-        'read', () async {
-      final ref = container(folderId: 'folder-1', foldersFail: true);
+    // The folder list is empty after a failed read too, without an error.
+    for (final readable in [true, false]) {
+      test('with the folder list unread, a chat is '
+          '${readable ? 'saved in the folder the store has' : 'not saved '
+                    'outside a folder nobody can read'}', () async {
+        final ref = container(folderId: 'folder-1', listed: false);
+        final store = ref.read(appDatabaseProvider)!;
+        await store.foldersDao.upsertServerFolder({
+          'id': 'folder-1',
+          'name': 'Work',
+        });
+        if (!readable) await store.customStatement('DROP TABLE folders');
 
-      check(await saveTemporaryChat(ref)).equals(TemporaryChatSaveOutcome.failed);
-      check(api.created).isEmpty();
-      check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
-      check(ref.read(activeConversationProvider)!.folderId).equals('folder-1');
-    });
+        final outcome = await saveTemporaryChat(ref);
+
+        if (readable) {
+          check(outcome).equals(TemporaryChatSaveOutcome.saved);
+          check(api.created.single.folderId).equals('folder-1');
+        } else {
+          check(outcome).equals(TemporaryChatSaveOutcome.failed);
+          check(api.created).isEmpty();
+          final shown = ref.read(activeConversationProvider)!;
+          check(shown.id).equals('local:temp-1');
+          check(shown.folderId).equals('folder-1');
+        }
+      });
+    }
 
     test('the settings a temporary chat was sent with follow it to the server chat', () async {
       final ref = container(
@@ -233,13 +252,13 @@ void main() {
 }
 
 class _Folders extends Folders {
-  _Folders({this.fails = false});
-  final bool fails;
+  _Folders(this.listed);
+  final bool listed;
 
   @override
-  Future<List<Folder>> build() async => fails
-      ? throw StateError('no folders')
-      : const [Folder(id: 'folder-1', name: 'Work')];
+  Future<List<Folder>> build() async => [
+    if (listed) const Folder(id: 'folder-1', name: 'Work'),
+  ];
 }
 
 class _SeededMessages extends ChatMessagesNotifier {

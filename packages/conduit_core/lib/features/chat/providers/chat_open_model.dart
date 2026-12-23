@@ -391,8 +391,12 @@ Future<({String? id, bool known})> folderOfAccount(
     if (folders.any((folder) => folder.id == folderId)) {
       return (id: folderId, known: true);
     }
-    // Without the account's store the list is empty, whatever it has.
-    return (id: null, known: _readAppDatabaseOrNull(ref) != null);
+    // The list is empty after a failed read too, and without the account's
+    // store. The store itself says whether the folder is gone.
+    final store = _readAppDatabaseOrNull(ref);
+    if (store == null) return (id: null, known: false);
+    final stored = await store.foldersDao.getFolder(folderId) != null;
+    return (id: stored ? folderId : null, known: true);
   } catch (_) {
     return (id: null, known: false);
   }

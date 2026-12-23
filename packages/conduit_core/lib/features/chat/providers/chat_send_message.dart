@@ -24,6 +24,9 @@ Future<void> _sendMessageInternal(
   ChatSendPlaceholderHandle? shown,
 ]) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
+  // Everything below is captured from the chat on show: it must still be the
+  // one this was asked for in.
+  _requireChatStillOpen(ref, asked.chat);
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
   // Before anything below is captured: switching connections replaces the
   // Hermes runtime and the selected model. Thrown refusals keep the
@@ -417,7 +420,7 @@ Future<void> _sendMessageInternal(
         assistantMessageId: assistantMessageId,
         mutationOwner: sendMutationOwner,
       );
-  if (shown == null) onAssistantPlaceholderCreated?.call(sendHandle);
+  onAssistantPlaceholderCreated?.call(sendHandle);
   if (voiceReply != null) {
     // The voice already answered: the turn is stored as it was said, and no
     // model runs. Chats this path holds only in memory keep it there.

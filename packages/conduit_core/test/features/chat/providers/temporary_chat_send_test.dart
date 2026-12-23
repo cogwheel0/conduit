@@ -337,12 +337,14 @@ void main() {
     container.read(isManualModelSelectionProvider.notifier).set(true);
     final shown = <ChatSendPlaceholderHandle>[];
     var admitted = false;
+    var committed = 0;
     final ended = durableSend(
       container,
       'Any egrets?',
       ['file-1'],
       onAssistantPlaceholderCreated: shown.add,
       onAdmissionCommitted: (_) => admitted = true,
+      onCommitted: () => committed++,
     );
     await server.asked.future.timeout(const Duration(seconds: 5));
 
@@ -351,6 +353,7 @@ void main() {
     await ended;
 
     check(admitted).isFalse();
+    check(committed).equals(1);
     check(server.created).isEmpty();
     check(await store.select(store.messages).get()).isEmpty();
     check(await store.select(store.outboxOps).get()).isEmpty();
@@ -364,6 +367,33 @@ void main() {
     check(shown.single.ownsActiveChat(container)).isTrue();
     check(openChatIsTemporary(container.read)).isTrue();
   });
+
+  // It cannot be kept, and its chat is gone: it is refused, not sent to the
+  // chat or the account that is there now.
+  for (final MapEntry(key: left, value: go) in leave.entries) {
+    test('a message the server will not keep goes nowhere when $left while it '
+        'waits', () async {
+      final server = _Server()..held = _Wait.file;
+      final container = signedInTo(server);
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      final refused = check(durableSend(container, 'Any egrets?', ['file-1']))
+          .throws<Object>();
+      await server.asked.future.timeout(const Duration(seconds: 5));
+
+      enforce();
+      go(container);
+      final chat = container.read(activeConversationProvider)?.id;
+      final messages = container.read(chatMessagesProvider);
+      server.answer.complete();
+      await refused;
+
+      check(server.completions).isEmpty();
+      check(server.created).isEmpty();
+      check(await store.select(store.messages).get()).isEmpty();
+      check(container.read(activeConversationProvider)?.id).equals(chat);
+      check(container.read(chatMessagesProvider)).deepEquals(messages);
+    });
+  }
 
   test('a comparison is refused once the server is found to keep no chat '
       'while it waits for its file', () async {

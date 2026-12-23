@@ -473,12 +473,10 @@ Future<void> durableSend(
       toolIds,
       isVoiceMode,
       pendingFolderIdOverride,
-      onCommitted == null
-          ? onAssistantPlaceholderCreated
-          : (handle) {
-              onAssistantPlaceholderCreated?.call(handle);
-              onCommitted();
-            },
+      (handle) {
+        if (shown == null) onAssistantPlaceholderCreated?.call(handle);
+        onCommitted?.call();
+      },
       voice,
       onTurnStarted,
       sentStates,

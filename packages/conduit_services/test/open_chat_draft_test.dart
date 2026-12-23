@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show startNewChat;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
@@ -12,7 +14,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:riverpod/riverpod.dart' show AsyncData, AsyncError;
+import 'package:riverpod/riverpod.dart' show AsyncData;
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -25,8 +27,6 @@ final class _Folders extends Folders {
   ];
 
   void delete() => state = const AsyncData([]);
-
-  void fail() => state = AsyncError(StateError('unread'), StackTrace.empty);
 }
 
 void main() {
@@ -106,9 +106,13 @@ void main() {
     final folders =
         runtime.container.read(foldersProvider.notifier) as _Folders;
     check(await folder()).equals('folder-kiln');
-    folders.fail();
-    check(await folder()).equals('folder-kiln');
     folders.delete();
     check(await folder()).isNull();
+
+    // A folder nobody can read is not gone.
+    await runtime.container
+        .read(appDatabaseProvider)!
+        .customStatement('DROP TABLE folders');
+    check(await folder()).equals('folder-kiln');
   });
 }
