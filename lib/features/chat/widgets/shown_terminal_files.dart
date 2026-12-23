@@ -82,8 +82,9 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
     if (_opening != null) return;
     final service = ref.read(terminalServiceProvider);
     final scope = ref.read(terminalSessionScopeIdProvider);
-    if (service == null)
+    if (service == null) {
       return _say((l10n) => l10n.nativeChatPageFileNotOpened);
+    }
     // Another account or chat meanwhile: the file is not theirs to show.
     bool current() =>
         mounted &&
@@ -150,6 +151,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
     AdaptiveSnackBar.show(
       context,
       message: words(AppLocalizations.of(context)!),
+      type: AdaptiveSnackBarType.error,
     );
   }
 
