@@ -74,7 +74,11 @@ pub fn is_named_pdf_file(label: &str, href: &str) -> bool {
             .unwrap_or_default()
             .to_string(),
     };
-    label.trim().to_lowercase().ends_with(".pdf") && crate::stores::media::file_id(&path).is_some()
+    // Below the path a server may be under (`/webui`); [`classify`] then says
+    // whether it is the account's.
+    let route = path.rfind("/api/v1/files/").map(|at| &path[at..]);
+    label.trim().to_lowercase().ends_with(".pdf")
+        && route.and_then(crate::stores::media::file_id).is_some()
 }
 
 /// The card's title (core's `pdfTitle`): the link's text without a
@@ -603,6 +607,10 @@ mod tests {
         assert!(is_named_pdf_file(
             "harbour-guide.pdf",
             "/api/v1/files/f-9/content"
+        ));
+        assert!(is_named_pdf_file(
+            "harbour-guide.pdf",
+            "https://owui.example.test/webui/api/v1/files/f-9/content"
         ));
         assert!(!is_named_pdf_file(
             "Harbour guide",

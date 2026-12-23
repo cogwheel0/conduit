@@ -68,13 +68,13 @@ void main() {
 
   Future<HandshakeResponse> handshake(
     json_rpc.Peer peer, {
-    String version = kConduitProtocolVersion,
+    String? version,
     String locale = 'en',
   }) => callTyped<HandshakeResponse>(
     peer,
     ConduitMethods.systemHandshake,
     params: HandshakeRequest(
-      protocolVersion: version,
+      protocolVersion: version ?? kConduitProtocolVersion,
       clientName: 'test',
       clientVersion: '0.0.0',
       windowKind: WindowKind.headless,

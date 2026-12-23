@@ -344,7 +344,7 @@ Future<void> _lifecycle(
     final handshake = await callTyped<HandshakeResponse>(
       peer,
       ConduitMethods.systemHandshake,
-      params: const HandshakeRequest(
+      params: HandshakeRequest(
         protocolVersion: kConduitProtocolVersion,
         clientName: 'smoke',
         clientVersion: '0.0.0',

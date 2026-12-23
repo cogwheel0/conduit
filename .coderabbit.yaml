@@ -23,6 +23,8 @@ reviews:
     - "!desktop/crates/protocol/src/generated.rs"
     # The protocol's Swift types, written by its generate_swift tool.
     - "!ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift"
+    # What the protocol version adds up, written by all three.
+    - "!packages/conduit_protocol/lib/src/generated/**"
     - "!**/pubspec.lock"
     - "!**/Cargo.lock"
   path_instructions:

@@ -28,6 +28,7 @@ void main() {
   ({ConnectivityService service, _Server server, AppDatabase db}) serverGone(
     FakeAsync async, {
     Random? random,
+    String url = 'https://server.example',
   }) {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -38,11 +39,7 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         activeServerProvider.overrideWith(
-          (_) async => const ServerConfig(
-            id: 'server',
-            name: 'Server',
-            url: 'https://server.example',
-          ),
+          (_) async => ServerConfig(id: 'server', name: 'Server', url: url),
         ),
         apiServiceProvider.overrideWithValue(null),
         appDatabaseProvider.overrideWithValue(db),
@@ -94,6 +91,32 @@ void main() {
     async.elapse(Duration.zero);
     return seq!;
   }
+
+  test('a server under a path is asked how it is under that path', () {
+    fakeAsync((async) {
+      for (final (url, health) in [
+        ('https://server.example', 'https://server.example/health'),
+        ('https://server.example/webui', 'https://server.example/webui/health'),
+        (
+          'https://server.example/webui/',
+          'https://server.example/webui/health',
+        ),
+        // Never another host: the probe carries the server's own headers.
+        (
+          'https://server.example//webui',
+          'https://server.example//webui/health',
+        ),
+        (
+          'https://server.example/webui?a=1#b',
+          'https://server.example/webui/health',
+        ),
+      ]) {
+        final gone = serverGone(async, url: url);
+        check(gone.server.asked).deepEquals({health});
+        gone.service.dispose();
+      }
+    });
+  });
 
   // The drainer puts an op off as offline once the server is known to be
   // unreachable; one it tried before that failed to reach it. A note's ops
@@ -374,6 +397,7 @@ typedef _Settle = Future<void> Function(OutboxDao dao, int seq);
 /// The account's server, gone: each health probe is answered 503.
 final class _Server implements HttpClientAdapter {
   int probes = 0;
+  final asked = <String>{};
 
   @override
   Future<ResponseBody> fetch(
@@ -382,6 +406,7 @@ final class _Server implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     probes += 1;
+    asked.add('${options.uri}');
     return ResponseBody.fromString('', 503);
   }
 

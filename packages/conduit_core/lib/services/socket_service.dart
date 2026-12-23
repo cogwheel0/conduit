@@ -954,7 +954,7 @@ class SocketService {
         base = '${u.scheme}://${u.host}${u.path.isEmpty ? '' : u.path}';
       }
     } catch (_) {}
-    final path = '/ws/socket.io';
+    final (:address, :path) = openWebUiSocketAddress(base);
 
     final usePollingFallback = _forcePollingFallback;
     final effectiveWebsocketOnly = _triesWebsocketFirst && !usePollingFallback;
@@ -1007,7 +1007,7 @@ class SocketService {
     }
 
     try {
-      _socket = _socketFactory(base, builder, serverConfig);
+      _socket = _socketFactory(address, builder, serverConfig);
       _bindCoreSocketHandlers();
       _bindDynamicSocketHandlers(_socket);
       _setAutomaticReconnection(_mayMaintainTransport);

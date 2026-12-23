@@ -30,7 +30,7 @@ void main() {
 
   Future<HandshakeResponse> handshake(SystemService system) => system.handshake(
     sessionId: 's',
-    request: const HandshakeRequest(
+    request: HandshakeRequest(
       protocolVersion: kConduitProtocolVersion,
       clientName: 'test',
       clientVersion: '0',
