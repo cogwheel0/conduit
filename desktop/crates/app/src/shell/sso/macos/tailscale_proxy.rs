@@ -5,6 +5,8 @@
 use std::ffi::{CString, c_char, c_void};
 
 use conduit_protocol::TailscaleWebViewProxyDto;
+use futures::FutureExt as _;
+use futures::channel::oneshot;
 use gpui_kit::{App, Task};
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -115,12 +117,59 @@ impl Commits {
 /// serves its proxy on another port with other credentials, which
 /// the settings applied when the window opened no longer name, and
 /// one that connects after the window opened has a proxy to give it.
+/// A rule that cannot be read again, or attached, may leave the window
+/// going past what is saved now: `refuse` then takes why, once, and the
+/// window ends ([`cut_short`]), as one whose first rule cannot be read
+/// never opens.
 pub(super) fn follow(
     target_url: String,
     routing: Option<String>,
     shown: super::Shown,
     commits: Commits,
+    refuse: oneshot::Sender<String>,
     cx: &mut gpui_kit::Context<gpui_webview::WebView>,
+) {
+    let shown = std::cell::RefCell::new(shown);
+    let target = target_url.clone();
+    on_change(
+        target_url,
+        routing,
+        refuse,
+        move |webview: &mut gpui_webview::WebView, next| {
+            let before = shown.borrow().seen(commits.0.get());
+            if !before.takes(next.as_ref()) {
+                return true;
+            }
+            // No rule (nothing the page needs goes through the node) lifts
+            // the one it had.
+            match next.as_ref() {
+                Some(cfg) if !apply(webview.raw(), cfg) => return false,
+                Some(_) => {}
+                None => clear(webview.raw()),
+            }
+            let at_start = before.at_start(|| current_url(webview.raw()), &target);
+            let reloaded = before.loads_again(next.as_ref(), at_start, &target);
+            if reloaded {
+                commits.0.set(false);
+                let _ = webview.raw().load_url(&target);
+            }
+            *shown.borrow_mut() = before.after(next, reloaded, &target);
+            true
+        },
+        cx,
+    );
+}
+
+/// Asks for the rule again at each Tailscale change and gives it to `take`,
+/// which says whether the window could have it. `refuse` takes why a rule
+/// could not be read, or had. Lookups may be answered out of order: only the
+/// newest one's answer counts, a failed one too.
+fn on_change<T: 'static>(
+    target_url: String,
+    routing: Option<String>,
+    refuse: oneshot::Sender<String>,
+    take: impl Fn(&mut T, Option<TailscaleWebViewProxyDto>) -> bool + 'static,
+    cx: &mut gpui_kit::Context<T>,
 ) {
     let Some(store) = cx
         .try_global::<crate::AppState>()
@@ -128,58 +177,64 @@ pub(super) fn follow(
     else {
         return;
     };
-    let shown = std::rc::Rc::new(std::cell::RefCell::new(shown));
-    // Lookups answered out of order: only the newest one's answer counts.
     let asked = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let refuse = std::rc::Rc::new(std::cell::Cell::new(Some(refuse)));
+    let take = std::rc::Rc::new(take);
     cx.observe(&store, move |_, _, cx| {
         let Some(fetching) = fetch(target_url.clone(), routing.clone(), cx) else {
             return;
         };
         let ticket = asked.get() + 1;
         asked.set(ticket);
-        let asked = asked.clone();
-        let shown = shown.clone();
-        let target = target_url.clone();
-        let commits = commits.clone();
+        let (asked, refuse, take) = (asked.clone(), refuse.clone(), take.clone());
         cx.spawn(
-            async move |webview: gpui_kit::WeakEntity<gpui_webview::WebView>,
-                        cx: &mut gpui_kit::AsyncApp| {
-                // A lookup that failed keeps what the window has. No
-                // rule (nothing the page needs goes through the
-                // node) lifts the one it had.
-                let Ok(next) = fetching.await else {
-                    return;
-                };
-                let before = shown.borrow().seen(commits.0.get());
-                if asked.get() != ticket || !before.takes(next.as_ref()) {
+            async move |window: gpui_kit::WeakEntity<T>, cx: &mut gpui_kit::AsyncApp| {
+                let next = fetching.await;
+                if asked.get() != ticket {
                     return;
                 }
-                let done = webview.update(cx, |webview, _| {
-                    // A rule not attached keeps what the window had, and is
-                    // asked for again at the next change.
-                    let attached = match next.as_ref() {
-                        Some(cfg) => apply(webview.raw(), cfg),
-                        None => {
-                            clear(webview.raw());
-                            true
+                let why = match next {
+                    Ok(next) => {
+                        // A window gone meanwhile needs no rule.
+                        if window.update(cx, |w, _| take(w, next)).unwrap_or(true) {
+                            return;
                         }
-                    };
-                    let at_start = before.at_start(|| current_url(webview.raw()), &target);
-                    let reloaded = attached && before.loads_again(next.as_ref(), at_start, &target);
-                    if reloaded {
-                        commits.0.set(false);
-                        let _ = webview.raw().load_url(&target);
+                        "the Tailscale rule could not be attached".to_string()
                     }
-                    (attached, reloaded)
-                });
-                if let Ok((attached, reloaded)) = done {
-                    *shown.borrow_mut() = before.after(next, attached, reloaded, &target);
+                    Err(why) => why,
+                };
+                if let Some(refuse) = refuse.take() {
+                    log::warn!("sso: the window ends: {why}");
+                    let _ = refuse.send(why);
                 }
             },
         )
         .detach();
     })
     .detach();
+}
+
+/// What ends a window that is neither closed nor done: `timed_out` at its
+/// `timeout`, or `failed` with why once [`follow`] `refused` it.
+pub(super) async fn cut_short<T>(
+    timeout: impl Future<Output = ()>,
+    refused: oneshot::Receiver<String>,
+    timed_out: T,
+    failed: impl FnOnce(String) -> T,
+) -> T {
+    let timeout = timeout.fuse();
+    futures::pin_mut!(timeout);
+    let mut refused = refused.fuse();
+    futures::select_biased! {
+        why = refused => match why {
+            Ok(why) => failed(why),
+            Err(_) => {
+                timeout.await;
+                timed_out
+            }
+        },
+        _ = timeout => timed_out,
+    }
 }
 
 /// Attaches a window's first `rule` and loads `target` under it, when it
@@ -294,9 +349,9 @@ mod tests {
         TailscaleConfigDto, TailscaleSnapshotDto, TailscaleStatusDto, TailscaleWebViewProxyDto,
         methods,
     };
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{AppContext as _, TestAppContext};
 
-    use super::{fetch, with_current_rule};
+    use super::{cut_short, fetch, on_change, with_current_rule};
     use crate::stores::rpc::fake::FakeDaemon;
 
     /// #1860: the lookup every sign-in window makes asks the daemon whatever
@@ -407,5 +462,96 @@ mod tests {
 
         assert!(*opened.borrow() == vec![Some(refusing)]);
         assert_eq!(daemon.calls::<methods::TailscaleWebviewProxy>().len(), 2);
+    }
+
+    /// #1864: an open window whose rule cannot be read again at a Tailscale
+    /// change, or cannot be attached, is refused with why, not left on its
+    /// old rule. One whose rule is had, or a failure a newer lookup
+    /// overtook, goes on.
+    #[gpui_kit::test]
+    fn an_open_window_whose_rule_cannot_be_refreshed_is_refused(cx: &mut TestAppContext) {
+        let lost = || {
+            Err(conduit_daemon::protocol::error(
+                conduit_daemon::protocol::codes::DISCONNECTED,
+                "lost",
+            ))
+        };
+        let rule = TailscaleWebViewProxyDto {
+            enabled: true,
+            host: "127.0.0.1".into(),
+            port: 1,
+            username: String::new(),
+            password: String::new(),
+            match_domains: vec!["ai.internal.lan".into()],
+            excluded_domains: vec![],
+        };
+        struct Window;
+        for (case, first, attaches, changes, refused) in [
+            ("the rule is had", Ok(rule.clone()), true, 1, false),
+            ("not read", lost(), true, 1, true),
+            ("not attached", Ok(rule.clone()), false, 1, true),
+            ("a newer lookup is answered", lost(), true, 2, false),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon
+                .once::<methods::TailscaleWebviewProxy>(first)
+                .returns::<methods::TailscaleWebviewProxy>(rule.clone());
+            let temp = crate::temp_dir_for_test();
+            let stores =
+                cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+            let tailscale = stores.tailscale.clone();
+            cx.update(|cx| crate::install_state_for_test(stores, cx));
+            let (refuse, mut why) = futures::channel::oneshot::channel::<String>();
+            let window = cx.new(|cx| {
+                on_change(
+                    "https://ai.internal.lan/".into(),
+                    None,
+                    refuse,
+                    move |_: &mut Window, _| attaches,
+                    cx,
+                );
+                Window
+            });
+            let held = daemon.hold::<methods::TailscaleWebviewProxy>();
+            for _ in 0..changes {
+                tailscale.update(cx, |_, cx| cx.notify());
+                cx.run_until_parked();
+            }
+            held.release();
+            cx.run_until_parked();
+            assert_eq!(
+                daemon.calls::<methods::TailscaleWebviewProxy>().len(),
+                changes,
+                "{case}"
+            );
+            assert_eq!(matches!(why.try_recv(), Ok(Some(_))), refused, "{case}");
+            drop(window);
+        }
+    }
+
+    /// A refused window ends as failed with why; one that is not runs out
+    /// its time, also once nothing can refuse it any more.
+    #[test]
+    fn a_refused_window_fails_with_the_reason() {
+        use futures::channel::oneshot;
+        use futures::executor::block_on;
+        let end = |refused, timeout: bool| {
+            block_on(async move {
+                let timer = async move {
+                    if !timeout {
+                        futures::future::pending::<()>().await;
+                    }
+                };
+                cut_short(timer, refused, "timed out".to_string(), |why| why).await
+            })
+        };
+        let (refuse, refused) = oneshot::channel();
+        refuse.send("no rule".to_string()).unwrap();
+        assert_eq!(end(refused, false), "no rule");
+        let (refuse, refused) = oneshot::channel::<String>();
+        assert_eq!(end(refused, true), "timed out");
+        drop(refuse);
+        let (_, refused) = oneshot::channel::<String>();
+        assert_eq!(end(refused, true), "timed out");
     }
 }

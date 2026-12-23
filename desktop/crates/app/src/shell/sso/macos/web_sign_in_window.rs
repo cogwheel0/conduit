@@ -45,6 +45,7 @@ fn run_with_proxy(
 ) -> Task<WebSignInOutcome> {
     let (callbacks_tx, callbacks) = mpsc::unbounded::<String>();
     let (closed_tx, closed) = oneshot::channel::<()>();
+    let (refuse, refused) = oneshot::channel::<String>();
     let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
@@ -96,7 +97,7 @@ fn run_with_proxy(
                 tailscale_proxy_cfg.as_ref(),
                 &start,
             );
-            tailscale_proxy::follow(start.clone(), None, shown, commits, cx);
+            tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
             webview
         });
         cx.new(|_| SsoWindow {
@@ -111,18 +112,18 @@ fn run_with_proxy(
         Err(e) => return Task::ready(WebSignInOutcome::Failed(e.to_string())),
     };
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let timeout = cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT);
+        let ended = tailscale_proxy::cut_short(
+            cx.background_executor().timer(WEB_SIGN_IN_TIMEOUT),
+            refused,
+            WebSignInOutcome::TimedOut,
+            WebSignInOutcome::Failed,
+        );
         let complete = |callback_url| {
             rpc.call::<methods::AuthCompleteWebSignIn>(&WebSignInCallback { callback_url })
         };
-        follow(
-            callbacks,
-            closed.map(|_| ()),
-            timeout,
-            complete,
-            &end,
-            || close(handle, cx),
-        )
+        follow(callbacks, closed.map(|_| ()), ended, complete, &end, || {
+            close(handle, cx)
+        })
         .await
     })
 }
