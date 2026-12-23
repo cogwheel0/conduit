@@ -12,14 +12,17 @@ import 'package:conduit_core/network/server_picture_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 
-const _credentials = {
+const _configured = {
   'X-Gate-Secret': 'synthetic',
   'Cookie': 'gate=synthetic',
   'Authorization': 'Bearer synthetic',
   'User-Agent': 'Conduit',
+  // A server's own headers may have any of these names too.
+  'Accept': 'synthetic/accept',
+  'Accept-Language': 'synthetic-tenant',
+  'If-Range': '"synthetic"',
 };
-const _validator = {'If-None-Match': '"a1"'};
-const _all = {..._credentials, ..._validator};
+const _all = {..._configured, 'If-None-Match': '"a1"'};
 const _start = 'http://home.example/api/v1/users/u1/profile/image';
 
 void main() {
@@ -88,19 +91,20 @@ void main() {
       });
       check(because: elsewhere, requests).deepEquals([
         [_start, _all],
-        [elsewhere, _validator],
+        [elsewhere, const <String, String>{}],
       ]);
     }
   });
 
-  test('on the server, a picture is asked for with all of it', () async {
+  test('on the server, a picture is asked for with all of it, but for what '
+      'a copy from another address is checked by', () async {
     const moved = 'http://home.example/moved';
     final requests = await asked({_start: '/moved'}, () async {
       check((await load(_start)).statusCode).equals(200);
     });
     check(requests).deepEquals([
       [_start, _all],
-      [moved, _all],
+      [moved, _configured],
     ]);
   });
 
@@ -112,8 +116,8 @@ void main() {
       await asked({_start: away, away: back}, () => load(_start)),
     ).deepEquals([
       [_start, _all],
-      [away, _validator],
-      [back, _validator],
+      [away, const <String, String>{}],
+      [back, const <String, String>{}],
     ]);
 
     const secure = 'https://home.example/a';
@@ -123,7 +127,7 @@ void main() {
         await asked({from: to}, () => load(from)),
       ).deepEquals([
         [from, _all],
-        [to, _validator],
+        [to, const <String, String>{}],
       ]);
     }
   });

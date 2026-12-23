@@ -34,17 +34,6 @@ final class ServerPictureClient extends http.BaseClient {
 
   static const maxRedirects = 5;
 
-  /// What says nothing about the server or the account: a cache's question
-  /// whether its copy still holds must reach wherever the file is.
-  static const _neutralHeaders = {
-    HttpHeaders.acceptHeader,
-    HttpHeaders.acceptLanguageHeader,
-    HttpHeaders.ifModifiedSinceHeader,
-    HttpHeaders.ifNoneMatchHeader,
-    HttpHeaders.ifRangeHeader,
-    HttpHeaders.rangeHeader,
-  };
-
   final Uri? _origin;
   final http.Client? _own;
   late final http.Client _any = IOClient(HttpClient());
@@ -74,12 +63,14 @@ final class ServerPictureClient extends http.BaseClient {
       if (hops == maxRedirects || !next.isScheme('http') && !next.isScheme('https')) {
         throw http.ClientException('Redirect refused', url);
       }
-      if (!imageUrlIsServerOrigin('$url', '$next')) {
-        headers = {
+      // Another origin gets none, whatever their names: a server's own
+      // headers may have any. A cache's validator goes at every redirect,
+      // for its copy may be from another address than this one.
+      headers = {
+        if (imageUrlIsServerOrigin('$url', '$next'))
           for (final MapEntry(:key, :value) in headers.entries)
-            if (_neutralHeaders.contains(key.toLowerCase())) key: value,
-        };
-      }
+            if (key.toLowerCase() != HttpHeaders.ifNoneMatchHeader) key: value,
+      };
       url = next;
       response = await _clientFor(url).send(
         http.Request(request.method, url)
