@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/channels/widgets/thread_panel.dart';
@@ -165,6 +167,38 @@ List<String> _messageActions(WidgetTester tester) => tester
     .toList();
 
 void main() {
+  testWidgets('the page says who is typing', (tester) async {
+    await _pump(tester, channel: Future.value(_dm(birchArchived: false)));
+    await tester.pump(const Duration(milliseconds: 1));
+    final typing = ProviderScope.containerOf(
+      tester.element(find.byType(ChannelPage)),
+    ).read(channelTypingUsersProvider.notifier);
+    final shared = jsonDecode(
+      File(
+        'packages/conduit_core/test/fixtures/channel_typing.json',
+      ).readAsStringSync(),
+    ) as Map<String, dynamic>;
+    for (final raw in shared['cases'] as List<dynamic>) {
+      final wanted = raw as Map<String, dynamic>;
+      typing.clear();
+      for (final name in (wanted['typing'] as List<dynamic>).cast<String>()) {
+        typing.setTyping(name, name);
+      }
+      await tester.pump();
+      final expected = wanted['expected'] as String?;
+      expect(
+        [
+          for (final text in tester.widgetList<Text>(
+            find.textContaining('typing…'),
+          ))
+            text.data,
+        ],
+        [?expected],
+        reason: wanted['name'] as String,
+      );
+    }
+  });
+
   testWidgets('while the channel loads, its list row says it is read-only', (
     tester,
   ) async {

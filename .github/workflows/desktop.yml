@@ -107,6 +107,7 @@ jobs:
       workspace: ${{ steps.diff.outputs.workspace }}
       bundle: ${{ steps.diff.outputs.bundle }}
       packages: ${{ steps.diff.outputs.packages }}
+      disk-images: ${{ steps.diff.outputs.disk-images }}
     steps:
       # The checked-out ref is the merge commit, so its first parent is the
       # base branch and the diff between them is the pull request's.
@@ -157,12 +158,20 @@ jobs:
           fi
           bundle=$packages
           [ "$macos" = true ] || bundle=false
+          # Whether release_test.sh mounts a real disk image, which a
+          # hosted runner can refuse for minutes (#2071).
+          disk_images=$FULL
+          if git diff --name-only HEAD^1 HEAD -- \
+              desktop/packaging .github/workflows/desktop.yml | grep -q .; then
+            disk_images=true
+          fi
           {
             echo "macos=$macos"
             echo "protocol=$protocol"
             echo "workspace=$workspace"
             echo "bundle=$bundle"
             echo "packages=$packages"
+            echo "disk-images=$disk_images"
           } >> "$GITHUB_OUTPUT"
 
   # On main the packaging jobs (the bundle, the installers, their notices,
@@ -513,9 +522,11 @@ jobs:
             cargo clean -p gpui-pre
           fi
       # The release scripts' safeguards, against synthetic feeds and stubs:
-      # independent of Cargo, so run it beside clippy and tests.
+      # independent of Cargo, so run it beside clippy and tests. A pull
+      # request that leaves those scripts alone mounts no real disk image;
+      # main, a run by hand and the release workflow always do.
       - name: Release script checks
-        run: packaging/macos/release_test.sh
+        run: packaging/macos/release_test.sh ${{ needs.changes.outputs.disk-images == 'false' && '--without-disk-images' || '' }}
         background: true
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
