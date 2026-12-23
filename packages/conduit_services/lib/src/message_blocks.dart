@@ -308,8 +308,9 @@ final class MessageBlocks {
           : isMessageNotSentError(block.text)
           ? 'messageNotSent'
           // A server set to Always that Tailscale could not reach (#1860).
-          // Files Hermes does not have, or Regenerate cannot send.
-          : fileRefusalOfStoredText(block.text)?.name ??
+          // A file not taken. Only a reason whose sentence names nothing: a
+          // block has no place for a file's name or a limit.
+          : _bareFileRefusal(block.text) ??
                 tailscaleAlwaysErrorType(block.text) ??
                 switch (block.relayFailure) {
                   TetherRelayFailure.interrupted => 'tetherInterrupted',
@@ -851,3 +852,11 @@ String? tailscaleAlwaysErrorType(String? text) {
   if (isTailscaleNotInBuildError(text)) return 'tailscaleAlwaysNotInBuild';
   return null;
 }
+
+/// The reason a stored error refuses a file for, when its sentence takes no
+/// name and no limit; null otherwise.
+String? _bareFileRefusal(String? text) =>
+    switch (fileRefusalOfStoredText(text)) {
+      FileRefusal(:final reason, name: null, limit: null) => reason.name,
+      _ => null,
+    };

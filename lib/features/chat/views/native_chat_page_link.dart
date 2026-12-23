@@ -4,9 +4,6 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
     show TtsPlaybackStatus;
-import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart'
-    show kHermesFilesOnlyInHermesChatsMessage;
-import 'package:conduit_core/services/file_refusal.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -117,8 +114,7 @@ class NativeChatPageLink {
   /// the composer's own are paused).
   void watchComposer(
     WidgetRef ref, {
-    required String hermesFilesOnly,
-    required String? Function(FileRefusal refusal) refused,
+    required String Function(FileUploadState file) failed,
   }) {
     if (!_owns) return;
     _page.composerAttach(
@@ -126,8 +122,7 @@ class NativeChatPageLink {
       nativeTrayItems(
         ref.watch(attachedFilesProvider),
         ref.watch(contextAttachmentsProvider),
-        hermesFilesOnly: hermesFilesOnly,
-        refused: refused,
+        failed: failed,
       ),
     );
   }
@@ -381,12 +376,9 @@ class NativeChatPageCover extends ConsumerWidget {
       if (needsFlutter?.call(ref) ?? false) link?.flutterPageNeeded();
       link?.watchComposer(
         ref,
-        hermesFilesOnly:
-            AppLocalizations.of(context)?.hermesFilesOnlyInHermesChats ??
-            kHermesFilesOnlyInHermesChatsMessage,
-        refused: (refusal) => switch (AppLocalizations.of(context)) {
-          final l10n? => fileRefusalText(l10n, refusal),
-          null => null,
+        failed: (file) => switch (AppLocalizations.of(context)) {
+          final l10n? => failedFileText(l10n, file),
+          null => 'Upload failed',
         },
       );
     }
@@ -408,13 +400,11 @@ class NativeChatPageCover extends ConsumerWidget {
 /// The composer's tray as the native page shows it: names, sizes and
 /// states, a local image's file for its thumbnail, never contents. Upload
 /// progress in tens, so a running upload changes the page a few times. A
-/// failed file says what the standard page's card says ([hermesFilesOnly]
-/// for a Hermes file outside its chats, [refused] for one not taken).
+/// failed file says what the standard page's card says ([failed]).
 List<PlatformNativeChatTrayItem> nativeTrayItems(
   List<FileUploadState> files,
   List<ChatContextAttachment> context, {
-  required String hermesFilesOnly,
-  required String? Function(FileRefusal refusal) refused,
+  required String Function(FileUploadState file) failed,
 }) => [
   for (final file in files)
     PlatformNativeChatTrayItem(
@@ -436,15 +426,7 @@ List<PlatformNativeChatTrayItem> nativeTrayItems(
       progress: file.status == FileUploadStatus.uploading
           ? (file.progress.clamp(0, 1) * 10).floor() * 10
           : null,
-      error: file.status == FileUploadStatus.failed
-          ? (file.error == kHermesFilesOnlyInHermesChatsMessage
-                ? hermesFilesOnly
-                : file.refusal != null
-                ? refused(file.refusal!) ?? 'Upload failed'
-                : file.error?.trim().isNotEmpty == true
-                ? file.error!.trim()
-                : 'Upload failed')
-          : null,
+      error: file.status == FileUploadStatus.failed ? failed(file) : null,
       thumbnailPath: (file.isImage ?? false) && !file.isRemote
           ? file.file.path
           : null,
