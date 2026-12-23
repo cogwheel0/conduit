@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_address_ranges.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_direct_connections.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_routes.dart';
@@ -330,7 +331,31 @@ final class TailscaleRouter {
     }
   }
 
+  final _direct = TailscaleDirectConnections();
+
+  /// Counts the changes that set a saved origin to Always, and the last one
+  /// of each such origin.
+  int _alwaysChanges = 0;
+  final Map<String, int> _becameAlways = {};
+
+  bool _isAlways(Uri uri) =>
+      _lookupServerOverride(uri) == ServerTailscaleRouting.always;
+
+  /// Whether a client made before change [since], naming the routing its
+  /// server had then, may not go straight to [uri] any more: its server has
+  /// been set to Always, and no other at that address is on Direct only.
+  bool _isOutdated(Uri uri, int since) =>
+      (_becameAlways[_originKey(uri)] ?? 0) > since &&
+      _isAlways(uri) &&
+      !savedRoutings(uri).contains(ServerTailscaleRouting.never);
+
   void _rebuild() {
+    final direct = _direct.where((uri) => !_isAlways(uri));
+    final wereAlways = {
+      for (final MapEntry(key: origin, value: routing)
+          in _originOverrides.entries)
+        if (routing == ServerTailscaleRouting.always) origin,
+    };
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
@@ -358,7 +383,15 @@ final class TailscaleRouter {
       }
       if (entry.routing == ServerTailscaleRouting.always) {
         _hostsWithAlways.add(host);
+        if (!wereAlways.contains(originKey)) {
+          _becameAlways[originKey] = _alwaysChanges + 1;
+        }
       }
+    }
+    _alwaysChanges++;
+    // What would go over the tailnet or not at all now does not stay open.
+    for (final connection in direct) {
+      if (_isAlways(connection.uri)) connection.end();
     }
     _tellHosts();
     _changes.add(null);
@@ -938,6 +971,8 @@ final class TailscaleHttpOverrides extends HttpOverrides {
           ? _previous.createHttpClient(context)
           : super.createHttpClient(context),
       _router,
+      context,
+      connects: _previous == null,
     );
     applyTailscaleProxyToHttpClient(client, router: _router);
     return client;
@@ -967,15 +1002,72 @@ final Object _waitedZoneKey = Object();
 /// no route to, while the request that asked opens.
 final Object _noRouteZoneKey = Object();
 
+typedef _ConnectionFactory = Future<ConnectionTask<Socket>> Function(
+  Uri url,
+  String? proxyHost,
+  int? proxyPort,
+);
+
 /// An [HttpClient] whose requests first wait, up to [kTailscaleNodeWait],
 /// while its proxy rule refuses them only because the node is starting.
 /// The wait asks the client's own rule, so a server's explicit routing
 /// counts; everything else is the inner client's.
 final class _NodeWaitingHttpClient implements HttpClient {
-  _NodeWaitingHttpClient(this._inner, this._router);
+  /// [connects] is false for an inner client that may have its own way to
+  /// connect, which cannot be read from it: it is left that way.
+  _NodeWaitingHttpClient(
+    this._inner,
+    this._router,
+    this._context, {
+    required bool connects,
+  }) : _connects = connects,
+       _madeAt = _router._alwaysChanges {
+    if (connects) _inner.connectionFactory = _connect;
+  }
 
   final HttpClient _inner;
   final TailscaleRouter _router;
+  final SecurityContext? _context;
+  final int _madeAt;
+  final bool _connects;
+  _ConnectionFactory? _connectionFactory;
+  bool Function(X509Certificate cert, String host, int port)?
+  _badCertificateCallback;
+  void Function(String line)? _keyLog;
+
+  /// Connects as the inner client would by itself, or with the factory set
+  /// on this one, and keeps count of what goes straight to its host.
+  Future<ConnectionTask<Socket>> _connect(
+    Uri uri,
+    String? proxyHost,
+    int? proxyPort,
+  ) {
+    final given = _connectionFactory;
+    if (proxyHost != null) {
+      return given?.call(uri, proxyHost, proxyPort) ??
+          Socket.startConnect(proxyHost, proxyPort!);
+    }
+    if (_router._isOutdated(uri, _madeAt)) {
+      throw const SocketException('This server now always uses Tailscale');
+    }
+    return _router._direct.open(uri, () {
+      if (given != null) return given(uri, null, null);
+      if (uri.isScheme('http')) return Socket.startConnect(uri.host, uri.port);
+      if (!uri.isScheme('https')) {
+        // The inner client checks this only while it has no factory.
+        throw ArgumentError("Unsupported scheme '${uri.scheme}' in URI $uri");
+      }
+      final accepts = _badCertificateCallback;
+      return SecureSocket.startConnect(
+        uri.host,
+        uri.port,
+        context: _context,
+        onBadCertificate: (certificate) =>
+            accepts?.call(certificate, uri.host, uri.port) ?? false,
+        keyLog: _keyLog,
+      );
+    });
+  }
   String Function(Uri url)? _findProxy;
 
   /// Opens [url] with [open], after waiting while the rule says pending.
@@ -1159,14 +1251,10 @@ final class _NodeWaitingHttpClient implements HttpClient {
     HttpClientCredentials credentials,
   ) => _inner.addCredentials(url, realm, credentials);
   @override
-  set connectionFactory(
-    Future<ConnectionTask<Socket>> Function(
-      Uri url,
-      String? proxyHost,
-      int? proxyPort,
-    )?
-    f,
-  ) => _inner.connectionFactory = f;
+  set connectionFactory(_ConnectionFactory? f) {
+    _connectionFactory = f;
+    _inner.connectionFactory = _connects || f != null ? _connect : null;
+  }
   @override
   set authenticateProxy(
     Future<bool> Function(String host, int port, String scheme, String? realm)?
@@ -1182,9 +1270,15 @@ final class _NodeWaitingHttpClient implements HttpClient {
   @override
   set badCertificateCallback(
     bool Function(X509Certificate cert, String host, int port)? callback,
-  ) => _inner.badCertificateCallback = callback;
+  ) {
+    _badCertificateCallback = callback;
+    _inner.badCertificateCallback = callback;
+  }
   @override
-  set keyLog(Function(String line)? callback) => _inner.keyLog = callback;
+  set keyLog(Function(String line)? callback) {
+    _keyLog = callback;
+    _inner.keyLog = callback;
+  }
   @override
   void close({bool force = false}) {
     _closed = true;
