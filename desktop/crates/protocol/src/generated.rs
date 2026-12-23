@@ -262,6 +262,14 @@ pub struct LibreChatAccountSummary {
     /// UTC milliseconds of the last switch to it or sign-in on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_ms: Option<i64>,
+    /// Inbuilt Tailscale routing for its server: `auto`, `always`, or
+    /// `never`, the same for every account on the server.
+    #[serde(default = "default_libre_chat_account_summary_tailscale_routing")]
+    pub tailscale_routing: String,
+}
+
+fn default_libre_chat_account_summary_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// Reply to `accounts.list`, and part of every account change's reply.
@@ -12905,6 +12913,12 @@ fn default_libre_chat_server_dto_password_sign_in() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct LibreChatProbe {
     pub url: String,
+    /// Inbuilt Tailscale routing for a server with no account here yet:
+    /// `auto`, `always`, or `never`; null is `auto`. The check goes by it. A
+    /// saved server keeps its own, whatever this says: `librechat.setRouting`
+    /// changes that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
 }
 
 /// Reply to `librechat.probe`.
@@ -12925,6 +12939,10 @@ pub struct LibreChatSignIn {
     pub url: String,
     pub email: String,
     pub password: String,
+    /// As `LibreChatProbe.tailscaleRouting`: every request of this sign-in
+    /// goes by it, a code's too, and the account is saved with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
     /// Put the account in charge even while an answer is being written in
     /// the account it replaces, stopping it.
     #[serde(default)]
@@ -12953,6 +12971,9 @@ pub struct LibreChatSsoStart {
     pub url: String,
     /// A `LibreChatSsoProviderDto.kind`.
     pub provider: String,
+    /// As `LibreChatSignIn.tailscaleRouting`, the completion included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
 }
 
 /// Reply to `librechat.ssoStart`: where the sign-in window starts, and how
@@ -12998,6 +13019,49 @@ pub struct LibreChatSsoCompletion {
     /// `LibreChatSignInOutcome.expired`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_id: Option<String>,
+}
+
+/// Params for `librechat.setRouting`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibreChatSetRouting {
+    /// An account on the server; every account on it follows.
+    pub account_id: String,
+    /// `auto`, `always`, or `never`.
+    pub tailscale_routing: String,
+    /// Save it even while an answer is being written through the server,
+    /// stopping it.
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// What `librechat.setRouting` came to. A server set to Always that
+/// Tailscale cannot reach fails the call instead, as `librechat.probe` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LibreChatSetRoutingOutcome {
+    #[serde(rename = "saved")]
+    Saved,
+    /// Not saved: an answer is still being written. Ask, then `force`.
+    #[serde(rename = "blockedByActiveReply")]
+    BlockedByActiveReply,
+    /// Not saved: nothing answered that way.
+    #[serde(rename = "unreachable")]
+    Unreachable,
+    /// Not saved: something other than LibreChat answered.
+    #[serde(rename = "notLibreChat")]
+    NotLibreChat,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `librechat.setRouting`: the accounts after it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibreChatSetRoutingResult {
+    pub outcome: LibreChatSetRoutingOutcome,
+    pub accounts: AccountList,
 }
 
 /// How a sign-in step went.
@@ -18853,6 +18917,10 @@ pub struct TurnStarted {
     /// them). Empty for an ordinary turn.
     #[serde(default)]
     pub companion_ids: Vec<String>,
+    /// The answers of these already over, told to a window that comes while
+    /// the others are still written: it did not wait for them.
+    #[serde(default)]
+    pub over: Vec<String>,
 }
 
 /// What a session that asked for `ConduitFeatures.turnDeltaAppend` is sent
@@ -18976,7 +19044,9 @@ pub struct TurnFinished {
     pub held: bool,
 }
 
-/// Payload of `turn.completed`.
+/// Payload of `turn.completed`: one answer ended. Each answer of a Compare
+/// Models turn has its own, or its `turn.failed`, as it ends, the first one
+/// too; the turn runs on until `turn.finished`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnCompleted {
@@ -18990,7 +19060,7 @@ pub struct TurnCompleted {
     pub usage: Option<BTreeMap<String, i64>>,
 }
 
-/// Payload of `turn.failed`.
+/// Payload of `turn.failed`: one answer failed, as `TurnCompleted`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnFailed {
@@ -27155,6 +27225,19 @@ pub mod methods {
         type Result = super::LibreChatSignInResult;
     }
 
+    /// Changes whether a saved account's server is reached through inbuilt
+    /// Tailscale, once it has answered that way.
+    ///
+    /// `librechat.setRouting`: LibreChatSetRouting -> LibreChatSetRoutingResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct LibrechatSetRouting;
+
+    impl RpcMethod for LibrechatSetRouting {
+        const NAME: &'static str = "librechat.setRouting";
+        type Params = super::LibreChatSetRouting;
+        type Result = super::LibreChatSetRoutingResult;
+    }
+
     /// The tools the composer may offer a LibreChat turn.
     ///
     /// `librechat.composer`: LibreChatComposerTarget -> LibreChatComposer.
@@ -29854,6 +29937,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("LibreChatSignInResult"),
     },
     MethodSpec {
+        name: "librechat.setRouting",
+        params: Some("LibreChatSetRouting"),
+        result: Some("LibreChatSetRoutingResult"),
+    },
+    MethodSpec {
         name: "librechat.composer",
         params: Some("LibreChatComposerTarget"),
         result: Some("LibreChatComposer"),
@@ -31389,6 +31477,8 @@ pub mod conformance {
         "LibreChatProbe",
         "LibreChatProbeResult",
         "LibreChatServerDto",
+        "LibreChatSetRouting",
+        "LibreChatSetRoutingResult",
         "LibreChatSignIn",
         "LibreChatSignInResult",
         "LibreChatSsoCompletion",
@@ -32255,6 +32345,8 @@ pub mod conformance {
             "LibreChatProbe" => roundtrip::<super::LibreChatProbe>(json),
             "LibreChatProbeResult" => roundtrip::<super::LibreChatProbeResult>(json),
             "LibreChatServerDto" => roundtrip::<super::LibreChatServerDto>(json),
+            "LibreChatSetRouting" => roundtrip::<super::LibreChatSetRouting>(json),
+            "LibreChatSetRoutingResult" => roundtrip::<super::LibreChatSetRoutingResult>(json),
             "LibreChatSignIn" => roundtrip::<super::LibreChatSignIn>(json),
             "LibreChatSignInResult" => roundtrip::<super::LibreChatSignInResult>(json),
             "LibreChatSsoCompletion" => roundtrip::<super::LibreChatSsoCompletion>(json),
@@ -33105,7 +33197,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6464f5a92cc9, // dto KnowledgeList
     0xd04cdfd85c65, // dto KnowledgeQuery
     0xe9fd47c7e746, // dto KnowledgeSummary
-    0xdc91cbb9eac3, // dto LibreChatAccountSummary
+    0xa7a3fd298937, // dto LibreChatAccountSummary
     0x5cc1a27712dc, // dto LibreChatComposer
     0x4cec68d7955b, // dto LibreChatComposerTarget
     0xde80f1a78595, // dto LibreChatFeatures
@@ -33115,15 +33207,17 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6181237d7b20, // dto LibreChatMemoryEdit
     0x92e2e37f954e, // dto LibreChatMemoryRef
     0x42d783dd90d8, // dto LibreChatMemoryToggle
-    0xd715cf383a61, // dto LibreChatProbe
+    0x900a84ba62db, // dto LibreChatProbe
     0x234d478e0425, // dto LibreChatProbeResult
     0x88dfc4de566a, // dto LibreChatServerDto
-    0x5252500df9fb, // dto LibreChatSignIn
+    0xccd0c69f053b, // dto LibreChatSetRouting
+    0x0659d43128a8, // dto LibreChatSetRoutingResult
+    0x6ebb1fd833f1, // dto LibreChatSignIn
     0xf465ec9bb83d, // dto LibreChatSignInResult
     0x0b545042b904, // dto LibreChatSsoCompletion
     0xb3117515a1a8, // dto LibreChatSsoPlan
     0xdc3299787ba3, // dto LibreChatSsoProviderDto
-    0x5428ddc3b946, // dto LibreChatSsoStart
+    0xd90f04dcab1d, // dto LibreChatSsoStart
     0x40ecc8f20c5c, // dto LibreChatVerify
     0xef27195931f6, // dto LocationCommand
     0xc80dffb92aae, // dto LocationReport
@@ -33374,7 +33468,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x844025287f40, // dto TurnFailed
     0x5f146770049f, // dto TurnFeedback
     0xb64f29b0df11, // dto TurnFinished
-    0x283eaef5ac47, // dto TurnStarted
+    0x8ea0c53a2438, // dto TurnStarted
     0x9d7cca53db1e, // dto TwoStepChallenge
     0x66e65b3e4c8d, // dto TwoStepCode
     0x95436e0b0e2c, // dto TwoStepResetToken
@@ -33550,6 +33644,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf3aa7dbba99a, // enum HostNamespace
     0x32531e304c97, // enum LibreChatProbeOutcome
     0x08ac1cb66fcf, // enum LibreChatSessionPhase
+    0x181cd63a694a, // enum LibreChatSetRoutingOutcome
     0x7c798a9f3873, // enum LibreChatSignInOutcome
     0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
     0x1ddb857248d1, // enum LocationCommandKind
@@ -33981,6 +34076,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xf989f28ac194, // method librechat.memories.save
     0xf16437deeb83, // method librechat.memories.setEnabled
     0x74d0ef0a0083, // method librechat.probe
+    0x7368be2cce6c, // method librechat.setRouting
     0x8a9de56a5e33, // method librechat.signIn
     0xaeffb862d75d, // method librechat.ssoStart
     0xbf16e07cb86f, // method librechat.verify
@@ -34639,6 +34735,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xabad861e02f0, // name ConduitMethods.librechatMemoriesSetEnabled
     0x19b46fc356a6, // name ConduitMethods.librechatPrefix
     0x11f5e35a6ea9, // name ConduitMethods.librechatProbe
+    0x76f46dad5d0d, // name ConduitMethods.librechatSetRouting
     0xeab3a16711eb, // name ConduitMethods.librechatSignIn
     0x979cf3755078, // name ConduitMethods.librechatSsoStart
     0x566fee939aa4, // name ConduitMethods.librechatVerify

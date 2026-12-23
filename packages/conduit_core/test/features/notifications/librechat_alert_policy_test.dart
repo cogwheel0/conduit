@@ -404,6 +404,9 @@ final class _Delivery implements NotificationDeliveryPort {
 
   @override
   Future<void> cancel(int id, {required String tag}) async {}
+
+  @override
+  Future<bool> ready() async => true;
 }
 
 final class _Sound implements NotificationSoundPort {
