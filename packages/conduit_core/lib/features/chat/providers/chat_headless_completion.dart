@@ -68,7 +68,7 @@ Future<void> runQueuedCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
-    answerId: assistantMessageId,
+    stored: true,
     stillOwned: requireActiveOwner,
   );
   final userSettingsData = turnUserSettings.values;
@@ -482,7 +482,7 @@ Future<void> runHeadlessCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
-    answerId: assistantMessageId,
+    stored: true,
     stillOwned: requireCurrentOwner,
   );
   final userSettingsData = turnUserSettings.values;

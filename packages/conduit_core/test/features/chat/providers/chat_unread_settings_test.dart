@@ -391,14 +391,33 @@ final _withTool = {
   },
 };
 
-/// The same with a terminal switched on, its key along.
-final _withServers = {
+/// A terminal of the account's own that is switched on, its key along.
+final _withTerminal = {
   'ui': {
-    ..._withTool['ui']!,
     'terminalServers': [
-      {'url': _terminal, 'key': 'synthetic-key', 'enabled': true},
+      {
+        'url': _terminal,
+        'key': 'synthetic-key',
+        'enabled': true,
+        'spec_type': 'json',
+        'spec': jsonEncode({
+          'openapi': '3.1.0',
+          'info': {'title': 'Terminal', 'version': '1'},
+          'paths': <String, dynamic>{},
+        }),
+      },
     ],
   },
+};
+final _withServers = {
+  'ui': {..._withTool['ui']!, ..._withTerminal['ui']!},
+};
+
+const _plain = {
+  'ui': {'system': 'Answer briefly.'},
+};
+const _sharing = {
+  'ui': {'system': 'Answer briefly.', 'userLocation': true},
 };
 
 Future<Object?> _unreachable() async => throw StateError('unreachable');
@@ -605,65 +624,171 @@ void main() {
         });
       }
 
-      // The account shares its location in the copy. The server no longer says
-      // so, or can't be asked.
-      for (final (how, read, sent) in [
-        ('hangs', null, false),
-        ('says it is off', false, false),
-        ('says it is on', true, true),
-      ]) {
-        // The settings page may have read it a moment before.
-        for (final age in const [Duration(minutes: 1), Duration.zero]) {
-          test('${sent ? 'takes the location along' : 'leaves the location out'} '
-              'when the read of its settings $how, with a copy '
-              '${age.inSeconds} seconds old', () {
-            onFakeTime(() async {
-              Map<String, dynamic> shares(bool on) => {
-                'ui': {'system': 'Answer briefly.', 'userLocation': on},
+      // What the turn finds at hand tells of something of the person's own:
+      // the copy, a read another turn started, or nothing yet.
+      for (final hand in ['the copy', 'an older read', 'nothing']) {
+        for (final (what, tools, theirs) in [
+          ('nothing', const <String>[], _plain),
+          ('the location', const <String>[], _sharing),
+          ('a tool it names', _picked, _withTool),
+          ('a terminal switched on', const <String>[], _withTerminal),
+        ]) {
+          for (final own in what == 'nothing'
+              ? const ['still says so']
+              : const ['still says so', 'says it is gone', 'fails']) {
+            test('with $what of their own in $hand, when its read $own',
+                () async {
+              final older = Completer<Object?>();
+              final answers = switch (own) {
+                'still says so' => () async => theirs,
+                'says it is gone' => () async => _plain,
+                _ => _unreachable,
               };
               final server = _Server([
-                () => read == null
-                    ? Completer<Object?>().future
-                    : Future.value(shares(read)),
+                if (hand == 'an older read') () => older.future,
+                answers,
+                answers,
               ]);
               final container = await open(turn.messages, server);
+              container.read(selectedToolIdsProvider.notifier).set(tools);
+              final api = container.read(apiServiceProvider)!;
               final cache = container.read(openWebUiUserSettingsCacheProvider);
-              withClock(
-                Clock.fixed(clock.now().subtract(age)),
-                () => cache.remember(
-                  openWebUiSettingsOwnerKey(
-                    container,
-                    container.read(apiServiceProvider),
-                  )!,
-                  shares(true),
-                ),
-              );
+              final owner = openWebUiSettingsOwnerKey(container, api)!;
+              if (hand == 'the copy') cache.remember(owner, theirs);
+              if (hand == 'an older read') {
+                cache
+                    .read(
+                      owner,
+                      first: api.getUserSettings,
+                      again: api.getUserSettings,
+                      current: () => true,
+                    )
+                    .ignore();
+              }
 
-              await Future.any([
-                server.asked.future,
-                turn.run(container, const []),
-              ]);
-              final request = server.completions.single;
-              check(jsonEncode(request['messages'])).contains('Answer briefly.');
-              check(request['variables'])
-                  .isA<Map<String, dynamic>>()['{{USER_LOCATION}}']
-                  .equals(sent ? _place : 'Unknown');
-              check(
-                (container.read(locationServiceProvider) as _Location).lookups,
-              ).equals(sent ? 1 : 0);
+              final run = turn
+                  .run(container, tools)
+                  .then<void>((_) {}, onError: (Object _) {});
+              await pumpEventQueue();
+              older.complete(theirs);
+              // Refused, it asks for nothing: with none of the settings, or
+              // with a server of theirs it would need.
+              final refused =
+                  own == 'fails' &&
+                  (hand == 'nothing' || what != 'the location');
+              await (refused ? run : Future.any([server.asked.future, run]));
+              await pumpEventQueue();
+
+              check(server.completions).length.equals(refused ? 0 : 1);
+              if (!refused) {
+                final request = jsonEncode(server.completions.single);
+                check([
+                  if (request.contains(_place)) 'the location',
+                  if (request.contains('https://tools.example'))
+                    'a tool it names',
+                  if (request.contains('synthetic-key'))
+                    'a terminal switched on',
+                ]).deepEquals([
+                  if (own == 'still says so' && what != 'nothing') what,
+                ]);
+              }
+              // One read more only for what is their own; a stored message
+              // needs none for the rest.
+              final stored = _turns.indexOf(turn) < 3;
+              check(server.settingsReads).equals(
+                (hand == 'an older read' ? 1 : 0) +
+                    switch (what) {
+                      'nothing' =>
+                        hand == 'nothing' || hand == 'the copy' && !stored
+                            ? 1
+                            : 0,
+                      _ => own == 'fails' ? 2 : 1,
+                    },
+              );
             });
-          });
+          }
         }
       }
+
+      test('does not go out without a terminal the settings page brings while '
+          'its own read hangs', () {
+        onFakeTime(() async {
+          final server = _Server([() => Completer<Object?>().future]);
+          final container = await open(turn.messages, server);
+          final cache = container.read(openWebUiUserSettingsCacheProvider);
+          final owner = openWebUiSettingsOwnerKey(
+            container,
+            container.read(apiServiceProvider),
+          )!;
+          cache.remember(owner, _sharing);
+
+          final run = turn
+              .run(container, const [])
+              .then<void>((_) {}, onError: (Object _) {});
+          await pumpEventQueue();
+          check(server.settingsReads).equals(1);
+          cache.remember(owner, _withTerminal);
+          await run;
+
+          check(server.completions).isEmpty();
+        });
+      });
+
+      test('waits longer than for a copy when it names a tool', () {
+        onFakeTime(() async {
+          final server = _Server([
+            () => Future.delayed(const Duration(seconds: 5), () => _withTool),
+          ]);
+          final container = await open(turn.messages, server);
+          container.read(selectedToolIdsProvider.notifier).set(_picked);
+          container
+              .read(openWebUiUserSettingsCacheProvider)
+              .remember(
+                openWebUiSettingsOwnerKey(
+                  container,
+                  container.read(apiServiceProvider),
+                )!,
+                _withTool,
+              );
+
+          await Future.any([server.asked.future, turn.run(container, _picked)]);
+          check(
+            jsonEncode(server.completions.single),
+          ).contains('https://tools.example');
+        });
+      });
+
+      test('leaves the location out when its read hangs', () {
+        onFakeTime(() async {
+          final server = _Server([() => Completer<Object?>().future]);
+          final container = await open(turn.messages, server);
+          container
+              .read(openWebUiUserSettingsCacheProvider)
+              .remember(
+                openWebUiSettingsOwnerKey(
+                  container,
+                  container.read(apiServiceProvider),
+                )!,
+                _sharing,
+              );
+
+          await Future.any([server.asked.future, turn.run(container, const [])]);
+          final request = server.completions.single;
+          check(jsonEncode(request['messages'])).contains('Answer briefly.');
+          check(request['variables'])
+              .isA<Map<String, dynamic>>()['{{USER_LOCATION}}']
+              .equals('Unknown');
+          check(
+            (container.read(locationServiceProvider) as _Location).lookups,
+          ).equals(0);
+        });
+      });
 
       for (final before in [false, true]) {
         test('takes no personal connection along that is '
             '${before ? 'forbidden' : 'allowed'} only once its settings are '
             'read', () async {
-          final server = _Server([
-            for (var i = 0; i < 2; i++)
-              before ? () async => _withServers : _unreachable,
-          ]);
+          final server = _Server([() async => _withServers]);
           late final ProviderContainer container;
           container = await open(
             turn.messages,
@@ -673,17 +798,6 @@ void main() {
           );
           container.read(_allowed.notifier).set(before);
           container.read(selectedToolIdsProvider.notifier).set(_picked);
-          // Both in the copy may have been removed since.
-          container
-              .read(openWebUiUserSettingsCacheProvider)
-              .remember(
-                openWebUiSettingsOwnerKey(
-                  container,
-                  container.read(apiServiceProvider),
-                )!,
-                _withServers,
-              );
-
           await Future.any([server.asked.future, turn.run(container, _picked)]);
           await pumpEventQueue();
           check(container.read(personalConnectionsOfferedProvider))

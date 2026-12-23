@@ -277,6 +277,7 @@ void main() {
       owui.chats.seed(chatId, userId: 'user-ada');
       // None is answered once the message is stored.
       owui
+        ..settingsAsked = Completer<void>()
         ..settingsPass =
             (() => !'${owui.chats.stored[chatId]}'.contains('Milk?'))
         ..holdSettings = Completer<void>();
@@ -288,6 +289,7 @@ void main() {
       );
 
       expect(owui.chats.completions, hasLength(1));
+      expect(owui.settingsAsked.isCompleted, isFalse);
     });
 
     for (final (atOutbox, where) in const [

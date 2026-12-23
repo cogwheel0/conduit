@@ -68,6 +68,8 @@ Future<void> _generateVoiceChatMetadata(
       first: () => send(
         (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
       ),
+      stored: true,
+      takesNothing: true,
     );
     final tasks = userSettings.backgroundTasks(shouldGenerateTitle: true);
     final messages = [

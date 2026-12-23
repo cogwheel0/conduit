@@ -190,17 +190,21 @@ final class _TurnUserSettings {
   _TurnUserSettings._(
     this.values,
     this._reason, {
-    required this.kept,
+    required this.own,
     required this.personalConnections,
   });
 
   /// Those the account's turns go by ([OpenWebUiUserSettingsCache.read]), read
   /// with [first], or as [session] (the one signed in now, when none is given)
-  /// through the client in use by then. A turn whose [toolIds] or [terminalId]
-  /// name a personal connection goes by no copy, which may hold one that was
-  /// removed since; nor does any with a terminal of the account's own switched
-  /// on, which goes along unasked. [answerId] tells when the message was sent,
-  /// for a turn that was stored first.
+  /// through the client in use by then. [stored] is a turn the outbox sends.
+  ///
+  /// Something of the person's own may go along: their location, a tool server
+  /// or a terminal the turn names in [toolIds] or [terminalId], a terminal of
+  /// theirs that is switched on. Only a read this turn started says so, as it
+  /// may have been switched off or removed elsewhere since any other
+  /// ([forTheirOwn]). Without one the turn leaves the location out, and is
+  /// refused where it needs a server of theirs. A turn that [takesNothing] of
+  /// it needs none.
   ///
   /// Throws [ChatSettingsUnread] when they can't be had, or what keeps the
   /// server out of reach ([_outOfReach]), once [stillOwned] has had its say
@@ -212,7 +216,8 @@ final class _TurnUserSettings {
     required Future<Map<String, dynamic>> Function() first,
     Iterable<String> toolIds = const <String>[],
     String? terminalId,
-    String? answerId,
+    bool stored = false,
+    bool takesNothing = false,
     void Function()? stillOwned,
     bool refusesLater = false,
   }) async {
@@ -226,27 +231,47 @@ final class _TurnUserSettings {
     final ownerKey = owner();
     final cache = account.read(openWebUiUserSettingsCacheProvider);
     final personalConnections = _personalConnectionsAvailable(ref);
+    Future<OpenWebUiTurnSettingsRead?> ask({
+      bool own = false,
+      bool needed = false,
+    }) => cache.read(
+      ownerKey,
+      first: first,
+      again: () => sendAuthorizedInOpenWebUiSession(
+        account,
+        asked,
+        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
+      ),
+      current: () => owner() == ownerKey,
+      stored: stored,
+      own: own,
+      needed: needed,
+    );
+    bool takesServer(Map<String, dynamic>? settings) =>
+        personalConnections &&
+        (_namesPersonalConnection(toolIds, terminalId) ||
+            _filterEnabledDirectTerminalServers(
+              _extractConfiguredTerminalServers(settings),
+            ).isNotEmpty);
+    bool takesOwn(Map<String, dynamic>? settings) =>
+        !takesNothing &&
+        (takesServer(settings) || _sharesLocation(settings));
     OpenWebUiTurnSettingsRead? answer;
     Object? failure;
     try {
-      answer = await cache.read(
-        ownerKey,
-        first: first,
-        again: () => sendAuthorizedInOpenWebUiSession(
-          account,
-          asked,
-          (api, authSnapshot) =>
-              api.getUserSettings(authSnapshot: authSnapshot),
-        ),
-        current: () => owner() == ownerKey,
-        answerId: answerId,
-        fresh:
-            personalConnections &&
-            (_namesPersonalConnection(toolIds, terminalId) ||
-                _filterEnabledDirectTerminalServers(
-                  _extractConfiguredTerminalServers(cache.copyFor(ownerKey)),
-                ).isNotEmpty),
-      );
+      var known = cache.copyFor(ownerKey);
+      if (!takesOwn(known)) {
+        answer = await ask();
+        known = answer?.settings;
+      }
+      if (answer?.own != true && takesOwn(known)) {
+        answer = null;
+        final read = await ask(own: true, needed: takesServer(known));
+        // The copy left at the end may be the first to tell of a terminal.
+        if (read != null && (read.own || !takesServer(read.settings))) {
+          answer = read;
+        }
+      }
     } catch (error) {
       failure = error;
     }
@@ -254,7 +279,7 @@ final class _TurnUserSettings {
     final settings = _TurnUserSettings._(
       answer?.settings,
       answer == null ? _outOfReach(account, failure) : null,
-      kept: answer?.kept ?? false,
+      own: answer?.own ?? false,
       personalConnections: personalConnections,
     );
     if (!refusesLater) settings.require();
@@ -264,12 +289,12 @@ final class _TurnUserSettings {
   /// Null only before a [require] still to come.
   final Map<String, dynamic>? values;
 
-  /// Whether [values] are only a copy from an earlier read.
-  final bool kept;
+  /// Whether a read this turn started brought [values].
+  final bool own;
 
-  /// What says whether the turn may take the location along: never a copy, as
-  /// sharing it may have been switched off elsewhere since. Null shares none.
-  Map<String, dynamic>? get forLocation => kept ? null : values;
+  /// What says whether anything of the person's own goes along ([read]). Null
+  /// takes nothing.
+  Map<String, dynamic>? get forTheirOwn => own ? values : null;
 
   /// Whether personal connections counted as the settings were read. Allowed
   /// only since, they are for the next turn: [values] may be a copy that holds
@@ -531,7 +556,7 @@ Future<Map<String, dynamic>> _buildOpenWebUiPromptVariablesForRequest(
     final locationService = ref.read(locationServiceProvider);
     final api = ref.read(apiServiceProvider);
     userLocation = await locationService.resolveLocationForRequest(
-      turn?.forLocation,
+      turn?.forTheirOwn,
       api: api,
       prompts: prompts,
     );
@@ -647,6 +672,12 @@ List<Map<String, dynamic>>? _extractTopLevelRequestFiles(
 bool _isDirectServerToolSelection(String id) {
   return id.startsWith('direct_server:') ||
       id.startsWith(kDirectMcpToolIdPrefix);
+}
+
+/// Whether [settings] share a location: the device's, or a place typed in.
+bool _sharesLocation(Map<String, dynamic>? settings) {
+  final setting = extractUserLocationSetting(settings);
+  return setting.autoRefreshEnabled || setting.legacyLocation != null;
 }
 
 /// Whether a turn picked a tool server or a terminal of the account's own. A
@@ -770,12 +801,13 @@ Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
   try {
     // Their specs are not fetched either: an unreachable server would only
     // hold the request up.
+    final userSettings = turn?.forTheirOwn;
     if (turn == null ||
+        userSettings == null ||
         !turn.personalConnections ||
         !_personalConnectionsAvailable(ref)) {
       return null;
     }
-    final userSettings = turn.values;
     final configuredToolServers = _extractConfiguredToolServers(userSettings);
     final unresolved = resolvePersonalToolSelections(
       configuredToolServers,

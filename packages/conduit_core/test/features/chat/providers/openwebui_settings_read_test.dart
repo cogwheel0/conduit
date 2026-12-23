@@ -65,8 +65,8 @@ class _Server {
   final hanging = <Completer<Map<String, dynamic>>>[];
   int reads = 0;
 
-  /// Whether the last turn got only what was kept for it.
-  bool? kept;
+  /// Whether the last turn got what a read of its own brought.
+  bool? own;
 
   Future<Map<String, dynamic>> read() async {
     if (reads < answers.length) {
@@ -92,9 +92,10 @@ void main() {
       OpenWebUiUserSettingsCache cache,
       ({Map<String, dynamic>? settings, int seconds})? Function() Function({
         String owner,
-        bool fresh,
+        bool stored,
+        bool own,
+        bool needed,
         bool brief,
-        String? answerId,
       })
       turn,
     )
@@ -105,9 +106,10 @@ void main() {
       final cache = OpenWebUiUserSettingsCache();
       body(time, server, cache, ({
         owner = _account,
-        fresh = false,
+        stored = false,
+        own = false,
+        needed = false,
         brief = false,
-        answerId,
       }) {
         final asked = time.elapsed;
         ({Map<String, dynamic>? settings, int seconds})? got;
@@ -117,12 +119,13 @@ void main() {
               first: server.read,
               again: server.read,
               current: () => true,
-              fresh: fresh,
+              stored: stored,
+              own: own,
+              needed: needed,
               brief: brief,
-              answerId: answerId,
             )
             .then((answer) {
-              server.kept = answer?.kept;
+              server.own = answer?.own;
               return answer?.settings;
             }, onError: (_) => null)
             .then(
@@ -166,7 +169,7 @@ void main() {
     onTime('is waited for 10 seconds by a turn that takes no copy',
         _Server.new, (time, server, cache, turn) {
       cache.remember(_account, _settings);
-      final got = turn(fresh: true);
+      final got = turn(own: true, needed: true);
       time.elapse(const Duration(seconds: 10));
       check(got()).equals((settings: null, seconds: 10));
     });
@@ -224,7 +227,7 @@ void main() {
       final kept = turn(brief: true);
       time.elapse(const Duration(seconds: 3));
       check(kept()).equals((settings: _settings, seconds: 3));
-      check(server.kept).equals(true);
+      check(server.own).equals(false);
     });
 
     onTime('still gives the copy when it answers late', _Server.new,
@@ -588,17 +591,15 @@ void main() {
       check(server.reads).equals(0);
     });
 
-    for (final fresh in [false, true]) {
-      onTime('serves a turn ${fresh ? 'that takes no copy ' : ''}at once when '
-          'the settings page reads it meanwhile', _Server.new,
-          (time, server, cache, turn) {
-        final got = turn(fresh: fresh);
-        time.elapse(const Duration(seconds: 1));
-        cache.remember(_account, _newer);
-        time.flushMicrotasks();
-        check(got()).equals((settings: _newer, seconds: 1));
-      });
-    }
+    onTime('serves a turn at once when the settings page reads it meanwhile',
+        _Server.new, (time, server, cache, turn) {
+      final got = turn();
+      time.elapse(const Duration(seconds: 1));
+      cache.remember(_account, _newer);
+      time.flushMicrotasks();
+      check(got()).equals((settings: _newer, seconds: 1));
+      check(server.own).equals(false);
+    });
 
     onTime('serves a turn whose own read is older', _Server.new,
         (time, server, cache, turn) {
@@ -610,59 +611,60 @@ void main() {
     });
   });
 
-  group('what a read brought counts by when the message was sent', () {
-    for (final fresh in [false, true]) {
-      onTime('stored and sent, however far apart, it reads once'
-          '${fresh ? ', also when it takes nothing older' : ''}; sent again, '
-          'once more', () => _Server([_settings, _newer]),
-          (time, server, cache, turn) {
-        cache.noteSent('answer');
-        turn(brief: true, answerId: 'answer');
-        time.elapse(const Duration(minutes: 20));
-        final sending = turn(answerId: 'answer', fresh: fresh);
-        check(sending()).equals((settings: _settings, seconds: 0));
-        check(server.kept).equals(false);
-        check(server.reads).equals(1);
+  group('a message that was stored', () {
+    onTime('goes by the copy at once, however old', _Server.new,
+        (time, server, cache, turn) {
+      cache.remember(_account, _settings);
+      time.elapse(const Duration(minutes: 20));
+      check(turn(stored: true)()).equals((settings: _settings, seconds: 0));
+      check(server.own).equals(false);
+      check(server.reads).equals(0);
+    });
 
-        check(turn(answerId: 'answer', fresh: fresh)()?.settings)
-            .equals(_newer);
+    onTime('shares a read when there is none, which is the own of whoever '
+        'started it', () => _Server(), (time, server, cache, turn) {
+      final first = turn(stored: true);
+      final second = turn(stored: true);
+      check(server.reads).equals(1);
+      server.hanging.single.complete(_settings);
+      time.flushMicrotasks();
+      check(first()?.settings).equals(_settings);
+      check(second()?.settings).equals(_settings);
+      check(server.own).equals(false);
+    });
+  });
+
+  group('a read of the turn\'s own', () {
+    for (final needed in [false, true]) {
+      onTime('joins none under way and takes nothing another one brings'
+          '${needed ? ', nor the copy in the end' : '; in the end, the copy'}',
+          _Server.new, (time, server, cache, turn) {
+        turn();
+        cache.remember(_account, _settings);
+        final got = turn(own: true, needed: needed);
         check(server.reads).equals(2);
+        time.elapse(const Duration(seconds: 1));
+        cache.remember(_account, _newer);
+        server.hanging.first.complete(_settings);
+        time.elapse(const Duration(milliseconds: 1900));
+        check(got()).isNull();
+        time.elapse(const Duration(seconds: 8));
+        check(got()).equals(
+          needed
+              ? (settings: null, seconds: 10)
+              : (settings: _newer, seconds: 3),
+        );
+        if (!needed) check(server.own).equals(false);
+      });
+
+      onTime('is what the turn gets when it answers${needed ? ', needed' : ''}',
+          () => _Server([_newer]), (time, server, cache, turn) {
+        cache.remember(_account, _settings);
+        check(turn(own: true, needed: needed)())
+            .equals((settings: _newer, seconds: 0));
+        check(server.own).equals(true);
       });
     }
-
-    onTime('the settings page\'s read of a moment before is not the '
-        'message\'s', _Server.new, (time, server, cache, turn) {
-      cache.remember(_account, _settings);
-      cache.noteSent('answer');
-      final got = turn(answerId: 'answer');
-      check(server.reads).equals(1);
-      time.elapse(const Duration(seconds: 3));
-      check(got()).equals((settings: _settings, seconds: 3));
-      check(server.kept).equals(true);
-    });
-
-    onTime('a message whose time is not known reads for itself',
-        () => _Server([_newer]), (time, server, cache, turn) {
-      cache.remember(_account, _settings);
-      check(turn(answerId: 'from before a restart')())
-          .equals((settings: _newer, seconds: 0));
-      check(server.kept).equals(false);
-    });
-
-    onTime('one that takes nothing older joins no read from before it, nor '
-        'what the settings page read by then', _Server.new,
-        (time, server, cache, turn) {
-      turn();
-      time.elapse(const Duration(seconds: 1));
-      cache.remember(_account, _settings);
-      final got = turn(fresh: true);
-      check(got()).isNull();
-      check(server.reads).equals(2);
-      server.hanging.last.complete(_newer);
-      time.flushMicrotasks();
-      check(got()).equals((settings: _newer, seconds: 0));
-      check(server.kept).equals(false);
-    });
   });
 
   onTime('a read serves no turn asked for later', () => _Server([_settings]),
