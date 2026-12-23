@@ -13,7 +13,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
 import 'src/protocol_source.dart';
-import 'src/protocol_version.dart';
+import 'src/wire_entries.dart';
 
 /// Written by hand in the package (`RpcError.swift`), which the generated
 /// code refers to by the same name.
@@ -32,7 +32,7 @@ void main(List<String> args) {
     Directory('${package.path}/lib/src'),
     handWritten: _handWritten,
   );
-  if (!syncProtocolVersion(package, protocolVersionOf(source), check: check)) {
+  if (!syncWireEntries(repo, source, check: check)) {
     exitCode = 1;
   }
   final swift = SwiftEmitter(source).emit();
@@ -111,7 +111,6 @@ final class SwiftEmitter {
         throw GeneratorError('${def.name}: a name the Swift code relies on');
       }
     }
-    _emitVersion();
     for (final item in source.declarations) {
       switch (item) {
         case EnumDef():
@@ -159,14 +158,6 @@ final class SwiftEmitter {
     for (final line in lines.sublist(start, end)) {
       _out.writeln(line.isEmpty ? '$indent///' : '$indent/// $line');
     }
-  }
-
-  void _emitVersion() {
-    final version = protocolVersionOf(source);
-    _docs(source.topDocs['kConduitProtocolVersion']!);
-    _out
-      ..writeln('public let protocolVersion = ${_str(version)}')
-      ..writeln();
   }
 
   // Enums ------------------------------------------------------------------

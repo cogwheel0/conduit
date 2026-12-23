@@ -7,21 +7,6 @@ use std::collections::BTreeMap;
 
 use crate::{EventSpec, MethodSpec};
 
-/// The wire contract's fingerprint, shared by a host and its client.
-///
-/// The handshake requires *strict equality*: the two are built and shipped
-/// from the same commit, so a mismatch means a stale binary is running and
-/// the only safe move is to refuse the connection. It has no order: two
-/// values are the same contract or they are not.
-///
-/// Never edited by hand. The package's tools (`tool/dump_goldens.dart`,
-/// `tool/generate_rust.dart`, `tool/generate_swift.dart`) each write it from
-/// the wire schema: every DTO's keys, types and defaults, the enums' values,
-/// the method and event tables, and the names and routes. A test compares it
-/// with the source, so neither side of a merge conflict on it is right: take
-/// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-b744b3c9bb10";
-
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
 /// knowledge bases, prompts, tools and skills.

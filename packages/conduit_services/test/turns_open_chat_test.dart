@@ -269,7 +269,7 @@ void main() {
     });
     await client.sendRequest(
       ConduitMethods.systemHandshake,
-      const HandshakeRequest(
+      HandshakeRequest(
         protocolVersion: kConduitProtocolVersion,
         clientName: 'test',
         clientVersion: '0.0.0',
@@ -1707,7 +1707,7 @@ void main() {
       });
       await client.sendRequest(
         ConduitMethods.systemHandshake,
-        const HandshakeRequest(
+        HandshakeRequest(
           protocolVersion: kConduitProtocolVersion,
           clientName: 'test',
           clientVersion: '0.0.0',

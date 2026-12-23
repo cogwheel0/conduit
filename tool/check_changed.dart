@@ -565,7 +565,8 @@ Plan planChecks(
   if (any(
     (path) =>
         path.startsWith('packages/conduit_protocol/') ||
-        path == 'desktop/crates/protocol/src/generated.rs',
+        path == 'desktop/crates/protocol/src/generated.rs' ||
+        path == 'desktop/crates/protocol/src/wire_entries.rs',
   )) {
     steps.add(
       const Step(

@@ -46,6 +46,8 @@ mod error;
 mod generated;
 mod rpc;
 mod transport;
+mod version;
+mod wire_entries;
 
 pub use error::RpcError;
 pub use generated::*;
@@ -54,6 +56,7 @@ pub use rpc::{
     Response, RpcMethod,
 };
 pub use transport::{APP_ORIGIN, EVENT_NOTIFICATION, SUBPROTOCOL, routes, subprotocols};
+pub use version::PROTOCOL_VERSION;
 
 impl TryFrom<EventEnvelope> for Event {
     type Error = serde_json::Error;

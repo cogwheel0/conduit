@@ -201,6 +201,8 @@ void main() {
     final desktop = _plan(['desktop/crates/protocol/src/generated.rs']);
     check(_names(desktop))
         .deepEquals(['Protocol Rust types', 'Desktop format', 'Desktop build']);
+    check(_names(_plan(['desktop/crates/protocol/src/wire_entries.rs'])))
+        .contains('Protocol Rust types');
     check(desktop.steps.every((step) => step.optional)).isTrue();
     check(desktop.leftToCi).deepEquals([
       'Desktop workflow (cargo tests, builds and the generated code)',

@@ -3,15 +3,15 @@ library;
 
 import 'dart:io';
 
-import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_protocol/src/generated/wire_entries.dart';
+import 'package:conduit_protocol/src/protocol_version.dart';
 import 'package:test/test.dart';
 
 import '../tool/src/protocol_source.dart';
-import '../tool/src/protocol_version.dart';
+import '../tool/src/wire_entries.dart';
 
 /// A protocol small enough to read, with one of each thing the wire carries.
 const String _schema = r'''
-const String kConduitProtocolVersion = 'wire-000000000000';
 const int kPageSize = 20;
 const int kNotFound = -404;
 
@@ -83,16 +83,53 @@ abstract final class ConduitEventSpecs {
 ''';
 
 void main() {
-  test('kConduitProtocolVersion is what the wire schema gives', () {
+  test('the wire entries are what the wire schema gives, in every language', () {
+    final tables = wireEntryTables(
+      wireEntriesOf(ProtocolSource.read(Directory('lib/src'))),
+    );
+    for (final MapEntry(key: path, value: table) in tables.entries) {
+      expect(
+        File('../../$path').readAsStringSync() == table,
+        isTrue,
+        reason: '$path is stale: run $regenerateCommands.',
+      );
+    }
+  });
+
+  // The same sums as in Rust's version.rs and Swift's ProtocolVersionTests.
+  test('entries add up to the low 48 bits, as twelve hex digits', () {
+    expect(protocolVersionOf([]), 'wire-000000000000');
+    expect(protocolVersionOf([0xffffffffffff, 0xabc]), 'wire-000000000abb');
+    expect(protocolVersionOf([0x0123456789ab, 1]), 'wire-0123456789ac');
+  });
+
+  test('one changed entry changes the version', () {
+    final entries = wireEntries.values.toList();
+    expect(protocolVersionOf(entries), kConduitProtocolVersion);
+    entries[0] ^= 1;
+    expect(protocolVersionOf(entries), isNot(kConduitProtocolVersion));
+  });
+
+  test('two changes to different entries move the version independently', () {
+    int sum(Map<String, int> entries) => entries.values.fold(0, (a, b) => a + b);
+    Map<String, int> of(String schema) {
+      final dir = Directory.systemTemp.createTempSync('protocol_version');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      File('${dir.path}/schema.dart').writeAsStringSync(schema);
+      return wireEntriesOf(ProtocolSource.read(dir));
+    }
+
+    String one(String s) => s.replaceFirst('String? title', 'int? title');
+    String two(String s) => s.replaceFirst('kPageSize) int', '50) int');
+    final base = of(_schema);
+    final changed = <String>{
+      for (final MapEntry(:key, :value) in of(two(one(_schema))).entries)
+        if (base[key] != value) key,
+    };
+    expect(changed, <String>{'dto Note', 'dto NoteQuery'});
     expect(
-      kConduitProtocolVersion,
-      protocolVersionOf(ProtocolSource.read(Directory('lib/src'))),
-      reason:
-          'lib/src/protocol_version.dart is stale. It is never edited by '
-          'hand, and neither side of a merge conflict on it is right: run '
-          '`dart tool/dump_goldens.dart`, '
-          '`dart tool/generate_rust.dart` and '
-          '`dart tool/generate_swift.dart`, which write it.',
+      sum(of(two(one(_schema)))) - sum(of(one(_schema))),
+      sum(of(two(_schema))) - sum(base),
     );
   });
 
@@ -104,7 +141,9 @@ void main() {
 
     String versionOf(String schema) {
       File('${dir.path}/schema.dart').writeAsStringSync(schema);
-      return protocolVersionOf(ProtocolSource.read(dir));
+      return protocolVersionOf(
+        wireEntriesOf(ProtocolSource.read(dir)).values,
+      );
     }
 
     String edited(String from, String to) {
@@ -193,7 +232,6 @@ void main() {
         r"file(String id) => '/files/$id'",
         r"file(String files) => '/files/$files'",
       ),
-      'the version itself': ('wire-000000000000', 'wire-111111111111'),
     };
     test('moves with a route written as a block', () {
       String block(String path) => edited(
@@ -208,21 +246,5 @@ void main() {
         expect(versionOf(edited(from, to)), versionOf(_schema));
       });
     }
-  });
-
-  test('the version is written over the old one and nothing else', () {
-    const file =
-        '/// Docs.\n'
-        "const String kConduitProtocolVersion = '1.136.0';\n"
-        '\n'
-        "const String kConduitSubprotocol = 'conduit.v1';\n";
-    expect(
-      withProtocolVersion(file, 'wire-0123456789ab'),
-      file.replaceFirst('1.136.0', 'wire-0123456789ab'),
-    );
-    expect(
-      () => withProtocolVersion('const int other = 1;\n', 'wire-0123456789ab'),
-      throwsA(isA<GeneratorError>()),
-    );
   });
 }
