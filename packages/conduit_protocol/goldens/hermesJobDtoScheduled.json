@@ -22,6 +22,7 @@
   "lastDeliveryError": "no home channel",
   "catchUp": "runOnce",
   "running": true,
+  "runId": "exec-1",
   "stopping": true,
   "lastCancelReason": "Stopped by the user",
   "deliveryKnown": true

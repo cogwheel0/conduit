@@ -4621,6 +4621,13 @@ const Map<String, String> protocolGoldens = <String, String>{
   "connection": "0a1b2c3d:2"
 }''',
 
+  'hermesJobStop': r'''
+{
+  "id": "j1",
+  "run": "exec-1",
+  "connection": "0a1b2c3d:2"
+}''',
+
   'hermesSignInRequest': r'''
 {
   "connection": "0a1b2c3d:2"
@@ -5188,6 +5195,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "lastDeliveryError": "no home channel",
   "catchUp": "runOnce",
   "running": true,
+  "runId": "exec-1",
   "stopping": true,
   "lastCancelReason": "Stopped by the user",
   "deliveryKnown": true
