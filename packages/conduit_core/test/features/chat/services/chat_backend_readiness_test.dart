@@ -8,9 +8,11 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -656,6 +658,10 @@ void main() {
       return container;
     }
 
+    void attach(ProviderContainer container) => container
+        .read(contextAttachmentsProvider.notifier)
+        .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
+
     // Access is open already, as when the account's database is reopened and
     // what closed it is not done yet.
     void opens(ProviderContainer container) =>
@@ -700,16 +706,72 @@ void main() {
             .read(activeConversationProvider.notifier)
             .set(_nativeHermesChat()),
       ),
+      ('a page is attached', attach),
     ]) {
       test('goes nowhere when $what meanwhile', () async {
         final container = await signingIn();
+        attach(container);
         final sent = durableSend(container, 'Any herons?', null);
         final refused = check(sent).throws<ChatSendNotSent>();
         await pumpEventQueue();
         change(container);
+        final attached = container.read(contextAttachmentsProvider);
         opens(container);
         await refused;
         check(await store.select(store.outboxOps).get()).isEmpty();
+        check(container.read(contextAttachmentsProvider)).equals(attached);
+      });
+    }
+
+    // Every way in but the page's own, which has its tests there.
+    for (final (what, wait, refuses) in <(
+      String,
+      Future<void>? Function(ProviderContainer),
+      bool,
+    )>[
+      ('a spoken turn', (c) => c.read(chatVoiceSendProvider)(c, 'Hi'), true),
+      (
+        'an edit sent again',
+        (c) {
+          c.read(chatMessagesProvider.notifier).setMessages([
+            ChatMessage(
+              id: 'q1',
+              role: 'user',
+              content: 'Any herons?',
+              timestamp: DateTime(2026),
+            ),
+          ]);
+          return resendEditedUserMessage(
+            c,
+            messageId: 'q1',
+            newText: 'Any egrets?',
+          );
+        },
+        true,
+      ),
+      (
+        'Regenerate, which takes none,',
+        (c) => requireChatBackendReady(
+          c,
+          _openWebUiModel,
+          openChatDecides: true,
+        ),
+        false,
+      ),
+    ]) {
+      test('$what ${refuses ? 'goes nowhere' : 'goes on'} when a page is '
+          'attached meanwhile', () async {
+        final container = await signingIn();
+        final waiting = wait(container)!;
+        final ended = refuses
+            ? check(waiting).throws<ChatSendNotSent>()
+            : waiting;
+        await pumpEventQueue();
+        attach(container);
+        opens(container);
+        await ended;
+        check(await store.select(store.outboxOps).get()).isEmpty();
+        check(container.read(contextAttachmentsProvider)).length.equals(1);
       });
     }
 

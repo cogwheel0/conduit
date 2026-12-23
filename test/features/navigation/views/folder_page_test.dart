@@ -860,48 +860,63 @@ void main() {
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.
-  testWidgets('a composer send waiting for a model starts nothing once '
-      'another account signs in', (tester) async {
-    final originalErrorWidgetBuilder = ErrorWidget.builder;
-    final originalFlutterErrorOnError = FlutterError.onError;
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      ErrorWidget.builder = originalErrorWidgetBuilder;
-      FlutterError.onError = originalFlutterErrorOnError;
+  for (final (what, change) in <(String, void Function(ProviderContainer))>[
+    (
+      'another account signs in',
+      (container) => container.read(_epochProvider.notifier).rotate(),
+    ),
+    (
+      'a page is attached',
+      (container) => container
+          .read(contextAttachmentsProvider.notifier)
+          .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: ''),
+    ),
+  ]) {
+    testWidgets('a composer send waiting for a model starts nothing once '
+        '$what', (tester) async {
+      final originalErrorWidgetBuilder = ErrorWidget.builder;
+      final originalFlutterErrorOnError = FlutterError.onError;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        ErrorWidget.builder = originalErrorWidgetBuilder;
+        FlutterError.onError = originalFlutterErrorOnError;
+      });
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final defaultModel = Completer<Model?>();
+      final container = _createContainer(
+        folders: const [Folder(id: 'work', name: 'Work')],
+        api: _ProjectApi(null, const {}),
+        isAuthenticated: true,
+        database: db,
+        modelPicked: false,
+        extraOverrides: [
+          defaultModelProvider.overrideWith((ref) => defaultModel.future),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_epochProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(_buildHarnessFromContainer(container));
+      await tester.pump();
+
+      final composer = tester.widget<ModernChatInput>(
+        find.byType(ModernChatInput),
+      );
+      final sending = composer.onSendMessage('Folder draft') as Future<Object?>;
+      unawaited(sending);
+      change(container);
+      defaultModel.complete(const Model(id: 'model-1', name: 'Model 1'));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      }
+
+      expect(container.read(chatMessagesProvider), isEmpty);
+      expect(find.byType(FolderPage), findsOneWidget);
     });
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final defaultModel = Completer<Model?>();
-    final container = _createContainer(
-      folders: const [Folder(id: 'work', name: 'Work')],
-      isAuthenticated: true,
-      database: db,
-      modelPicked: false,
-      extraOverrides: [
-        defaultModelProvider.overrideWith((ref) => defaultModel.future),
-        openWebUiAuthSessionEpochProvider.overrideWith(
-          (ref) => ref.watch(_epochProvider),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    await tester.pumpWidget(_buildHarnessFromContainer(container));
-    await tester.pump();
-
-    final composer = tester.widget<ModernChatInput>(
-      find.byType(ModernChatInput),
-    );
-    final sending = composer.onSendMessage('Folder draft') as Future<Object?>;
-    container.read(_epochProvider.notifier).rotate();
-    defaultModel.complete(null);
-    await tester.runAsync(() => sending);
-    await tester.pumpAndSettle();
-
-    final chats = await tester.runAsync(
-      () => db.chatsDao.watchChatList().first,
-    );
-    expect(chats!.where((chat) => chat.id.startsWith('local:')), isEmpty);
-  });
+  }
 
   testWidgets(
     'folder Direct send commits draft and retires attachments when turn starts',

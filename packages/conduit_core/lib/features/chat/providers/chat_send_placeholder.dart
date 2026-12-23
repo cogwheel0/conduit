@@ -423,17 +423,30 @@ Future<void> durableSend(
   /// tray: a stored one given [contextAttachments], or a LibreChat one.
   void Function(List<ChatContextAttachment> taken)? onContextTaken,
 
+  /// Who asked for the send, named before the caller waited on anything: the
+  /// notes and pages it takes from the tray are those there then, or it is
+  /// refused. Null names them as the send begins, which is enough for a caller
+  /// that did not wait.
+  ChatSendOwner? askedBy,
+
   /// This message's files as [prepareHermesTurn] read them. A Hermes turn
   /// over another connection is refused; any other send ignores it.
   PreparedHermesTurn? preparedHermesTurn,
 }) => _whileNewChatSettingsTaken(ref, () async {
+  final asked = askedBy ?? captureChatSendOwner(ref);
+  // A host that checks what is taken itself gives its own reason.
+  final onTaken =
+      onContextTaken ??
+      (_) {
+        if (chatSendTrayIsCurrent(ref, asked)) return;
+        throw ChatSendNotSent('Not sent: what it takes along changed.');
+      };
   // Before anything below is read, for a caller that has not asked itself.
   if (ref.read(selectedModelProvider) case final Model model) {
     final store = accountStoreForTurn(
       ref,
       model,
       conversation: ref.read(activeConversationProvider),
-      tray: contextAttachments == null && onContextTaken == null,
     );
     if (store != null) await store;
   }
@@ -463,7 +476,7 @@ Future<void> durableSend(
       sentStates,
       true,
       filesHermesConnection,
-      onContextTaken,
+      onTaken,
       filesModelId,
       contextAttachments,
       preparedHermesTurn,
@@ -591,7 +604,7 @@ Future<void> durableSend(
   final sentContextAttachments =
       contextAttachments ??
       ref.read(contextAttachmentsProvider) as List<ChatContextAttachment>;
-  if (contextAttachments == null) onContextTaken?.call(sentContextAttachments);
+  if (contextAttachments == null) onTaken(sentContextAttachments);
   final contextFiles = _contextAttachmentsToFiles(sentContextAttachments);
   final attachmentIds = attachments;
   final userMessage = _withUserVoice(

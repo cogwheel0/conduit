@@ -300,6 +300,7 @@ Future<bool> resendEditedUserMessage(
   // chat's connection offer, then the answering backend), so a refusal
   // leaves the transcript as it was.
   bool closed() => isStillCurrent != null && !isStillCurrent();
+  final asked = captureChatSendOwner(ref);
   final prepared = prepareChatTurnBackend(ref);
   if (prepared != null) {
     try {
@@ -311,6 +312,10 @@ Future<bool> resendEditedUserMessage(
     }
   }
   if (closed()) throw const ChatViewClosedException();
+  // Sent again it takes the composer's notes and pages, as any send does.
+  if (!chatSendTrayIsCurrent(ref, asked)) {
+    throw ChatSendNotSent('Not sent: what it takes along changed.');
+  }
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
   if (nothingToDo(messages)) return false;
   final index = indexOfMessageId(messages, messageId);
@@ -373,6 +378,7 @@ Future<bool> resendEditedUserMessage(
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
       backendPrepared: true,
+      askedBy: asked,
       mayBeHeld: false,
     );
     requireEditTaken(ref, cut);

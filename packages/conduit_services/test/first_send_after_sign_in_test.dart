@@ -11,8 +11,7 @@ import 'package:conduit_core/database/database_provider.dart'
         openWebUiDatabasePurgeProvider;
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show ChatSendNotSent, chatMessagesProvider, durableSend, startNewChat;
-import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+    show chatMessagesProvider, startNewChat;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -221,24 +220,6 @@ void main() {
     );
     expect(app.read(chatMessagesProvider), isEmpty);
     expect(owui.chats.stored, isEmpty);
-    expect(owui.chats.completions, isEmpty);
-  });
-
-  // Flutter's own send takes the notes and pages from the tray after the wait.
-  test('the app\'s own send takes nothing attached while it waits', () async {
-    void attach() => app
-        .read(contextAttachmentsProvider.notifier)
-        .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
-    attach();
-    final sent = durableSend(app, 'Herons?', null);
-    sent.ignore();
-    await pumpEventQueue();
-    attach();
-    cleared.complete();
-
-    await expectLater(sent, throwsA(isA<ChatSendNotSent>()));
-    expect(app.read(contextAttachmentsProvider), hasLength(2));
-    expect(app.read(chatMessagesProvider), isEmpty);
     expect(owui.chats.completions, isEmpty);
   });
 

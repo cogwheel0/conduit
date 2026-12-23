@@ -753,7 +753,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
           draft != _composerResetNonce ||
           selection !=
               container.read(conversationSelectionProvider).generation ||
-          !chat.chatSendOwnerIsCurrent(container, owner)) {
+          !chat.chatSendOwnerIsCurrent(container, owner) ||
+          !chat.chatSendTrayIsCurrent(container, owner)) {
         return null;
       }
       final toolIds = container.read(selectedToolIdsProvider);
@@ -795,15 +796,14 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
       var admissionConfirmed = false;
 
-      // Durable send: a NEW local chat with folderId set on the chat row
-      // (PushSync.pushCreateChat passes folder_id to createChat), plus a
-      // requestCompletion op; streaming is driven via the drainer.
+      // A new local chat in this folder; the outbox drives its answer.
       await chat.durableSend(
         container,
         text,
         uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
+        askedBy: owner,
         preparedHermesTurn: hermesTurn,
         pendingFolderIdOverride: widget.folderId,
         onAssistantPlaceholderCreated: (handle) {
