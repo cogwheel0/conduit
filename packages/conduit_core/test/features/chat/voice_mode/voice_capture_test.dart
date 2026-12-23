@@ -6,6 +6,8 @@ import 'package:conduit_core/features/chat/composer/composer_recording_session.d
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
+import 'package:conduit_core/services/settings_service.dart'
+    show SttPreference;
 import 'package:conduit_core/voice/capture_ports.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/voice/voice_capture.dart';
@@ -54,13 +56,14 @@ class _ServerSpeech extends Fake implements ServerSpeechProvider {
 }
 
 class _Capture extends VoiceCapture {
-  _Capture(Ref ref) : this._(ref, _Speech(), server: true);
-  _Capture.noServer(Ref ref) : this._(ref, _Speech(), server: false);
-  _Capture._(Ref ref, this.speech, {required bool server})
+  _Capture(Ref ref) : this._(ref, _Speech(), server: () => true);
+  _Capture.server(Ref ref, bool Function() server)
+    : this._(ref, _Speech(), server: server);
+  _Capture._(Ref ref, this.speech, {required bool Function() server})
     : super(
         ref: ref,
         nativeStt: speech,
-        serverSpeech: () => server ? _ServerSpeech() : null,
+        serverSpeech: () => server() ? _ServerSpeech() : null,
         vadHandlerFactory: () => fail('unexpected server capture'),
       );
   final _Speech speech;
@@ -90,16 +93,20 @@ class _Capture extends VoiceCapture {
 Future<Object> _nativeError(
   String code, {
   bool server = true,
+  bool serverFoundLate = false,
   String? heard,
 }) async {
   final container = ProviderContainer();
   addTearDown(container.dispose);
+  var serverFound = server && !serverFoundLate;
   final capture = container.read(
-    Provider(server ? _Capture.new : _Capture.noServer),
+    Provider((ref) => _Capture.server(ref, () => serverFound)),
   );
   addTearDown(capture.dispose);
+  if (serverFoundLate) capture.updatePreference(SttPreference.serverOnly);
   final errors = <Object>[];
   (await capture.beginListeningEvents()).listen((_) {}, onError: errors.add);
+  serverFound = server;
   if (heard != null) {
     // Android's recognizers can clear their caption before they fail.
     for (final text in [heard, '']) {
@@ -333,6 +340,26 @@ void main() {
       }
     });
   }
+
+  // The device listens while the server's speech is still being looked up.
+  test('Server is not named where it is chosen already', () async {
+    expect(
+      await _nativeError('ANDROID_SPEECH_5', serverFoundLate: true),
+      isA<VoiceInputDeviceFailedException>().having(
+        (error) => error.serverTakesSpeech,
+        'serverTakesSpeech',
+        isFalse,
+      ),
+    );
+    expect(
+      await _nativeError('ANDROID_SPEECH_POWER_SAVE', serverFoundLate: true),
+      isA<VoiceInputPowerSaveException>().having(
+        (error) => error.serverTakesSpeech,
+        'serverTakesSpeech',
+        isFalse,
+      ),
+    );
+  });
 
   test('a recognizer that heard words works, so its failure is another',
       () async {

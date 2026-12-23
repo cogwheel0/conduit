@@ -186,6 +186,16 @@ class NativeSttLanguagePolicyTest {
             )
         )
         // Unrelated causes keep their original code even during Power saving.
+        for (error in listOf(1, 2)) { // ERROR_NETWORK_TIMEOUT, ERROR_NETWORK
+            assertEquals(
+                "ANDROID_SPEECH_$error",
+                NativeSttLanguagePolicy.platformErrorCode(
+                    error = error,
+                    usesOnDeviceRecognizer = true,
+                    isPowerSaveMode = true
+                )
+            )
+        }
         assertEquals(
             "ANDROID_SPEECH_9", // ERROR_INSUFFICIENT_PERMISSIONS
             NativeSttLanguagePolicy.platformErrorCode(

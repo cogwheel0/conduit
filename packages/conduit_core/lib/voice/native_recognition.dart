@@ -15,7 +15,7 @@ extension _NativeRecognition on VoiceCapture {
     ) =>
       VoiceInputPowerSaveException(
         error.toString(),
-        serverTakesSpeech: hasServerStt,
+        serverTakesSpeech: _canSwitchToServer,
       ),
     NativeSttException(
       code: 'ANDROID_SPEECH_START_FAILED' ||
@@ -29,10 +29,14 @@ extension _NativeRecognition on VoiceCapture {
         when !_heardWords =>
       VoiceInputDeviceFailedException(
         error.toString(),
-        serverTakesSpeech: hasServerStt,
+        serverTakesSpeech: _canSwitchToServer,
       ),
     _ => error,
   };
+
+  /// Whether choosing Server would help. The device can be listening although
+  /// it is chosen, when the server's speech was still being looked up.
+  bool get _canSwitchToServer => hasServerStt && !prefersServerOnly;
 
   /// Ends a start that cannot listen. Nobody listens to the streams it
   /// opened yet, and they are closed: the caller gets [error] from what it is

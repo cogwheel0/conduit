@@ -35,7 +35,8 @@ final class VoiceInputPowerSaveException implements Exception {
 
   final String message;
 
-  /// Whether the chat's server could take the speech instead.
+  /// Whether the chat's server could take the speech instead, and is not
+  /// chosen already.
   final bool serverTakesSpeech;
 
   @override
@@ -59,7 +60,8 @@ final class VoiceInputDeviceFailedException implements Exception {
 
   final String message;
 
-  /// Whether the chat's server could take the speech instead.
+  /// Whether the chat's server could take the speech instead, and is not
+  /// chosen already.
   final bool serverTakesSpeech;
 
   @override
