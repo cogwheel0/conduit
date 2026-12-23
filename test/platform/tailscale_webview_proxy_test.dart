@@ -271,6 +271,92 @@ void main() {
     }
   });
 
+  // #1863: right after a cold start the rule refuses every host while a
+  // saved list may hold an Always server, and doesn't know yet whether
+  // inbuilt Tailscale is on, so the tailnet's names went direct.
+  test('an embed waits for the servers and the switch to be read, then for '
+      'the rule made with them, and sets no rule again after', () {
+    fakeAsync((time) {
+      const status = TailscaleStatus(
+        state: TailscaleConnectionState.connecting,
+      );
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: status,
+          configLoaded: false,
+        )
+        ..setServerOverrides(const [], complete: false, heldBack: true);
+      final rules = <List<String>>[];
+      final applying = <Completer<bool>>[];
+      final sync = WebViewProxySync<TailscaleRouter>((router, _) {
+        rules.add(webViewRuleDomains(router).match);
+        return (applying..add(Completer<bool>())).last.future;
+      });
+      TailscaleWebViewGate.debugEmbedRule = (router: router, sync: sync);
+      addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+      bool? ready;
+      unawaited(TailscaleWebViewGate.embedReady().then((it) => ready = it));
+
+      router.setServerOverrides(const [
+        (
+          url: 'https://ai.internal.lan',
+          routing: ServerTailscaleRouting.always,
+        ),
+      ]);
+      time.flushMicrotasks();
+      expect(ready, isNull);
+      expect(rules, isEmpty);
+
+      router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: status,
+      );
+      time.flushMicrotasks();
+      expect(ready, isNull);
+      expect(rules.single, containsAll(['*.ts.net', 'ai.internal.lan']));
+
+      applying.single.complete(true);
+      time.flushMicrotasks();
+      expect(ready, isTrue);
+
+      ready = null;
+      unawaited(TailscaleWebViewGate.embedReady().then((it) => ready = it));
+      time.flushMicrotasks();
+      expect(ready, isTrue);
+      expect(rules, hasLength(1));
+    });
+  });
+
+  test('an embed of a page the rule covers stays shut where no rule can be '
+      'set, as on iOS 16', () async {
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      )
+      ..setServerOverrides(const [
+        (
+          url: 'https://ai.internal.lan',
+          routing: ServerTailscaleRouting.always,
+        ),
+      ]);
+    TailscaleWebViewGate.debugEmbedRule = (
+      router: router,
+      sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+    );
+    addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+    expect(
+      await TailscaleWebViewGate.embedReady('https://ai.internal.lan/app'),
+      isFalse,
+    );
+    expect(
+      await TailscaleWebViewGate.embedReady('https://example.com/'),
+      isTrue,
+    );
+    expect(await TailscaleWebViewGate.embedReady(), isTrue);
+  });
+
   group('a sign-in page gate', () {
     const draft = 'https://draft.internal.lan';
     TailscaleRouter loading() => TailscaleRouter()

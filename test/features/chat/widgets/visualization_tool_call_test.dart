@@ -22,6 +22,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/embed_rule.dart';
+
 /// Plays the web view plugin: records each web view the view builds.
 final class _WebViews extends InAppWebViewPlatform {
   final built = <PlatformInAppWebViewWidgetCreationParams>[];
@@ -198,6 +200,29 @@ Widget _visualization({
 
 void main() {
   group('a visualization\'s web view', () {
+    testWidgets('is made once the Tailscale rule knows the saved servers', (
+      tester,
+    ) async {
+      final read = holdEmbedsAsAtStart();
+      final webViews = _installWebViews();
+      await tester.pumpWidget(
+        _harness(
+          fetched: [],
+          child: _visualization(
+            arguments: _arguments('<svg><rect width="4"/></svg>'),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(webViews.built, isEmpty);
+      read();
+      await tester.pump();
+      await tester.pump();
+      expect(webViews.built, isNotEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('exists only while it is on screen or nearly', (tester) async {
       final webViews = _installWebViews();
       final controller = ScrollController();

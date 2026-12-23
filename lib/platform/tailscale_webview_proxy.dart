@@ -142,24 +142,52 @@ final class TailscaleWebViewGate {
       proxy.request(active);
     };
     _ready = () async {
-      await active.waitForServers();
+      await active.waitForWebViewRule();
       proxy.request(active);
-      // A platform that never acknowledges the rule is not waited on for
-      // ever: its page then stays shut if it needs the rule.
-      final applied = proxy.applied.timeout(
-        kTailscaleNodeWait,
-        onTimeout: () => false,
-      );
-      if (await applied) return true;
-      final page = Uri.tryParse(url);
-      if (page == null || page.host.isEmpty) return true;
-      // A web view's rule is by host: one the rule covers needs it, even
-      // for a page whose own server goes direct (another server on the
-      // host set to Always), as the page could go on to that server.
-      return active.decide(page, explicitOverride: routing, waited: true)
-              is TailscaleDirectRoute &&
-          !_ruleCovers(active, tailscaleHostKey(page.host));
+      return _mayLoad(proxy, active, url, routing);
     };
+  }
+
+  /// Completes once an embed may load, right after a cold start too, when the
+  /// rule still refuses every host or doesn't know the tailnet: as [ready],
+  /// for an embed of the page at [url], or of a page of the app's own. A rule
+  /// already in force is not set again, which could stop other embeds loading.
+  static Future<bool> embedReady([String url = '']) async {
+    final proxy = debugEmbedRule?.sync ?? _platformSync;
+    if (proxy == null) return true;
+    final router = debugEmbedRule?.router ?? TailscaleRouter.instance;
+    if (!router.webViewRuleKnown) {
+      await router.waitForWebViewRule();
+      proxy.request(router);
+    }
+    return _mayLoad(proxy, router, url, ServerTailscaleRouting.auto);
+  }
+
+  @visibleForTesting
+  static ({TailscaleRouter router, WebViewProxySync<TailscaleRouter> sync})?
+  debugEmbedRule;
+
+  static Future<bool> _mayLoad(
+    WebViewProxySync<TailscaleRouter> proxy,
+    TailscaleRouter active,
+    String url,
+    ServerTailscaleRouting routing,
+  ) async {
+    // A platform that never acknowledges the rule is not waited on for
+    // ever: its page then stays shut if it needs the rule.
+    final applied = proxy.applied.timeout(
+      kTailscaleNodeWait,
+      onTimeout: () => false,
+    );
+    if (await applied) return true;
+    final page = Uri.tryParse(url);
+    if (page == null || page.host.isEmpty) return true;
+    // A web view's rule is by host: one the rule covers needs it, even
+    // for a page whose own server goes direct (another server on the
+    // host set to Always), as the page could go on to that server.
+    return active.decide(page, explicitOverride: routing, waited: true)
+            is TailscaleDirectRoute &&
+        !_ruleCovers(active, tailscaleHostKey(page.host));
   }
 
   /// Web views take a rule only on iOS and Android.

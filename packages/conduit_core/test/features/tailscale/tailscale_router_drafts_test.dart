@@ -144,7 +144,7 @@ void main() {
       fakeAsync((time) {
         final router = notReady();
         var done = false;
-        router.waitForServers().then((_) => done = true);
+        router.waitForWebViewRule().then((_) => done = true);
         time.flushMicrotasks();
         check(done).isTrue();
       });
@@ -155,7 +155,7 @@ void main() {
         final router = notReady()
           ..setServerOverrides(const [], complete: false);
         var done = false;
-        router.waitForServers().then((_) => done = true);
+        router.waitForWebViewRule().then((_) => done = true);
         time.elapse(const Duration(seconds: 1));
         check(done).isFalse();
 
@@ -170,7 +170,7 @@ void main() {
         final router = notReady()
           ..setServerOverrides(const [], complete: false);
         var done = false;
-        router.waitForServers().then((_) => done = true);
+        router.waitForWebViewRule().then((_) => done = true);
         time.elapse(kTailscaleNodeWait - const Duration(milliseconds: 1));
         check(done).isFalse();
         time.elapse(const Duration(milliseconds: 1));

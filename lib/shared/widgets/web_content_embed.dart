@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit_core/features/web_embed/web_embed_document.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media.dart';
 import 'package:conduit_core/features/web_embed/web_embed_media_account.dart';
@@ -526,10 +527,21 @@ class _WebContentFrameState extends State<WebContentFrame> {
       return;
     }
 
+    if (!reuseCurrentRequestId) _loadRequestId += 1;
+    final requestId = _loadRequestId;
+    final mayLoad = await TailscaleWebViewGate.embedReady(
+      _isRemoteUrl ? widget.source : '',
+    );
+    if (!mounted || requestId != _loadRequestId) return;
+    if (!mayLoad) {
+      _loadScheduled = false;
+      return setState(() {
+        _isLoading = false;
+        _loadError = const _EmbedLoadFailure();
+      });
+    }
+
     try {
-      if (!reuseCurrentRequestId) {
-        _loadRequestId += 1;
-      }
       setState(() {
         _controller = null;
         _debugHasSeededController = false;

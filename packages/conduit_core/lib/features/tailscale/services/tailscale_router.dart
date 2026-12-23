@@ -131,6 +131,10 @@ final class TailscaleRouter {
   /// that names no routing waits ([decide]).
   bool get serversRead => _overridesLoaded;
 
+  /// Whether a web view rule made now holds what is saved: the servers, and
+  /// whether inbuilt Tailscale is on, which decides about the tailnet's names.
+  bool get webViewRuleKnown => _overridesLoaded && _switchKnown;
+
   /// Whether a saved-server list that may hold a server set to Always is
   /// unread: failed, or still loading. A request that names no routing is
   /// then refused once it has waited ([decide]).
@@ -318,13 +322,13 @@ final class TailscaleRouter {
     };
   }
 
-  /// Completes once no saved-server list is loading ([serversRead]), or
-  /// after [kTailscaleNodeWait]: then what is known is all there is.
-  Future<void> waitForServers() async {
-    if (_overridesLoaded) return;
+  /// Completes once a web view rule holds what is saved ([webViewRuleKnown]),
+  /// or after [kTailscaleNodeWait]: then what is known is all there is.
+  Future<void> waitForWebViewRule() async {
+    if (webViewRuleKnown) return;
     final read = Completer<void>();
     void check() {
-      if (_overridesLoaded && !read.isCompleted) read.complete();
+      if (webViewRuleKnown && !read.isCompleted) read.complete();
     }
 
     final changes = _changes.stream.listen((_) => check());

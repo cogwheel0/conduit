@@ -16,6 +16,7 @@ import 'package:highlight/highlight.dart' show Node, highlight;
 import 'package:mermaid_core/mermaid_core.dart' as mermaid_core;
 import 'package:mermaid_flutter/mermaid_flutter.dart' as mermaid_flutter;
 
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../chat_action_button.dart' show NativeSymbolGlyph;
@@ -2631,6 +2632,7 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
 
     try {
       final value = await ChartJsDiagram._loadScript();
+      await TailscaleWebViewGate.embedReady();
       if (!mounted) {
         return;
       }
