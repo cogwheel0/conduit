@@ -6,6 +6,8 @@ import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
+    show openWebUiOwnCookieNames;
 import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -649,11 +651,13 @@ class TerminalService {
     return _proxyCookies;
   }
 
+  /// None while a sign-out has not finished, as in every other request.
   Map<String, String> get _proxyCookies {
+    if (api.cookieCustomHeaderSuppressed) return const {};
     final cookies = cookiesFromHeaders(api.serverConfig.customHeaders);
     return {
       for (final entry in cookies.entries)
-        if (!openWebUiCookieNames.contains(entry.key)) entry.key: entry.value,
+        if (!openWebUiOwnCookieNames.contains(entry.key)) entry.key: entry.value,
     };
   }
 

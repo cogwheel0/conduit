@@ -19,7 +19,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 const _headers = {
   'X-Gate-Secret': 'open',
   'User-Agent': 'typed by hand',
-  'Cookie': 'gate=pass; token=account-jwt',
+  'Cookie': 'gate=pass; token=account-jwt; refresh_token=account-refresh',
 };
 
 void main() {
@@ -115,14 +115,47 @@ void main() {
 
   test('a redirect to another host is refused, and that host is never '
       'asked', () async {
-    final elsewhere = await _Gate.start();
-    final gate = await _Gate.start(redirect: '${elsewhere.url}/taken');
+    for (final kind in TerminalServerKind.values) {
+      final elsewhere = await _Gate.start();
+      final gate = await _Gate.start(redirect: '${elsewhere.url}/taken');
 
-    await check(open(gate, serviceFor(gate.url)).ready)
-        .throws<WebSocketChannelException>();
+      await check(open(gate, serviceFor(gate.url), kind: kind).ready)
+          .throws<WebSocketChannelException>();
 
-    check(gate.asked).length.equals(1);
-    check(elsewhere.asked).isEmpty();
+      check(because: kind.name, gate.asked).length.equals(1);
+      check(because: kind.name, elsewhere.asked).isEmpty();
+    }
+  });
+
+  test('a refused handshake says with which status', () async {
+    final gate = await _Gate.start(secret: 'another');
+    for (final kind in TerminalServerKind.values) {
+      final error = await open(gate, serviceFor(gate.url), kind: kind).ready
+          .then<Object?>((_) => null, onError: (Object error) => error);
+      check(because: kind.name, error)
+          .isA<WebSocketChannelException>()
+          .has((it) => it.inner, 'inner')
+          .isA<WebSocketException>()
+          .has((it) => it.httpStatusCode, 'status')
+          .equals(HttpStatus.forbidden);
+    }
+  });
+
+  test('a certificate that cannot be read leaves the terminals of the '
+      'settings before it working', () async {
+    final gate = await _Gate.start();
+    final before = serviceFor(gate.url);
+    await open(gate, before).ready;
+
+    check(
+      () => open(
+        gate,
+        serviceFor(gate.url, certificate: 'not a certificate', key: 'nor a key'),
+      ),
+    ).throws<StateError>();
+
+    await open(gate, before).ready;
+    check(gate.asked).length.equals(2);
   });
 
   test("a terminal's socket goes by the server's certificate settings",

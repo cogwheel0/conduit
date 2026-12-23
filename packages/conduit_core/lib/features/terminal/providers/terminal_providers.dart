@@ -424,28 +424,32 @@ final terminalBrowserRefreshTokenProvider =
 final terminalChannelConnectorProvider = Provider<TerminalChannelConnector>((
   ref,
 ) {
+  final directClient = HttpClient();
   (ServerConfig, HttpClient)? kept;
-  ref.onDispose(() => kept?.$2.close(force: true));
+  ref.onDispose(() {
+    directClient.close(force: true);
+    kept?.$2.close(force: true);
+  });
 
   HttpClient clientFor(ServerConfig config) {
     if (kept case (final of, final client) when of == config) return client;
-    kept?.$2.close();
+    // Throws on a certificate it cannot read: the client kept stays usable.
     final client = ServerTlsHttpClientFactory.createHttpClient(config)
       ..userAgent = ConduitUserAgent.value;
+    kept?.$2.close();
     kept = (config, client);
     return client;
   }
 
   return (uri, {required kind, required service}) {
-    if (kind == TerminalServerKind.direct) {
-      return WebSocketChannel.connect(uri);
-    }
+    final direct = kind == TerminalServerKind.direct;
     return IOWebSocketChannel.connect(
       uri,
-      headers: service.systemSocketHeaders,
-      // Followed, a redirect would carry the headers to another host.
+      headers: direct ? null : service.systemSocketHeaders,
+      // A redirect would take the headers, and the credential in the
+      // socket's first frame, to another host.
       customClient: noRedirectWebSocketClient(
-        clientFor(service.api.serverConfig),
+        direct ? directClient : clientFor(service.api.serverConfig),
       ),
     );
   };
