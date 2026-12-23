@@ -309,14 +309,26 @@ void main() {
     });
   }
 
-  for (final (what, status, page, readsConfig) in [
-    ('a maintenance page', 503, true, false),
-    ('a wrong address behind a load balancer', 404, true, false),
-    ('an address that moved', 301, false, true),
+  for (final (what, status, page, readsConfig, headers) in [
+    ('a maintenance page', 503, true, false, <String, String>{}),
+    ('a wrong address behind a load balancer', 404, true, false, <String, String>{}),
+    ('an address that moved', 301, false, true, <String, String>{}),
+    (
+      'an address that moved, of an account with a proxy session,',
+      301,
+      false,
+      true,
+      {'Cookie': kept},
+    ),
   ]) {
     test('$what is not a proxy asking for its sign-in', () async {
       final process = await started(
-        const ServerConfig(id: 'a', name: 'A', url: 'https://a.example'),
+        ServerConfig(
+          id: 'a',
+          name: 'A',
+          url: 'https://a.example',
+          customHeaders: headers,
+        ),
       );
       proxy
         ..answers = (status: status, page: page)

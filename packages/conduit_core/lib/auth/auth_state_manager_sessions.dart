@@ -92,8 +92,9 @@ bool _turnedAwayByProxy(Object error) {
 bool _movedAddress(Response<dynamic> redirect) {
   final asked = redirect.requestOptions.uri;
   final location = Uri.tryParse(redirect.headers.value('location') ?? '');
-  if (location == null || !location.hasAuthority) return false;
-  return location.path == asked.path && location.query == asked.query;
+  return location != null &&
+      location.hasAuthority &&
+      sameUrlPath(asked, location);
 }
 
 extension OpenWebUiNativeSessionSignIn on AuthStateManager {
