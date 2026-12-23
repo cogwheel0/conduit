@@ -65,25 +65,17 @@ typedef LibreChatSaveSignedIn = Future<LibreChatAccount> Function({
 class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInController({
     required LibreChatSaveSignedIn saveSignedIn,
-    Future<LibreChatServer> Function(
-      String baseUrl,
-      ServerTailscaleRouting? picked,
-    )?
-    serverToAsk,
+    Future<LibreChatServer> Function(LibreChatServer asked)? asSaved,
     HttpClientAdapter? adapter,
   }) : _saveSignedIn = saveSignedIn,
-       _serverToAsk = serverToAsk,
+       _asSaved = asSaved,
        _adapter = adapter;
 
   final LibreChatSaveSignedIn _saveSignedIn;
 
-  /// The server at an address as this sign-in asks and saves it
-  /// ([LibreChatRegistry.serverToAsk]).
-  final Future<LibreChatServer> Function(
-    String baseUrl,
-    ServerTailscaleRouting? picked,
-  )?
-  _serverToAsk;
+  /// The server as it is saved now ([LibreChatRegistry.asSaved]), asked at
+  /// each step.
+  final Future<LibreChatServer> Function(LibreChatServer asked)? _asSaved;
   final HttpClientAdapter? _adapter;
 
   final TextEditingController address = TextEditingController();
@@ -152,9 +144,12 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
-    final candidate =
-        await _serverToAsk?.call(baseUrl, routing) ??
-        LibreChatServer(baseUrl: baseUrl);
+    final candidate = await _saved(
+      LibreChatServer(
+        baseUrl: baseUrl,
+        tailscaleRouting: routing ?? ServerTailscaleRouting.auto,
+      ),
+    );
     final result = await probeLibreChatServer(candidate, adapter: _adapter);
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
@@ -176,7 +171,7 @@ class LibreChatSignInController extends ChangeNotifier {
   Future<LibreChatAccount?> signIn() async {
     LibreChatAccount? account;
     await _run(() async {
-      final auth = _auth();
+      final auth = await _auth();
       try {
         final result = await auth.signIn(
           email: email.text,
@@ -210,9 +205,11 @@ class LibreChatSignInController extends ChangeNotifier {
     }
     LibreChatAccount? account;
     await _run(() async {
-      final auth = _auth();
+      final auth = await _auth();
       final LibreChatSession session;
       try {
+        // Left while the server was read: the code goes nowhere.
+        if (_disposed || _challenge != challenge) return;
         session = await challenge.verify(auth, code.text, backup: useBackupCode);
       } on LibreChatApiException catch (error) {
         if (_disposed || _challenge != challenge) return;
@@ -244,7 +241,7 @@ class LibreChatSignInController extends ChangeNotifier {
   ) async {
     LibreChatAccount? account;
     await _run(() async {
-      final auth = _auth();
+      final auth = await _auth();
       try {
         account = await _save(await auth.sessionFromCookies(cookies));
       } finally {
@@ -283,8 +280,11 @@ class LibreChatSignInController extends ChangeNotifier {
     _notify();
   }
 
-  LibreChatAuthService _auth() =>
-      LibreChatAuthService(server!, adapter: _adapter);
+  Future<LibreChatServer> _saved(LibreChatServer asked) async =>
+      await _asSaved?.call(asked) ?? asked;
+
+  Future<LibreChatAuthService> _auth() async =>
+      LibreChatAuthService(await _saved(server!), adapter: _adapter);
 
   Future<LibreChatAccount> _save(LibreChatSession session) =>
       _saveSignedIn(server: server!, session: session, info: info);

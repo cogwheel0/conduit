@@ -220,19 +220,12 @@ final class LibreChatRegistry {
     );
   }
 
-  /// The server at [baseUrl] as a sign-in asks it, and saves it. A saved one
-  /// names no routing (Automatic), so each request goes by what is saved for
-  /// it then: only its own page changes that. [picked] is a new server's, and
-  /// every request of the sign-in names it.
-  LibreChatServer serverToAsk(
-    String baseUrl,
-    ServerTailscaleRouting? picked,
-  ) =>
-      savedServerAt(baseUrl)?.withRouting(ServerTailscaleRouting.auto) ??
-      LibreChatServer(
-        baseUrl: baseUrl,
-        tailscaleRouting: picked ?? ServerTailscaleRouting.auto,
-      );
+  /// The server a sign-in at [asked] goes to: the one saved at that address,
+  /// with every setting its accounts reach it by, else [asked] itself. Read
+  /// for each step, so a step goes by what is saved then; only the server's
+  /// own page changes that.
+  LibreChatServer asSaved(LibreChatServer asked) =>
+      savedServerAt(asked.baseUrl) ?? asked;
 
   /// With every account on the server at [baseUrl] reaching it by [routing].
   /// The accounts of one server share it: one left at Always would keep the

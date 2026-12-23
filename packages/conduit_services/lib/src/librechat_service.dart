@@ -171,16 +171,19 @@ final class LibreChatService {
     }
   }
 
-  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) async {
-    final registry = await readSettled(
-      _container,
-      libreChatRegistryProvider.future,
-    );
-    return registry.serverToAsk(
-      baseUrl,
-      routing == null ? null : ServerTailscaleRouting.fromStorage(routing),
-    );
-  }
+  /// The server at [baseUrl] for a sign-in that picked [routing], as it is
+  /// saved now when it is.
+  Future<LibreChatServer> _serverToAsk(String baseUrl, String? routing) =>
+      _asSaved(
+        LibreChatServer(
+          baseUrl: baseUrl,
+          tailscaleRouting: ServerTailscaleRouting.fromStorage(routing),
+        ),
+      );
+
+  Future<LibreChatServer> _asSaved(LibreChatServer asked) async =>
+      (await readSettled(_container, libreChatRegistryProvider.future))
+          .asSaved(asked);
 
   /// Changes how a saved account's server is reached
   /// ([saveLibreChatRouting]). Called again with `force` once the user has
@@ -192,11 +195,12 @@ final class LibreChatService {
       _container,
       accountId: request.accountId,
       routing: ServerTailscaleRouting.fromStorage(request.tailscaleRouting),
-      confirmStoppingReply: () async => request.force,
+      stopReplies: request.force,
     );
     final wire = switch (outcome) {
       LibreChatRoutingOutcome.saved => LibreChatSetRoutingOutcome.saved,
-      LibreChatRoutingOutcome.declined =>
+      // Never left: only an editor in this process is.
+      LibreChatRoutingOutcome.replyRunning || LibreChatRoutingOutcome.left =>
         LibreChatSetRoutingOutcome.blockedByActiveReply,
       LibreChatRoutingOutcome.unreachable =>
         LibreChatSetRoutingOutcome.unreachable,
@@ -279,8 +283,11 @@ final class LibreChatService {
   /// a flow that is gone supersedes nothing, and tries of one flow's code
   /// never supersede each other: the server takes its token once.
   Future<LibreChatSignInResult> verify(LibreChatVerify request) async {
+    final begunAt = _flows[request.flowId]?.target;
+    final server = begunAt == null ? null : await _asSaved(begunAt.server);
     final flow = _flows[request.flowId];
-    if (flow == null ||
+    if (server == null ||
+        flow == null ||
         !flow.challenge.canVerify(_clock(), current: _current(flow.begun))) {
       // Begun under another account than the one in charge now: the flow
       // is no good for this one.
@@ -297,7 +304,8 @@ final class LibreChatService {
         flowId: request.flowId,
       );
     }
-    final auth = _auth(flow.target);
+    final target = (server: server, info: flow.target.info);
+    final auth = _auth(target);
     try {
       final session = await flow.challenge.verify(
         auth,
@@ -307,7 +315,7 @@ final class LibreChatService {
       if (!flow.challenge.consume()) return _superseded;
       _flows.remove(request.flowId);
       return await _finish(
-        flow.target,
+        target,
         session,
         force: request.force,
         begun: begun,

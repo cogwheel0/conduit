@@ -15,9 +15,12 @@ enum LibreChatRoutingOutcome {
   /// Saved: every account on the server is reached so from now on.
   saved,
 
-  /// Not saved: a reply still being written was not to be stopped, or began
-  /// as this was saving, or the editor was left.
-  declined,
+  /// Not saved: a reply is being written there, and nobody has agreed to
+  /// stop it. Ask, then save again with `stopReplies`.
+  replyRunning,
+
+  /// Not saved: the editor was left.
+  left,
 
   /// Not saved: nothing answered that way, or the server was too busy.
   unreachable,
@@ -35,14 +38,16 @@ enum LibreChatRoutingOutcome {
 /// The check goes the way the server is reached once saved; everything else
 /// keeps the saved routing until then. A server set to Always that Tailscale
 /// cannot reach now fails with its refusal. The session is made anew over
-/// the new route, ending a reply still arriving: that is asked first
-/// ([confirmStoppingReply]). An editor left meanwhile saves nothing
-/// ([stillWanted]).
+/// the new route, ending a reply still arriving: with [stopReplies], once the
+/// user has agreed to that, every reply there as this writes is stopped, one
+/// begun since too; without, none is and nothing is saved
+/// ([LibreChatRoutingOutcome.replyRunning]). An editor left meanwhile saves
+/// nothing ([stillWanted]).
 Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   ProviderContainer container, {
   required String accountId,
   required ServerTailscaleRouting routing,
-  required Future<bool> Function() confirmStoppingReply,
+  bool stopReplies = false,
   bool Function()? stillWanted,
 }) async {
   final registry = await container.read(libreChatRegistryProvider.future);
@@ -78,27 +83,26 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
       if (account.server.baseUrl == server.baseUrl) account.id,
   ];
   if (!affected.contains(accountId)) return LibreChatRoutingOutcome.accountGone;
-  bool left() => !(stillWanted?.call() ?? true);
-  bool replying() => container.read(libreChatRepliesRunProvider)(affected);
-  if (left()) return LibreChatRoutingOutcome.declined;
-  final stopping = replying();
-  if (stopping) {
-    if (!await confirmStoppingReply() || left()) {
-      return LibreChatRoutingOutcome.declined;
+  var outcome = LibreChatRoutingOutcome.saved;
+  bool mayWrite() {
+    if (!(stillWanted?.call() ?? true)) {
+      outcome = LibreChatRoutingOutcome.left;
+    } else if (container.read(libreChatRepliesRunProvider)(affected)) {
+      if (stopReplies) {
+        container.read(stopLibreChatRunsOnProvider)(affected);
+      } else {
+        outcome = LibreChatRoutingOutcome.replyRunning;
+      }
     }
-    container.read(stopLibreChatRunsOnProvider)(affected);
+    return outcome == LibreChatRoutingOutcome.saved;
   }
-  // Asked again as it writes: the write waits for its turn and for secure
-  // storage, while the editor can be left or a reply begin that nobody was
-  // asked about.
-  final written = await container
-      .read(libreChatRegistryProvider.notifier)
-      .setRouting(
-        server.baseUrl,
-        routing,
-        mayWrite: () => !left() && (stopping || !replying()),
-      );
-  return written
-      ? LibreChatRoutingOutcome.saved
-      : LibreChatRoutingOutcome.declined;
+
+  // Asked now, so a reply is told to stop while its connection is there, and
+  // again as this writes: the write waits for its turn and for storage.
+  if (mayWrite()) {
+    await container
+        .read(libreChatRegistryProvider.notifier)
+        .setRouting(server.baseUrl, routing, mayWrite: mayWrite);
+  }
+  return outcome;
 }

@@ -158,20 +158,16 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
       });
 
   /// Reaches the server at [baseUrl] by [routing] from now on, unless
-  /// [mayWrite], asked just before this writes, says no. Returns whether it
-  /// does.
-  Future<bool> setRouting(
+  /// [mayWrite], asked just before this writes, says no.
+  Future<void> setRouting(
     String baseUrl,
     ServerTailscaleRouting routing, {
     bool Function()? mayWrite,
-  }) async {
-    var written = true;
-    await _update((current) {
-      written = mayWrite?.call() ?? true;
-      return written ? current.withRouting(baseUrl, routing) : current;
-    });
-    return written;
-  }
+  }) => _update(
+    (current) => (mayWrite?.call() ?? true)
+        ? current.withRouting(baseUrl, routing)
+        : current,
+  );
 
   /// Makes [accountId] the LibreChat account in use. Taking up another
   /// account counts as using it: a sign-out of the account in charge hands

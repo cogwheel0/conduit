@@ -60,6 +60,7 @@ void main() {
   late FakeLibreChatServer fake;
   late ProviderContainer container;
   late bool replying;
+  late bool replyBeginsLate;
   late int stopped;
   late _Queue queue;
   late List<String> asked;
@@ -69,7 +70,7 @@ void main() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
     fake = FakeLibreChatServer();
-    replying = false;
+    replying = replyBeginsLate = false;
     stopped = 0;
     queue = _Queue();
     asked = [];
@@ -92,8 +93,15 @@ void main() {
       overrides: [
         libreChatRegistryStoreProvider.overrideWithValue(store),
         libreChatHttpAdapterProvider.overrideWithValue(fake),
-        libreChatRepliesRunProvider.overrideWithValue((_) => replying),
-        stopLibreChatRunsOnProvider.overrideWithValue((_) => stopped++),
+        libreChatRepliesRunProvider.overrideWithValue((_) {
+          final now = replying;
+          replying = replying || replyBeginsLate;
+          return now;
+        }),
+        stopLibreChatRunsOnProvider.overrideWithValue((_) {
+          stopped++;
+          replying = replyBeginsLate = false;
+        }),
         settingsControllerProvider.overrideWithValue(queue),
         settingsSurfaceProvider.overrideWith(
           (ref) => _Surface(ref, (title) {
@@ -191,6 +199,17 @@ void main() {
       ..queued = 2
       ..handling = 2;
     await choose(ServerTailscaleRouting.never);
+    expect(await saved(), ['never', 'never']);
+  });
+
+  test('a reply that begins as the routing is saved is asked about '
+      'too', () async {
+    await module().hydrate(_pageId, _l10n);
+    replyBeginsLate = true;
+    answer = 'change';
+    await choose(ServerTailscaleRouting.never);
+    expect(asked, [_l10n.accountsReplyInProgressTitle]);
+    expect(stopped, 1);
     expect(await saved(), ['never', 'never']);
   });
 

@@ -228,18 +228,26 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
       await _apply(l10n, baseUrl);
       final account = await _accountOn(baseUrl);
       if (account != null) {
-        final outcome = await saveLibreChatRouting(
-          _ref.container,
-          accountId: account.id,
-          routing: routing,
-          confirmStoppingReply: () => _mayStopReply(l10n),
-          stillWanted: open,
-        );
+        Future<LibreChatRoutingOutcome> save({bool stopReplies = false}) =>
+            saveLibreChatRouting(
+              _ref.container,
+              accountId: account.id,
+              routing: routing,
+              stopReplies: stopReplies,
+              stillWanted: open,
+            );
+        var outcome = await save();
+        if (outcome == LibreChatRoutingOutcome.replyRunning &&
+            open() &&
+            await _mayStopReply(l10n)) {
+          outcome = await save(stopReplies: true);
+        }
         notice = switch (outcome) {
           LibreChatRoutingOutcome.unreachable => l10n.libreChatUnreachable,
           LibreChatRoutingOutcome.notLibreChat => l10n.libreChatNotLibreChat,
           LibreChatRoutingOutcome.saved ||
-          LibreChatRoutingOutcome.declined ||
+          LibreChatRoutingOutcome.replyRunning ||
+          LibreChatRoutingOutcome.left ||
           LibreChatRoutingOutcome.accountGone => null,
         };
       }

@@ -122,7 +122,6 @@ void main() {
   Future<ProviderContainer> run(
     List<LibreChatAccount> accounts, {
     List<HermesConnectionProfile> hermes = const [],
-    bool replying = false,
     bool Function()? isReplying,
     void Function(Iterable<String> accountIds)? onStop,
     InMemorySecureKeyValueStore? secure,
@@ -145,7 +144,7 @@ void main() {
         directConnectionProfilesProvider.overrideWith(_Direct.new),
         hermesConnectionsProvider.overrideWithValue(hermes),
         libreChatRepliesRunProvider.overrideWithValue(
-          (ids) => (isReplying?.call() ?? replying) && ids.contains(wren),
+          (ids) => (isReplying?.call() ?? false) && ids.contains(wren),
         ),
         stopLibreChatRunsOnProvider.overrideWithValue((ids) => onStop?.call(ids)),
       ],
@@ -162,14 +161,14 @@ void main() {
   Future<LibreChatRoutingOutcome> save(
     ProviderContainer container,
     ServerTailscaleRouting routing, {
-    Future<bool> Function()? confirm,
+    bool stopReplies = false,
     bool Function()? stillWanted,
   }) => HttpOverrides.runWithHttpOverrides(
     () => saveLibreChatRouting(
       container,
       accountId: wren,
       routing: routing,
-      confirmStoppingReply: confirm ?? () async => fail('nothing to ask'),
+      stopReplies: stopReplies,
       stillWanted: stillWanted,
     ),
     TailscaleHttpOverrides(previous: dials),
@@ -272,17 +271,16 @@ void main() {
     },
   );
 
-  test('a sign-in that picked no routing asks the server as it is saved at '
-      'each request', () async {
+  test('a sign-in asks a saved server as it is saved at each step', () async {
     final container = await run([
       _account('wren', routing: ServerTailscaleRouting.never),
     ]);
-    final server = container
+    LibreChatServer server() => container
         .read(libreChatRegistryProvider)
         .requireValue
-        .serverToAsk(_reef, null);
+        .asSaved(const LibreChatServer(baseUrl: _reef));
     Future<LibreChatProbeResult> asks() => HttpOverrides.runWithHttpOverrides(
-      () => probeLibreChatServer(server),
+      () => probeLibreChatServer(server()),
       TailscaleHttpOverrides(previous: dials),
     );
     check(await asks()).isA<LibreChatProbeFound>();
@@ -297,11 +295,9 @@ void main() {
     check(dials.dialed).isEmpty();
   });
 
-  test('a server not saved yet is asked by the routing picked for it at every '
-      'step of the sign-in', () async {
-    final container = await run([]);
-    final registry = container.read(libreChatRegistryProvider).requireValue;
-    Future<List<Object?>> steps(LibreChatServer server) =>
+  /// What each step of a sign-in to [server] failed with, null when the
+  /// server took it.
+  Future<List<Object?>> steps(LibreChatServer server) =>
         HttpOverrides.runWithHttpOverrides(() async {
           final auth = LibreChatAuthService(server);
           addTearDown(auth.close);
@@ -326,9 +322,40 @@ void main() {
             ),
           ];
         }, TailscaleHttpOverrides(previous: dials));
+  const allSteps = [
+    '/api/config',
+    '/api/auth/login',
+    '/api/auth/2fa/verify-temp',
+    '/api/auth/refresh',
+  ];
+
+  test('a sign-in to a saved Direct only server goes direct beside one on its '
+      'origin set to Always', () async {
+    final container = await run([
+      _account('wren', url: '$_reef/a', routing: ServerTailscaleRouting.never),
+      _account('finch', url: '$_reef/b'),
+    ]);
+    final registry = container.read(libreChatRegistryProvider).requireValue;
+
+    await steps(registry.asSaved(const LibreChatServer(baseUrl: '$_reef/b')));
+    check(requests).isEmpty();
+    await steps(registry.asSaved(const LibreChatServer(baseUrl: '$_reef/a')));
+    check(requests).deepEquals([for (final step in allSteps) '/a$step']);
+  });
+
+  test('a server not saved yet is asked by the routing picked for it at every '
+      'step of the sign-in', () async {
+    final container = await run([]);
+    final registry = container.read(libreChatRegistryProvider).requireValue;
+    LibreChatServer picked(
+      String url, [
+      ServerTailscaleRouting routing = ServerTailscaleRouting.auto,
+    ]) => registry.asSaved(
+      LibreChatServer(baseUrl: url, tailscaleRouting: routing),
+    );
 
     // Always, with Tailscale off: refused, and nothing leaves.
-    final always = registry.serverToAsk(_reef, ServerTailscaleRouting.always);
+    final always = picked(_reef, ServerTailscaleRouting.always);
     for (final error in await steps(always)) {
       check(alwaysRefusalIn(error!)).isNotNull();
     }
@@ -342,16 +369,11 @@ void main() {
       ),
     );
     const tailnet = 'http://reef.tide.ts.net:3080';
-    await steps(registry.serverToAsk(tailnet, null));
+    await steps(picked(tailnet));
     check(dials.dialed).isEmpty();
-    await steps(registry.serverToAsk(tailnet, ServerTailscaleRouting.never));
+    await steps(picked(tailnet, ServerTailscaleRouting.never));
     check(dials.dialed.toSet()).deepEquals({'reef.tide.ts.net:3080'});
-    check(requests).deepEquals([
-      '/api/config',
-      '/api/auth/login',
-      '/api/auth/2fa/verify-temp',
-      '/api/auth/refresh',
-    ]);
+    check(requests).deepEquals(allSteps);
   });
 
   test('a sign-in never changes a saved server, whatever was picked, until its '
@@ -361,12 +383,17 @@ void main() {
     LibreChatServer asked() => container
         .read(libreChatRegistryProvider)
         .requireValue
-        .serverToAsk(_reef, ServerTailscaleRouting.never);
+        .asSaved(
+          const LibreChatServer(
+            baseUrl: _reef,
+            tailscaleRouting: ServerTailscaleRouting.never,
+          ),
+        );
     Future<void> signIn(String id) => accounts.save(
       _account(id).copyWith(server: asked()),
     );
 
-    check(asked().tailscaleRouting).equals(ServerTailscaleRouting.auto);
+    check(asked().tailscaleRouting).equals(ServerTailscaleRouting.always);
     check(asked().customHeaders).deepEquals({'X-Gate': 'open'});
     await signIn('finch');
     check(routings(container)).deepEquals([
@@ -396,17 +423,23 @@ void main() {
     check(route(container)).isA<TailscaleDirectRoute>();
   });
 
-  for (final reply in [false, true]) {
-    test('${reply ? 'a reply begun' : 'an editor left'} while the change waits '
-        'to be written keeps the setting', () async {
+  for (final (name, begins, stopReplies, outcome) in [
+    ('the editor is left', false, false, LibreChatRoutingOutcome.left),
+    ('the editor is left', false, true, LibreChatRoutingOutcome.left),
+    ('a reply begins', true, false, LibreChatRoutingOutcome.replyRunning),
+    ('a reply begins', true, true, LibreChatRoutingOutcome.saved),
+  ]) {
+    test('${outcome.name} when $name while the change waits to be written'
+        '${stopReplies ? ', stopping replies agreed' : ''}', () async {
       final secure = _HeldStore();
       var open = true;
       var replying = false;
+      final stopped = <Set<String>>[];
       final container = await run(
         [_account('wren')],
         secure: secure,
         isReplying: () => replying,
-        onStop: (_) => fail('nobody was asked'),
+        onStop: (ids) => stopped.add(ids.toSet()),
       );
       final release = Completer<void>();
       final held = Completer<void>();
@@ -419,64 +452,48 @@ void main() {
       final saving = save(
         container,
         ServerTailscaleRouting.auto,
+        stopReplies: stopReplies,
         stillWanted: () => open,
       );
       await held.future;
-      reply ? replying = true : open = false;
+      begins ? replying = true : open = false;
       secure.hold = null;
       release.complete();
 
-      check(await saving).equals(LibreChatRoutingOutcome.declined);
-      check(routings(container)).deepEquals([ServerTailscaleRouting.always]);
+      check(await saving).equals(outcome);
+      final saved = outcome == LibreChatRoutingOutcome.saved;
+      check(stopped).deepEquals([if (saved) {wren}]);
+      check(routings(container)).deepEquals([
+        saved ? ServerTailscaleRouting.auto : ServerTailscaleRouting.always,
+      ]);
     });
   }
 
-  test('a reply still being written is stopped only once agreed, and none on '
-      'another server', () async {
+  test('a reply being written is stopped only once agreed, and none on another '
+      'server', () async {
     final stopped = <Set<String>>[];
+    var replying = true;
     final container = await run(
       [
         _account('wren'),
         _account('finch'),
         _account('tern', url: 'http://tide.internal.lan'),
       ],
-      replying: true,
-      onStop: (ids) => stopped.add(ids.toSet()),
+      isReplying: () => replying,
+      onStop: (ids) {
+        stopped.add(ids.toSet());
+        replying = false;
+      },
     );
 
-    check(
-      await save(
-        container,
-        ServerTailscaleRouting.auto,
-        confirm: () async => false,
-      ),
-    ).equals(LibreChatRoutingOutcome.declined);
+    check(await save(container, ServerTailscaleRouting.auto))
+        .equals(LibreChatRoutingOutcome.replyRunning);
     check(stopped).isEmpty();
     check(routings(container).toSet())
         .deepEquals({ServerTailscaleRouting.always});
 
-    // Agreed, but the editor was left while it was asked.
-    var open = true;
-    check(
-      await save(
-        container,
-        ServerTailscaleRouting.auto,
-        confirm: () async {
-          open = false;
-          return true;
-        },
-        stillWanted: () => open,
-      ),
-    ).equals(LibreChatRoutingOutcome.declined);
-    check(stopped).isEmpty();
-
-    check(
-      await save(
-        container,
-        ServerTailscaleRouting.auto,
-        confirm: () async => true,
-      ),
-    ).equals(LibreChatRoutingOutcome.saved);
+    check(await save(container, ServerTailscaleRouting.auto, stopReplies: true))
+        .equals(LibreChatRoutingOutcome.saved);
     check(stopped).deepEquals([
       {wren, _account('finch').id},
     ]);

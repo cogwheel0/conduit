@@ -105,9 +105,8 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
           activate: false,
         ),
     adapter: ref.read(libreChatHttpAdapterProvider),
-    serverToAsk: (baseUrl, picked) async => (await ref.read(
-      libreChatRegistryProvider.future,
-    )).serverToAsk(baseUrl, picked),
+    asSaved: (asked) async =>
+        (await ref.read(libreChatRegistryProvider.future)).asSaved(asked),
   );
 
   /// Whether the advanced settings show: as last opened or closed, else

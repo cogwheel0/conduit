@@ -153,6 +153,43 @@ void main() {
     expect(await saved(), {avery: 'always', blake.accountId: 'always'});
   });
 
+  test('a code goes to the server as it is saved then, not as it was at the '
+      'password', () async {
+    final avery = await bench.saveLibreChatAccount();
+    bench.fake.addUser(email: _casey, password: 'pw-casey', totpCode: '246810');
+    final flow = await bench.service.signIn(
+      LibreChatSignIn(
+        url: bench.fake.baseUrl,
+        email: _casey,
+        password: 'pw-casey',
+      ),
+    );
+    final account = (await bench.registry()).byId(avery)!;
+    await bench.container
+        .read(libreChatRegistryProvider.notifier)
+        .save(
+          account.copyWith(
+            server: LibreChatServer(
+              baseUrl: account.server.baseUrl,
+              customHeaders: const {'X-Gate': 'open'},
+            ),
+          ),
+        );
+
+    final done = await bench.service.verify(
+      LibreChatVerify(flowId: flow.flowId!, code: '246810'),
+    );
+
+    expect(done.outcome, LibreChatSignInOutcome.signedIn);
+    final sent = bench.fake.requests.lastWhere(
+      (request) => request.path.endsWith('/2fa/verify-temp'),
+    );
+    expect(
+      sent.headers.map((name, value) => MapEntry(name.toLowerCase(), value)),
+      containsPair('x-gate', 'open'),
+    );
+  });
+
   for (final way in ['password', 'code', 'single sign-on']) {
     test('a new server signed in to by $way is saved with the routing that '
         'sign-in picked, not another window\'s', () async {

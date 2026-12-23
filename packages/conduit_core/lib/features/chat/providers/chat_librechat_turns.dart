@@ -174,13 +174,15 @@ final stopAllLibreChatRunsProvider = Provider<void Function()>(
 );
 
 /// [stopAllLibreChatRunsProvider] for the replies on the accounts it is
-/// given only ([libreChatRepliesRunProvider]).
+/// given only ([libreChatRepliesRunProvider]), those already stopping left to
+/// it.
 final stopLibreChatRunsOnProvider =
     Provider<void Function(Iterable<String> accountIds)>(
       (ref) =>
           (accountIds) => _stopLibreChatRuns(
             ref,
-            (run) => accountIds.contains(run.accountId),
+            (run) =>
+                !run._stopRequested && accountIds.contains(run.accountId),
           ),
     );
 

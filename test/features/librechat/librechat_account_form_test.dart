@@ -12,6 +12,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -328,6 +329,31 @@ void main() {
         .text;
     check(typed('librechat-email-field')).isEmpty();
     check(typed('librechat-password-field')).isEmpty();
+  });
+
+  test('each step goes to the server as it is saved then', () async {
+    fake.addUser();
+    var gate = 'one';
+    final controller = LibreChatSignInController(
+      saveSignedIn: ({required server, required session, info}) async =>
+          LibreChatAccount.forUser(server, session.user),
+      asSaved: (asked) async => LibreChatServer(
+        baseUrl: asked.baseUrl,
+        customHeaders: {'x-gate': gate},
+      ),
+      adapter: fake,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startAt(fake.baseUrl);
+    gate = 'two';
+    controller.email.text = 'dev@example.com';
+    controller.password.text = 'devpassword';
+    await controller.signIn();
+
+    check([
+      for (final request in fake.requests) request.headers['x-gate'],
+    ]).deepEquals(['one', 'two']);
   });
 
   for (final backup in ['sample-backup', 'wrong-backup']) {
