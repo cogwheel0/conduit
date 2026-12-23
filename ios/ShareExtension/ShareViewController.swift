@@ -867,7 +867,7 @@ final class ShareViewController: UIViewController {
     guard loadDeadline.isActive else { return }
     let allowedBytes = min(maxSharedBytes(for: type), remainingAggregateBytes())
     guard Int64(data.count) <= allowedBytes else {
-      recordImportError("\(originalName) exceeds the share import size limit.")
+      recordImportError(shareLocalized("share.fileOverLimit", "%@ exceeds the share import size limit.", originalName))
       return
     }
     let directoryURL = FileManager.default.temporaryDirectory

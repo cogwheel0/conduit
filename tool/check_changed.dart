@@ -755,7 +755,8 @@ bool _touchesIosStrings(String path) =>
 bool _touchesIosAppStrings(String path) =>
     RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
     RegExp(
-      r'^ios/Runner/[^/]+\.lproj/Localizable\.strings$',
+      r'^ios/(Runner/[^/]+\.lproj/Localizable|'
+      r'ShareExtension/[^/]+\.lproj/InfoPlist)\.strings$',
     ).hasMatch(path) ||
     path == 'tool/generate_ios_app_strings.dart' ||
     path == 'tool/generate_ios_strings.dart' ||

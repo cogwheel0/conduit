@@ -11677,10 +11677,6 @@
   "@pushFallbackBody": {
     "description": "Body of a push notification that could not be decrypted on this device; it never shows any content."
   },
-  "iosAskConduit": "Ask Conduit",
-  "@iosAskConduit": {
-    "description": "iPhone: the name of the Ask Conduit action in Shortcuts, the text on the home screen widget, and a title in CarPlay."
-  },
   "appIntentStartVoiceCallTitle": "Start Voice Call",
   "@appIntentStartVoiceCallTitle": {
     "description": "iPhone: the name of the action that starts a voice call. Shown in Shortcuts, Spotlight and Siri."
@@ -11805,10 +11801,6 @@
   "@iosProfileAvatar": {
     "description": "iPhone: the heading of the picture in the native profile sheet."
   },
-  "iosProfileBio": "Bio",
-  "@iosProfileBio": {
-    "description": "iPhone: the biography field in the native profile sheet."
-  },
   "iosChooseModel": "Choose Model",
   "@iosChooseModel": {
     "description": "iPhone: the title of the native model picker when the app sends none."
@@ -11833,25 +11825,9 @@
   "@iosProfileEdit": {
     "description": "iPhone: the title of the native profile sheet, and the row that opens it."
   },
-  "iosProfileGender": "Gender",
-  "@iosProfileGender": {
-    "description": "iPhone: the gender field in the native profile sheet."
-  },
-  "iosProfileGenderFemale": "Female",
-  "@iosProfileGenderFemale": {
-    "description": "iPhone: a choice of the gender field in the native profile sheet."
-  },
-  "iosProfileGenderMale": "Male",
-  "@iosProfileGenderMale": {
-    "description": "iPhone: a choice of the gender field in the native profile sheet."
-  },
   "iosProfileGenderPreferNotToSay": "Prefer not to say",
   "@iosProfileGenderPreferNotToSay": {
     "description": "iPhone: a choice of the gender field in the native profile sheet."
-  },
-  "iosProfileInitials": "Initials",
-  "@iosProfileInitials": {
-    "description": "iPhone: the button that uses the person's initials as their picture, in the native profile sheet."
   },
   "iosKeepServerDetails": "Keep server details",
   "@iosKeepServerDetails": {
@@ -11864,10 +11840,6 @@
   "iosDropdownNoOptions": "Missing dropdown options",
   "@iosDropdownNoOptions": {
     "description": "iPhone: a native menu could not open because it was given no choices."
-  },
-  "iosProfileName": "Name",
-  "@iosProfileName": {
-    "description": "iPhone: the name field in the native profile sheet."
   },
   "iosProfileNoEmail": "No email",
   "@iosProfileNoEmail": {

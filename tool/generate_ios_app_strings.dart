@@ -1,7 +1,8 @@
 // Writes the texts the iPhone shows from its own Swift code (Shortcuts,
 // native sheets, the widget, CarPlay, the share extension) from the app's ARB
 // files: `Localizable.strings` in each language folder of ios/Runner, which
-// the widget and the share extension carry too.
+// the widget and the share extension carry too, and the share extension's name
+// in its `InfoPlist.strings`.
 //
 //   dart run tool/generate_ios_app_strings.dart           # write them
 //   dart run tool/generate_ios_app_strings.dart --check   # exit 1 when stale
@@ -21,7 +22,7 @@ export 'src/arb_messages.dart' show StringsException;
 const Map<String, String> iosAppStrings = {
   // App Intents: Shortcuts, Spotlight and Siri (ConduitAppIntents.swift),
   // looked up by their English.
-  'Ask Conduit': 'iosAskConduit',
+  'Ask Conduit': 'askConduitAction',
   'Start Voice Call': 'appIntentStartVoiceCallTitle',
   'Send to Conduit': 'appIntentSendTextTitle',
   'Send Link to Conduit': 'appIntentSendLinkTitle',
@@ -62,7 +63,7 @@ const Map<String, String> iosAppStrings = {
   // text of its own.
   'native.add': 'settingsAddAction',
   'native.avatar': 'iosProfileAvatar',
-  'native.bio': 'iosProfileBio',
+  'native.bio': 'bioLabel',
   'native.cancel': 'cancel',
   'native.chooseModel': 'iosChooseModel',
   'native.clear': 'iosClear',
@@ -72,16 +73,16 @@ const Map<String, String> iosAppStrings = {
   'native.done': 'iosDone',
   'native.editPhoto': 'editPhoto',
   'native.editProfile': 'iosProfileEdit',
-  'native.gender': 'iosProfileGender',
+  'native.gender': 'genderLabel',
   'native.genderCustom': 'genderCustom',
-  'native.genderFemale': 'iosProfileGenderFemale',
-  'native.genderMale': 'iosProfileGenderMale',
+  'native.genderFemale': 'genderFemale',
+  'native.genderMale': 'genderMale',
   'native.genderPreferNotToSay': 'iosProfileGenderPreferNotToSay',
-  'native.initials': 'iosProfileInitials',
+  'native.initials': 'useInitials',
   'native.keepServerDetails': 'iosKeepServerDetails',
   'native.message': 'iosMessage',
   'native.missingDropdownOptions': 'iosDropdownNoOptions',
-  'native.name': 'iosProfileName',
+  'native.name': 'name',
   'native.noEmail': 'iosProfileNoEmail',
   'native.ok': 'iosOk',
   'native.photo': 'photo',
@@ -153,19 +154,23 @@ const Map<String, String> iosAppStrings = {
   'share.fileFailed': 'shareImportFailed',
 };
 
+/// The share extension's name in the share sheet.
+const Map<String, String> shareExtensionName = {
+  'CFBundleDisplayName': 'askConduitAction',
+};
+
 const ArbTarget _ios = ArbTarget(
   tool: 'tool/generate_ios_app_strings.dart',
   name: "the iPhone's own code",
 );
 
-const String _runner = 'ios/Runner';
-
-/// The files by path, relative to ios/Runner, for [names] (Swift's key → ARB
-/// key) of [arbs] (ARB locale → the file's JSON).
+/// The files by path in their target's folder, each called [file], for [names]
+/// (Swift's key → ARB key) of [arbs] (ARB locale → the file's JSON).
 Map<String, String> generateIosAppStrings(
   Map<String, Map<String, Object?>> arbs,
-  Map<String, String> names,
-) {
+  Map<String, String> names, {
+  String file = 'Localizable.strings',
+}) {
   checkListedKeys(
     arbs,
     names.values.toList(),
@@ -179,7 +184,7 @@ Map<String, String> generateIosAppStrings(
   };
   return {
     for (final locale in orderedLocales(arbs.keys))
-      '${appleLocalization(locale)}.lproj/Localizable.strings': _file(
+      '${appleLocalization(locale)}.lproj/$file': _file(
         entries,
         arbs[locale]!,
         locale,
@@ -240,14 +245,25 @@ String _escape(String text) =>
 
 void main(List<String> args) {
   final check = args.contains('--check');
-  final root = Directory.fromUri(Platform.script.resolve('..')).path
-      .replaceFirst(RegExp(r'/$'), '');
+  final root = Directory.fromUri(
+    Platform.script.resolve('..'),
+  ).path.replaceFirst(RegExp(r'/$'), '');
   final Map<String, String> files;
   try {
-    files = generateIosAppStrings(
-      readArbDirectory('$root/lib/l10n'),
-      iosAppStrings,
-    );
+    final arbs = readArbDirectory('$root/lib/l10n');
+    files = {
+      for (final MapEntry(:key, :value) in generateIosAppStrings(
+        arbs,
+        iosAppStrings,
+      ).entries)
+        'ios/Runner/$key': value,
+      for (final MapEntry(:key, :value) in generateIosAppStrings(
+        arbs,
+        shareExtensionName,
+        file: 'InfoPlist.strings',
+      ).entries)
+        'ios/ShareExtension/$key': value,
+    };
   } on StringsException catch (error) {
     stderr.writeln('error: $error');
     exitCode = 1;
@@ -255,7 +271,7 @@ void main(List<String> args) {
   }
   final stale = <String>[];
   for (final MapEntry(key: path, value: text) in files.entries) {
-    final file = File('$root/$_runner/$path');
+    final file = File('$root/$path');
     if (file.existsSync() && file.readAsStringSync() == text) continue;
     stale.add(path);
     if (check) continue;
@@ -263,22 +279,27 @@ void main(List<String> args) {
       ..createSync(recursive: true)
       ..writeAsStringSync(text);
   }
-  // Only this tool makes a Localizable.strings there, so one for a language
-  // the ARB files lack is left over.
-  for (final folder in Directory(
-    '$root/$_runner',
-  ).listSync().whereType<Directory>()) {
-    final name = folder.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
-    final path = '$name/Localizable.strings';
-    final file = File('$root/$_runner/$path');
-    if (files.containsKey(path) || !file.existsSync()) continue;
-    stale.add(path);
-    if (!check) file.deleteSync();
+  // Only this tool makes these files there, so one for a language the ARB
+  // files lack is left over.
+  for (final (target, name) in [
+    ('ios/Runner', 'Localizable.strings'),
+    ('ios/ShareExtension', 'InfoPlist.strings'),
+  ]) {
+    for (final folder in Directory(
+      '$root/$target',
+    ).listSync().whereType<Directory>()) {
+      final part = folder.uri.pathSegments.lastWhere((it) => it.isNotEmpty);
+      final path = '$target/$part/$name';
+      final file = File('$root/$path');
+      if (files.containsKey(path) || !file.existsSync()) continue;
+      stale.add(path);
+      if (!check) file.deleteSync();
+    }
   }
   if (check) {
     if (stale.isEmpty) return;
     stderr.writeln(
-      "The iPhone's Localizable.strings are stale or were edited by hand "
+      "The iPhone's own strings are stale or were edited by hand "
       '(${stale.join(', ')}): change the ARB files, run '
       '`dart run ${_ios.tool}` and commit what it writes.',
     );
@@ -287,7 +308,7 @@ void main(List<String> args) {
   }
   stdout.writeln(
     stale.isEmpty
-        ? "The iPhone's Localizable.strings are up to date."
+        ? "The iPhone's own strings are up to date."
         : 'Updated ${stale.length} files.',
   );
 }

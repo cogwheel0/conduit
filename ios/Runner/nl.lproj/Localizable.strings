@@ -43,7 +43,7 @@
 "native.done" = "Gereed";
 "native.editPhoto" = "Foto bewerken";
 "native.editProfile" = "Profiel bewerken";
-"native.gender" = "Geslacht";
+"native.gender" = "Gender";
 "native.genderCustom" = "Aangepast";
 "native.genderFemale" = "Vrouw";
 "native.genderMale" = "Man";

@@ -45,8 +45,8 @@
 "native.editProfile" = "Modifier le profil";
 "native.gender" = "Genre";
 "native.genderCustom" = "Personnalisé";
-"native.genderFemale" = "Femme";
-"native.genderMale" = "Homme";
+"native.genderFemale" = "Féminin";
+"native.genderMale" = "Masculin";
 "native.genderPreferNotToSay" = "Préfère ne pas répondre";
 "native.initials" = "Initiales";
 "native.keepServerDetails" = "Conserver les informations du serveur";

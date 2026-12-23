@@ -33,7 +33,7 @@
 "appIntent.unableSendImage" = "Obrázok sa nedá odoslať";
 "native.add" = "Pridať";
 "native.avatar" = "Avatar";
-"native.bio" = "O mne";
+"native.bio" = "Bio";
 "native.cancel" = "Zrušiť";
 "native.chooseModel" = "Vybrať model";
 "native.clear" = "Vymazať";
