@@ -63,12 +63,13 @@ Future<void> runQueuedCompletion(
   requireActiveOwner();
   final activeConversation = ref.read(activeConversationProvider);
 
-  Map<String, dynamic>? userSettingsData;
-  String? userSystemPrompt;
-  try {
-    userSettingsData = await api.getUserSettings();
-    userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
-  } catch (_) {}
+  final turnUserSettings = await _TurnUserSettings.read(
+    ref,
+    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
+    first: () => api.getUserSettings(),
+  );
+  final userSettingsData = turnUserSettings.values;
+  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireActiveOwner();
   _rememberOpenWebUiUserSettings(
     ref,
@@ -183,8 +184,7 @@ Future<void> runQueuedCompletion(
   } catch (_) {}
   requireActiveOwner();
 
-  final bgTasks = _buildOpenWebUiBackgroundTasks(
-    userSettings: userSettingsData,
+  Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -255,7 +255,12 @@ Future<void> runQueuedCompletion(
       );
       return;
     }
-    final queue = await _takeQueueAsk(owner, assistantMessageId, askToQueue);
+    final queue = await _takeQueueAsk(
+      owner,
+      assistantMessageId,
+      askToQueue,
+      socketSessionId,
+    );
     final ChatCompletionSession session;
     try {
       session = await api.sendMessageSession(
@@ -354,7 +359,7 @@ Future<void> runQueuedCompletion(
         enableWebSearch ||
         enableImageGeneration ||
         enableCodeInterpreter ||
-        bgTasks.isNotEmpty;
+        turnUserSettings.asksForTasks;
 
     final attached = await dispatchChatTransport(
       ref: ref,
@@ -476,12 +481,13 @@ Future<void> runHeadlessCompletion(
     return;
   }
 
-  Map<String, dynamic>? userSettingsData;
-  String? userSystemPrompt;
-  try {
-    userSettingsData = await api.getUserSettings();
-    userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
-  } catch (_) {}
+  final turnUserSettings = await _TurnUserSettings.read(
+    ref,
+    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
+    first: () => api.getUserSettings(),
+  );
+  final userSettingsData = turnUserSettings.values;
+  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireCurrentOwner();
   _rememberOpenWebUiUserSettings(
     ref,
@@ -560,8 +566,7 @@ Future<void> runHeadlessCompletion(
   } catch (_) {}
   requireCurrentOwner();
 
-  final bgTasks = _buildOpenWebUiBackgroundTasks(
-    userSettings: userSettingsData,
+  Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
     shouldGenerateTitle: _shouldGenerateQueuedTitle(
       messages,
       assistantMessageId: assistantMessageId,
@@ -618,7 +623,12 @@ Future<void> runHeadlessCompletion(
     );
     return;
   }
-  final queue = await _takeQueueAsk(owner, assistantMessageId, askToQueue);
+  final queue = await _takeQueueAsk(
+    owner,
+    assistantMessageId,
+    askToQueue,
+    socketSessionId,
+  );
   final ChatCompletionSession session;
   try {
     session = await api.sendMessageSession(
@@ -696,15 +706,23 @@ Future<void> runHeadlessCompletion(
 /// Whether this attempt of the turn writing [assistantMessageId] asks the
 /// server to hold its question ([RequestCompletionPayload.queue]), taking
 /// that ask from its op first: a later attempt may find the answer this one
-/// stores, and must not ask. A take that fails sends nothing.
+/// stores, and must not ask. A take that fails sends nothing. The op notes
+/// first that the request is made, with [sessionId]
+/// ([OutboxCompletionTries.noteCompletionTry]).
 Future<bool> _takeQueueAsk(
   OpenWebUiCompletionOwner owner,
   String assistantMessageId,
   bool askToQueue,
+  String? sessionId,
 ) async {
-  if (!askToQueue) return false;
   final database = owner.database;
   if (database == null) return false;
+  await database.outboxDao.noteCompletionTry(
+    owner.chatId,
+    assistantMessageId,
+    listed: sessionId != null,
+  );
+  if (!askToQueue) return false;
   return database.outboxDao.takeQueueAsk(owner.chatId, assistantMessageId);
 }
 
