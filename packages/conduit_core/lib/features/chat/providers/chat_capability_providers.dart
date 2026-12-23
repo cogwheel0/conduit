@@ -489,22 +489,23 @@ class VisionCapableModelsNotifier extends Notifier<List<String>> {
       // replacement/removal, so watching the registry provider alone cannot
       // invalidate this capability result.
       ref.watch(directModelDiscoveryProvider);
-      final directBinding = ref
-          .read(directModelRegistryProvider)
-          .resolve(selectedModel);
-      if (directBinding == null || selectedModel.isMultimodal != true) {
-        return [];
-      }
-      return [selectedModel.id];
     }
-
-    // Match OpenWebUI: omitted capability metadata is permissive for
-    // compatibility, but an explicit false must disable image input.
-    if (_explicitModelCapability(selectedModel, 'vision') == false) {
-      return [];
-    }
-    return [selectedModel.id];
+    return [if (modelTakesImages(ref.read, selectedModel)) selectedModel.id];
   }
+}
+
+/// Whether [model], of Open WebUI or a Direct connection, takes images.
+bool modelTakesImages(
+  T Function<T>(ProviderListenable<T> provider) read,
+  Model model,
+) {
+  if (isLocallyMintedDirectModel(model) || hasReservedDirectIdentity(model)) {
+    return model.isMultimodal == true &&
+        read(directModelRegistryProvider).resolve(model) != null;
+  }
+  // Match OpenWebUI: omitted capability metadata is permissive for
+  // compatibility, but an explicit false must disable image input.
+  return _explicitModelCapability(model, 'vision') != false;
 }
 
 class FileUploadCapableModelsNotifier extends Notifier<List<String>> {

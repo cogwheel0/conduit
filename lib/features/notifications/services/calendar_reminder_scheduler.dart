@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -10,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import 'local_notification_service.dart';
 
 import 'package:conduit_core/auth/auth_state.dart' show AuthStatus;
+import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_accounts.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
@@ -128,27 +130,53 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
     }
   }
 
-  final live = liveOpenWebUiClient(ref, accountId);
-  if (live != null) {
-    if (accountId == activeId) signInFollowUp?.settled();
-    return read(live);
-  }
-  // The active account's token lives in the live client, never the vault, so
-  // without one only the auth state says whether its session can come back:
-  // a token being renewed is retried; one refused with no saved credentials
-  // to sign in again with, or credentials the server refused, is final. A
-  // saved sign-in that could not be read says neither, and is retried.
-  final api = await openWebUiClientForAccount(ref, accountId);
-  if (api == null) {
+  // Whether nothing is left that can bring the active account's session back:
+  // the server refused its credentials, or its token ([refused], or as the
+  // auth state says) and no saved sign-in can give another. Not while one is
+  // under way.
+  Future<bool> sessionGone({String? refused}) async {
     stillOwned();
-    if (accountId != activeId) throw const CalendarSessionUnusable();
-    final gone = switch (ref.read(authStatusProvider)) {
+    final status = ref.read(authStatusProvider);
+    final gone = switch (status) {
       AuthStatus.credentialError => true,
-      AuthStatus.tokenExpired => await _signInGone(ref, signInFollowUp),
+      AuthStatus.loading => false,
+      _ when refused != null || status == AuthStatus.tokenExpired =>
+        await _signInGone(ref, signInFollowUp, refused: refused),
       _ => false,
     };
     stillOwned();
-    if (gone) throw const CalendarSessionUnusable();
+    return gone;
+  }
+
+  final live = liveOpenWebUiClient(ref, accountId);
+  if (live != null) {
+    if (accountId != activeId) return read(live);
+    final token = live.authToken;
+    try {
+      final agenda = await read(live);
+      // Not before: a token refused again is the same round going on.
+      if (ref.read(settledActiveAccountIdProvider) == activeId) {
+        signInFollowUp?.settled();
+      }
+      return agenda;
+    } on DioException catch (error) {
+      // A 401 refuses the token; the calendar itself is refused with a 403.
+      if (error.response?.statusCode != 401 ||
+          await sessionGone(refused: token)) {
+        rethrow;
+      }
+      throw StateError('The session may come back');
+    }
+  }
+  // The active account's token lives in the live client, never the vault, so
+  // without one only the auth state says whether its session can come back.
+  // A saved sign-in that could not be read does not, and is retried.
+  final api = await openWebUiClientForAccount(ref, accountId);
+  if (api == null) {
+    stillOwned();
+    if (accountId != activeId || await sessionGone()) {
+      throw const CalendarSessionUnusable();
+    }
     throw StateError('No Open WebUI session');
   }
   try {
@@ -158,15 +186,24 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
   }
 }
 
-/// Whether the active account's saved sign-in is confirmed gone; throws
-/// when it could not be read.
-Future<bool> _signInGone(Ref ref, CalendarSignInFollowUp? followUp) async {
+/// Whether the active account has no saved sign-in, or only the [refused]
+/// token itself; throws when that could not be read.
+Future<bool> _signInGone(
+  Ref ref,
+  CalendarSignInFollowUp? followUp, {
+  String? refused,
+}) async {
   try {
     final saved = await ref
         .read(optimizedStorageServiceProvider)
         .getSavedCredentialsStrict();
     followUp?.settled();
-    return saved == null;
+    if (saved == null) return true;
+    // Kinds that keep the token and nothing to renew it with.
+    const tokenOnly = {AuthTypes.token, AuthTypes.sso, AuthTypes.ldap};
+    return refused != null &&
+        saved['password'] == refused &&
+        tokenOnly.contains(saved['authType']);
   } catch (_) {
     followUp?.failed();
     rethrow;
@@ -177,10 +214,10 @@ Future<bool> _signInGone(Ref ref, CalendarSignInFollowUp? followUp) async {
 /// at most once per entry of [delays], each later than the last. A sign-in
 /// found gone must still cancel the account's reminders, and nothing else
 /// may sync while the app stays in front (start, resume, a finished reply
-/// and a reconnect each do). A read that settles, a live session or another
-/// account ends it ([settled]); a failure once the last one has run ends it
-/// too, so the next failure, from a sync something else started, begins
-/// another. Never more than one sync is waiting.
+/// and a reconnect each do). A sign-in that was read, a calendar that
+/// answered or another account ends it ([settled]); a failure once the last
+/// one has run ends it too, so the next failure, from a sync something else
+/// started, begins another. Never more than one sync is waiting.
 class CalendarSignInFollowUp {
   CalendarSignInFollowUp(
     this._sync, {
@@ -191,18 +228,28 @@ class CalendarSignInFollowUp {
     ],
   });
 
-  final void Function() _sync;
+  final Future<void> Function() _sync;
   final List<Duration> delays;
   Timer? _timer;
   int _used = 0;
+  int _failures = 0;
 
   void failed() {
+    _failures++;
     if (_timer?.isActive ?? false) return;
     if (_used == delays.length) {
       _used = 0;
       return;
     }
-    _timer = Timer(delays[_used++], _sync);
+    _timer = Timer(delays[_used++], _followUp);
+  }
+
+  /// One that ends without a failed read (reminders off, no access) ends the
+  /// run too: the next failure begins another.
+  Future<void> _followUp() async {
+    final failures = _failures;
+    await _sync();
+    if (_failures == failures) _used = 0;
   }
 
   void settled() {
@@ -289,7 +336,7 @@ CalendarReminderScheduler calendarReminderScheduler(Ref ref) {
   ref.onDispose(scheduler.dispose);
 
   void resync() => unawaited(scheduler.sync());
-  signInFollowUp = CalendarSignInFollowUp(resync);
+  signInFollowUp = CalendarSignInFollowUp(scheduler.sync);
   ref.onDispose(signInFollowUp.dispose);
 
   // Turning reminders on or off, or a sound change, applies right away.

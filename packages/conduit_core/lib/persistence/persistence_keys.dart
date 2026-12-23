@@ -320,6 +320,10 @@ final class PreferenceKeys {
   /// stops waiting (chat id to milliseconds since the epoch), so a relaunch
   /// can join them again in time.
   static const String openWebUiWaitingForms = 'openwebui_waiting_forms';
+
+  /// The message box a photo picker is open for (ids and a time), so a photo
+  /// Android hands over only after a restart finds it again.
+  static const String pendingPhotoPick = 'pending_photo_pick_v1';
 }
 
 /// The light or dark choice stored under [PreferenceKeys.themeMode].

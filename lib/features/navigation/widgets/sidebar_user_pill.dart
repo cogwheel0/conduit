@@ -567,7 +567,7 @@ class _SidebarProfileAppBarLeadingState
                 child: UserAvatar(
                   size: _sidebarProfileAvatarSize,
                   imageUrl: avatarUrl,
-                  fallbackText: initial,
+                  initials: initial,
                 ),
               ),
       ),

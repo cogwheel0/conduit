@@ -491,7 +491,6 @@
   "desktopDirectFileTooManyDocuments": "{count, plural, =1{Ce modèle accepte 1 document par message. Retirez-le pour en ajouter un autre.} other{Ce modèle accepte jusqu'à {count} documents par message. Retirez-en un pour en ajouter un autre.}}",
   "desktopDirectFileDocumentTooLarge": "{name} est trop volumineux pour ce modèle. Joignez un document plus petit.",
   "desktopDirectFilePdfsTooLarge": "Ces PDF sont trop volumineux ensemble pour ce modèle. Retirez-en un pour en ajouter un autre.",
-  "desktopDirectFileNoImages": "Ce modèle ne lit pas les images. Retirez l'image ou choisissez un modèle qui les lit.",
   "desktopDirectFileTooManyImages": "{count, plural, =1{Ce modèle accepte 1 image par message. Retirez-la pour en ajouter une autre.} other{Ce modèle accepte jusqu'à {count} images par message. Retirez-en une pour en ajouter une autre.}}",
   "desktopDirectFileImagesTooLarge": "Les images de ce message dépassent 20 Mo au total. Retirez-en une ou joignez des images plus petites.",
   "desktopAttachmentLeftOut": "{name} a été joint pour un autre modèle et reste donc hors de ce message. Retirez-le ou choisissez Réessayer pour le joindre à celui-ci.",
