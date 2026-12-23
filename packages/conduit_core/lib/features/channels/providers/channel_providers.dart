@@ -263,10 +263,15 @@ class ChannelsList extends _$ChannelsList {
   /// Counts one more unread message in [channelId], as a message someone
   /// else posted while the user was not looking at it does. No-op for a
   /// channel the list does not hold.
-  void bumpUnread(String channelId) {
+  void bumpUnread(String channelId, {int? postedAt}) {
     for (final channel in state.value ?? const <Channel>[]) {
       if (channel.id == channelId) {
-        updateChannel(channel.copyWith(unreadCount: channel.unreadCount + 1));
+        updateChannel(
+          channel.copyWith(
+            unreadCount: channel.unreadCount + 1,
+            lastMessageAt: postedAt ?? channel.lastMessageAt,
+          ),
+        );
         return;
       }
     }
@@ -316,20 +321,29 @@ class ChannelMessages extends _$ChannelMessages {
   bool _refreshAfterMutation = false;
   int _requestGeneration = 0;
 
-  /// The one place that takes messages as seen.
-  void _noteShown() {
-    if (state.isLoading || !state.hasValue) return;
+  /// The one place that takes messages as seen: [arrived] one on the live
+  /// connection, or all that are loaded.
+  ///
+  /// One that arrives is the newest there is, so the channel is read. A page
+  /// is as old as its request, and something may have been posted since: the
+  /// list says whether what was shown is all.
+  void _noteShown([ChannelMessage? arrived]) {
+    if (arrived == null && (state.isLoading || !state.hasValue)) return;
     if (!ref.read(shownChannelsProvider).containsValue(channelId)) return;
-    final newest = state.requireValue.fold(
+    final messages = arrived == null ? state.requireValue : [arrived];
+    final newest = messages.fold(
       0,
       (at, message) => max(at, message.createdAt ?? 0),
     );
     final newestShown = ref.read(newestShownInChannelsProvider);
     if (!raiseNewestShown(newestShown, channelId, newest)) return;
-    // The read made on opening may have come before the connection could take
-    // it, and the join of the rooms before these messages.
-    sendChannelRead(ref.read(socketServiceProvider), channelId);
-    ref.read(channelsListProvider.notifier).markRead(channelId);
+    final list = ref.read(channelsListProvider.notifier);
+    if (arrived == null) {
+      unawaited(list.refresh());
+    } else {
+      sendChannelRead(ref.read(socketServiceProvider), channelId);
+      list.markRead(channelId);
+    }
   }
 
   @override
@@ -446,6 +460,7 @@ class ChannelMessages extends _$ChannelMessages {
       _adoptSender(index, message.user);
       return;
     }
+    _noteShown(message);
     _invalidatePendingFetchForMutation();
     state = AsyncValue.data(_insertNewestFirst(current, message));
   }

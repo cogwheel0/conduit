@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
+import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
@@ -153,6 +154,31 @@ void main() {
     });
   }
 
+  test('a message posted after the page that loads was read keeps the badge, '
+      'one that arrives on screen does not', () async {
+    server.page = Completer<void>();
+    server.socket.isConnected = false;
+    watch();
+    show('c1');
+    read();
+    server.post('m3');
+    server.socket
+      ..inRooms = true
+      ..isConnected = true;
+    server.page!.complete();
+    await container.read(channelMessagesProvider('c1').future);
+    await pumpEventQueue();
+    check(badge()).equals(3);
+    check(server.unread).equals(3);
+
+    server.post('m4');
+    container
+        .read(channelMessagesProvider('c1').notifier)
+        .prependMessage(ChannelMessage.fromJson(server._posts.first));
+    check(badge()).equals(0);
+    check(server.unread).equals(0);
+  });
+
   test('what one session showed is not read for the next', () async {
     await open();
     container.read(session.notifier).another();
@@ -205,8 +231,9 @@ class _Server implements ApiService {
     int skip = 0,
     int limit = 50,
   }) async {
+    final posts = [..._posts];
     await page?.future;
-    return [..._posts];
+    return posts;
   }
 
   @override

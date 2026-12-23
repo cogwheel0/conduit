@@ -932,13 +932,16 @@ final class ChannelsService {
             .emitLastReadAt(channelId);
         return;
       }
+      final data = envelope is Map ? envelope['data'] : null;
       if (_listed(channelId) == null) {
         unawaited(_container.read(channelsListProvider.notifier).refresh());
       } else if (keepsChannelList) {
-        _container.read(channelsListProvider.notifier).bumpUnread(channelId);
+        final postedAt = data is Map ? data['created_at'] : null;
+        _container
+            .read(channelsListProvider.notifier)
+            .bumpUnread(channelId, postedAt: postedAt is int ? postedAt : null);
       }
       if (!announcesPosts) return;
-      final data = envelope is Map ? envelope['data'] : null;
       final author = data is Map ? data['user'] : null;
       unawaited(
         _announcePost(

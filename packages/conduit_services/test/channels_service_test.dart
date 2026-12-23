@@ -264,8 +264,9 @@ void main() {
 
     // The connection joins its rooms: the list is read again, to tell reads.
     final listed = container.read(channelsListProvider.notifier) as _Listed;
+    final before = listed.refreshes;
     socket.roomsJoinedHandler!();
-    expect(listed.refreshes, 1);
+    expect(listed.refreshes, before + 1);
 
     await channels.focus(null);
     arrives(4);
@@ -315,6 +316,15 @@ void main() {
     await channels.markRead('c1');
     expect(shown(), 7);
     expect(unread('c1'), 0);
+
+    // One that came since, counted as it came.
+    final event = message('c1', 'm9');
+    ((event['data'] as Map)['data'] as Map)['created_at'] = 9;
+    socket.channel(event);
+    await settle();
+    expect(unread('c1'), 1);
+    await channels.markRead('c1');
+    expect(shown(), 9);
   });
 
   test('a list a window shows is patched with what changed', () async {
