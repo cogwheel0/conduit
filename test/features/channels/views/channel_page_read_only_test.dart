@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit/features/channels/views/channel_page.dart';
+import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -16,6 +17,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,6 +61,10 @@ class _Api extends ApiService {
 
   final Future<Map<String, dynamic>> channel;
 
+  /// Answers a post; refused when null.
+  Future<Map<String, dynamic>> Function()? onPost;
+  final posted = <({String content, String? replyToId})>[];
+
   @override
   Future<Map<String, dynamic>> getChannel(
     String channelId, {
@@ -74,7 +80,10 @@ class _Api extends ApiService {
     String? parentId,
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
-  }) async => throw StateError('refused');
+  }) async {
+    posted.add((content: content, replyToId: replyToId));
+    return await (onPost?.call() ?? (throw StateError('refused')));
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
@@ -101,7 +110,7 @@ class _Listed extends ChannelsList {
   Future<List<Channel>> build() async => channels;
 }
 
-Future<void> _pump(
+Future<_Api> _pump(
   WidgetTester tester, {
   required Future<Map<String, dynamic>> channel,
   List<Channel> listed = const [],
@@ -132,6 +141,7 @@ Future<void> _pump(
     ),
   );
   await tester.pump(const Duration(milliseconds: 1));
+  return api;
 }
 
 Finder get _notice =>
@@ -218,6 +228,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Replying to Birch'), findsNothing);
     expectDraft('after cancelling it');
+  });
+
+  testWidgets('a message the server refuses stays in the composer, with its '
+      'mention and its reply; one it takes leaves what was typed since', (
+    tester,
+  ) async {
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    final text =
+        tester.widget<EditableText>(field).controller
+            as MentionTextEditingController;
+    Future<void> send() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    await tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+        .actions
+        .singleWhere((action) => action.label == 'Reply')
+        .onSelected();
+    await tester.enterText(field, '@Tern low tide at six');
+    text.addMention(0, 5, id: 'tern', label: 'Tern');
+    await tester.pump();
+
+    const sent = (content: '<@M:tern|Tern> low tide at six', replyToId: 'm-1');
+    await send();
+    await tester.pumpAndSettle();
+    expect(api.posted, [sent]);
+    expect(text.text, '@Tern low tide at six');
+    expect(find.text('Replying to Birch'), findsOneWidget);
+
+    // Sent again, whole, while the next message is begun behind it.
+    final answer = Completer<Map<String, dynamic>>();
+    api.onPost = () => answer.future;
+    await send();
+    expect(api.posted, [sent, sent]);
+    await tester.enterText(field, '@Tern low tide at six bring boots');
+    answer.complete({
+      'id': 'm-2',
+      'user_id': 'ash',
+      'content': sent.content,
+      'created_at': 2,
+    });
+    await tester.pumpAndSettle();
+    expect(text.text, 'bring boots');
+    expect(find.text('Replying to Birch'), findsNothing);
   });
 
   testWidgets('a read-only direct message offers no Reply', (tester) async {

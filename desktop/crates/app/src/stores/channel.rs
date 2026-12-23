@@ -519,7 +519,7 @@ impl ChannelStore {
             parent_id: parent_id.clone(),
             mentions,
             files,
-            reply_to_id,
+            reply_to_id: reply_to_id.clone(),
         });
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -541,6 +541,12 @@ impl ChannelStore {
                 }
                 Err(e) => {
                     log::warn!("channels.post: {e}");
+                    // The words go back to the composer, so the reply they
+                    // were does too, unless another was begun since.
+                    if s.replying_to.is_none() && reply_to_id.is_some() {
+                        s.replying_to = reply_to_id;
+                        s.changed(cx);
+                    }
                     cx.emit(ChannelStoreEvent::Failed(Failure::Send));
                     let _ = sent.send(false);
                 }
@@ -1103,6 +1109,26 @@ pub mod tests {
         let reacts = daemon.calls::<methods::ChannelsReact>();
         assert_eq!(reacts[0]["add"], false);
         assert_eq!(reacts[1]["add"], true);
+
+        // A post the daemon refuses is still a reply, unless another was
+        // begun since.
+        daemon.on::<methods::ChannelsPost>(|_| {
+            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+        });
+        for (since, then) in [(None, "m1"), (Some("m2"), "m2")] {
+            store.update(cx, |s, cx| {
+                s.reply_to(Some("m1".into()), cx);
+                drop(s.post("hello".into(), vec![], vec![], None, cx));
+                if let Some(since) = since {
+                    s.reply_to(Some(since.into()), cx);
+                }
+            });
+            cx.run_until_parked();
+            store.read_with(cx, |s, _| {
+                assert_eq!(s.replying_to.as_deref(), Some(then));
+            });
+        }
+        events.borrow_mut().clear();
 
         // An edit the daemon refuses keeps its words: the editor opens on
         // the message again, holding them.
