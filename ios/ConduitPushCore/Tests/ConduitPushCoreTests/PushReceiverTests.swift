@@ -42,8 +42,10 @@ final class PushReceiverTests: XCTestCase {
     receiver = PushReceiver(keys: keys, configStore: configStore, ledger: ledger)
   }
 
-  override func tearDownWithError() throws {
-    try? FileManager.default.removeItem(at: directory)
+  private func temporaryDirectory() throws -> URL {
+    let url = try ConduitPushCoreTests.temporaryDirectory()
+    addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+    return url
   }
 
   /// Stores the vector's key under its sid and scope, as the app would.
