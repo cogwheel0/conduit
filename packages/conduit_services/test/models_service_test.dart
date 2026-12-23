@@ -2035,7 +2035,9 @@ void main() {
     final list = await ModelsService(container).list();
 
     expect(list.models, hasLength(2));
-    expect(list.selectedId, isNull);
+    // The list names what a turn there runs on; nothing is selected by it.
+    expect(list.selectedId, list.models.first.id);
+    expect(container.read(selectedModelProvider), isNull);
   });
 
   List<core.Model> catalogFor(List<String> models) => libreChatCatalog(

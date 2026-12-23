@@ -341,18 +341,23 @@ void main() {
     });
   }
 
-  for (final temporary in [false, true]) {
-    test('${temporary ? 'a temporary' : 'New'} Chat whose pick a send took '
-        'names the model its next turn runs on, with none selected and no '
-        'default', () async {
+  for (final (what, temporary, taken) in [
+    ('New Chat whose pick a send took', false, true),
+    ('a temporary chat whose pick a send took', true, true),
+    ('New Chat whose picked model the server dropped', false, false),
+    ('a temporary chat whose picked model the server dropped', true, false),
+  ]) {
+    test('$what names the model its next turn runs on, with none selected and '
+        'no default', () async {
       const harbor = core.Model(id: 'harbor', name: 'Harbor');
       const kiln = core.Model(id: 'kiln', name: 'Kiln');
+      final listed = _Listed([harbor, kiln]);
       final container = ProviderContainer(
         overrides: [
           reviewerModeProvider.overrideWithValue(false),
           apiServiceProvider.overrideWithValue(null),
           openWebUiAccountAvailableProvider.overrideWithValue(false),
-          modelsProvider.overrideWith(() => _Listed([harbor, kiln])),
+          modelsProvider.overrideWith(() => listed),
           directModelDiscoveryProvider.overrideWith(_Discovery.new),
           defaultModelProvider.overrideWith((ref) async => null),
         ],
@@ -362,14 +367,18 @@ void main() {
       container.listen(modelsProvider, (_, _) {});
       final models = ModelsService(container);
       addTearDown(models.dispose);
-      final query = ModelListQuery(temporary: temporary);
-      final picked = await models.select(kiln.id, temporary: temporary);
-      final sending = await models.sending(null, temporary: temporary);
-      models.sent(sending, toChat: 'made', model: kiln.id);
+      await models.select(kiln.id, temporary: temporary);
+      if (taken) {
+        final sending = await models.sending(null, temporary: temporary);
+        models.sent(sending, toChat: 'made', model: kiln.id);
+      } else {
+        listed.show([harbor]);
+      }
       container.read(selectedModelProvider.notifier).clear();
 
-      final list = await models.list(query);
-      check(list.revision).isGreaterThan(picked.revision);
+      final list = await models.list(ModelListQuery(temporary: temporary));
+      // By which the window leaves the model to the list.
+      check(list.revision).isGreaterThan(0);
       check(await models.modelFor(null, temporary: temporary))
           .equals(harbor.id);
       check(list.selectedId).equals(harbor.id);

@@ -1119,10 +1119,9 @@ final class ModelsService {
                 waitForLibreChat,
               )
             : null;
-        // The account's selection, else its default: with none selected the
-        // list shows none, while a turn still runs on the default. Not in a
-        // new chat whose pick was taken: by its revision the window leaves
-        // the model to this list.
+        // The account's selection, else its default. A new chat shows the
+        // model a turn there would run on; a chat with none selected shows
+        // none, while a turn still runs on the default.
         core.Model? shownFallback;
         core.Model? runFallback;
         if (!holds && own == null) {
@@ -1138,10 +1137,9 @@ final class ModelsService {
             shownFallback = runFallback = selection;
           } else {
             runFallback = await _regularDefault(models, waitForLibreChat);
-            final record = read.pick;
-            final taken =
-                chatId == null && record != null && record.model == null;
-            shownFallback = selection == null && !taken ? null : runFallback;
+            shownFallback = selection == null && chatId != null
+                ? null
+                : runFallback;
           }
         }
         account.require('the model in use is read');
