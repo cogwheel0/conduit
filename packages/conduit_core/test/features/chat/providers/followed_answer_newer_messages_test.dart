@@ -9,6 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -20,6 +21,8 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -91,6 +94,30 @@ class _Client extends FakeSyncApiClient {
     if (offline) throw StateError('no connection');
     return super.getChatRaw(id);
   }
+
+  @override
+  Future<Map<String, dynamic>?> updateChat(
+    String id,
+    Map<String, dynamic> fullBlob,
+  ) async {
+    if (offline) throw StateError('no connection');
+    return super.updateChat(id, fullBlob);
+  }
+}
+
+/// A database whose reads can be made to fail.
+class _Reads extends QueryInterceptor {
+  bool fail = false;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (fail) throw StateError('the store cannot be read');
+    return super.runSelect(executor, statement, args);
+  }
 }
 
 Map<String, Object?> _history(List<(String, bool)> messages) => {
@@ -112,109 +139,204 @@ Map<String, Object?> _history(List<(String, bool)> messages) => {
   },
 };
 
-// The page follows an answer another client started, and reads the chat once
-// more as it ends. That read can be older than what the store got meanwhile,
-// which the page does not take while it follows.
-void main() {
-  for (final (name, offline) in [
-    ('', false),
-    (', also when the read after it fails', true),
-  ]) {
-    test(
-      'messages stored while the last read of a followed answer is out are '
-      'shown once it is in$name',
-      () => onFakeTime(() async {
-        final server =
-            FakeOpenWebUiServer(nowEpochSeconds: _TestClock().nowEpochSeconds)
-              ..seedChat(
-                id: _chat,
-                blob: _history([('Robin?', true), ('rob', false)]),
-                createdAt: 1,
-                updatedAt: 1,
-              );
-        server.runTask(_chat, 'task-1');
-        final db = AppDatabase(NativeDatabase.memory());
-        final web = _Web(server);
-        final client = _Client(server);
-        final api = ApiService(
-          serverConfig: const ServerConfig(
-            id: 'heron',
-            name: 'Heron',
-            url: 'https://heron.example.test',
-          ),
-          workerManager: WorkerManager(),
-        );
-        api.dio.httpClientAdapter = web;
-        api.dio.interceptors.clear();
-        final container = ProviderContainer(
-          overrides: [
-            ...openWebUiStorageOpenOverrides(database: db),
-            isAuthenticatedProvider2.overrideWithValue(true),
-            reviewerModeProvider.overrideWithValue(false),
-            currentUserProvider2.overrideWithValue(
-              const User(
-                id: FakeOpenWebUiServer.userId,
-                username: 'ada',
-                email: 'ada@example.com',
-                role: 'user',
-              ),
-            ),
-            apiServiceProvider.overrideWithValue(api),
-            socketServiceProvider.overrideWithValue(null),
-            syncApiClientProvider.overrideWith((ref) => client),
-            syncClockProvider.overrideWithValue(_TestClock()),
-            isOnlineProvider.overrideWith((ref) => true),
-          ],
-        );
-        Iterable<String> page() =>
-            container.read(chatMessagesProvider).map((m) => m.content);
-        try {
-          container
-            ..listen(syncEngineProvider, (_, _) {})
-            ..listen(chatMessagesProvider, (_, _) {});
-          final engine = container.read(syncEngineProvider.notifier);
-          await engine.pullChatNow(_chat);
-          container
-              .read(activeConversationProvider.notifier)
-              .set(
-                withChatStorageProvenance(
-                  assembleConversation(
-                    (await db.chatsDao.getChat(_chat))!,
-                    await db.messagesDao.getForChat(_chat),
-                  ),
-                  ChatStorageKind.openWebUi,
-                ),
-              );
-          await Future<void>.delayed(const Duration(seconds: 10));
-          check(container.read(chatMessagesProvider).last.isStreaming).isTrue();
+/// A page following an answer another client started, on a device that syncs.
+class _Page {
+  _Page._(
+    this.server,
+    this.db,
+    this.reads,
+    this.web,
+    this.client,
+    this.container,
+  );
 
-          // The answer ends, and the page asks for the chat a last time.
-          server
-            ..saveFromTask(_chat, _history([('Robin?', true), ('robin', true)]))
-            ..endTask(_chat, 'task-1');
-          web.holdRead = Completer<void>();
-          await web.readHeld.future;
+  final FakeOpenWebUiServer server;
+  final AppDatabase db;
+  final _Reads reads;
+  final _Web web;
+  final _Client client;
+  final ProviderContainer container;
 
-          // Another device goes on, and this one stores it. The server dates a
-          // chat in whole seconds.
-          await Future<void>.delayed(const Duration(seconds: 2));
-          const now = ['Robin?', 'robin', 'Wren?', 'wren'];
-          server.saveFromTask(
-            _chat,
-            _history([for (final text in now) (text, true)]),
-          );
-          await engine.pullChatNow(_chat);
-          check((await db.messagesDao.getForChat(_chat)).length).equals(4);
-          client.offline = offline;
-          web.holdRead!.complete();
-          await Future<void>.delayed(const Duration(seconds: 30));
-          check(page()).deepEquals(now);
-        } finally {
-          container.dispose();
-          await Future<void>.delayed(Duration.zero);
-          await db.close();
-        }
-      }),
+  List<ChatMessage> get messages => container.read(chatMessagesProvider);
+
+  Future<void> pull() =>
+      container.read(syncEngineProvider.notifier).pullChatNow(_chat);
+
+  /// Another client's save of the whole chat.
+  void save(List<(String, bool)> messages) =>
+      server.saveFromTask(_chat, _history(messages));
+
+  static Future<_Page> open() async {
+    final server =
+        FakeOpenWebUiServer(nowEpochSeconds: _TestClock().nowEpochSeconds)
+          ..seedChat(
+            id: _chat,
+            blob: _history([('Robin?', true), ('rob', false)]),
+            createdAt: 1,
+            updatedAt: 1,
+          )
+          ..runTask(_chat, 'task-1');
+    final reads = _Reads();
+    final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+    final web = _Web(server);
+    final client = _Client(server);
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'heron',
+        name: 'Heron',
+        url: 'https://heron.example.test',
+      ),
+      workerManager: WorkerManager(),
     );
+    api.dio.httpClientAdapter = web;
+    api.dio.interceptors.clear();
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        reviewerModeProvider.overrideWithValue(false),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: FakeOpenWebUiServer.userId,
+            username: 'ada',
+            email: 'ada@example.com',
+            role: 'user',
+          ),
+        ),
+        apiServiceProvider.overrideWithValue(api),
+        socketServiceProvider.overrideWithValue(null),
+        syncApiClientProvider.overrideWith((ref) => client),
+        syncClockProvider.overrideWithValue(_TestClock()),
+        isOnlineProvider.overrideWith((ref) => true),
+      ],
+    );
+    final page = _Page._(server, db, reads, web, client, container);
+    container
+      ..listen(syncEngineProvider, (_, _) {})
+      ..listen(chatMessagesProvider, (_, _) {});
+    await page.pull();
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(
+            assembleConversation(
+              (await db.chatsDao.getChat(_chat))!,
+              await db.messagesDao.getForChat(_chat),
+            ),
+            ChatStorageKind.openWebUi,
+          ),
+        );
+    await Future<void>.delayed(const Duration(seconds: 10));
+    check(page.messages.last.isStreaming).isTrue();
+    return page;
   }
+
+  /// The answer ends with the server's copy as [messages], and the page's
+  /// last read of it is out until [release].
+  Future<void> endWith(List<(String, bool)> messages) async {
+    save(messages);
+    server.endTask(_chat, 'task-1');
+    web.holdRead = Completer<void>();
+    await web.readHeld.future;
+  }
+
+  Future<void> release() async {
+    web.holdRead!.complete();
+    await Future<void>.delayed(const Duration(seconds: 30));
+  }
+
+  Future<void> close() async {
+    container.dispose();
+    await Future<void>.delayed(Duration.zero);
+    await db.close();
+  }
+}
+
+const _ended = [('Robin?', true), ('robin', true)];
+const _wentOn = [..._ended, ('Wren?', true), ('wren', true)];
+
+// The page follows an answer another client started, and reads the chat once
+// more as it ends. What the store gets meanwhile the page does not take while
+// it follows, and that read can be older than it.
+void main() {
+  void onPage(String name, Future<void> Function(_Page page) body) => test(
+    name,
+    () => onFakeTime(() async {
+      final page = await _Page.open();
+      try {
+        await body(page);
+      } finally {
+        await page.close();
+      }
+    }),
+  );
+  List<String> texts(_Page page) => [
+    for (final message in page.messages) message.content,
+  ];
+  final all = [for (final (text, _) in _wentOn) text];
+
+  for (final (name, offline, sameSecond, renamed) in [
+    ('', false, false, false),
+    (', also when the read after it fails', true, false, false),
+    // The server dates a chat in whole seconds.
+    (', also within the same second', true, true, false),
+    // Kept beside a change of its own, the store dates its copy by the last
+    // one both had.
+    (', also beside a new title not sent yet', true, false, true),
+  ]) {
+    onPage('messages stored while the last read of a followed answer is out '
+        'are shown once it is in$name', (page) async {
+      await page.endWith(_ended);
+      if (renamed) {
+        page.client.offline = true;
+        await page.db.chatsDao.updateEnvelopeWithOutbox(
+          _chat,
+          title: const Value('Garden birds'),
+          enqueue: true,
+        );
+        page.client.offline = false;
+      }
+      if (!sameSecond) await Future<void>.delayed(const Duration(seconds: 2));
+      page.save(_wentOn);
+      await page.pull();
+      check((await page.db.messagesDao.getForChat(_chat)).length).equals(4);
+      page.client.offline = offline;
+      await page.release();
+      check(texts(page)).deepEquals(all);
+    });
+  }
+
+  onPage('messages the last read is the first to bring stay when the store '
+      'never gets them', (page) async {
+    page.client.offline = true;
+    await page.endWith(_wentOn);
+    await page.release();
+    check(texts(page)).deepEquals(all);
+    check(page.messages.last.isStreaming).isFalse();
+  });
+
+  onPage('a followed answer ends also when the store cannot be read', (
+    page,
+  ) async {
+    await page.endWith(_ended);
+    page.reads.fail = true;
+    await page.release();
+    page.reads.fail = false;
+    check(texts(page)).deepEquals([for (final (text, _) in _ended) text]);
+    check(page.messages.last.isStreaming).isFalse();
+  });
+
+  onPage('an answer that runs again by the time its end is read is not taken '
+      'for cut off', (page) async {
+    await page.endWith(_ended);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    page
+      ..save([('Robin?', true), ('robin and', false)])
+      ..server.runTask(_chat, 'task-2');
+    await page.pull();
+    await page.release();
+    check(page.messages.last.error).isNull();
+    check(page.client.updateChatCalls).equals(0);
+    check(await page.db.outboxDao.pendingForChat(_chat)).isEmpty();
+  });
 }

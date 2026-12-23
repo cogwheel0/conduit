@@ -49,7 +49,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     _answersFinishedWithoutTask.addAll(
       ids == null ? current : ids.where(current.toSet().contains),
     );
-    if (_regenerationsPreparing == 0) _showAnswersFinishedHere();
+    if (!_regenerationPreparesHere) _showAnswersFinishedHere();
   }
 
   void _showAnswersFinishedHere() {
@@ -377,6 +377,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           ?reopenedRemoteId,
         });
         _recheckEarlierAnswers();
+        unawaited(_takeStoredCopyThatGoesOn(owner));
       } else if (_stillOwnsReopenedTail(owner, openedMessageId) &&
           (_hasStreamingAssistant || cutOffAsOpened)) {
         // Its copy could not be read: it is read again on the task checks'
@@ -559,12 +560,8 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
         return false;
       }
-      final stored = await _storedSince(owner, serverConversation.updatedAt);
-      if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
-        return false;
-      }
       final adopted = _reconcileReopenedServerSnapshot(
-        _withoutAnswersFinishedHere(stored ?? serverConversation.messages),
+        _withoutAnswersFinishedHere(serverConversation.messages),
         expectedLocalMessageId: expectedLocalMessageId,
         streaming: streaming,
         source: source,
@@ -582,38 +579,31 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     }
   }
 
-  /// The stored messages of [owner]'s chat, when the store has a later copy
-  /// of the server's than one of [updatedAt]; null when it has none. While an
-  /// answer is followed the page takes no stored copy, and a read of its own
-  /// can come back after one the store took meanwhile. The pull that follows
-  /// finds nothing new then, so nothing would show that copy later.
-  Future<List<ChatMessage>?> _storedSince(
-    OpenWebUiCompletionOwner owner,
-    DateTime updatedAt,
-  ) async {
+  /// Takes what the store got while the page followed an answer and took no
+  /// stored copy, once it follows none: the pull after it may find nothing
+  /// new, and then no database emission would bring it. Only a stored copy
+  /// that goes on after what the page shows: one that does not may be older
+  /// than the page's last read.
+  Future<void> _takeStoredCopyThatGoesOn(OpenWebUiCompletionOwner owner) async {
     final database = owner.database;
-    if (database == null) return null;
-    final chat = await database.chatsDao.getChat(owner.chatId);
-    final storedAt = chat?.serverUpdatedAt;
-    if (chat == null ||
-        storedAt == null ||
-        chat.deleted ||
-        !chat.bodySynced ||
-        storedAt <= updatedAt.millisecondsSinceEpoch ~/ 1000) {
-      return null;
+    final active = _ref.read(activeConversationProvider);
+    if (database == null || active == null) return;
+    final generation = _dbMessagesGeneration;
+    try {
+      await _onDbMessagesChanged(
+        active,
+        database,
+        await database.messagesDao.getForChat(owner.chatId),
+        generation,
+        owner,
+        onlyIfItGoesOn: true,
+      );
+    } catch (error) {
+      DebugLogger.log(
+        'Stored copy after a followed answer failed: $error',
+        scope: 'chat/resume',
+      );
     }
-    final conversation = await assembleConversationGuarded(
-      chat,
-      await database.messagesDao.getForChat(owner.chatId),
-      offload: (envelope) => _ref
-          .read(workerManagerProvider)
-          .schedule(
-            parseFullConversationModelWorker,
-            envelope,
-            debugLabel: 'chat.resume.assembleConversation',
-          ),
-    );
-    return conversation.messages;
   }
 
   bool _reconcileReopenedServerSnapshot(

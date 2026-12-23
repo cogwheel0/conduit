@@ -684,6 +684,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   int _regenerationsPreparing = 0;
 
+  /// Whether one of them is for the chat on the page: only that page holds
+  /// the answer it marked.
+  bool get _regenerationPreparesHere =>
+      _regenerationsPreparing > 0 &&
+      _messages.any((m) => m.metadata?['archivedVariant'] == true);
+
   /// Runs [prepare], a regeneration that has marked the answer it replaces
   /// as an archived variant, while stored copies of the chat leave that
   /// local marker alone. Once [prepare] ends, by succeeding or giving up,
@@ -695,9 +701,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return await prepare();
     } finally {
       _regenerationsPreparing -= 1;
-      if (_regenerationsPreparing == 0 && !_disposed) {
-        _showAnswersFinishedHere();
-      }
+      if (!_disposed && !_regenerationPreparesHere) _showAnswersFinishedHere();
     }
   }
 
