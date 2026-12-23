@@ -75,6 +75,25 @@ final class _Lifecycle implements AppLifecyclePort {
   }
 }
 
+/// Runs [body] on fake time, for the push clock to follow ([_clockOf]).
+void _onFakeClock(
+  void Function(FakeAsync async, T Function<T>(Future<T>) run) body,
+) {
+  fakeAsync((async) {
+    T run<T>(Future<T> future) {
+      T? result;
+      future.then((value) => result = value);
+      async.elapse(const Duration(seconds: 1));
+      return result as T;
+    }
+
+    body(async, run);
+  });
+}
+
+DateTime Function() _clockOf(FakeAsync async) =>
+    () => async.getClock(DateTime(2026, 12, 22)).now();
+
 final class _Harness {
   _Harness._(this.container, this.log, this.platform, this.factory, this.relay);
 
@@ -108,6 +127,7 @@ final class _Harness {
     bool keepPreferences = false,
     bool startCoordinator = true,
     _Platform? platform,
+    Map<String, _Server> servers = const {},
     PushTimings timings = timings,
     DateTime Function()? clock,
   }) async {
@@ -124,7 +144,8 @@ final class _Harness {
       ];
       if (unifiedPush) fake.distributors = ['org.unifiedpush.distributor.ntfy'];
     }
-    final factory = _Factory(log, fake, realHermes: realHermes);
+    final factory = _Factory(log, fake, realHermes: realHermes)
+      ..servers.addAll(servers);
     for (final target in targets) {
       factory.addServer(target);
     }

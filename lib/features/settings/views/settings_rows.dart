@@ -61,7 +61,7 @@ class SettingsRowGlyph extends StatelessWidget {
                 asset,
                 width: item.iconSize ?? IconSize.medium,
                 height: item.iconSize ?? IconSize.medium,
-                color: _assetTinted(asset) ? color : null,
+                color: color,
               )
             : Icon(
                 settingsMaterialIcon(item.sfSymbol),
@@ -71,9 +71,6 @@ class SettingsRowGlyph extends StatelessWidget {
       ),
     );
   }
-
-  /// Monochrome marks take the row's tint; logos keep their colours.
-  static bool _assetTinted(String asset) => asset.contains('hermes_agent');
 }
 
 /// What a row that opens, chooses or toggles something does. The page
