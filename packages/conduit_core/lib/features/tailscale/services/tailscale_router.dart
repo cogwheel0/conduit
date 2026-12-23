@@ -371,7 +371,11 @@ final class TailscaleRouter {
   void _rebuild() {
     final direct = [
       for (final connection in _direct.where((_) => true))
-        (connection, _directWays(connection.uri)),
+        (
+          connection,
+          wasAlways: _isAlways(connection.uri),
+          ways: _directWays(connection.uri),
+        ),
     ];
     final waysBefore = _savedOrigins.map(
       (origin, saved) => MapEntry(origin, _waysAmong(saved)),
@@ -413,10 +417,12 @@ final class TailscaleRouter {
       }
     });
     // A connection does not say which server at its address it was made for,
-    // so when one there may not go direct any more, every one ends: another
-    // server's starts again, and none goes on that must not.
-    for (final (connection, before) in direct) {
-      if (_isAlways(connection.uri) && _directWays(connection.uri) < before) {
+    // or that it was made for none. So every one ends when the address becomes
+    // Always, or when one there may not go direct any more: another server's
+    // starts again, and none goes on that must not.
+    for (final (connection, :wasAlways, :ways) in direct) {
+      if (_isAlways(connection.uri) &&
+          (!wasAlways || _directWays(connection.uri) < ways)) {
         connection.end();
       }
     }

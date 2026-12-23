@@ -177,42 +177,90 @@ void main() {
     await (await request.close()).drain<void>();
   });
 
+  /// Two entries, A and B, at one address, each absent, on Automatic, on
+  /// Direct only or on Always, and every change from one such pair to another
+  /// in one go: 256.
   group('two servers at one address:', () {
-    void saveBoth(List<ServerTailscaleRouting> routings) =>
-        router.setServerOverrides([
-          for (final routing in routings)
-            (url: '${at(server, '')}', routing: routing),
-        ]);
     const always = ServerTailscaleRouting.always;
     const never = ServerTailscaleRouting.never;
     const auto = ServerTailscaleRouting.auto;
+    const kinds = [null, auto, never, always];
+    final pairs = [
+      for (final a in kinds)
+        for (final b in kinds) [a, b],
+    ];
+    void saveBoth(List<ServerTailscaleRouting?> pair) =>
+        router.setServerOverrides([
+          for (final routing in pair)
+            if (routing != null) (url: '${at(server, '')}', routing: routing),
+        ]);
 
-    for (final (name, before, after) in [
-      ('the Direct only one set to Always', [never, always], [always, always]),
-      ('the Direct only one set to Automatic', [never, always], [auto, always]),
-      ('the Direct only one removed', [never, always], [always]),
-      ('one of two on Direct only set to Always', [never, never], [
-        always,
-        never,
-      ]),
-      ('one of two on Direct only beside an Always one', [
-        never,
-        never,
-        always,
-      ], [always, never, always]),
-    ]) {
-      test('$name ends what is open', () async {
-        saveBoth(before);
-        final own = made(naming: never);
-        final answer = await streaming(own, at(server, '/stream'));
-        saveBoth(after);
-        await answer.ended.timeout(const Duration(seconds: 5));
-      });
-    }
+    /// Whether [entry] may go direct at the address of [pair]. An entry that
+    /// is gone may not beside one on Always.
+    bool mayGoDirect(
+      ServerTailscaleRouting? entry,
+      List<ServerTailscaleRouting?> pair,
+    ) => entry == never || (entry != always && !pair.contains(always));
+
+    test('what may not go direct any more ends, and what no change touches '
+        'stays', () async {
+      final stillOpen = <String>[];
+      final cut = <String>[];
+      final cutForAnother = <String>{};
+      for (final before in pairs) {
+        for (final after in pairs) {
+          // The connection of A, of B, or of a client that names no routing.
+          for (final owner in [0, 1, null]) {
+            final was = owner == null ? null : before[owner];
+            if (owner != null && was == null) continue;
+            if (!mayGoDirect(was, before)) continue;
+            saveBoth(before);
+            late Socket socket;
+            final client = made(naming: was)
+              ..connectionFactory = (uri, _, _) async {
+                final task = await Socket.startConnect(uri.host, uri.port);
+                socket = await task.socket;
+                return task;
+              };
+            final request = await client.getUrl(at(server, '/whole'));
+            await (await request.close()).drain<void>();
+
+            saveBoth(after);
+            var open = true;
+            try {
+              socket.address;
+            } on SocketException {
+              open = false;
+            }
+            final name =
+                '${[for (final it in before) it?.name]} -> '
+                '${[for (final it in after) it?.name]}, '
+                '${const ['A', 'B', 'no routing named'][owner ?? 2]}';
+            final may = mayGoDirect(owner == null ? null : after[owner], after);
+            if (!may && open) stillOpen.add(name);
+            if (may && !open) {
+              // Beside one on Always, a connection does not say whose it is.
+              final unchanged =
+                  !after.contains(always) || '$before' == '$after';
+              unchanged ? cut.add(name) : cutForAnother.add(name);
+            }
+            client.close(force: true);
+          }
+        }
+      }
+      // One of Always and one of Direct only that change places at once look
+      // the same before and after, as the router is not told which is which.
+      check(stillOpen).unorderedEquals([
+        '[always, never] -> [never, always], B',
+        '[never, always] -> [always, never], A',
+      ]);
+      check(cut).isEmpty();
+      check(cutForAnother).isNotEmpty();
+    });
 
     for (final (name, after) in [
       ('set to Always', [always, always]),
-      ('removed', [always]),
+      ('removed', [null, always]),
     ]) {
       test('the client of a Direct only one $name goes direct no more',
           () async {
@@ -222,21 +270,6 @@ void main() {
         await check(own.getUrl(at(server, '/whole'))).throws<SocketException>();
       });
     }
-
-    test('lists read again with nothing changed end nothing', () async {
-      saveBoth([never, always]);
-      final own = made(naming: never);
-      final socket = await WebSocket.connect(
-        '${at(server, '/socket', scheme: 'ws')}',
-        customClient: own,
-      );
-      addTearDown(socket.close);
-      final echoes = StreamIterator<dynamic>(socket);
-      saveBoth([never, always]);
-      socket.add('ping');
-      await echoes.moveNext();
-      check(echoes.current).equals('ping');
-    });
   });
 
   test('a connection the system answers for with an error is over, and does '

@@ -1,21 +1,21 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
-import 'package:conduit/platform/flutter_secure_key_value_store.dart';
-import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
-import 'package:conduit_core/features/direct_connections/services/direct_connection_profile_store.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/services/secure_credential_storage.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/providers/storage_providers.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_test/flutter_test.dart' hide expect;
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+  tearDown(PreferencesStore.debugReset);
 
   test('a connection set to always use Tailscale ends its running answer, and '
       'retires the client that goes the old way', () async {
@@ -25,17 +25,14 @@ void main() {
       adapterKey: kOpenAiCompatibleAdapterKey,
       baseUrl: 'https://provider.test/v1',
     );
-    FlutterSecureStorage.setMockInitialValues({
-      'direct_connection_profiles_v1': DirectConnectionProfilesDocument([
-        profile,
-      ]).encode(),
-    });
     final container = ProviderContainer(
       overrides: [
-        directConnectionProfileStoreProvider.overrideWithValue(
-          DirectConnectionProfileStore(
-            SecureCredentialStorage(instance: FlutterSecureKeyValueStore()),
-          ),
+        secureStorageProvider.overrideWithValue(
+          InMemorySecureKeyValueStore({
+            'direct_connection_profiles_v1': DirectConnectionProfilesDocument([
+              profile,
+            ]).encode(),
+          }),
         ),
       ],
     );
