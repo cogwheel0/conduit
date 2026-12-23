@@ -28,7 +28,8 @@ Iterable<String> _longerThan(String suffix, Set<String> left) sync* {
       yield '*$longer';
       continue;
     }
-    if (!inside.contains(longer)) yield longer;
+    // No name starts with a dot, and as a rule that would name all under it.
+    if (character != '.' && !inside.contains(longer)) yield longer;
     yield* _longerThan(longer, inside);
   }
 }

@@ -1272,9 +1272,12 @@ bool _inAny(List<String> ranges, String address) {
 }
 
 /// Whether one of Chromium's host patterns in [rules] names [host]: a `*` in
-/// one stands for any characters or none (base/strings/pattern.h).
+/// one stands for any characters or none (base/strings/pattern.h), and one
+/// that starts with a dot is read with a `*` before it
+/// (scheme_host_port_matcher_rule.cc).
 bool _matchesAny(List<String> rules, String host) => rules
     .where((rule) => !rule.contains('/'))
+    .map((rule) => rule.startsWith('.') ? '*$rule' : rule)
     .any(
       (rule) => RegExp(
         '^${rule.split('*').map(RegExp.escape).join('.*')}\$',
