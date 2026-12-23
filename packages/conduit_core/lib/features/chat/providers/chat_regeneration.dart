@@ -1307,7 +1307,10 @@ Future<void> regenerateMessage(
       first: () => api!.getUserSettings(),
       api: api,
       toolIds: ref.read(selectedToolIdsProvider) as List<String>,
-      terminalId: ref.read(selectedTerminalIdProvider) as String?,
+      terminalId: terminalIdForModelRequest(
+        selectedModel,
+        selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+      ),
     );
     final userSettingsData = turnUserSettings.values;
     final userSystemPrompt = turnUserSettings.systemPrompt;

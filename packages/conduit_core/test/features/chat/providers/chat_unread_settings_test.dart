@@ -348,6 +348,7 @@ void main() {
     List<ChatMessage> messages,
     _Server server, {
     String? terminal,
+    Model model = const Model(id: 'model-1', name: 'Model 1'),
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -373,9 +374,7 @@ void main() {
             role: 'user',
           ),
         ),
-        selectedModelProvider.overrideWithValue(
-          const Model(id: 'model-1', name: 'Model 1'),
-        ),
+        selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
         socketServiceProvider.overrideWithValue(_Socket()),
         locationServiceProvider.overrideWithValue(_Location()),
@@ -623,6 +622,36 @@ void main() {
     ]);
     check(server.completions).length.equals(1);
   });
+
+  // The other turns are given their terminal, these read the picker.
+  for (final turn in _turns.skip(3)) {
+    test('${turn.name} does not wait for a terminal its model cannot use', () {
+      onFakeTime(() async {
+        final server = _Server([() => Completer<Object?>().future]);
+        final container = await open(
+          turn.messages,
+          server,
+          terminal: _terminal,
+          model: const Model(
+            id: 'model-1',
+            name: 'Model 1',
+            metadata: {
+              'info': {
+                'meta': {
+                  'capabilities': {'terminal': false},
+                },
+              },
+            },
+          ),
+        );
+        seen(container);
+
+        turn.run(container, const []).ignore();
+        await seconds(4);
+        check(server.completions).length.equals(1);
+      });
+    });
+  }
 
   // One reader decides these for every turn.
   test('a turn goes out while the settings are read again', () async {
