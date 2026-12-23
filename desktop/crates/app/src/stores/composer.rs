@@ -6048,7 +6048,7 @@ mod tests {
         apple.capabilities = vec!["apple_on_device".into(), "structured_outputs".into()];
         assert_eq!(model_label(&apple), "Apple On-Device");
         assert!(is_apple_on_device(&apple));
-        // A server's model cannot claim to be Apple's: it has no connection.
+        // The daemon names a connection only for a model the app made.
         apple.connection = None;
         assert!(!is_apple_on_device(&apple));
         // A coding agent's row is called by where it runs too: its

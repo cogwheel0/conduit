@@ -1412,7 +1412,7 @@
   "channelEmptyState": "Aún no hay canales",
   "channelNoMessages": "Aún no hay mensajes. ¡Inicia la conversación!",
   "channelTypingOne": "{name} está escribiendo…",
-  "channelTypingTwo": "{first} y {second} están escribiendo…",
+  "channelTypingTwo": "Escribiendo: {first}, {second}…",
   "channelTypingMany": "Varias personas están escribiendo…",
   "channelMembers": "{count} {count, plural, =1{miembro} other{miembros}}",
   "channelMessageReply": "Responder",

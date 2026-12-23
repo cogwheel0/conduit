@@ -5,6 +5,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/utils/model_display_name.dart';
 
@@ -26,13 +27,11 @@ bool modelSupportsReasoning(Model model) {
 
 /// Human-readable source label for locally configured direct models.
 ///
-/// The direct registry owns these metadata keys. Remote Open WebUI model
-/// metadata is not treated as direct unless it carries the reserved backend
-/// marker.
+/// Only for a model this device made: a server can put the same metadata on
+/// its own.
 String? directModelSourceLabel(Model model) {
-  final metadata = model.metadata;
-  if (metadata?['backend'] != 'direct') return null;
-  final profileName = metadata?['profileName']?.toString().trim();
+  if (!isLocallyMintedDirectModel(model)) return null;
+  final profileName = model.metadata?['profileName']?.toString().trim();
   return profileName == null || profileName.isEmpty ? 'Direct' : profileName;
 }
 
