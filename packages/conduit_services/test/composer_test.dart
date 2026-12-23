@@ -6,6 +6,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authTokenProvider3, isAuthenticatedProvider2;
@@ -115,6 +117,8 @@ void main() {
 
   test('the tools kept on this computer are offered when the server is out of '
       'reach', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
     final api = ApiService(
       serverConfig: const ServerConfig(
         id: 'tide',

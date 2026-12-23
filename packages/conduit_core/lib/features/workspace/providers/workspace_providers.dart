@@ -998,8 +998,15 @@ class WorkspaceTools extends _$WorkspaceTools {
       await session.api.deleteTool(id);
       session.ensureCurrent(ref);
       ref.invalidate(workspaceToolDetailProvider(id));
-      // refresh() reconciles chat consumers (cache + selected/auto-selected
-      // tool ids), which prunes the just-deleted id.
+      // Not left to refresh(), which may be out of reach of the server.
+      final selected = ref.read(selectedToolIdsProvider);
+      if (selected.contains(id)) {
+        ref.read(selectedToolIdsProvider.notifier).set([
+          for (final other in selected)
+            if (other != id) other,
+        ]);
+      }
+      await ref.read(toolsListProvider.notifier).removeDeleted(id);
       await refresh();
     } catch (error, stackTrace) {
       if (session.isCurrent(ref)) {
@@ -1142,16 +1149,14 @@ class WorkspaceTools extends _$WorkspaceTools {
   /// Reconciles the chat-side tool consumers after the workspace list changes:
   /// re-fetches and re-persists the [toolsListProvider] cache (replacing the
   /// stale [OptimizedStorageService] snapshot) and prunes any selected /
-  /// auto-selected tool ids that no longer resolve to a live tool. Never throws
-  /// — a chat-cache hiccup must not fail a workspace mutation.
+  /// auto-selected tool ids that the server no longer lists. Never throws — a
+  /// chat-cache hiccup must not fail a workspace mutation.
   Future<void> _reconcileChatConsumers() async {
     final session = WorkspaceSessionIdentity.read(ref);
     try {
-      await ref.read(toolsListProvider.notifier).refresh();
-      if (!session.isCurrent(ref)) return;
-      final available = (ref.read(toolsListProvider).asData?.value ?? const [])
-          .map((tool) => tool.id)
-          .toSet();
+      final tools = await ref.read(toolsListProvider.notifier).readFromServer();
+      if (tools == null || !session.isCurrent(ref)) return;
+      final available = {for (final tool in tools) tool.id};
       final selected = ref.read(selectedToolIdsProvider);
       // `direct_server:` selections resolve to MCP / direct-server tools that
       // intentionally never appear in the regular tool list, so they must be

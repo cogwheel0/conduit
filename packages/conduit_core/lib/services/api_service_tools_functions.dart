@@ -5,9 +5,12 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
   Future<List<Map<String, dynamic>>> getTools() async {
     _traceApi('Fetching tools');
     final response = await _dio.get('/api/v1/tools/');
+    final data = response.data;
     // Not Open WebUI's answer: no list, rather than one without tools.
-    if (response.data is! List) throw const FormatException('tools: no list');
-    return workspaceJsonList(response.data);
+    if (data is! List || data.any((entry) => entry is! Map)) {
+      throw const FormatException('tools: no list of tools');
+    }
+    return workspaceJsonList(data);
   }
 
   /// Where a tool the user signs in to themselves (OAuth 2.1) asks them to,

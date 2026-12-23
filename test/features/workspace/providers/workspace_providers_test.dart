@@ -10,6 +10,7 @@ import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -364,18 +365,60 @@ void main() {
     // The deleted tool is pruned; the surviving selection is kept.
     check(container.read(selectedToolIdsProvider)).deepEquals(['beta_tool']);
   });
+
+  for (final (name, listed) in [
+    ('the chat\'s tools', true),
+    ('any list', false),
+  ]) {
+    test('a deleted tool is deselected and gone when $name can\'t be read '
+        'after it', () async {
+      final api = _WorkspaceToolsApi();
+      final container = _toolsContainer(
+        api,
+        cacheTools: const [
+          Tool(id: 'alpha', name: 'Alpha'),
+          Tool(id: 'beta_tool', name: 'Beta'),
+        ],
+        unreachable: true,
+      );
+      addTearDown(container.dispose);
+      await container.read(workspaceToolsProvider.future);
+      await container.read(toolsListProvider.future);
+      container.read(selectedToolIdsProvider.notifier).set([
+        'alpha',
+        'beta_tool',
+      ]);
+
+      api.listFails = !listed;
+      final deletion = container
+          .read(workspaceToolsProvider.notifier)
+          .delete('alpha');
+      listed ? await deletion : await check(deletion).throws<StateError>();
+
+      check(container.read(selectedToolIdsProvider)).deepEquals(['beta_tool']);
+      check(container.read(toolsListProvider).value)
+          .isNotNull()
+          .single
+          .has((tool) => tool.id, 'id')
+          .equals('beta_tool');
+    });
+  }
 }
 
 ProviderContainer _toolsContainer(
   _WorkspaceToolsApi api, {
   required List<Tool> cacheTools,
+  bool unreachable = false,
 }) {
   return ProviderContainer(
     overrides: [
       reviewerModeProvider.overrideWithValue(false),
       apiServiceProvider.overrideWithValue(api),
       isAuthenticatedProvider2.overrideWithValue(true),
-      toolsListProvider.overrideWith(() => _FakeToolsList(cacheTools)),
+      optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+      toolsListProvider.overrideWith(
+        () => _FakeToolsList(cacheTools, unreachable: unreachable),
+      ),
       activeServerProvider.overrideWith(
         (ref) => const ServerConfig(
           id: 'workspace-server',
@@ -759,13 +802,15 @@ class _WorkspaceToolsApi extends ApiService {
       );
 
   final deleted = <String>[];
+  bool listFails = false;
   List<WorkspaceToolSummary> remaining = const [
     WorkspaceToolSummary(id: 'alpha', name: 'Alpha', userId: 'u'),
     WorkspaceToolSummary(id: 'beta_tool', name: 'Beta', userId: 'u'),
   ];
 
   @override
-  Future<List<WorkspaceToolSummary>> getWorkspaceTools() async => remaining;
+  Future<List<WorkspaceToolSummary>> getWorkspaceTools() async =>
+      listFails ? throw StateError('unreachable') : remaining;
 
   @override
   Future<void> deleteTool(String toolId) async {
@@ -773,16 +818,27 @@ class _WorkspaceToolsApi extends ApiService {
   }
 }
 
+class _Storage implements OptimizedStorageService {
+  @override
+  Future<void> saveLocalTools(List<Tool> tools) async {}
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _FakeToolsList extends ToolsList {
-  _FakeToolsList(this._tools);
+  _FakeToolsList(this._tools, {this.unreachable = false});
 
   final List<Tool> _tools;
+  final bool unreachable;
 
   @override
   Future<List<Tool>> build() async => _tools;
 
   @override
-  Future<void> refresh() async {
+  Future<List<Tool>?> readFromServer() async {
+    if (unreachable) throw StateError('unreachable');
     state = AsyncData(_tools);
+    return _tools;
   }
 }

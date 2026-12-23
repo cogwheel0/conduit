@@ -14,7 +14,9 @@ import 'dart:math' as math;
 ///
 /// A list that keeps what it has when a read fails goes by results instead
 /// ([ListLoad.gotResult]): there a read is superseded only by a later one
-/// that has one.
+/// that has one. What the device kept gives way to any result that came
+/// since its reading began, and the list has failed only once no read can
+/// have one any more ([ListLoad.answered]).
 ///
 /// Riverpod retires a provider build without stopping it. A read made for a
 /// build passes `current`, whether that build is still the provider's own,
@@ -22,6 +24,8 @@ import 'dart:math' as math;
 final class ListLoads {
   int _newest = 0;
   int _withResult = 0;
+  int _results = 0;
+  final _underWay = <ListLoad>{};
   Completer<void> _newestDone = Completer<void>()..complete();
   Completer<void> _nextStart = Completer<void>();
   Future<void> _writes = Future<void>.value();
@@ -34,7 +38,9 @@ final class ListLoads {
     final started = _nextStart;
     _nextStart = Completer<void>();
     started.complete();
-    return ListLoad._(this, ++_newest, done, current);
+    final load = ListLoad._(this, ++_newest, done, current);
+    _underWay.add(load);
+    return load;
   }
 
   /// For a write that is no read's result, such as emptying the cache on
@@ -50,6 +56,9 @@ final class ListLoads {
     return ListLoad._(this, quiet ? _newest : -1, null, current);
   }
 
+  /// Completes once every cache write asked for so far has ended.
+  Future<void> get written => _writes;
+
   /// Completes once the newest read has finished, including one that starts
   /// meanwhile; an older read still under way is not waited for.
   Future<void> settled() async {
@@ -61,26 +70,49 @@ final class ListLoads {
 
 /// One read of a list ([ListLoads.start]).
 final class ListLoad {
-  ListLoad._(this._loads, this._number, this._done, this._current);
+  ListLoad._(this._loads, this._number, this._done, this._current)
+    : _resultsBefore = _loads._results;
 
   final ListLoads _loads;
   final int _number;
   final Completer<void>? _done;
   final bool Function()? _current;
+  final int _resultsBefore;
 
   /// No read started after this one, and the build it was made for, if
   /// any, is still current.
-  bool get isNewest => _loads._newest == _number && _isCurrent;
+  bool get isNewest => _loads._newest == _number && isCurrent;
 
-  bool get _isCurrent => _current?.call() ?? true;
+  /// Whether what this one was made for, if anything, still is.
+  bool get isCurrent => _current?.call() ?? true;
 
   /// This read has a result, which supersedes the reads before it.
-  void gotResult() =>
-      _loads._withResult = math.max(_loads._withResult, _number);
+  void gotResult() {
+    _loads._withResult = math.max(_loads._withResult, _number);
+    _loads._results++;
+  }
 
-  /// A read started after this one has a result, or the build this one was
-  /// made for is no longer current.
-  bool get isSuperseded => _loads._withResult > _number || !_isCurrent;
+  /// A read has had a result since this one began, also one that started
+  /// before it.
+  bool get isAnswered => _loads._results != _resultsBefore;
+
+  /// [isAnswered], once it is known: false only when no current read is under
+  /// way that could still have a result.
+  Future<bool> answered() async {
+    while (!isAnswered) {
+      final underWay = [
+        for (final read in _loads._underWay)
+          if (read.isCurrent) read._done!.future,
+      ];
+      if (underWay.isEmpty) return false;
+      await Future.any(underWay);
+    }
+    return true;
+  }
+
+  /// A read started after this one has a result, or this one is no longer
+  /// current.
+  bool get isSuperseded => _loads._withResult > _number || !isCurrent;
 
   /// Runs [save] after every cache write asked for before it, if this read
   /// is still the newest by then, or, with [unlessSuperseded], if none that
@@ -104,6 +136,7 @@ final class ListLoad {
 
   /// Ends this read. [ListLoads.settled] waits for it while it is the newest.
   void finish() {
+    _loads._underWay.remove(this);
     final done = _done;
     if (done != null && !done.isCompleted) done.complete();
   }
