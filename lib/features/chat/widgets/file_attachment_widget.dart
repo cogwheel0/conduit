@@ -12,7 +12,6 @@ import 'dart:async';
 import 'dart:io' show File, Platform;
 
 import 'package:conduit/l10n/app_localizations.dart';
-import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 
 import '../services/file_attachment_service.dart';
 import '../../../platform/share_receiver_service.dart';
@@ -40,6 +39,8 @@ const double _fileAttachmentPreviewWidth =
     _fileAttachmentCardWidth - (Spacing.sm * 2);
 const double _fileAttachmentPreviewHeight =
     _fileAttachmentPreviewWidth / _fileAttachmentPreviewAspectRatio;
+
+const double _fileAttachmentFailureMaxHeight = 120;
 
 class FileAttachmentWidget extends ConsumerWidget {
   const FileAttachmentWidget({super.key});
@@ -157,23 +158,20 @@ class _FileAttachmentCard extends ConsumerWidget {
           ],
           if (fileState.status == FileUploadStatus.failed) ...[
             const SizedBox(height: Spacing.xs),
-            Text(
-              // A share, a shortcut or a retry refused for Hermes here.
-              fileState.error == kHermesFilesOnlyInHermesChatsMessage
-                  ? AppLocalizations.of(context)!.hermesFilesOnlyInHermesChats
-                  : fileState.refusal != null
-                  ? fileRefusalText(
-                      AppLocalizations.of(context)!,
-                      fileState.refusal!,
-                    )
-                  : fileState.error?.trim().isNotEmpty == true
-                  ? fileState.error!.trim()
-                  : 'Upload failed',
-              style: AppTypography.labelSmallStyle.copyWith(
-                color: context.conduitTheme.error,
+            // The message box grows upward: past this height the text scrolls,
+            // so that Remove above it stays on screen.
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxHeight: _fileAttachmentFailureMaxHeight,
               ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+              child: SingleChildScrollView(
+                child: Text(
+                  failedFileText(AppLocalizations.of(context)!, fileState),
+                  style: AppTypography.labelSmallStyle.copyWith(
+                    color: context.conduitTheme.error,
+                  ),
+                ),
+              ),
             ),
           ],
         ],
