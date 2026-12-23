@@ -171,6 +171,53 @@ configurations.configureEach {
     }
 }
 
+// The Android jars Robolectric runs the unit tests on, one for each SDK a test's
+// @Config names. The versions are in the DefaultSdkProvider of the Robolectric
+// release below. Gradle resolves them because Robolectric's own downloader
+// fetches them in the middle of the tests, without a retry.
+val robolectricAndroidJars = listOf(
+    "10-robolectric-5803371-i7", // sdk 29
+    "11-robolectric-6757853-i7", // sdk 30
+    "13-robolectric-9030017-i7", // sdk 33
+    "14-robolectric-10818077-i7", // sdk 34
+).associate { version ->
+    val name = "org.robolectric:android-all-instrumented:$version"
+    // One configuration each: a shared one would keep only the newest.
+    name to configurations.detachedConfiguration(dependencies.create("$name@jar"))
+}
+
+// Tells Robolectric where each jar is in Gradle's cache.
+val robolectricDeps = tasks.register<WriteProperties>("robolectricDeps") {
+    destinationFile = layout.buildDirectory.file("robolectric/robolectric-deps.properties")
+    robolectricAndroidJars.forEach { (name, jar) ->
+        inputs.files(jar)
+        property(name, providers.provider { jar.singleFile.absolutePath })
+    }
+}
+
+tasks.withType<Test>().configureEach {
+    val deps = layout.buildDirectory.file("robolectric/robolectric-deps.properties").get().asFile
+    dependsOn(robolectricDeps)
+    inputs.file(deps)
+    systemProperty("robolectric-deps.properties", deps.absolutePath)
+    addTestListener(object : TestListener {
+        override fun beforeSuite(suite: TestDescriptor) = Unit
+        override fun afterSuite(suite: TestDescriptor, result: TestResult) = Unit
+        override fun beforeTest(test: TestDescriptor) = Unit
+        override fun afterTest(test: TestDescriptor, result: TestResult) {
+            generateSequence(result.exception) { it.cause }
+                .mapNotNull { it.message }
+                .firstOrNull { "no artifacts found for" in it && "android-all" in it }
+                ?.let {
+                    logger.error(
+                        "${test.className}: Robolectric: $it. Add that version to " +
+                            "robolectricAndroidJars in android/app/build.gradle.kts."
+                    )
+                }
+        }
+    })
+}
+
 dependencies {
     // Core library desugaring for flutter_local_notifications
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
