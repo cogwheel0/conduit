@@ -1003,7 +1003,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     ++_token;
     _facts.hangUp();
     _inBackground(_microphone?.close(), 'microphone-close');
-    _inBackground(_speech?.end(), 'speech');
+    _inBackground(_speech?.look(), 'speech');
   }
 
   /// Stops a start under way before it goes further. A realtime voice still
@@ -1034,10 +1034,13 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   );
 
   Future<void> pause() {
+    // The system may take the audio, or give it back, while the press waits
+    // its turn.
+    final allowed = state.canPause;
     return _enqueueThenMicrophone(() async {
+      if (!allowed && !state.canPause) return;
       final realtime = _realtime;
       if (realtime != null) {
-        if (!state.canPause) return;
         // Stops talking and listening, and holds its answers until resume.
         realtime
           ..setPaused(true)
@@ -1045,8 +1048,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      // Whatever the call shows by now: the system may have taken the audio, or
-      // given it back, while the press waited its turn.
       if (state.isActive) _hold();
     });
   }

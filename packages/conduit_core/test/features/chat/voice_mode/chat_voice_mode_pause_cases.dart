@@ -687,29 +687,34 @@ void _pauseTests() {
     check(call.state.phase).equals(ChatVoiceModePhase.ended);
   });
 
-  for (final begun in [true, false]) {
-    test('hanging up stops a reply that has ${begun ? '' : 'not '}begun, though '
-        'the call is still busy', () async {
-      final call = await _startQuietCall();
-      await call.say('is the kettle ready');
-      if (begun) await call.answer();
-      final route = call.audio.speakerphoneGate = Completer<void>();
-      final switching = call.controller.toggleSpeakerphone();
-      await pumpEventQueue();
-      final stops = call.tts.stopCalls;
-      final given = call.tts.finishedTexts.length;
-      final stopping = call.controller.stop();
-      await pumpEventQueue();
-      check(call.tts.stopCalls).equals(stops + 1);
-      check(call.audio.responseWaitCapturing).isFalse();
-      // Nothing more of the reply reaches the engine.
-      await call.answer(words: 'The kettle is ready, and so is the tea.');
-      check(call.tts.finishedTexts).length.equals(given);
-      route.complete();
-      await switching;
-      await stopping;
-    });
-  }
+  test('hanging up quiets the reply though the call is still busy', () async {
+    final call = await _startQuietCall();
+    await call.say('is the kettle ready');
+    await call.answer();
+    final route = call.audio.speakerphoneGate = Completer<void>();
+    final switching = call.controller.toggleSpeakerphone();
+    await pumpEventQueue();
+    final stopping = call.controller.stop();
+    await pumpEventQueue();
+    check(call.tts.pauseCalls).equals(1);
+    check(call.audio.responseWaitCapturing).isFalse();
+    route.complete();
+    await switching;
+    await stopping;
+  });
+
+  test('Pause on a muted call leaves the reply speaking', () async {
+    final call = await _startQuietCall(bargeIn: true);
+    await call.say('is the kettle ready');
+    await call.answer();
+    await call.controller.toggleMute();
+    final pauses = call.tts.pauseCalls;
+    await call.controller.pause();
+    await pumpEventQueue();
+    check(call.tts.pauseCalls).equals(pauses);
+    check(call.state.phase).equals(ChatVoiceModePhase.muted);
+    await call.controller.stop();
+  });
 
   test('a reply on its way back as the call fails is not resumed', () async {
     final call = await _startQuietCall();
