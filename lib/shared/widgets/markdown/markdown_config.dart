@@ -2489,6 +2489,7 @@ class ChartJsDiagram extends StatefulWidget {
 class _ChartJsDiagramState extends State<ChartJsDiagram> {
   InAppWebViewController? _controller;
   String? _script;
+  bool _refused = false;
   double _height = _chartPreviewMinHeight;
   bool _isLoading = true;
   int _loadRequestId = 0;
@@ -2530,6 +2531,15 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
       return const SizedBox(
         height: _chartPreviewMinHeight,
         width: double.infinity,
+      );
+    }
+
+    if (_refused) {
+      return Text(
+        AppLocalizations.of(context)!.embedLoadFailed,
+        style: AppTypography.bodySmallStyle.copyWith(
+          color: context.conduitTheme.textSecondary,
+        ),
       );
     }
 
@@ -2632,12 +2642,12 @@ class _ChartJsDiagramState extends State<ChartJsDiagram> {
 
     try {
       final value = await ChartJsDiagram._loadScript();
-      await TailscaleWebViewGate.embedReady();
+      final mayLoad = await TailscaleWebViewGate.embedReady();
       if (!mounted) {
         return;
       }
       setState(() {
-        _script = value;
+        mayLoad ? _script = value : _refused = true;
       });
     } finally {
       _loadScheduled = false;

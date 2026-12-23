@@ -241,8 +241,9 @@ class _McpAppEmbedState extends ConsumerState<McpAppEmbed> {
           ),
         ),
       );
-      await TailscaleWebViewGate.embedReady();
+      final mayLoad = await TailscaleWebViewGate.embedReady();
       if (!mounted || attempt != _attempt) return;
+      if (!mayLoad) throw StateError('The web view rule is not in force');
       final resource = loaded.resource;
       final height = _validHeight(loaded.height)
           ? loaded.height

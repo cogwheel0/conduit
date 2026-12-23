@@ -132,13 +132,8 @@ final class TailscaleRouter {
   /// that names no routing waits ([decide]).
   bool get serversRead => _overridesLoaded;
 
-  /// Whether a web view rule made now holds what is saved: the servers, and
-  /// whether inbuilt Tailscale is on, which decides about the tailnet's names.
-  bool get webViewRuleKnown => _overridesLoaded && _switchKnown;
-
-  /// Whether that rule holds no host back for a list that failed to read
-  /// ([webViewsHeldBack]) and that a retry may still read.
-  bool get webViewRuleSettled => webViewRuleKnown && !_heldBack;
+  /// Whether it is read if inbuilt Tailscale is on. Unread is not off.
+  bool get switchRead => _switchKnown;
 
   /// Whether a saved-server list that may hold a server set to Always is
   /// unread: failed, or still loading. A request that names no routing is
@@ -342,30 +337,32 @@ final class TailscaleRouter {
     };
   }
 
-  /// Completes once a web view rule holds what is saved ([webViewRuleKnown]),
-  /// or after [kTailscaleNodeWait]: then what is known is all there is.
+  /// Completes once no saved-server list is loading ([serversRead]), or
+  /// after [kTailscaleNodeWait]: then what is known is all there is.
+  Future<void> waitForServers() => _waitUntil(() => _overridesLoaded);
+
+  /// Completes once a web view rule holds what is saved, or after
+  /// [kTailscaleNodeWait]: the servers, a list a retry may still read
+  /// included, and whether inbuilt Tailscale is on, which decides about the
+  /// tailnet's names.
   Future<void> waitForWebViewRule() =>
-      _waitUntil(() => webViewRuleKnown, limit: kTailscaleNodeWait);
+      _waitUntil(() => _overridesLoaded && _switchKnown && !_heldBack);
 
-  /// Completes once [webViewRuleSettled], or after [limit] when there is one.
-  Future<void> waitForSettledWebViewRule({Duration? limit}) =>
-      _waitUntil(() => webViewRuleSettled, limit: limit);
-
-  Future<void> _waitUntil(bool Function() met, {Duration? limit}) async {
+  Future<void> _waitUntil(bool Function() met) async {
     if (met()) return;
     final done = Completer<void>();
+    void complete() {
+      if (!done.isCompleted) done.complete();
+    }
+
     final changes = _changes.stream.listen((_) {
-      if (met() && !done.isCompleted) done.complete();
+      if (met()) complete();
     });
-    final timer = limit == null
-        ? null
-        : Timer(limit, () {
-            if (!done.isCompleted) done.complete();
-          });
+    final timer = Timer(kTailscaleNodeWait, complete);
     try {
       await done.future;
     } finally {
-      timer?.cancel();
+      timer.cancel();
       unawaited(changes.cancel());
     }
   }
@@ -1142,7 +1139,6 @@ final class _NodeWaitingHttpClient implements HttpClient {
       );
     });
   }
-
   String Function(Uri url)? _findProxy;
 
   /// Opens [url] with [open], after waiting while the rule says pending.
@@ -1330,7 +1326,6 @@ final class _NodeWaitingHttpClient implements HttpClient {
     _connectionFactory = f;
     _inner.connectionFactory = _connects || f != null ? _connect : null;
   }
-
   @override
   set authenticateProxy(
     Future<bool> Function(String host, int port, String scheme, String? realm)?
@@ -1350,13 +1345,11 @@ final class _NodeWaitingHttpClient implements HttpClient {
     _badCertificateCallback = callback;
     _inner.badCertificateCallback = callback;
   }
-
   @override
   set keyLog(Function(String line)? callback) {
     _keyLog = callback;
     _inner.keyLog = callback;
   }
-
   @override
   void close({bool force = false}) {
     _closed = true;

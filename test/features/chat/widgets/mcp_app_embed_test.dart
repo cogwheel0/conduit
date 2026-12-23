@@ -335,6 +335,19 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('it says it could not be loaded, and makes no web view, when the '
+      'Tailscale rule failed', (tester) async {
+    holdEmbedsAsAtStart(fails: true)();
+    final webViews = _installWebViews();
+    await tester.pumpWidget(_harness(_ServingApi()));
+    await tester.pump();
+    await tester.pump();
+    final l10n = AppLocalizations.of(tester.element(find.byType(McpAppEmbed)))!;
+    expect(find.text(l10n.mcpAppLoadFailed(l10n.errorMessage)), findsOneWidget);
+    expect(webViews.built, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('the sealed web view keeps other web sessions on Android', () {
     // The plugin's Android incognito deletes every web view's cookies.
     debugDefaultTargetPlatformOverride = TargetPlatform.android;

@@ -13,7 +13,6 @@ import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
 import 'package:conduit/features/direct_connections/widgets/direct_mcp_app_view.dart'
     show directMcpAppBridgeMessageAllowed, directMcpAppWebViewSettings;
 import 'package:conduit/l10n/app_localizations.dart';
-import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/horizontal_gesture_ownership.dart';
 import 'package:conduit/shared/widgets/markdown/compiled_markdown_document.dart';
@@ -516,7 +515,6 @@ class _VisualizationToolCallState extends ConsumerState<VisualizationToolCall> {
       _unavailable(error);
       return;
     }
-    await TailscaleWebViewGate.embedReady();
     _opening = false;
     if (!mounted || generation != _generation || !_near || !_shows) return;
     final page = _Page();
