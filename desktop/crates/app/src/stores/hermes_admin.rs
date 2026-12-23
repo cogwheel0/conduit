@@ -1561,7 +1561,7 @@ impl HermesAdminStore {
                     Ok(jobs) => {
                         s.answer_jobs(ticket, jobs, cx);
                     }
-                    Err(_) if !s.answers(ticket, |s| &mut s.jobs_order) => {}
+                    Err(_) if !s.is_current(ticket.generation) => {}
                     Err(e) => {
                         // A failed poll keeps the list shown; a first read says so.
                         if !matches!(s.jobs, Some(Loaded::Ready(_))) {

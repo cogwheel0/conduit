@@ -255,27 +255,35 @@ void main() {
     },
   );
 
-  for (final (:status, :said) in [
-    (status: 'cancelled', said: 'stopped'),
-    (status: 'running', said: 'stopFailed'),
+  for (final (:how, :after, :said) in [
+    (how: 'cancelled', after: ('run-1', 'cancelled'), said: ['stopped']),
+    (how: 'finished', after: ('run-1', 'completed'), said: <String>[]),
+    (how: 'gone from the list', after: ('run-2', 'running'), said: <String>[]),
+    (how: 'without any run listed', after: null, said: <String>[]),
   ]) {
-    test('a Stop whose answer a switch of connection lost says "$said" once '
-        'its own list is back', () async {
+    test('a Stop whose answer a switch of connection lost waits for its run, '
+        'and says $said once that is $how', () async {
       execution = run('run-1', 'running');
       await admin.jobs();
       final cancel = hold('POST /api/cron/jobs/$_job/cancel');
       final stopping = expectLater(stop(run: 'run-1'), throwsA(anything));
       await cancel.arrived.future;
-
       use(other);
-      expect((await admin.jobs()).notices, isEmpty);
+      await admin.jobs();
       await stopping;
-      execution = run('run-1', status);
 
+      // Hermes may have the Stop, or not: a run still going tells neither.
       use(gateway);
       final back = await admin.jobs();
-      expect(kinds(back), [said]);
-      expect(back.jobs.single.running, status == 'running');
+      expect(back.notices, isEmpty);
+      final row = back.jobs.single;
+      expect((row.running, row.stopping), (true, false));
+
+      execution = after == null ? null : run(after.$1, after.$2);
+      expect(kinds(await admin.jobs()), said);
+      // Settled: a list that shows it later says nothing more.
+      execution = run('run-1', 'cancelled');
+      expect((await admin.jobs()).notices, isEmpty);
     });
   }
 
@@ -324,19 +332,32 @@ void main() {
     expect(read.jobs.single.stopping, isFalse);
   });
 
-  test('a Stop still waiting when another connection comes into use is '
-      'settled once its own is back', () async {
-    execution = run('run-1', 'running');
-    await admin.jobs();
-    expect((await stop(run: 'run-1')).jobs.single.stopping, isTrue);
+  for (final (:first, :refuses) in [
+    (first: 'fails', refuses: false),
+    (first: 'is refused', refuses: true),
+  ]) {
+    test('a Stop still waiting when another connection comes into use is shown '
+        'once its own is back, though the first read there $first, and settled '
+        'by the next', () async {
+      execution = run('run-1', 'running');
+      await admin.jobs();
+      expect((await stop(run: 'run-1')).jobs.single.stopping, isTrue);
 
-    use(other);
-    final others = await admin.jobs();
-    expect(others.jobs, isEmpty);
-    expect(others.notices, isEmpty);
+      use(other);
+      final others = await admin.jobs();
+      expect(others.jobs, isEmpty);
+      expect(others.notices, isEmpty);
 
-    execution = run('run-1', 'cancelled');
-    use(gateway);
-    expect(kinds(await admin.jobs()), ['stopped']);
-  });
+      execution = run('run-1', 'cancelled');
+      listFails = !refuses;
+      refused = refuses;
+      use(gateway);
+      final back = await admin.jobs();
+      expect(back.jobs.map((j) => (j.id, j.stopping)), [(_job, true)]);
+      expect(back.notices, isEmpty);
+
+      listFails = refused = false;
+      expect(kinds(await admin.jobs()), ['stopped']);
+    });
+  }
 }

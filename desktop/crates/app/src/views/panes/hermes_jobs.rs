@@ -985,6 +985,40 @@ mod tests {
         assert!(told.get() > 0, "the Stop's notice waited for the next list");
     }
 
+    /// A poll that fails before an older Stop is answered brought no list, so
+    /// the rows of the Stop's answer are still the newest.
+    #[gpui_kit::test]
+    fn a_failed_poll_leaves_a_stops_rows_to_be_taken(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let rows = |run: &str, unread: bool| -> conduit_protocol::HermesJobs {
+            serde_json::from_value(json!({"listFailed": unread, "jobs": [{
+                "id": "j1", "name": "Morning watering", "running": true, "runId": run,
+            }]}))
+            .unwrap()
+        };
+        daemon.returns::<methods::HermesJobsStop>(rows("run-2", true));
+        let held = daemon.hold::<methods::HermesJobsStop>();
+        use_connection(&stores, vcx, "a");
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_jobs(rows("run-1", false), cx));
+        vcx.update(|_, cx| stop(&stores, "j1", Some("run-1".into()), cx));
+        // Nothing answers the list here: every read of it fails.
+        stores.hermes_admin.update(vcx, |a, cx| a.refresh_jobs(cx));
+        vcx.run_until_parked();
+        let reads = daemon.calls::<methods::HermesJobs>().len();
+        drop(held);
+        vcx.run_until_parked();
+        let run = stores.hermes_admin.read_with(vcx, |a, _| {
+            a.jobs
+                .as_ref()
+                .and_then(crate::stores::hermes_admin::Loaded::ready)
+                .and_then(|j| j.jobs[0].run_id.clone())
+        });
+        assert_eq!(run.as_deref(), Some("run-2"), "the older run stayed");
+        assert_eq!(daemon.calls::<methods::HermesJobs>().len(), reads + 1);
+    }
+
     /// Run Now answered for the last connection leaves the busy mark of the
     /// same job's Run Now on the connection in use.
     #[gpui_kit::test]

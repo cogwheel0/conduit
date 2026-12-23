@@ -4158,45 +4158,45 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   /// The quiet refresh in flight and the connection it reads. A rebuild
   /// for another connection keeps this notifier, so a request still pending
   /// for the previous one must not be shared with the new one.
-  ({
-    HermesBackendService service,
-    int generation,
-    Future<List<HermesJob>> jobs,
-  })?
-  _refreshing;
+  (HermesBackendService, int, Future<List<HermesJob>>)? _refreshing;
 
-  /// Reloads the list in place, without a loading state, for watching a run
-  /// that is in flight. Overlapping calls for the same connection share one
-  /// request, whose refusal each notes; a failure keeps the current list.
+  /// Reloads the list in place, without a loading state, for watching a live
+  /// run. A failure keeps the current list; each call notes a refusal.
   Future<List<HermesJob>?> refreshQuietly() async {
     final service = ref.read(hermesApiServiceProvider);
     if (service == null) return null;
-    final shared = _refreshing;
-    final refresh =
-        shared != null &&
-            identical(shared.service, service) &&
-            shared.generation == _generation
-        ? shared
-        : _refreshing = (
-            service: service,
-            generation: _generation,
-            jobs: _load(service, live: true),
-          );
-    final pending = refresh.jobs;
     try {
-      final jobs = await pending;
-      if (!ref.mounted ||
-          !identical(ref.read(hermesApiServiceProvider), service) ||
-          refresh.generation != _generation) {
-        return null;
-      }
-      state = AsyncData(jobs);
-      return jobs;
+      final (:jobs, :taken) = await _readLive(service);
+      return taken ? jobs : null;
     } catch (error) {
       if (tailscaleRefusalIn(error) case final refusal?) witnessed(refusal);
       return null;
+    }
+  }
+
+  /// The one way a list read beside the one shown replaces it: only while
+  /// nothing newer did ([_generation]). Overlapping calls share one request.
+  Future<({List<HermesJob> jobs, bool taken})> _readLive(
+    HermesBackendService service,
+  ) async {
+    final generation = _generation;
+    final pending = switch (_refreshing) {
+      (final asked, final at, final jobs)
+          when identical(asked, service) && at == generation =>
+        jobs,
+      _ => _load(service, live: true),
+    };
+    _refreshing = (service, generation, pending);
+    try {
+      final jobs = await pending;
+      final taken =
+          ref.mounted &&
+          identical(ref.read(hermesApiServiceProvider), service) &&
+          generation == _generation;
+      if (taken) state = AsyncData(jobs);
+      return (jobs: jobs, taken: taken);
     } finally {
-      if (identical(_refreshing?.jobs, pending)) _refreshing = null;
+      if (identical(_refreshing?.$3, pending)) _refreshing = null;
     }
   }
 
@@ -4283,13 +4283,13 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
     }
     // A poll read before the cancel must not settle the Stop.
     final result = await _changing(
-      () => stopShownHermesJobRun(service, id, run: run),
+      () => stopShownHermesJobRun(
+        service,
+        id,
+        run: run,
+        readJobs: () async => (await _readLive(service)).jobs,
+      ),
     );
-    if (result.jobsNow case final jobs?
-        when ref.mounted &&
-            identical(ref.read(hermesApiServiceProvider), service)) {
-      state = AsyncData(jobs);
-    }
     ref.invalidate(hermesJobRunsProvider(id));
     return result;
   }

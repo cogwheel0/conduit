@@ -19,7 +19,7 @@ final class HermesJobRuns {
   final Map<String, String?> stopping = <String, String?>{};
 
   /// Jobs with a Stop whose answer a switch of connection lost, to the run
-  /// it was for (empty when not known): Hermes may have it or not.
+  /// it was for: Hermes may have it or not, so only a list can tell.
   final Map<String, String> unanswered = <String, String>{};
 
   /// Jobs whose Run Now Hermes has not answered yet (it answers when the
@@ -60,19 +60,24 @@ final class HermesJobRuns {
       final outcome = hermesJobStopOutcome(_find(jobs, id), execution);
       if (outcome == HermesJobStopOutcome.pending) continue;
       stopping.remove(id);
-      say(id, _stopNotice(outcome));
+      say(
+        id,
+        outcome == HermesJobStopOutcome.cancelled
+            ? 'stopped'
+            : 'finishedBeforeStop',
+      );
     }
-    for (final MapEntry(key: id, value: run) in unanswered.entries) {
-      say(id, _stopNotice(hermesJobStopOutcome(_find(jobs, id), run)));
-    }
-    unanswered.clear();
+    unanswered.removeWhere((id, run) {
+      final job = _find(jobs, id);
+      final shown = [
+        job?.liveExecution,
+        job?.latestExecution,
+      ].nonNulls.where((execution) => execution.id == run).firstOrNull;
+      if (shown?.inFlight ?? false) return false;
+      if (shown?.status == 'cancelled') say(id, 'stopped');
+      return true;
+    });
   }
-
-  static String _stopNotice(HermesJobStopOutcome outcome) => switch (outcome) {
-    HermesJobStopOutcome.cancelled => 'stopped',
-    HermesJobStopOutcome.finished => 'finishedBeforeStop',
-    HermesJobStopOutcome.pending => 'stopFailed',
-  };
 
   /// [job] as the window draws it, with what is known of its run.
   HermesJobDto dto(HermesJob job, delivery.HermesDeliveryOptions? options) {

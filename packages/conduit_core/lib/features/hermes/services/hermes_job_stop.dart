@@ -5,9 +5,9 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 const Duration kHermesStopListWait = Duration(seconds: 5);
 
 /// Stops [run] of job [id], the run the pressed row showed, on [service].
-/// Hermes's cancel takes only the job and stops whichever run is live, so a
-/// list is read first, and one that shows [run] is not live holds the Stop
-/// back.
+/// Hermes's cancel takes only the job and stops whichever run is live, so
+/// the list is read first ([readJobs]), and one that shows [run] is not live
+/// holds the Stop back.
 ///
 /// Only a list just read can. One that cannot be read in
 /// [kHermesStopListWait] or says nothing of the job's runs, or no [run] to
@@ -18,18 +18,16 @@ Future<HermesJobStopResult> stopShownHermesJobRun(
   HermesDesktopApiService service,
   String id, {
   required String? run,
+  required Future<List<HermesJob>> Function() readJobs,
 }) async {
   if (run != null) {
     try {
-      final rows = await service
-          .listJobs(live: true)
-          .timeout(kHermesStopListWait);
-      final jobs = rows.map(HermesJob.fromJson).nonNulls.toList();
+      final jobs = await readJobs().timeout(kHermesStopListWait);
       final job = jobs.where((job) => job.id == id).firstOrNull;
       // Hermes lists a job without any run when its run ledger fails it.
       final told = job?.latestExecution != null || job?.liveExecution != null;
       if (told && job?.liveRunId != run) {
-        return HermesJobStopResult(cancelled: false, jobsNow: jobs);
+        return const HermesJobStopResult(cancelled: false, endedBefore: true);
       }
     } catch (_) {
       // Not known: sent.
