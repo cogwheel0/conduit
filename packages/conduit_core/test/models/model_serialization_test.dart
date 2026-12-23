@@ -201,6 +201,50 @@ void main() {
       check(restored.isHidden).isTrue();
     });
 
+    test('describes a model in its admin\'s words, else its provider\'s', () {
+      for (final (admin, provider, expected) in [
+        ('House notes', 'Provider notes', 'House notes'),
+        ('House notes', null, 'House notes'),
+        (' House\n\n- notes ', null, 'House - notes'),
+        (' \n', 'Provider notes', 'Provider notes'),
+        (null, 'Provider notes', 'Provider notes'),
+        (7, 'Provider notes', 'Provider notes'),
+        (null, null, null),
+      ]) {
+        final model = Model.fromJson({
+          'id': 'helper',
+          'name': 'Helper',
+          'description': ?provider,
+          'info': {
+            'base_model_id': 'base',
+            'meta': {'description': admin},
+          },
+        });
+
+        check(because: '$admin / $provider', model.description)
+            .equals(expected);
+        check(
+          because: '$admin / $provider, cached',
+          Model.fromJson(model.toJson()).description,
+        ).equals(expected);
+      }
+    });
+
+    test('a list stored before the admin\'s description was read has it', () {
+      final stored = Model.fromJson({
+        'id': 'helper',
+        'name': 'Helper',
+        'description': 'Provider notes',
+        'metadata': {
+          'info': {
+            'meta': {'description': 'House notes'},
+          },
+        },
+      });
+
+      check(stored.description).equals('House notes');
+    });
+
     test('extracts OpenWebUI model tags from live and cached payloads', () {
       final model = Model.fromJson({
         'id': 'tagged-model',

@@ -183,6 +183,23 @@ void main() {
       );
     });
 
+    test('an admin\'s description shows even under a name taken from the id', () {
+      expect(
+        modelPickerSubtitle(
+          Model.fromJson(const {
+            'id': 'openai/gpt-5-mini',
+            'name': 'openai/gpt-5-mini',
+            'description': 'Fast and cheap',
+            'info': {
+              'meta': {'description': 'For short questions'},
+            },
+          }),
+          catalog: _catalog,
+        ),
+        'For short questions',
+      );
+    });
+
     test('a named model shows its description, else its id', () {
       expect(
         modelPickerSubtitle(

@@ -94,9 +94,10 @@ bool isApplePrivateCloudComputeModel(Model model) =>
 /// The secondary line under [model] in a model picker.
 ///
 /// A model named after its id shows that full id (`openai/gpt-5-mini` under
-/// `GPT-5 Mini`), so the friendly name never hides which model it is. A model
-/// someone named shows its description, else its id. Returns `null` when the
-/// line would only repeat the name.
+/// `GPT-5 Mini`), so the friendly name never hides which model it is, unless
+/// an Open WebUI admin described it. A model someone named shows its
+/// description, else its id. Returns `null` when the line would only repeat
+/// the name.
 ///
 /// Given [apple], Apple's Foundation Models show those words instead of the
 /// framework's description, so they take one line like every other row.
@@ -116,6 +117,8 @@ String? modelPickerSubtitle(
   // So does a model one of the user's devices offers.
   final device = tetherModelDeviceTag(model);
   if (device != null) return device;
+  final adminDescription = model.adminDescription;
+  if (adminDescription != null) return adminDescription;
   final remoteId = model.metadata?['remoteModelId'];
   final fullId =
       (remoteId is String && remoteId.trim().isNotEmpty ? remoteId : model.id)
