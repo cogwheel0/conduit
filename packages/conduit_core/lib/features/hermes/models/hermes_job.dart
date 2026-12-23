@@ -427,16 +427,15 @@ typedef HermesSchedulesSummary = ({
 });
 
 /// The Scheduled Agents row's subtitle for [jobs], the list last read (null
-/// before one has been), while a read is [loading] or after one [failed]: a
-/// list read always says what it holds.
+/// before one has been), or after a read [failed]: that is said until one
+/// works, also while it is asked again. A list read always says what it holds.
 HermesSchedulesSummary hermesSchedulesSummary(
   List<HermesJob>? jobs, {
-  required bool loading,
   required bool failed,
 }) {
   if (jobs == null) {
     return (
-      kind: failed && !loading
+      kind: failed
           ? HermesSchedulesSummaryKind.unavailable
           : HermesSchedulesSummaryKind.loading,
       active: 0,

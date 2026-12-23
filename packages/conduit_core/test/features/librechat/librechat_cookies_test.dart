@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -94,23 +97,15 @@ void main() {
 
   group('server address', () {
     test('normalizes what users paste', () {
-      check(
-        LibreChatServer.normalizeBaseUrl('chat.example.com'),
-      ).equals('https://chat.example.com');
-      check(
-        LibreChatServer.normalizeBaseUrl('http://localhost:3080/'),
-      ).equals('http://localhost:3080');
-      check(
-        LibreChatServer.normalizeBaseUrl(
-          'https://example.com/librechat/c/6f1d2c3a?x=1#y',
-        ),
-      ).equals('https://example.com/librechat');
-      check(
-        LibreChatServer.normalizeBaseUrl('https://example.com/login'),
-      ).equals('https://example.com');
-      check(LibreChatServer.normalizeBaseUrl('ftp://example.com')).isNull();
-      check(LibreChatServer.normalizeBaseUrl('https://u:p@x.com')).isNull();
-      check(LibreChatServer.normalizeBaseUrl('  ')).isNull();
+      final file = jsonDecode(
+        File('test/fixtures/librechat_server_addresses.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      for (final row in (file['cases'] as List).cast<Map<String, dynamic>>()) {
+        check(
+          because: row['name'] as String,
+          LibreChatServer.normalizeBaseUrl(row['typed'] as String),
+        ).equals(row['baseUrl'] as String?);
+      }
     });
 
     test('owns only its origin and base path', () {

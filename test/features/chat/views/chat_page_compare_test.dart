@@ -72,6 +72,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_database.dart';
+import '../../../support/temporary_folder.dart';
 
 part 'chat_page_compare_context.dart';
 part 'chat_page_compare_fakes.dart';
@@ -81,20 +82,7 @@ part 'chat_page_compare_fakes.dart';
 void main() {
   final l10n = AppLocalizationsEn();
 
-  setUpAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          (_) async => Directory.systemTemp.path,
-        );
-  });
-  tearDownAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          null,
-        );
-  });
+  setUpAll(useTemporaryFolder);
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 4; i++) {
@@ -413,52 +401,46 @@ void main() {
     expect(container.read(attachedFilesProvider), [same(later)]);
   });
 
-  // With no model picked, the send waits for the model list. Another account
-  // signing in meanwhile gets neither the message nor its files.
-  testPage('a send waiting for a model sends nothing once another account '
-      'signs in', (tester) async {
-    final db = AppDatabase(NativeDatabase.memory());
-    await tester.runAsync(
-      () => db
-          .into(db.chats)
-          .insert(
-            ChatsCompanion.insert(
-              id: 'stored-chat',
-              title: 'A chat',
-              createdAt: 1,
-              updatedAt: 1,
-              bodySynced: const Value(true),
-            ),
-          ),
-    );
-    final listed = Completer<List<Model>>();
-    final checked = _upload(
-      'checked.txt',
-      status: FileUploadStatus.completed,
-      fileId: 'file-checked',
-    );
-    final container = await compareOnPage(
+  // With no model picked, the send waits for the model list. What it was asked
+  // for is then gone, and nothing takes its place.
+  for (final MapEntry(key: what, value: change)
+      in _changesWhileASendWaits.entries) {
+    testPage('a send waiting for a model sends nothing once $what', (
       tester,
-      db: db,
-      ordinarySend: true,
-      modelPicked: false,
-      modelList: listed.future,
-      overrides: [
-        attachedFilesProvider.overrideWith(() => _Tray([checked])),
-        openWebUiAuthSessionEpochProvider.overrideWith(
-          (ref) => ref.watch(_signIn),
-        ),
-      ],
-    );
+    ) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final listed = Completer<List<Model>>();
+      final checked = _upload(
+        'checked.txt',
+        status: FileUploadStatus.completed,
+        fileId: 'file-checked',
+      );
+      final container = await compareOnPage(
+        tester,
+        db: db,
+        newChat: true,
+        ordinarySend: true,
+        modelPicked: false,
+        modelList: listed.future,
+        overrides: [
+          attachedFilesProvider.overrideWith(() => _Tray([checked])),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_signIn),
+          ),
+        ],
+      );
 
-    container.read(_signIn.notifier).another();
-    listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
-    await settle(tester);
+      change(container);
+      listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
+      await settle(tester);
 
-    expect(container.read(chatMessagesProvider), isEmpty);
-    expect(await tester.runAsync(() => db.select(db.outboxOps).get()), isEmpty);
-    expect(container.read(attachedFilesProvider), [same(checked)]);
-  });
+      expect(container.read(chatMessagesProvider), isEmpty);
+      final queued = await tester.runAsync(() => db.select(db.outboxOps).get());
+      expect(queued, isEmpty);
+      expect(container.read(attachedFilesProvider), [same(checked)]);
+      expect(composerText(tester), 'compare this');
+    });
+  }
 
   testPage('a tapped follow-up takes the chat\'s tools, not the context tray', (
     tester,
@@ -477,10 +459,13 @@ void main() {
             ),
           ),
     );
+    final listed = Completer<List<Model>>();
     final container = await compareOnPage(
       tester,
       db: db,
       followUp: 'Is the water hot yet?',
+      modelPicked: false,
+      modelList: listed.future,
       transcript: [
         ChatMessage(
           id: 'user-1',
@@ -504,6 +489,10 @@ void main() {
         contextAttachmentsProvider.overrideWith(_PondNote.new),
       ],
     );
+    // It takes none, so one attached while it waits changes nothing.
+    _attachPage(container);
+    listed.complete(const [Model(id: 'alpha', name: 'Alpha')]);
+    await settle(tester);
 
     final ops = await tester.runAsync(() => db.select(db.outboxOps).get());
     final completions = [
@@ -517,7 +506,7 @@ void main() {
         .read(chatMessagesProvider)
         .lastWhere((message) => message.role == 'user');
     expect(sent.files, isNull);
-    expect(container.read(contextAttachmentsProvider), hasLength(1));
+    expect(container.read(contextAttachmentsProvider), hasLength(2));
   });
 
   // The user agreed to the chart's words alone: what they attached is for

@@ -19,9 +19,13 @@ import 'src/wire_entries.dart';
 /// code refers to by the same name.
 const Set<String> _handWritten = <String>{'RpcError'};
 
-void main(List<String> args) {
-  final check = args.contains('--check');
-  final package = Directory.fromUri(Platform.script.resolve('..'));
+void main(List<String> args) => generateSwift(
+  Directory.fromUri(Platform.script.resolve('..')),
+  check: args.contains('--check'),
+);
+
+/// Writes the Swift of [package], or with [check] says when it is stale.
+void generateSwift(Directory package, {bool check = false}) {
   final repo = package.parent.parent;
   final output = File(
     '${repo.path}/ios/ConduitProtocol/Sources/ConduitProtocol/'

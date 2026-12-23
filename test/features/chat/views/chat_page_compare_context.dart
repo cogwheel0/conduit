@@ -11,3 +11,18 @@ class _PondNote extends ContextAttachmentsNotifier {
     ),
   ];
 }
+
+/// What makes a message that waits another's.
+final _changesWhileASendWaits = <String, void Function(ProviderContainer)>{
+  'another account signs in': (container) =>
+      container.read(_signIn.notifier).another(),
+  'New Chat is pressed': (container) => startNewChat(
+    container,
+    modelForNewConversation: const Model(id: 'alpha', name: 'Alpha'),
+  ),
+  'a page is attached': _attachPage,
+};
+
+void _attachPage(ProviderContainer container) => container
+    .read(contextAttachmentsProvider.notifier)
+    .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');

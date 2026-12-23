@@ -922,6 +922,21 @@
       "result": "OkResult"
     },
     {
+      "name": "composer.beginToolSignIn",
+      "params": "ToolSignInStart",
+      "result": "ToolSignInStarted"
+    },
+    {
+      "name": "composer.completeToolSignIn",
+      "params": "WebSignInCallback",
+      "result": "ToolSummary"
+    },
+    {
+      "name": "composer.cancelToolSignIn",
+      "params": "ToolSignInCancel",
+      "result": "CancelledResult"
+    },
+    {
       "name": "drafts.get",
       "params": "DraftRef",
       "result": "Draft"
@@ -2595,6 +2610,11 @@
       "name": "librechat.completeSso",
       "params": "LibreChatSsoCompletion",
       "result": "LibreChatSignInResult"
+    },
+    {
+      "name": "librechat.setRouting",
+      "params": "LibreChatSetRouting",
+      "result": "LibreChatSetRoutingResult"
     },
     {
       "name": "librechat.composer",

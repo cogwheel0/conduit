@@ -54,7 +54,11 @@ impl Recorder {
     /// Starts recording (after the microphone's permission).
     pub fn start(input: Option<InputOverride>, cx: &mut Context<Self>) -> Self {
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx| {
-            if input.is_none() && !crate::stores::dictation::microphone_allowed().await {
+            let allowed = match &input {
+                None => crate::stores::dictation::microphone_allowed().await,
+                Some(stand_in) => *stand_in != InputOverride::Denied,
+            };
+            if !allowed {
                 let _ = this.update(cx, |_, cx| cx.emit(RecorderEvent::Denied));
                 return;
             }

@@ -8,7 +8,6 @@
   "canPause": false,
   "canResume": false,
   "errorKind": "message",
-  "error": "Sign in to start a voice call.",
   "noticeCount": 0,
   "refusal": "signInRequired"
 }

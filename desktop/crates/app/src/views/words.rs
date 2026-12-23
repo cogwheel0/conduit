@@ -143,6 +143,13 @@ pub fn sign_in_rpc_error(error: &RpcError, l10n: &L10n) -> String {
         return tailscale_always_refusal(error, l10n)
             .unwrap_or_else(|| l10n.desktop_couldnt_reach_server());
     }
+    if error
+        .args
+        .get("reason")
+        .is_some_and(|it| it == "signOutUnfinished")
+    {
+        return l10n.earlier_sign_in_not_cleared();
+    }
     sign_in_error(error.code.as_str(), l10n)
 }
 

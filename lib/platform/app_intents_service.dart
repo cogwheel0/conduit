@@ -16,6 +16,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../core/utils/current_localizations.dart';
 import '../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -24,6 +25,7 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
 import '../features/chat/voice_call/presentation/voice_call_launcher.dart';
+import '../features/chat/voice_mode/voice_mode_error_text.dart';
 import '../features/chat/services/file_attachment_service.dart';
 import '../core/services/media_upload_controller.dart';
 
@@ -847,7 +849,13 @@ class AppIntentCoordinator extends _$AppIntentCoordinator
         error: error,
         stackTrace: stackTrace,
       );
-      return {'success': false, 'error': 'Unable to start voice call: $error'};
+      final l10n = currentAppLocalizations();
+      return {
+        'success': false,
+        'error': error is VoiceCallStartException
+            ? voiceCallStartErrorText(l10n, error)
+            : l10n.errorMessage,
+      };
     }
   }
 

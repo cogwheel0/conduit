@@ -1019,7 +1019,7 @@ void main() {
         ..has(
           (e) => e.args['models'],
           'models',
-        ).equals('harbor-model,kiln-model'),
+        ).equals('["harbor-model","kiln-model"]'),
     );
 
     check(runtime.container.read(chatMessagesProvider)).length.equals(before);
@@ -1318,7 +1318,7 @@ void main() {
         check(error.code).equals(ConduitErrorCodes.invalidParams);
         check(error.args).deepEquals(<String, String>{
           'reason': 'settingsConflict',
-          'models': 'harbor-model,kiln-model',
+          'models': '["harbor-model","kiln-model"]',
           'source': source.name,
         });
       });
