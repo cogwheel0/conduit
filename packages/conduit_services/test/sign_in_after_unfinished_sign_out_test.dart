@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -159,7 +160,7 @@ void main() {
     await leftOn(proxied: false);
     keychain.refuses = true;
     final before = await accounts.list();
-    await expectLater(
+    await check(
       accounts.add(
         AddAccount(
           server: ServerDraft(
@@ -170,13 +171,13 @@ void main() {
           force: true,
         ),
       ),
-      throwsA(
-        isA<RpcError>()
-            .having((e) => e.code, 'code', ConduitErrorCodes.signInFailed)
-            .having((e) => e.args['reason'], 'reason', 'signOutUnfinished'),
-      ),
+    ).throws<RpcError>(
+      (e) => e
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.signInFailed)
+        ..has((e) => e.args['reason'], 'reason').equals('signOutUnfinished'),
     );
-    expect((await accounts.list()).activeAccountId, before.activeAccountId);
+    check((await accounts.list()).activeAccountId)
+        .equals(before.activeAccountId);
   });
 
   // A new proxy session replaces all of the old one's cookies; unfinished,

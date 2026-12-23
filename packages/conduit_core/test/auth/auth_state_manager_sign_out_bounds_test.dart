@@ -28,8 +28,10 @@ import '../support/sign_out_device.dart';
 void main() {
   late SignOutDevice device;
 
+  late _HeldPreferences preferences;
+
   setUp(() async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    PreferencesStore.debugOverride(preferences = _HeldPreferences());
     device = await SignOutDevice.open(inMemory: true);
   });
 
@@ -111,6 +113,40 @@ void main() {
     check(server.webSignIns).isEmpty();
   });
   }
+
+  test('a sign-in says within 15 seconds that an earlier sign-out is '
+      'unfinished while the mark for it cannot be taken away, and works once '
+      'that late write is done', () {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    final server = FakeOpenWebUiSessions()
+      ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+    final took = <Duration>[];
+    finishesWithinBound(() async {
+      await device.storage.saveServerConfigs([account]);
+      await device.storage.setActiveServerId('a');
+      final process = await device.start(openWebUi: server);
+      await process.container
+          .read(incompleteLogoutFenceProvider.notifier)
+          .persist(true);
+      final held = preferences.holdRemoval = Completer<void>();
+      Future<Object?> signIn() => process.auth
+          .login('a@example.test', 'invented-a')
+          .then<Object?>((it) => it, onError: (Object error) => error);
+      for (var i = 0; i < 2; i++) {
+        final began = clock.now();
+        check(classifySignInFailure('${await signIn()}'))
+            .equals(SignInFailure.signOutUnfinished);
+        took.add(clock.now().difference(began));
+      }
+      held.complete();
+      await pumpEventQueue();
+      check(device.markerSet).isFalse();
+      check(await signIn()).equals(true);
+    });
+    check(took).every(
+      (it) => it.isLessOrEqual(const Duration(seconds: 15)),
+    );
+  });
 
   test('a sign-in goes on in bounded time while the web view\'s clean-up for '
       'an earlier sign-out never answers, and nothing that comes of it later '
@@ -670,3 +706,14 @@ enum _Answer {
 /// throws (as storage does when it cannot restore the server details it was
 /// asked to keep), with the server details kept or not.
 enum _Clear { clears, throws, throwsKeepingServers }
+
+/// Preferences whose disk can hold the removal of the sign-out's mark.
+final class _HeldPreferences extends InMemoryKeyValueStore {
+  Completer<void>? holdRemoval;
+
+  @override
+  Future<bool> remove(String key) async {
+    if (key == PreferenceKeys.incompleteLogoutFence) await holdRemoval?.future;
+    return super.remove(key);
+  }
+}

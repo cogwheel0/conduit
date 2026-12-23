@@ -3120,9 +3120,10 @@ class AuthStateManager extends _$AuthStateManager {
         throw Exception('apiKeyNotSupported');
       }
 
-      await finishUnfinishedSignOut(
-        wanted: () => !_authAttemptSuperseded(attemptRevision),
-      );
+      // A window's token comes late: its page did this as the window opened.
+      if (expectedServerConfig == null) {
+        await _finishSignOutFor(attemptRevision);
+      }
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
       if (api == null) {
@@ -3135,16 +3136,21 @@ class AuthStateManager extends _$AuthStateManager {
         throw Exception('Invalid token format');
       }
       final storage = ref.read(optimizedStorageServiceProvider);
+      final expectedOwnership = expectedServerConfig == null
+          ? null
+          : await storage.captureServerSessionOwnership(
+              validatedConfig: expectedServerConfig,
+              requireActive: true,
+            );
       final ownership = await _captureLoginServerOwnership(
         storage,
         api,
         requireActive: true,
       );
-      // Apart from a proxy's cookie, which the clean-up above takes away.
       if (expectedServerConfig != null &&
-          (expectedServerConfig.id != ownership.serverConfig.id ||
-              !OpenWebUiEndpoint.fromConfig(ownership.serverConfig)
-                  .carries(expectedServerConfig))) {
+          (expectedOwnership == null ||
+              expectedOwnership.revision != ownership.revision ||
+              expectedOwnership.serverConfig.id != ownership.serverConfig.id)) {
         throw Exception(
           'SSO server configuration changed before token validation. Please retry.',
         );
@@ -3263,9 +3269,7 @@ class AuthStateManager extends _$AuthStateManager {
 
     final attemptRevision = _authAttemptRevision;
     try {
-      await finishUnfinishedSignOut(
-        wanted: () => !_authAttemptSuperseded(attemptRevision),
-      );
+      await _finishSignOutFor(attemptRevision);
       // Ensure API service is available (active server/provider rebuild race)
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
@@ -3413,9 +3417,7 @@ class AuthStateManager extends _$AuthStateManager {
 
     final attemptRevision = _authAttemptRevision;
     try {
-      await finishUnfinishedSignOut(
-        wanted: () => !_authAttemptSuperseded(attemptRevision),
-      );
+      await _finishSignOutFor(attemptRevision);
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
       if (api == null) {

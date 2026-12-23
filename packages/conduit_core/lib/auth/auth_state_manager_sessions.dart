@@ -25,7 +25,8 @@ final class _FinishingSignOut {
   final askers = <bool Function()>[];
   Future<void>? done;
 
-  /// Storage let its lock go again.
+  /// The device's storage let its lock go again, and holds no write of the
+  /// marker.
   var storageAnswered = false;
   var over = false;
 }
@@ -485,8 +486,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// under a session in use.
   ///
   /// Throws [OpenWebUiWebSignInFailure.signOutUnfinished] when storage did
-  /// not answer in time: its lock is still held, and the sign-in would wait
-  /// for it too.
+  /// not answer in time: its lock is still held, or the marker's write still
+  /// out, and the sign-in would wait for it too.
   Future<bool> finishUnfinishedSignOut({required bool Function() wanted}) async {
     var waiting = true;
     _FinishingSignOut? last;
@@ -521,6 +522,12 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     }
     return _ref.mounted && !signOutUnfinished;
   }
+
+  /// [finishUnfinishedSignOut] for the sign-in that is [attemptRevision].
+  Future<bool> _finishSignOutFor(int attemptRevision) =>
+      finishUnfinishedSignOut(
+        wanted: () => !_authAttemptSuperseded(attemptRevision),
+      );
 
   Future<void> _finishSignOutOnce(_FinishingSignOut run) async {
     bool mine() =>
@@ -565,9 +572,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         true) {
       _ref.read(failedResetHoldProvider.notifier).set(true);
     }
+    // Every write of the marker waits for the one before, a sign-in's own too.
+    // Done late, this one is still true: all it stood for is cleared.
+    run.storageAnswered = false;
     await _releaseFinishedSignOut(
       _ref.read(incompleteLogoutFenceProvider.notifier),
     );
+    run.storageAnswered = true;
   }
 
   Future<void> _releaseFinishedSignOut(IncompleteLogoutFence fence) async {

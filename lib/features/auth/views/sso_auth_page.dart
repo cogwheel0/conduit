@@ -11,6 +11,9 @@ import 'package:go_router/go_router.dart';
 import '../../../platform/tailscale_webview_proxy.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
+import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
+    show OpenWebUiWebSignInException;
 import 'package:conduit_core/auth/webview_origin.dart';
 import 'package:conduit_core/models/server_config.dart';
 
@@ -26,6 +29,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import '../../../shared/widgets/connection_components.dart';
+import '../utils/sign_in_attempts.dart';
 import '../utils/sign_in_failure_messages.dart';
 
 /// Whether an SSO page is allowed to expose cookies or localStorage tokens.
@@ -142,6 +146,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   /// The session was cleared for this sign-in: a Retry after only the
   /// Tailscale rule was not in force clears it no more.
   bool _sessionCleared = false;
+  final _attempts = SignInAttempts();
 
   @override
   void initState() {
@@ -156,6 +161,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
   @override
   void dispose() {
+    _attempts.leave();
     // Increment attempt ID to cancel any in-flight token capture operations
     _captureAttemptId++;
     _cancelPendingSessionReset();
@@ -201,6 +207,18 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       return;
     }
 
+    final isCurrent = _attempts.begin();
+    try {
+      if (!await _finishEarlierSignOut(isCurrent)) return;
+    } on OpenWebUiWebSignInException {
+      if (!mounted || !isCurrent()) return;
+      setState(() {
+        _error = AppLocalizations.of(context)!.earlierSignInNotCleared;
+        _isLoading = false;
+      });
+      return;
+    }
+
     final server = _ssoServerConfig!;
     final gate = _gate ??= TailscaleWebViewGate(
       server.url,
@@ -214,8 +232,10 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
     // A logout purge asked for while an earlier try waited is waited for too.
     final webViewDataReady =
-        await WebViewCookieHelper.ensurePendingLogoutDataCleared();
-    if (!mounted) return;
+        await WebViewCookieHelper.ensurePendingLogoutDataCleared(
+          wanted: isCurrent,
+        );
+    if (!mounted || !isCurrent()) return;
     if (!webViewDataReady) {
       setState(() {
         _error = AppLocalizations.of(context)!.earlierSignInNotCleared;
@@ -251,6 +271,27 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       _error = null;
       _tokenCaptured = false;
     });
+  }
+
+  /// Finishes a sign-out this device couldn't, before the window opens: the
+  /// token it brings back comes too late to clear anything for. Only while the
+  /// page's account is the one in use. The clean-up takes the account's old
+  /// proxy cookie, so the sign-in goes on with the account as it is then.
+  ///
+  /// Returns whether the page still wants the sign-in.
+  Future<bool> _finishEarlierSignOut(bool Function() isCurrent) async {
+    final auth = ref.read(authStateManagerProvider.notifier);
+    if (!auth.signOutUnfinished) return isCurrent();
+    final id = _ssoServerConfig!.id;
+    if ((await ref.read(activeServerProvider.future))?.id != id) {
+      return isCurrent();
+    }
+    if (!isCurrent()) return false;
+    await auth.finishUnfinishedSignOut(wanted: isCurrent);
+    if (!isCurrent()) return false;
+    final now = await ref.read(activeServerProvider.future);
+    if (now?.id == id) _ssoServerConfig = now;
+    return isCurrent();
   }
 
   Future<void> _loadInitialAuthPage(InAppWebViewController controller) async {
@@ -792,12 +833,17 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return ConnectionWebAuthScaffold(
-      title: l10n.sso,
-      backLabel: l10n.back,
-      onBack: () => context.pop(),
-      onRefresh: _controller == null ? null : _refresh,
-      body: _buildBody(l10n),
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _attempts.leave();
+      },
+      child: ConnectionWebAuthScaffold(
+        title: l10n.sso,
+        backLabel: l10n.back,
+        onBack: () => context.pop(),
+        onRefresh: _controller == null ? null : _refresh,
+        body: _buildBody(l10n),
+      ),
     );
   }
 

@@ -3,8 +3,10 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart' hide Fake;
 
 import 'support/web_sign_in_rig.dart';
 
@@ -67,6 +69,70 @@ void main() {
     });
   }
 
+  // The window opens after the clean-up, for the account as that left it: a
+  // token comes in too late to clear anything for.
+  for (final (what, selected, clears) in [
+    ('is finished before its window opens', server.id, true),
+    ('is left alone for an account no longer selected', 'server-2', false),
+  ]) {
+    testWidgets('an earlier sign-out $what', (tester) async {
+      const kept = ServerConfig(
+        id: 'server-1',
+        name: 'Open WebUI',
+        url: 'https://open-webui.example',
+        customHeaders: {'Cookie': 'proxy_session=old'},
+      );
+      final rig = WebSignInRig(server);
+      InAppWebViewPlatform.instance = rig.webViews;
+      await rig.preferences.setBool(PreferenceKeys.incompleteLogoutFence, true);
+      var saved = kept;
+      when(rig.storage.getActiveServerId).thenAnswer((_) async => selected);
+      when(rig.storage.getReviewerMode).thenAnswer((_) async => false);
+      when(rig.storage.getServerConfigsStrict).thenAnswer(
+        (_) async => [
+          saved,
+          const ServerConfig(
+            id: 'server-2',
+            name: 'Other',
+            url: 'https://other.example',
+          ),
+        ],
+      );
+      registerFallbackValue(kept);
+      when(
+        () => rig.storage.isUncommittedServerConfigCandidate(any()),
+      ).thenReturn(false);
+      registerFallbackValue(() => true);
+      when(
+        () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+      ).thenAnswer((call) async {
+        expect(rig.webViewsBuilt, 0);
+        final clear = (call.namedArguments[#canClear] as bool Function())();
+        if (clear) saved = server;
+        return clear;
+      });
+      final actions = _FailingActions('refused');
+      await tester.pumpWidget(
+        rig.app(const SsoAuthPage(serverConfig: kept), actions: actions),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final window = InAppWebViewController.fromPlatform(platform: _Window());
+      rig.view!.onWebViewCreated!(window);
+      await tester.pump();
+      rig.view!.onLoadStop!(window, WebUri('${server.url}/auth'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(saved, clears ? server : kept);
+      expect(
+        actions.askedFor?.customHeaders,
+        clears ? isEmpty : kept.customHeaders,
+      );
+    });
+  }
+
   testWidgets('a page that cannot be loaded says to check the connection', (
     tester,
   ) async {
@@ -89,13 +155,19 @@ class _FailingActions extends Fake implements AuthActions {
 
   final Object failure;
 
+  /// The account the last sign-in was for.
+  ServerConfig? askedFor;
+
   @override
   Future<bool> loginWithApiKey(
     String apiKey, {
     bool rememberCredentials = false,
     String authType = 'token',
     ServerConfig? expectedServerConfig,
-  }) async => throw failure;
+  }) async {
+    askedFor = expectedServerConfig;
+    throw failure;
+  }
 }
 
 /// The server's page once it signed in: its token is in its cookie.
