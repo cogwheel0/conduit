@@ -110,7 +110,8 @@ void main() {
       return api;
     }
 
-    const shown = Channel(id: 'c', name: 'Fern', description: 'Shade');
+    // Stored with a space at its end, which the forms leave out.
+    const shown = Channel(id: 'c', name: 'Fern', description: 'Shade ');
     Future<_Json> rename(ApiService api, {bool? isPrivate}) => editChannel(
       api,
       'c',

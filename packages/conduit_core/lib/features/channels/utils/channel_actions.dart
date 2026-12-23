@@ -107,8 +107,9 @@ Future<Map<String, dynamic>> editChannel(
       edited == null || edited == before ? stored[field] as T? : edited;
   return api.updateChannel(
     id,
-    name: kept(name, shown?.name, 'name'),
-    description: kept(description, shown?.description, 'description'),
+    // As the forms send them ([channelEditFields]).
+    name: kept(name, shown?.name.trim(), 'name'),
+    description: kept(description, shown?.description.trim(), 'description'),
     isPrivate: kept(isPrivate, shown?.isPrivate, 'is_private'),
     data: stored['data'] as Map<String, dynamic>?,
     meta: stored['meta'] as Map<String, dynamic>?,
