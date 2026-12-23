@@ -65,9 +65,8 @@ final class HermesConnectionStore {
   /// session bindings and local document trust recorded before the upgrade
   /// still match this connection.
   static HermesConnectionProfile legacyProfile({required DateTime now}) {
-    final baseUrl = HermesConfig.normalizeBaseUrl(
-      PreferencesStore.getString(PreferenceKeys.hermesBaseUrl) ?? '',
-    );
+    final baseUrl =
+        PreferencesStore.getString(PreferenceKeys.hermesBaseUrl)?.trim() ?? '';
     final desktopProfile = PreferencesStore.getString(
       PreferenceKeys.hermesDesktopProfile,
     )?.trim();

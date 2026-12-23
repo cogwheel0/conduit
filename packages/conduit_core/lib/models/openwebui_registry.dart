@@ -14,7 +14,6 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 
 import '../features/tailscale/models/tailscale_models.dart';
-import '../network/network_address.dart';
 import 'browser_sign_in_config.dart';
 import 'server_config.dart';
 
@@ -74,7 +73,7 @@ List<OpenWebUiEndpoint> withEditedRoute(
 final class OpenWebUiEndpoint {
   OpenWebUiEndpoint({
     required this.id,
-    required String url,
+    required this.url,
     this.label,
     Map<String, String> customHeaders = const <String, String>{},
     this.allowSelfSignedCertificates = false,
@@ -84,8 +83,7 @@ final class OpenWebUiEndpoint {
     this.mtlsPrivateKeyLabel,
     this.mtlsPrivateKeyPassword,
     this.tailscaleRouting = ServerTailscaleRouting.auto,
-  }) : url = networkAddress(url),
-       customHeaders = Map<String, String>.unmodifiable({
+  }) : customHeaders = Map<String, String>.unmodifiable({
          // Held by the account that captured it, where a sign-out finds it.
          for (final entry in customHeaders.entries)
            if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,

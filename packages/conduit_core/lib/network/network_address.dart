@@ -1,26 +1,51 @@
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 
-/// [address] with an international host name in its network form
-/// (`https://bücher.example` as `https://xn--bcher-kva.example`).
-///
-/// A server's address goes through here where it is typed and where a saved
-/// one is read. `Uri` writes such a name with percent-escapes, which no name
-/// lookup finds, while a web view asks for the network form.
-///
-/// Any other address comes back as it is, byte for byte: only letters
-/// outside ASCII are rewritten. Nothing else of IDNA is applied
-/// ([tailscaleHostKey]), so full-width letters or an ideographic full stop
-/// make a name of their own, never the plain one.
-String networkAddress(String address) {
-  final uri = Uri.tryParse(address.trim());
-  if (uri == null) return address;
-  final host = uri.host;
-  // An escaped ASCII character (an IPv6 zone's `%25` too) is no letter.
-  if (!host.contains('%') || host.contains(_escapedAscii)) return address;
-  // The key drops final dots, which can name another virtual host.
-  final dots = _finalDots.stringMatch(host)!;
-  return uri.replace(host: '${tailscaleHostKey(host)}$dots').toString();
+/// A server's address as [typed], an international name in it written as
+/// name lookups need it: `bücher.example` as `xn--bcher-kva.example`. `Uri`
+/// writes percent-escapes, which no lookup finds. [saved], the address a form
+/// was filled with, stays: editing something else must not move a server.
+String networkAddress(String typed, {String? saved}) {
+  if (typed == saved || !typed.contains(_beyondAscii)) return typed;
+  final uri = Uri.tryParse(typed);
+  if (uri == null) return typed;
+  final host = networkHost(uri.host);
+  return host == uri.host ? typed : uri.replace(host: host).toString();
 }
 
-final RegExp _escapedAscii = RegExp('%[0-7]');
+/// [host], as `Uri.host` gives it, in that form. Unchanged when a browser
+/// would fold or compose one of its letters (full-width ones, an ideographic
+/// full stop, an accent typed on its own): that names another server.
+String networkHost(String host) {
+  if (!host.contains('%')) return host;
+  final String name;
+  try {
+    name = Uri.decodeComponent(host);
+  } on FormatException {
+    return host;
+  }
+  if (!_readAlike.hasMatch(name)) return host;
+  final key = tailscaleHostKey(name);
+  // The key drops final dots, which can name another virtual host.
+  return key.contains('%') ? host : '$key${_finalDots.stringMatch(name)}';
+}
+
+final RegExp _beyondAscii = RegExp(r'[^\x00-\x7f]');
 final RegExp _finalDots = RegExp(r'\.*$');
+
+/// The letters of common scripts that Unicode's compatibility folding and
+/// composition (NFKC) leave alone once lowercased, and a name's ASCII.
+final RegExp _readAlike = RegExp(
+  r'^[-.0-9A-Z_a-z'
+  // Latin
+  r'\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u012f\u0131\u0134-\u013e\u0141-\u0148'
+  r'\u014a-\u017e\u0218-\u021b\u1e00-\u1e99\u1e9e-\u1eff'
+  // Greek, Cyrillic, Hebrew, Arabic
+  r'\u0386\u0388-\u03a1\u03a3-\u03ce\u0400-\u0481\u0483-\u052f\u05d0-\u05ea'
+  r'\u0620-\u0652\u0656-\u0669\u066e-\u0674\u0679-\u06d3'
+  // Devanagari, Thai
+  r'\u0900-\u093b\u093d-\u0957\u0960-\u0963\u0966-\u096f\u0971-\u097f'
+  r'\u0e01-\u0e32\u0e34-\u0e3a\u0e40-\u0e4e'
+  // Japanese, Chinese, Korean
+  r'\u3041-\u3096\u309d\u309e\u30a1-\u30fa\u30fc-\u30fe'
+  r'\u3400-\u4dbf\u4e00-\u9ffc\uac00-\ud7a3]*$',
+);

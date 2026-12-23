@@ -794,7 +794,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     bool desktopCredentialsChanged = false,
     HermesDesktopCredentials? desktopCredentials,
   }) {
-    final trimmedUrl = HermesConfig.normalizeBaseUrl(baseUrl);
+    final trimmedUrl = baseUrl.trim();
     final nextOrigin = connectionOrigin(trimmedUrl);
     if ((trimmedUrl.isNotEmpty && nextOrigin == null) ||
         trimmedUrl.length > kMaxHermesBaseUrlCharacters) {
@@ -864,7 +864,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
     String? sessionKey,
     HermesDesktopCredentials? desktopCredentials,
   }) async {
-    final trimmedUrl = HermesConfig.normalizeBaseUrl(baseUrl);
+    final trimmedUrl = baseUrl.trim();
     final nextOrigin = connectionOrigin(trimmedUrl);
     if (nextOrigin == null || trimmedUrl.length > kMaxHermesBaseUrlCharacters) {
       throw ArgumentError.value(baseUrl, 'baseUrl', 'Use a valid http(s) URL');

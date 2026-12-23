@@ -5,7 +5,6 @@ import 'package:conduit_core/features/direct_connections/models/direct_custom_he
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/network/network_address.dart';
 
 enum DirectCredentialIssue {
   httpsRequired('TLS client credentials require an HTTPS URL.'),
@@ -111,7 +110,7 @@ final class DirectConnectionProfile {
     required this.id,
     required this.name,
     required this.adapterKey,
-    required String baseUrl,
+    required this.baseUrl,
     this.openAiApiMode = DirectOpenAiApiMode.chatCompletions,
     this.apiKeyAuthMode = DirectApiKeyAuthMode.bearer,
     String? apiVersion,
@@ -130,8 +129,7 @@ final class DirectConnectionProfile {
     this.mtlsPrivateKeyLabel,
     this.mtlsPrivateKeyPassword,
     this.tailscaleRouting = ServerTailscaleRouting.auto,
-  }) : baseUrl = networkAddress(baseUrl),
-       apiVersion = _trimmedOrNull(apiVersion),
+  }) : apiVersion = _trimmedOrNull(apiVersion),
        modelIdPrefix = _trimmedOrNull(modelIdPrefix),
        customHeaders = UnmodifiableMapView(Map.of(customHeaders)),
        tags = List.unmodifiable(_deduplicateNonEmpty(tags)),
@@ -550,7 +548,7 @@ final class DirectConnectionProfile {
   }
 
   static String? originOf(String value) {
-    final uri = Uri.tryParse(networkAddress(value.trim()));
+    final uri = Uri.tryParse(value.trim());
     if (uri == null ||
         (uri.scheme.toLowerCase() != 'http' &&
             uri.scheme.toLowerCase() != 'https') ||

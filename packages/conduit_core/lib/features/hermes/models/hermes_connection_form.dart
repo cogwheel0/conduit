@@ -1,3 +1,4 @@
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -79,7 +80,7 @@ HermesConnectionDraft buildHermesConnectionDraft(
   HermesConfig saved,
   HermesConnectionForm form,
 ) {
-  final trimmedUrl = HermesConfig.normalizeBaseUrl(form.url);
+  final trimmedUrl = networkAddress(form.url.trim(), saved: saved.baseUrl);
   final originChanged = _originChanged(saved, trimmedUrl);
   final trimmedApiKey = form.apiKey.trim();
   final trimmedSessionKey = form.sessionKey.trim();
@@ -124,8 +125,13 @@ HermesConnectionDraft buildHermesConnectionDraft(
       desktopProfile: form.desktopProfile,
       allowSelfSignedCertificates: form.allowSelfSignedCertificates,
       tailscaleRouting: form.tailscaleRouting,
+      // Agreed to for the address as typed: it goes with its network form.
       plainHttpConsentOrigin:
-          form.plainHttpConsentOrigin ?? saved.plainHttpConsentOrigin,
+          form.plainHttpConsentOrigin != null &&
+              form.plainHttpConsentOrigin ==
+                  HermesConfig.plainHttpOrigin(form.url)
+          ? HermesConfig.plainHttpOrigin(trimmedUrl)
+          : form.plainHttpConsentOrigin ?? saved.plainHttpConsentOrigin,
       apiKey: originChanged || form.apiKeyDirty
           ? (trimmedApiKey.isEmpty ? null : trimmedApiKey)
           : saved.apiKey,
@@ -152,7 +158,7 @@ HermesConnectionValidationIssue? validateHermesConnectionForm(
   HermesConfig saved,
   HermesConnectionForm form,
 ) {
-  final trimmedUrl = form.url.trim();
+  final trimmedUrl = networkAddress(form.url.trim(), saved: saved.baseUrl);
   if (HermesConfig.connectionOrigin(trimmedUrl) == null ||
       trimmedUrl.length > kMaxHermesBaseUrlCharacters) {
     return HermesConnectionValidationIssue.invalidUrl;

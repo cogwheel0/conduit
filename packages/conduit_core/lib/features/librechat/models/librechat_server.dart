@@ -1,6 +1,6 @@
-import 'package:conduit_core/network/network_address.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/server_config.dart';
 
@@ -125,9 +125,8 @@ final class LibreChatServer {
 
   static LibreChatServer? fromJson(Object? json) {
     if (json is! Map) return null;
-    final saved = json['baseUrl'];
-    final baseUrl = saved is String ? networkAddress(saved) : null;
-    if (baseUrl == null || normalizeBaseUrl(baseUrl) != baseUrl) {
+    final baseUrl = json['baseUrl'];
+    if (baseUrl is! String || normalizeBaseUrl(baseUrl) != baseUrl) {
       return null;
     }
     final headers = json['customHeaders'];

@@ -175,9 +175,7 @@ final class HermesConnectionProfile {
     final id = value['id'];
     if (id is! String || !isValidId(id)) return null;
     final rawBaseUrl = value['base_url'];
-    final baseUrl = rawBaseUrl is String
-        ? HermesConfig.normalizeBaseUrl(rawBaseUrl)
-        : '';
+    final baseUrl = rawBaseUrl is String ? rawBaseUrl.trim() : '';
     final rawProfile = value['desktop_profile'];
     final desktopProfile =
         rawProfile is String && HermesConfig.isValidDesktopProfile(rawProfile)
@@ -216,7 +214,7 @@ final class HermesConnectionProfile {
       plainHttpConsentOrigin: !value.containsKey('plain_http_consent_origin')
           ? HermesConfig.plainHttpOrigin(baseUrl)
           : rawConsent is String
-          ? HermesConfig.connectionOrigin(rawConsent)
+          ? rawConsent
           : null,
       // A damaged principal cannot vouch for earlier bindings. A fresh epoch
       // fails closed: old trust simply stops matching.

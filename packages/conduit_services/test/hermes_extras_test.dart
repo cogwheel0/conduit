@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
+    show hermesConfigProvider;
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_http_session.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -1139,6 +1141,16 @@ void main() {
         'http://$page:${Uri.parse(api.baseUrl).port}',
       );
       expect(asked, {page});
+      // One saved as it was typed before stays, whatever else is edited.
+      const before = 'https://b\u00fccher.example';
+      await runtime.container
+          .read(hermesConfigProvider.notifier)
+          .saveConnection(baseUrl: before);
+      final edited = await hermes.saveSettings(
+        const HermesSettingsEdit(baseUrl: before, tailscaleRouting: 'never'),
+      );
+      expect(edited.tailscaleRouting, 'never');
+      expect(edited.baseUrl, before);
       await admin.deleteConnection(id);
     }, socketStartConnect: connect);
 

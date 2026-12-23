@@ -197,17 +197,6 @@ final class LibreChatRegistry {
   LibreChatAccount? byId(String id) =>
       accounts.where((account) => account.id == id).firstOrNull;
 
-  /// The saved account of [userId] on the server at [baseUrl]. Not looked up
-  /// by its id: one saved under an international name keeps the id made from
-  /// the address as it was written then.
-  LibreChatAccount? accountOn(String baseUrl, String userId) =>
-      accounts
-          .where(
-            (account) =>
-                account.server.baseUrl == baseUrl && account.userId == userId,
-          )
-          .firstOrNull;
-
   /// The server at [baseUrl] with the settings its saved accounts reach it
   /// by, or a new one with none. A sign-in saves the server it went to over
   /// the account's, so it starts from this one.

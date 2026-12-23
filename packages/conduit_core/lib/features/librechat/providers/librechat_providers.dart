@@ -478,7 +478,8 @@ final class LibreChatAccounts {
     final clears = store.clears;
     final registry = await _ref.read(libreChatRegistryProvider.future);
     requireCurrent();
-    final existing = registry.accountOn(server.baseUrl, session.user.id);
+    final id = LibreChatAccount.idFor(server.baseUrl, session.user.id);
+    final existing = registry.byId(id);
     final account =
         (existing?.copyWith(server: server).withUser(session.user) ??
                 LibreChatAccount.forUser(server, session.user))

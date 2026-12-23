@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -208,8 +209,17 @@ final class HermesService {
     );
   }
 
+  /// [edit] with its address in its network form, when it was changed.
+  HermesSettingsEdit _addressed(HermesSettingsEdit edit) => edit.copyWith(
+    baseUrl: networkAddress(
+      edit.baseUrl.trim(),
+      saved: _container.read(hermesConfigProvider).baseUrl,
+    ),
+  );
+
   Future<HermesSettings> saveSettings(HermesSettingsEdit edit) async {
     await _config.waitForSecretsHydration();
+    edit = _addressed(edit);
     if (edit.onboarding) return _commitOnboarding(edit);
     try {
       await _config.saveConnection(
@@ -321,6 +331,7 @@ final class HermesService {
   /// Tries [edit] without saving it, as the settings form's Test does.
   Future<HermesTestResult> test(HermesSettingsEdit edit) async {
     await _config.waitForSecretsHydration();
+    edit = _addressed(edit);
     final saved = _container.read(hermesConfigProvider);
     // A secret left blank in the form means the saved one, when the form
     // is about the same server. Another server gets none of the saved ones:
@@ -330,7 +341,7 @@ final class HermesService {
         HermesConfig.connectionEndpoint(edit.baseUrl);
     final draft = saved.copyWith(
       enabled: true,
-      baseUrl: HermesConfig.normalizeBaseUrl(edit.baseUrl),
+      baseUrl: edit.baseUrl.trim(),
       mode: _mode(edit.mode),
       desktopProfile: edit.desktopProfile,
       desktopAuthKind: _authKind(edit.desktopAuthKind),

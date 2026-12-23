@@ -1,142 +1,161 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
-import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
-import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
-import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
-import 'package:conduit_core/features/librechat/models/librechat_session.dart';
-import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
-import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/network/network_address.dart';
-import 'package:conduit_core/persistence/persistence_keys.dart';
-import 'package:conduit_core/persistence/preferences_store.dart';
-import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:test/test.dart';
 
 void main() {
   const typed = 'http://b\u00fccher.example:8080/base';
   const network = 'http://xn--bcher-kva.example:8080/base';
 
-  test('an international name is written in its network form, and nothing '
-      'else changes', () {
+  test('a typed international name is written as lookups need it', () {
     for (final (address, expected) in [
       (typed, network),
       ('http://B\u00dcCHER.example:8080/base', network),
-      ('http://b%C3%BCcher.example:8080/base', network),
       ('https://stra\u00dfe.example', 'https://xn--strae-oqa.example'),
       ('https://b\u00fccher.example.', 'https://xn--bcher-kva.example.'),
-      // Names of their own, never the plain one a browser reads: full-width
-      // letters, an ideographic full stop, a decomposed \u00fc.
-      (
-        'https://\uff46\uff49\uff4c\uff45\uff53.example',
-        'https://xn--qi7cbjm0b.example',
-      ),
-      ('https://nas\u3002example', 'https://xn--nasexample-ph3i'),
-      ('https://bu\u0308cher.example', 'https://xn--bucher-xyd.example'),
+      ('https://\u4f8b\u3048.example', 'https://xn--r8jz45g.example'),
     ]) {
       check(because: address, networkAddress(address)).equals(expected);
-      check(because: address, networkAddress(expected)).equals(expected);
     }
+  });
+
+  test('any other address stays byte for byte', () {
+    // Every character another one: the encoder's worst case.
+    String label(int length) =>
+        String.fromCharCodes([for (var i = 0; i < length; i++) 0x4e00 + i]);
+    check(networkAddress('http://${label(63)}.example'))
+        .startsWith('http://xn--');
     for (final address in [
       'HTTPS://NAS.Example:443/',
       'http://nas.example./a%20b?q=\u00fc',
       'http://10.77.5',
-      'http://[FD7A:115C:A1E0::1]:9119',
       'http://[fe80::1%25en0]:9119',
-      'http://x%40evil.example',
-      'http://a%2541.example',
+      'http://b%C3%BCcher.example',
       'http://b\u00fc%2Fevil.example',
-      'not an address',
+      'http://b\u00fc%ff.example',
+      // A browser reads these as another name: full-width letters, two kinds
+      // of ideographic full stop, accents and marks typed on their own, a
+      // ligature, a Kelvin sign, a soft hyphen.
+      'http://\uff4e\uff41\uff53.example',
+      'http://nas\u3002example.com',
+      'http://nas\uff61example.com',
+      'http://bu\u0308cher.example',
+      'http://\u304b\u3099.example',
+      'http://\ufb01les.example',
+      'http://nas\u212a.example',
+      'http://b\u00fc\u00adcher.example',
+      // Too long for DNS: not encoded.
+      'http://${label(64)}.example',
+      'http://${label(20000)}.example',
+      '\u00fc',
       '',
     ]) {
-      check(because: address, networkAddress(address)).equals(address);
+      check(
+        because: address.length > 80 ? '${address.length} long' : address,
+        networkAddress(address),
+      ).equals(address);
     }
+    check(tailscaleHostKey('${label(20000)}.example')).contains('%');
   });
 
-  test('every backend\'s address, typed or saved, comes out in that form', () {
-    DirectConnectionProfile direct(String url) => DirectConnectionProfile(
+  test('every backend converts an address that was typed, never the saved one '
+      'its form was filled with', () {
+    HermesConfig hermes(String saved) => buildHermesConnectionDraft(
+      HermesConfig(baseUrl: saved),
+      const HermesConnectionForm(url: ' $typed '),
+    ).config;
+    DirectConnectionProfile direct(String saved) => DirectConnectionProfile(
       id: 'direct',
       name: 'Demo',
       adapterKey: 'openai',
-      baseUrl: url,
+      baseUrl: saved,
+      apiKey: 'synthetic-key',
     );
-    PreferencesStore.debugOverride(
-      InMemoryKeyValueStore({PreferenceKeys.hermesBaseUrl: typed}),
-    );
-    addTearDown(PreferencesStore.debugReset);
-    check({
-      'Open WebUI, typed': formatServerAddressInput(typed),
-      'Open WebUI, saved': OpenWebUiEndpoint.fromJson({
-        'id': 'home',
-        'url': typed,
-      }).url,
-      'LibreChat, typed': LibreChatServer.normalizeBaseUrl(typed),
-      'LibreChat, saved': LibreChatServer.fromJson({
-        // As its normaliser wrote it before.
-        'baseUrl': 'http://b%C3%BCcher.example:8080/base',
-      })?.baseUrl,
-      'Direct': direct(typed).baseUrl,
-      'Hermes, typed': buildHermesConnectionDraft(
-        const HermesConfig(),
-        const HermesConnectionForm(url: ' $typed '),
-      ).config.baseUrl,
-      'Hermes, saved': HermesConnectionProfile.fromJson({
-        'id': HermesConnectionProfile.newId(),
-        'base_url': typed,
-      })?.baseUrl,
-      'Hermes, saved as the older single connection':
-          HermesConnectionStore.legacyProfile(now: DateTime(2026)).baseUrl,
-      'a shared chat link': parseSharedChatLink('$typed/s/abc')?.server
-          .toString(),
-    }.entries.where((entry) => entry.value != network)).isEmpty();
-    // What a form compares its typed text with the saved address by.
-    check(DirectConnectionProfile.originOf(typed)).equals(direct(typed).origin);
-    check(HermesConfig.connectionOrigin(typed))
-        .equals('http://xn--bcher-kva.example:8080');
-  });
-
-  test('a connection saved under the typed name keeps its consent to plain '
-      'http', () {
-    final saved = HermesConnectionProfile.fromJson({
-      'id': HermesConnectionProfile.newId(),
-      'base_url': 'http://b\u00fccher.example',
-      'plain_http_consent_origin': 'http://b%C3%BCcher.example:80',
-    })!;
+    for (final (saved, expected) in [
+      ('http://old.example', network),
+      (typed, typed),
+    ]) {
+      check({
+        'Open WebUI': formatServerAddressInput(typed, saved: saved),
+        'Direct': normalizeDirectBaseUrl(typed, direct(saved)),
+        'Hermes': hermes(saved).baseUrl,
+      }.entries.where((entry) => entry.value != expected)).isEmpty();
+      // Whether a form keeps the key goes by the address it will save.
+      check(
+        directConnectionOriginChanged(
+          savedProfile: direct(saved),
+          baseUrl: typed,
+        ),
+      ).equals(expected == network);
+    }
+    // Another path at a saved one converts it: the form asks for the key.
     check(
-      HermesConfig(
-        baseUrl: saved.baseUrl,
-        plainHttpConsentOrigin: saved.plainHttpConsentOrigin,
-      ).mayUsePlainHttp,
+      directConnectionOriginChanged(
+        savedProfile: direct(typed),
+        baseUrl: '$typed/v2',
+      ),
     ).isTrue();
+    check(LibreChatServer.normalizeBaseUrl(typed)).equals(network);
+    // A saved LibreChat address, which is escaped, is read as it is.
+    const escaped = 'http://b%C3%BCcher.example:8080/base';
+    check(LibreChatServer.fromJson({'baseUrl': escaped})?.baseUrl)
+        .equals(escaped);
   });
 
-  test('a LibreChat account saved under the typed name is the one a new '
-      'sign-in finds, under the id it has', () {
-    const before = 'http://b%C3%BCcher.example';
-    final id = LibreChatAccount.idFor(before, 'user-1');
-    final saved = LibreChatAccount.fromJson({
-      'id': id,
-      'userId': 'user-1',
-      'server': {'baseUrl': before},
-    })!;
-    final server = LibreChatServer(
-      baseUrl: LibreChatServer.normalizeBaseUrl('http://b\u00fccher.example')!,
-    );
-    final registry = LibreChatRegistry(accounts: [saved]);
-    check(registry.accountOn(server.baseUrl, 'user-1')?.id).equals(id);
-    check(registry.accountOn(server.baseUrl, 'user-2')).isNull();
-    // An ordinary address: found by the id a sign-in makes, as ever.
-    final plain = LibreChatAccount.forUser(
-      const LibreChatServer(baseUrl: 'https://chat.example'),
-      const LibreChatUser(id: 'user-1'),
-    );
+  test('plain http agreed to for the typed address holds for the converted '
+      'one, and for no other', () {
+    HermesConfig draft(String agreedFor) => buildHermesConnectionDraft(
+      const HermesConfig(),
+      HermesConnectionForm(
+        url: typed,
+        plainHttpConsentOrigin: HermesConfig.plainHttpOrigin(agreedFor),
+      ),
+    ).config;
+    check(draft(typed).mayUsePlainHttp).isTrue();
+    check(draft('http://other.example:8080').mayUsePlainHttp).isFalse();
+  });
+
+  test('a form refuses an address too long once converted, as the save '
+      'does', () {
+    final path = 'a' * (2048 - 'http://b\u00fccher.example/'.length);
     check(
-      LibreChatRegistry(
-        accounts: [plain],
-      ).accountOn('https://chat.example', 'user-1')?.id,
-    ).equals(LibreChatAccount.idFor('https://chat.example', 'user-1'));
+      validateHermesConnectionForm(
+        const HermesConfig(),
+        HermesConnectionForm(
+          url: 'http://b\u00fccher.example/$path',
+          mode: HermesBackendMode.desktopGateway,
+        ),
+      ),
+    ).equals(HermesConnectionValidationIssue.invalidUrl);
+  });
+
+  test('a redirect to https is followed however it spells the host', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..statusCode = 301
+        ..headers.set('location', 'https://b%C3%BCcher.example/health')
+        ..close();
+    });
+    final url = await IOOverrides.runZoned(
+      () => upgradeSchemeLessServerUrl(
+        'http://xn--bcher-kva.example:${server.port}',
+      ),
+      socketStartConnect: (_, port, {sourceAddress, sourcePort = 0}) =>
+          Zone.root.run(
+            () => Socket.startConnect(InternetAddress.loopbackIPv4, port),
+          ),
+    );
+    check(url).equals('https://xn--bcher-kva.example');
   });
 }
