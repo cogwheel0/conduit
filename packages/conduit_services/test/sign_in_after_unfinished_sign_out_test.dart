@@ -83,38 +83,13 @@ void main() {
     const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
   )).isAuthenticated;
 
-  Future<String?> savedCookie() async =>
-      (await runtime.container
-              .read(optimizedStorageServiceProvider)
-              .getServerConfigsStrict())
-          .single
-          .customHeaders['Cookie'];
-
-  test('the begin finishes it and asks for the proxy\'s window, whose cookie '
-      'the password sign-in passes the proxy with', () async {
+  test('the begin finishes it, and the password sign-in passes the proxy with '
+      'the cookie a window brings back', () async {
     await leftOn(proxied: true, cookie: '_gate=old');
-    expect(await beginRefusedFor(), 'proxySignInRequired');
+    expect(await beginRefusedFor(), 'refused');
     expect(await keychain.read(key: _leftover), isNull);
     expect((await windowBrings()).isAuthenticated, isFalse);
     expect(await signsInWithPassword(), isTrue);
-  });
-
-  test('from 0.14.2 the window leaves the proxy\'s cookie alone, and the next '
-      'begin reaches the server\'s own sign-in', () async {
-    await leftOn(proxied: true, cookie: '_gate=old');
-    owui.version = '0.14.2';
-    expect(await beginRefusedFor(), 'proxySignInRequired');
-    final token = owui.sessionFor('ada@example.com');
-    final after = await windowBrings(
-      cookies: {'_gate': 'open', 'token': token},
-      token: token,
-    );
-    expect(after.isAuthenticated, isFalse);
-    expect(await savedCookie(), '_gate=open');
-    owui.requests.clear();
-    // The fake server has no such sign-in: its own refusal, past the proxy.
-    expect(await beginRefusedFor(), 'refused');
-    expect(owui.requests, contains('POST /api/v1/auths/sessions/requests'));
   });
 
   test('that cannot be finished is what the begin says, and what a window '
@@ -135,7 +110,7 @@ void main() {
       );
     }
     expect(await keychain.read(key: _leftover), 'left-over');
-    expect(await beginRefusedFor(), 'proxySignInRequired');
+    expect(await beginRefusedFor(), 'refused');
     await windowBrings();
     expect(await signsInWithPassword(), isTrue);
   });
@@ -159,6 +134,25 @@ void main() {
       if (!withToken) expect(await signsInWithPassword(), isTrue);
     });
   }
+
+  test(
+    'that cannot be finished is not blamed for a server out of reach',
+    () async {
+      await leftOn(proxied: false);
+      final origin = owui.url;
+      await owui.close();
+      await expectLater(
+        auth.completeExternal(ExternalAuthCompletion(origin: origin)),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.connectionFailed,
+          ),
+        ),
+      );
+    },
+  );
 }
 
 const _leftover = 'auth_token_server_v1:another';

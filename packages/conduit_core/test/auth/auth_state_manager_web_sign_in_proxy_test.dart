@@ -383,6 +383,15 @@ void main() {
             (process) => process.auth.beginOpenWebUiWebSignIn(accountId: 'b'),
           ),
           (
+            'called off while the clean-up waits for storage',
+            OpenWebUiWebSignInFailure.expired,
+            (process) {
+              device.beforeNextClear =
+                  () async => process.auth.cancelOpenWebUiWebSignIn();
+              return process.auth.beginOpenWebUiWebSignIn();
+            },
+          ),
+          (
             'called off before it began',
             OpenWebUiWebSignInFailure.expired,
             (process) {

@@ -715,13 +715,13 @@ final class AuthService {
     // never merged into it, nor overwritten by it.
     final storage = _container.read(optimizedStorageServiceProvider);
     final account = AccountScope.capture(_container);
+    final revocations = storage.sessionRevocationRevision;
+    final configs = storage.serverConfigRevision;
     final stillAdding = _container.read(accountAdditionOriginProvider) == null
         ? null
         : _container
               .read(accountAdditionOriginProvider.notifier)
               .stillInProgress();
-    final revocations = storage.sessionRevocationRevision;
-    final configs = storage.serverConfigRevision;
     bool accountUnchanged() =>
         account.isCurrent &&
         storage.sessionRevocationRevision == revocations &&
@@ -776,15 +776,6 @@ final class AuthService {
     }
 
     switch (outcome) {
-      // From 0.14.2 a session signed in to in a browser stays the browser's:
-      // only the proxy's cookie is kept, and the server's own page signs in.
-      case ProxySessionAuthenticated(:final backendConfig) ||
-              ProxySessionNeedsSignIn(:final backendConfig)
-          when backendConfig.hasAppSessions:
-        await _keepProxyCookie(
-          withFreshProxyCookies(server, cookies),
-          unchanged,
-        );
       case ProxySessionAuthenticated(
         :final serverConfig,
         :final token,
@@ -810,9 +801,7 @@ final class AuthService {
         // the account, as the phone's sign-in page carries it on.
         await _keepProxyCookie(serverConfig, unchanged);
       case ProxySessionRejected(:final failure)
-          when held &&
-              (failure == ProxySessionFailure.serverUnreachable ||
-                  failure == ProxySessionFailure.notOpenWebUi):
+          when held && failure == ProxySessionFailure.notOpenWebUi:
         throw _webSignInError(OpenWebUiWebSignInFailure.signOutUnfinished);
       case ProxySessionRejected(:final failure):
         throw RpcError(
@@ -915,7 +904,13 @@ final class AuthService {
           OpenWebUiWebSignInFailure.signOutUnfinished ||
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
-        args: <String, String>{'reason': failure.name},
+        args: <String, String>{
+          // `refused` until the window signs in at the proxy first, as the
+          // phone's page does (docs/parity/desktop.md).
+          'reason': failure == OpenWebUiWebSignInFailure.proxySignInRequired
+              ? OpenWebUiWebSignInFailure.refused.name
+              : failure.name,
+        },
       );
 
   static ServerConfig _withoutProxyCookies(ServerConfig config) =>

@@ -136,6 +136,9 @@ final class SignOutDevice {
   /// When set, the next full clear throws once it has cleared.
   var clearAllThrows = false;
 
+  /// Run once as the next conditional clear waits for storage's lock.
+  Future<void> Function()? beforeNextClear;
+
   /// While set, there is no live client: the server reloading.
   var clientless = false;
 
@@ -604,6 +607,14 @@ final class _Storage extends OptimizedStorageService {
   }
 
   @override
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) async {
+    final before = _device.beforeNextClear;
+    _device.beforeNextClear = null;
+    await before?.call();
+    return super.clearAuthDataIf(canClear: canClear);
+  }
+
+  @override
   Future<bool> clearAllIf({
     required bool Function() canClear,
     required bool preserveServerDetails,
@@ -745,6 +756,9 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
 
   /// Refused every time, until cleared.
   String? alwaysRefusedDeleteKey;
+
+  /// Its delete never answers, while set.
+  String? stalledDeleteKey;
   String? _gatedKey;
   HeldGate? _gate;
 
@@ -767,6 +781,7 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
 
   @override
   Future<void> delete({required String key}) {
+    if (key == stalledDeleteKey) return Completer<void>().future;
     if (key == alwaysRefusedDeleteKey) {
       throw StateError('keychain refused $key');
     }
