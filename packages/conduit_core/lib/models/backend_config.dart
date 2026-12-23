@@ -267,8 +267,9 @@ class BackendConfig {
 
   /// Whether the server transcribes speech. Its STT engine `""` is its own
   /// Whisper, so an unnamed engine is a yes; `web` means the admin wants the
-  /// browser to do it, which an app cannot.
-  bool get transcribes => enableAudioInput ?? (sttProvider?.trim() != 'web');
+  /// browser to do it, which an app cannot, whatever [enableAudioInput] says.
+  bool get transcribes =>
+      sttProvider?.trim() != 'web' && (enableAudioInput ?? true);
 
   /// Whether the server said 0.14.2 or later: an app keeps a session it
   /// renews, and takes no pasted token. False when it said no version.

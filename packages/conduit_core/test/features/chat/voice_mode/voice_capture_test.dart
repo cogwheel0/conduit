@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show SttPreference;
@@ -122,10 +123,20 @@ Future<Object> _nativeError(
   BackendConfig? config,
 }) async {
   final container = ProviderContainer(
-    overrides: [backendConfigProvider.overrideWith(() => _Config(config))],
+    overrides: [
+      backendConfigProvider.overrideWith(() => _Config(config)),
+      activeServerProvider.overrideWith(
+        (ref) async => const ServerConfig(
+          id: 'harbour',
+          name: 'Harbour',
+          url: 'https://harbour.example',
+        ),
+      ),
+    ],
   );
   addTearDown(container.dispose);
   await container.read(backendConfigProvider.future);
+  await container.read(activeServerProvider.future);
   var serverFound = server && !serverFoundLate;
   final capture = container.read(
     Provider((ref) => _Capture.server(ref, () => serverFound, source)),
@@ -392,10 +403,23 @@ void main() {
   // Its audio endpoints are there whatever its admin chose.
   test('Server is named for Open WebUI only where it transcribes', () async {
     for (final (config, named) in [
-      (const BackendConfig(), true),
-      (const BackendConfig(sttProvider: 'openai'), true),
-      (const BackendConfig(enableAudioInput: false), false),
-      (const BackendConfig(sttProvider: 'web'), false),
+      (const BackendConfig(serverId: 'harbour'), true),
+      (const BackendConfig(serverId: 'harbour', sttProvider: 'openai'), true),
+      (
+        const BackendConfig(serverId: 'harbour', enableAudioInput: false),
+        false,
+      ),
+      (
+        BackendConfig.fromJson(const {
+          'server_id': 'harbour',
+          'audio': {
+            'stt': {'engine': 'web'},
+          },
+        }),
+        false,
+      ),
+      // Still the settings of the server used before.
+      (const BackendConfig(serverId: 'lighthouse'), false),
       (null, false),
     ]) {
       final error = await _nativeError(

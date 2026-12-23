@@ -42,7 +42,7 @@ extension _NativeRecognition on VoiceCapture {
       hasServerStt &&
       !prefersServerOnly &&
       (_serverSpeech()?.source != ServerSpeechSource.openWebUi ||
-          _ref?.read(backendConfigProvider).value?.transcribes == true);
+          _ref?.read(serverTranscribesProvider) == true);
 
   /// Ends a start that cannot listen. Nobody listens to the streams it
   /// opened yet, and they are closed: the caller gets [error] from what it is
