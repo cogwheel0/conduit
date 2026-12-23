@@ -2563,23 +2563,6 @@ void main() {
       final prompts = await container.read(libreChatPromptsProvider.future);
       check(prompts.single.command).equals('/reply');
     });
-
-    test('tool ids map to an ephemeral agent', () {
-      check(
-        libreChatToolSelectionFor([
-          kLibreChatCodeToolId,
-          kLibreChatFileSearchToolId,
-          '${kLibreChatMcpToolIdPrefix}b',
-          '${kLibreChatMcpToolIdPrefix}a',
-        ]).toEphemeralAgent(),
-      ).isNotNull().deepEquals({
-        'web_search': false,
-        'execute_code': true,
-        'file_search': true,
-        'mcp': ['a', 'b'],
-      });
-      check(isLibreChatToolId('owui-tool')).isFalse();
-    });
   });
 
   group('the chats the server lists as answering', () {

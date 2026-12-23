@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
@@ -20,6 +21,23 @@ import 'package:intl/intl.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('tool ids map to an ephemeral agent', () {
+    check(
+      libreChatToolSelectionFor([
+        kLibreChatCodeToolId,
+        kLibreChatFileSearchToolId,
+        '${kLibreChatMcpToolIdPrefix}b',
+        '${kLibreChatMcpToolIdPrefix}a',
+      ]).toEphemeralAgent(),
+    ).isNotNull().deepEquals({
+      'web_search': false,
+      'execute_code': true,
+      'file_search': true,
+      'mcp': ['a', 'b'],
+    });
+    check(isLibreChatToolId('owui-tool')).isFalse();
+  });
+
   group('prompts', () {
     test('LibreChat\'s variable grammar, not Open WebUI\'s', () {
       final variables = libreChatPromptVariables(

@@ -385,3 +385,12 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
     }
   }
 }
+
+/// A Hermes job's delivery targets could not be read, so "Notify me" is
+/// not changed for it: writing them back would drop the unread ones.
+final class HermesJobDeliveryUnknown implements Exception {
+  const HermesJobDeliveryUnknown();
+
+  @override
+  String toString() => 'HermesJobDeliveryUnknown';
+}
