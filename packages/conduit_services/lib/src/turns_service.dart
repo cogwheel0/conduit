@@ -857,10 +857,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // there is taken now, its `turn.started` sent as it is taken.
       var startedNow = false;
       var endedNow = false;
-      var toldBefore = const <String, _Ended>{};
       if (chatId == _appChatId()) {
         final before = _appChat?.turn;
-        toldBefore = _toldEnds(before);
         final endedBefore = _appChat?.ended;
         _reconcileAppChat();
         final session = _appChat ?? _openAppChat();
@@ -875,12 +873,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // `turn.started` went out, and a comparison's columns are named only
         // there.
         final turn = _sessionOf(chatId)?.turn;
-        final over = _toldEnds(turn);
-        // Taking the chat may have told an end just now, this window too.
-        _Ended? endToTell(String id) =>
-            chatId == _appChatId() && !identical(over[id], toldBefore[id])
-            ? null
-            : over[id];
         if (turn != null &&
             !startedNow &&
             !alreadySubscribed.contains(chatId) &&
@@ -888,43 +880,43 @@ final class TurnsService implements ChatTurns, AddressReplies {
           _events.emitTo(
             sessionId,
             ConduitEventSpecs.turnStarted,
-            TurnStarted(
-              chatId: turn.chatId,
-              messageId: turn.messageId,
-              model: turn.model,
-              companionIds: turn.companions.keys.toList(growable: false),
-              over: over.keys.toList(growable: false),
-            ),
+            _startOf(_sessionOf(chatId)!, turn),
             scope: chatId,
           );
         }
-        if (wants(ConduitEvents.turnDelta)) {
-          _events.emitTo(
-            sessionId,
-            ConduitEventSpecs.turnDelta,
-            running,
-            scope: chatId,
-          );
-        }
-        final blocks = progressBlocks(chatId);
-        if (blocks != null && wants(ConduitEvents.turnBlocks)) {
-          _events.emitTo(
-            sessionId,
-            ConduitEventSpecs.turnBlocks,
-            blocks,
-            scope: chatId,
-          );
-        }
-        // A column already over says so: the window that just met it would
-        // otherwise keep it streaming until the whole turn ends.
-        if (turn != null) {
-          _emitEndTo(sessionId, chatId, wants, endToTell(turn.messageId));
+        // An answer already over has its blocks and its end, never words as if
+        // it were still written; a window that met the turn just now has
+        // heard them.
+        if (turn?.told?.end case final end?) {
+          if (!startedNow) _emitEndTo(sessionId, chatId, wants, end);
+        } else {
+          if (wants(ConduitEvents.turnDelta)) {
+            _events.emitTo(
+              sessionId,
+              ConduitEventSpecs.turnDelta,
+              running,
+              scope: chatId,
+            );
+          }
+          final blocks = progressBlocks(chatId);
+          if (blocks != null && wants(ConduitEvents.turnBlocks)) {
+            _events.emitTo(
+              sessionId,
+              ConduitEventSpecs.turnBlocks,
+              blocks,
+              scope: chatId,
+            );
+          }
         }
         // A comparison's other answers, as far as they have got.
         final session = _sessionOf(chatId);
         if (session != null && turn != null) {
           for (final entry in turn.companions.entries) {
             final companion = entry.value;
+            if (companion.end case final end?) {
+              if (!startedNow) _emitEndTo(sessionId, chatId, wants, end);
+              continue;
+            }
             if (wants(ConduitEvents.turnDelta)) {
               _events.emitTo(
                 sessionId,
@@ -941,16 +933,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
               _events.emitTo(
                 sessionId,
                 ConduitEventSpecs.turnBlocks,
-                _companionProgressBlocks(
-                  session,
-                  turn,
-                  entry.key,
-                  finished: companion.finished,
-                ),
+                _companionProgressBlocks(session, turn, entry.key),
                 scope: chatId,
               );
             }
-            _emitEndTo(sessionId, chatId, wants, endToTell(entry.key));
           }
         }
         continue;
@@ -963,24 +949,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
           // Unscoped, as it went out ([_emitHeld]).
           _events.emitTo(sessionId, ConduitEventSpecs.turnFinished, finished);
         }
-      }
-      // Missed with the turn: the ends of a comparison's other answers. The
-      // first one's comes last: a window with no columns shows the last it
-      // hears.
-      final turn = _sessionOf(chatId)?.turn;
-      if (turn != null && identical(turn.told?.end, ended)) {
-        for (final companion in turn.companions.values) {
-          _emitEndTo(sessionId, chatId, wants, companion.end);
-        }
-      }
-      if (ended.blocks case final blocks?
-          when wants(ConduitEvents.turnBlocks)) {
-        _events.emitTo(
-          sessionId,
-          ConduitEventSpecs.turnBlocks,
-          blocks,
-          scope: chatId,
-        );
       }
       _emitEndTo(sessionId, chatId, wants, ended);
     }
@@ -3051,13 +3019,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session.scope.isDisposed) return false;
       rethrow;
     }
-    // Waiting on a tool, it writes nothing the core could stop.
-    final waited = _columnAwaitsTool(session, messageId);
-    if (outcome == ComparisonAnswerStop.stopped || waited) {
-      session.turn?.stoppedAnswers.add(messageId);
-    }
     if (!session.scope.isDisposed) _project(session);
-    if (waited) return true;
     return switch (outcome) {
       ComparisonAnswerStop.stopped => true,
       ComparisonAnswerStop.ignored => false,
@@ -3879,8 +3841,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return;
     }
     if (answer.isStreaming) {
-      // Written again: whatever end was told is not its end.
-      turn.told = null;
       _refreshText(session, turn);
     } else if (turn.told == null && answer.content != turn.text) {
       turn.text = answer.content;
@@ -3922,15 +3882,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         companion.blockInputs = inputs;
         companion.blocksDirty = true;
       }
-      if (_isOver(turn, entry.key, other)) {
+      if (_isOver(turn, other)) {
         _finishCompanion(session, turn, entry.key, other);
       }
     }
     final companionsDone = turn.companions.values.every((c) => c.finished);
-    if (!_isOver(turn, turn.messageId, answer)) return;
     if (companionsDone) {
-      _finish(session, turn, answer);
-    } else {
+      if (_isOver(turn, answer)) _finish(session, turn, answer);
+    } else if (_endsAlone(turn, answer)) {
       _endOwnColumn(session, turn, answer);
     }
   }
@@ -4224,17 +4183,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _remember(turn.messageId);
     _events.emit(
       ConduitEventSpecs.turnStarted,
-      TurnStarted(
-        chatId: chatId,
-        messageId: turn.messageId,
-        model: turn.model,
-        companionIds: turn.companions.keys.toList(growable: false),
-        // Over before anybody was told of the turn: no window waited for it.
-        over: [
-          for (final column in [answer, ...companions])
-            if (_isOver(turn, column.id, column)) column.id,
-        ],
-      ),
+      _startOf(session, turn),
       scope: chatId,
     );
     turn.ticker = Timer.periodic(
@@ -5214,7 +5163,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final running = session.turn;
       if (running != null &&
           !running.finished &&
-          running.answers.contains(pending.messageId)) {
+          running.messageId == pending.messageId) {
         // A coding agent waits on its card inside the turn still running:
         // the server hands that turn the answer and it goes on, so nothing
         // new is started and the busy check does not apply.
@@ -7038,11 +6987,8 @@ final class _Turn {
   bool finished = false;
   bool stopped = false;
 
-  /// Its answers stopped on their own ([TurnsService.stopAnswer]).
-  final Set<String> stoppedAnswers = <String>{};
-
   /// What the windows were told last of its own answer's end, with the turn
-  /// or before it ([_TurnColumns]). Dropped when it is written again.
+  /// or before it ([_TurnColumns]). Never what decides that it is over.
   _Told? told;
 
   /// Its own answer's end is told: no more of its words are sent.

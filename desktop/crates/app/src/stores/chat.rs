@@ -1958,6 +1958,14 @@ impl ChatStore {
     /// `Gone` when the answer is no longer in the chat, or the overlay was
     /// let go with the copy still short of it (all of it can't be known).
     pub fn answer_readiness(&self, message_id: &str, finished: &str) -> AnswerReadiness {
+        let overlay = self
+            .live
+            .as_ref()
+            .is_some_and(|l| l.message_id == message_id)
+            || self.companions.iter().any(|c| c.message_id == message_id);
+        if overlay || self.ended_at.contains_key(message_id) {
+            return AnswerReadiness::Waiting;
+        }
         let stored = self.messages().iter().find_map(|m| {
             if m.id == message_id {
                 return (!m.streaming).then_some(m.content.as_str());
@@ -1967,22 +1975,8 @@ impl ChatStore {
                 .find(|v| v.id == message_id)
                 .map(|v| v.content.as_str())
         });
-        let whole = stored.is_some_and(|text| text.trim().len() >= finished.trim().len());
-        // A comparison's first answer keeps its overlay for the columns while
-        // the others are written: over, and stored whole, it is ready.
-        let held = |l: &LiveTurn| {
-            l.streaming() || !whole || !self.companions.iter().any(LiveTurn::streaming)
-        };
-        let overlay = self
-            .live
-            .as_ref()
-            .is_some_and(|l| l.message_id == message_id && held(l))
-            || self.companions.iter().any(|c| c.message_id == message_id);
-        if overlay || self.ended_at.contains_key(message_id) {
-            return AnswerReadiness::Waiting;
-        }
         match stored {
-            Some(_) if whole => AnswerReadiness::Ready,
+            Some(text) if text.trim().len() >= finished.trim().len() => AnswerReadiness::Ready,
             None if self.loading => AnswerReadiness::Waiting,
             _ => AnswerReadiness::Gone,
         }
@@ -2064,10 +2058,9 @@ impl ChatStore {
             Event::TurnDelta(e) if e.chat_id == self.chat_id => {
                 let live = self.live_for(&e.message_id);
                 live.heard = true;
-                live.text = e.text.clone();
-                // An answer told as over may be written on: its words come
-                // only while it is.
-                live.phase = LivePhase::Streaming;
+                if live.streaming() {
+                    live.text = e.text.clone();
+                }
                 self.live_rev += 1;
                 cx.notify();
             }
@@ -2152,6 +2145,9 @@ impl ChatStore {
             // A queued hand-off (`queued`) ends the overlay as a finished
             // answer would: the stored row, fetched now, shows it queued.
             Event::TurnFinished(e) if e.chat_id == self.chat_id => {
+                if !e.queued && self.companions_over() {
+                    self.fetch(cx);
+                }
                 if let Some(live) = &mut self.live
                     && live.message_id == e.message_id
                     && live.streaming()
@@ -2197,6 +2193,17 @@ impl ChatStore {
             Event::HermesWorkChanged(_) => self.hermes.update(cx, |h, cx| h.on_event(event, cx)),
             _ => {}
         }
+    }
+
+    /// A comparison's other answers are over, their ends heard or missed: the
+    /// first keeps its overlay only while one is written. True for a missed one.
+    fn companions_over(&mut self) -> bool {
+        let mut missed = false;
+        for c in self.companions.iter_mut().filter(|c| c.streaming()) {
+            c.phase = LivePhase::Completed;
+            missed = true;
+        }
+        missed
     }
 
     /// Routes a `turn.*` event for one of a comparison's other answers to
@@ -2358,6 +2365,8 @@ impl ChatStore {
         // not news.
         self.artifacts_baseline
             .extend(self.artifacts_told.keys().cloned());
+        // If the turn still runs, its start is replayed and says so.
+        self.companions_over();
         self.resubscribe(cx);
         self.on_gap(cx);
         self.hermes.update(cx, |h, cx| h.on_reconnected(cx));

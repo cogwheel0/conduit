@@ -91,10 +91,10 @@ fn a_window_that_watched_is_told_of_the_first_column(cx: &mut TestAppContext) {
     assert_eq!(*told.borrow(), ["a1"]);
 }
 
-/// Read Aloud waits for what it reads, not for the other columns: the first
-/// answer is ready once it is over and stored whole.
+/// The others' ends missed while the connection was gone: the first column
+/// goes once its own is heard, and no column waits for ever.
 #[gpui_kit::test]
-fn the_first_answer_is_ready_while_the_other_streams(cx: &mut TestAppContext) {
+fn a_reconnect_that_missed_the_other_ends_lets_the_columns_go(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
     daemon.returns::<methods::ChatsGet>(chat(
         "c1",
@@ -104,44 +104,29 @@ fn the_first_answer_is_ready_while_the_other_streams(cx: &mut TestAppContext) {
         ],
     ));
     let (store, _) = open(&daemon, "c1", cx);
-    store.update(cx, |s, cx| s.on_event(&turn_started("a1", &["b1"]), cx));
-    cx.run_until_parked();
-    store.read_with(cx, |s, _| {
-        assert_eq!(s.answer_readiness("a1", "Tide"), AnswerReadiness::Waiting);
-    });
-    store.update(cx, |s, cx| s.on_event(&completed_turn("a1"), cx));
-    cx.run_until_parked();
-    store.read_with(cx, |s, _| {
-        assert_eq!(s.answer_readiness("a1", "Tide"), AnswerReadiness::Ready);
-        // A stored copy short of it is still to be fetched whole.
-        assert_eq!(
-            s.answer_readiness("a1", "Tide at six"),
-            AnswerReadiness::Waiting
-        );
-        assert_eq!(s.answer_readiness("b1", ""), AnswerReadiness::Waiting);
-    });
-}
-
-/// Told as over, then written on: its words show again, and its own end
-/// closes it again.
-#[gpui_kit::test]
-fn a_first_column_written_on_after_its_end_streams_again(cx: &mut TestAppContext) {
-    let daemon = FakeDaemon::new();
-    daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
-    let (store, _) = open(&daemon, "c1", cx);
     store.update(cx, |s, cx| {
         s.on_event(&turn_started("a1", &["b1"]), cx);
         s.on_event(&completed_turn("a1"), cx);
-        s.on_event(&wrote("a1", "Tide, and"), cx);
     });
-    store.read_with(cx, |s, _| {
-        let live = s.live.as_ref().expect("the first column");
-        assert_eq!(live.text, "Tide, and");
-        assert!(live.streaming());
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(s.is_streaming()));
+    // Still running: its start, replayed, has the other written again.
+    store.update(cx, |s, cx| {
+        s.on_reconnected(cx);
+        s.on_event(&turn_started("a1", &["b1"]), cx);
+        s.on_event(&completed_turn("a1"), cx);
     });
-    store.update(cx, |s, cx| s.on_event(&completed_turn("a1"), cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| assert!(s.is_streaming()));
+    // Over meanwhile: only the first one's end is replayed.
+    store.update(cx, |s, cx| {
+        s.on_reconnected(cx);
+        s.on_event(&completed_turn("a1"), cx);
+    });
+    cx.run_until_parked();
     store.read_with(cx, |s, _| {
-        assert!(!s.live.as_ref().expect("the first column").streaming());
+        assert!(!s.is_streaming());
+        assert!(s.live.is_none(), "the stored copy takes over");
     });
 }
 

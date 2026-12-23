@@ -112,8 +112,7 @@ void main() {
         events.attach('late', late.add);
         subscribeWindow(events, turns, 'late', [chat.id]);
         expect(ids(late, ConduitEvents.turnStarted), ['slot-0']);
-        // The whole text of the one over too, before its end.
-        expect(ids(late, ConduitEvents.turnDelta), ['slot-0', 'slot-1']);
+        expect(ids(late, ConduitEvents.turnDelta), ['slot-$other']);
         expect(
           late
               .firstWhere((e) => e.event == ConduitEvents.turnStarted)
@@ -151,7 +150,7 @@ void main() {
       ChatMessage Function(int slot) answer,
     })
   >
-  comparing({bool followed = true, bool onDevice = false}) async {
+  comparing({bool followed = true}) async {
     final dir = Directory.systemTemp.createTempSync('comparison');
     addTearDown(() => dir.delete(recursive: true));
     final runtime = await startTestCore(dir);
@@ -187,8 +186,6 @@ void main() {
             createdAt: now,
             updatedAt: now,
             messages: [question],
-            // The core lets go of an account's chat with nobody signed in.
-            metadata: {if (onDevice) 'backend': 'direct'},
           ),
         );
     if (followed) subscribeWindow(events, turns, 'window', ['wood']);
@@ -215,54 +212,47 @@ void main() {
       if (e.event == event) e.payload[field],
   ];
 
-  for (final streams in [true, false]) {
-    test('a first column that waits on a saved tool prompt is not over: its '
-        'answer goes on once the prompt is answered'
-        '${streams ? '' : ', though not marked as being written'}', () async {
+  // The server writes on in a column whose call waits for the user, or was
+  // just answered, though it does not look written.
+  const call = <String, dynamic>{
+    'type': 'function_call',
+    'call_id': 'call-dust',
+    'name': 'dust_shelf',
+    'arguments': '{}',
+  };
+  for (final (label, output) in [
+    (
+      'waits',
+      [
+        {...call, 'status': 'pending'},
+      ],
+    ),
+    (
+      'was answered',
+      [
+        {...call, 'status': 'completed'},
+        {'type': 'function_call_output', 'call_id': 'call-dust'},
+      ],
+    ),
+    (
+      'was refused',
+      [
+        {...call, 'status': 'rejected'},
+      ],
+    ),
+  ]) {
+    test('a first column whose tool call $label ends with the comparison, '
+        'any other on its own', () async {
       final c = await comparing();
-      const call = <String, dynamic>{
-        'type': 'function_call',
-        'call_id': 'call-dust',
-        'name': 'dust_shelf',
-        'arguments': '{}',
-        'status': 'pending',
-      };
-      c.show(
-        c.answer(0).copyWith(isStreaming: false, output: [call]),
-        c.answer(1),
-      );
+      final first = c.answer(0).copyWith(isStreaming: false, output: output);
+      c.show(first, c.answer(1));
       expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), isEmpty);
+      final late = <EventEnvelope>[];
+      c.follow('late', late.add);
+      expect(told(late, ConduitEvents.turnStarted, 'over'), [isEmpty]);
 
-      // Approved: the same message is written on, beside the other column.
-      final approved = <String, dynamic>{
-        ...call,
-        'status': 'queued',
-        'approved': true,
-      };
-      final resumed = c
-          .answer(0)
-          .copyWith(isStreaming: streams, output: [approved]);
-      c.show(resumed, c.answer(1));
-      expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), isEmpty);
-      // The other one ending does not end the turn under it.
-      c.show(resumed, c.answer(1).copyWith(isStreaming: false));
-      expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), [
-        'slot-1',
-      ]);
-      expect(c.turns.isRunning('wood'), isTrue);
-
-      final whole = resumed.copyWith(
-        isStreaming: false,
-        content: 'Part, and the shelf is dusted.',
-        output: [
-          approved,
-          const <String, dynamic>{
-            'type': 'function_call_output',
-            'call_id': 'call-dust',
-          },
-        ],
-      );
-      c.show(whole, c.answer(1).copyWith(isStreaming: false));
+      final whole = first.copyWith(content: 'Part, and the shelf is dusted.');
+      c.show(whole, c.answer(1).copyWith(isStreaming: false, output: output));
       expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), [
         'slot-1',
         'slot-0',
@@ -272,67 +262,6 @@ void main() {
         'Part, and the shelf is dusted.',
       );
       expect(c.turns.isRunning('wood'), isFalse);
-    });
-  }
-
-  const open = <String, dynamic>{
-    'type': 'function_call',
-    'call_id': 'call-dust',
-    'name': 'dust_shelf',
-    'arguments': '{}',
-    'status': 'requires_approval',
-  };
-
-  test(
-    'any column that waits on a tool keeps the turn, and Stop ends it',
-    () async {
-      final c = await comparing(onDevice: true);
-      c.show(
-        c.answer(0).copyWith(isStreaming: false),
-        c.answer(1).copyWith(isStreaming: false, output: [open]),
-      );
-      expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), [
-        'slot-0',
-      ]);
-      expect(told(c.heard, ConduitEvents.turnFinished, 'messageId'), isEmpty);
-      await c.turns.stop('wood');
-      expect(told(c.heard, ConduitEvents.turnFinished, 'messageId'), [
-        'slot-0',
-      ]);
-      expect(c.turns.isRunning('wood'), isFalse);
-    },
-  );
-
-  test('Stop on a column that waits on a tool ends that column', () async {
-    final c = await comparing(onDevice: true);
-    c.show(
-      c.answer(0),
-      c.answer(1).copyWith(isStreaming: false, output: [open]),
-    );
-    expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), isEmpty);
-    expect(await c.turns.stopAnswer('wood', 'slot-1'), isTrue);
-    expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), ['slot-1']);
-    expect(c.turns.isRunning('wood'), isTrue);
-  });
-
-  // What Open WebUI's own stop leaves, with no result beside it.
-  for (final status in ['rejected', 'incomplete']) {
-    test('a column whose tool call was left $status is over', () async {
-      final c = await comparing();
-      c.show(
-        c
-            .answer(0)
-            .copyWith(
-              isStreaming: false,
-              output: [
-                {...open, 'status': status},
-              ],
-            ),
-        c.answer(1),
-      );
-      expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), [
-        'slot-0',
-      ]);
     });
   }
 
@@ -348,24 +277,6 @@ void main() {
       expect(told(c.heard, ConduitEvents.turnCompleted, 'usage'), [
         null,
         {'total_tokens': 7},
-      ]);
-    },
-  );
-
-  test(
-    'a window that comes after a comparison hears how each column ended',
-    () async {
-      final c = await comparing();
-      c.show(
-        c.answer(0).copyWith(isStreaming: false, content: 'Tree 0'),
-        c.answer(1).copyWith(isStreaming: false, content: 'Tree 1'),
-      );
-      expect(c.turns.isRunning('wood'), isFalse);
-      final late = <EventEnvelope>[];
-      c.follow('late', late.add);
-      expect(told(late, ConduitEvents.turnCompleted, 'text'), [
-        'Tree 1',
-        'Tree 0',
       ]);
     },
   );
@@ -390,8 +301,8 @@ void main() {
     c.show(failed, c.answer(1));
     expect(told(c.heard, ConduitEvents.turnFailed, 'partialText'), ['Tree 0']);
 
-    // A window that comes now has the whole text before the failure, which
-    // names it only where the window holds none.
+    // A window that comes now is told how it ended, not as if it were still
+    // being written.
     final late = <EventEnvelope>[];
     c.follow('late', late.add);
     final own = [
@@ -400,11 +311,10 @@ void main() {
     ];
     expect(own.map((e) => e.event), [
       ConduitEvents.turnStarted,
-      ConduitEvents.turnDelta,
       ConduitEvents.turnBlocks,
       ConduitEvents.turnFailed,
     ]);
-    expect(own[1].payload['text'], 'Tree 0');
+    expect(own.last.payload['partialText'], 'Tree 0');
 
     c.show(failed, c.answer(1).copyWith(isStreaming: false));
     expect(told(c.heard, ConduitEvents.turnFinished, 'ok'), [false]);
@@ -420,6 +330,9 @@ void main() {
     );
     c.follow('window', (_) {});
     expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), ['slot-0']);
+    expect(told(c.heard, ConduitEvents.turnDelta, 'messageId'), [
+      'slot-1',
+    ], reason: 'nothing of it as if it were still being written');
     // It did not wait for that one, and is told so with the start.
     expect(told(c.heard, ConduitEvents.turnStarted, 'over'), [
       ['slot-0'],
