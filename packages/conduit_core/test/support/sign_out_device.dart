@@ -146,6 +146,9 @@ final class SignOutDevice {
   /// and storage rolls it back.
   var commitFailsAfterShown = false;
 
+  /// When set, the next commit of a session signed in through a proxy throws.
+  var proxyCommitThrows = false;
+
   /// Run once, right after the next capture of a server's ownership
   /// returns, before its caller goes on: a change landing between two reads.
   Future<void> Function()? afterNextOwnershipCapture;
@@ -615,6 +618,29 @@ final class _Storage extends OptimizedStorageService {
   }
 
   @override
+  Future<bool> commitServerConfigCandidateSession({
+    required ServerConfig candidate,
+    required int transactionId,
+    required String token,
+    required bool Function() canCommit,
+    required FutureOr<void> Function() publish,
+    void Function()? onRollbackUncertain,
+  }) {
+    if (_device.proxyCommitThrows) {
+      _device.proxyCommitThrows = false;
+      throw StateError('keychain locked');
+    }
+    return super.commitServerConfigCandidateSession(
+      candidate: candidate,
+      transactionId: transactionId,
+      token: token,
+      canCommit: canCommit,
+      publish: publish,
+      onRollbackUncertain: onRollbackUncertain,
+    );
+  }
+
+  @override
   Future<bool> clearAllIf({
     required bool Function() canClear,
     required bool preserveServerDetails,
@@ -759,6 +785,9 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
 
   /// Its delete never answers, while set.
   String? stalledDeleteKey;
+
+  /// Written as failing while set.
+  String? unwritableKey;
   String? _gatedKey;
   HeldGate? _gate;
 
@@ -777,6 +806,12 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
       await gate.release.future;
     }
     return super.read(key: key);
+  }
+
+  @override
+  Future<void> write({required String key, required String? value}) {
+    if (key == unwritableKey) throw StateError('keychain locked');
+    return super.write(key: key, value: value);
   }
 
   @override

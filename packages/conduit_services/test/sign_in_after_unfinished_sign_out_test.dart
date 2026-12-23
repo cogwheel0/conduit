@@ -153,6 +153,32 @@ void main() {
       );
     },
   );
+
+  // A new proxy session replaces all of the old one's cookies; unfinished,
+  // neither is sent.
+  for (final (state, unfinished, sent) in [
+    ('unfinished', true, null),
+    ('finished', false, '_gate_0=a; _gate_1=b'),
+  ]) {
+    test(
+      '$state, the server is asked with '
+      '${sent == null ? 'no cookie' : "the window's cookies alone"}',
+      () async {
+        await leftOn(proxied: false, cookie: '_gate=old');
+        if (!unfinished) {
+          await runtime.container
+              .read(incompleteLogoutFenceProvider.notifier)
+              .persist(false);
+        }
+        owui.requests.clear();
+        owui.headersSeen.clear();
+        await windowBrings(cookies: const {'_gate_0': 'a', '_gate_1': 'b'});
+        // The app's own look at the saved server (/health) is not the window's.
+        final asked = owui.requests.indexOf('GET /api/config');
+        expect(owui.headersSeen[asked]['cookie'], sent);
+      },
+    );
+  }
 }
 
 const _leftover = 'auth_token_server_v1:another';
