@@ -312,7 +312,12 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   Future<void> toggleArchive() async {
     final errorMessage = l10n.failedToUpdateArchive;
     try {
-      await chat.archiveConversation(ref, selectionId, !isArchived);
+      // As for the pin, the page can close meanwhile.
+      await chat.archiveConversation(
+        ProviderScope.containerOf(context, listen: false),
+        selectionId,
+        !isArchived,
+      );
     } catch (_) {
       if (!context.mounted) return;
       await _showConversationError(context, errorMessage);
@@ -994,9 +999,11 @@ Future<void> _confirmAndDeleteConversation(
   }
 
   final deleteError = l10n.failedToDeleteChat;
+  // The page can close while the delete waits for the chat.
+  final container = ProviderScope.containerOf(context, listen: false);
   try {
     await chat.deleteConversation(
-      ref,
+      container,
       conversationId,
       conversation: conversation,
     );
@@ -1005,12 +1012,12 @@ Future<void> _confirmAndDeleteConversation(
     if (isLibreChat &&
         chat.libreChatActionAccountChanged(
           openedFor: openedFor,
-          active: ref.read(activeLibreChatAccountProvider)?.id,
+          active: container.read(activeLibreChatAccountProvider)?.id,
         )) {
       return;
     }
     ConduitHaptics.mediumImpact();
-    refreshConversationsCache(ref);
+    refreshConversationsCache(container);
   } catch (_) {
     if (!context.mounted) return;
     await _showConversationError(context, deleteError);

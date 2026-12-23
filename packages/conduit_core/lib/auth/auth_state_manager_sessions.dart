@@ -25,7 +25,7 @@ final _unsavedRenewals = Expando<Map<String, String>>(
   'openwebui-session-unsaved-renewals',
 );
 
-/// The sessions each account's sign-outs and wipes ended, by a token of
+/// The sessions each account's sign-outs, removal and wipes ended, by a token of
 /// each, once past taking up its unsaved renewal: a renewal of one answered
 /// later (after the hold's limit) ends it at once, as nothing else will.
 /// Each is kept only while a renewal of its account that was running then
@@ -183,34 +183,45 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       }
       return committed;
     } finally {
-      final unsaved = _unsavedRenewals[this] ??= {};
-      final signedOut = _sessionsSignedOut[this]?[accountId];
-      final ended =
-          signedOut?.indexWhere(
-            (token) => sameOpenWebUiSession(token, renewal.token),
-          ) ??
-          -1;
-      if (committed) {
-        unsaved.remove(accountId);
-      } else if (ended >= 0) {
-        signedOut!.removeAt(ended);
-        unawaited(
-          _endSignedOutSessionAtServer(
-            config: api.serverConfig,
-            token: renewal.token,
-          ),
-        );
-      } else {
-        unsaved[accountId] = renewal.token;
-      }
+      settleRenewal(
+        accountId,
+        config: api.serverConfig,
+        token: renewal.token,
+        saved: committed,
+      );
       renewer.release(session.refreshToken);
     }
   }
 
+  /// What becomes of [accountId]'s renewed [token] once it was [saved] or
+  /// not, before the renewal is released. A session that a sign-out, a
+  /// removal or a wipe ended meanwhile is ended at [config] with it (true),
+  /// saved or not: a removal still running deletes what was saved. Else one
+  /// not saved is kept in memory for whichever of them comes next.
+  bool settleRenewal(
+    String accountId, {
+    required ServerConfig config,
+    required String token,
+    required bool saved,
+  }) {
+    final unsaved = _unsavedRenewals[this] ??= {};
+    if (saved) unsaved.remove(accountId);
+    final signedOut = _sessionsSignedOut[this]?[accountId];
+    final ended =
+        signedOut?.indexWhere((it) => sameOpenWebUiSession(it, token)) ?? -1;
+    if (ended < 0) {
+      if (!saved) unsaved[accountId] = token;
+      return false;
+    }
+    signedOut!.removeAt(ended);
+    unawaited(_endSignedOutSessionAtServer(config: config, token: token));
+    return true;
+  }
+
   /// Takes [accountId]'s renewal the server answered and this app did not
-  /// save into [ending], the session a sign-out or wipe of it ends, when it
-  /// is a later token of that session. A renewal of it answered from now on
-  /// ends it itself.
+  /// save into [ending], the session a sign-out, removal or wipe of it ends,
+  /// when it is a later token of that session. A renewal of it answered from
+  /// now on ends it itself.
   void _takeUpUnsavedRenewal(_EndingSession ending, String? accountId) {
     if (accountId == null) return;
     final unsaved = _unsavedRenewals[this]?.remove(accountId);

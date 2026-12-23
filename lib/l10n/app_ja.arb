@@ -7394,6 +7394,18 @@
   },
   "memoryServerOff": "このサーバーではメモリがオフになっています。",
   "ttsVoiceRequiresNetwork": "ネットワークが必要",
+  "onDeviceSpeechNotWorking": "このデバイスではオンデバイス音声認識が動作していません。",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "このデバイスではオンデバイス音声認識が動作していません。設定 → 音声で、音声入力をサーバーに切り替えてください。",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "省電力モードがオンデバイスの音声認識をブロックしている可能性があります。省電力モードをオフにしてください。",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "省電力モードがオンデバイスの音声認識をブロックしている可能性があります。省電力モードをオフにするか、音声入力をサーバーに切り替えてください。",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Tailnet 経由でプライベートサーバーに接続",

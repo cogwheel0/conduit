@@ -427,6 +427,15 @@ Future<void> durableSend(
   /// over another connection is refused; any other send ignores it.
   PreparedHermesTurn? preparedHermesTurn,
 }) => _whileNewChatSettingsTaken(ref, () async {
+  // Before anything below is read, for a caller that has not asked itself.
+  if (ref.read(selectedModelProvider) case final Model model) {
+    final store = accountStoreForTurn(
+      ref,
+      model,
+      conversation: ref.read(activeConversationProvider),
+    );
+    if (store != null) await store;
+  }
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
       attachmentStates ??
@@ -546,6 +555,10 @@ Future<void> durableSend(
   // No durable backend (reviewer mode, no active server, no model) OR a
   // temporary chat (never persisted): the inline send path.
   if (route != ChatSendRoute.outbox || db == null || selectedModel == null) {
+    // Never a chat made on the server alone, for want of the account's store.
+    if (selectedModel != null) {
+      requireAccountStore(ref, selectedModel, conversation: activeAtSendStart);
+    }
     await inlineSend();
     return;
   }
