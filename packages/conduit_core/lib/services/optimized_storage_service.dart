@@ -2223,19 +2223,8 @@ class OptimizedStorageService {
           _ => null,
         };
 
-        final committedConfigs = previousConfigs
-            .map(
-              (config) => config.id == targetConfig.id
-                  ? _withSessionHeaders(config, sessionHeaders)
-                        .copyWith(isActive: true)
-                  : config.copyWith(isActive: false),
-            )
-            .toList(growable: false);
-        final configsNeedWrite =
-            sessionHeaders != null ||
-            previousConfigs.any(
-              (config) => config.isActive != (config.id == targetConfig.id),
-            );
+        final (committedConfigs, needWrite: configsNeedWrite) =
+            _madeActive(previousConfigs, targetConfig.id, sessionHeaders);
         final activeIdNeedsWrite = previousActiveServerId != targetConfig.id;
         final stagedBeforeCommit = _stagedServerConfigCandidate;
         // Choosing the account by id ends a park; a rollback puts it back.

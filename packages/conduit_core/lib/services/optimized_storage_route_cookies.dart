@@ -16,6 +16,24 @@ ServerConfig _withSessionHeaders(
         },
       );
 
+/// [configs] with account [id] the active one, holding [sessionHeaders] when
+/// given, and whether that differs from what is saved.
+(List<ServerConfig>, {bool needWrite}) _madeActive(
+  List<ServerConfig> configs,
+  String id,
+  Map<String, String>? sessionHeaders,
+) => (
+  [
+    for (final config in configs)
+      config.id == id
+          ? _withSessionHeaders(config, sessionHeaders).copyWith(isActive: true)
+          : config.copyWith(isActive: false),
+  ],
+  needWrite:
+      sessionHeaders != null ||
+      configs.any((config) => config.isActive != (config.id == id)),
+);
+
 /// A route's captured session headers, replaced only by whoever last saw
 /// them: a proxy renewal's every write is one of these.
 extension RouteSessionHeaderSwap on OptimizedStorageService {
