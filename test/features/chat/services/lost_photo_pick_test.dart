@@ -617,10 +617,12 @@ void main() {
     lost = [await photo(30)];
     final load = Completer<Conversation>();
     final after = run(chatLoad: load.future);
+    final loading = Completer<void>();
+    after.listen(isLoadingConversationProvider, (_, now) {
+      if (now) loading.complete();
+    });
     final back = after.read(lostPhotoPickProvider);
-    while (!after.read(isLoadingConversationProvider)) {
-      await pumpEventQueue();
-    }
+    await loading.future;
     (after.read(modelsProvider.notifier) as _Models).list(_blind);
     load.complete(harbour);
     await back;
