@@ -27,6 +27,10 @@ abstract final class LibreChatMessageMapper {
   /// LibreChat's code interpreter tool.
   static const String codeToolName = 'execute_code';
 
+  /// LibreChat's own tool that asks the user something. Open WebUI's is
+  /// `ask_user`, which the parser of the items knows.
+  static const String questionToolName = 'ask_user_question';
+
   /// The chat blob for [conversation] with [messages].
   static Map<String, dynamic> chatBlob(
     LibreChatConversation conversation,
@@ -187,6 +191,12 @@ abstract final class LibreChatMessageMapper {
           final call = part['tool_call'];
           if (call is Map) {
             final map = Map<String, dynamic>.from(call);
+            // An open question has its own card; answered, it is a step.
+            if (inProgress &&
+                map['name'] == questionToolName &&
+                map['output'] == null) {
+              continue;
+            }
             // Providers number calls per agent (`call_0`), so two agents in
             // one reply can share an id; a repeat is scoped to its part so
             // each call keeps its own result.

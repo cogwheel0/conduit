@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/models/model.dart';
@@ -421,11 +422,7 @@ void main() {
           maxDecodedBytes: 1,
         ),
         throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            contains('too large'),
-          ),
+          isA<DirectFileRefusedException>().having((error) => error.refusal,'refusal',const FileRefusal(FileRefusalReason.fileTooLarge, limit: 1),),
         ),
       );
     });
@@ -1035,11 +1032,7 @@ void main() {
           resolveImage: (_, _) async => null,
         ),
         throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            'This direct model does not support this attachment.',
-          ),
+          isA<DirectFileRefusedException>().having((error) => error.refusal,'refusal',const FileRefusal(FileRefusalReason.fileUnreadable),),
         ),
       );
     });
@@ -1240,11 +1233,7 @@ void main() {
             directDocumentVerificationKey: _directDocumentTestKey,
           ),
           throwsA(
-            isA<DirectChatInputException>().having(
-              (error) => error.message,
-              'message',
-              contains('per request'),
-            ),
+            isA<DirectFileRefusedException>().having((error) => error.refusal,'refusal',const FileRefusal(FileRefusalReason.tooManyFiles, limit: 4),),
           ),
         );
       },
@@ -1301,11 +1290,7 @@ void main() {
           directDocumentVerificationKey: _directDocumentTestKey,
         ),
         throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            contains('prompt limit'),
-          ),
+          isA<DirectFileRefusedException>().having((error) => error.refusal,'refusal',const FileRefusal(FileRefusalReason.tooMuchText),),
         ),
       );
     });
@@ -1552,10 +1537,13 @@ void main() {
           ],
         ),
         throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            contains('up to $kDefaultDirectMaxImagesPerRequest images'),
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(
+              FileRefusalReason.tooManyImages,
+              limit: kDefaultDirectMaxImagesPerRequest,
+            ),
           ),
         ),
       );
@@ -1622,11 +1610,7 @@ void main() {
           maxDecodedImageBytes: 3,
         ),
         throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            contains('3 bytes or less'),
-          ),
+          isA<DirectFileRefusedException>().having((error) => error.refusal,'refusal',const FileRefusal(FileRefusalReason.tooLargeTogether, limit: 1),),
         ),
       );
     });
