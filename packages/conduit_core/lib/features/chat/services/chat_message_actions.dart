@@ -8,6 +8,9 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show chatDatabaseRepositoryProvider;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -276,8 +279,13 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// through [durableSend].
 ///
 /// Returns false when there is nothing to do (blank or unchanged text, or
-/// the message is gone). A failed send recovers its optimistic assistant and
-/// rethrows, so the host can report it.
+/// the message is gone). A failed send rethrows, so the host can report it.
+///
+/// [onTaken] runs once when the edit is the chat's for good: it is stored,
+/// or, in a chat this device keeps no copy of, shown with its answer. Until
+/// then the words are only the host's, which keeps them. A failure before it
+/// leaves the chat as it was; one after it is the answer's. A native Hermes
+/// chat's edit is reported once its send ends.
 ///
 /// [isStillCurrent] is checked once the backend is ready, before the
 /// transcript is cut: a view no longer current is neither read nor written,
@@ -287,7 +295,15 @@ Future<bool> resendEditedUserMessage(
   required String messageId,
   required String newText,
   bool Function()? isStillCurrent,
+  void Function()? onTaken,
 }) async {
+  var told = false;
+  void taken() {
+    if (told) return;
+    told = true;
+    onTaken?.call();
+  }
+
   final text = newText.trim();
   bool nothingToDo(List<ChatMessage> messages) {
     final index = indexOfMessageId(messages, messageId);
@@ -337,6 +353,7 @@ Future<bool> resendEditedUserMessage(
         messageId: messageId,
         content: text,
       );
+      taken();
       return true;
     }
     // Nothing could send it: refused before the transcript is cut.
@@ -384,31 +401,83 @@ Future<bool> resendEditedUserMessage(
       contextAttachments: takesContext ? null : const [],
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
+      // A Direct or Hermes answer is stored by then, and runs on.
+      onTurnStarted: taken,
       backendPrepared: true,
       askedBy: asked,
       mayBeHeld: false,
     );
     requireEditTaken(ref, cut);
+    taken();
     return true;
   } catch (error) {
-    recoverFailedChatSend(ref, error, pendingSend);
-    // Nothing was sent, and nothing else has changed the page since: the
-    // message and what followed it are shown again.
-    if (pendingSend == null && cut != null && !closed()) {
-      final current = ref.read(activeConversationProvider) as Conversation?;
-      if ((isSameStoredConversation(openChat, current) ||
-              isActiveConversationInPlaceRemap(
-                ref,
-                openChat?.id,
-                current?.id,
-              )) &&
-          identical(ref.read(chatMessagesProvider), cut)) {
-        (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
-            .setMessages(messages);
-      }
+    if (closed()) rethrow;
+    final sent = pendingSend;
+    final refused =
+        !told && (sent == null || await _isUnstored(ref, openChat, sent));
+    if (closed()) rethrow;
+    if (!refused) {
+      recoverFailedChatSend(ref, error, sent);
+      taken();
+      rethrow;
+    }
+    // Not taken, and nothing else has changed the page since: the message
+    // and what followed it are shown again.
+    discardUncommittedChatSend(ref, sent);
+    final current = ref.read(activeConversationProvider) as Conversation?;
+    if (cut != null &&
+        (isSameStoredConversation(openChat, current) ||
+            isActiveConversationInPlaceRemap(ref, openChat?.id, current?.id)) &&
+        _sameMessageIds(
+          ref.read(chatMessagesProvider) as List<ChatMessage>,
+          cut,
+        )) {
+      (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+          .setMessages(messages);
     }
     rethrow;
   }
+}
+
+/// Whether the store that keeps [chat] on this device has no copy of the
+/// question [sent] put on the page. False for a chat it keeps no copy of, and
+/// when the store cannot say.
+Future<bool> _isUnstored(
+  dynamic ref,
+  Conversation? chat,
+  ChatSendPlaceholderHandle sent,
+) async {
+  final questionId = sent.userMessageId;
+  if (chat == null || questionId == null || isTemporaryChat(chat.id)) {
+    return false;
+  }
+  final storage =
+      chatStorageKindOf(chat) ??
+      (conversationUsesOpenWebUiStorage(chat)
+          ? ChatStorageKind.openWebUi
+          : null);
+  if (storage == null) return false;
+  try {
+    final repository =
+        ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
+    final keptIn = await repository.resolveCurrentChatIdForMessage(
+      repository.locationFor(storage),
+      recordedChatId: chat.id,
+      messageId: questionId,
+      expectedRole: 'user',
+    );
+    return keptIn == null;
+  } catch (_) {
+    return false;
+  }
+}
+
+bool _sameMessageIds(List<ChatMessage> left, List<ChatMessage> right) {
+  if (left.length != right.length) return false;
+  for (var index = 0; index < left.length; index++) {
+    if (left[index].id != right[index].id) return false;
+  }
+  return true;
 }
 
 /// Sessions with an undo in flight: a second undo would read the same last

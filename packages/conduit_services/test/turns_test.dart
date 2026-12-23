@@ -14,6 +14,8 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
     show chatDraftQueueAdmissionWaitProvider;
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
     show terminalDisplayFileProvider;
+import 'package:conduit_core/database/database_provider.dart'
+    show directLocalDatabaseProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
@@ -623,6 +625,51 @@ void main() {
       'new question',
       'Answer to: new question',
     ]);
+  });
+
+  // The window keeps an edit's words until the edit is taken.
+  test('an edit the device cannot store is refused, and the chat is as it '
+      'was', () async {
+    open('full');
+    final first = await turns.send(SendTurn(model: model, text: 'wren'));
+    subscribeWindow(events, turns, 'full', <String>[first.chatId]);
+    await until(() => ended('full', first.assistantMessageId));
+    await until(() => turns.activeChatIds.isEmpty);
+    final started = of('full', ConduitEvents.turnStarted).length;
+    // Held: the chat stays open, and is read as its page shows it.
+    final scope = await turns.holdScope(first.chatId);
+    addTearDown(() => turns.releaseScope(first.chatId));
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    await database.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON messages '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    var full = true;
+    Future<void> makeRoom() async {
+      if (full) await database.customStatement('DROP TRIGGER full');
+      full = false;
+    }
+
+    addTearDown(makeRoom);
+    final edit = EditTurn(
+      chatId: first.chatId,
+      messageId: first.userMessageId,
+      text: 'rook',
+    );
+    await expectLater(turns.edit(edit), throwsA(isA<RpcError>()));
+    expect(
+      scope.read(chatMessagesProvider).map((m) => m.content),
+      <String>['wren', 'Answer to: wren'],
+    );
+    expect(of('full', ConduitEvents.turnStarted), hasLength(started));
+
+    await makeRoom();
+    final taken = await turns.edit(edit);
+    await until(() => ended('full', taken.assistantMessageId));
+    expect(
+      scope.read(chatMessagesProvider).map((m) => m.content),
+      <String>['rook', 'Answer to: rook'],
+    );
   });
 
   test('a refused turn fails with the provider\'s words', () async {
