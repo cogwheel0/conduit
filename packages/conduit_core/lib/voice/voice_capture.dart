@@ -9,6 +9,7 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/chat/services/server_vad_recorder.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -124,6 +125,10 @@ abstract class VoiceCapture implements VoiceModeInput {
   StreamController<String>? _textStreamController;
   StreamController<VoiceTranscriptEvent>? _transcriptEventController;
   String _currentText = '';
+
+  /// Whether this listen heard any words, though its caption may since have
+  /// been cleared.
+  bool _heardWords = false;
   bool _receivedFinalResult = false;
   bool _completedTranscriptIsSendable = false;
   StreamController<int>? _intensityController;
@@ -647,6 +652,7 @@ abstract class VoiceCapture implements VoiceModeInput {
     _transcriptEventController =
         StreamController<VoiceTranscriptEvent>.broadcast();
     _currentText = '';
+    _heardWords = false;
     _isListening = true;
     _receivedFinalResult = false;
     _completedTranscriptIsSendable = false;
@@ -689,7 +695,7 @@ abstract class VoiceCapture implements VoiceModeInput {
         if (!_isListening) {
           return _textStreamController?.stream ?? const Stream<String>.empty();
         }
-        return _failStart(await nameStartFailure(error));
+        return _failStart(await nameStartFailure(_nameNativeFailure(error)));
       }
     } else if (shouldUseServer) {
       _usingServerStt = true;
