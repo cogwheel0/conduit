@@ -6,14 +6,16 @@
     {
       "id": "weather",
       "name": "Weather",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "mcpTools": [
     {
       "id": "local_mcp:mcp-1",
       "name": "Docs",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "filters": [
@@ -21,7 +23,8 @@
       "id": "tidy",
       "name": "Tidy Up",
       "description": "Fix spacing",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "filterDefaults": [

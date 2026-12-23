@@ -10,6 +10,7 @@ import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/services/tools_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/list_loads.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
@@ -49,14 +50,11 @@ class ToolsList extends _$ToolsList {
         !openWebUiCacheOwnershipIsCurrent(ref, cacheOwnership)) {
       return const <Tool>[];
     }
-    // A read of the server that started while the cache was read is newer
-    // than what the cache holds.
-    if (cached.isNotEmpty && !cacheRead.isNewest) {
-      return _publishedByNewerLoad();
-    }
-
     if (cached.isNotEmpty) {
-      _scheduleWarmRefresh(toolsService);
+      // A read of the server that started while the cache was read is newer
+      // than what the cache holds, once it has a result.
+      if (cacheRead.isSuperseded) return state.value ?? cached;
+      if (cacheRead.isNewest) _scheduleWarmRefresh(toolsService);
       return cached;
     }
 
@@ -65,57 +63,49 @@ class ToolsList extends _$ToolsList {
     }
 
     final load = _loads.start(current: current);
-    final result = await AsyncValue.guard(
-      () => _fetchAndPersist(toolsService, load),
-    );
+    final result = await AsyncValue.guard(() => _read(toolsService, load));
     load.finish();
-    if (!load.isNewest) return _publishedByNewerLoad();
-    return result.requireValue?.tools ?? const <Tool>[];
+    // A later read may still list them.
+    if (result.hasError) await _loads.settled();
+    if (load.isSuperseded) return state.value ?? const <Tool>[];
+    return result.requireValue ?? const <Tool>[];
   }
 
+  /// Goes by results: a read that has one is not dropped for a later one that
+  /// has none, whether that one is still under way or failed.
   final ListLoads _loads = ListLoads();
 
-  /// Reads the list again. A read already under way, which may have asked
-  /// before the server's list changed, is superseded rather than joined.
-  /// Completes once the newest read has finished.
+  /// Reads the list again. A read already under way is not joined: it may
+  /// have asked before the server's list changed. The list that is there, or
+  /// on its way, stays when it can't be read.
   Future<void> refresh() async {
+    try {
+      await readFromServer();
+    } catch (error, stackTrace) {
+      DebugLogger.error(
+        'refresh-failed',
+        scope: 'tools',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  /// [refresh] for a caller that goes by what the server says to it: answers
+  /// this read's own list, or its own failure, whatever other reads do. Null
+  /// when the account changed meanwhile.
+  Future<List<Tool>?> readFromServer() async {
     final load = _loads.start();
     try {
-      await _refresh(load);
+      if (!ref.read(isAuthenticatedProvider2)) {
+        state = const AsyncData<List<Tool>>(<Tool>[]);
+        return null;
+      }
+      final toolsService = ref.read(toolsServiceProvider);
+      return toolsService == null ? null : await _read(toolsService, load);
     } finally {
       load.finish();
     }
-    await _loads.settled();
-  }
-
-  Future<void> _refresh(ListLoad load) async {
-    if (!ref.read(isAuthenticatedProvider2)) {
-      state = const AsyncData<List<Tool>>(<Tool>[]);
-      return;
-    }
-
-    final toolsService = ref.read(toolsServiceProvider);
-    if (toolsService == null) {
-      return;
-    }
-    final result = await AsyncValue.guard(
-      () => _fetchAndPersist(toolsService, load),
-    );
-    if (!ref.mounted || !load.isNewest) return;
-    final owned = result.value;
-    if (result.hasValue && owned == null) return;
-    state = result.whenData((value) => value!.tools);
-  }
-
-  /// What [build] returns once a newer read superseded its own: the list
-  /// that read published.
-  Future<List<Tool>> _publishedByNewerLoad() async {
-    await _loads.settled();
-    final published = state;
-    if (!published.isLoading && published.hasError) {
-      Error.throwWithStackTrace(published.error!, published.stackTrace!);
-    }
-    return published.value ?? const <Tool>[];
   }
 
   void _scheduleWarmRefresh(ToolsService? service) {
@@ -128,22 +118,32 @@ class ToolsList extends _$ToolsList {
     });
   }
 
-  Future<_OwnedTools?> _fetchAndPersist(
-    ToolsService service,
-    ListLoad load,
-  ) async {
+  /// Reads the list, and shows and keeps it unless a later read has one.
+  Future<List<Tool>?> _read(ToolsService service, ListLoad load) async {
     final ownership = _captureOwnership(service);
     if (ownership == null) return null;
     final tools = await service.getTools();
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
-    if (!load.isNewest) return null;
+    if (load.isSuperseded) return tools;
+    load.gotResult();
+    state = AsyncData<List<Tool>>(tools);
     final storage = ref.read(optimizedStorageServiceProvider);
-    await load.write(() async {
-      if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-      await storage.saveLocalTools(tools);
-    });
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
-    return (tools: tools, ownership: ownership);
+    unawaited(
+      load
+          .write(() async {
+            if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
+            await storage.saveLocalTools(tools);
+          }, unlessSuperseded: true)
+          .onError((error, stackTrace) {
+            DebugLogger.error(
+              'save-failed',
+              scope: 'tools',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
+    );
+    return tools;
   }
 
   OpenWebUiCacheOwnershipSnapshot? _captureOwnership(ToolsService service) {
@@ -154,11 +154,6 @@ class ToolsList extends _$ToolsList {
     );
   }
 }
-
-typedef _OwnedTools = ({
-  List<Tool> tools,
-  OpenWebUiCacheOwnershipSnapshot ownership,
-});
 
 @Riverpod(keepAlive: true)
 class SelectedToolIds extends _$SelectedToolIds {
