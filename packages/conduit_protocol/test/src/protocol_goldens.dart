@@ -1220,7 +1220,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a",
   "messageId": "msg-assistant-1",
   "model": "gpt-4o",
-  "companionIds": []
+  "companionIds": [],
+  "over": []
 }''',
 
   'turnDelta': r'''
@@ -11136,7 +11137,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "model": "fake-model",
   "companionIds": [
     "msg-b1"
-  ]
+  ],
+  "over": []
 }''',
 
   'handoffRequest': r'''

@@ -18853,6 +18853,10 @@ pub struct TurnStarted {
     /// them). Empty for an ordinary turn.
     #[serde(default)]
     pub companion_ids: Vec<String>,
+    /// The answers of these already over, told to a window that comes while
+    /// the others are still written: it did not wait for them.
+    #[serde(default)]
+    pub over: Vec<String>,
 }
 
 /// What a session that asked for `ConduitFeatures.turnDeltaAppend` is sent
@@ -18976,7 +18980,9 @@ pub struct TurnFinished {
     pub held: bool,
 }
 
-/// Payload of `turn.completed`.
+/// Payload of `turn.completed`: one answer ended. Each answer of a Compare
+/// Models turn has its own, or its `turn.failed`, as it ends, the first one
+/// too; the turn runs on until `turn.finished`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnCompleted {
@@ -18990,7 +18996,7 @@ pub struct TurnCompleted {
     pub usage: Option<BTreeMap<String, i64>>,
 }
 
-/// Payload of `turn.failed`.
+/// Payload of `turn.failed`: one answer failed, as `TurnCompleted`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnFailed {
@@ -33374,7 +33380,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x844025287f40, // dto TurnFailed
     0x5f146770049f, // dto TurnFeedback
     0xb64f29b0df11, // dto TurnFinished
-    0x283eaef5ac47, // dto TurnStarted
+    0x8ea0c53a2438, // dto TurnStarted
     0x9d7cca53db1e, // dto TwoStepChallenge
     0x66e65b3e4c8d, // dto TwoStepCode
     0x95436e0b0e2c, // dto TwoStepResetToken

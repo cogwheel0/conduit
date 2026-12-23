@@ -44774,17 +44774,22 @@ public struct TurnStarted: Codable, Equatable, Sendable {
   /// time under their own ids (their `turn.delta` and `turn.blocks` name
   /// them). Empty for an ordinary turn.
   public var companionIds: [String]
+  /// The answers of these already over, told to a window that comes while
+  /// the others are still written: it did not wait for them.
+  public var over: [String]
 
   public init(
     chatId: String,
     messageId: String,
     model: String,
-    companionIds: [String] = []
+    companionIds: [String] = [],
+    over: [String] = []
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.model = model
     self.companionIds = companionIds
+    self.over = over
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -44792,6 +44797,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     case messageId
     case model
     case companionIds
+    case over
   }
 
   public init(from decoder: Decoder) throws {
@@ -44800,6 +44806,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     self.messageId = try container.decode(String.self, forKey: .messageId)
     self.model = try container.decode(String.self, forKey: .model)
     self.companionIds = try container.decodeIfPresent([String].self, forKey: .companionIds) ?? []
+    self.over = try container.decodeIfPresent([String].self, forKey: .over) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44808,6 +44815,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.model, forKey: .model)
     try container.encode(self.companionIds, forKey: .companionIds)
+    try container.encode(self.over, forKey: .over)
   }
 }
 
@@ -45100,7 +45108,9 @@ public struct TurnFinished: Codable, Equatable, Sendable {
   }
 }
 
-/// Payload of `turn.completed`.
+/// Payload of `turn.completed`: one answer ended. Each answer of a Compare
+/// Models turn has its own, or its `turn.failed`, as it ends, the first one
+/// too; the turn runs on until `turn.finished`.
 public struct TurnCompleted: Codable, Equatable, Sendable {
   public var chatId: String
   public var messageId: String
@@ -45150,7 +45160,7 @@ public struct TurnCompleted: Codable, Equatable, Sendable {
   }
 }
 
-/// Payload of `turn.failed`.
+/// Payload of `turn.failed`: one answer failed, as [TurnCompleted].
 public struct TurnFailed: Codable, Equatable, Sendable {
   public var chatId: String
   public var messageId: String
@@ -58063,7 +58073,7 @@ let wireEntries: [UInt64] = [
   0x844025287f40, // dto TurnFailed
   0x5f146770049f, // dto TurnFeedback
   0xb64f29b0df11, // dto TurnFinished
-  0x283eaef5ac47, // dto TurnStarted
+  0x8ea0c53a2438, // dto TurnStarted
   0x9d7cca53db1e, // dto TwoStepChallenge
   0x66e65b3e4c8d, // dto TwoStepCode
   0x95436e0b0e2c, // dto TwoStepResetToken
