@@ -393,7 +393,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto HermesGatewayTasksChange': 0x61c478941a2e,
   'dto HermesGatewayTasksDto': 0x0e732996b237,
   'dto HermesGatewayTasksReset': 0x1ef34841b7df,
-  'dto HermesJobDto': 0x0e8f5a268423,
+  'dto HermesJobDto': 0x5df3bc851df2,
   'dto HermesJobEdit': 0x39a62e2d2bfa,
   'dto HermesJobNotice': 0x3ae081f721bd,
   'dto HermesJobRef': 0x6ee955e5b87e,
