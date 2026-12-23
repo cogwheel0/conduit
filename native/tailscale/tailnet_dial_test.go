@@ -23,6 +23,7 @@ func newTestTailnetDialer(connected *[]string) *tailnetDialer {
 		"public.example":   {"203.0.113.9", "2001:db8::9"},
 		"localhost":        {"::1", "127.0.0.1"},
 		"twin.internal":    {"10.77.0.5", "10.77.0.7"},
+		"alias.internal":   {"100.64.0.7", "10.77.0.7"},
 		"mixed.internal":   {"10.77.0.5", "203.0.113.9", "10.77.0.7"},
 		"elsewhere.ts.net": {"203.0.113.10"},
 	}
@@ -105,13 +106,14 @@ func TestTailnetDialerReachesOnlyWhatTheTailnetRoutes(t *testing.T) {
 func TestTailnetDialerTriesEveryRoutedAddress(t *testing.T) {
 	for addr, want := range map[string]string{
 		"twin.internal:443":  "10.77.0.7:443",
+		"alias.internal:443": "10.77.0.7:443",
 		"mixed.internal:443": "10.77.0.7:443",
 	} {
 		connected := []string{}
 		d := newTestTailnetDialer(&connected)
 		connect := d.connect
 		d.connect = func(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
-			if dst.Addr() == netip.MustParseAddr("10.77.0.5") {
+			if dst.Addr() != netip.MustParseAddr("10.77.0.7") {
 				return nil, errors.New("connection refused")
 			}
 			return connect(ctx, dst)
@@ -127,18 +129,13 @@ func TestTailnetDialerTriesEveryRoutedAddress(t *testing.T) {
 
 // The other addresses are a bonus: a routed first one is enough.
 func TestTailnetDialerNeedsNoSecondLookup(t *testing.T) {
-	for _, addr := range []string{"nas:443", "files.internal:443"} {
-		connected := []string{}
-		d := newTestTailnetDialer(&connected)
-		d.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
-			if addr == "nas:443" {
-				t.Errorf("%s: a device has one address, and was looked up again", addr)
-			}
-			return nil, errors.New("server misbehaving")
-		}
-		if _, err := d.dial(context.Background(), "tcp", addr); err != nil || len(connected) != 1 {
-			t.Errorf("%s: err %v, connected %v", addr, err, connected)
-		}
+	connected := []string{}
+	d := newTestTailnetDialer(&connected)
+	d.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+		return nil, errors.New("server misbehaving")
+	}
+	if _, err := d.dial(context.Background(), "tcp", "files.internal:443"); err != nil || len(connected) != 1 {
+		t.Errorf("err %v, connected %v", err, connected)
 	}
 }
 

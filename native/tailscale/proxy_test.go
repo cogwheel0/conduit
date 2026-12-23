@@ -379,18 +379,35 @@ func keepFirst(ch chan<- string, v string) {
 	}
 }
 
-// A web view keeps its tunnels: one that left over the ordinary network ends
-// once its server is set to Always, or is as good as reached there.
-func TestProxyEndsOrdinaryTunnelsToAHostSetToAlways(t *testing.T) {
-	dial := func(context.Context, string, string) (net.Conn, error) {
+// Naming a host ends what is under way to it over the ordinary network: a
+// tunnel, a socket, a response still arriving, a connection still being made.
+func TestProxyEndsOrdinaryTrafficToAHostSetToAlways(t *testing.T) {
+	const wait = 3 * time.Second
+	dialling := make(chan struct{})
+	dialEnded := make(chan struct{})
+	// Port 443 echoes, 80 answers as a web server, 81 never connects.
+	dial := func(ctx context.Context, _, addr string) (net.Conn, error) {
+		if strings.HasSuffix(addr, ":81") {
+			close(dialling)
+			<-ctx.Done()
+			close(dialEnded)
+			return nil, ctx.Err()
+		}
 		near, far := net.Pipe()
 		go func() {
 			defer far.Close()
-			request, err := http.ReadRequest(bufio.NewReader(far))
-			if err == nil && isWebSocketUpgrade(request.Header) {
-				_, _ = io.WriteString(far, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+			if strings.HasSuffix(addr, ":80") {
+				request, err := http.ReadRequest(bufio.NewReader(far))
+				if err != nil {
+					return
+				}
+				if isWebSocketUpgrade(request.Header) {
+					_, _ = io.WriteString(far, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+				} else {
+					_, _ = io.WriteString(far, "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nbegun")
+				}
 			}
-			_, _ = io.Copy(io.Discard, far)
+			_, _ = io.Copy(far, far)
 		}()
 		return near, nil
 	}
@@ -401,15 +418,21 @@ func TestProxyEndsOrdinaryTunnelsToAHostSetToAlways(t *testing.T) {
 	defer proxy.Close()
 	proxy.setTailnetOnly([]string{})
 
-	open := func(username, format string) net.Conn {
+	send := func(username, format string) net.Conn {
 		t.Helper()
 		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", proxy.port))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(wait))
 		creds := base64.StdEncoding.EncodeToString([]byte(username + ":" + proxy.password))
 		_, _ = fmt.Fprintf(conn, format, creds)
+		return conn
+	}
+	open := func(username, format string) net.Conn {
+		t.Helper()
+		conn := send(username, format)
 		reader := bufio.NewReader(conn)
 		for {
 			line, err := reader.ReadString('\n')
@@ -422,32 +445,50 @@ func TestProxyEndsOrdinaryTunnelsToAHostSetToAlways(t *testing.T) {
 		}
 	}
 	connect := func(host string) string {
-		return "CONNECT " + host + ":443 HTTP/1.1\r\nHost: " + host + ":443\r\nProxy-Authorization: Basic %s\r\n\r\n"
+		return "CONNECT " + host + " HTTP/1.1\r\nHost: " + host + "\r\nProxy-Authorization: Basic %s\r\n\r\n"
 	}
-	socket := "GET http://chat.example/ws HTTP/1.1\r\nHost: chat.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nProxy-Authorization: Basic %s\r\n\r\n"
+	get := func(url, headers string) string {
+		return "GET " + url + " HTTP/1.1\r\nHost: chat.example\r\n" + headers + "Proxy-Authorization: Basic %s\r\n\r\n"
+	}
 
 	ended := map[string]net.Conn{
-		"tunnel": open(proxy.username, connect("Chat.example")),
-		"socket": open(proxy.username, socket),
+		"tunnel":   open(proxy.username, connect("Chat.example:443")),
+		"socket":   open(proxy.username, get("http://chat.example/ws", "Connection: Upgrade\r\nUpgrade: websocket\r\n")),
+		"response": open(proxy.username, get("http://chat.example/file", "")),
 	}
 	kept := map[string]net.Conn{
-		"another host's tunnel":   open(proxy.username, connect("other.example")),
-		"a tunnel on the tailnet": open(proxy.tailnetUsername, connect("chat.example")),
+		"a tunnel on the tailnet": open(proxy.tailnetUsername, connect("chat.example:443")),
+		"another host's tunnel":   open(proxy.username, connect("other.example:443")),
 	}
+	stillOpen := func(name string, conn net.Conn) {
+		t.Helper()
+		_ = conn.SetDeadline(time.Now().Add(wait))
+		got := make([]byte, 4)
+		_, _ = io.WriteString(conn, "ping")
+		if _, err := io.ReadFull(conn, got); err != nil || string(got) != "ping" {
+			t.Errorf("%s: ended (%q, %v)", name, got, err)
+		}
+	}
+	send(proxy.username, get("http://chat.example:81/", ""))
+	<-dialling
 
-	// Not yet known which servers are set to Always: nothing is ended for it.
+	// The servers are being read again: nothing is ended for that.
 	proxy.setTailnetOnly(nil)
+	stillOpen("tunnel, the servers unread", ended["tunnel"])
+
 	proxy.setTailnetOnly([]string{"chat.example"})
+	select {
+	case <-dialEnded:
+	case <-time.After(wait):
+		t.Error("a connection still being made went on")
+	}
 	for name, conn := range ended {
-		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		_ = conn.SetDeadline(time.Now().Add(wait))
+		if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
 			t.Errorf("%s: stayed open (%v)", name, err)
 		}
 	}
 	for name, conn := range kept {
-		_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
-		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Errorf("%s: ended (%v)", name, err)
-		}
+		stillOpen(name, conn)
 	}
 }

@@ -44,19 +44,20 @@ type localTailscaleProxy struct {
 
 	closeOnce sync.Once
 
-	// Shutdown does not track hijacked connections, so Close ends the open
-	// tunnels itself.
-	tunnelsMu     sync.Mutex
-	tunnelsClosed bool
-	nextTunnel    uint64
-	tunnels       map[uint64]openTunnel
+	// What is under way. Shutdown does not track hijacked connections, so
+	// Close ends them itself.
+	trafficMu   sync.Mutex
+	closed      bool
+	nextTraffic uint64
+	underWay    map[uint64]traffic
 }
 
-// openTunnel is a hijacked connection. ordinary is the address of one that
-// may have left over the device's own network, empty for the tailnet's.
-type openTunnel struct {
+// traffic is a connection being made, a request or a hijacked connection.
+// ordinary is the address of one that may leave over the device's own
+// network, empty for the tailnet's.
+type traffic struct {
 	ordinary string
-	close    func()
+	end      func()
 }
 
 // tailnetOnlyHosts are the hosts of servers set to Always use Tailscale, for
@@ -110,8 +111,6 @@ func newLocalTailscaleProxy(dial, tailnetDial dialContextFunc) (*localTailscaleP
 
 	p := &localTailscaleProxy{
 		listener:         ln,
-		transport:        transport(dial),
-		dial:             dial,
 		username:         username,
 		password:         password,
 		authValue:        authValue(username),
@@ -121,6 +120,14 @@ func newLocalTailscaleProxy(dial, tailnetDial dialContextFunc) (*localTailscaleP
 		tailnetUsername:  tailnetUsername,
 		tailnetAuthValue: authValue(tailnetUsername),
 	}
+	// A transport lets a connection it is making outlive the request.
+	p.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer p.track(traffic{addr, cancel})()
+		return dial(ctx, network, addr)
+	}
+	p.transport = transport(p.dial)
 	p.tailnetOnly.Store(&tailnetOnlyHosts{every: true})
 	p.server = &http.Server{
 		Handler:           p,
@@ -147,38 +154,38 @@ func (p *localTailscaleProxy) Close() error {
 		_ = p.server.Close()
 		_ = p.listener.Close()
 
-		p.tunnelsMu.Lock()
-		p.tunnelsClosed = true
-		open := p.tunnels
-		p.tunnels = nil
-		p.tunnelsMu.Unlock()
-		for _, tunnel := range open {
-			tunnel.close()
+		p.trafficMu.Lock()
+		p.closed = true
+		left := p.underWay
+		p.underWay = nil
+		p.trafficMu.Unlock()
+		for _, t := range left {
+			t.end()
 		}
 	})
 	return closeErr
 }
 
-// trackTunnel lets Close and setTailnetOnly end a hijacked tunnel, ending it
-// at once if they already would have. The returned func forgets it.
-func (p *localTailscaleProxy) trackTunnel(tunnel openTunnel) (untrack func()) {
-	p.tunnelsMu.Lock()
-	if p.tunnelsClosed || p.tailnetOnly.Load().names(tunnel.ordinary) {
-		p.tunnelsMu.Unlock()
-		tunnel.close()
+// track lets Close and setTailnetOnly end t, ending it at once if they
+// already would have. The returned func forgets it.
+func (p *localTailscaleProxy) track(t traffic) (untrack func()) {
+	p.trafficMu.Lock()
+	if p.closed || p.tailnetOnly.Load().names(t.ordinary) {
+		p.trafficMu.Unlock()
+		t.end()
 		return func() {}
 	}
-	if p.tunnels == nil {
-		p.tunnels = map[uint64]openTunnel{}
+	if p.underWay == nil {
+		p.underWay = map[uint64]traffic{}
 	}
-	id := p.nextTunnel
-	p.nextTunnel++
-	p.tunnels[id] = tunnel
-	p.tunnelsMu.Unlock()
+	id := p.nextTraffic
+	p.nextTraffic++
+	p.underWay[id] = t
+	p.trafficMu.Unlock()
 	return func() {
-		p.tunnelsMu.Lock()
-		delete(p.tunnels, id)
-		p.tunnelsMu.Unlock()
+		p.trafficMu.Lock()
+		delete(p.underWay, id)
+		p.trafficMu.Unlock()
 	}
 }
 
@@ -207,8 +214,9 @@ func (p *localTailscaleProxy) authorize(r *http.Request) (authorized, tailnetOnl
 }
 
 // setTailnetOnly replaces the hosts reached only over the tailnet; nil is
-// every host. A web view sends new requests down the tunnel it has, so one
-// open to a host now named, and not dialled for the tailnet, is ended.
+// every host. What is under way over the device's own network to a host now
+// named is ended. For every host nothing is: it was let out while the servers
+// were known, and they are read again too often to cut it each time.
 func (p *localTailscaleProxy) setTailnetOnly(hosts []string) {
 	only := &tailnetOnlyHosts{every: hosts == nil, hosts: map[string]bool{}}
 	for _, host := range hosts {
@@ -217,16 +225,16 @@ func (p *localTailscaleProxy) setTailnetOnly(hosts []string) {
 	p.tailnetOnly.Store(only)
 
 	var ended []func()
-	p.tunnelsMu.Lock()
-	for id, tunnel := range p.tunnels {
-		if only.names(tunnel.ordinary) {
-			ended = append(ended, tunnel.close)
-			delete(p.tunnels, id)
+	p.trafficMu.Lock()
+	for id, t := range p.underWay {
+		if only.names(t.ordinary) {
+			ended = append(ended, t.end)
+			delete(p.underWay, id)
 		}
 	}
-	p.tunnelsMu.Unlock()
-	for _, closeTunnel := range ended {
-		closeTunnel()
+	p.trafficMu.Unlock()
+	for _, end := range ended {
+		end()
 	}
 }
 
@@ -288,7 +296,7 @@ func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Reque
 		_ = upstream.Close()
 		return
 	}
-	defer p.trackTunnel(openTunnel{ordinary, func() {
+	defer p.track(traffic{ordinary, func() {
 		_ = clientConn.Close()
 		_ = upstream.Close()
 	}})()
@@ -304,7 +312,9 @@ func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Reque
 }
 
 func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request, tailnetOnly bool) {
-	outReq := r.Clone(r.Context())
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	outReq := r.Clone(ctx)
 	outReq.RequestURI = ""
 	// The server fills in the trailers' values once the body is read, which
 	// is after the clone: the transport sends them from the same map.
@@ -323,6 +333,7 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request,
 	if tailnetOnly || p.staysOnTailnet(outReq.URL.Host) {
 		transport, ordinary = p.tailnetTransport, ""
 	}
+	defer p.track(traffic{ordinary, cancel})()
 	resp, err := transport.RoundTrip(outReq)
 	if err != nil {
 		http.Error(w, "Tailscale request failed: "+err.Error(), http.StatusBadGateway)
@@ -397,7 +408,7 @@ func (p *localTailscaleProxy) handleProtocolUpgrade(w http.ResponseWriter, resp 
 		_ = upstreamRW.Close()
 		return
 	}
-	defer p.trackTunnel(openTunnel{ordinary, func() {
+	defer p.track(traffic{ordinary, func() {
 		_ = clientConn.Close()
 		_ = upstreamRW.Close()
 	}})()

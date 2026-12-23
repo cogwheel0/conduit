@@ -80,6 +80,8 @@ void main() {
       unawaited(request.response.close());
     });
     router = TailscaleRouter();
+    // Else it goes on asking about a host left without a route.
+    addTearDown(router.reset);
     attach();
     router.setServerOverrides([
       (url: always, routing: ServerTailscaleRouting.always),
@@ -352,6 +354,22 @@ void main() {
     await pumpEventQueue();
     check(container.read(tailscaleReleasesProvider)).equals(1);
     check(router.alwaysRefusalFor(Uri.parse('$always/api'))).isNull();
+  });
+
+  test('a server no longer set to Always lets go what waits for it', () async {
+    final container = ProviderContainer(
+      overrides: [tailscaleRouterProvider.overrideWithValue(router)],
+    );
+    addTearDown(container.dispose);
+    container.listen(tailscaleReleasesProvider, (_, _) {});
+    attach();
+    await refusalOf(get('$always/api'));
+    check(container.read(tailscaleReleasesProvider)).equals(0);
+    router.setServerOverrides([
+      (url: always, routing: ServerTailscaleRouting.never),
+    ]);
+    await pumpEventQueue();
+    check(container.read(tailscaleReleasesProvider)).equals(1);
   });
 
   test('a check of an address about to be saved takes no news from what '

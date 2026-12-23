@@ -41,8 +41,9 @@ final class TailscaleRoutes {
   /// older one changes nothing kept here.
   final Map<String, Object> _newest = {};
 
-  /// The hosts without a route, as [tailscaleHostKey] writes them.
-  Set<String> get without => _without.keys.toSet();
+  /// The wanted hosts without a route, as [tailscaleHostKey] writes them: one
+  /// no longer set to Always waits for none.
+  Set<String> get without => _without.keys.where(isWanted).toSet();
 
   bool lacks(String host) => _without.containsKey(tailscaleHostKey(host));
 

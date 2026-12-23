@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"tailscale.com/net/netx"
-	"tailscale.com/net/tsaddr"
 	"tailscale.com/tsnet"
 )
 
@@ -60,10 +59,8 @@ func (d *tailnetDialer) routes(ctx context.Context, addr string) ([]netip.AddrPo
 	if viaTailnet {
 		routed = append(routed, dst)
 	}
-	_, err = netip.ParseAddr(host)
-	if literal := err == nil; literal || viaTailnet && tsaddr.IsTailscaleIP(dst.Addr()) {
-		// An address, or a device's name, which has one.
-		if len(routed) == 0 {
+	if _, err := netip.ParseAddr(host); err == nil {
+		if !viaTailnet {
 			return nil, errNoTailnetRoute
 		}
 		return routed, nil
