@@ -4525,6 +4525,7 @@
   "accountsSignOutStopsReply": "La déconnexion l'arrêtera.",
   "accountsSwitchAnyway": "Changer quand même",
   "accountsAddressChangeStopsReply": "Modifier l'adresse utilisée l'arrêtera.",
+  "libreChatConnectionChangeStopsReply": "Modifier la façon dont Conduit se connecte à ce serveur l'arrêtera.",
   "accountsAddressChangeAnyway": "Modifier quand même",
   "accountsSignOutAnyway": "Se déconnecter quand même",
   "accountsServerAddresses": "Adresses",

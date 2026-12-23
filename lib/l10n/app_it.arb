@@ -4525,6 +4525,7 @@
   "accountsSignOutStopsReply": "Se esci, verrà interrotta.",
   "accountsSwitchAnyway": "Cambia comunque",
   "accountsAddressChangeStopsReply": "Se modifichi l'indirizzo in uso, verrà interrotta.",
+  "libreChatConnectionChangeStopsReply": "Se modifichi il modo in cui Conduit si collega a questo server, verrà interrotta.",
   "accountsAddressChangeAnyway": "Modifica comunque",
   "accountsSignOutAnyway": "Esci comunque",
   "accountsServerAddresses": "Indirizzi",

@@ -4562,6 +4562,7 @@
   "accountsSignOutStopsReply": "Выход остановит его.",
   "accountsSwitchAnyway": "Всё равно переключиться",
   "accountsAddressChangeStopsReply": "Изменение используемого адреса остановит его.",
+  "libreChatConnectionChangeStopsReply": "Изменение способа подключения Conduit к этому серверу остановит его.",
   "accountsAddressChangeAnyway": "Всё равно изменить",
   "accountsSignOutAnyway": "Всё равно выйти",
   "accountsServerAddresses": "Адреса",

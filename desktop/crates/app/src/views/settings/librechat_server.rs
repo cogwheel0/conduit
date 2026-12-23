@@ -22,17 +22,27 @@ use gpui_kit::{
     WeakEntity, Window, div, px,
 };
 
-use crate::l10n::ActiveL10n as _;
-use crate::shell::sheet::present_sheet;
+use crate::l10n::{ActiveL10n as _, L10n};
+use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::views::forms::form_error;
-use crate::views::settings::server_sheet::reply_spec;
 use crate::views::settings::tailscale::server_routing_row;
 use crate::views::sheet::{self, SheetBody};
 use crate::views::{privacy, words};
 
 /// The sheet's width.
 const WIDTH: f32 = 520.;
+
+/// The sheet asking before another routing stops the reply that arrives.
+fn reply_spec(l10n: &L10n) -> SheetSpec {
+    SheetSpec::new(
+        l10n.accounts_reply_in_progress_title(),
+        l10n.libre_chat_connection_change_stops_reply(),
+        l10n.accounts_address_change_anyway(),
+        l10n.cancel(),
+    )
+    .destructive()
+}
 
 pub struct LibreChatServerSheet {
     stores: Stores,

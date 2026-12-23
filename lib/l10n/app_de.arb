@@ -4525,6 +4525,7 @@
   "accountsSignOutStopsReply": "Das Abmelden bricht sie ab.",
   "accountsSwitchAnyway": "Trotzdem wechseln",
   "accountsAddressChangeStopsReply": "Eine Änderung der verwendeten Adresse bricht sie ab.",
+  "libreChatConnectionChangeStopsReply": "Wenn du änderst, wie Conduit sich mit diesem Server verbindet, wird sie abgebrochen.",
   "accountsAddressChangeAnyway": "Trotzdem ändern",
   "accountsSignOutAnyway": "Trotzdem abmelden",
   "accountsServerAddresses": "Adressen",

@@ -9886,6 +9886,10 @@
   "@accountsAddressChangeStopsReply": {
     "description": "Body of the confirmation shown before saving or removing the server address in use while a reply is still streaming."
   },
+  "libreChatConnectionChangeStopsReply": "Changing how Conduit connects to this server stops it.",
+  "@libreChatConnectionChangeStopsReply": {
+    "description": "Body of the confirmation shown before a LibreChat server's Tailscale routing is changed while a reply from it is still streaming. \"it\" is the reply."
+  },
   "accountsAddressChangeAnyway": "Change Anyway",
   "@accountsAddressChangeAnyway": {
     "description": "Confirms changing or removing the server address in use even though it stops the reply that is still streaming."

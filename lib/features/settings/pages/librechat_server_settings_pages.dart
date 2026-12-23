@@ -252,7 +252,7 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
   Future<bool> _mayStopReply(AppLocalizations l10n) async =>
       await _surface.ask(
         title: l10n.accountsReplyInProgressTitle,
-        message: l10n.accountsAddressChangeStopsReply,
+        message: l10n.libreChatConnectionChangeStopsReply,
         actions: [
           NativeSheetAlertAction(
             'cancel',

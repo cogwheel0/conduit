@@ -4525,6 +4525,7 @@
   "accountsSignOutStopsReply": "Cerrar sesión la detendrá.",
   "accountsSwitchAnyway": "Cambiar de todos modos",
   "accountsAddressChangeStopsReply": "Cambiar la dirección en uso la detendrá.",
+  "libreChatConnectionChangeStopsReply": "Cambiar cómo se conecta Conduit a este servidor la detendrá.",
   "accountsAddressChangeAnyway": "Cambiar de todos modos",
   "accountsSignOutAnyway": "Cerrar sesión de todos modos",
   "accountsServerAddresses": "Direcciones",

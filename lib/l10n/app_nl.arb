@@ -4524,6 +4524,7 @@
   "accountsSignOutStopsReply": "Als je uitlogt, wordt het gestopt.",
   "accountsSwitchAnyway": "Toch wisselen",
   "accountsAddressChangeStopsReply": "Als je het gebruikte adres wijzigt, wordt het gestopt.",
+  "libreChatConnectionChangeStopsReply": "Als je wijzigt hoe Conduit verbinding maakt met deze server, wordt het gestopt.",
   "accountsAddressChangeAnyway": "Toch wijzigen",
   "accountsSignOutAnyway": "Toch uitloggen",
   "accountsServerAddresses": "Adressen",
