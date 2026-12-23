@@ -375,6 +375,7 @@ Future<bool> resendEditedUserMessage(
       backendPrepared: true,
       mayBeHeld: false,
     );
+    requireEditTaken(ref, cut);
     return true;
   } catch (error) {
     recoverFailedChatSend(ref, error, pendingSend);

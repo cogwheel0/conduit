@@ -816,7 +816,7 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesPreviousUserContent: neverSent ? null : original.content,
       hermesPromptNeverSent: neverSent,
     );
-    _requireReplayTaken(ref, optimisticMessages);
+    requireEditTaken(ref, optimisticMessages);
     await forgetReplacedHermesStoredContent(ref, messageId: messageId);
   } catch (_) {
     // Editing is a branch operation, but the original branch must remain

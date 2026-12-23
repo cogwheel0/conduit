@@ -1016,6 +1016,43 @@ void main() {
           .deepEquals([question, answer]);
     });
 
+    // Its send ends without an error, as the replays above do.
+    test('an edit in a chat Hermes only answers in, that gives up as well, '
+        'shows the chat as it was, and says so', () async {
+      final (:container, :hydration) = loading();
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              Conversation(
+                id: 'chat-mixed',
+                title: 'Week',
+                createdAt: DateTime.utc(2026, 11, 2),
+                updatedAt: DateTime.utc(2026, 11, 2),
+                messages: [question, answer],
+              ),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+      container.read(chatMessagesProvider.notifier).setMessages([
+        question,
+        answer,
+      ]);
+      (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
+          true;
+      hydration.complete();
+
+      await check(
+        resendEditedUserMessage(
+          container,
+          messageId: 'q1',
+          newText: 'Plan the month',
+        ),
+      ).throws<StateError>();
+      check(container.read(chatMessagesProvider))
+          .deepEquals([question, answer]);
+    });
+
     test('an edit leaves the other chat alone', () async {
       final (:container, :hydration) = loading();
       final editing = resendEditedUserMessage(

@@ -155,6 +155,8 @@ void main() {
       timestamp: now,
     );
     await storeChat('server-chat', answer: 'Hello');
+    // The page is open, and takes the stored copy before the regeneration.
+    c.listen(chatMessagesProvider, (_, _) {});
     c
         .read(activeConversationProvider.notifier)
         .set(
@@ -170,13 +172,15 @@ void main() {
           ),
         );
     await settle();
+    final stored = c.read(chatMessagesProvider).last;
+    expect(stored.metadata?['parentId'], 'q1');
 
     // No server to send to: the regeneration archives the answer, then
     // gives up before it has one to replace it.
     try {
       await c.read(regenerateLastMessageProvider)();
     } catch (_) {}
-    expect(c.read(chatMessagesProvider).last, answer);
+    expect(c.read(chatMessagesProvider).last, stored);
 
     // Another device answered again meanwhile.
     await storeChat('server-chat', answer: 'Hello again', updatedAt: 2);

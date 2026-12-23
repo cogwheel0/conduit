@@ -153,11 +153,11 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
   };
 }
 
-/// Throws when an edit's replay gave up without an error: the page still shows
-/// just [cut], and no answer to it.
-void _requireReplayTaken(dynamic ref, List<ChatMessage> cut) {
+/// Throws when an edit's send ended without an error and without a message: the
+/// page still shows just [cut], what was left before the edit.
+void requireEditTaken(dynamic ref, List<ChatMessage> cut) {
   if (!identical(ref.read(chatMessagesProvider), cut)) return;
-  throw StateError('The Hermes connection is changing. Try again.');
+  throw StateError('The edit was not sent. Try again.');
 }
 
 /// The newest assistant still streaming among the answers that end [messages].
