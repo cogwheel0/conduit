@@ -3,6 +3,8 @@ library;
 
 import 'dart:io';
 
+import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -92,6 +94,40 @@ void main() {
         ),
         reason: url,
       );
+    }
+  });
+
+  test('an edit at the server\'s other address answers that address, and '
+      'keeps the cookie stored there only when it names no headers', () async {
+    const lan = 'http://10.0.0.2:3000';
+    final storage = runtime.container.read(optimizedStorageServiceProvider);
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    final saved = registry.server(registry.account(account)!.serverId)!;
+    await storage.saveServer(
+      OpenWebUiServer(
+        id: saved.id,
+        name: saved.name,
+        endpoints: [
+          ...saved.endpoints,
+          OpenWebUiEndpoint(id: 'lan', url: lan),
+        ],
+      ),
+    );
+    for (final (headers, names) in [
+      (const {'Cookie': 'proxy=lan'}, ['Cookie']),
+      (null, ['Cookie']),
+      (const <String, String>{}, <String>[]),
+    ]) {
+      final summary = await servers.update(
+        ServerDraft(
+          id: account,
+          name: 'Fake',
+          url: lan,
+          customHeaders: headers,
+        ),
+      );
+      expect(summary.url, lan);
+      expect(summary.customHeaderNames, names, reason: '$headers');
     }
   });
 
