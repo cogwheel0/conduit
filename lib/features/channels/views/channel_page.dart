@@ -49,6 +49,7 @@ import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/channel_socket_handler.dart';
+import '../utils/channel_attachments.dart';
 import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import '../widgets/channel_app_content.dart';
@@ -619,7 +620,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           return;
         }
         attachmentSizes[attachment] = fileSize;
-        if (!_validateChannelAttachmentSize(fileSize, 20)) {
+        if (!validateChannelAttachmentSize(fileSize, 20)) {
           if (!mounted ||
               !_ownsChannelOperation(
                 api,
@@ -649,7 +650,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           return;
         }
         final fileSize = attachmentSizes[attachment]!;
-        final contentType = _contentTypeForChannelAttachment(attachment);
+        final contentType = contentTypeForChannelAttachment(attachment);
         final fileId = await api.uploadFile(
           attachment.file.path,
           attachment.displayName,
@@ -750,33 +751,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         setState(() => _isSending = false);
       }
     }
-  }
-
-  bool _validateChannelAttachmentSize(int fileSize, int maxSizeMB) {
-    final maxSizeBytes = maxSizeMB * 1024 * 1024;
-    return fileSize <= maxSizeBytes;
-  }
-
-  String? _contentTypeForChannelAttachment(LocalAttachment attachment) {
-    return switch (attachment.extension) {
-      '.jpg' || '.jpeg' => 'image/jpeg',
-      '.png' => 'image/png',
-      '.gif' => 'image/gif',
-      '.webp' => 'image/webp',
-      '.heic' => 'image/heic',
-      '.heif' => 'image/heif',
-      '.bmp' => 'image/bmp',
-      '.pdf' => 'application/pdf',
-      '.txt' => 'text/plain',
-      '.md' => 'text/markdown',
-      '.csv' => 'text/csv',
-      '.json' => 'application/json',
-      '.mp4' => 'video/mp4',
-      '.mov' => 'video/quicktime',
-      '.mp3' => 'audio/mpeg',
-      '.wav' => 'audio/wav',
-      _ => null,
-    };
   }
 
   // ---------------------------------------------------------------------------
@@ -1097,6 +1071,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     final operationGeneration = _operationGeneration;
+    final l10n = AppLocalizations.of(context)!;
     final result = await showEditChannelFormDialog(
       context,
       channel: channel,
@@ -1142,6 +1117,17 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         error: e,
         stackTrace: s,
       );
+      if (!mounted ||
+          !_ownsChannelOperation(
+            api,
+            authSessionEpoch,
+            channelId,
+            operationGeneration,
+          ) ||
+          !_isChannelShown(channelId)) {
+        return;
+      }
+      AdaptiveSnackBar.show(context, message: l10n.errorMessage);
     }
   }
 
