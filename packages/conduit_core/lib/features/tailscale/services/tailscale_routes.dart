@@ -37,9 +37,12 @@ final class TailscaleRoutes {
 
   final Map<String, ({String host, int port})> _without = {};
 
-  /// The newest question about each host still unanswered: an answer to an
-  /// older one changes nothing kept here.
-  final Map<String, Object> _newest = {};
+  /// Counts the questions, and names the newest one answered about each host:
+  /// an answer to an older one changes nothing kept here, nor does one asked
+  /// before [_clearedAt].
+  int _asked = 0;
+  int _clearedAt = 0;
+  final Map<String, int> _answered = {};
 
   /// The wanted hosts without a route, as [tailscaleHostKey] writes them: one
   /// no longer set to Always waits for none.
@@ -49,19 +52,18 @@ final class TailscaleRoutes {
 
   Future<TailscaleRouteAnswer> ask(String host, int port) async {
     final key = tailscaleHostKey(host);
-    final question = _newest[key] = Object();
+    final question = ++_asked;
     final answer =
         await askNode?.call(host, port) ?? TailscaleRouteAnswer.unknown;
-    if (!identical(_newest[key], question)) return answer;
-    _newest.remove(key);
     final known = _without.containsKey(key);
-    switch (answer) {
-      case TailscaleRouteAnswer.none:
+    if (answer != TailscaleRouteAnswer.unknown &&
+        question > (_answered[key] ?? _clearedAt)) {
+      _answered[key] = question;
+      if (answer == TailscaleRouteAnswer.none) {
         _without[key] = (host: host, port: port);
-      case TailscaleRouteAnswer.tailnet:
+      } else {
         _without.remove(key);
-      case TailscaleRouteAnswer.unknown:
-        break;
+      }
     }
     if (_without.isEmpty) {
       _asksAgain?.cancel();
@@ -87,7 +89,8 @@ final class TailscaleRoutes {
   void clear() {
     _asksAgain?.cancel();
     _asksAgain = null;
-    _newest.clear();
+    _answered.clear();
+    _clearedAt = _asked;
     _without.clear();
   }
 }

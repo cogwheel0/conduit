@@ -82,7 +82,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
   Future<void>? _starting;
   bool _disposed = false;
 
-  Set<String>? _tailnetOnlyHosts;
+  Map<String, bool>? _tailnetOnlyHosts;
   final Map<int, Completer<TailscaleRouteAnswer>> _routeQuestions = {};
   int _nextRouteQuestion = 0;
 
@@ -176,7 +176,7 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
   }
 
   @override
-  void setTailnetOnlyHosts(Set<String>? hosts) {
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {
     _tailnetOnlyHosts = hosts;
     if (_handle != 0) _bindings?.setTailnetOnly(_handle, hosts);
   }
@@ -451,9 +451,9 @@ final class _TailscaleNativeBindings {
     }
   }
 
-  /// Runs on the caller's isolate: it stores the list and returns.
-  void setTailnetOnly(int handle, Set<String>? hosts) {
-    final json = jsonEncode(hosts?.toList()).toNativeUtf8();
+  /// Runs on the caller's isolate: it waits for nothing.
+  void setTailnetOnly(int handle, Map<String, bool>? hosts) {
+    final json = jsonEncode(hosts).toNativeUtf8();
     try {
       _setTailnetOnly(handle, json);
     } finally {

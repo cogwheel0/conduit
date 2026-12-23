@@ -125,9 +125,10 @@ func conduit_ts_check_route(handle C.int64_t, id C.int64_t, addr *C.char) C.int3
 	return 1
 }
 
-// conduit_ts_set_tailnet_only names the hosts (a JSON list) the proxy reaches
-// over the tailnet or not at all, whoever asks; null is every host, as
-// before the first call. It stores them and returns.
+// conduit_ts_set_tailnet_only names the hosts the proxy reaches over the
+// tailnet or not at all, whoever asks: a JSON object, true for a host whose
+// server is saved, which ends what runs to it over the device's own network;
+// null is every host, as before the first call.
 //
 //export conduit_ts_set_tailnet_only
 func conduit_ts_set_tailnet_only(handle C.int64_t, hostsJSON *C.char) {
@@ -137,7 +138,7 @@ func conduit_ts_set_tailnet_only(handle C.int64_t, hostsJSON *C.char) {
 	if node == nil {
 		return
 	}
-	var hosts []string
+	var hosts map[string]bool
 	if hostsJSON != nil {
 		if err := json.Unmarshal([]byte(C.GoString(hostsJSON)), &hosts); err != nil {
 			hosts = nil

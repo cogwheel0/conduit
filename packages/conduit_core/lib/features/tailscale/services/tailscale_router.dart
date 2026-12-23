@@ -82,7 +82,7 @@ final class TailscaleRouter {
 
   /// Tells the node's proxy the hosts it reaches over the tailnet or not at
   /// all, whoever asks; null for every host.
-  void Function(Set<String>? hosts)? _tellTailnetOnly;
+  void Function(Map<String, bool>? hosts)? _tellTailnetOnly;
 
   /// The node [askNode] asks for routes, and [tellTailnetOnly] tells the
   /// hosts of servers set to Always. A web view's requests carry one set of
@@ -90,7 +90,7 @@ final class TailscaleRouter {
   void attachNode({
     required Future<TailscaleRouteAnswer> Function(String host, int port)
     askNode,
-    required void Function(Set<String>? hosts) tellTailnetOnly,
+    required void Function(Map<String, bool>? hosts) tellTailnetOnly,
   }) {
     _routes.askNode = askNode;
     _tellTailnetOnly = tellTailnetOnly;
@@ -100,7 +100,14 @@ final class TailscaleRouter {
   /// Before a rule that sends a web view to the node names them. A list still
   /// loading that holds none is no reason to name every host: an Automatic
   /// server's request may leave over the ordinary network.
-  void _tellHosts() => _tellTailnetOnly?.call(_heldBack ? null : alwaysHosts);
+  void _tellHosts() => _tellTailnetOnly?.call(
+    _heldBack
+        ? null
+        : {
+            for (final host in alwaysHosts)
+              host: _hostOverrides[host] == ServerTailscaleRouting.always,
+          },
+  );
 
   /// The hosts of servers set to Always the node last had no route to.
   Set<String> get hostsWithoutRoute => _routes.without;
@@ -416,6 +423,8 @@ final class TailscaleRouter {
     _peerAddresses = const <String>{};
     _routes.clear();
     _tellHosts();
+    _routes.askNode = null;
+    _tellTailnetOnly = null;
   }
 
   /// Why a request to [uri] naming [routing] is refused now, when that is

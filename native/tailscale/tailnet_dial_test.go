@@ -127,6 +127,26 @@ func TestTailnetDialerTriesEveryRoutedAddress(t *testing.T) {
 	}
 }
 
+// A device's short name may also be another machine's in a search domain,
+// which the lookup answers with. Only the device is meant, up or not.
+func TestTailnetDialerReachesNoOtherMachineOfTheName(t *testing.T) {
+	connected := []string{}
+	d := newTestTailnetDialer(&connected)
+	d.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("10.77.0.7")}, nil
+	}
+	connect := d.connect
+	d.connect = func(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
+		if dst.Addr() == netip.MustParseAddr("100.64.0.7") {
+			return nil, errors.New("the device is off")
+		}
+		return connect(ctx, dst)
+	}
+	if _, err := d.dial(context.Background(), "tcp", "nas:80"); err == nil || len(connected) > 0 {
+		t.Fatalf("err %v, connected %v; want an error and nothing", err, connected)
+	}
+}
+
 // The other addresses are a bonus: a routed first one is enough.
 func TestTailnetDialerNeedsNoSecondLookup(t *testing.T) {
 	connected := []string{}
@@ -225,16 +245,17 @@ func TestProxyKeepsAlwaysRequestsOnTheTailnet(t *testing.T) {
 
 	for _, step := range []struct {
 		name     string
-		hosts    []string
+		hosts    map[string]bool
 		username string
 		host     string
 		want     string
 	}{
 		{"any host, before the servers are known", nil, proxy.username, "other.example", "tailnet"},
-		{"another host", []string{"always.example"}, proxy.username, "other.example", "ordinary"},
-		{"another host, asked for by a server set to Always", []string{}, proxy.tailnetUsername, "other.example", "tailnet"},
-		{"the host of a server set to Always", []string{"always.example"}, proxy.username, "Always.example.", "tailnet"},
-		{"the same host once it is no longer", []string{}, proxy.username, "always.example", "ordinary"},
+		{"another host", map[string]bool{"always.example": true}, proxy.username, "other.example", "ordinary"},
+		{"another host, asked for by a server set to Always", map[string]bool{}, proxy.tailnetUsername, "other.example", "tailnet"},
+		{"the host of a server set to Always", map[string]bool{"always.example": true}, proxy.username, "Always.example.", "tailnet"},
+		{"the host of one being signed in to", map[string]bool{"always.example": false}, proxy.username, "always.example", "tailnet"},
+		{"the same host once it is no longer", map[string]bool{}, proxy.username, "always.example", "ordinary"},
 	} {
 		proxy.setTailnetOnly(step.hosts)
 		if got := plain(step.username, step.host); got != step.want {

@@ -33,7 +33,7 @@ void main() {
   late List<String> reached;
 
   /// What the router told the node to keep on the tailnet, last.
-  late Set<String>? told;
+  late Map<String, bool>? told;
 
   TailscaleStatus status({List<String> subnetRoutes = const []}) =>
       TailscaleStatus(
@@ -49,9 +49,10 @@ void main() {
     status: status(subnetRoutes: subnetRoutes),
   );
 
-  void attach() => router.attachNode(
+  void attach({bool untold = false}) => router.attachNode(
     askNode: (host, port) async {
       asked.add('$host:$port');
+      if (untold) return TailscaleRouteAnswer.unknown;
       return without.contains(host)
           ? TailscaleRouteAnswer.none
           : TailscaleRouteAnswer.tailnet;
@@ -187,14 +188,17 @@ void main() {
 
   test('tells the node the hosts web views may reach over the tailnet only',
       () {
-    check(told).isNotNull().deepEquals({'always.example'});
+    check(told).isNotNull().deepEquals({'always.example': true});
     final letGo = router.holdDraft(
       'https://draft.example',
       ServerTailscaleRouting.always,
     );
-    check(told).isNotNull().deepEquals({'always.example', 'draft.example'});
+    // A draft ends nothing that runs.
+    check(told)
+        .isNotNull()
+        .deepEquals({'always.example': true, 'draft.example': false});
     letGo();
-    check(told).isNotNull().deepEquals({'always.example'});
+    check(told).isNotNull().deepEquals({'always.example': true});
     // Every host, while a list that may hold a server set to Always is unread.
     router.setServerOverrides(const [], heldBack: true);
     check(told).isNull();
@@ -207,7 +211,7 @@ void main() {
     router.setServerOverrides([
       (url: always, routing: ServerTailscaleRouting.always),
     ], complete: false);
-    check(told).isNotNull().deepEquals({'always.example'});
+    check(told).isNotNull().deepEquals({'always.example': true});
     router.setServerOverrides(const []);
     check(told).isNotNull().isEmpty();
   });
@@ -279,6 +283,12 @@ void main() {
       time.flushMicrotasks();
       check(router.hostsWithoutRoute).deepEquals({'always.example'});
       changes = 0;
+      // A check that cannot be answered does not stop the asking.
+      attach(untold: true);
+      time.elapse(const Duration(seconds: 20));
+      check(router.hostsWithoutRoute).deepEquals({'always.example'});
+      attach();
+      asked.removeRange(1, asked.length);
       time.elapse(const Duration(seconds: 10));
       check(asked).length.equals(2);
       check(changes).equals(0);
@@ -325,10 +335,19 @@ void main() {
     answers[0].complete(TailscaleRouteAnswer.none);
     check(await first).equals(TailscaleRouteAnswer.none);
     check(router.hostsWithoutRoute).isEmpty();
+    // One that could not be told is no answer: the refusal before it stands,
+    // and is asked about again.
+    final refused = router.askForRoute(uri);
+    final untold = router.askForRoute(uri);
+    answers[2].complete(TailscaleRouteAnswer.none);
+    await refused;
+    answers[3].complete(TailscaleRouteAnswer.unknown);
+    await untold;
+    check(router.hostsWithoutRoute).deepEquals({'always.example'});
     // Nor once the router has let go of everything.
     final late = router.askForRoute(uri);
     router.reset();
-    answers[2].complete(TailscaleRouteAnswer.none);
+    answers[4].complete(TailscaleRouteAnswer.none);
     await late;
     check(router.hostsWithoutRoute).isEmpty();
   });

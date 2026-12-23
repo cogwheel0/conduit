@@ -68,7 +68,9 @@ abstract interface class TailscaleRuntimePort {
   /// Names the [hosts] the node's proxy reaches over the tailnet or not at
   /// all, whatever a request to them says; null is every host. Holds for
   /// every node started after it too. Until it is called, it is every host.
-  void setTailnetOnlyHosts(Set<String>? hosts);
+  /// What still runs to a host over the ordinary network ends if it is true,
+  /// a saved server's, and not while its server is only being signed in to.
+  void setTailnetOnlyHosts(Map<String, bool>? hosts);
 
   Future<void> logout();
 
@@ -100,7 +102,7 @@ final class UnavailableTailscaleRuntime implements TailscaleRuntimePort {
       TailscaleRouteAnswer.unknown;
 
   @override
-  void setTailnetOnlyHosts(Set<String>? hosts) {}
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
 
   @override
   Future<void> logout() async {}

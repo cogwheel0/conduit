@@ -61,7 +61,8 @@ type traffic struct {
 }
 
 // tailnetOnlyHosts are the hosts of servers set to Always use Tailscale, for
-// web views: they carry one set of credentials for every host. every is for
+// web views: they carry one set of credentials for every host. A host is
+// false while its server is only being signed in to, not saved. every is for
 // while those servers are not known.
 type tailnetOnlyHosts struct {
 	every bool
@@ -170,7 +171,7 @@ func (p *localTailscaleProxy) Close() error {
 // already would have. The returned func forgets it.
 func (p *localTailscaleProxy) track(t traffic) (untrack func()) {
 	p.trafficMu.Lock()
-	if p.closed || p.tailnetOnly.Load().names(t.ordinary) {
+	if p.closed || p.tailnetOnly.Load().saved(t.ordinary) {
 		p.trafficMu.Unlock()
 		t.end()
 		return func() {}
@@ -214,27 +215,29 @@ func (p *localTailscaleProxy) authorize(r *http.Request) (authorized, tailnetOnl
 }
 
 // setTailnetOnly replaces the hosts reached only over the tailnet; nil is
-// every host. What is under way over the device's own network to a host now
-// named is ended. For every host nothing is: it was let out while the servers
-// were known, and they are read again too often to cut it each time.
-func (p *localTailscaleProxy) setTailnetOnly(hosts []string) {
+// every host. What is under way over the device's own network to a saved one
+// is ended. For every host nothing is: it was let out while the servers were
+// known, and they are read again too often to cut it each time.
+func (p *localTailscaleProxy) setTailnetOnly(hosts map[string]bool) {
 	only := &tailnetOnlyHosts{every: hosts == nil, hosts: map[string]bool{}}
-	for _, host := range hosts {
-		only.hosts[hostKey(host)] = true
+	for host, saved := range hosts {
+		key := hostKey(host)
+		only.hosts[key] = only.hosts[key] || saved
 	}
 	p.tailnetOnly.Store(only)
 
-	var ended []func()
+	// Under the lock, so none is ended once it is over and its connection
+	// serves another request.
 	p.trafficMu.Lock()
 	for id, t := range p.underWay {
-		if only.names(t.ordinary) {
-			ended = append(ended, t.end)
+		if only.saved(t.ordinary) {
+			t.end()
 			delete(p.underWay, id)
 		}
 	}
 	p.trafficMu.Unlock()
-	for _, end := range ended {
-		end()
+	if len(hosts) > 0 {
+		p.transport.CloseIdleConnections()
 	}
 }
 
@@ -242,15 +245,22 @@ func (p *localTailscaleProxy) setTailnetOnly(hosts []string) {
 // setTailnetOnly named.
 func (p *localTailscaleProxy) staysOnTailnet(addr string) bool {
 	only := p.tailnetOnly.Load()
-	return only.every || only.names(addr)
+	_, named := only.hosts[addrKey(addr)]
+	return only.every || named
 }
 
-// names reports whether the host of addr (host or host:port) is listed.
-func (only *tailnetOnlyHosts) names(addr string) bool {
+// saved reports whether addr (host or host:port) is at the host of a saved
+// server.
+func (only *tailnetOnlyHosts) saved(addr string) bool {
+	return only.hosts[addrKey(addr)]
+}
+
+// addrKey is the hostKey of addr (host or host:port).
+func addrKey(addr string) string {
 	if host, _, err := net.SplitHostPort(addr); err == nil {
 		addr = host
 	}
-	return only.hosts[hostKey(addr)]
+	return hostKey(addr)
 }
 
 // hostKey is host in one spelling: lower case, no root dot, no brackets, an
@@ -333,7 +343,11 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request,
 	if tailnetOnly || p.staysOnTailnet(outReq.URL.Host) {
 		transport, ordinary = p.tailnetTransport, ""
 	}
-	defer p.track(traffic{ordinary, cancel})()
+	defer p.track(traffic{ordinary, func() {
+		cancel()
+		// A client that stopped reading would hold the response open.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now())
+	}})()
 	resp, err := transport.RoundTrip(outReq)
 	if err != nil {
 		http.Error(w, "Tailscale request failed: "+err.Error(), http.StatusBadGateway)

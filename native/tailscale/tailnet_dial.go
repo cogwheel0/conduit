@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -78,6 +79,11 @@ func (d *tailnetDialer) routes(ctx context.Context, addr string) ([]netip.AddrPo
 			return routed, nil
 		}
 		return nil, noRouteIfNotFound(err)
+	}
+	if !slices.ContainsFunc(ips, func(ip netip.Addr) bool { return ip.Unmap() == dst.Addr().Unmap() }) {
+		// Another answer: a device's short name may be another machine's in a
+		// search domain. The one planned is meant, up or not.
+		ips = nil
 	}
 	var unplanned error
 	for _, ip := range ips {

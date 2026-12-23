@@ -73,7 +73,7 @@ final class _TestTailscaleRuntime implements TailscaleRuntimePort {
       TailscaleRouteAnswer.tailnet;
 
   @override
-  void setTailnetOnlyHosts(Set<String>? hosts) {}
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
 
   @override
   Future<void> logout() async {}

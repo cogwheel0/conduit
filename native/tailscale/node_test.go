@@ -37,7 +37,7 @@ func newProxyDialing(dial dialContextFunc) (*localTailscaleProxy, error) {
 		return nil, errNoTailnetRoute
 	})
 	if err == nil {
-		proxy.setTailnetOnly([]string{})
+		proxy.setTailnetOnly(map[string]bool{})
 	}
 	return proxy, err
 }
