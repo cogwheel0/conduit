@@ -390,7 +390,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
       };
       final running =
           (heldAnswers[message.id]?.isStreaming == true &&
-              (!_headlessAssistantLanded(message) ||
+              (!answerLanded(message) ||
                   unfinished.contains(message.id))) ||
           message.versions.any(
             (version) =>
@@ -471,6 +471,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
 
     final needsCleanup = _shouldCleanupStreamingFromServer(serverMessages);
 
+    _heldOffMessages = null;
     _clearStreamingBuffer();
     _streamingSyncTimer?.cancel();
     _streamingSyncTimer = null;

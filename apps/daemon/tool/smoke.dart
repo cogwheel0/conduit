@@ -1,6 +1,6 @@
 // Smoke-tests a built conduitd the way the desktop app drives it.
 //
-//   dart run tool/smoke.dart build/cli/macos_arm64/bundle/bin/conduitd
+//   dart tool/smoke.dart build/cli/macos_arm64/bundle/bin/conduitd
 //
 // 1. `--version` prints the daemon and protocol versions as JSON.
 // 2. Given a bootstrap line on stdin, it prints `{"ready":true,"port":N}`.
@@ -35,7 +35,7 @@ import '../../../packages/conduit_services/test/support/local_owui.dart';
 
 Future<void> main(List<String> args) async {
   if (args.length != 1) {
-    stderr.writeln('usage: dart run tool/smoke.dart <path to conduitd>');
+    stderr.writeln('usage: dart tool/smoke.dart <path to conduitd>');
     exit(64);
   }
   final binary = args.single;

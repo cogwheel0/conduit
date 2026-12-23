@@ -631,9 +631,7 @@ class DirectConnectionProfilesController
       );
       rethrow;
     }
-    final persistedProfile = persisted
-        .where((item) => item.id == profile.id)
-        .single;
+    final persistedProfile = persisted.singleWhere((p) => p.id == profile.id);
     final transportChanged =
         previous != null && _transportChanged(previous, persistedProfile);
     if (transportChanged) {
@@ -2747,6 +2745,7 @@ int _profileSignature(DirectConnectionProfile profile) => Object.hashAll([
   profile.mtlsCertificateChainPem,
   profile.mtlsPrivateKeyPem,
   profile.mtlsPrivateKeyPassword,
+  profile.tailscaleRouting,
 ]);
 
 bool _transportChanged(

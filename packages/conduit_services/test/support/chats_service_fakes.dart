@@ -116,6 +116,59 @@ final class NotingOwuiApi extends ApiService {
     toggles.add('pin $id');
   }
 
+  /// Runs while the server reads tags.
+  void Function()? whileReadingTags;
+
+  @override
+  Future<List<Map<String, dynamic>>> getAllChatTags() async {
+    whileReadingTags?.call();
+    toggles.add('read all tags');
+    return const [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getChatTags(String chatId) async {
+    whileReadingTags?.call();
+    toggles.add('read tags $chatId');
+    return const [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> addChatTag(
+    String chatId,
+    String name, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    toggles.add('tag $chatId');
+    return [
+      {'id': name, 'name': name},
+    ];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> removeChatTag(
+    String chatId,
+    String name,
+  ) async {
+    toggles.add('untag $chatId');
+    return const [];
+  }
+
+  @override
+  Future<Map<String, dynamic>> createFolder({
+    ApiAuthSnapshot? authSnapshot,
+    required String name,
+    String? parentId,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+  }) async {
+    toggles.add('new folder $name');
+    return {'id': 'made', 'name': name, 'parent_id': parentId};
+  }
+
+  @override
+  Future<void> deleteConversation(String id) async => toggles.add('delete $id');
+
   @override
   Future<void> moveConversationToFolder(String id, String? folderId) async =>
       toggles.add('move $id');

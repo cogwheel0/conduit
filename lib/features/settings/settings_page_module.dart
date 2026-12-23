@@ -10,7 +10,6 @@ import 'pages/hermes_mcp_settings_pages.dart';
 import 'pages/hermes_settings_pages.dart';
 import 'pages/labs_settings_pages.dart';
 import 'pages/librechat_memory_settings_pages.dart';
-import 'pages/librechat_server_settings_pages.dart';
 import 'pages/personal_connection_settings_pages.dart';
 import 'pages/push_settings_pages.dart';
 import 'pages/scheduled_task_settings_pages.dart';
@@ -52,7 +51,6 @@ final settingsPageModulesProvider = Provider<List<SettingsPageModule>>(
   (ref) => [
     WebhookSettingsPages(ref),
     LibreChatMemorySettingsPages(ref),
-    LibreChatServerSettingsPages(ref),
     ServerAddressSettingsPages(ref),
     ChatDataSettingsPages(ref),
     DirectConnectionSettingsPages(ref),

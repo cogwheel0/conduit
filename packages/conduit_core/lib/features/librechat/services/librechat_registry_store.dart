@@ -57,14 +57,17 @@ final class LibreChatRegistryStore {
   }
 
   /// Applies [change] to the saved registry and saves the result, one change
-  /// at a time. One that only removes accounts is saved even when the Always
-  /// marker cannot be raised: a sign-out has cleared the session by then, and
-  /// must not leave the account behind.
+  /// at a time. A null result is a change refused: nothing is written, so an
+  /// account that could not be read stays saved. One that only removes
+  /// accounts is saved even when the Always marker cannot be raised: a
+  /// sign-out has cleared the session by then, and must not leave the account
+  /// behind.
   Future<LibreChatRegistry> update(
-    LibreChatRegistry Function(LibreChatRegistry current) change,
+    LibreChatRegistry? Function(LibreChatRegistry current) change,
   ) => _lock.synchronized(() async {
     final current = await _read();
     final next = change(current);
+    if (next == null) return current;
     final raw = jsonEncode(next.toJson());
     await SavedServersAlwaysMarker.storing(
       SavedServerList.libreChat,

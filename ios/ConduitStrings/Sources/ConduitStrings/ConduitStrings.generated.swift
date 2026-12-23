@@ -127,6 +127,7 @@ extension ConduitStrings {
         "readOnly": .text("Jen pro čtení"),
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otevřít na běžné stránce chatu"),
+        "chatBackendModelUnavailable": .text("Tento model už není k dispozici. Vyberte jiný model a zkuste to znovu."),
         "nativeChatPageSelectText": .text("Vybrat text"),
         "nativeChatPageFormula": .text("Vzorec"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -229,6 +230,7 @@ extension ConduitStrings {
         "channelSendError": .text("Zprávu se nepodařilo odeslat"),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení."),
+        "tailscaleAlwaysNoRoute": .text("Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
         "tetherRelayInterrupted": .text("Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte."),
         "tetherRelayUnavailable": .text("Vaše zařízení teď není přes Tether dostupné. Zkontrolujte, že v něm Tether běží."),
         "tetherRelayBusy": .text("Vaše zařízení přes Tether zpracovává jiné požadavky. Zkuste to znovu, až skončí."),
@@ -617,6 +619,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje příliš mnoho PDF nebo příliš dlouhá PDF. Začněte nový chat a přiložte ta, která ještě potřebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
         "fileRefusalNotRegenerated": .text("Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory."),
+        "chatStatusSearchingKnowledge": .format("Hledání ve znalostech: „%1$@“"),
+        "chatStatusSearching": .text("Vyhledávání"),
+        "chatStatusQuerying": .text("Dotazování"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenalezeny žádné zdroje", .one: "Nalezen %1$ld zdroj", .few: "Nalezeny %1$ld zdroje", .other: "Nalezeno %1$ld zdrojů"])]),
+        "chatStatusProcessing": .text("Zpracování"),
       ])
     case "de":
       return (.oneOther, [
@@ -734,6 +741,7 @@ extension ConduitStrings {
         "readOnly": .text("Schreibgeschützt"),
         "temporaryChat": .text("Temporärer Chat"),
         "nativeChatPageStepAside": .text("In der normalen Chatseite öffnen"),
+        "chatBackendModelUnavailable": .text("Dieses Modell ist nicht mehr verfügbar. Wähle ein anderes Modell und versuche es dann erneut."),
         "nativeChatPageSelectText": .text("Text auswählen"),
         "nativeChatPageFormula": .text("Formel"),
         "nativeChatPageDiagram": .text("Diagramm"),
@@ -836,6 +844,7 @@ extension ConduitStrings {
         "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
         "tailscaleAlwaysNotConnected": .text("Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden."),
         "tailscaleAlwaysNotInBuild": .text("Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist."),
+        "tailscaleAlwaysNoRoute": .text("Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse."),
         "tetherRelayInterrupted": .text("Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst."),
         "tetherRelayUnavailable": .text("Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft."),
         "tetherRelayBusy": .text("Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind."),
@@ -1224,6 +1233,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst."),
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
         "fileRefusalNotRegenerated": .text("Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut."),
+        "chatStatusSearchingKnowledge": .format("Wissen wird nach „%1$@“ durchsucht"),
+        "chatStatusSearching": .text("Suche läuft"),
+        "chatStatusQuerying": .text("Abfrage läuft"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Keine Quellen gefunden", .one: "%1$ld Quelle abgerufen", .other: "%1$ld Quellen abgerufen"])]),
+        "chatStatusProcessing": .text("Wird verarbeitet"),
       ])
     case "es":
       return (.oneManyOther, [
@@ -1341,6 +1355,7 @@ extension ConduitStrings {
         "readOnly": .text("Solo lectura"),
         "temporaryChat": .text("Chat temporal"),
         "nativeChatPageStepAside": .text("Abrir en la página de chat estándar"),
+        "chatBackendModelUnavailable": .text("Este modelo ya no está disponible. Elige otro modelo y vuelve a intentarlo."),
         "nativeChatPageSelectText": .text("Seleccionar texto"),
         "nativeChatPageFormula": .text("Fórmula"),
         "nativeChatPageDiagram": .text("Diagrama"),
@@ -1443,6 +1458,7 @@ extension ConduitStrings {
         "channelSendError": .text("No se pudo enviar el mensaje"),
         "tailscaleAlwaysNotConnected": .text("Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado."),
         "tailscaleAlwaysNotInBuild": .text("Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación."),
+        "tailscaleAlwaysNoRoute": .text("Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección."),
         "tetherRelayInterrupted": .text("Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo."),
         "tetherRelayUnavailable": .text("Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él."),
         "tetherRelayBusy": .text("Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen."),
@@ -1831,6 +1847,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites."),
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
         "fileRefusalNotRegenerated": .text("Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos."),
+        "chatStatusSearchingKnowledge": .format("Buscando «%1$@» en Conocimiento"),
+        "chatStatusSearching": .text("Buscando"),
+        "chatStatusQuerying": .text("Consultando"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No se encontraron fuentes", .one: "Se obtuvo %1$ld fuente", .other: "Se obtuvieron %1$ld fuentes"])]),
+        "chatStatusProcessing": .text("Procesando"),
       ])
     case "fr":
       return (.french, [
@@ -1948,6 +1969,7 @@ extension ConduitStrings {
         "readOnly": .text("Lecture seule"),
         "temporaryChat": .text("Chat temporaire"),
         "nativeChatPageStepAside": .text("Ouvrir dans la page de discussion standard"),
+        "chatBackendModelUnavailable": .text("Ce modèle n'est plus disponible. Choisissez un autre modèle, puis réessayez."),
         "nativeChatPageSelectText": .text("Sélectionner le texte"),
         "nativeChatPageFormula": .text("Formule"),
         "nativeChatPageDiagram": .text("Diagramme"),
@@ -2050,6 +2072,7 @@ extension ConduitStrings {
         "channelSendError": .text("Impossible d'envoyer le message"),
         "tailscaleAlwaysNotConnected": .text("Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté."),
         "tailscaleAlwaysNotInBuild": .text("Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version."),
+        "tailscaleAlwaysNoRoute": .text("Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse."),
         "tetherRelayInterrupted": .text("La connexion à votre appareil a été interrompue. L'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer."),
         "tetherRelayUnavailable": .text("Votre appareil n'est pas joignable via Tether pour le moment. Vérifiez que Tether y est en cours d'exécution."),
         "tetherRelayBusy": .text("Votre appareil traite d'autres requêtes via Tether. Réessayez lorsqu'elles seront terminées."),
@@ -2438,6 +2461,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin."),
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
         "fileRefusalNotRegenerated": .text("Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints."),
+        "chatStatusSearchingKnowledge": .format("Recherche de « %1$@ » dans les connaissances"),
+        "chatStatusSearching": .text("Recherche en cours"),
+        "chatStatusQuerying": .text("Interrogation en cours"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Aucune source trouvée", .one: "%1$ld source récupérée", .other: "%1$ld sources récupérées"])]),
+        "chatStatusProcessing": .text("Traitement en cours"),
       ])
     case "it":
       return (.oneManyOther, [
@@ -2555,6 +2583,7 @@ extension ConduitStrings {
         "readOnly": .text("Sola lettura"),
         "temporaryChat": .text("Chat temporanea"),
         "nativeChatPageStepAside": .text("Apri nella pagina chat standard"),
+        "chatBackendModelUnavailable": .text("Questo modello non è più disponibile. Scegli un altro modello, poi riprova."),
         "nativeChatPageSelectText": .text("Seleziona testo"),
         "nativeChatPageFormula": .text("Formula"),
         "nativeChatPageDiagram": .text("Diagramma"),
@@ -2657,6 +2686,7 @@ extension ConduitStrings {
         "channelSendError": .text("Impossibile inviare il messaggio"),
         "tailscaleAlwaysNotConnected": .text("Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso."),
         "tailscaleAlwaysNotInBuild": .text("Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build."),
+        "tailscaleAlwaysNoRoute": .text("Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo."),
         "tetherRelayInterrupted": .text("La connessione al tuo dispositivo si è interrotta. L'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare."),
         "tetherRelayUnavailable": .text("Il tuo dispositivo non è raggiungibile tramite Tether al momento. Controlla che Tether sia in esecuzione."),
         "tetherRelayBusy": .text("Il tuo dispositivo è occupato con altre richieste tramite Tether. Riprova quando saranno terminate."),
@@ -3045,6 +3075,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Questa chat contiene troppi PDF o PDF troppo lunghi. Inizia una nuova chat e allega quelli che ti servono ancora."),
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
         "fileRefusalNotRegenerated": .text("Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati."),
+        "chatStatusSearchingKnowledge": .format("Ricerca di “%1$@” nella conoscenza"),
+        "chatStatusSearching": .text("Ricerca in corso"),
+        "chatStatusQuerying": .text("Interrogazione in corso"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nessuna fonte trovata", .one: "%1$ld fonte recuperata", .other: "%1$ld fonti recuperate"])]),
+        "chatStatusProcessing": .text("Elaborazione in corso"),
       ])
     case "ja":
       return (.otherOnly, [
@@ -3162,6 +3197,7 @@ extension ConduitStrings {
         "readOnly": .text("読み取り専用"),
         "temporaryChat": .text("一時チャット"),
         "nativeChatPageStepAside": .text("通常のチャットページで開く"),
+        "chatBackendModelUnavailable": .text("このモデルは利用できなくなりました。別のモデルを選んでから、もう一度お試しください。"),
         "nativeChatPageSelectText": .text("テキストを選択"),
         "nativeChatPageFormula": .text("数式"),
         "nativeChatPageDiagram": .text("図"),
@@ -3264,6 +3300,7 @@ extension ConduitStrings {
         "channelSendError": .text("メッセージの送信に失敗しました"),
         "tailscaleAlwaysNotConnected": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。"),
         "tailscaleAlwaysNotInBuild": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。"),
+        "tailscaleAlwaysNoRoute": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。"),
         "tetherRelayInterrupted": .text("デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。"),
         "tetherRelayUnavailable": .text("現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。"),
         "tetherRelayBusy": .text("デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。"),
@@ -3652,6 +3689,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。"),
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
         "fileRefusalNotRegenerated": .text("「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。"),
+        "chatStatusSearchingKnowledge": .format("ナレッジで「%1$@」を検索中"),
+        "chatStatusSearching": .text("検索中"),
+        "chatStatusQuerying": .text("問い合わせ中"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "ソースが見つかりませんでした", .other: "%1$ld 件のソースを取得しました"])]),
+        "chatStatusProcessing": .text("処理中"),
       ])
     case "ko":
       return (.otherOnly, [
@@ -3769,6 +3811,7 @@ extension ConduitStrings {
         "readOnly": .text("읽기 전용"),
         "temporaryChat": .text("임시 채팅"),
         "nativeChatPageStepAside": .text("일반 채팅 페이지에서 열기"),
+        "chatBackendModelUnavailable": .text("이 모델은 더 이상 사용할 수 없습니다. 다른 모델을 선택한 후 다시 시도하세요."),
         "nativeChatPageSelectText": .text("텍스트 선택"),
         "nativeChatPageFormula": .text("수식"),
         "nativeChatPageDiagram": .text("다이어그램"),
@@ -3871,6 +3914,7 @@ extension ConduitStrings {
         "channelSendError": .text("메시지를 보내지 못했습니다"),
         "tailscaleAlwaysNotConnected": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다."),
         "tailscaleAlwaysNotInBuild": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다."),
+        "tailscaleAlwaysNoRoute": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다."),
         "tetherRelayInterrupted": .text("기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요."),
         "tetherRelayUnavailable": .text("지금은 Tether를 통해 기기에 연결할 수 없습니다. 기기에서 Tether가 실행 중인지 확인하세요."),
         "tetherRelayBusy": .text("기기가 Tether를 통해 다른 요청을 처리하고 있습니다. 완료된 후 다시 시도하세요."),
@@ -4259,6 +4303,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요."),
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
         "fileRefusalNotRegenerated": .text("재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요."),
+        "chatStatusSearchingKnowledge": .format("지식에서 “%1$@” 검색 중"),
+        "chatStatusSearching": .text("검색 중"),
+        "chatStatusQuerying": .text("질의 중"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "출처를 찾지 못했습니다", .other: "출처 %1$ld개를 가져왔습니다"])]),
+        "chatStatusProcessing": .text("처리 중"),
       ])
     case "nl":
       return (.oneOther, [
@@ -4376,6 +4425,7 @@ extension ConduitStrings {
         "readOnly": .text("Alleen-lezen"),
         "temporaryChat": .text("Tijdelijke chat"),
         "nativeChatPageStepAside": .text("Openen in de standaard chatpagina"),
+        "chatBackendModelUnavailable": .text("Dit model is niet meer beschikbaar. Kies een ander model en probeer het opnieuw."),
         "nativeChatPageSelectText": .text("Tekst selecteren"),
         "nativeChatPageFormula": .text("Formule"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -4478,6 +4528,7 @@ extension ConduitStrings {
         "channelSendError": .text("Bericht kon niet worden verzonden"),
         "tailscaleAlwaysNotConnected": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden."),
         "tailscaleAlwaysNotInBuild": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit."),
+        "tailscaleAlwaysNoRoute": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres."),
         "tetherRelayInterrupted": .text("De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert."),
         "tetherRelayUnavailable": .text("Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait."),
         "tetherRelayBusy": .text("Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn."),
@@ -4866,6 +4917,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Deze chat bevat te veel of te lange pdf's. Begin een nieuwe chat en voeg de pdf's toe die je nog nodig hebt."),
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
         "fileRefusalNotRegenerated": .text("Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij."),
+        "chatStatusSearchingKnowledge": .format("Kennis doorzoeken op ‘%1$@’"),
+        "chatStatusSearching": .text("Zoeken"),
+        "chatStatusQuerying": .text("Bevragen"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Geen bronnen gevonden", .one: "%1$ld bron opgehaald", .other: "%1$ld bronnen opgehaald"])]),
+        "chatStatusProcessing": .text("Bezig met verwerken"),
       ])
     case "pl":
       return (.polish, [
@@ -4983,6 +5039,7 @@ extension ConduitStrings {
         "readOnly": .text("Tylko do odczytu"),
         "temporaryChat": .text("Czat tymczasowy"),
         "nativeChatPageStepAside": .text("Otwórz na zwykłej stronie czatu"),
+        "chatBackendModelUnavailable": .text("Ten model nie jest już dostępny. Wybierz inny model, a potem spróbuj ponownie."),
         "nativeChatPageSelectText": .text("Zaznacz tekst"),
         "nativeChatPageFormula": .text("Wzór"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -5085,6 +5142,7 @@ extension ConduitStrings {
         "channelSendError": .text("Nie udało się wysłać wiadomości"),
         "tailscaleAlwaysNotConnected": .text("Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony."),
         "tailscaleAlwaysNotInBuild": .text("Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji."),
+        "tailscaleAlwaysNoRoute": .text("Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu."),
         "tetherRelayInterrupted": .text("Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą."),
         "tetherRelayUnavailable": .text("Twoje urządzenie jest teraz niedostępne przez Tether. Sprawdź, czy działa na nim Tether."),
         "tetherRelayBusy": .text("Twoje urządzenie obsługuje przez Tether inne żądania. Spróbuj ponownie, gdy się zakończą."),
@@ -5473,6 +5531,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz."),
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
         "fileRefusalNotRegenerated": .text("Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami."),
+        "chatStatusSearchingKnowledge": .format("Przeszukiwanie wiedzy: „%1$@”"),
+        "chatStatusSearching": .text("Wyszukiwanie"),
+        "chatStatusQuerying": .text("Wysyłanie zapytań"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nie znaleziono źródeł", .one: "Pobrano %1$ld źródło", .few: "Pobrano %1$ld źródła", .many: "Pobrano %1$ld źródeł", .other: "Pobrano %1$ld źródła"])]),
+        "chatStatusProcessing": .text("Przetwarzanie"),
       ])
     case "ru":
       return (.russian, [
@@ -5590,6 +5653,7 @@ extension ConduitStrings {
         "readOnly": .text("Только чтение"),
         "temporaryChat": .text("Временный чат"),
         "nativeChatPageStepAside": .text("Открыть на обычной странице чата"),
+        "chatBackendModelUnavailable": .text("Эта модель больше недоступна. Выберите другую модель и повторите попытку."),
         "nativeChatPageSelectText": .text("Выбрать текст"),
         "nativeChatPageFormula": .text("Формула"),
         "nativeChatPageDiagram": .text("Диаграмма"),
@@ -5692,6 +5756,7 @@ extension ConduitStrings {
         "channelSendError": .text("Не удалось отправить сообщение"),
         "tailscaleAlwaysNotConnected": .text("Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён."),
         "tailscaleAlwaysNotInBuild": .text("Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку."),
+        "tailscaleAlwaysNoRoute": .text("Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу."),
         "tetherRelayInterrupted": .text("Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять."),
         "tetherRelayUnavailable": .text("Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether."),
         "tetherRelayBusy": .text("Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся."),
@@ -6080,6 +6145,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны."),
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
         "fileRefusalNotRegenerated": .text("Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы."),
+        "chatStatusSearchingKnowledge": .format("Поиск в базе знаний: «%1$@»"),
+        "chatStatusSearching": .text("Поиск"),
+        "chatStatusQuerying": .text("Выполнение запросов"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Источники не найдены", .one: "Найден %1$ld источник", .few: "Найдено %1$ld источника", .many: "Найдено %1$ld источников", .other: "Найдено %1$ld источника"])]),
+        "chatStatusProcessing": .text("Обработка"),
       ])
     case "sk":
       return (.czech, [
@@ -6197,6 +6267,7 @@ extension ConduitStrings {
         "readOnly": .text("Iba na čítanie"),
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otvoriť na bežnej stránke chatu"),
+        "chatBackendModelUnavailable": .text("Tento model už nie je k dispozícii. Vyberte iný model a skúste to znova."),
         "nativeChatPageSelectText": .text("Vybrať text"),
         "nativeChatPageFormula": .text("Vzorec"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -6299,6 +6370,7 @@ extension ConduitStrings {
         "channelSendError": .text("Správu sa nepodarilo odoslať"),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy."),
+        "tailscaleAlwaysNoRoute": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
         "tetherRelayInterrupted": .text("Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte."),
         "tetherRelayUnavailable": .text("Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether."),
         "tetherRelayBusy": .text("Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia."),
@@ -6687,6 +6759,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
         "fileRefusalNotRegenerated": .text("Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi."),
+        "chatStatusSearchingKnowledge": .format("Vyhľadávanie v znalostiach: „%1$@“"),
+        "chatStatusSearching": .text("Vyhľadávanie"),
+        "chatStatusQuerying": .text("Dopytovanie"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nenašli sa žiadne zdroje", .one: "Načítaný %1$ld zdroj", .few: "Načítané %1$ld zdroje", .other: "Načítaných %1$ld zdrojov"])]),
+        "chatStatusProcessing": .text("Spracúva sa"),
       ])
     case "zh-Hans":
       return (.otherOnly, [
@@ -6804,6 +6881,7 @@ extension ConduitStrings {
         "readOnly": .text("只读"),
         "temporaryChat": .text("临时聊天"),
         "nativeChatPageStepAside": .text("在标准聊天页面中打开"),
+        "chatBackendModelUnavailable": .text("此模型已不可用。请选择其他模型，然后重试。"),
         "nativeChatPageSelectText": .text("选择文本"),
         "nativeChatPageFormula": .text("公式"),
         "nativeChatPageDiagram": .text("图表"),
@@ -6906,6 +6984,7 @@ extension ConduitStrings {
         "channelSendError": .text("无法发送消息"),
         "tailscaleAlwaysNotConnected": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。"),
         "tailscaleAlwaysNotInBuild": .text("此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。"),
+        "tailscaleAlwaysNoRoute": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。"),
         "tetherRelayInterrupted": .text("与您设备的连接已中断。操作可能已经完成，请在重试前先确认。"),
         "tetherRelayUnavailable": .text("目前无法通过 Tether 连接到您的设备。请确认设备上的 Tether 正在运行。"),
         "tetherRelayBusy": .text("您的设备正在通过 Tether 处理其他请求。请在完成后重试。"),
@@ -7294,6 +7373,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
         "fileRefusalNotRegenerated": .text("“重新生成”无法再次发送文件。请附上文件重新发送消息。"),
+        "chatStatusSearchingKnowledge": .format("正在知识库中搜索“%1$@”"),
+        "chatStatusSearching": .text("正在搜索"),
+        "chatStatusQuerying": .text("正在查询"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "未找到来源", .other: "已获取 %1$ld 个来源"])]),
+        "chatStatusProcessing": .text("正在处理"),
       ])
     case "zh-Hant":
       return (.otherOnly, [
@@ -7411,6 +7495,7 @@ extension ConduitStrings {
         "readOnly": .text("唯讀"),
         "temporaryChat": .text("暫時聊天"),
         "nativeChatPageStepAside": .text("在標準聊天頁面中開啟"),
+        "chatBackendModelUnavailable": .text("此模型已無法使用。請選擇其他模型，然後再試一次。"),
         "nativeChatPageSelectText": .text("選取文字"),
         "nativeChatPageFormula": .text("公式"),
         "nativeChatPageDiagram": .text("圖表"),
@@ -7513,6 +7598,7 @@ extension ConduitStrings {
         "channelSendError": .text("無法傳送訊息"),
         "tailscaleAlwaysNotConnected": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。"),
         "tailscaleAlwaysNotInBuild": .text("此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。"),
+        "tailscaleAlwaysNoRoute": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。"),
         "tetherRelayInterrupted": .text("與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。"),
         "tetherRelayUnavailable": .text("目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。"),
         "tetherRelayBusy": .text("您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。"),
@@ -7901,6 +7987,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
         "fileRefusalNotRegenerated": .text("「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。"),
+        "chatStatusSearchingKnowledge": .format("正在知識庫中搜尋「%1$@」"),
+        "chatStatusSearching": .text("正在搜尋"),
+        "chatStatusQuerying": .text("正在查詢"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "找不到來源", .other: "已取得 %1$ld 個來源"])]),
+        "chatStatusProcessing": .text("正在處理"),
       ])
     default:
       return (.oneOther, [
@@ -8018,6 +8109,7 @@ extension ConduitStrings {
         "readOnly": .text("Read-only"),
         "temporaryChat": .text("Temporary Chat"),
         "nativeChatPageStepAside": .text("Open in the standard chat page"),
+        "chatBackendModelUnavailable": .text("This model is no longer available. Pick another model, then try again."),
         "nativeChatPageSelectText": .text("Select Text"),
         "nativeChatPageFormula": .text("Formula"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -8120,6 +8212,7 @@ extension ConduitStrings {
         "channelSendError": .text("Failed to send message"),
         "tailscaleAlwaysNotConnected": .text("This server is set to always use Tailscale, and Tailscale isn't connected."),
         "tailscaleAlwaysNotInBuild": .text("This server is set to always use Tailscale, which isn't included in this build."),
+        "tailscaleAlwaysNoRoute": .text("This server is set to always use Tailscale, but Tailscale has no route to its address."),
         "tetherRelayInterrupted": .text("The connection to your device was interrupted. It may have finished anyway, so check before you try again."),
         "tetherRelayUnavailable": .text("Your device isn't available through Tether right now. Check that Tether is running on it."),
         "tetherRelayBusy": .text("Your device is busy with other requests through Tether. Try again when they finish."),
@@ -8508,6 +8601,11 @@ extension ConduitStrings {
         "fileRefusalTooMuchChatPdfText": .text("This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need."),
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
         "fileRefusalNotRegenerated": .text("Files can't be sent again with Regenerate. Send your message again with the files attached."),
+        "chatStatusSearchingKnowledge": .format("Searching Knowledge for “%1$@”"),
+        "chatStatusSearching": .text("Searching"),
+        "chatStatusQuerying": .text("Querying"),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No sources found", .one: "Retrieved %1$ld source", .other: "Retrieved %1$ld sources"])]),
+        "chatStatusProcessing": .text("Processing"),
       ])
     }
   }
@@ -8625,6 +8723,7 @@ extension ConduitStrings {
     ("readOnly", \.readOnly),
     ("temporaryChat", \.temporaryChat),
     ("nativeChatPageStepAside", \.nativeChatPageStepAside),
+    ("chatBackendModelUnavailable", \.chatBackendModelUnavailable),
     ("nativeChatPageSelectText", \.nativeChatPageSelectText),
     ("nativeChatPageFormula", \.nativeChatPageFormula),
     ("nativeChatPageDiagram", \.nativeChatPageDiagram),
@@ -8708,6 +8807,7 @@ extension ConduitStrings {
     ("channelSendError", \.channelSendError),
     ("tailscaleAlwaysNotConnected", \.tailscaleAlwaysNotConnected),
     ("tailscaleAlwaysNotInBuild", \.tailscaleAlwaysNotInBuild),
+    ("tailscaleAlwaysNoRoute", \.tailscaleAlwaysNoRoute),
     ("tetherRelayInterrupted", \.tetherRelayInterrupted),
     ("tetherRelayUnavailable", \.tetherRelayUnavailable),
     ("tetherRelayBusy", \.tetherRelayBusy),
@@ -9051,6 +9151,9 @@ extension ConduitStrings {
     ("fileRefusalTooMuchChatPdfText", \.fileRefusalTooMuchChatPdfText),
     ("fileRefusalAttachedElsewhere", \.fileRefusalAttachedElsewhere),
     ("fileRefusalNotRegenerated", \.fileRefusalNotRegenerated),
+    ("chatStatusSearching", \.chatStatusSearching),
+    ("chatStatusQuerying", \.chatStatusQuerying),
+    ("chatStatusProcessing", \.chatStatusProcessing),
   ]
 
   /// Archived
@@ -9629,6 +9732,11 @@ extension ConduitStrings {
   /// Button at the bottom of the native iPhone chat page that shows the same chat in the app's usual chat page, where everything the native page lacks works.
   public var nativeChatPageStepAside: String { self.table.text("nativeChatPageStepAside") }
 
+  /// This model is no longer available. Pick another model, then try again.
+  ///
+  /// Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays.
+  public var chatBackendModelUnavailable: String { self.table.text("chatBackendModelUnavailable") }
+
   /// Select Text
   ///
   /// Item in the menu under an answer on the native iPhone chat page: opens the whole answer in a sheet where any part of it can be selected and copied.
@@ -10176,6 +10284,11 @@ extension ConduitStrings {
   ///
   /// Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library.
   public var tailscaleAlwaysNotInBuild: String { self.table.text("tailscaleAlwaysNotInBuild") }
+
+  /// This server is set to always use Tailscale, but Tailscale has no route to its address.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet).
+  public var tailscaleAlwaysNoRoute: String { self.table.text("tailscaleAlwaysNoRoute") }
 
   /// The connection to your device was interrupted. It may have finished anyway, so check before you try again.
   ///
@@ -12206,4 +12319,33 @@ extension ConduitStrings {
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate).
   public var fileRefusalNotRegenerated: String { self.table.text("fileRefusalNotRegenerated") }
+
+  /// Searching Knowledge for “{query}”
+  ///
+  /// A line of an answer's status timeline while it searches the Knowledge (Workspace › Knowledge) for {query}, the words it searched for.
+  public func chatStatusSearchingKnowledge(query a1: String) -> String {
+    self.table.format("chatStatusSearchingKnowledge", [a1 as NSString])
+  }
+
+  /// Searching
+  ///
+  /// A line of an answer's status timeline once its web searches are under way.
+  public var chatStatusSearching: String { self.table.text("chatStatusSearching") }
+
+  /// Querying
+  ///
+  /// A line of an answer's status timeline once its knowledge queries are under way.
+  public var chatStatusQuerying: String { self.table.text("chatStatusQuerying") }
+
+  /// {count, plural, =0{No sources found} one{Retrieved {count} source} other{Retrieved {count} sources}}
+  ///
+  /// A line of an answer's status timeline: how many sources its search found ({count}).
+  public func chatStatusSources(count a1: Int) -> String {
+    self.table.format("chatStatusSources", [a1])
+  }
+
+  /// Processing
+  ///
+  /// A line of an answer's status timeline for an update that says nothing more.
+  public var chatStatusProcessing: String { self.table.text("chatStatusProcessing") }
 }

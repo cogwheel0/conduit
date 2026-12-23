@@ -2,7 +2,7 @@
 // the desktop app's `--e2e hermes` pass. owui.sh start runs it next to the
 // local Open WebUI, and seed.py writes its address and key to the env file.
 //
-//   dart run tool/local_owui/fake_hermes.dart --port 8152 --key <key>
+//   dart tool/local_owui/fake_hermes.dart --port 8152 --key <key>
 //
 // Runs until it is sent SIGTERM or SIGINT.
 import 'dart:async';

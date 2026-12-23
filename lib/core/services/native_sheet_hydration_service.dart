@@ -83,7 +83,6 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
         applePccPlatformSupportedProvider,
         directConnectionProfilesProvider;
 
-import '../utils/native_librechat_server_pages.dart';
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_sheet_bridge.dart';
@@ -672,7 +671,7 @@ class NativeSheetHydrationService {
             return NativeSheetModelOption(
               id: model.id,
               name: model.name,
-              subtitle: model.description,
+              subtitle: modelDescriptionText(l10n, model),
               avatarBytes: hermesAvatarBytes,
               tags: model.modelTags,
             );
@@ -997,10 +996,11 @@ class NativeSheetHydrationService {
             })
               buildNativeLoadingDetail(
                 l10n: l10n,
-                id: nativeServerAddressesPageId(serverId),
+                id:
+                    '$nativeServerAddressesPagePrefix'
+                    '${Uri.encodeComponent(serverId)}',
                 title: l10n.accountsServerAddresses,
               ),
-            ...readLibreChatServerLoadingPages(_ref.read, l10n),
             // Direct's pages and its accounts', and the editor adding one.
             ...directAccountsChildPages(
               l10n,

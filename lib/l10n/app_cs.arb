@@ -3169,6 +3169,9 @@
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
   },
+  "channelTypingOne": "{name} píše…",
+  "channelTypingTwo": "{first} a {second} píší…",
+  "channelTypingMany": "Píše několik lidí…",
   "channelMembers": "{count} {count, plural, =1{člen} few{členové} other{členů}}",
   "@channelMembers": {
     "description": "Member count display in channel header",
@@ -6760,6 +6763,12 @@
   "composerAttachPhotos": "Fotky",
   "modelPickerAppleOnDeviceSubtitle": "Na tomto zařízení, funguje offline",
   "modelPickerApplePccSubtitle": "Na soukromých serverech Apple",
+  "modelPickerHermesSubtitle": "Váš agent Hermes na vlastním serveru",
+  "chatStatusSearchingKnowledge": "Hledání ve znalostech: „{query}“",
+  "chatStatusSearching": "Vyhledávání",
+  "chatStatusQuerying": "Dotazování",
+  "chatStatusSources": "{count, plural, =0{Nenalezeny žádné zdroje} one{Nalezen {count} zdroj} few{Nalezeny {count} zdroje} other{Nalezeno {count} zdrojů}}",
+  "chatStatusProcessing": "Zpracování",
   "accountsSavedServers": "Uložené servery",
   "computerEnabledDescription": "Sledujte a ovládejte plochu a prohlížeč v chatech.",
   "computerTrackpadHint": "Posunutím pohybujte kurzorem. Klepnutím klikněte, podržením táhněte; dvěma prsty posouvejte.",
@@ -7783,5 +7792,6 @@
   "commandNoOutput": "Žádný výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení.",
+  "tailscaleAlwaysNoRoute": "Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec."
 }

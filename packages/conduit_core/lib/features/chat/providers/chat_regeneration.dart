@@ -800,11 +800,10 @@ Future<void> regenerateEditedHermesUserMessage(
   );
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
-  final optimisticMessages = List<ChatMessage>.unmodifiable(<ChatMessage>[
-    ...messages.sublist(0, index),
-    edited,
-  ]);
-  notifier.setMessages(optimisticMessages);
+  notifier.setMessages([...messages.sublist(0, index), edited]);
+  // As the page keeps them: with the replies of runs it still holds.
+  final optimisticMessages = ref.read(chatMessagesProvider)
+      as List<ChatMessage>;
   try {
     await regenerateMessage(
       ref,
@@ -816,6 +815,7 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesPreviousUserContent: neverSent ? null : original.content,
       hermesPromptNeverSent: neverSent,
     );
+    requireEditTaken(ref, optimisticMessages);
     await forgetReplacedHermesStoredContent(ref, messageId: messageId);
   } catch (_) {
     // Editing is a branch operation, but the original branch must remain
@@ -823,10 +823,9 @@ Future<void> regenerateEditedHermesUserMessage(
     // our exact optimistic list still owns this storage-scoped conversation;
     // a chat switch or independent same-chat mutation wins the race.
     final current = ref.read(activeConversationProvider) as Conversation?;
-    final currentMessages = ref.read(chatMessagesProvider) as List<ChatMessage>;
     if (current != null &&
         conversationMatchesScopedId(current, activeConversationId) &&
-        identical(currentMessages, optimisticMessages)) {
+        identical(ref.read(chatMessagesProvider), optimisticMessages)) {
       notifier.setMessages(messages);
     }
     rethrow;

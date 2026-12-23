@@ -358,6 +358,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'hermesJobEdit': HermesJobEdit.fromJson,
       'hermesJobToggle': HermesJobToggle.fromJson,
       'hermesJobRef': HermesJobRef.fromJson,
+      'hermesJobStop': HermesJobStop.fromJson,
       'hermesSignInRequest': HermesSignInRequest.fromJson,
       'hermesSkillDto': HermesSkillDto.fromJson,
       'hermesToolsetDto': HermesToolsetDto.fromJson,

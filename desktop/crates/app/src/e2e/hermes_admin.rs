@@ -901,8 +901,9 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
     cx.update(|cx| {
         let stores = cx.global::<AppState>().stores.clone();
         let rpc = stores.connection.read(cx).rpc();
-        let call = rpc.call::<methods::HermesJobsStop>(&conduit_protocol::HermesJobRef {
+        let call = rpc.call::<methods::HermesJobsStop>(&conduit_protocol::HermesJobStop {
             connection: stores.hermes_admin.read(cx).connection(),
+            run: job(cx).and_then(|j| j.run_id),
             id,
         });
         crate::stores::hermes_admin::act(

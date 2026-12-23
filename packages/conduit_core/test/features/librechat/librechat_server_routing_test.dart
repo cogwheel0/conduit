@@ -476,6 +476,40 @@ void main() {
     });
   }
 
+  test('a change refused as it is written writes nothing: an account that '
+      'could not be read stays saved', () async {
+    final secure = _HeldStore();
+    var open = true;
+    final container = await run(
+      [_account('wren')],
+      secure: secure,
+      unreadable: [
+        {'id': 'librechat:tern'},
+      ],
+    );
+    final before = await secure.read(key: LibreChatRegistryStore.key);
+    final release = Completer<void>();
+    final held = Completer<void>();
+    secure
+      ..hold = release.future
+      ..onHeld = () {
+        if (!held.isCompleted) held.complete();
+      };
+
+    final saving = save(
+      container,
+      ServerTailscaleRouting.auto,
+      stillWanted: () => open,
+    );
+    await held.future;
+    open = false;
+    secure.hold = null;
+    release.complete();
+
+    check(await saving).equals(LibreChatRoutingOutcome.left);
+    check(await secure.read(key: LibreChatRegistryStore.key)).equals(before);
+  });
+
   for (final agreed in [false, true]) {
     test('a reply of an account added while the change waits to be written is '
         '${agreed ? 'stopped' : 'asked about'} too', () async {
@@ -519,6 +553,35 @@ void main() {
       check(stopped).deepEquals([if (agreed) {wren, finch.id}]);
     });
   }
+
+  test('nothing is saved once the account is gone, removed while the change '
+      'waits to be written', () async {
+    final secure = _HeldStore();
+    final container = await run([
+      _account('wren'),
+      _account('finch'),
+    ], secure: secure);
+    final release = Completer<void>();
+    final held = Completer<void>();
+    secure
+      ..hold = release.future
+      ..onHeld = () {
+        if (!held.isCompleted) held.complete();
+      };
+
+    final removing = container
+        .read(libreChatRegistryProvider.notifier)
+        .remove(wren);
+    await held.future;
+    final saving = save(container, ServerTailscaleRouting.auto);
+    await saveQueued.future;
+    secure.hold = null;
+    release.complete();
+    await removing;
+
+    check(await saving).equals(LibreChatRoutingOutcome.accountGone);
+    check(routings(container)).deepEquals([ServerTailscaleRouting.always]);
+  });
 
   test('a reply being written is stopped only once agreed, and none on another '
       'server', () async {

@@ -231,8 +231,7 @@ class TailscalePeerPickerButton extends ConsumerWidget {
 /// Reusable per-server Tailscale routing override control (`Automatic` /
 /// `Always` / `Direct only`) for Open WebUI, LibreChat, Direct Connections,
 /// and Hermes forms. Without the Tailscale library, `Always` is shown but
-/// cannot be chosen; a note under it says why, or what `Always` does. With no
-/// [onChanged] the value is shown and none can be chosen.
+/// cannot be chosen; a note under it says why, or what `Always` does.
 class TailscaleServerRoutingSelector extends ConsumerWidget {
   const TailscaleServerRoutingSelector({
     super.key,
@@ -241,7 +240,7 @@ class TailscaleServerRoutingSelector extends ConsumerWidget {
   });
 
   final ServerTailscaleRouting value;
-  final ValueChanged<ServerTailscaleRouting>? onChanged;
+  final ValueChanged<ServerTailscaleRouting> onChanged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

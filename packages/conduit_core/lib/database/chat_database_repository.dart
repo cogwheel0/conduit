@@ -747,30 +747,7 @@ class ChatDatabaseRepository {
     required String recordedChatId,
   }) async {
     final database = location.database;
-    return database.transaction(
-      () => _resolveCommittedChatRemapTarget(
-        database,
-        recordedChatId: recordedChatId,
-      ),
-    );
-  }
-
-  Future<String?> _resolveCommittedChatRemapTarget(
-    AppDatabase database, {
-    required String recordedChatId,
-  }) async {
-    final source = await database.chatsDao.getChat(recordedChatId);
-    if (source != null) return null;
-
-    final target = await database.syncMetaDao.getChatRemapTarget(
-      recordedChatId,
-    );
-    if (target == null || target.isEmpty || target == recordedChatId) {
-      return null;
-    }
-
-    final destination = await database.chatsDao.getChat(target);
-    return destination == null || destination.deleted ? null : target;
+    return committedChatRemapTarget(database, recordedChatId);
   }
 
   ChatDatabaseLocation? _locationForOrNull(ChatStorageKind storage) {
@@ -781,6 +758,24 @@ class ChatDatabaseRepository {
     };
   }
 }
+
+/// The id [recordedChatId] has moved to in [database]: a live chat's, under
+/// which its creation was committed. Null when it has not moved.
+Future<String?> committedChatRemapTarget(
+  AppDatabase database,
+  String recordedChatId,
+) => database.transaction(() async {
+  final source = await database.chatsDao.getChat(recordedChatId);
+  if (source != null) return null;
+
+  final target = await database.syncMetaDao.getChatRemapTarget(recordedChatId);
+  if (target == null || target.isEmpty || target == recordedChatId) {
+    return null;
+  }
+
+  final destination = await database.chatsDao.getChat(target);
+  return destination == null || destination.deleted ? null : target;
+});
 
 List<LocatedChatListEntry> _locatedList(
   ChatStorageKind storage,

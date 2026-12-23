@@ -356,11 +356,9 @@ pub fn librechat_nav(url: &str, origins: &[String], base_path: &str) -> LibreCha
 /// Single sign-on to a LibreChat server, as `plan` says (from
 /// `librechat.ssoStart`): a browser window at its `/oauth/{provider}`,
 /// stopped at the hop to its web app, and the cookies of its
-/// `cookie_url` handed back for `librechat.completeSso`. `routing` is the
-/// one picked for a server not saved yet, for the window's Tailscale rule.
+/// `cookie_url` handed back for `librechat.completeSso`.
 pub fn run_librechat_sso(
     plan: conduit_protocol::LibreChatSsoPlan,
-    routing: Option<String>,
     title: String,
     cx: &mut App,
 ) -> Task<SsoOutcome> {
@@ -369,11 +367,11 @@ pub fn run_librechat_sso(
     }
     #[cfg(target_os = "macos")]
     {
-        macos::run_librechat(plan, routing, title, cx)
+        macos::run_librechat(plan, title, cx)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (plan, routing, title, cx);
+        let _ = (plan, title, cx);
         Task::ready(SsoOutcome::Failed("SSO needs macOS for now".into()))
     }
 }
@@ -734,22 +732,20 @@ mod macos {
 
     pub fn run_librechat(
         plan: conduit_protocol::LibreChatSsoPlan,
-        routing: Option<String>,
         title: String,
         cx: &mut App,
     ) -> Task<SsoOutcome> {
         tailscale_proxy::with_current_rule(
             plan.start_url.clone(),
-            routing.clone(),
+            None,
             cx,
-            move |rule, cx| run_librechat_with_proxy(plan, routing, title, rule, cx),
+            move |rule, cx| run_librechat_with_proxy(plan, title, rule, cx),
             SsoOutcome::Failed,
         )
     }
 
     fn run_librechat_with_proxy(
         plan: conduit_protocol::LibreChatSsoPlan,
-        routing: Option<String>,
         title: String,
         tailscale_proxy_cfg: Option<conduit_protocol::TailscaleWebViewProxyDto>,
         cx: &mut App,
@@ -820,7 +816,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, cx);
+                tailscale_proxy::follow(start.clone(), None, shown, commits, cx);
                 webview
             });
             cx.new(|_| SsoWindow {

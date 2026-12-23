@@ -111,7 +111,7 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   }
 
   Future<LibreChatRegistry> _update(
-    LibreChatRegistry Function(LibreChatRegistry current) change,
+    LibreChatRegistry? Function(LibreChatRegistry current) change,
   ) async {
     if (_appDataClearBlocked) {
       throw StateError('LibreChat accounts are being cleared.');
@@ -159,7 +159,7 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
 
   /// Reaches the server at [baseUrl] by [routing] from now on, unless
   /// [mayWrite], asked just before this writes and given the accounts it
-  /// changes, says no.
+  /// changes, says no: then nothing is written.
   Future<void> setRouting(
     String baseUrl,
     ServerTailscaleRouting routing, {
@@ -167,7 +167,7 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   }) => _update(
     (current) => (mayWrite?.call(current) ?? true)
         ? current.withRouting(baseUrl, routing)
-        : current,
+        : null,
   );
 
   /// Makes [accountId] the LibreChat account in use. Taking up another

@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
+import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 // The core's notifiers share the protocol's names for these lists.
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
@@ -391,31 +392,26 @@ final class ChannelsService {
       );
     }
     final session = _session();
-    final json = await _api().postChannelMessage(
+    _api();
+    var message = await _container.read(channelPostsProvider)!.post(
       post.channelId,
       content: content,
-      tempId: DateTime.now().microsecondsSinceEpoch.toString(),
       parentId: post.parentId,
       replyToId: post.parentId == null ? post.replyToId : null,
-      data: post.files.isEmpty
-          ? null
-          : <String, dynamic>{
-              'files': <Map<String, dynamic>>[
-                for (final file in post.files)
-                  <String, dynamic>{
-                    'type': file.image ? 'image' : 'file',
-                    'id': file.id,
-                    'url': file.id,
-                    'name': file.name,
-                    'size': ?file.size,
-                    'status': 'uploaded',
-                    'content_type': ?file.contentType,
-                  },
-              ],
-            },
+      files: <Map<String, dynamic>>[
+        for (final file in post.files)
+          <String, dynamic>{
+            'type': file.image ? 'image' : 'file',
+            'id': file.id,
+            'url': file.id,
+            'name': file.name,
+            'size': ?file.size,
+            'status': 'uploaded',
+            'content_type': ?file.contentType,
+          },
+      ],
     );
     _sameAccount(session);
-    var message = ChannelMessage.fromJson(json);
     // The post endpoint answers with a bare row that names only the
     // sender's id.
     final me = _container.read(currentUserProvider2);

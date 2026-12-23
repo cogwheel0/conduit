@@ -50,11 +50,8 @@ class LibreChatSsoPage extends StatefulWidget {
     required LibreChatSsoProvider provider,
   }) => Navigator.of(context).push<LibreChatCookies>(
     PageRouteBuilder<LibreChatCookies>(
-      pageBuilder: (_, _, _) => LibreChatSsoPage(
-        server: server,
-        info: info,
-        provider: provider,
-      ),
+      pageBuilder: (_, _, _) =>
+          LibreChatSsoPage(server: server, info: info, provider: provider),
     ),
   );
 

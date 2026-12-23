@@ -42,8 +42,8 @@ enum LibreChatRoutingOutcome {
 /// the new route, ending a reply still arriving: with [stopReplies], once the
 /// user has agreed to that, every reply there as this writes is stopped, one
 /// begun since too; without, none is and nothing is saved
-/// ([LibreChatRoutingOutcome.replyRunning]). An editor left meanwhile saves
-/// nothing ([stillWanted]).
+/// ([LibreChatRoutingOutcome.replyRunning]). An editor left before the write
+/// begins saves nothing ([stillWanted]).
 Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   ProviderContainer container, {
   required String accountId,
@@ -79,16 +79,15 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
       return LibreChatRoutingOutcome.unreachable;
   }
   final now = container.read(libreChatRegistryProvider).value ?? registry;
-  if (now.byId(accountId)?.server.baseUrl != server.baseUrl) {
-    return LibreChatRoutingOutcome.accountGone;
-  }
   var outcome = LibreChatRoutingOutcome.saved;
   bool mayWrite(LibreChatRegistry current) {
     final affected = [
       for (final account in current.accounts)
         if (account.server.baseUrl == server.baseUrl) account.id,
     ];
-    if (!(stillWanted?.call() ?? true)) {
+    if (current.byId(accountId)?.server.baseUrl != server.baseUrl) {
+      outcome = LibreChatRoutingOutcome.accountGone;
+    } else if (!(stillWanted?.call() ?? true)) {
       outcome = LibreChatRoutingOutcome.left;
     } else if (container.read(libreChatRepliesRunProvider)(affected)) {
       if (stopReplies) {

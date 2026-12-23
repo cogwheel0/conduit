@@ -850,7 +850,8 @@ void main() {
       tester,
     ) async {
       const done = FileUploadStatus.completed;
-      final file = _upload('pond.txt', status: done, fileId: id);
+      final gone = _GoneFile();
+      final file = _upload('pond.txt', status: done, fileId: id, file: gone);
       final container = await compareOnPage(
         tester,
         ordinarySend: true,
@@ -861,20 +862,24 @@ void main() {
           hermesConfigProvider.overrideWith(_DesktopHermesConfig.new),
           hermesApiServiceProvider.overrideWithValue(_NoNewSessionDesktopApi()),
         ],
-        whileSending: !left
-            ? null
-            : (container) => container
-                  .read(activeConversationProvider.notifier)
-                  .set(
-                    Conversation(
-                      id: 'another',
-                      title: 'Another',
-                      createdAt: DateTime.utc(2026),
-                      updatedAt: DateTime.utc(2026),
-                    ),
+        whileSending: (container) {
+          if (left) {
+            container
+                .read(activeConversationProvider.notifier)
+                .set(
+                  Conversation(
+                    id: 'another',
+                    title: 'Another',
+                    createdAt: DateTime.utc(2026),
+                    updatedAt: DateTime.utc(2026),
                   ),
+                );
+          }
+          gone.answer.complete();
+        },
       );
 
+      expect(gone.asked, id == 'hermes-local:gone');
       expect(find.text(reason), left ? findsNothing : findsOneWidget);
       if (left) return;
       expect(composerText(tester), 'compare this');

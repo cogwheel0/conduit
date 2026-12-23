@@ -8,7 +8,6 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
-import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart';
@@ -51,6 +50,10 @@ enum LibreChatSignInIssue {
   /// Not sent: the server is set to Always use Tailscale, which this build
   /// lacks.
   tailscaleAlwaysNotInBuild,
+
+  /// Not sent: the server is set to Always use Tailscale, which has no route
+  /// to its address.
+  tailscaleAlwaysNoRoute,
 }
 
 /// Saves a signed-in session as an account and returns it.
@@ -65,17 +68,18 @@ typedef LibreChatSaveSignedIn = Future<LibreChatAccount> Function({
 class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInController({
     required LibreChatSaveSignedIn saveSignedIn,
-    Future<LibreChatServer> Function(LibreChatServer asked)? asSaved,
+    Future<LibreChatServer> Function(String baseUrl)? serverAt,
     HttpClientAdapter? adapter,
   }) : _saveSignedIn = saveSignedIn,
-       _asSaved = asSaved,
+       _serverAt = serverAt,
        _adapter = adapter;
 
   final LibreChatSaveSignedIn _saveSignedIn;
 
-  /// The server as it is saved now ([LibreChatRegistry.asSaved]), asked at
-  /// each step.
-  final Future<LibreChatServer> Function(LibreChatServer asked)? _asSaved;
+  /// The server at an address with the settings saved accounts reach it by
+  /// ([LibreChatRegistry.asSaved]): the sign-in saves the server it went
+  /// to over the account's.
+  final Future<LibreChatServer> Function(String baseUrl)? _serverAt;
   final HttpClientAdapter? _adapter;
 
   final TextEditingController address = TextEditingController();
@@ -86,10 +90,6 @@ class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInStep step = LibreChatSignInStep.server;
   LibreChatServer? server;
   LibreChatServerInfo? info;
-
-  /// Whether inbuilt Tailscale carries the server, as chosen in the form for
-  /// one not saved yet; null is Automatic.
-  ServerTailscaleRouting? routing;
 
   /// The issue to show, with the server's own words when it gave some.
   LibreChatSignInIssue? issue;
@@ -118,22 +118,12 @@ class LibreChatSignInController extends ChangeNotifier {
   void reportSingleSignOnUnfinished() =>
       _report(LibreChatSignInIssue.ssoUnfinished);
 
-  /// Notes that the sign-in page is kept shut ([refuseSignInPageOfAlways]).
-  void reportRefused(Object error) =>
-      _report(_refused(error) ?? LibreChatSignInIssue.failed);
-
   /// Notes that the account signed in to could not be put in use.
   void reportFailed() => _report(LibreChatSignInIssue.failed);
 
   void _report(LibreChatSignInIssue value) {
     issue = value;
     serverMessage = null;
-    _notify();
-  }
-
-  void chooseRouting(ServerTailscaleRouting value) {
-    routing = value;
-    issue = null;
     _notify();
   }
 
@@ -144,12 +134,8 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
-    final candidate = await _saved(
-      LibreChatServer(
-        baseUrl: baseUrl,
-        tailscaleRouting: routing ?? ServerTailscaleRouting.auto,
-      ),
-    );
+    final candidate =
+        await _serverAt?.call(baseUrl) ?? LibreChatServer(baseUrl: baseUrl);
     final result = await probeLibreChatServer(candidate, adapter: _adapter);
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
@@ -171,7 +157,7 @@ class LibreChatSignInController extends ChangeNotifier {
   Future<LibreChatAccount?> signIn() async {
     LibreChatAccount? account;
     await _run(() async {
-      final auth = await _auth();
+      final auth = _auth();
       try {
         final result = await auth.signIn(
           email: email.text,
@@ -205,11 +191,9 @@ class LibreChatSignInController extends ChangeNotifier {
     }
     LibreChatAccount? account;
     await _run(() async {
-      final auth = await _auth();
+      final auth = _auth();
       final LibreChatSession session;
       try {
-        // Left while the server was read: the code goes nowhere.
-        if (_disposed || _challenge != challenge) return;
         session = await challenge.verify(auth, code.text, backup: useBackupCode);
       } on LibreChatApiException catch (error) {
         if (_disposed || _challenge != challenge) return;
@@ -241,7 +225,7 @@ class LibreChatSignInController extends ChangeNotifier {
   ) async {
     LibreChatAccount? account;
     await _run(() async {
-      final auth = await _auth();
+      final auth = _auth();
       try {
         account = await _save(await auth.sessionFromCookies(cookies));
       } finally {
@@ -280,14 +264,8 @@ class LibreChatSignInController extends ChangeNotifier {
     _notify();
   }
 
-  Future<LibreChatServer> _saved(LibreChatServer asked) async =>
-      await _asSaved?.call(asked) ?? asked;
-
-  /// [server] as it is saved now, for the step that goes to it next.
-  Future<LibreChatServer> currentServer() => _saved(server!);
-
-  Future<LibreChatAuthService> _auth() async =>
-      LibreChatAuthService(await currentServer(), adapter: _adapter);
+  LibreChatAuthService _auth() =>
+      LibreChatAuthService(server!, adapter: _adapter);
 
   Future<LibreChatAccount> _save(LibreChatSession session) =>
       _saveSignedIn(server: server!, session: session, info: info);
@@ -327,6 +305,7 @@ class LibreChatSignInController extends ChangeNotifier {
     error,
     notConnected: LibreChatSignInIssue.tailscaleAlwaysNotConnected,
     notInBuild: LibreChatSignInIssue.tailscaleAlwaysNotInBuild,
+    noRoute: LibreChatSignInIssue.tailscaleAlwaysNoRoute,
   );
 
   void _notify() {

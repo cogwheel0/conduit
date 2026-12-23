@@ -7,6 +7,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 // Types are used through app_providers.dart
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/user.dart';
@@ -15,8 +16,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
-        isTailscaleNotConnectedError,
-        isTailscaleNotInBuildError,
+        isTailscaleAlwaysRefusal,
         tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
@@ -687,7 +687,7 @@ class AuthStateManager extends _$AuthStateManager {
     Map<String, String>? rememberedCredentials,
     BrowserSessionCommit? browserSession,
     bool Function()? canCommit,
-    bool invalidateServerProviders = false,
+    Map<String, String>? sessionHeaders,
   }) async {
     final retained = _retainedSessionToken(token);
     rememberedCredentials = _rememberingRetained(
@@ -706,6 +706,7 @@ class AuthStateManager extends _$AuthStateManager {
       final committed = await storage.commitExistingServerSession(
         ownership: ownership,
         token: token,
+        sessionHeaders: sessionHeaders,
         rememberedCredentials: rememberedCredentials,
         browserSession: browserSession,
         canCommit: () =>
@@ -725,10 +726,7 @@ class AuthStateManager extends _$AuthStateManager {
             publish: () {
               _setIncompleteLogoutFenceInMemory(false);
               _updateApiServiceToken(token);
-              if (invalidateServerProviders) {
-                ref.invalidate(activeServerProvider);
-                ref.invalidate(apiServiceProvider);
-              }
+              if (sessionHeaders != null) _invalidateServerProviders();
               if (_authAttemptSuperseded(attemptRevision)) {
                 throw StateError(
                   'Authentication attempt was superseded during publication.',
@@ -4704,8 +4702,7 @@ class AuthStateManager extends _$AuthStateManager {
     if (retry == _connectionRetries) {
       if (refused != null) {
         _update((current) => current.copyWith(error: refused));
-      } else if (isTailscaleNotConnectedError(_current.error) ||
-          isTailscaleNotInBuildError(_current.error)) {
+      } else if (isTailscaleAlwaysRefusal(_current.error)) {
         _update((current) => current.copyWith(clearError: true));
       }
     }
