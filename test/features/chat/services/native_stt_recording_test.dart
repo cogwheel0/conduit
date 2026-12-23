@@ -9,7 +9,17 @@ void main() {
   const channel = MethodChannel('app.cogwheel.conduit/native_stt');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  const events = EventChannel('app.cogwheel.conduit/native_stt/events');
+  setUp(
+    () => messenger.setMockStreamHandler(
+      events,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    ),
+  );
+  tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+    messenger.setMockStreamHandler(events, null);
+  });
 
   test(
     'cancellation belongs to one saved recording, not another owner',

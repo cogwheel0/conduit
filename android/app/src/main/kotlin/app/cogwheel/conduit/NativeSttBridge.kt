@@ -345,9 +345,10 @@ class NativeSttBridge internal constructor(
                     result.success(
                         unavailable(
                             error.message ?: "Speech recognition failed to start",
-                            // Not the microphone's failure or a refused permission.
-                            code = if (startingRecognizer && error !is SecurityException) {
-                                platformErrorCode(AndroidSpeechRecognizer.ERROR_CLIENT, allowOnlineFallback)
+                            // Not the microphone's failure or a refused permission, and
+                            // the default recognizer isn't the device's own.
+                            code = if (startingRecognizer && !allowOnlineFallback && error !is SecurityException) {
+                                platformErrorCode(AndroidSpeechRecognizer.ERROR_CLIENT, false)
                                     .takeIf { it == NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE }
                                     ?: "ANDROID_SPEECH_START_FAILED"
                             } else {

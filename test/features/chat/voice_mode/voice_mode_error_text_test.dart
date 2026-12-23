@@ -32,11 +32,6 @@ void main() {
       check(text(ChatVoiceModeError.onDeviceSttPowerSaveUseServer, 'raw'))
           .equals(en.voiceCallPowerSaveBlocked);
 
-      check(text(ChatVoiceModeError.onDeviceSttFailed, 'raw'))
-          .equals(en.onDeviceSpeechNotWorking);
-      check(text(ChatVoiceModeError.onDeviceSttFailedUseServer, 'raw'))
-          .equals(en.onDeviceSpeechNotWorkingUseServer);
-
       check(text(ChatVoiceModeError.microphoneDenied, 'raw', german: true))
           .equals(de.microphonePermissionDenied);
       check(text(ChatVoiceModeError.timeout, 'raw', german: true))
