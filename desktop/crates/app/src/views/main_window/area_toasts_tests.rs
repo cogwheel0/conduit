@@ -113,10 +113,8 @@ fn a_message_covers_nothing_of_a_note_in_a_low_window(cx: &mut TestAppContext) {
     );
 }
 
-/// A message comes and goes over a terminal's bottom edge: its rows stay
-/// what the shell was told, at every frame.
-#[gpui_kit::test]
-fn a_message_leaves_the_terminals_rows_alone(cx: &mut TestAppContext) {
+/// The main window on a terminal's page, no message up.
+fn terminal(cx: &mut TestAppContext) -> (Stores, Entity<MainWindow>, &mut VisualTestContext) {
     let daemon = FakeDaemon::new();
     daemon.returns::<methods::TerminalAttach>(
         serde_json::from_value(json!({
@@ -132,6 +130,14 @@ fn a_message_leaves_the_terminals_rows_alone(cx: &mut TestAppContext) {
     drawn(&view, vcx);
     stores.toasts.update(vcx, |t, _| t.toasts.clear());
     drawn(&view, vcx);
+    (stores, view, vcx)
+}
+
+/// A message comes and goes over a terminal's bottom edge: its rows stay
+/// what the shell was told, at every frame.
+#[gpui_kit::test]
+fn a_message_leaves_the_terminals_rows_alone(cx: &mut TestAppContext) {
+    let (stores, view, vcx) = terminal(cx);
     let console = view.read_with(vcx, |w, cx| {
         let pane = w.area_pane.read(cx).shown_terminal(cx).expect("a terminal");
         pane.read(cx).console.clone()
@@ -156,4 +162,36 @@ fn a_message_leaves_the_terminals_rows_alone(cx: &mut TestAppContext) {
     }
     assert!(vcx.debug_bounds("toast").is_none(), "never left");
     assert_eq!(seen.into_iter().collect::<Vec<_>>(), [before]);
+}
+
+/// Over a terminal the message lies on the console: a press on it, the X
+/// included, is not the console's too.
+#[gpui_kit::test]
+fn a_press_on_a_message_does_not_reach_the_terminal(cx: &mut TestAppContext) {
+    let (stores, view, vcx) = terminal(cx);
+    stores.toasts.update(vcx, |t, cx| {
+        t.show(conduit_protocol::NoticeLevel::Info, "Saved", cx)
+    });
+    drawn(&view, vcx);
+    let toast = vcx.debug_bounds("toast").expect("the message");
+    let blurred = |vcx: &mut VisualTestContext| {
+        view.update_in(vcx, |_, window, cx| window.blur(cx));
+        drawn(&view, vcx);
+    };
+    let focused = |vcx: &mut VisualTestContext| {
+        view.update_in(vcx, |w, window, cx| {
+            let pane = w.area_pane.read(cx).shown_terminal(cx).expect("a terminal");
+            let console = pane.read(cx).console.clone();
+            console.focus_handle(cx).contains_focused(window, cx)
+        })
+    };
+    blurred(vcx);
+    vcx.simulate_click(
+        gpui_kit::point(toast.center().x, toast.top() - gpui_kit::px(30.)),
+        Default::default(),
+    );
+    assert!(focused(vcx), "a press beside it is the console's");
+    blurred(vcx);
+    vcx.simulate_click(toast.center(), Default::default());
+    assert!(!focused(vcx), "the press went through the message");
 }
