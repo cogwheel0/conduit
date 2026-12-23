@@ -6930,6 +6930,130 @@
       }
     }
   },
+  "hermesCadenceNone": "No schedule",
+  "@hermesCadenceNone": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. The job has none."
+  },
+  "hermesCadenceEveryMinute": "Every minute",
+  "@hermesCadenceEveryMinute": {
+    "description": "A Hermes scheduled agent's schedule, read from cron."
+  },
+  "hermesCadenceEveryMinutes": "{count, plural, =1{Every minute} other{Every {count} minutes}}",
+  "@hermesCadenceEveryMinutes": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {count} is 2 or more.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesCadenceEveryHour": "Every hour",
+  "@hermesCadenceEveryHour": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. On the hour."
+  },
+  "hermesCadenceEveryHourAt": "Every hour at :{minute}",
+  "@hermesCadenceEveryHourAt": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {minute} is the minute past the hour, two digits ('05').",
+    "placeholders": {
+      "minute": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceEveryHours": "{count, plural, =1{Every hour} other{Every {count} hours}}",
+  "@hermesCadenceEveryHours": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, on the hour.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "hermesCadenceEveryHoursAt": "{count, plural, =1{Every hour at :{minute}} other{Every {count} hours at :{minute}}}",
+  "@hermesCadenceEveryHoursAt": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {count} (2 or more) hours, at {minute} past (two digits, '05').",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "minute": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceDaily": "Every day at {time}",
+  "@hermesCadenceDaily": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. {time} is the time of day as the device writes it.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceWeekdays": "Weekdays at {time}",
+  "@hermesCadenceWeekdays": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. Monday to Friday; {time} is the time of day.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceWeekends": "Weekends at {time}",
+  "@hermesCadenceWeekends": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. Saturday and Sunday; {time} is the time of day.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceWeekly": "{weekday, select, 0{Every Sunday at {time}} 1{Every Monday at {time}} 2{Every Tuesday at {time}} 3{Every Wednesday at {time}} 4{Every Thursday at {time}} 5{Every Friday at {time}} 6{Every Saturday at {time}} other{Every Monday at {time}}}",
+  "@hermesCadenceWeekly": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. One day a week: {weekday} is 0 (Sunday) to 6 (Saturday), each worded whole so the day takes its own grammar; {time} is the time of day.",
+    "placeholders": {
+      "weekday": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesCadenceMonthly": "{day, select, 1{Monthly on the 1st at {time}} 2{Monthly on the 2nd at {time}} 3{Monthly on the 3rd at {time}} 21{Monthly on the 21st at {time}} 22{Monthly on the 22nd at {time}} 23{Monthly on the 23rd at {time}} 31{Monthly on the 31st at {time}} other{Monthly on the {day}th at {time}}}",
+  "@hermesCadenceMonthly": {
+    "description": "A Hermes scheduled agent's schedule, read from cron. One day a month: {day} is the day of the month (1–31), an ordinal in English; {time} is the time of day.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobNextRun": "Next {time}",
+  "@hermesJobNextRun": {
+    "description": "Under a Hermes scheduled agent's schedule: when it runs next. {time} is the short date and time.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobLastRan": "Last ran {time}",
+  "@hermesJobLastRan": {
+    "description": "Under a Hermes scheduled agent's schedule when Hermes names no next run: when it ran last. {time} is the short date and time.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "hermesJobNextRunUnknown": "Next run not reported",
+  "@hermesJobNextRunUnknown": {
+    "description": "Under a Hermes scheduled agent's schedule when Hermes names neither a next nor a last run."
+  },
   "hermesSessionUntitled": "Untitled Conversation",
   "@hermesSessionUntitled": {
     "description": "Fallback title for a Hermes conversation without a name."
@@ -10266,6 +10390,22 @@
   "@authFieldRequired": {
     "description": "Placeholder inside a required text field whose leading label names it, as iOS account forms write it."
   },
+  "formFieldRequired": "This field is required",
+  "@formFieldRequired": {
+    "description": "Under an empty field when signing in or adding a server: it must be filled in."
+  },
+  "usernameTooShort": "Username must be at least 3 characters",
+  "@usernameTooShort": {
+    "description": "Under the email or username field when signing in: the username has fewer than 3 characters."
+  },
+  "usernameTooLong": "Username must be at most 20 characters",
+  "@usernameTooLong": {
+    "description": "Under the email or username field when signing in: the username has more than 20 characters."
+  },
+  "usernameInvalidCharacters": "Username can only contain letters, numbers, and underscores",
+  "@usernameInvalidCharacters": {
+    "description": "Under the email or username field when signing in: the username has a character it can't have."
+  },
   "authFieldOptional": "Optional",
   "@authFieldOptional": {
     "description": "Placeholder inside an optional text field whose leading label names it, as iOS account forms write it."
@@ -12371,6 +12511,26 @@
   "voiceCallLibreChatUnavailable": "Voice calls aren't available in LibreChat chats.",
   "@voiceCallLibreChatUnavailable": {
     "description": "Shown when the voice call button is used in a LibreChat chat, which has no voice calls."
+  },
+  "voiceCallModelRequired": "Choose a model before starting a voice call.",
+  "@voiceCallModelRequired": {
+    "description": "Why a voice call can't start: no model is chosen."
+  },
+  "voiceCallHermesLoading": "Hermes is still loading. Try again in a moment.",
+  "@voiceCallHermesLoading": {
+    "description": "Why a voice call can't start: Hermes's settings are still being read."
+  },
+  "voiceCallHermesUnavailable": "Hermes is unavailable. Check its server URL and API key.",
+  "@voiceCallHermesUnavailable": {
+    "description": "Why a voice call can't start: Hermes has no usable server URL or API key."
+  },
+  "voiceCallDirectUnavailable": "The selected Direct connection is unavailable.",
+  "@voiceCallDirectUnavailable": {
+    "description": "Why a voice call can't start: the chosen Direct connection is gone or turned off."
+  },
+  "voiceCallSignInRequired": "Sign in to start a voice call.",
+  "@voiceCallSignInRequired": {
+    "description": "Why a voice call can't start: the model needs a signed-in Open WebUI account."
   },
   "messageHintTextForModel": "Ask {modelName}",
   "@messageHintTextForModel": {

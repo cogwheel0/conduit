@@ -54,7 +54,7 @@ void main() {
         final result = await bridge.call('startVoiceConversation');
 
         expect(result['success'], isFalse);
-        expect(result['error'], contains('Sign in'));
+        expect(result['error'], 'signInRequired');
         expect(voice.startCalls, 0);
       },
     );
@@ -95,7 +95,7 @@ void main() {
         final result = await bridge.call('startVoiceConversation');
 
         expect(result['success'], isFalse);
-        expect(result['error'], contains('Choose a model'));
+        expect(result['error'], 'modelRequired');
         expect(voice.startCalls, 0);
       },
     );

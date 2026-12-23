@@ -58,6 +58,29 @@ void main() {
     await harness.unmount(tester);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('a wrong server address says why in the language of the app', (
+    tester,
+  ) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('de')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final harness = AdaptiveAuthHarness(server: _server);
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.serverConnection),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(EditableText).first, '999.1.1.1');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Ungültiges IP-Format. Beispiel: 192.168.1.10.'),
+      findsOneWidget,
+    );
+    await harness.unmount(tester);
+  });
+
   testWidgets(
     'post-logout sign-in flow can return from server setup to backend chooser',
     (tester) async {
