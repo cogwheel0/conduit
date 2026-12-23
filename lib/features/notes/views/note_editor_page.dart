@@ -93,10 +93,11 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
   final fallback = FleatherThemeData.fallback(context);
   // The editor draws its lines as raw rich text, which Bold Text never
   // reaches. Fleather's headings are lighter than its body, so under Bold
-  // Text they take the heaviest weight rather than a mapped one.
+  // Text they take a heavier weight than the body rather than a mapped one,
+  // and bold words in them the heaviest.
   final boldText = MediaQuery.boldTextOf(context);
   TextStyle heading(TextStyle style) =>
-      boldText ? style.copyWith(fontWeight: FontWeight.w900) : style;
+      boldText ? style.copyWith(fontWeight: FontWeight.w800) : style;
   final base = AppTypography.bodyLargeStyle
       .copyWith(color: theme.textPrimary, height: 1.8)
       .withBoldText(boldText);

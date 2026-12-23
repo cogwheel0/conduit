@@ -2,13 +2,15 @@ import 'package:flutter/painting.dart';
 
 /// [weight] as the system's Bold Text setting asks for it: regular text turns
 /// bold, and what was already heavier turns heavier still, so that emphasis
-/// and headings keep standing out.
+/// and headings keep standing out, and emphasis does within a heading.
 FontWeight boldTextWeight(FontWeight? weight, {required bool boldText}) {
   final base = weight ?? FontWeight.w400;
   if (!boldText) return base;
-  return base.value >= FontWeight.w600.value
-      ? FontWeight.w900
-      : FontWeight.w700;
+  return switch (base.value) {
+    >= 700 => FontWeight.w900,
+    >= 600 => FontWeight.w800,
+    _ => FontWeight.w700,
+  };
 }
 
 /// Flutter applies Bold Text only to the outermost style of a `Text`: a span
