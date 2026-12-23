@@ -22,7 +22,6 @@ import '../../../shared/services/navigation_service.dart';
 import '../../../core/utils/model_icon_utils.dart';
 
 import 'package:conduit_core/utils/recency_sections.dart';
-import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
@@ -1866,7 +1865,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final modelId = message.meta!['model_id'] as String?;
       return buildModelAvatarUrl(api, modelId);
     }
-    return resolveUserProfileImageUrl(api, message.user?.profileImageUrl);
+    return channelSenderPictureUrl(api, message);
   }
 
   /// Opens the interactive member list on every platform. The owner is captured
