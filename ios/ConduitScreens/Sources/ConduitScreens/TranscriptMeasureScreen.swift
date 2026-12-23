@@ -812,8 +812,7 @@
     private static var codeFont: UIFont {
       let code = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
       return UIFontMetrics(forTextStyle: .body).scaledFont(
-        for: UIAccessibility.isBoldTextEnabled
-          ? .monospacedSystemFont(ofSize: code.pointSize, weight: BoldText.regular) : code)
+        for: .monospacedSystemFont(ofSize: code.pointSize, weight: BoldText.code))
     }
 
     override init(frame: CGRect) {

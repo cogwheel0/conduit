@@ -67,8 +67,7 @@ public enum TranscriptMarkdown {
         }
         var standard = Style(
           body: body,
-          code: .monospacedSystemFont(
-            ofSize: body.pointSize * 0.88, weight: boldText ? BoldText.regular : .regular),
+          code: .monospacedSystemFont(ofSize: body.pointSize * 0.88, weight: BoldText.code),
           text: .label, secondary: .secondaryLabel,
           headings: [bold(.title1), bold(.title2), bold(.title3), bold(.headline)])
         standard.boldText = boldText
@@ -427,6 +426,9 @@ public enum TranscriptMarkdown {
     static let regular = UIFont.Weight.semibold
     static let heading = UIFont.Weight.heavy
     static let emphasis = UIFont.Weight.black
+
+    /// The weight for `monospacedSystemFont`, with the setting on or off.
+    static var code: UIFont.Weight { UIAccessibility.isBoldTextEnabled ? regular : .regular }
   }
 
   extension UIFont {
