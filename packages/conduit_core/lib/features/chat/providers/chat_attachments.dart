@@ -245,8 +245,8 @@ void ensureDirectMessagesCompatibleWithModel({
     (message) => message.parts.any((part) => part is DirectImagePart),
   );
   if (containsImage) {
-    throw const DirectChatInputException(
-      'This direct model does not support image attachments.',
+    throw const DirectFileRefusedException(
+      FileRefusal(FileRefusalReason.modelReadsNoImages),
     );
   }
 }
@@ -343,8 +343,11 @@ Future<_PreparedDirectDocuments> _prepareDirectDocuments(
     if (state == null || state.isImage == true) {
       if (attachmentId.startsWith(kDirectLocalDocumentAttachmentPrefix) ||
           attachmentId.startsWith(kDirectOpenRouterPdfAttachmentPrefix)) {
-        throw const DirectChatInputException(
-          'This local document is no longer available. Attach it again.',
+        throw DirectFileRefusedException(
+          FileRefusal(
+            FileRefusalReason.fileUnreadable,
+            name: directShownFileName(state?.fileName),
+          ),
         );
       }
       references.remove(attachmentId);
@@ -357,8 +360,15 @@ Future<_PreparedDirectDocuments> _prepareDirectDocuments(
         pdfStates[attachmentId] = state;
         continue;
       }
-      throw const DirectChatInputException(
-        'This direct model does not support this attachment.',
+      throw DirectFileRefusedException(
+        FileRefusal(
+          // One uploaded for another model is not here to read; attached
+          // again, it is.
+          attachmentId.startsWith(kDirectOpenRouterPdfAttachmentPrefix)
+              ? FileRefusalReason.fileUnsupported
+              : FileRefusalReason.fileUnreadable,
+          name: directShownFileName(state.fileName),
+        ),
       );
     }
     references.add(attachmentId);
@@ -400,17 +410,15 @@ Future<_PreparedDirectDocuments> _prepareDirectDocuments(
   var aggregatePdfBytes = 0;
   for (final entry in pdfStates.entries) {
     final state = entry.value;
-    final projectedBytes = aggregatePdfBytes + await state.file.length();
-    if (projectedBytes > _kDirectMaxAggregatePdfBytes) {
-      throw const DirectChatInputException(
-        'The attached PDFs exceed the Direct attachment size limit.',
-      );
-    }
-    final bytes = await _readBoundedDirectPdf(state.file);
+    // Its own limit first: over that, what goes with it does not matter.
+    final bytes = await _readBoundedDirectPdf(state);
     aggregatePdfBytes += bytes.length;
     if (aggregatePdfBytes > _kDirectMaxAggregatePdfBytes) {
-      throw const DirectChatInputException(
-        'The attached PDFs exceed the Direct attachment size limit.',
+      throw DirectFileRefusedException(
+        FileRefusal.over(
+          FileRefusalReason.tooLargeTogether,
+          _kDirectMaxAggregatePdfBytes,
+        ),
       );
     }
     final attachmentId = entry.key;
@@ -438,14 +446,19 @@ Future<_PreparedDirectDocuments> _prepareDirectDocuments(
   );
 }
 
-Future<Uint8List> _readBoundedDirectPdf(File file) async {
+Future<Uint8List> _readBoundedDirectPdf(FileUploadState state) async {
+  final name = directShownFileName(state.fileName);
   final builder = BytesBuilder(copy: false);
   var length = 0;
-  await for (final chunk in file.openRead()) {
+  await for (final chunk in state.file.openRead()) {
     length += chunk.length;
     if (length > kDirectMaxLocalDocumentBytes) {
-      throw const DirectChatInputException(
-        'This PDF exceeds the Direct attachment size limit.',
+      throw DirectFileRefusedException(
+        FileRefusal.over(
+          FileRefusalReason.fileTooLarge,
+          kDirectMaxLocalDocumentBytes,
+          name: name,
+        ),
       );
     }
     builder.add(chunk);
@@ -457,8 +470,8 @@ Future<Uint8List> _readBoundedDirectPdf(File file) async {
       bytes[2] != 0x44 ||
       bytes[3] != 0x46 ||
       bytes[4] != 0x2d) {
-    throw const DirectChatInputException(
-      'This attachment is not a valid PDF document.',
+    throw DirectFileRefusedException(
+      FileRefusal(FileRefusalReason.fileUnreadable, name: name),
     );
   }
   return bytes;

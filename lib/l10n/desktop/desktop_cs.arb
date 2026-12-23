@@ -491,7 +491,6 @@
   "desktopDirectFileTooManyDocuments": "{count, plural, =1{Tento model přijme 1 dokument na zprávu. Odeberte ho, chcete-li přidat jiný.} few{Tento model přijme nejvýše {count} dokumenty na zprávu. Odeberte jeden, chcete-li přidat další.} other{Tento model přijme nejvýše {count} dokumentů na zprávu. Odeberte jeden, chcete-li přidat další.}}",
   "desktopDirectFileDocumentTooLarge": "{name} je pro tento model příliš velký. Přiložte menší dokument.",
   "desktopDirectFilePdfsTooLarge": "Tyto soubory PDF jsou dohromady pro tento model příliš velké. Odeberte jeden, chcete-li přidat další.",
-  "desktopDirectFileNoImages": "Tento model nečte obrázky. Odeberte obrázek, nebo vyberte model, který je čte.",
   "desktopDirectFileTooManyImages": "{count, plural, =1{Tento model přijme 1 obrázek na zprávu. Odeberte ho, chcete-li přidat jiný.} few{Tento model přijme nejvýše {count} obrázky na zprávu. Odeberte jeden, chcete-li přidat další.} other{Tento model přijme nejvýše {count} obrázků na zprávu. Odeberte jeden, chcete-li přidat další.}}",
   "desktopDirectFileImagesTooLarge": "Obrázky v této zprávě mají dohromady přes 20 MB. Odeberte jeden, nebo přiložte menší obrázky.",
   "desktopAttachmentLeftOut": "Soubor {name} byl přiložen pro jiný model, takže v této zprávě nebude. Odeberte ho, nebo zvolte Zkusit znovu a přiložte ho pro tento model.",
