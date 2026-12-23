@@ -381,6 +381,14 @@ extension OpenChatSend on TurnsService {
     debugMessage: '$refusal',
   );
 
+  /// A turn whose picked tool server or terminal is in settings that could not
+  /// be read: no answer was asked for.
+  static const RpcError settingsUnread = RpcError(
+    code: ConduitErrorCodes.serverError,
+    args: <String, String>{'reason': 'settingsUnread'},
+    debugMessage: 'the account settings could not be read',
+  );
+
   /// The tray's files refused as read for Hermes, outside a Hermes chat.
   static RpcError _hermesFilesRefused(HermesFilesRefusedException error) =>
       RpcError(

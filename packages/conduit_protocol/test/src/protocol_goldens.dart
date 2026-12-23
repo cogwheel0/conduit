@@ -9320,6 +9320,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "parentGone": false
 }''',
 
+  'queuedCompletionSettingsUnread': r'''
+{
+  "failed": true,
+  "offline": false,
+  "errorType": "settingsUnread",
+  "reasoningEffortRejected": false,
+  "parentGone": false
+}''',
+
   'queuedCompletionAlwaysRefused': r'''
 {
   "failed": false,

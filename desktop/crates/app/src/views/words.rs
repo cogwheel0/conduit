@@ -116,6 +116,17 @@ pub fn queued_always(offline: bool, reason: AlwaysReason, l10n: &L10n) -> (Strin
     (title, tailscale_always_said(reason, l10n))
 }
 
+/// What an answer that stopped retrying says: that it failed, and why when
+/// its account's settings could not be read.
+pub fn queued_failed(settings_unread: bool, l10n: &L10n) -> (String, String) {
+    let message = if settings_unread {
+        l10n.settings_unread()
+    } else {
+        l10n.desktop_queued_failed_message()
+    };
+    (l10n.chat_queued_failed_title(), message)
+}
+
 /// The Always sentence for `reason`.
 pub fn tailscale_always_said(reason: AlwaysReason, l10n: &L10n) -> String {
     match reason {

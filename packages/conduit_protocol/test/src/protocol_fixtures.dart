@@ -4111,6 +4111,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     error: 'reasoning_effort is not supported',
     reasoningEffortRejected: true,
   ),
+  'queuedCompletionSettingsUnread': const QueuedCompletionDto(
+    failed: true,
+    errorType: 'settingsUnread',
+  ),
   'queuedCompletionAlwaysRefused': const QueuedCompletionDto(
     offline: true,
     alwaysRefused: 'off',
