@@ -2134,9 +2134,9 @@ def test_a_rate_limited_test_is_settled_before_conduit_stops_waiting(world, fn, 
     world.responses[phone.endpoint] = 429
     world.takes[phone.endpoint] = takes
     dispatch(fn, **valves_updated(), admin={"timeout_s": timeout_s})
-    assert world.clock <= 15
+    assert world.clock <= 10
     status = world.status("u1")[phone.sid]
-    assert (status["err"], status["nonce"]) == ("timeout" if takes == 50 else "rate_limited", "nonce-0001")
+    assert (status["err"], status["nonce"]) == ("timeout" if takes > 10 else "rate_limited", "nonce-0001")
 
 
 def test_a_tests_time_covers_waiting_for_its_turn(world, fn, plugin, monkeypatch):
@@ -2153,9 +2153,74 @@ def test_a_tests_time_covers_waiting_for_its_turn(world, fn, plugin, monkeypatch
         await fn._wait_idle()
 
     asyncio.run(run())
-    assert world.clock <= 15
+    assert world.clock <= 10
     for user, phone in zip(("u1", "u2"), phones):
         assert world.status(user)[phone.sid]["err"] == "timeout"
+
+
+def test_a_tests_time_leaves_some_to_store_its_result(world, fn, plugin, monkeypatch):
+    # Conduit reads the result 20 seconds after it asked for the test.
+    phone = Device(test={"nonce": "nonce-0001", "at": int(time.time())})
+    world.subscribe("u1", phone)
+    world.takes[phone.endpoint] = 50
+    write = plugin._update_user_valves_locked
+
+    async def slow_write(*args):
+        await asyncio.sleep(5)
+        return await write(*args)
+
+    monkeypatch.setattr(plugin, "_update_user_valves_locked", slow_write)
+    dispatch(fn, **valves_updated(), admin={"timeout_s": 60})
+    assert world.status("u1")[phone.sid]["err"] == "timeout"
+    assert world.clock <= 15
+
+
+@pytest.mark.parametrize("older, recorded", [(201, 403), (503, 403), (410, 410)])
+def test_only_the_test_a_device_asked_for_last_is_recorded(world, fn, older, recorded):
+    now = int(time.time())
+    phone = Device(test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone)
+    first = asyncio.Event()
+
+    async def run():
+        world.gate = first
+        await handle(fn, **valves_updated())
+        await posts(world, 1)
+        # Asked again while the first is still out; this one is answered first.
+        phone.entry["test"] = {"nonce": "nonce-0002", "at": now}
+        world.subscribe("u1", phone)
+        world.gate = None
+        world.responses[phone.endpoint] = 403
+        await handle(fn, **valves_updated())
+        while len(fn._tasks) > 1:
+            await asyncio.sleep(0.1)
+        world.responses[phone.endpoint] = older
+        first.set()
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert len(world.posts) == 2
+    status = world.status("u1")[phone.sid]
+    assert (status["code"], status["nonce"]) == (recorded, "nonce-0002")
+
+
+def test_a_test_held_back_as_its_device_went_says_so(world, fn):
+    # An older test finds the device gone, and so ends the one asked for last.
+    now = int(time.time())
+    phone = Device(test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone)
+
+    def gone_as_it_asks_again():
+        phone.entry["test"] = {"nonce": "nonce-0002", "at": now}
+        world.subscribe("u1", phone)
+        return 410
+
+    world.responses[phone.endpoint] = gone_as_it_asks_again
+    dispatch(fn, **valves_updated())
+    dispatch(fn, **valves_updated())
+    assert world.stored("u1") == [] and len(world.posts) == 1
+    status = world.status("u1")[phone.sid]
+    assert (status["err"], status["nonce"]) == ("gone", "nonce-0002")
 
 
 def test_a_test_goes_before_another_devices_host_is_looked_up(world, fn, plugin, monkeypatch):

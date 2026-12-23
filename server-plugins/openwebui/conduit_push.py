@@ -480,9 +480,9 @@ MAX_PENDING_TASK_JOBS = MAX_PENDING_JOBS // 2
 MAX_PENDING_SAVE_JOBS = MAX_PENDING_JOBS * 2
 # When a push is given up: its turns, requests and pauses together, from its
 # first turn, or for a test from the save that asked for it. Conduit waits 20
-# seconds for a test, and then reads its status.
+# seconds for a test, and then reads its status: what is left is for storing it.
 GIVE_UP_AFTER_S = 60
-TEST_GIVE_UP_AFTER_S = 15
+TEST_GIVE_UP_AFTER_S = 10
 MAX_BACKOFF_S = 8
 # The pauses before a calendar push that failed in passing is sent again: Open
 # WebUI alerts an event's start once, and a phone that doesn't know the event
@@ -748,7 +748,8 @@ def _merge_commit(
     404 or 410, forgets the status of devices that are gone, and records the
     new statuses. What a test ended with, which Conduit reads to say why it
     failed, is replaced by another push only after an hour, or once the device
-    is gone, and is kept that long when it is what removed the device. Returns
+    is gone, and is kept that long when it is what removed the device. Of tests
+    that overlap, only the one the device asked for last is recorded. Returns
     whether anything changed.
     """
 
@@ -759,8 +760,10 @@ def _merge_commit(
     status = _parse_dict(stored.get("status"))
     changed = False
     registered: Set[str] = set()
+    asked: Dict[str, _Subscription] = {}
     if raw_list is not None:
-        _, keep, _ = _select(raw_list, now, cap, parse)
+        subs, keep, _ = _select(raw_list, now, cap, parse)
+        asked = {sub.sid: sub for sub in subs if sub.nonce}
         kept = [raw for index, raw in enumerate(raw_list) if index in keep and _send_key(raw) not in dead]
         if len(kept) != len(raw_list):
             stored["subscriptions"] = _dumps(kept)
@@ -776,6 +779,13 @@ def _merge_commit(
         if tested(previous) and sid in registered and "nonce" not in entry:
             continue
         entry = dict(entry)
+        last = asked.get(sid)
+        if entry.get("test") and last is not None and last.nonce != entry["nonce"]:
+            if (sid, last.endpoint) not in dead:
+                continue
+            # It removes the device, and with it the test asked for last,
+            # which is then held back: this is why.
+            entry["nonce"] = last.nonce
         if "nonce" not in entry and isinstance(previous.get("nonce"), str):
             entry["nonce"] = previous["nonce"]
         if not previous or _status_key(previous) != _status_key(entry):

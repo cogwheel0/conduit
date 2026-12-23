@@ -201,8 +201,8 @@ recover. The values are:
 | `blocked` | The endpoint is on a private address, its host doesn't resolve, or Open WebUI's URL check rejected it. See `allow_private_endpoints` and `extra_allowed_hosts`. |
 | `invalid` | The stored subscription is malformed. The function removes it, when it can take its lock (see above); Conduit registers the device again. |
 | `gone` | The endpoint answered 404 or 410: the app was uninstalled or its push token changed. The function removes it, when it can take its lock (see above). |
-| `timeout`, `network` | The endpoint couldn't be reached in `timeout_s` seconds, or for a test in 15 at most. Check outbound HTTPS and proxies. A calendar alert is tried again (see below). |
-| `rate_limited` | The endpoint answered 429, and kept doing so for a minute (15 seconds for a test) or asked for a longer wait than that. |
+| `timeout`, `network` | The endpoint couldn't be reached in `timeout_s` seconds, or for a test in 10 at most (15 in version 1.5.2). Check outbound HTTPS and proxies. A calendar alert is tried again (see below). |
+| `rate_limited` | The endpoint answered 429, and kept doing so for a minute (10 seconds for a test, 15 in version 1.5.2) or asked for a longer wait than that. |
 | `server_error`, `too_large`, `rejected` | The endpoint answered 5xx, 413 or another 4xx. Notifications are best effort and these aren't retried, except a calendar alert after 5xx (see below). |
 
 The minute of trying again needs version 1.5.2 or newer; older ones drop a push
