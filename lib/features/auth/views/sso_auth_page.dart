@@ -725,9 +725,14 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       },
     );
 
-    if (!mounted || !_showing || !webViewLoadFailed(request, error)) return;
+    if (!mounted || !_showing) return;
     // The page a refresh is about to replace, while the store is cleared.
     if (_sessionResetInProgress && _expectedReplacementLoadUrl == null) return;
+    // The page before it stays, and can be used.
+    if (webViewLoadInterrupted(request, error) && !_tokenCaptured) {
+      return setState(() => _isLoading = false);
+    }
+    if (!webViewLoadFailed(request, error)) return;
     _cancelPendingSessionReset();
     _fail(AppLocalizations.of(context)!.pleaseCheckConnection);
   }

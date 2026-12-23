@@ -167,13 +167,17 @@ void main() {
 
   // A page that gives way to another, or to a rule, has not failed. iOS tells
   // the last one by WebKit's own code, which the plugin only writes down.
-  for (final (what, error) in [
+  // [replaced]: the page that takes over ends the loading; nothing else does
+  // when a rule or a download stopped the load.
+  for (final (what, replaced, error) in [
     (
       'cancelled',
+      true,
       WebResourceError(type: WebResourceErrorType.CANCELLED, description: ''),
     ),
     (
       'interrupted',
+      false,
       WebResourceError(
         type: WebResourceErrorType.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE,
         description: '',
@@ -181,6 +185,7 @@ void main() {
     ),
     (
       "interrupted, in WebKit's words",
+      false,
       WebResourceError(
         type: WebResourceErrorType.UNKNOWN,
         description: 'domain=WebKitErrorDomain, code=102, Interrupted',
@@ -192,13 +197,26 @@ void main() {
     ) async {
       final (rig, actions) = await open(tester, left: opened);
       await wait(tester);
+      final window = InAppWebViewController.fromPlatform(platform: _Window());
+      final loading = find.text(
+        AppLocalizations.of(
+          tester.element(find.byType(SsoAuthPage)),
+        )!.ssoLoadingLogin,
+      );
+      rig.view!.onLoadStop!(window, WebUri('https://idp.example/'));
+      await wait(tester, 1);
+      expect(loading, findsNothing);
+      rig.view!.onLoadStart!(window, WebUri('https://idp.example/file'));
+      await wait(tester, 1);
+      expect(loading, findsOneWidget);
       rig.view!.onReceivedError!(
-        InAppWebViewController.fromPlatform(platform: _Window()),
+        window,
         WebResourceRequest(url: WebUri(opened.url), isForMainFrame: true),
         error,
       );
       await wait(tester, 2);
       expect(find.byType(InAppWebView), findsOneWidget);
+      expect(loading, replaced ? findsOneWidget : findsNothing);
       await signIn(tester, rig);
       check(actions.askedFor).length.equals(1);
     });

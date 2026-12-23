@@ -414,13 +414,15 @@ class SecureCredentialStorage {
     }
   }
 
-  /// Deletes [key]'s sign-in, or, refused, empties it: an account signed out
-  /// must not come back with what the device kept. Throws the refusal when
-  /// neither worked.
-  Future<void> _deleteOrEmpty(String key) async {
+  /// Deletes [key]'s sign-in, read as [value], or, refused, empties it: an
+  /// account signed out must not come back with what the device kept. Throws
+  /// the refusal when neither worked. Asks for no entry again: a read that
+  /// is never answered would keep the clean-up from the next account.
+  Future<void> _deleteOrEmpty(String key, String value) async {
     try {
-      await _deleteSignIn(key);
+      await _secureStorage.delete(key: key);
     } catch (error, stackTrace) {
+      if (value.isEmpty) return;
       try {
         await _secureStorage.write(key: key, value: '');
       } catch (_) {
@@ -441,10 +443,10 @@ class SecureCredentialStorage {
     final all = await _secureStorage.readAll();
     Object? firstError;
     StackTrace? firstStackTrace;
-    for (final key in all.keys) {
+    for (final MapEntry(:key, :value) in all.entries) {
       if (!key.startsWith(prefix)) continue;
       try {
-        await _deleteOrEmpty(key);
+        await _deleteOrEmpty(key, value);
       } catch (error, stackTrace) {
         firstError ??= error;
         firstStackTrace ??= stackTrace;
@@ -592,7 +594,7 @@ class SecureCredentialStorage {
     for (final MapEntry(:key, :value) in all.entries) {
       if (!key.startsWith(_browserSignInSessionPrefix)) continue;
       try {
-        await _deleteOrEmpty(key);
+        await _deleteOrEmpty(key, value);
       } catch (error, stackTrace) {
         firstError ??= error;
         firstStackTrace ??= stackTrace;
