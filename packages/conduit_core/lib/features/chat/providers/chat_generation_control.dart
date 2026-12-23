@@ -114,7 +114,8 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
     final question = lastUserMessage;
     final notifier = ref.read(chatMessagesProvider.notifier);
     // The marker below holds stored copies of the chat off only while the
-    // regeneration prepares; one that gives up leaves the answer to them.
+    // regeneration prepares; one that gives up shows the answer again.
+    ChatMessage? hidden;
     await notifier.whileRegenerationPrepares(() async {
       // Mark previous assistant as an archived variant so UI can hide it
       if (lastAssistantMessage != null) {
@@ -122,7 +123,7 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
           final meta = Map<String, dynamic>.from(m.metadata ?? const {});
           meta['archivedVariant'] = true;
           // Keep content/files intact for server persistence
-          return m.copyWith(metadata: meta, isStreaming: false);
+          return hidden = m.copyWith(metadata: meta, isStreaming: false);
         });
       }
 
@@ -142,8 +143,21 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
 
       // Text regeneration without duplicating user message
       await regenerateMessage(ref, question.content, question.attachmentIds);
+    }).whenComplete(() {
+      if (hidden == null || !ref.mounted) return;
+      if (ref.read(chatMessagesProvider).lastOrNull != hidden) return;
+      notifier.updateLastMessageWithFunction(
+        (_) => lastAssistantMessage!.copyWith(isStreaming: false),
+      );
     });
   };
+}
+
+/// Throws when an edit's replay gave up without an error: the page still shows
+/// just [cut], and no answer to it.
+void _requireReplayTaken(dynamic ref, List<ChatMessage> cut) {
+  if (!identical(ref.read(chatMessagesProvider), cut)) return;
+  throw StateError('The Hermes connection is changing. Try again.');
 }
 
 /// The newest assistant still streaming among the answers that end [messages].

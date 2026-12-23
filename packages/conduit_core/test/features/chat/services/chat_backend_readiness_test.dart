@@ -84,6 +84,13 @@ final class _Isolation extends OpenWebUiAccountStorageIsolation {
 }
 
 final class _Hermes extends HermesConfigController {
+  /// Its connection is being changed: nothing new is admitted on it.
+  bool changing = false;
+
+  @override
+  int? captureSessionActionAdmission() =>
+      changing ? null : super.captureSessionActionAdmission();
+
   _Hermes(this.config, {this.hydration});
 
   final HermesConfig config;
@@ -959,6 +966,54 @@ void main() {
 
       await regenerating;
       check(container.read(chatMessagesProvider)).deepEquals(other);
+    });
+
+    test('a regenerate that gives up, as the Hermes connection changes, shows '
+        'the chat as it was', () async {
+      final (:container, :hydration) = loading();
+      final later = ChatMessage(
+        id: 'q2',
+        role: 'user',
+        content: 'And the month?',
+        timestamp: DateTime.utc(2026, 11, 2),
+      );
+      container.read(chatMessagesProvider.notifier).setMessages([
+        question,
+        answer,
+        later,
+      ]);
+      (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
+          true;
+      hydration.complete();
+
+      await regenerateHistoricalMessageById(container, 'a1');
+      check(container.read(chatMessagesProvider))
+          .deepEquals([question, answer, later]);
+    });
+
+    test('an edit of a Hermes chat that gives up as well shows the chat as it '
+        'was, and says so', () async {
+      final (:container, :hydration) = loading();
+      container
+          .read(activeConversationProvider.notifier)
+          .set(_nativeHermesChat());
+      container.read(chatMessagesProvider.notifier).setMessages([
+        question,
+        answer,
+      ]);
+      (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
+          true;
+      hydration.complete();
+
+      await check(
+        resendEditedUserMessage(
+          container,
+          messageId: 'q1',
+          newText: 'Plan the month',
+        ),
+      ).throws<StateError>();
+      check(container.read(chatMessagesProvider))
+          .deepEquals([question, answer]);
     });
 
     test('an edit leaves the other chat alone', () async {

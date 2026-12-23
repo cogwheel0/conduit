@@ -816,6 +816,7 @@ Future<void> regenerateEditedHermesUserMessage(
       hermesPreviousUserContent: neverSent ? null : original.content,
       hermesPromptNeverSent: neverSent,
     );
+    _requireReplayTaken(ref, optimisticMessages);
     await forgetReplacedHermesStoredContent(ref, messageId: messageId);
   } catch (_) {
     // Editing is a branch operation, but the original branch must remain
@@ -823,10 +824,9 @@ Future<void> regenerateEditedHermesUserMessage(
     // our exact optimistic list still owns this storage-scoped conversation;
     // a chat switch or independent same-chat mutation wins the race.
     final current = ref.read(activeConversationProvider) as Conversation?;
-    final currentMessages = ref.read(chatMessagesProvider) as List<ChatMessage>;
     if (current != null &&
         conversationMatchesScopedId(current, activeConversationId) &&
-        identical(currentMessages, optimisticMessages)) {
+        identical(ref.read(chatMessagesProvider), optimisticMessages)) {
       notifier.setMessages(messages);
     }
     rethrow;

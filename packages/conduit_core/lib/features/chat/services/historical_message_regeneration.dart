@@ -325,7 +325,7 @@ Future<void> regenerateHistoricalMessageById(
 
   try {
     // The archive marker holds stored copies of the chat off only while the
-    // regeneration prepares; one that gives up leaves the answer to them.
+    // regeneration prepares; one that gives up shows the answer again.
     await (notifier as ChatMessagesNotifier).whileRegenerationPrepares(
       () async {
         if (truncatedMessages.length != originalMessages.length) {
@@ -356,6 +356,10 @@ Future<void> regenerateHistoricalMessageById(
         );
       },
     );
+    // It gave up without an error: nothing took the answer's place.
+    if (mutation.ownsCurrentState(ref, mutationRegistry)) {
+      notifier.setMessages(originalMessages);
+    }
   } catch (error, stackTrace) {
     final ownsMutation =
         mutatedState && mutation.ownsCurrentState(ref, mutationRegistry);

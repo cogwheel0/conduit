@@ -1,12 +1,20 @@
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
@@ -41,6 +49,28 @@ ChatRows _copy(int updatedAt, List<String> messages) =>
         },
       },
     );
+
+class _Api extends ApiService {
+  _Api()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'heron',
+          name: 'Heron',
+          url: 'https://example.com',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  @override
+  Future<Map<String, dynamic>> getUserSettings({
+    ApiAuthSnapshot? authSnapshot,
+  }) async => const {};
+}
+
+class _UnreadableTools extends SelectedToolIds {
+  @override
+  List<String> build() => throw StateError('the tools could not be read');
+}
 
 // The page takes newer messages from the store, which the open chat's own
 // list does not follow. A change beside the messages carries that list on.
@@ -102,6 +132,58 @@ void main() {
       );
       await pumpEventQueue(times: 100);
       check(page()).deepEquals(stored);
+    });
+  }
+
+  // Regenerate and an edit take messages off the page before they are ready to
+  // send. Whoever took them off puts them back when nothing goes out.
+  for (final (name, run)
+      in <(String, Future<Object?> Function(ProviderContainer))>[
+        ('Regenerate', (c) => c.read(regenerateLastMessageProvider)()),
+        (
+          'an edit sent again',
+          (c) => resendEditedUserMessage(c, messageId: 'm0', newText: 'Rook?'),
+        ),
+      ]) {
+    test('$name that cannot get ready leaves the page as it was', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      const shown = ['Robin?', 'robin', 'Wren?', 'wren'];
+      await db.chatsDao.mergeServerChat(server: _copy(10, shown));
+      final container = ProviderContainer(
+        overrides: [
+          ...openWebUiStorageOpenOverrides(database: db),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+          currentUserProvider2.overrideWithValue(
+            const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
+          ),
+          apiServiceProvider.overrideWithValue(_Api()),
+          socketServiceProvider.overrideWithValue(null),
+          selectedModelProvider.overrideWithValue(
+            const Model(id: 'model-0', name: 'Model 0'),
+          ),
+          selectedToolIdsProvider.overrideWith(_UnreadableTools.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(chatMessagesProvider, (_, _) {});
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              assembleConversation(
+                (await db.chatsDao.getChat('c1'))!,
+                await db.messagesDao.getForChat('c1'),
+              ),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+      await pumpEventQueue();
+      final before = container.read(chatMessagesProvider);
+
+      await check(run(container)).throws<Object>();
+      check(container.read(chatMessagesProvider)).deepEquals(before);
     });
   }
 }

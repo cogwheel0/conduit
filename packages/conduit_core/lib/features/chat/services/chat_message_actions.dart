@@ -325,6 +325,7 @@ Future<bool> resendEditedUserMessage(
   }
 
   ChatSendPlaceholderHandle? pendingSend;
+  List<ChatMessage>? cut;
   try {
     final active = ref.read(activeConversationProvider) as Conversation?;
     if (isNativeHermesConversation(active)) {
@@ -362,6 +363,7 @@ Future<bool> resendEditedUserMessage(
     );
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);
+    cut = ref.read(chatMessagesProvider) as List<ChatMessage>;
     final toolIds = ref.read(selectedToolIdsProvider) as List<String>;
     await durableSend(
       ref,
@@ -376,6 +378,19 @@ Future<bool> resendEditedUserMessage(
     return true;
   } catch (error) {
     recoverFailedChatSend(ref, error, pendingSend);
+    // Nothing was sent, and nothing else has changed the page since: the
+    // message and what followed it are shown again.
+    if (pendingSend == null &&
+        cut != null &&
+        !closed() &&
+        isSameStoredConversation(
+          openChat,
+          ref.read(activeConversationProvider) as Conversation?,
+        ) &&
+        identical(ref.read(chatMessagesProvider), cut)) {
+      (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+          .setMessages(messages);
+    }
     rethrow;
   }
 }
