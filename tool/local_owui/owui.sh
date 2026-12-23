@@ -63,6 +63,8 @@
 #                    default the server's + 5); its sign-in page takes N+1
 #   --tool-port N    the port of the tools that need a sign-in
 #                    (CONDUIT_OWUI_TOOL_PORT, default the server's + 7)
+#   --proxy-path P   with `proxy start`: the server is under this path of the
+#                    proxy only (/webui), and doesn't know it
 #
 #   CONDUIT_DEV_CACHE    the cache root (~/Library/Caches/conduit-dev on
 #                        macOS, ${XDG_CACHE_HOME:-~/.cache}/conduit-dev elsewhere)
@@ -93,6 +95,7 @@ HERMES_PORT=${CONDUIT_OWUI_HERMES_PORT:-}
 TERMINAL_PORT=${CONDUIT_OWUI_TERMINAL_PORT:-}
 PROXY_PORT=${CONDUIT_OWUI_PROXY_PORT:-}
 TOOL_PORT=${CONDUIT_OWUI_TOOL_PORT:-}
+PROXY_PATH=
 
 command=${1:-}
 [ $# -gt 0 ] && shift
@@ -125,6 +128,7 @@ while [ $# -gt 0 ]; do
     --terminal-port) TERMINAL_PORT=$2; shift 2 ;;
     --proxy-port) PROXY_PORT=$2; shift 2 ;;
     --tool-port) TOOL_PORT=$2; shift 2 ;;
+    --proxy-path) PROXY_PATH=/${2#/}; PROXY_PATH=${PROXY_PATH%/}; shift 2 ;;
     -*) echo "unknown option: $1" >&2; exit 64 ;;
     *)
       if { [ "$command" != chat ] && [ "$command" != showcase ] && [ "$command" != media ] && [ "$command" != tool-permissions ]; } || [ -n "$ARG2" ]; then
@@ -621,7 +625,7 @@ proxy() {
       echo "$PROXY_PORT" > "$STATE/proxy_port"
       nohup "$VENV/bin/python" -I "$TOOL_DIR/fake_proxy.py" \
         --port "$PROXY_PORT" --sign-in-port "$((PROXY_PORT + 1))" \
-        --upstream "$URL" --log "$STATE/proxy_requests.jsonl" \
+        --upstream "$URL" --base-path "$PROXY_PATH" --log "$STATE/proxy_requests.jsonl" \
         > "$STATE/fake_proxy.log" 2>&1 &
       pid_record "$STATE/fake_proxy.pid" $!
       for _ in $(seq 1 40); do
@@ -632,10 +636,15 @@ proxy() {
         fi
         sleep 0.25
       done
-      if ! grep -q '^OWUI_PROXY_URL=' "$ENV_FILE"; then
-        printf '\n# The fake sign-in proxy (owui.sh proxy start)\nOWUI_PROXY_URL=http://127.0.0.1:%s\n' "$PROXY_PORT" >> "$ENV_FILE"
+      proxy_url=http://127.0.0.1:$PROXY_PORT$PROXY_PATH
+      if grep -q '^OWUI_PROXY_URL=' "$ENV_FILE"; then
+        # Written in place: the file holds passwords, and keeps its mode.
+        env_lines=$(sed "s|^OWUI_PROXY_URL=.*|OWUI_PROXY_URL=$proxy_url|" "$ENV_FILE")
+        printf '%s\n' "$env_lines" > "$ENV_FILE"
+      else
+        printf '\n# The fake sign-in proxy (owui.sh proxy start)\nOWUI_PROXY_URL=%s\n' "$proxy_url" >> "$ENV_FILE"
       fi
-      echo "proxy at http://127.0.0.1:$PROXY_PORT (sign-in page on $((PROXY_PORT + 1)))"
+      echo "proxy at $proxy_url (sign-in page on $((PROXY_PORT + 1)))"
       ;;
     expire)
       if ! alive fake_proxy; then

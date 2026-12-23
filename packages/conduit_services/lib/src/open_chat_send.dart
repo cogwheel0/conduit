@@ -351,7 +351,8 @@ extension OpenChatSend on TurnsService {
   }
 
   /// A comparison the core refused, told with its reason and the models it
-  /// is about; a settings conflict also says where it comes from (`source`:
+  /// is about (`models`, a JSON array of ids: an id may hold any character);
+  /// a settings conflict also says where it comes from (`source`:
   /// `chatOverride`, the chat's own saved value, or `modelPicker`), which
   /// the windows word differently.
   static RpcError comparisonRefused(ComparisonAdmissionException error) =>
@@ -359,7 +360,7 @@ extension OpenChatSend on TurnsService {
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{
           'reason': error.reason.name,
-          if (error.modelIds.isNotEmpty) 'models': error.modelIds.join(','),
+          if (error.modelIds.isNotEmpty) 'models': jsonEncode(error.modelIds),
           if (error.conflict case final conflict?)
             'source': conflict.source.name,
         },
@@ -378,6 +379,14 @@ extension OpenChatSend on TurnsService {
       if (refusal.limit case final limit?) 'limit': '$limit',
     },
     debugMessage: '$refusal',
+  );
+
+  /// A turn whose picked tool server or terminal is in settings that could not
+  /// be read: no answer was asked for.
+  static const RpcError settingsUnread = RpcError(
+    code: ConduitErrorCodes.serverError,
+    args: <String, String>{'reason': 'settingsUnread'},
+    debugMessage: 'the account settings could not be read',
   );
 
   /// The tray's files refused as read for Hermes, outside a Hermes chat.

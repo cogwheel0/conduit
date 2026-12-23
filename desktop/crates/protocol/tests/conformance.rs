@@ -13,8 +13,8 @@ use std::path::PathBuf;
 use conduit_protocol::conformance::{TYPE_NAMES, roundtrip};
 use conduit_protocol::{
     APP_ORIGIN, EVENT_NOTIFICATION, EVENTS, ErrorCode, ErrorObject, Event, EventEnvelope, METHODS,
-    Message, NoParams, PROTOCOL_VERSION, Request, Response, RpcError, RpcMethod, SUBPROTOCOL,
-    ServerReachability, WindowKind, methods, routes, subprotocols,
+    Message, NoParams, Request, Response, RpcError, RpcMethod, SUBPROTOCOL, ServerReachability,
+    WindowKind, methods, routes, subprotocols,
 };
 use serde_json::{Value, json};
 
@@ -308,7 +308,6 @@ fn a_conduit_error_comes_back_as_it_was_sent() {
 #[test]
 fn transport_constants_match_the_dart_ones() {
     let specs = specs();
-    assert_eq!(PROTOCOL_VERSION, specs["protocolVersion"]);
     assert_eq!(APP_ORIGIN, specs["appOrigin"]);
     assert_eq!(SUBPROTOCOL, specs["subprotocol"]);
     assert_eq!(EVENT_NOTIFICATION, specs["eventNotification"]);

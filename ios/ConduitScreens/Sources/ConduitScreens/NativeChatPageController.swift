@@ -1322,7 +1322,7 @@
           {
             self.putBack(back, chatId: model.chatId)
           }
-          if same { self.compareRefused(reason, sent: compare, conversation) }
+          if same { self.compareRefused(reason, conversation) }
         }
       }
     }

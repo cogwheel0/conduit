@@ -717,6 +717,10 @@ class RpcSession {
       (p) => _need(_libreChat).completeSso(p),
     );
     _on(
+      ConduitMethodSpecs.librechatSetRouting,
+      (p) => _need(_libreChat).setRouting(p),
+    );
+    _on(
       ConduitMethodSpecs.librechatComposer,
       (p) => _need(_libreChat).composer(p),
     );

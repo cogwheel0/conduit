@@ -220,6 +220,24 @@ void main() {
     check(await told()).isFalse();
   });
 
+  test('stopping the replies on some accounts leaves one on another account '
+      'running', () async {
+    await sendMessageWithContainer(container, 'Hi', null);
+    await following.future;
+    final run = container
+        .read(libreChatRunRegistryProvider)
+        .forConversation('c1')!;
+    final stop = container.read(stopLibreChatRunsOnProvider);
+
+    stop(['librechat:elsewhere']);
+    await pumpEventQueue();
+    check(run.isDone).isFalse();
+
+    stop([run.accountId!]);
+    await run.done;
+    check(running()).isFalse();
+  });
+
   test('stopping a reply whose server cannot be reached never lets the screen '
       'sleep under another one', () async {
     await replyThenOffline();

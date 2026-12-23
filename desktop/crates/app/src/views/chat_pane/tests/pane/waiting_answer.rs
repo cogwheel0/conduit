@@ -141,6 +141,7 @@ fn a_finished_answer_whose_end_was_lost_is_finished_after_the_gap(cx: &mut TestA
             chat_id: "chat-a".into(),
             message_id: id,
             model: "m".into(),
+            over: vec![],
             companion_ids: vec![],
         };
         s.on_event(&conduit_protocol::Event::TurnStarted(started), cx);

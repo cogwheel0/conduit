@@ -2984,6 +2984,12 @@ abstract final class ConduitMethodSpecs {
         params: LibreChatSsoCompletion.fromJson,
         result: LibreChatSignInResult.fromJson,
       );
+  static const librechatSetRouting =
+      ConduitMethodSpec<LibreChatSetRouting, LibreChatSetRoutingResult>(
+        ConduitMethods.librechatSetRouting,
+        params: LibreChatSetRouting.fromJson,
+        result: LibreChatSetRoutingResult.fromJson,
+      );
   static const librechatComposer =
       ConduitMethodSpec<LibreChatComposerTarget, LibreChatComposer>(
         ConduitMethods.librechatComposer,
@@ -3565,6 +3571,7 @@ abstract final class ConduitMethodSpecs {
         librechatVerify,
         librechatSsoStart,
         librechatCompleteSso,
+        librechatSetRouting,
         librechatComposer,
         librechatMemoriesList,
         librechatMemoriesSave,

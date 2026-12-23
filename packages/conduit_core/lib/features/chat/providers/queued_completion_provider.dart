@@ -15,6 +15,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show isSettingsUnreadError;
 import 'package:conduit_core/services/connectivity_service.dart';
 
 import 'package:conduit_core/sync/clock.dart';
@@ -82,6 +84,14 @@ abstract interface class QueuedCompletionShown {
   String? get frozenReasoningEffort;
   String? get frozenPickedReasoningEffort;
   bool get parentGone;
+}
+
+/// Why a queued answer stopped, where the apps have words for it.
+extension QueuedCompletionReason on QueuedCompletionShown {
+  /// The account's settings, which hold a tool server or terminal picked for
+  /// it, could not be read (`ChatSettingsUnread`).
+  bool get settingsUnread =>
+      phase == QueuedCompletionPhase.failed && isSettingsUnreadError(lastError);
 }
 
 /// Whether queued answer [info], replayed through [model], offers Retry
