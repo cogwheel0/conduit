@@ -445,7 +445,7 @@ void main() {
           time.flushMicrotasks();
           if (routing == ServerTailscaleRouting.never) {
             final rule = webViewRuleDomains(router);
-            expect(rule.androidBypassed, ['direct.internal.lan']);
+            expect(rule.androidBypassed, ['direct.internal.lan:443']);
             expect(rule.excluded, isEmpty);
           }
           gate.dispose();

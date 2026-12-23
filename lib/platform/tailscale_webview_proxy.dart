@@ -206,9 +206,9 @@ bool _ruleCovers(TailscaleRouter router, String host) {
 /// ([TailscaleRouter.webViewsHeldBack]), no host is known to go direct
 /// (#1864): the rule names every host (iOS matches every host when it
 /// names none). Only Android leaves out a sign-in draft set to Direct only
-/// ([TailscaleRouter.heldBackDirectHosts]): its bypass rule names a bare
-/// host alone, while iOS's excluded domain names the hosts under it too,
-/// where a server set to Always in the unread list may be.
+/// ([TailscaleRouter.heldBackDirectHosts]): its bypass rule names one host
+/// and port, while iOS's excluded domain names every port and the hosts
+/// under it too, where a server set to Always in the unread list may be.
 @visibleForTesting
 ({
   List<String> match,

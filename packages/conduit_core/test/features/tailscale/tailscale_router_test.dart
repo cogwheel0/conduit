@@ -500,7 +500,7 @@ void main() {
   test('web views refuse Always servers while the node is not ready, and '
       'the tailnet too while inbuilt Tailscale is on; a Direct only host is '
       'excluded by name, and on Android, which cannot exclude, the '
-      'wildcards covering it go while the address ranges stay', () {
+      'wildcards are split around it and the address ranges stay', () {
     final router = TailscaleRouter()
       ..setServerOverrides([
         (
@@ -518,7 +518,7 @@ void main() {
       );
     check(router.webViewRefusedDomains()).deepEquals(['ai.internal.lan']);
     check(router.webViewRefusedProxiedDomains())
-        .deepEquals(['ai.internal.lan']);
+        .deepEquals(['ai.internal.lan', 'ai.internal.lan.']);
 
     // Starting: no peers yet, only the tailnet's wildcards.
     router.updateState(
@@ -534,7 +534,8 @@ void main() {
       ..contains('*.tail1234.ts.net');
     check(router.webViewExcludedDomains()).contains('nas.tail1234.ts.net');
     // Android cannot exclude: the wildcards covering the Direct only host
-    // go, and the Tailscale address ranges stand in for unnamed devices.
+    // are split around it, and the Tailscale address ranges stand in for
+    // devices reached by address.
     check(router.webViewRefusedProxiedDomains())
       ..contains('ai.internal.lan')
       ..contains('tail1234.ts.net')
@@ -589,6 +590,58 @@ void main() {
     }
     // One address costs a block per bit below the range's prefix.
     check(ranges.length).equals((32 - 10) + (128 - 48));
+  });
+
+  // #1864: Android's rules cannot say "but not this host", and leaving out
+  // the whole wildcard let every other name on the tailnet go direct.
+  test('Android refuses the tailnet\'s other names beside Direct only '
+      'servers there', () {
+    final router = TailscaleRouter()
+      ..setServerOverrides(const [
+        (
+          url: 'https://nas.tail1234.ts.net',
+          routing: ServerTailscaleRouting.never,
+        ),
+        (
+          url: 'https://as.tail1234.ts.net',
+          routing: ServerTailscaleRouting.never,
+        ),
+        (url: 'https://box.reef.lan', routing: ServerTailscaleRouting.never),
+      ])
+      ..updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: const TailscaleStatus(
+          state: TailscaleConnectionState.connecting,
+          magicDnsSuffix: 'reef.lan',
+        ),
+      );
+    final rules = router.webViewRefusedProxiedDomains();
+    for (final (host, refused) in [
+      ('nas.tail1234.ts.net', false),
+      ('as.tail1234.ts.net', false),
+      ('box.reef.lan', false),
+      ('s.tail1234.ts.net', true),
+      ('nas2.tail1234.ts.net', true),
+      ('my-nas.tail1234.ts.net', true),
+      ('app.nas.tail1234.ts.net', true),
+      ('pi.tail1234.ts.net', true),
+      ('nas.tail1235.ts.net', true),
+      ('nas.other.ts.net', true),
+      ('tub.reef.lan', true),
+      ('chat.example.com', false),
+      ('ts.net.example.com', false),
+      ('reefslan', false),
+    ]) {
+      // As written with the root's dot, by which Chromium compares it.
+      if (refused) {
+        check(because: '$host.', _matchesAny(rules, '$host.')).isTrue();
+      }
+      check(because: host, _matchesAny(rules, host)).equals(refused);
+      check(
+        because: '$host, asked for by the app',
+        router.decide(Uri.parse('https://$host/')) is TailscaleRefusedRoute,
+      ).equals(refused);
+    }
   });
 
   // #1860, PR 2: only a refusal for a server set to Always is told as one.
@@ -1217,3 +1270,13 @@ bool _inAny(List<String> ranges, String address) {
   }
   return false;
 }
+
+/// Whether one of Chromium's host patterns in [rules] names [host]: a `*` in
+/// one stands for any characters or none (base/strings/pattern.h).
+bool _matchesAny(List<String> rules, String host) => rules
+    .where((rule) => !rule.contains('/'))
+    .any(
+      (rule) => RegExp(
+        '^${rule.split('*').map(RegExp.escape).join('.*')}\$',
+      ).hasMatch(host),
+    );
