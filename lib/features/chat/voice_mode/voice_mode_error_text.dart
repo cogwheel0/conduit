@@ -25,7 +25,13 @@ String? voiceModeErrorText(
     ChatVoiceModeError.inputUnavailable => l10n.voiceInputUnavailable,
     ChatVoiceModeError.timeout => l10n.voiceCallStartTimeout,
     ChatVoiceModeError.noSpeech => l10n.voiceCallNoSpeech,
-    ChatVoiceModeError.onDeviceSttPowerSave => l10n.voiceCallPowerSaveBlocked,
+    ChatVoiceModeError.onDeviceSttPowerSave =>
+      l10n.voiceCallPowerSaveBlockedNoServer,
+    ChatVoiceModeError.onDeviceSttPowerSaveUseServer =>
+      l10n.voiceCallPowerSaveBlocked,
+    ChatVoiceModeError.onDeviceSttFailed => l10n.onDeviceSpeechNotWorking,
+    ChatVoiceModeError.onDeviceSttFailedUseServer =>
+      l10n.onDeviceSpeechNotWorkingUseServer,
     ChatVoiceModeError.message when message == voiceCallLibreChatRefusal =>
       l10n.voiceCallLibreChatUnavailable,
     ChatVoiceModeError.message when message != null && message.isNotEmpty =>
