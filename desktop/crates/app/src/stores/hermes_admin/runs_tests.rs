@@ -1,4 +1,4 @@
-//! A job's run history as its reads come and go.
+//! The jobs and their run histories as their reads come and go.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,6 +24,41 @@ fn jobs() -> HermesJobs {
     serde_json::from_value(json!({"jobs": [{"id": "j1", "name": "Morning watering",
         "prompt": "Water the seedlings", "schedule": "0 9 * * *"}]}))
     .unwrap()
+}
+
+/// The service answers a failed read without rows when the list it kept is
+/// empty. A window that has none yet says so, one that shows the empty list
+/// keeps it, and both ask again.
+#[gpui_kit::test]
+fn a_failed_read_without_rows_is_asked_again(cx: &mut TestAppContext) {
+    for shown in [None, Some(HermesJobs::default())] {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::HermesJobs>(HermesJobs {
+            list_failed: true,
+            ..HermesJobs::default()
+        });
+        let store = cx.new(|_| HermesAdminStore::new(daemon.rpc()));
+        store.update(cx, |s, cx| {
+            s.adopt_connections(connection(), cx);
+            if let Some(list) = shown.clone() {
+                s.adopt_jobs(list, cx);
+            }
+            s.watch_jobs(true, cx);
+        });
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| match &shown {
+            None => assert!(matches!(s.jobs, Some(Loaded::Failed(_)))),
+            Some(list) => assert_eq!(s.jobs, Some(Loaded::Ready(list.clone()))),
+        });
+
+        daemon.returns::<methods::HermesJobs>(jobs());
+        cx.executor().advance_clock(IDLE_POLL);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.jobs, Some(Loaded::Ready(jobs())), "never asked again");
+        });
+        store.update(cx, |s, cx| s.watch_jobs(false, cx));
+    }
 }
 
 /// An open history that could not be read is read again with the list, and

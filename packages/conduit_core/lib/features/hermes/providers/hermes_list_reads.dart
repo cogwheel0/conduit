@@ -41,6 +41,7 @@ mixin HermesListReads<T> on AsyncNotifier<T> {
       final value = await read();
       if (!ref.mounted) return value;
       _failed = false;
+      _stopAsking();
       return _newer?.$1 ?? value;
     } catch (_) {
       if (!ref.mounted) rethrow;

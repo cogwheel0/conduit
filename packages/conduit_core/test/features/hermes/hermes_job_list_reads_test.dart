@@ -196,6 +196,7 @@ void main() {
       look(container);
       async.elapse(const Duration(milliseconds: 100));
       check(container.read(hermesJobsProvider).value).isNotNull();
+      check(async.periodicTimerCount).equals(0);
     });
 
     looked('beside rows from before is asked for again too', (

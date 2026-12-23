@@ -1623,7 +1623,12 @@ impl HermesAdminStore {
         let unread = std::mem::take(&mut jobs.list_failed);
         if !unread || !jobs.jobs.is_empty() {
             self.take_jobs(jobs, !unread, cx);
+            return true;
         }
+        if self.jobs.as_ref().and_then(Loaded::ready).is_none() {
+            self.jobs = Some(Loaded::Failed(String::new()));
+        }
+        self.sync_poll(cx);
         true
     }
 

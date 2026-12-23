@@ -143,19 +143,32 @@ VoidCallback followUnreadNativeJobs(
 }) {
   final list = container.read(hermesJobsProvider.notifier);
   final sheet = Object();
+  List<HermesJob>? latest;
+  Timer? again;
+  Future<void> show(List<HermesJob> jobs) async {
+    final shown = await NativeSheetBridge.instance.applyDetailPatch(
+      detailId: _nativeJobsSheetId,
+      subtitle: l10n.hermesJobsSheetReview,
+      items: _nativeJobItems(jobs, writable: writable, l10n: l10n),
+    );
+    // iOS presents the sheet once the one before it has closed, and until
+    // then has nothing to put the jobs in.
+    if (!shown && identical(jobs, latest)) {
+      again = Timer(const Duration(milliseconds: 300), () => show(jobs));
+    }
+  }
+
   final reads = container.listen(hermesJobsProvider, (_, next) {
     final jobs = next.value;
     if (jobs == null || next.hasError || next.isLoading) return;
-    unawaited(
-      NativeSheetBridge.instance.applyDetailPatch(
-        detailId: _nativeJobsSheetId,
-        subtitle: l10n.hermesJobsSheetReview,
-        items: _nativeJobItems(jobs, writable: writable, l10n: l10n),
-      ),
-    );
+    again?.cancel();
+    latest = jobs;
+    unawaited(show(jobs));
   });
   list.looking(sheet, true);
   return () {
+    latest = null;
+    again?.cancel();
     list.looking(sheet, false);
     reads.close();
   };

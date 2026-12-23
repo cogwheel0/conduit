@@ -240,6 +240,7 @@ void main() {
       NativeSheetHostApi.pigeonChannelCodec,
     );
     final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+    var presented = false;
     tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
       channel,
       (message) async {
@@ -247,7 +248,7 @@ void main() {
           (message! as List<Object?>).single!
               as PlatformNativeSheetApplyDetailPatchRequest,
         );
-        return <Object?>[true];
+        return <Object?>[presented];
       },
     );
     addTearDown(
@@ -271,8 +272,15 @@ void main() {
     await tester.pump(const Duration(seconds: 15));
     await tester.pump(const Duration(milliseconds: 10));
     check(patches).length.equals(1);
-    check(patches.single.items!.map((item) => item!.title))
+
+    // The sheet before it was still closing; the jobs wait for this one.
+    presented = true;
+    await tester.pump(const Duration(seconds: 1));
+    check(patches).length.equals(2);
+    check(patches.last.items!.map((item) => item!.title))
         .contains('Daily summary');
+    await tester.pump(const Duration(seconds: 1));
+    check(patches).length.equals(2);
     end();
     await tester.pump();
   });
