@@ -273,6 +273,29 @@ void main() {
     expect(shown(), 3);
   });
 
+  test('a service that goes takes its channel in front with it, and no other '
+      'one\'s', () async {
+    await container.read(channelsListProvider.future);
+    final other = ChannelsService(container, keepsChannelList: false);
+    addTearDown(other.dispose);
+    await other.focus('c1');
+    await channels.focus('c1');
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+
+    channels.dispose();
+    expect(onScreen(), ['c1']);
+    other.dispose();
+    expect(onScreen(), isEmpty);
+
+    container
+        .read(channelMessagesProvider('c1').notifier)
+        .prependMessage(
+          const ChannelMessage(id: 'm1', channelId: 'c1', createdAt: 1),
+        );
+    await settle();
+    expect(container.read(newestShownInChannelsProvider), isEmpty);
+  });
+
   test('Mark as Read on a channel that is not open covers what the list has '
       'of it, once the connection is back too', () async {
     await container.read(channelsListProvider.future);

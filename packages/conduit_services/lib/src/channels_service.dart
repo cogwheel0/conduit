@@ -114,6 +114,7 @@ final class ChannelsService {
     _managementWatch?.close();
     _managementWatch = null;
     _bindSocket(null);
+    if (_focused != null) _setFocused(null);
   }
 
   final ProviderContainer _container;
@@ -142,6 +143,9 @@ final class ChannelsService {
 
   /// The channel in front of the user (`channels.focus`).
   String? _focused;
+
+  /// This service's own view in [shownChannelsProvider].
+  late final String _view = 'channels.focus/${identityHashCode(this)}';
 
   /// Lists being watched, by `channelId` or `channelId/parentId`.
   final Map<String, ProviderSubscription<Object?>> _watched =
@@ -317,7 +321,7 @@ final class ChannelsService {
 
   void _setFocused(String? id) {
     _focused = id;
-    _container.read(shownChannelsProvider.notifier).show('channels.focus', id);
+    _container.read(shownChannelsProvider.notifier).show(_view, id);
   }
 
   void _subscribe(String channelId) {
