@@ -828,15 +828,10 @@ class _MutableValue<T> extends Notifier<T> {
   void set(T value) => state = value;
 }
 
-Future<void> _waitFor(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 5),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      fail('waitFor timed out');
-    }
-    await Future<void>.delayed(const Duration(milliseconds: 10));
+/// Lets the queued work run until [condition] holds; no clock is involved.
+Future<void> _waitFor(bool Function() condition) async {
+  for (var turn = 0; !condition(); turn++) {
+    if (turn == 100) fail('The queued work ended before the condition held.');
+    await Future<void>.delayed(Duration.zero);
   }
 }
