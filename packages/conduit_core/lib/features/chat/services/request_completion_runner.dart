@@ -5,6 +5,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
@@ -273,12 +274,23 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
       );
       return;
     }
-    final completionWasSubmitted =
+    var completionWasSubmitted =
         decoded.submitted || _placeholderMarkedSubmitted(placeholder);
     // Once the POST crossed the server boundary this op is pull-only recovery;
     // another live stream must not prevent collecting the accepted response.
     if (!completionWasSubmitted) {
       deferIfTargetIsBusy();
+      switch (await _sentBefore(decoded, owner, [assistantMessageId])) {
+        case SentTurn.held:
+          return;
+        case SentTurn.taken:
+          completionWasSubmitted = true;
+          if ((await _unfinished(db, chatId, [assistantMessageId])).isEmpty) {
+            return;
+          }
+        case SentTurn.notTaken || SentTurn.untold:
+      }
+      requireCurrentConversationOwner();
     }
 
     // 3. Path choice (Option B):
@@ -409,6 +421,61 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
 }
 
 extension on ChatRequestCompletionRunner {
+  /// What the server made of the request for [answerIds] when it was made
+  /// before and its reply never came ([lookForSentTurn]): recorded as taken,
+  /// or settled as held, so that it is not made again.
+  Future<SentTurn> _sentBefore(
+    RequestCompletionPayload decoded,
+    OpenWebUiCompletionOwner owner,
+    List<String> answerIds,
+  ) async {
+    final db = owner.database!;
+    final tried = await db.outboxDao.completionTried(
+      owner.chatId,
+      decoded.assistantMessageId,
+    );
+    if (tried == null) return SentTurn.notTaken;
+    final questionId = (await db.messagesDao.getMessage(
+      owner.chatId,
+      answerIds.first,
+    ))?.parentId;
+    final sent = await lookForSentTurn(
+      _ref,
+      owner: owner,
+      tried: tried,
+      questionId: questionId,
+      answerIds: answerIds.toSet(),
+      delay: _recoveryDelay,
+    );
+    DebugLogger.log(
+      'completion-sent-before',
+      scope: 'chat/completion',
+      data: {'chatId': owner.chatId, 'turn': sent.name},
+    );
+    switch (sent) {
+      case SentTurn.untold:
+        break;
+      case SentTurn.notTaken || SentTurn.taken:
+        await db.outboxDao.noteTryFound(
+          owner.chatId,
+          decoded.assistantMessageId,
+          taken: sent == SentTurn.taken,
+        );
+      case SentTurn.held:
+        await settleHeldOpenWebUiCompletion(
+          _liveOwnerOf(owner) ?? _ref,
+          api: owner.api,
+          owner: owner,
+          questionId: questionId,
+          assistantMessageIds: answerIds,
+          earlierHoldIds: decoded.heldEarlierIds,
+        );
+        // Answered since, the question goes for the server's copy of it.
+        await pullOwnedChat(_ref, owner);
+    }
+    return sent;
+  }
+
   /// Replays a comparison turn: ONE request for the whole group, or pull-only
   /// recovery once any answer shows the request was accepted.
   ///
@@ -459,7 +526,7 @@ extension on ChatRequestCompletionRunner {
       );
       return;
     }
-    final unfinished = [
+    var unfinished = [
       for (final id in slotIds)
         if (rows[id] != null && !_placeholderMarkedComplete(rows[id]!)) id,
     ];
@@ -471,7 +538,7 @@ extension on ChatRequestCompletionRunner {
       );
       return;
     }
-    final accepted =
+    var accepted =
         decoded.submitted ||
         rows.values.any(
           (row) =>
@@ -480,7 +547,30 @@ extension on ChatRequestCompletionRunner {
         );
     // Once the POST crossed the server boundary this op is pull-only recovery;
     // another live stream must not prevent collecting the accepted answers.
-    if (!accepted) deferIfTargetIsBusy(ownedAssistantIds: ownIds);
+    if (!accepted) {
+      deferIfTargetIsBusy(ownedAssistantIds: ownIds);
+      switch (await _sentBefore(decoded, owner, slotIds)) {
+        case SentTurn.held:
+          return;
+        case SentTurn.taken:
+          accepted = true;
+          unfinished = await _unfinished(db, chatId, slotIds);
+          if (unfinished.isEmpty) return;
+        case SentTurn.notTaken || SentTurn.untold:
+      }
+      requireCurrentConversationOwner();
+    }
+
+    // A comparison is sent with a socket session or not at all.
+    Future<bool> settledOrNoted() async {
+      if (await settledIfStopped(slotIds)) return true;
+      await db.outboxDao.noteCompletionTry(
+        owner.chatId,
+        decoded.assistantMessageId,
+        listed: true,
+      );
+      return false;
+    }
 
     final chatRow = await db.chatsDao.getChat(chatId);
     requireCurrentConversationOwner();
@@ -541,7 +631,7 @@ extension on ChatRequestCompletionRunner {
         chatSettings: decoded.chatSettings,
         recoveryAttempts: _recoveryAttempts,
         recoveryDelay: _recoveryDelay,
-        settledIfStopped: () => settledIfStopped(slotIds),
+        settledIfStopped: settledOrNoted,
       );
       return;
     }
@@ -579,10 +669,23 @@ extension on ChatRequestCompletionRunner {
       chatSettings: decoded.chatSettings,
       recoveryAttempts: _recoveryAttempts,
       recoveryDelay: _recoveryDelay,
-      settledIfStopped: () => settledIfStopped(slotIds),
+      settledIfStopped: settledOrNoted,
     );
   }
 }
+
+/// Those of [answerIds] whose rows, as a look just stored them, are not marked
+/// complete.
+Future<List<String>> _unfinished(
+  AppDatabase db,
+  String chatId,
+  List<String> answerIds,
+) async => [
+  for (final id in answerIds)
+    if (await db.messagesDao.getMessage(chatId, id) case final row?
+        when !_placeholderMarkedComplete(row))
+      id,
+];
 
 bool _placeholderMarkedComplete(MessageRow placeholder) {
   final payload = _decodeMessagePayload(placeholder.payload);
