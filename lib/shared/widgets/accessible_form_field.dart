@@ -85,34 +85,38 @@ class AccessibleFormField extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (label != null) ...[
-          Wrap(
-            spacing: Spacing.textSpacing,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                label!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.standard.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: context.conduitTheme.textPrimary,
-                ),
-              ),
-              if (isRequired)
+          // The field below is named by it.
+          ExcludeSemantics(
+            child: Wrap(
+              spacing: Spacing.textSpacing,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
                 Text(
-                  '*',
+                  label!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: AppTypography.standard.copyWith(
-                    color: context.conduitTheme.error,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
+                    color: context.conduitTheme.textPrimary,
                   ),
                 ),
-            ],
+                if (isRequired)
+                  Text(
+                    '*',
+                    style: AppTypography.standard.copyWith(
+                      color: context.conduitTheme.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
           ),
           SizedBox(height: isCompact ? Spacing.xs : Spacing.sm),
         ],
         Semantics(
           label: semanticLabel ?? label ?? _fallbackLabel(context),
           textField: true,
+          isRequired: isRequired ? true : null,
           child: _buildInput(
             context,
             suffix: suffixIcon,
@@ -228,11 +232,13 @@ class AccessibleFormField extends StatelessWidget {
                     // In an iOS settings list, required fields are conveyed by
                     // validation and Save availability. Red asterisks make the
                     // row read like a web form and add visual noise.
-                    child: Text(
-                      label!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: labelStyle,
+                    child: ExcludeSemantics(
+                      child: Text(
+                        label!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: labelStyle,
+                      ),
                     ),
                   ),
                   const SizedBox(width: Spacing.md),
@@ -243,6 +249,7 @@ class AccessibleFormField extends StatelessWidget {
                           child: Semantics(
                             label: resolvedLabel,
                             textField: true,
+                            isRequired: isRequired ? true : null,
                             child: _buildInput(
                               context,
                               textAlign: TextAlign.end,

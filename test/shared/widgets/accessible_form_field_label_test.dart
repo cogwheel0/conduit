@@ -2,6 +2,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -36,5 +37,53 @@ void main() {
       expect(field.width, greaterThanOrEqualTo(TouchTarget.minimum - 1));
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+  );
+
+  // Named by its label, the field is one stop of a screen reader, which says
+  // that it is required too.
+  testWidgets(
+    "a field's label is not a stop of its own beside the field",
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          home: Scaffold(
+            body: ListView(
+              children: [
+                Semantics(
+                  explicitChildNodes: true,
+                  child: AccessibleFormField(
+                    label: 'Code',
+                    isRequired: true,
+                    iosSettingsRow: true,
+                    controller: TextEditingController(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final said = <SemanticsNode>[];
+      bool visit(SemanticsNode node) {
+        if (node.label.isNotEmpty) said.add(node);
+        node.visitChildren(visit);
+        return true;
+      }
+
+      visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
+      expect(said.map((node) => node.label), ['Code']);
+      expect(
+        said.single,
+        isSemantics(label: 'Code', isTextField: true, isRequired: true),
+      );
+      semantics.dispose();
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 }
