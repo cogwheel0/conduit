@@ -210,6 +210,9 @@ void main() {
         (null, 'Provider notes', 'Provider notes'),
         (7, 'Provider notes', 'Provider notes'),
         (null, null, null),
+        // Only the model's name again.
+        (' Helper ', 'Provider notes', 'Provider notes'),
+        ('Helper', null, null),
       ]) {
         final model = Model.fromJson({
           'id': 'helper',

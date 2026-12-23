@@ -184,18 +184,21 @@ void main() {
       );
       // An admin's own description is shown all the same, unless it only
       // repeats the name.
-      for (final (id, admin, line) in [
-        ('openai/gpt-5-mini', 'For short questions', 'For short questions'),
-        ('openai/gpt-5-mini', 'GPT-5 Mini', 'openai/gpt-5-mini'),
-        ('helper', 'helper', null),
+      const provider = 'Fast and cheap';
+      const id = 'openai/gpt-5-mini';
+      for (final (id, admin, provider, line) in [
+        (id, 'For short questions', provider, 'For short questions'),
+        (id, 'GPT-5 Mini', provider, id),
+        ('helper', 'helper', provider, provider),
+        ('helper', 'helper', null, null),
       ]) {
         check(
-          because: '$id, $admin',
+          because: '$id, $admin, $provider',
           modelPickerSubtitle(
             Model.fromJson({
               'id': id,
               'name': id,
-              'description': 'Fast and cheap',
+              'description': ?provider,
               'info': {
                 'meta': {'description': admin},
               },
@@ -207,6 +210,19 @@ void main() {
     });
 
     test('a named model shows its description, else its id', () {
+      // The provider's, where the admin's only repeats the name.
+      check(
+        modelPickerSubtitle(
+          Model.fromJson(const {
+            'id': 'helper',
+            'name': 'Research Assistant',
+            'description': 'Finds sources',
+            'info': {
+              'meta': {'description': 'Research Assistant'},
+            },
+          }),
+        ),
+      ).equals('Finds sources');
       expect(
         modelPickerSubtitle(
           const Model(
