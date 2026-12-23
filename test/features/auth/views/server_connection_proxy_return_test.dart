@@ -29,6 +29,45 @@ void main() {
     }
   }
 
+  testWidgets('signing in at the proxy again goes on with its new cookies '
+      'alone, and the headers typed', (tester) async {
+    debugIsWebViewSupportedOverride = true;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final proxy = _SignInProxy();
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = proxy;
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    // The page is filled in from the account in use, whose proxy has split
+    // its session into other cookies since.
+    final harness = AdaptiveAuthHarness(
+      server: server.copyWith(
+        customHeaders: const {'X-Team': 'blue', 'Cookie': 'proxy_whole=old'},
+      ),
+    );
+    addTearDown(harness.dispose);
+    await tester.pumpWidget(
+      harness.build(initialLocation: Routes.serverConnection),
+    );
+    await tester.pumpAndSettle();
+    final connect = find.byType(ConduitButton).last;
+    await tester.ensureVisible(connect);
+    await tester.tap(connect);
+    await settle(tester);
+    await tester.runAsync(() async {});
+    await settle(tester);
+    expect(proxy.asked.toSet(), {'proxy_whole=old'});
+    proxy.asked.clear();
+
+    await tester.tap(find.text('Sign in'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(proxy.asked.toSet(), {'proxy_session=signed'});
+    expect(proxy.teams, everyElement('blue'));
+
+    await harness.unmount(tester);
+  });
+
   // The app's router refreshes on any change it follows (auth, the active
   // server, the backend), and a refresh leaves an awaited push unanswered.
   for (final refreshed in [false, true]) {
@@ -102,6 +141,9 @@ final class _SignInProxy extends HttpOverrides {
   /// The `Cookie` header of each request.
   final asked = <String?>[];
 
+  /// The `X-Team` header of each request.
+  final teams = <String?>[];
+
   @override
   HttpClient createHttpClient(SecurityContext? context) => _Client(this);
 }
@@ -133,6 +175,7 @@ final class _Request implements HttpClientRequest {
   @override
   Future<HttpClientResponse> close() async {
     proxy.asked.add(headers.value(HttpHeaders.cookieHeader));
+    proxy.teams.add(headers.value('X-Team'));
     return _Response();
   }
 

@@ -809,18 +809,10 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       scope: 'auth/connection',
     );
 
-    // Build updated headers with proxy cookies
-    var updatedHeaders = Map<String, String>.from(tempConfig.customHeaders);
-    if (result.cookies != null && result.cookies!.isNotEmpty) {
-      updatedHeaders = mergeCapturedProxyCookiesIntoHeaders(
-        headers: updatedHeaders,
-        capturedCookies: result.cookies!,
-      );
-      DebugLogger.log(
-        'Merged ${result.cookies!.length} freshly captured proxy cookies',
-        scope: 'auth/connection',
-      );
-    }
+    final updatedHeaders = withCapturedProxyCookies(
+      tempConfig.customHeaders,
+      result.cookies ?? const {},
+    );
 
     // Create an updated cookie-scoped config. A discovered JWT is supplied
     // only to the operation-scoped API client below; it is never embedded in a
