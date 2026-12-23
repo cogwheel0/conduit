@@ -126,7 +126,7 @@ final class _Rights extends Notifier<bool> {
   @override
   bool build() => enforced;
 
-  void enforce() => state = true;
+  void enforce(bool on) => state = on;
 }
 
 /// The signed-in account's client, another's after [change].
@@ -160,7 +160,7 @@ void main() {
 
   late AppDatabase store;
   late void Function() changeAccount;
-  late void Function() enforce;
+  late void Function([bool on]) enforce;
   setUp(() => store = AppDatabase(NativeDatabase.memory()));
   tearDown(() => store.close());
 
@@ -184,7 +184,7 @@ void main() {
       ],
     );
     changeAccount = () => container.read(client.notifier).change();
-    enforce = () => container.read(rights.notifier).enforce();
+    enforce = ([on = true]) => container.read(rights.notifier).enforce(on);
     addTearDown(container.dispose);
     container
       ..listen(chatMessagesProvider, (_, _) {})
@@ -270,7 +270,7 @@ void main() {
                 chat('local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10', messages),
               );
           final ended = start(container).then((_) {}, onError: (Object _) {});
-          await server.asked.future.timeout(const Duration(seconds: 5));
+          await server.asked.future;
 
           go(container);
           final shown = container.read(activeConversationProvider)?.id;
@@ -307,7 +307,7 @@ void main() {
           'Any egrets?',
           wait == _Wait.file ? ['file-1'] : null,
         ).then((_) {}, onError: (Object _) {});
-        await server.asked.future.timeout(const Duration(seconds: 5));
+        await server.asked.future;
 
         container.read(temporaryChatEnabledProvider.notifier).set(!temporary);
         server.answer.complete();
@@ -328,45 +328,52 @@ void main() {
 
   // The account's rights are read after sign-in: a send may be out by then.
   // A file is looked up last before the message is stored.
-  test('a message is temporary once the server is found to keep no chat '
-      'while it waits for its file', () async {
-    final server = _Server()..held = _Wait.file;
-    final container = signedInTo(server);
-    container.read(temporaryChatEnabledProvider.notifier).set(false);
-    container.read(selectedModelProvider.notifier).set(_model);
-    container.read(isManualModelSelectionProvider.notifier).set(true);
-    final shown = <ChatSendPlaceholderHandle>[];
-    var admitted = false;
-    var committed = 0;
-    final ended = durableSend(
-      container,
-      'Any egrets?',
-      ['file-1'],
-      onAssistantPlaceholderCreated: shown.add,
-      onAdmissionCommitted: (_) => admitted = true,
-      onCommitted: () => committed++,
-    );
-    await server.asked.future.timeout(const Duration(seconds: 5));
+  for (final lifted in [false, true]) {
+    test('a message is temporary once the server is found to keep no chat '
+        'while it waits for its file${lifted ? ', and stays so when the server '
+                  'then keeps them again' : ''}', () async {
+      final server = _Server()..held = _Wait.file;
+      final container = signedInTo(server);
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      container.read(selectedModelProvider.notifier).set(_model);
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      final shown = <ChatSendPlaceholderHandle>[];
+      var admitted = false;
+      var committed = 0;
+      final ended = durableSend(
+        container,
+        'Any egrets?',
+        ['file-1'],
+        onAssistantPlaceholderCreated: shown.add,
+        onAdmissionCommitted: (_) => admitted = true,
+        onCommitted: () {
+          committed++;
+          if (lifted) enforce(false);
+        },
+      );
+      await server.asked.future;
 
-    enforce();
-    server.answer.complete();
-    await ended;
+      enforce();
+      server.answer.complete();
+      await ended;
 
-    check(admitted).isFalse();
-    check(committed).equals(1);
-    check(server.created).isEmpty();
-    check(await store.select(store.messages).get()).isEmpty();
-    check(await store.select(store.outboxOps).get()).isEmpty();
-    check(server.completions.single['chat_id'] as String).startsWith('local:');
-    // One message on screen, the one the page was told of.
-    check(shown).length.equals(1);
-    check(container.read(chatMessagesProvider).map((m) => m.id)).deepEquals([
-      shown.single.userMessageId!,
-      shown.single.assistantMessageId,
-    ]);
-    check(shown.single.ownsActiveChat(container)).isTrue();
-    check(openChatIsTemporary(container.read)).isTrue();
-  });
+      check(admitted).isFalse();
+      check(committed).equals(1);
+      check(server.created).isEmpty();
+      check(await store.select(store.messages).get()).isEmpty();
+      check(await store.select(store.outboxOps).get()).isEmpty();
+      check(server.completions.single['chat_id'] as String)
+          .startsWith('local:');
+      // One message on screen, the one the page was told of.
+      check(shown).length.equals(1);
+      check(container.read(chatMessagesProvider).map((m) => m.id)).deepEquals([
+        shown.single.userMessageId!,
+        shown.single.assistantMessageId,
+      ]);
+      check(shown.single.ownsActiveChat(container)).isTrue();
+      check(openChatIsTemporary(container.read)).isTrue();
+    });
+  }
 
   // It cannot be kept, and its chat is gone: it is refused, not sent to the
   // chat or the account that is there now.
@@ -378,7 +385,7 @@ void main() {
       container.read(temporaryChatEnabledProvider.notifier).set(false);
       final refused = check(durableSend(container, 'Any egrets?', ['file-1']))
           .throws<Object>();
-      await server.asked.future.timeout(const Duration(seconds: 5));
+      await server.asked.future;
 
       enforce();
       go(container);
@@ -408,7 +415,7 @@ void main() {
         models: const [_model, _model],
       ),
     ).throws<ComparisonAdmissionException>();
-    await server.asked.future.timeout(const Duration(seconds: 5));
+    await server.asked.future;
 
     enforce();
     server.answer.complete();
@@ -416,6 +423,33 @@ void main() {
 
     check(await store.select(store.messages).get()).isEmpty();
     check(await store.select(store.outboxOps).get()).isEmpty();
+    check(container.read(chatMessagesProvider)).isEmpty();
+  });
+
+  test('a comparison sent with Temporary Chat off is stored, in its own chat, '
+      'when it is switched on and another chat is opened while it waits for '
+      'its file', () async {
+    final server = _Server()..held = _Wait.file;
+    final container = signedInTo(server);
+    final toggle = container.read(temporaryChatEnabledProvider.notifier)
+      ..set(false);
+    final ended = durableCompareSend(
+      container,
+      'Any egrets?',
+      ['file-1'],
+      models: const [_model, _model],
+    );
+    await server.asked.future;
+
+    leave['another chat is opened']!(container);
+    toggle.set(true);
+    server.answer.complete();
+    await ended;
+
+    final stored = await store.select(store.messages).get();
+    check(stored.map((row) => row.chatId).toSet()).single
+        .not((chat) => chat.equals('stored'));
+    check(container.read(activeConversationProvider)?.id).equals('stored');
     check(container.read(chatMessagesProvider)).isEmpty();
   });
 

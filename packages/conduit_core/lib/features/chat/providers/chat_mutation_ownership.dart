@@ -133,6 +133,18 @@ ChatSendOwner captureChatSendOwner(dynamic ref) {
   );
 }
 
+/// [asked], sent as a temporary message from here on.
+ChatSendOwner _askedAsTemporary(ChatSendOwner asked) => (
+  api: asked.api,
+  authSessionEpoch: asked.authSessionEpoch,
+  libreChatAccountId: asked.libreChatAccountId,
+  hermesConnectionId: asked.hermesConnectionId,
+  chat: asked.chat,
+  tray: asked.tray,
+  temporary: true,
+  folderId: asked.folderId,
+);
+
 /// Whether a new chat sent now is a temporary one: the switch is on, or the
 /// account's server makes every chat temporary, however the switch was left.
 /// LibreChat's chats are not that server's.

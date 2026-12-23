@@ -5620,6 +5620,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (temporary.contains(chatId)) {
       final kept = temporary.folderOf(chatId);
       final folder = await folderOfAccount(_container, kept);
+      // It may have been deleted meanwhile.
+      _refuseDeleted(chatId);
       final messages = temporary.transcript(chatId);
       final now = DateTime.now();
       return Conversation(

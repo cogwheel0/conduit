@@ -7,14 +7,17 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, isChatStreamingProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
+        Folders,
         Models,
         apiServiceProvider,
+        foldersProvider,
         loadConversationProvider,
         modelsProvider,
         openWebUiAuthSessionEpochProvider;
@@ -61,6 +64,42 @@ void main() {
       container.read(primaryAccountProvider);
 
       expect(turns.temporary.contains('local:sketch-ideas'), isFalse);
+    },
+  );
+
+  test(
+    'a temporary chat deleted while its folder is looked up is gone',
+    () async {
+      final asked = Completer<void>();
+      final listed = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith((ref) => null),
+          foldersProvider.overrideWith(
+            () => _HeldFolders(asked, listed.future),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final turns = TurnsService(container, EventBus());
+      addTearDown(turns.dispose);
+      const id = 'local:sketch-ideas';
+      turns.temporary.replace(id, const [], folderId: 'folder-1');
+
+      final opening = expectLater(
+        turns.readChat(id),
+        throwsA(
+          isA<RpcError>().having(
+            (error) => error.code,
+            'code',
+            ConduitErrorCodes.notFound,
+          ),
+        ),
+      );
+      await asked.future;
+      turns.temporary.delete(id);
+      listed.complete();
+      await opening;
     },
   );
 
@@ -323,6 +362,21 @@ void main() {
       await expectLater(saving, refused);
     });
   });
+}
+
+/// The folder list, read once [listed] is done.
+final class _HeldFolders extends Folders {
+  _HeldFolders(this.asked, this.listed);
+
+  final Completer<void> asked;
+  final Future<void> listed;
+
+  @override
+  Future<List<Folder>> build() async {
+    asked.complete();
+    await listed;
+    return const <Folder>[Folder(id: 'folder-1', name: 'Work')];
+  }
 }
 
 /// The models list, read once [listed] lets it.

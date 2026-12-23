@@ -138,23 +138,30 @@ void main() {
     });
 
     // The folder list is empty after a failed read too, without an error.
-    for (final readable in [true, false]) {
-      test('with the folder list unread, a chat is '
-          '${readable ? 'saved in the folder the store has' : 'not saved '
-                    'outside a folder nobody can read'}', () async {
+    for (final (what, readable, deleted) in [
+      ('saved in the folder the store has', true, false),
+      // Deleted here, and not on the server yet.
+      ('saved in no folder when its own is deleted', true, true),
+      ('not saved outside a folder nobody can read', false, false),
+    ]) {
+      test('with the folder list unread, a chat is $what', () async {
         final ref = container(folderId: 'folder-1', listed: false);
         final store = ref.read(appDatabaseProvider)!;
         await store.foldersDao.upsertServerFolder({
           'id': 'folder-1',
           'name': 'Work',
         });
+        if (deleted) {
+          await store.foldersDao.tombstoneFolderWithOutbox('folder-1');
+        }
         if (!readable) await store.customStatement('DROP TABLE folders');
 
         final outcome = await saveTemporaryChat(ref);
 
         if (readable) {
           check(outcome).equals(TemporaryChatSaveOutcome.saved);
-          check(api.created.single.folderId).equals('folder-1');
+          check(api.created.single.folderId)
+              .equals(deleted ? null : 'folder-1');
         } else {
           check(outcome).equals(TemporaryChatSaveOutcome.failed);
           check(api.created).isEmpty();

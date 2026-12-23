@@ -395,8 +395,10 @@ Future<({String? id, bool known})> folderOfAccount(
     // store. The store itself says whether the folder is gone.
     final store = _readAppDatabaseOrNull(ref);
     if (store == null) return (id: null, known: false);
-    final stored = await store.foldersDao.getFolder(folderId) != null;
-    return (id: stored ? folderId : null, known: true);
+    // One deleted here is still in it until the server has deleted it too.
+    final stored = await store.foldersDao.getFolder(folderId);
+    final there = stored != null && !stored.deleted;
+    return (id: there ? folderId : null, known: true);
   } catch (_) {
     return (id: null, known: false);
   }

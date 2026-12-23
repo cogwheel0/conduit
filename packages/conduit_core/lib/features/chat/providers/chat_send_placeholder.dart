@@ -486,7 +486,7 @@ Future<void> durableSend(
       filesModelId,
       contextAttachments,
       preparedHermesTurn,
-      asked,
+      enforcedLate ? _askedAsTemporary(asked) : asked,
       shown,
     );
   }
@@ -572,6 +572,7 @@ Future<void> durableSend(
   bool becomesTemporary() =>
       activeAtSendStart == null &&
       !asked.temporary &&
+      !(selectedModel != null && isLibreChatModel(selectedModel)) &&
       _chatsAreKeptTemporary(ref);
   enforcedLate = becomesTemporary();
   final route = chatSendRoute(
