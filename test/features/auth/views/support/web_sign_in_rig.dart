@@ -79,6 +79,9 @@ final class WebSignInRig {
   /// The cookies put in the window's store, by name, since the last wipe.
   final windowCookies = <String, String>{};
 
+  /// While set, the window's store cannot be cleared.
+  bool storeStays = false;
+
   /// The hosts any were put there for.
   final windowCookiesFor = <String>{};
   final preferences = RefusablePreferences();
@@ -95,6 +98,11 @@ final class WebSignInRig {
     final file = File('${markDirectory.path}/sign_in_store_in_use');
     return file.existsSync() ? file.readAsStringSync() : null;
   }
+
+  /// An earlier sign-in's data is still owed a clear, from an earlier run.
+  void oweClear() => File(
+    '${markDirectory.path}/sign_in_store_in_use',
+  ).writeAsStringSync('full');
 
   /// From now on the mark cannot be written: where it would go is a file.
   void refuseMark() {
@@ -209,7 +217,9 @@ final class _Cookies extends PlatformCookieManager {
   @override
   Future<bool> deleteAllCookies() async {
     _needsPlugin();
-    _FakeWebViews._live!.rig.windowCookies.clear();
+    final rig = _FakeWebViews._live!.rig;
+    if (rig.storeStays) throw StateError('the store stays');
+    rig.windowCookies.clear();
     return true;
   }
 
