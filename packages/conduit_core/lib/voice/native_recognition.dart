@@ -1,6 +1,49 @@
 part of 'voice_capture.dart';
 
 extension _NativeRecognition on VoiceCapture {
+  /// What [error] of this device's recognizer says, by its code: Android's
+  /// `SpeechRecognizer.ERROR_*`, ML Kit's `GenAiException.ErrorCode`, or one
+  /// of the bridges' own. A code that is not listed says nothing for certain
+  /// and stays as it is; ML Kit's 0, for one, also stands for silence and a
+  /// refused microphone.
+  Object _nameNativeFailure(Object error) => switch (error) {
+    // iOS has a recognizer for the language and cannot offer it now.
+    NativeSttException(code: 'IOS_SPEECH_UNAVAILABLE') =>
+      VoiceInputUnavailableException(error.toString()),
+    NativeSttException(
+      code: 'ANDROID_SPEECH_POWER_SAVE' || 'MLKIT_ERROR_34',
+    ) =>
+      VoiceInputPowerSaveException(
+        error.toString(),
+        serverTakesSpeech: _canSwitchToServer,
+      ),
+    NativeSttException(
+      code: 'ANDROID_SPEECH_START_FAILED' ||
+          'ANDROID_SPEECH_4' || // ERROR_SERVER
+          'ANDROID_SPEECH_5' || // ERROR_CLIENT
+          'ANDROID_SPEECH_11' || // ERROR_SERVER_DISCONNECTED
+          'MLKIT_ERROR_8' || // NOT_AVAILABLE
+          'MLKIT_ERROR_-101', // AICORE_INCOMPATIBLE
+    )
+        // One that heard words works.
+        when !_heardWords =>
+      VoiceInputDeviceFailedException(
+        error.toString(),
+        serverTakesSpeech: _canSwitchToServer,
+      ),
+    _ => error,
+  };
+
+  /// Whether choosing Server would help. The device can be listening although
+  /// it is chosen, when the server's speech was still being looked up.
+  /// Open WebUI's audio endpoints are always there; whether they transcribe
+  /// is in its config.
+  bool get _canSwitchToServer =>
+      hasServerStt &&
+      !prefersServerOnly &&
+      (_serverSpeech()?.source != ServerSpeechSource.openWebUi ||
+          _ref?.read(serverTranscribesProvider) == true);
+
   /// Ends a start that cannot listen. Nobody listens to the streams it
   /// opened yet, and they are closed: the caller gets [error] from what it is
   /// handed.
@@ -22,12 +65,9 @@ extension _NativeRecognition on VoiceCapture {
           ? 'Speech recognition failed'
           : message,
     );
-    final reported = switch (error) {
-      NativeSttException(code: 'ANDROID_SPEECH_POWER_SAVE') =>
-        VoiceInputPowerSaveException(error.toString()),
-      NativeSttException() => error,
-      _ => exception,
-    };
+    final reported = error is NativeSttException
+        ? _nameNativeFailure(error)
+        : exception;
     _reportRecognitionError(reported);
     unawaited(_stopListening());
   }
@@ -147,6 +187,7 @@ extension _NativeRecognition on VoiceCapture {
     final prevLen = _currentText.length;
     _currentText = text;
     if (_currentText.isNotEmpty) {
+      _heardWords = true;
       _textStreamController?.add(_currentText);
       _transcriptEventController?.add(
         VoiceTranscriptEvent(

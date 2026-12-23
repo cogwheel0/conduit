@@ -63,8 +63,10 @@ final rawUserSettingsProvider = FutureProvider<Map<String, dynamic>>((
   try {
     return await api.getUserSettings();
   } catch (e) {
+    // Kept as a failure, which Riverpod reads again, not as an account that
+    // has set nothing.
     DebugLogger.error('raw-user-settings-failed', scope: 'settings', error: e);
-    return const <String, dynamic>{};
+    rethrow;
   }
 });
 
