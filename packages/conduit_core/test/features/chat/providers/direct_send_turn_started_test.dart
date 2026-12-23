@@ -312,49 +312,6 @@ void main() {
     });
   });
 
-  // A temporary chat is stored nowhere: once left there is nothing to open.
-  test('a Direct reply in a temporary chat is told only while the chat is '
-      'open', () async {
-    for (final left in [false, true]) {
-      final adapter = _WaitingAdapter();
-      final container = _directContainer(adapter);
-      container.read(temporaryChatEnabledProvider.notifier).set(true);
-      final told = <DirectRunCompletion>[];
-      final prompts = <WaitingPromptChange>[];
-      container.read(directRunRegistryProvider).completions.listen(told.add);
-      container.read(waitingPromptChangesProvider).stream.listen(prompts.add);
-      final send = durableSend(container, 'When is high tide?', null);
-      await adapter.asked.future;
-      final chat = container.read(activeConversationProvider)!;
-      check(chatStorageKindOf(chat)).isNull();
-      if (left) startNewChat(container);
-
-      adapter.events.add(
-        const DirectMcpApprovalRequested(
-          DirectToolApprovalRequest(
-            id: 'mcp-approval-synthetic-2',
-            serverName: 'Harbour tools',
-            toolName: 'read_tides',
-            callId: 'call-1',
-            argumentsJson: '{}',
-          ),
-        ),
-      );
-      await pumpEventQueue();
-      check(prompts.whereType<WaitingPromptOpened>()).length.equals(
-        left ? 0 : 1,
-      );
-
-      adapter.events
-        ..add(const DirectContentDelta('At six.'))
-        ..add(const DirectStreamDone());
-      await adapter.finish();
-      await send;
-      await pumpEventQueue();
-      check(because: 'left: $left', told).length.equals(left ? 0 : 1);
-    }
-  });
-
   // Sign-out and an app data clear cancel every run this way.
   test('a Direct reply cancelled from outside its chat stops showing as '
       'answering', () async {

@@ -133,8 +133,15 @@ abstract interface class NotificationTapNavigator {
     required bool force,
   });
 
+  /// What the user has chosen to see: it changes when another chat or New
+  /// Chat is chosen. A chat looked up for a while does not open over it.
+  Object? chatChoice();
+
   /// Says the notification's account or connection is no longer here.
   void showTargetUnavailable();
+
+  /// Says the notification's chat was a temporary one that is gone.
+  void showTemporaryChatGone();
 
   /// Says the notification could not be opened.
   void showError();
@@ -215,6 +222,9 @@ class NotificationTapRouter {
   final NotificationTapNavigator _navigator;
   final Duration _settleTimeout;
 
+  /// Notifications tapped so far: the last one wins.
+  int _taps = 0;
+
   /// Opens a tapped system notification.
   Future<void> openTap(NotificationTap tap) => _open(
     kind: tap.kind,
@@ -250,6 +260,7 @@ class NotificationTapRouter {
     required String title,
     String? threadId,
   }) async {
+    final tapped = ++_taps;
     // Fire-and-forget from tap streams / cold launch — never let a navigation
     // failure surface as an uncaught async error.
     try {
@@ -292,15 +303,21 @@ class NotificationTapRouter {
             accountId: accountId,
           );
         case NotificationDestination.chat:
+          final choice = _navigator.chatChoice();
           final chatId = await _openableChat(sourceId);
-          if (!_ref.mounted) return;
+          // Another chat was chosen, or another notification tapped, since.
+          if (!_ref.mounted ||
+              tapped != _taps ||
+              _navigator.chatChoice() != choice) {
+            return;
+          }
           if (target.scope case OpenWebUiNotificationScope(
             :final accountId,
           ) when !_accountInUse(accountId)) {
             return;
           }
           if (chatId == null) {
-            _navigator.showTargetUnavailable();
+            _navigator.showTemporaryChatGone();
             return;
           }
           await _navigator.openOpenWebUiChat(chatId);
@@ -322,6 +339,12 @@ class NotificationTapRouter {
             title: title,
           );
         case NotificationDestination.direct:
+          // A chat kept on the device never has a `local:` id.
+          if (isTemporaryChat(sourceId) &&
+              _ref.read(activeConversationProvider)?.id != sourceId) {
+            _navigator.showTemporaryChatGone();
+            return;
+          }
           await _navigator.openDirectConversation(sourceId, title: title);
         case NotificationDestination.libreChat:
           await _navigator.openLibreChatConversation(sourceId, title: title);

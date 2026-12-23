@@ -34,6 +34,7 @@ import '../services/local_notification_service.dart';
 import '../services/notification_tap_router.dart';
 
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
+import 'package:conduit_core/features/notifications/services/openable_notification.dart';
 
 import '../../../platform/native_chat_page.dart'
     show NativeChatPage, flutterPageCoveredProvider;
@@ -310,23 +311,13 @@ class NotificationSocketListener extends _$NotificationSocketListener {
     }
   }
 
-  /// Routes a reply in a chat with a `local:` id: under the id the chat goes
-  /// by now, and not at all for a temporary chat that was left.
+  /// Routes a reply in a chat with a `local:` id once its chat is looked up.
   Future<void> _routeUnmadeChat(AppNotification notification) async {
-    final String? chatId;
-    try {
-      chatId = await openableChatId(ref, notification.sourceId);
-    } catch (e, st) {
-      DebugLogger.error(
-        'chat lookup failed',
-        error: e,
-        stackTrace: st,
-        scope: 'notifications/center',
-      );
+    final openable = await openableNotification(ref, notification);
+    if (openable == null || !ref.mounted || _scope != notification.scope) {
       return;
     }
-    if (chatId == null || !ref.mounted || _scope != notification.scope) return;
-    _route(notification.copyWith(sourceId: chatId, group: 'chat:$chatId'));
+    _route(openable);
   }
 
   void _onChannelEvent(Map<String, dynamic> event) {

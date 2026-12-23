@@ -1892,13 +1892,6 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
   }
 }
 
-/// Whether [owner]'s chat is a temporary one no longer open: it is stored
-/// nowhere, so a notification about it would have nothing to open.
-bool _temporaryChatLeft(dynamic ref, _DirectConversationOwner owner) =>
-    owner.location == null &&
-    (ref.read(activeConversationProvider) as Conversation?)?.id !=
-        owner.conversationId;
-
 /// Tells the waiting alerts that MCP approval [approvalId] of [owner]'s chat
 /// waits on the user: in the Open WebUI account whose database keeps the
 /// chat, or on the device, as its reply's notification would be.
@@ -1908,7 +1901,6 @@ Future<void> _announceDirectPromptOpened(
   String approvalId,
 ) async {
   try {
-    if (_temporaryChatLeft(ref, owner)) return;
     final location = owner.location;
     final accountId = owner.persistenceOwnerId;
     final NotificationScope scope;
@@ -1961,7 +1953,6 @@ Future<void> _announceDirectRunCompletion(
   if (registry.isCancelled(reservation)) return;
   try {
     final location = owner.location;
-    if (_temporaryChatLeft(ref, owner)) return;
     final active = ref.read(activeConversationProvider) as Conversation?;
     String? title;
     if (active != null && active.id == owner.conversationId) {

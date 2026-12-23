@@ -5224,6 +5224,14 @@
   "@notificationTargetUnavailable": {
     "description": "Shown when a tapped notification belongs to an account or connection that was removed from this device."
   },
+  "notificationDeviceChatGone": "This chat is no longer on this device.",
+  "@notificationDeviceChatGone": {
+    "description": "Shown when a tapped notification is about a reply in a chat that was saved on this device and has since been deleted."
+  },
+  "notificationTemporaryChatGone": "This chat was temporary and is no longer available.",
+  "@notificationTemporaryChatGone": {
+    "description": "Shown when a tapped notification is about a reply in a temporary chat, which was never saved and has since been closed."
+  },
   "notificationsPermissionDenied": "Notifications are turned off in system settings.",
   "@notificationsPermissionDenied": {
     "description": "Shown when the user enables notifications but the OS permission was denied."

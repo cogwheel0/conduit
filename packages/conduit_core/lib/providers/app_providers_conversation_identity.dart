@@ -219,15 +219,14 @@ FutureOr<String> currentChatId(dynamic ref, String chatId) {
   }
 }
 
-/// The id to open Open WebUI chat [chatId] under now ([currentChatId]), or
-/// null when there is nothing to open: a temporary chat that is not the open
-/// chat any more. Its id looks like that of a stored chat its server has not
-/// made yet ([isTemporaryChat]), so the account's store decides.
+/// The id to open Open WebUI chat [chatId] under now, or null when there is
+/// nothing to open: a temporary chat that is not the open chat any more. Its
+/// id looks like that of a stored chat its server has not made yet
+/// ([isTemporaryChat]), so the account's store decides.
 Future<String?> openableChatId(dynamic ref, String chatId) async {
-  final id = await currentChatId(ref, chatId);
-  if (!isTemporaryChat(id)) return id;
+  if (!isTemporaryChat(chatId)) return chatId;
   final open = ref.read(activeConversationProvider) as Conversation?;
-  if (open?.id == id) return id;
+  if (open?.id == chatId) return chatId;
   final repository =
       ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
   final location = repository.openWebUiLocation;
@@ -235,8 +234,7 @@ Future<String?> openableChatId(dynamic ref, String chatId) async {
   final held = _holdForRead(ref, location.database);
   if (held.closing) return null;
   try {
-    final row = await location.database.chatsDao.getChat(id);
-    return row == null || row.deleted ? null : id;
+    return await storedChatIdNow(location.database, chatId);
   } finally {
     held.lease?.release();
   }

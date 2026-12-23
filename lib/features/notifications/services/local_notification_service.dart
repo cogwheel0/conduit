@@ -604,7 +604,7 @@ String notificationDisplayTitle(
   AppNotification notification,
   AppLocalizations l10n,
 ) => switch (notification.kind) {
-  _ when notification.title.isNotEmpty => notification.title,
+  _ when notification.title.trim().isNotEmpty => notification.title.trim(),
   NotificationKind.chatWaiting => l10n.pushWaitingTitle,
   NotificationKind.scheduledTaskFailed => l10n.pushCronTitle,
   NotificationKind.calendarAlert => l10n.calendarUntitledEvent,
@@ -619,8 +619,8 @@ String notificationBannerText(
   AppLocalizations l10n,
 ) {
   final line = [
-    notification.title,
-    notificationDisplayBody(notification, l10n),
+    notification.title.trim(),
+    notificationDisplayBody(notification, l10n).trim(),
   ].where((part) => part.isNotEmpty).join(': ');
   return line.isEmpty ? notificationDisplayTitle(notification, l10n) : line;
 }

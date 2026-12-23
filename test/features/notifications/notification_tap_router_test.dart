@@ -8,7 +8,6 @@ import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
-import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -17,7 +16,6 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
-import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -30,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_time.dart';
+import 'support/chat_stubs.dart';
 
 OpenWebUiAccountEntry _entry(
   String id, {
@@ -182,11 +181,6 @@ class _ThrowingAccounts extends Fake implements OpenWebUiAccountsController {
   }) async => throw StateError('storage');
 }
 
-class _NoOpenChat extends ActiveConversationNotifier {
-  @override
-  Conversation? build() => null;
-}
-
 /// Records what the router asked the screen to do.
 class _RecordingNavigator implements NotificationTapNavigator {
   final List<String> calls = [];
@@ -262,6 +256,20 @@ class _RecordingNavigator implements NotificationTapNavigator {
 
   @override
   void showTargetUnavailable() => calls.add('unavailable');
+
+  @override
+  void showTemporaryChatGone() => calls.add('temporary-gone');
+
+  /// What is chosen; [chooseNext] is, once it has been asked for.
+  Object? _choice;
+  Object? chooseNext;
+
+  @override
+  Object? chatChoice() {
+    final now = _choice;
+    _choice = chooseNext;
+    return now;
+  }
 
   @override
   void showError() => calls.add('error');
@@ -364,7 +372,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         settledActiveAccountIdProvider.overrideWith(() => settled),
-        activeConversationProvider.overrideWith(_NoOpenChat.new),
+        activeConversationProvider.overrideWith(() => OpenChatStub(null)),
         if (chats != null)
           chatDatabaseRepositoryProvider.overrideWithValue(
             ChatDatabaseRepository(
@@ -459,21 +467,7 @@ void main() {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
       await db.chatsDao.upsertServerChat(
-        rows: const ChatRows(
-          chat: ChatRowData(
-            id: 'kiln-log',
-            title: 'Kiln log',
-            currentMessageId: null,
-            createdAt: 1,
-            updatedAt: 1,
-          ),
-          messages: [],
-          blobHadTitle: true,
-          blobTitleValue: 'Kiln log',
-          blobHadHistory: true,
-          historyHadMessages: true,
-          historyHadCurrentId: true,
-        ),
+        rows: storedChatRows('kiln-log'),
       );
       await db.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
       Future<List<String>> opened(String chatId) async {
@@ -488,7 +482,36 @@ void main() {
       }
 
       check(await opened('local:kiln')).deepEquals(['chat:kiln-log']);
-      check(await opened('local:s1:harbour')).deepEquals(['unavailable']);
+      check(await opened('local:s1:harbour')).deepEquals(['temporary-gone']);
+    });
+
+    test('a chat still being looked up does not open over one chosen, or '
+        'tapped, since', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      for (final id in ['local:kiln', 'local:tides']) {
+        await db.chatsDao.upsertServerChat(rows: storedChatRows(id));
+      }
+      Future<void> open(NotificationTapRouter router, String chatId) =>
+          router.openTap(
+            tap(NotificationKind.chatCompletion, chatId, scope: 'owui:acct-1'),
+          );
+      NotificationTapRouter router() => build(
+        results: List.filled(2, OpenWebUiAccountChangeResult.alreadyActive),
+        chats: db,
+      );
+
+      final chosen = router();
+      navigator.chooseNext = 'another chat';
+      await open(chosen, 'local:kiln');
+      check(navigator.calls).isEmpty();
+
+      final tapped = router();
+      await Future.wait([
+        open(tapped, 'local:kiln'),
+        open(tapped, 'local:tides'),
+      ]);
+      check(navigator.calls).deepEquals(['chat:local:tides']);
     });
 
     test('another account is switched to, then the chat opens', () async {
@@ -1005,6 +1028,14 @@ void main() {
   });
 
   group('Direct and push', () {
+    test('a Direct temporary chat that was left is said to be gone', () async {
+      final router = build();
+      await router.openTap(
+        tap(NotificationKind.chatCompletion, 'local:harbour', scope: 'direct'),
+      );
+      check(navigator.calls).deepEquals(['temporary-gone']);
+    });
+
     test('a Direct reply opens its on-device conversation', () async {
       final router = build();
       await router.openTap(

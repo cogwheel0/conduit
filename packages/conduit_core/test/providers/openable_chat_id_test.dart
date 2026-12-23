@@ -5,7 +5,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -42,14 +43,37 @@ ChatRows _rows(String id) => ChatRows(
   historyHadCurrentId: true,
 );
 
+/// Runs [then] once the first read of a chat's row has returned.
+final class _AfterFirstChatRead extends QueryInterceptor {
+  void Function()? then;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    final run = then;
+    if (run != null && statement.contains('"chats"')) {
+      then = null;
+      run();
+      await pumpEventQueue();
+    }
+    return rows;
+  }
+}
+
 void main() {
   late AppDatabase server;
+  late _AfterFirstChatRead reads;
   late AppDatabase device;
 
   setUp(() {
     final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    server = AppDatabase(NativeDatabase.memory());
+    reads = _AfterFirstChatRead();
+    server = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     device = AppDatabase(NativeDatabase.memory());
     addTearDown(() async {
       await server.close();
@@ -93,5 +117,21 @@ void main() {
     await server.chatsDao.upsertServerChat(rows: _rows('kiln-log'));
     await server.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
     check(await openable('local:kiln')).equals('kiln-log');
+  });
+
+  test('a stored chat is found while its server id is being written', () async {
+    await server.chatsDao.upsertServerChat(rows: _rows('local:tides'));
+    late Future<void> moved;
+    reads.then = () => moved = server.transaction(() async {
+      await server.customStatement(
+        "DELETE FROM chats WHERE id = 'local:tides'",
+      );
+      await server.chatsDao.upsertServerChat(rows: _rows('tides'));
+      await server.syncMetaDao.setChatRemapTarget('local:tides', 'tides');
+    });
+
+    check(await openable('local:tides')).isNotNull();
+    await moved;
+    check(await openable('local:tides')).equals('tides');
   });
 }

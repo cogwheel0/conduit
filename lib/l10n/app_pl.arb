@@ -4899,6 +4899,8 @@
   "@notificationTargetUnavailable": {
     "description": "Shown when a tapped notification belongs to an account or connection that was removed from this device."
   },
+  "notificationDeviceChatGone": "Tego czatu nie ma już na tym urządzeniu.",
+  "notificationTemporaryChatGone": "Ten czat był tymczasowy i nie jest już dostępny.",
   "notificationsPermissionDenied": "Powiadomienia są wyłączone w ustawieniach systemowych.",
   "@notificationsPermissionDenied": {
     "description": "Shown when the user enables notifications but the OS permission was denied."

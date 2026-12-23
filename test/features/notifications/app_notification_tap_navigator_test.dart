@@ -5,32 +5,39 @@ import 'package:conduit/features/navigation/providers/conversation_selection_pro
 import 'package:conduit/features/notifications/services/notification_tap_router.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
-    show ChatStorageKind, kChatStorageKindMetadataKey;
+    show ChatDatabaseRepository, ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart'
+    show chatDatabaseRepositoryProvider;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/native.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The open chat, an unstored one, or none.
-final class _OpenChat extends ActiveConversationNotifier {
-  _OpenChat(this.chatId);
+import 'support/chat_stubs.dart';
 
-  final String? chatId;
+/// Calls [onRead] as the database is read.
+final class _ReadHook extends QueryInterceptor {
+  void Function()? onRead;
 
   @override
-  Conversation? build() => chatId == null
-      ? null
-      : Conversation(
-          id: chatId!,
-          title: 'New Chat',
-          createdAt: DateTime.utc(2026),
-          updatedAt: DateTime.utc(2026),
-        );
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    onRead?.call();
+    return executor.runSelect(statement, args);
+  }
 }
 
 /// Records the chat a tap asked to open and answers with [result].
@@ -90,11 +97,19 @@ void main() {
     ProviderContainer containerAnswering(
       ConversationSelectionResult result, {
       String? open,
+      AppDatabase? chats,
     }) {
       selected = [];
       final container = ProviderContainer(
         overrides: [
-          activeConversationProvider.overrideWith(() => _OpenChat(open)),
+          activeConversationProvider.overrideWith(() => OpenChatStub(open)),
+          if (chats != null)
+            chatDatabaseRepositoryProvider.overrideWithValue(
+              ChatDatabaseRepository(
+                openWebUiDatabase: chats,
+                directLocalDatabase: chats,
+              ),
+            ),
           conversationSelectionProvider.overrideWith(
             () => _RecordingSelection(result, selected),
           ),
@@ -120,17 +135,78 @@ void main() {
       ).equals(ChatStorageKind.openWebUi.name);
     });
 
-    test('a temporary chat still open is gone back to, not loaded', () async {
+    /// A router on a channel's page.
+    void attachRouter() {
+      final router = GoRouter(
+        initialLocation: '/channel/general',
+        routes: [
+          GoRoute(path: '/chat', builder: (_, _) => const SizedBox()),
+          GoRoute(path: '/channel/:id', builder: (_, _) => const SizedBox()),
+        ],
+      );
+      addTearDown(router.dispose);
+      NavigationService.attachRouter(router);
+    }
+
+    Future<void> untilChat(WidgetTester tester) => tester.runAsync(() async {
+      for (var i = 0; i < 200 && NavigationService.currentRoute != '/chat'; i++) {
+        await pumpEventQueue();
+      }
+    });
+
+    testWidgets('a temporary chat still open is gone back to, not loaded', (
+      tester,
+    ) async {
       final container = containerAnswering(
         const ConversationSelectionResult.canceled(),
         open: 'local:s1:harbour',
       );
+      attachRouter();
+      check(NavigationService.currentRoute).not((it) => it.equals('/chat'));
 
-      await container
-          .read(_navigatorProvider)
-          .openOpenWebUiChat('local:s1:harbour');
+      unawaited(
+        container
+            .read(_navigatorProvider)
+            .openOpenWebUiChat('local:s1:harbour'),
+      );
+      await untilChat(tester);
 
       check(selected).isEmpty();
+      check(NavigationService.currentRoute).equals('/chat');
+    });
+
+    test('a chat that took its server id meanwhile is looked up again, '
+        'once', () async {
+      final reads = _ReadHook();
+      final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
+      addTearDown(db.close);
+      await db.chatsDao.upsertServerChat(rows: storedChatRows('kiln-log'));
+      await db.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
+      for (final thenChosen in [false, true]) {
+        final container = containerAnswering(
+          ConversationSelectionResult.failed(
+            StateError('not found'),
+            StackTrace.empty,
+          ),
+          chats: db,
+        );
+
+        if (thenChosen) {
+          reads.onRead = container
+              .read(conversationSelectionProvider.notifier)
+              .cancel;
+        }
+        await container
+            .read(_navigatorProvider)
+            .openOpenWebUiChat('local:kiln');
+        reads.onRead = null;
+
+        // Not over another chat chosen since.
+        check([for (final c in selected) c.id]).deepEquals([
+          'local:kiln',
+          if (!thenChosen) 'kiln-log',
+        ]);
+      }
     });
 
     test('a chat that fails to load does not throw', () async {

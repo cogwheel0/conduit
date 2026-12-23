@@ -777,6 +777,17 @@ Future<String?> committedChatRemapTarget(
   return destination == null || destination.deleted ? null : target;
 });
 
+/// The id live chat [chatId] is stored under in [database] now: its own, or
+/// the one it moved to. Null for one that is not stored, or deleted. Read in
+/// one transaction, so a move committed meanwhile hides the chat from neither
+/// read.
+Future<String?> storedChatIdNow(AppDatabase database, String chatId) =>
+    database.transaction(() async {
+      final row = await database.chatsDao.getChat(chatId);
+      if (row != null) return row.deleted ? null : chatId;
+      return committedChatRemapTarget(database, chatId);
+    });
+
 List<LocatedChatListEntry> _locatedList(
   ChatStorageKind storage,
   List<ChatListEntry> entries,

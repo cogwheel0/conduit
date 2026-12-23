@@ -225,6 +225,20 @@ void main() {
     // A reply with no text of its own: an image, or only a tool's result.
     check(text('Trip ideas', '')).equals('Trip ideas');
     check(text('', '')).equals(l10n.notificationDefaultTitle);
+    check(text('   ', '')).equals(l10n.notificationDefaultTitle);
+    check(
+      notificationDisplayTitle(
+        const AppNotification(
+          kind: NotificationKind.chatCompletion,
+          scope: 'owui:a',
+          title: '   ',
+          body: '',
+          sourceId: 'c1',
+          dedupKey: 'owui:a|chat:c1:m',
+        ),
+        l10n,
+      ),
+    ).equals(l10n.notificationDefaultTitle);
   });
 
   group('nextNotificationId', () {
