@@ -245,6 +245,10 @@ T _locksOf<T extends ChatLocks>(
 ConversationLocks chatLocksOf(AppDatabase database) =>
     _locksOf(_chatLocksByDatabase, database, ConversationLocks.new);
 
+/// The folder locks of [database]; see [chatLocksOf].
+FolderLocks folderLocksOf(AppDatabase database) =>
+    _locksOf(_folderLocksByDatabase, database, FolderLocks.new);
+
 /// The chat locks of the signed-in account's database; see
 /// [_chatLocksByDatabase].
 @Riverpod(keepAlive: true)
