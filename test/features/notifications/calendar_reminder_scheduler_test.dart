@@ -6,6 +6,7 @@ import 'package:conduit/features/notifications/services/local_notification_servi
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/auth/auth_state.dart' show AuthStatus;
+import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
@@ -265,6 +266,15 @@ void main() {
     Map<String, String>? saved() => const {'username': 'u', 'password': 'p'};
     Map<String, String>? none() => null;
     Map<String, String>? fails() => throw StateError('keychain locked');
+    Map<String, String> token(String type, String token) => {
+      'username': 'u',
+      'password': token,
+      'authType': type,
+    };
+    Map<String, String>? refused() => token(AuthTypes.token, 'token-a');
+    Map<String, String>? newer() => token(AuthTypes.token, 'token-b');
+    // Its identity provider's refresh token renews it.
+    Map<String, String>? renewed() => token(AuthTypes.ssoBrowser, 'token-a');
 
     /// One sync of the real scheduler over one scheduled reminder, as the
     /// app wires it: what became of the reminder.
@@ -379,6 +389,15 @@ void main() {
       // The renewal failed, and may work next time.
       (AuthStatus.authenticated, saved, 'saved', 'kept'),
       (AuthStatus.error, saved, 'saved', 'kept'),
+      // Nothing is left to sign in with, whatever the status says so far.
+      (AuthStatus.authenticated, none, 'missing', 'cancelled'),
+      (AuthStatus.error, none, 'missing', 'cancelled'),
+      (AuthStatus.authenticated, refused, 'the refused token', 'cancelled'),
+      (AuthStatus.authenticated, newer, 'another token', 'kept'),
+      (AuthStatus.authenticated, renewed, 'renewable', 'kept'),
+      // Not known: the read failed, or a sign-in is under way.
+      (AuthStatus.authenticated, fails, 'read failed', 'retry'),
+      (AuthStatus.loading, none, 'missing', 'kept'),
     ]) {
       test('a refused token, ${status.name}, sign-in $label: $expected', () {
         fakeAsync((async) {

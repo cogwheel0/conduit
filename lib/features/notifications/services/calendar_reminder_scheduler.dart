@@ -11,6 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import 'local_notification_service.dart';
 
 import 'package:conduit_core/auth/auth_state.dart' show AuthStatus;
+import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_accounts.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
@@ -129,14 +130,18 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
     }
   }
 
-  // Whether the active account's session ended for good: with credentials the
-  // server refused, or a refused token and no saved credentials to sign in
-  // again with. Any other may come back, also one whose renewal just failed.
-  Future<bool> sessionGone() async {
+  // Whether nothing is left that can bring the active account's session back:
+  // the server refused its credentials, or its token ([refused], or as the
+  // auth state says) and no saved sign-in can give another. Not while one is
+  // under way.
+  Future<bool> sessionGone({String? refused}) async {
     stillOwned();
-    final gone = switch (ref.read(authStatusProvider)) {
+    final status = ref.read(authStatusProvider);
+    final gone = switch (status) {
       AuthStatus.credentialError => true,
-      AuthStatus.tokenExpired => await _signInGone(ref, signInFollowUp),
+      AuthStatus.loading => false,
+      _ when refused != null || status == AuthStatus.tokenExpired =>
+        await _signInGone(ref, signInFollowUp, refused: refused),
       _ => false,
     };
     stillOwned();
@@ -147,11 +152,15 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
   if (live != null) {
     if (accountId != activeId) return read(live);
     signInFollowUp?.settled();
+    final token = live.authToken;
     try {
       return await read(live);
     } on DioException catch (error) {
       // A 401 refuses the token; the calendar itself is refused with a 403.
-      if (error.response?.statusCode != 401 || await sessionGone()) rethrow;
+      if (error.response?.statusCode != 401 ||
+          await sessionGone(refused: token)) {
+        rethrow;
+      }
       throw StateError('The session may come back');
     }
   }
@@ -173,15 +182,24 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
   }
 }
 
-/// Whether the active account's saved sign-in is confirmed gone; throws
-/// when it could not be read.
-Future<bool> _signInGone(Ref ref, CalendarSignInFollowUp? followUp) async {
+/// Whether the active account has no saved sign-in, or only the [refused]
+/// token itself; throws when that could not be read.
+Future<bool> _signInGone(
+  Ref ref,
+  CalendarSignInFollowUp? followUp, {
+  String? refused,
+}) async {
   try {
     final saved = await ref
         .read(optimizedStorageServiceProvider)
         .getSavedCredentialsStrict();
     followUp?.settled();
-    return saved == null;
+    if (saved == null) return true;
+    // Kinds that keep the token and nothing to renew it with.
+    const tokenOnly = {AuthTypes.token, AuthTypes.sso, AuthTypes.ldap};
+    return refused != null &&
+        saved['password'] == refused &&
+        tokenOnly.contains(saved['authType']);
   } catch (_) {
     followUp?.failed();
     rethrow;
