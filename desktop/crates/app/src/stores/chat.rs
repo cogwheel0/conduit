@@ -2187,6 +2187,16 @@ impl ChatStore {
     /// Routes a `turn.*` event for one of a comparison's other answers to
     /// its overlay. True when it was one.
     fn on_companion_event(&mut self, event: &Event, cx: &mut Context<Self>) -> bool {
+        // It waits in the outbox, still expected here; the turn's own end
+        // fetches the copy showing it.
+        if let Event::TurnFinished(e) = event
+            && (e.queued && e.chat_id == self.chat_id)
+            && self.companions.iter().any(|c| c.message_id == e.message_id)
+        {
+            self.companions.retain(|c| c.message_id != e.message_id);
+            self.rebuild(cx);
+            return true;
+        }
         let (chat, id) = match event {
             Event::TurnDelta(e) => (&e.chat_id, &e.message_id),
             Event::TurnBlocks(e) => (&e.chat_id, &e.message_id),
@@ -6903,6 +6913,7 @@ mod tests {
 
     mod answer_group;
     mod queue_read;
+    mod queued_comparison;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an

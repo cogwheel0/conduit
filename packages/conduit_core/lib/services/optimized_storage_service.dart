@@ -2110,6 +2110,9 @@ class OptimizedStorageService {
   /// to keep, the saved sign-in kept as it was. A replacement issued under
   /// other browser sign-in settings than the server has now is dropped
   /// instead: it could not renew the session.
+  ///
+  /// [sessionHeaders], when given, replace the session headers the account
+  /// captured on the route in use, and are rolled back with the rest.
   Future<bool> commitExistingServerSession({
     required ServerSessionOwnershipSnapshot ownership,
     required String token,
@@ -2118,6 +2121,7 @@ class OptimizedStorageService {
     Map<String, String>? rememberedCredentials,
     Map<String, String>? expectedSavedCredentials,
     BrowserSessionCommit? browserSession,
+    Map<String, String>? sessionHeaders,
     void Function()? onRollbackUncertain,
   }) async {
     var dropped = const <StoredBrowserSignInSession>[];
@@ -2219,15 +2223,8 @@ class OptimizedStorageService {
           _ => null,
         };
 
-        final committedConfigs = previousConfigs
-            .map(
-              (config) =>
-                  config.copyWith(isActive: config.id == targetConfig.id),
-            )
-            .toList(growable: false);
-        final configsNeedWrite = previousConfigs.any(
-          (config) => config.isActive != (config.id == targetConfig.id),
-        );
+        final (committedConfigs, needWrite: configsNeedWrite) =
+            _madeActive(previousConfigs, targetConfig.id, sessionHeaders);
         final activeIdNeedsWrite = previousActiveServerId != targetConfig.id;
         final stagedBeforeCommit = _stagedServerConfigCandidate;
         // Choosing the account by id ends a park; a rollback puts it back.
