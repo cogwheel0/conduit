@@ -400,6 +400,30 @@ void main() {
     });
   }
 
+  for (final (what, saved, picked) in [
+    ('picked in it', 'harbor-model', true),
+    ('it showed, with none saved', null, false),
+  ]) {
+    test('a send in the app\'s open chat keeps the model $what, though the '
+        'app leaves it meanwhile', () async {
+      final chatId = await glazeChatOpenInApp(
+        savedModels: [?saved],
+      );
+      final app = runtime.container;
+      final models = await readSettled(app, modelsProvider.future);
+      if (picked) app.read(isManualModelSelectionProvider.notifier).set(true);
+      app
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+      final sending = turns.send(SendTurn(chatId: chatId, text: 'And then?'));
+      app.read(activeConversationProvider.notifier).clear();
+      expect((await sending).chatId, chatId);
+      await hears((e) => e.event == ConduitEvents.turnFinished);
+      await appIdle(chatId);
+      expect(owui.chats.completions.last['model'], 'kiln-model');
+    });
+  }
+
   test('a send that names no model asks for the one the open chat was saved '
       'with, not a default the app selected since', () async {
     final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
+import 'package:conduit_core/features/chat/services/chat_model_service.dart'
+    show ModelService;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -400,7 +402,9 @@ final class ChatSettingsService {
       sameAccount();
       saved = stored ?? conversation.chatParams;
     }
-    final model = await _model(modelId);
+    final model = modelId == null && conversation != null && !openChat
+        ? await _savedModel(conversation)
+        : await _model(modelId);
     sameAccount();
     OpenWebUiChatSettingsAccess access;
     try {
@@ -475,6 +479,28 @@ final class ChatSettingsService {
       );
       return null;
     }
+  }
+
+  /// The model [chat], a window's that shows none, was saved with: known by
+  /// its id once it is gone, as the chat keeps its settings. Never the
+  /// account's selection, which may be another service's.
+  Future<core.Model?> _savedModel(Conversation chat) async {
+    final id = chat.model?.trim() ?? '';
+    if (id.isEmpty) return null;
+    final account = AccountScope.capture(_container);
+    try {
+      final found = await modelForId(
+        _container.read,
+        id,
+        isCurrent: () => account.isCurrent,
+      );
+      if (found != null) return found;
+    } on Object {
+      // Known by its id, as a gone one.
+    }
+    return ModelService.saved(id, chat).isDirect
+        ? null
+        : core.Model(id: id, name: id);
   }
 
   Future<core.Model?> _model(String? modelId) async {

@@ -83,8 +83,12 @@ final class CallsService {
   };
 
   /// Starts a call in [request]'s chat, or in a new one. Answers at once,
-  /// starting; `calls.changed` follows it.
-  Future<CallState> start(CallStart request) async {
+  /// starting; `calls.changed` follows it. [modelNow] finds the model for a
+  /// request that names none, once the call is starting, so End can end it.
+  Future<CallState> start(
+    CallStart request, {
+    Future<String?> Function()? modelNow,
+  }) async {
     if (_disposed) {
       throw const RpcError(
         code: ConduitErrorCodes.shuttingDown,
@@ -116,19 +120,23 @@ final class CallsService {
         startedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
     );
+    bool wanted() => _call == call && _state.phase == CallPhase.starting;
     final CallScopeHold hold;
     try {
+      final model = request.model ?? await modelNow?.call();
+      if (!wanted()) return _state;
       hold = await _turns.holdForCall(
         chatId: request.chatId,
-        model: request.model,
+        model: model,
         folderId: request.folderId,
         temporary: request.temporary,
       );
     } on Object {
-      if (_call == call) _publish(CallState(call: call));
+      if (!wanted()) return _state;
+      _publish(CallState(call: call));
       rethrow;
     }
-    if (_call != call || _state.phase != CallPhase.starting) {
+    if (!wanted()) {
       // Ended while the chat opened.
       hold.release();
       return _state;

@@ -26,9 +26,14 @@ Future<core.Model?> currentModel(
   }
 
   if (selection() case final selected?) return selected;
-  core.Model? resolved;
+  final resolved = await _accountDefault(container);
+  return resolved == null ? null : selection() ?? resolved;
+}
+
+/// The account's default, or null when it has none or it could not be read.
+Future<core.Model?> _accountDefault(ProviderContainer container) async {
   try {
-    resolved = await readSettled(
+    return await readSettled(
       container,
       defaultModelProvider.future,
     ).timeout(_defaultModelWait);
@@ -40,7 +45,6 @@ Future<core.Model?> currentModel(
     );
     return null;
   }
-  return selection() ?? resolved;
 }
 
 bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
@@ -60,12 +64,14 @@ extension on ModelsService {
     return open != null && open.id != _now(chatId);
   }
 
-  /// The model of [chatId], which has its own, by the core's rule, with
-  /// [pick] made in it. Once gone, the account's selection may stand in for
-  /// it, else the default, where the rule takes either. One that cannot be found out now still names its own model
-  /// for a turn. The list ([wait] false) does not wait for one on its way.
+  /// The model of [chatId] (null: New Chat), which has its own, by the core's
+  /// rule, with [pick] made in it. Once gone, the account's selection may
+  /// stand in for it, else the default, where the rule takes either. One that
+  /// cannot be found out now, or whose backend is off or signed out, still
+  /// names its own model for a turn, which then says why it cannot go. The
+  /// list ([wait] false) does not wait for one on its way.
   Future<({core.Model? model, String? runs, String? refused})> _ownModel(
-    String chatId,
+    String? chatId,
     _ModelInputs read,
     core.Model? pick,
     AccountScope account,
@@ -88,19 +94,28 @@ extension on ModelsService {
         case NoModel() when !gone:
           gone = true;
           final listed = read.listed ?? const <core.Model>[];
-          final selection = await currentModel(_container, forChat: (chatId,));
           standIns = [
-            if (selection != null &&
-                !isTerminalAgentModel(selection) &&
-                await _stillOffered(selection, listed, account, wait))
-              selection,
+            for (final model in {
+              await currentModel(_container, forChat: (chatId,)),
+              await _accountDefault(_container),
+            })
+              if (model != null &&
+                  !isTerminalAgentModel(model) &&
+                  await _stillOffered(model, listed, account, wait))
+                model,
             await _regularDefault(listed, wait),
           ];
         case NoModel() when standIns.length > 1:
           standIns.removeAt(0);
         case NoModel():
-          final any = standIns.single != null;
-          return (model: null, runs: null, refused: any ? id : null);
+          final off = _backendOff(pick, read.chat);
+          // Said to be gone only where another can be picked.
+          final others = read.listed?.isNotEmpty ?? false;
+          return (
+            model: null,
+            runs: off ? id : null,
+            refused: !off && others ? id : null,
+          );
         case FindingModel(:final loading) when loading && !wait:
           left = 0;
         case FindingModel(:final find):
@@ -119,5 +134,22 @@ extension on ModelsService {
       }
     }
     return (model: null, runs: id, refused: null);
+  }
+
+  /// Whether the Hermes gateway or LibreChat account [chat] answers on
+  /// ([pick]'s, when one was made in it) is off or signed out: its models are
+  /// not listed then, and not gone.
+  bool _backendOff(core.Model? pick, Conversation? chat) {
+    final id = chat?.model?.trim() ?? '';
+    final service = pick != null
+        ? ModelService.of(pick)
+        : ModelService.saved(id, chat);
+    if (!service.isHermes && !service.isLibreChat) return false;
+    final reason = chatBackendNotReady(
+      _container,
+      pick ?? core.Model(id: id, name: ''),
+      conversation: pick == null ? chat : null,
+    );
+    return reason != null && reason != ChatBackendNotReady.modelUnavailable;
   }
 }

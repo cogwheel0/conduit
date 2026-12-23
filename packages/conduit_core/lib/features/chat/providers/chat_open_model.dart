@@ -126,7 +126,9 @@ ChatModel chatModelOf(
           instead.id != id &&
           ModelService.of(instead) == service &&
           // Its session is on another gateway, which is another service.
-          !(service.isHermes && _hermesSessionIsElsewhere((read: read)))
+          !(service.isHermes &&
+              chat != null &&
+              _hermesSessionIsElsewhere((read: read), chat))
       ? UsesModel(instead)
       : const NoModel();
 }
@@ -207,6 +209,16 @@ ChatModel? offeredNow(
       .where((m) => m.id == id && !isLocallyMintedDirectModel(m))
       .firstOrNull;
   if (model != null) return UsesModel(model);
+  // LibreChat's catalog could not be read: nobody can say what is gone.
+  final catalog = service.isLibreChat
+      ? read(libreChatModelCatalogProvider)
+      : null;
+  if (catalog != null && catalog.hasError && !catalog.hasValue) {
+    return FindingModel(
+      () async => await read(libreChatModelCatalogProvider.future),
+      shown: shown,
+    );
+  }
   // The list does not wait for the gateway's models or LibreChat's catalog.
   final Future<void> Function()? loading;
   if (service.isHermes) {

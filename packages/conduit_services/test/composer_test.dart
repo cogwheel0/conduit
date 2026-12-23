@@ -600,6 +600,18 @@ void main() {
       expect(agent.agentChat, isTrue);
       expect(agent.ownEffortControl, isTrue);
       expect(agent.compareModels, isFalse);
+      // A window's chat that shows no model is not that agent's.
+      final none = await ComposerService(
+        runtime.container,
+        readChat: (id) async => Conversation(
+          id: id,
+          title: 'Tide tables',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+      ).options(const ComposerOptionsQuery(chatId: 'c-tides'));
+      expect(none.agentChat, isFalse);
+      expect(none.ownEffortControl, isFalse);
 
       // A composer that shows another model (a temporary chat, where no
       // agent answers) is offered that model's options, as its turn goes

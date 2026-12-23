@@ -3563,8 +3563,9 @@ impl ChatPane {
             return;
         }
         // Nothing to ask before the models are known, and nothing offered
-        // meanwhile (not the last account's or model's).
-        if key.model_id.is_none() {
+        // meanwhile (not the last account's or model's). An open chat whose
+        // model is gone keeps its settings.
+        if key.model_id.is_none() && !(key.chat_id.is_some() && composer.list_answered()) {
             self.settings_key = None;
             self._offer = None;
             if self.settings_offer != SettingsOffer::default() {
@@ -3589,7 +3590,8 @@ impl ChatPane {
             open_chat: false,
         });
         let targets = rpc.call::<methods::ValvesTargets>(&conduit_protocol::ValveTargetsQuery {
-            model_id: key.model_id.clone(),
+            // An empty id names no model; none at all is the account's.
+            model_id: Some(key.model_id.clone().unwrap_or_default()),
             tool_ids: key.tool_ids.clone(),
             filter_ids: key.filter_ids.clone(),
         });

@@ -2,7 +2,18 @@
 library;
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show primaryAccountKindProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show PrimaryAccountKind;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart';
@@ -67,6 +78,19 @@ final class _AgentApi extends ApiService {
     String? automationId,
     ApiAuthSnapshot? authSnapshot,
   }) async => [_agent];
+}
+
+LibreChatSessionHandle _signedIn() {
+  final handle = LibreChatSessionHandle(
+    session: const LibreChatSession(
+      accessToken: 'synthetic-access',
+      user: LibreChatUser(id: 'lc-user'),
+    ),
+    store: InMemoryLibreChatSessionStore(),
+    renew: (current) async => current,
+  );
+  addTearDown(handle.dispose);
+  return handle;
 }
 
 final class _OpenChat extends ActiveConversationNotifier {
@@ -235,6 +259,7 @@ void main() {
       final models = ModelsService(container);
       addTearDown(models.dispose);
       await models.select(gone.id, chatId: 'picked-chat');
+      container.read(selectedModelProvider.notifier).set(harbor);
       registry.removeProfile('local');
       listed.show([harbor]);
 
@@ -244,6 +269,134 @@ void main() {
       check(await models.modelFor('agent-chat')).equals(agent);
     },
   );
+
+  for (final temporary in [false, true]) {
+    test('a Direct model picked in ${temporary ? 'a temporary' : 'New'} Chat '
+        'and gone since: no other service takes the message', () async {
+      final registry = DirectModelRegistry();
+      final gone = registry.replaceProfileModels(
+        DirectConnectionProfile(
+          id: 'local',
+          name: 'local',
+          adapterKey: kOllamaAdapterKey,
+          baseUrl: 'http://local.example',
+        ),
+        [DirectRemoteModel(id: 'sample')],
+      ).single;
+      const harbor = core.Model(id: 'harbor', name: 'Harbor');
+      final listed = _Listed([harbor, gone]);
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          openWebUiAccountAvailableProvider.overrideWithValue(false),
+          modelsProvider.overrideWith(() => listed),
+          directModelRegistryProvider.overrideWithValue(registry),
+          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          defaultModelProvider.overrideWith((ref) async => harbor),
+        ],
+        retry: (_, _) => null,
+      );
+      addTearDown(container.dispose);
+      container.listen(modelsProvider, (_, _) {});
+      final models = ModelsService(container);
+      addTearDown(models.dispose);
+      await models.select(gone.id, temporary: temporary);
+      container.read(selectedModelProvider.notifier).set(harbor);
+      registry.removeProfile('local');
+      listed.show([harbor]);
+
+      await check(models.modelFor(null, temporary: temporary)).throws<RpcError>(
+        (it) => it
+          ..has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound)
+          ..has((e) => e.args, 'args').deepEquals({'model': gone.id}),
+      );
+      final list = await models.list(ModelListQuery(temporary: temporary));
+      check(list.selectedId).isNull();
+      // What tells the window apart from a chat with nothing picked.
+      check(list.revision).isGreaterThan(0);
+
+      await models.select(harbor.id, temporary: temporary);
+      check(
+        await models.modelFor(null, temporary: temporary),
+      ).equals(harbor.id);
+    });
+  }
+
+  for (final (name, session, catalog, refusal) in [
+    ('could not be read', true, false, null),
+    ('was read without it', true, true, ConduitErrorCodes.notFound),
+    ('is of an account signed out', false, true, null),
+  ]) {
+    test('a LibreChat chat whose model is not listed, where the catalog $name, '
+        '${refusal == null ? 'keeps its model' : 'is refused as gone'}, with '
+        'no default to stand in', () async {
+      const saved = 'librechat:Sample:retired';
+      final registry = DirectModelRegistry();
+      final cloud = registry.replaceProfileModels(
+        DirectConnectionProfile(
+          id: 'cloud',
+          name: 'cloud',
+          adapterKey: kOllamaAdapterKey,
+          baseUrl: 'http://cloud.example',
+        ),
+        [DirectRemoteModel(id: 'sample')],
+      ).single;
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          openWebUiAccountAvailableProvider.overrideWithValue(false),
+          primaryAccountKindProvider.overrideWithValue(
+            PrimaryAccountKind.libreChat,
+          ),
+          libreChatSessionHandleProvider.overrideWithValue(
+            session ? _signedIn() : null,
+          ),
+          libreChatModelCatalogProvider.overrideWith(
+            (ref) async =>
+                catalog ? const [] : throw StateError('the server is away'),
+          ),
+          modelsProvider.overrideWith(() => _Listed([cloud])),
+          directModelRegistryProvider.overrideWithValue(registry),
+          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          defaultModelProvider.overrideWith((ref) async => null),
+          loadConversationProvider.overrideWith(
+            (ref, id) async => withChatStorageProvenance(
+              Conversation(
+                id: id,
+                title: 'Harbour',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                model: saved,
+              ),
+              ChatStorageKind.libreChat,
+            ),
+          ),
+        ],
+        retry: (_, _) => null,
+      );
+      addTearDown(container.dispose);
+      container.listen(modelsProvider, (_, _) {});
+      final models = ModelsService(container);
+      addTearDown(models.dispose);
+      container.read(selectedModelProvider.notifier).set(cloud);
+      // Known by now, however it went.
+      await container
+          .read(libreChatModelCatalogProvider.future)
+          .then((_) {}, onError: (Object _) {});
+
+      if (refusal == null) {
+        check(await models.modelFor('lc-chat')).equals(saved);
+      } else {
+        await check(models.modelFor('lc-chat')).throws<RpcError>(
+          (it) => it
+            ..has((e) => e.code, 'code').equals(refusal)
+            ..has((e) => e.args['model'], 'model').equals(saved),
+        );
+      }
+    });
+  }
 
   group('beside the app\'s open chat', () {
     const own = core.Model(id: 'own', name: 'Own');
@@ -283,7 +436,11 @@ void main() {
           activeConversationProvider.overrideWith(_OpenChat.new),
           defaultModelProvider.overrideWith((ref) async => harbor),
           loadConversationProvider.overrideWith(
-            (ref, id) async => chat(id, id == 'gone-chat' ? 'retired' : null),
+            (ref, id) async => chat(id, switch (id) {
+              'gone-chat' => 'retired',
+              'agent-chat' => _agent.id,
+              _ => null,
+            }),
           ),
         ],
         retry: (_, _) => null,
@@ -339,13 +496,22 @@ void main() {
       await models.select(_agent.id, chatId: 'plain-chat');
       check(await models.modelFor('plain-chat')).equals(_agent.id);
       check(container.read(selectedModelProvider)).identicalTo(own);
+
+      // Switch: an agent on another terminal than the open chat's.
+      container.read(selectedTerminalIdProvider.notifier).set('south');
+      final list = await models.select(_agent.id, chatId: 'agent-chat');
+      check(list.selectedId).equals(_agent.id);
+      check(await models.modelFor('agent-chat')).equals(_agent.id);
+      check(container.read(selectedTerminalIdProvider)).equals('south');
+      check(container.read(selectedModelProvider)).identicalTo(own);
     });
 
     test('a selection of another service leaves a gone model\'s place to a '
         'default of its own', () async {
       final (container, models) = start();
       container.read(selectedModelProvider.notifier).set(cloud);
-      check(await models.modelFor('gone-chat')).equals(own.id);
+      // The account's default, not the first model listed.
+      check(await models.modelFor('gone-chat')).equals(harbor.id);
     });
   });
 }

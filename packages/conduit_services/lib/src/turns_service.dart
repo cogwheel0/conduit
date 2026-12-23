@@ -1858,7 +1858,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       )) {
         throw RpcError(
           code: ConduitErrorCodes.unsupported,
-          args: <String, String>{'model': model.id},
+          // With a reason: a `model` alone says that it is gone.
+          args: <String, String>{
+            'model': model.id,
+            'reason': 'modelCannotAnswer',
+          },
           debugMessage: 'that model cannot answer in this chat',
         );
       }
@@ -6164,6 +6168,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
     bool mayLeave = false,
   }) async {
     final account = AccountScope.capture(_container);
+    // What the open chat uses as the turn is asked for, should the app leave
+    // it: the pick made in it goes with it.
+    final saved = appChat?.model?.trim() ?? '';
+    final own = !mayLeave || appChat == null
+        ? null
+        : _container
+                  .read(isManualModelSelectionProvider.notifier)
+                  .pickIn(appChat)
+                  ?.id ??
+              (saved.isNotEmpty
+                  ? saved
+                  : _container.read(selectedModelProvider)?.id);
     List<Model> models;
     try {
       // Awaited, not read: a turn sent before anything loaded the list
@@ -6224,9 +6240,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
           ? await _appChatModel(appChat)
           : await currentModel(_container, forChat: (null,));
     } on RpcError catch (error) {
-      final own = appChat?.model?.trim() ?? '';
-      if (!mayLeave || own.isEmpty || error.args['reason'] != 'closed') rethrow;
-      return _resolveModel(own);
+      if (!mayLeave || error.args['reason'] != 'closed') rethrow;
+      final left =
+          own ??
+          (await currentModel(_container, forChat: (appChat?.id,)))?.id;
+      if (left == null) rethrow;
+      return _resolveModel(left);
     }
     if (current != null) return current;
     Model? unpicked;

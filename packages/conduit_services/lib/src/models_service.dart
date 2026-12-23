@@ -21,10 +21,16 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         terminalAgentScopeFor,
         terminalAgentSelectionGuardProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReady, chatBackendNotReady;
+import 'package:conduit_core/features/chat/services/chat_model_service.dart'
+    show ModelService;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart'
     show DirectConnectionProfile, kOllamaAdapterKey;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directConnectionProfilesProvider, directModelRegistryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show directBindingOf;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -1011,7 +1017,8 @@ final class ModelsService {
   ///   temporary chat runs no coding agent);
   /// * else, for a turn, the coding agent the chat was saved with (the list
   ///   offers it as Switch instead);
-  /// * else, for a chat with a model of its own, what the core's rule says
+  /// * else, for a chat with a model of its own (or a Direct one picked in
+  ///   New Chat), what the core's rule says
   ///   ([chatModelOf]): that model, or once it is gone the selection or the
   ///   default, but only one of the same service. Otherwise none is shown
   ///   and a turn is refused;
@@ -1102,8 +1109,10 @@ final class ModelsService {
         final gonePick = pickOffered ? null : pick;
         final own =
             !holds &&
-                chatId != null &&
-                (gonePick != null ||
+                (gonePick != null &&
+                        // New Chat has no service to keep to but a Direct
+                        // connection's, picked by hand.
+                        (chatId != null || directBindingOf(gonePick) != null) ||
                     savedAgent == null && (savedId ?? '').isNotEmpty)
             ? await _ownModel(
                 chatId,
@@ -1224,12 +1233,13 @@ final class ModelsService {
   }
 
   /// [agent] for the next turns, on its own terminal (picking an agent
-  /// selects its terminal, as on mobile).
+  /// selects its terminal, as on mobile). Another chat open in the app keeps
+  /// its terminal too: a turn in [chatId] runs on the agent's own.
   void _selectAgent(core.Model agent, String? chatId) {
+    if (_appChatIsAnother(chatId)) return;
     _container
         .read(selectedTerminalIdProvider.notifier)
         .set(terminalAgentTerminalId(agent));
-    if (_appChatIsAnother(chatId)) return;
     _container
         .read(selectedModelProvider.notifier)
         .set(agent, allowHidden: true);
