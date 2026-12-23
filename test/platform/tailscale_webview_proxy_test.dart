@@ -328,6 +328,261 @@ void main() {
     }
   });
 
+  // #1863: right after a cold start the rule refuses every host while a
+  // saved list may hold an Always server, and doesn't know yet whether
+  // inbuilt Tailscale is on, so the tailnet's names went direct.
+  test('an embed waits for the servers and the switch to be read, then for '
+      'the rule made with them, and sets no rule again after', () {
+    fakeAsync((time) {
+      const status = TailscaleStatus(
+        state: TailscaleConnectionState.connecting,
+      );
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: status,
+          configLoaded: false,
+        )
+        ..setServerOverrides(const [], complete: false, heldBack: true);
+      final rules = <List<String>>[];
+      final applying = <Completer<bool>>[];
+      final sync = WebViewProxySync<TailscaleRouter>((router, _) {
+        rules.add(webViewRuleDomains(router).match);
+        return (applying..add(Completer<bool>())).last.future;
+      });
+      TailscaleWebViewGate.debugEmbedRule = (
+        router: router,
+        sync: sync,
+        takesRules: Future.value(true),
+      );
+      addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+      bool? ready;
+      unawaited(TailscaleWebViewGate.embedReady().then((it) => ready = it));
+
+      router.setServerOverrides(const [
+        (
+          url: 'https://ai.internal.lan',
+          routing: ServerTailscaleRouting.always,
+        ),
+      ]);
+      applying.single.complete(true);
+      time.flushMicrotasks();
+      expect(ready, isNull);
+      expect(rules, hasLength(1));
+
+      router.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: status,
+      );
+      time.flushMicrotasks();
+      expect(ready, isNull);
+      expect(rules, hasLength(2));
+      expect(rules.last, containsAll(['*.ts.net', 'ai.internal.lan']));
+
+      applying.last.complete(true);
+      time.flushMicrotasks();
+      expect(ready, isTrue);
+
+      ready = null;
+      unawaited(TailscaleWebViewGate.embedReady().then((it) => ready = it));
+      time.flushMicrotasks();
+      expect(ready, isTrue);
+      expect(rules, hasLength(2));
+    });
+  });
+
+  test('an embed of a page the rule covers stays shut where no rule can be '
+      'set, as on iOS 16', () async {
+    final router = TailscaleRouter()
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      )
+      ..setServerOverrides(const [
+        (
+          url: 'https://ai.internal.lan',
+          routing: ServerTailscaleRouting.always,
+        ),
+      ]);
+    TailscaleWebViewGate.debugEmbedRule = (
+      router: router,
+      sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+      takesRules: Future.value(false),
+    );
+    addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+    expect(
+      await TailscaleWebViewGate.embedReady(
+        Uri.parse('https://ai.internal.lan/app'),
+      ),
+      isFalse,
+    );
+    expect(
+      await TailscaleWebViewGate.embedReady(Uri.parse('https://example.com/')),
+      isTrue,
+    );
+    // An address it can't tell a server from is no yes.
+    for (final unread in ['', '//ai.internal.lan/app', 'ai.internal.lan']) {
+      expect(await TailscaleWebViewGate.embedReady(Uri.parse(unread)), isFalse);
+    }
+    expect(await TailscaleWebViewGate.embedReady(), isTrue);
+  });
+
+  group('an embed', () {
+    const always = [
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
+    ];
+
+    /// A router with the servers and the switch read, and the rules made from
+    /// it by a system that takes them or not.
+    (TailscaleRouter, List<List<String>>) embeds({
+      bool takesRules = true,
+      Future<bool> Function()? apply,
+    }) {
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      final rules = <List<String>>[];
+      TailscaleWebViewGate.debugEmbedRule = (
+        router: router,
+        sync: WebViewProxySync<TailscaleRouter>((router, _) async {
+          rules.add(webViewRuleDomains(router).match);
+          return apply?.call() ?? takesRules;
+        }),
+        takesRules: Future.value(takesRules),
+      );
+      addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+      return (router, rules);
+    }
+
+    bool? Function() ask(FakeAsync time, [String? page]) {
+      bool? ready;
+      final uri = page == null ? null : Uri.parse(page);
+      unawaited(TailscaleWebViewGate.embedReady(uri).then((it) => ready = it));
+      time.flushMicrotasks();
+      return () => ready;
+    }
+
+    test('does not take an older rule for the one of what is saved now', () {
+      fakeAsync((time) {
+        final (router, rules) = embeds();
+        expect(ask(time)(), isTrue);
+        expect(rules, [isEmpty]);
+
+        // Changed, and nothing has asked for its rule yet.
+        router.setServerOverrides(always);
+        expect(ask(time)(), isTrue);
+        expect(rules, [
+          isEmpty,
+          ['ai.internal.lan'],
+        ]);
+      });
+    });
+
+    test('takes a switch it could not read for on', () {
+      for (final takesRules in [true, false]) {
+        fakeAsync((time) {
+          final (router, rules) = embeds(takesRules: takesRules);
+          router.updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+            configLoaded: false,
+          );
+          final pages = {
+            for (final page in [
+              'https://nas.tail1234.ts.net/',
+              'https://100.64.1.5/',
+              'https://example.com/',
+            ])
+              page: ask(time, page),
+          };
+          time.elapse(kTailscaleNodeWait);
+          expect(rules, everyElement(contains('*.ts.net')));
+          expect(pages.values.map((ready) => ready()), [
+            takesRules,
+            takesRules,
+            true,
+          ]);
+        });
+      }
+    });
+
+    test('waits for a list that failed to read and is read again', () {
+      fakeAsync((time) {
+        final (router, rules) = embeds();
+        router.setServerOverrides(const [], heldBack: true);
+        final ready = ask(time, 'https://example.com/');
+        time.elapse(kTailscaleNodeWait ~/ 2);
+        expect(ready(), isNull);
+        router.setServerOverrides(always);
+        time.flushMicrotasks();
+        expect(ready(), isTrue);
+        expect(rules.last, ['ai.internal.lan']);
+
+        // Never read: it loads under the rule that refuses every host.
+        router.setServerOverrides(const [], heldBack: true);
+        final late = ask(time, 'https://example.com/');
+        time.elapse(kTailscaleNodeWait);
+        expect(late(), isTrue);
+      });
+    });
+
+    test('waits no longer than the node wait, whatever stays unread or '
+        'unanswered', () {
+      for (final (takesRules, apply) in [
+        (true, null),
+        (false, null),
+        (true, () => Completer<bool>().future),
+      ]) {
+        fakeAsync((time) {
+          final (router, _) = embeds(takesRules: takesRules, apply: apply);
+          router
+            ..updateState(
+              config: const TailscaleConfig(),
+              status: const TailscaleStatus(),
+              configLoaded: false,
+            )
+            ..setServerOverrides(const [], heldBack: true);
+          final own = ask(time);
+          final page = ask(time, 'https://example.com/');
+          time.elapse(kTailscaleNodeWait - const Duration(milliseconds: 1));
+          expect((own(), page()), (null, null));
+          time.elapse(const Duration(milliseconds: 1));
+          // Under the rule that refuses every host, or, of the app's own,
+          // where no rule could ever keep it from one.
+          final reason = 'takesRules $takesRules, answers ${apply == null}';
+          expect(own(), apply == null, reason: 'own page, $reason');
+          expect(page(), takesRules && apply == null, reason: reason);
+        });
+      }
+    });
+
+    test('loads a page that needs no rule once the wait is over, though the '
+        'servers are still being read', () {
+      fakeAsync((time) {
+        final (router, _) = embeds(takesRules: false);
+        router.setServerOverrides(const [], complete: false);
+        final page = ask(time, 'https://example.com/');
+        time.elapse(kTailscaleNodeWait);
+        expect(page(), isTrue);
+      });
+    });
+
+    test('of the app\'s own stays shut while a system that takes rules has '
+        'none in force, and asks again for one that failed', () {
+      fakeAsync((time) {
+        var fails = true;
+        final (_, rules) = embeds(apply: () async => !fails);
+        expect(ask(time)(), isFalse);
+        final asked = rules.length;
+        fails = false;
+        expect(ask(time)(), isTrue);
+        expect(rules, hasLength(asked + 1));
+      });
+    });
+  });
+
   group('a sign-in page gate', () {
     const draft = 'https://draft.internal.lan';
     TailscaleRouter loading() => TailscaleRouter()
