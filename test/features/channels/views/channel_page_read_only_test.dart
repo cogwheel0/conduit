@@ -297,6 +297,40 @@ void main() {
     expect(find.text('Replying to Birch'), findsNothing);
   });
 
+  testWidgets('the expanded editor, which holds its own copy of the words, '
+      'cannot be opened while they are being posted', (tester) async {
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    final expand = find.byKey(const ValueKey('composer-expand-button'));
+    Future<void> send() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await tester.enterText(field, 'Low tide\nat six\nby the\nold pier');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(expand, findsOneWidget);
+    final answer = Completer<Map<String, dynamic>>();
+    api.onPost = () => answer.future;
+    await send();
+    expect(api.posted, hasLength(1));
+    expect(expand, findsNothing);
+
+    // Refused: the words are the user's again, and so is the editor.
+    answer.completeError(StateError('refused'));
+    await tester.pumpAndSettle();
+    expect(expand, findsOneWidget);
+  });
+
   testWidgets('a reply taken while another thread shows leaves its own thread, '
       'and only what was typed behind it stays there', (tester) async {
     ChannelMessage parent(String id) =>

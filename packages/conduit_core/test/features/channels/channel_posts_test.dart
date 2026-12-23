@@ -8,6 +8,8 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
+import '../../support/on_fake_time.dart';
+
 void main() {
   late _Server server;
   late ChannelPosts posts;
@@ -87,6 +89,57 @@ void main() {
     expect((await post(parentId: 'm1')).parentId, 'm1');
   });
 
+  test('a post that was stored but answered with an error is not sent again '
+      'when the look for it failed too', () async {
+    server
+      ..onPost = (store) {
+        store();
+        throw _failed(status: 400);
+      }
+      ..readable = false;
+    await expectLater(post(), throwsA(isA<DioException>()));
+    server.readable = true;
+    expect((await post()).id, 'm2');
+    expect(server.posts, 1);
+  });
+
+  test('a stored post of files is not sent again while its files cannot be '
+      'read, and does not hold back plain words', () async {
+    Future<ChannelMessage> post(List<String> ids) => posts.post(
+      'c1',
+      content: '',
+      files: [
+        for (final id in ids) {'id': id},
+      ],
+    );
+    server
+      ..onPost = (_) {
+        server.store('', by: 'me', files: ['f1']);
+        throw _failed(type: DioExceptionType.receiveTimeout);
+      }
+      ..filesReadable = false;
+    await expectLater(post(['f1']), throwsA(isA<DioException>()));
+    await expectLater(post(['f1']), throwsStateError);
+    expect(server.posts, 1);
+    server.filesReadable = true;
+    expect((await post(['f1'])).id, 'm2');
+    expect(server.posts, 1);
+
+    // The same words with files nobody could read are not a post without any.
+    server
+      ..onPost = (_) {
+        server.store('ok', by: 'me', files: ['f2']);
+        throw _failed(status: 403);
+      }
+      ..filesReadable = false;
+    await expectLater(
+      posts.post('c1', content: 'ok'),
+      throwsA(isA<DioException>()),
+    );
+    server.onPost = null;
+    expect((await posts.post('c1', content: 'ok')).id, 'm4');
+  });
+
   test('two identical posts at once: one stored row answers for one', () async {
     // The channel as it was loaded: neither post is in it yet.
     final before = [ChannelMessage.fromJson(server.rows.single)];
@@ -124,6 +177,53 @@ void main() {
     server.readablePages = 2;
     expect((await post()).id, 'm2');
     expect(server.posts, 1);
+  });
+
+  test(
+    'a message deleted while the pages are read hides no stored post',
+    () async {
+      server
+        ..onPost = (store) {
+          store();
+          throw _failed(type: DioExceptionType.connectionError);
+        }
+        ..readable = false;
+      await expectLater(post(), throwsA(isA<DioException>()));
+      // The stored post is the first of the second page, then the last of the
+      // first one.
+      for (var i = 0; i < 50; i++) {
+        server.store('tide $i', by: 'someone');
+      }
+      server
+        ..readable = true
+        ..afterRead = () {
+          server
+            ..afterRead = null
+            ..rows.removeAt(0);
+        };
+      await expectLater(post(), throwsStateError);
+      expect((await post()).id, 'm2');
+      expect(server.posts, 1);
+    },
+  );
+
+  test('a look ends after ten seconds, whatever its pages take, and then '
+      'nothing is known', () {
+    onFakeTime(() async {
+      server
+        ..readTime = const Duration(seconds: 6)
+        ..onPost = (store) {
+          store();
+          for (var i = 0; i < 50; i++) {
+            server.store('tide $i', by: 'someone');
+          }
+          throw _failed(status: 400);
+        };
+      await expectLater(post(), throwsA(isA<DioException>()));
+      server.readTime = null;
+      expect((await post()).id, 'm2');
+      expect(server.posts, 1);
+    });
   });
 
   test('a stored post of files is known by its files', () async {
@@ -173,6 +273,13 @@ class _Server extends ApiService {
   var posts = 0;
   var readable = true;
   int? readablePages;
+
+  /// How long each page takes, and what happens once one was read.
+  Duration? readTime;
+  void Function()? afterRead;
+
+  /// While false a row only says that it has files, as the list does.
+  var filesReadable = true;
 
   /// Each post waits for it before it is taken.
   Future<void>? hold;
@@ -225,12 +332,22 @@ class _Server extends ApiService {
     int skip,
     int limit,
   ) async {
-    if (!readable || skip ~/ limit >= (readablePages ?? 100)) throw _failed(type: DioExceptionType.connectionError);
-    return rows
+    if (readTime case final time?) await Future<void>.delayed(time);
+    if (!readable || (skip + 1) ~/ limit >= (readablePages ?? 100)) {
+      throw _failed(type: DioExceptionType.connectionError);
+    }
+    final page = rows
         .where((row) => row['parent_id'] == parentId)
         .skip(skip)
         .take(limit)
+        .map(
+          (row) => filesReadable || row['data'] == null
+              ? row
+              : {...row, 'data': true},
+        )
         .toList();
+    afterRead?.call();
+    return page;
   }
 
   @override

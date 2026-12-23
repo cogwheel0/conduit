@@ -726,6 +726,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   ChatSendPlaceholderHandle? _draftSendOwner;
 
   bool _sendingDraft = false;
+
+  /// [_postDraft] is out: the expanded editor, which holds a copy of the
+  /// words, is not opened, or it would put them back once they are posted.
+  bool _posting = false;
   final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
   ProviderSubscription<ComposerDraftContext>? _draftSubscription;
   StreamSubscription<String>? _voiceStreamSubscription;
@@ -1856,16 +1860,21 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     _sendingDraft = true;
     final origin = ref.read(composerDraftContextProvider);
     final sent = _controller.text;
+    setState(() => _posting = true);
     try {
       if (!await post(wireText) || !mounted) return;
       final shown = _controller.text;
       final caret = _controller.selection.extentOffset;
-      await _draftBinding?.takeOutSent(
-        origin,
-        (draft) => MentionTextEditingController.draftWithoutSent(draft, sent),
+      // The input changes at once; only its saving takes time, in which it
+      // can come to show another draft.
+      unawaited(
+        _draftBinding?.takeOutSent(
+          origin,
+          (draft) => MentionTextEditingController.draftWithoutSent(draft, sent),
+        ),
       );
       final left = _controller.text;
-      if (!mounted || _isDeactivated || left == shown) return;
+      if (_isDeactivated || left == shown) return;
       if (left.isNotEmpty) {
         // Where it was in the words that stay.
         _controller.selection = TextSelection.collapsed(
@@ -1877,6 +1886,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       unawaited(_hideAttachmentPanels());
     } finally {
       _sendingDraft = false;
+      _posting = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -4540,7 +4551,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                       isActive: isActive,
                     ),
                   ),
-                  if (_showExpandButton && !_expandModalOpen)
+                  if (_showExpandButton && !_expandModalOpen && !_posting)
                     PositionedDirectional(
                       top: Spacing.xs,
                       end: Spacing.xs,

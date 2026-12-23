@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:clock/clock.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -39,9 +40,11 @@ typedef _Post = ({
 ///
 /// Open WebUI has no key that makes a post safe to repeat: `temp_id` comes
 /// back only on the socket, and post metadata is dropped. So a post that
-/// failed is looked for among the newest messages before it is called
-/// failed, and once more before the same message is sent again when that
-/// look could not tell.
+/// failed is looked for among the newest messages, and only a look that read
+/// all it needed says that the server does not have it ([_find]). Until one
+/// does, the same message is looked for again before it is sent again,
+/// whatever the server answered to the post: it can store a message and then
+/// answer with an error.
 class ChannelPosts {
   ChannelPosts(this._api, {required this.userId, required this.loaded});
 
@@ -110,32 +113,35 @@ class ChannelPosts {
           _answered,
           _newest(
             loaded(post.channelId, post.parentId) ??
-                await _rows(post).timeout(_lookLimit),
+                (await _rows(post).timeout(_lookLimit))
+                    .map(ChannelMessage.fromJson),
           ),
         );
     try {
       final json = await _api.postChannelMessage(
         post.channelId,
         content: post.content,
-        tempId: DateTime.now().microsecondsSinceEpoch.toString(),
+        tempId: clock.now().microsecondsSinceEpoch.toString(),
         replyToId: post.replyToId,
         parentId: post.parentId,
         data: files.isEmpty ? null : {'files': files},
       );
       return _settled(post, ChannelMessage.fromJson(json));
-    } catch (error) {
+    } catch (error, stackTrace) {
       if (error is DioException &&
           error.type == DioExceptionType.connectionTimeout) {
         rethrow;
       }
       _unsettled[post] = since;
-      ChannelMessage? taken;
+      final ChannelMessage? taken;
       try {
         taken = await _find(post, since);
       } catch (_) {
         // Not known: the next send of this message looks first.
+        Error.throwWithStackTrace(error, stackTrace);
       }
       if (taken != null) return _settled(post, taken);
+      // Refused and not there. Any other failure may still be stored late.
       if (_refused(error)) _unsettled.remove(post);
       rethrow;
     }
@@ -153,21 +159,16 @@ class ChannelPosts {
   }
 
   /// A page of the channel's or thread's messages, newest first.
-  Future<List<ChannelMessage>> _rows(_Post post, {int skip = 0}) async {
+  Future<List<Map<String, dynamic>>> _rows(_Post post, {int skip = 0}) {
     final parentId = post.parentId;
-    final rows = parentId == null
-        ? await _api.getChannelMessages(
-            post.channelId,
-            skip: skip,
-            limit: _page,
-          )
-        : await _api.getMessageThread(
+    return parentId == null
+        ? _api.getChannelMessages(post.channelId, skip: skip, limit: _page)
+        : _api.getMessageThread(
             post.channelId,
             parentId,
             skip: skip,
             limit: _page,
           );
-    return [for (final row in rows) ChannelMessage.fromJson(row)];
   }
 
   static String _idsOf(Object? files) => files is List
@@ -177,33 +178,50 @@ class ChannelPosts {
         ].join(' ')
       : '';
 
-  static int _newest(List<ChannelMessage> messages) => messages.fold(
+  static int _newest(Iterable<ChannelMessage> messages) => messages.fold(
     0,
     (newest, message) =>
         (message.createdAt ?? 0) > newest ? message.createdAt! : newest,
   );
 
   /// [post] among the messages stored after [since], or null when it is not
-  /// there. Throws when they could not all be read: nothing is known then.
+  /// there. Throws when they could not all be read, one after the other, or
+  /// when one that may be it has files that could not be: nothing is known
+  /// then.
   Future<ChannelMessage?> _find(_Post post, int since) async {
     final me = userId();
     if (me == null) throw StateError('the signed-in user is not known yet');
-    final limit = Stopwatch()..start();
-    for (var skip = 0; ; skip += _page) {
+    var unread = false;
+    Never unknown() => throw StateError('a message\'s files were not read');
+    Object? last;
+    final limit = clock.stopwatch()..start();
+    // Each page starts with the last row of the one before: a message deleted
+    // meanwhile moves the rest up, past a page that starts after it.
+    for (var skip = 0; ; skip += _page - 1) {
       final rows = await _rows(
         post,
         skip: skip,
       ).timeout(_lookLimit - limit.elapsed);
-      for (final message in rows) {
-        if ((message.createdAt ?? 0) <= since) return null;
-        if (message.userId == me &&
-            message.content == post.content &&
-            message.replyToId == post.replyToId &&
-            _idsOf(message.data?['files']) == post.fileIds) {
+      if (last != null && !rows.any((row) => row['id'] == last)) {
+        throw StateError('the messages moved while they were read');
+      }
+      for (final row in rows) {
+        final message = ChannelMessage.fromJson(row);
+        if ((message.createdAt ?? 0) <= since) return unread ? unknown() : null;
+        if (message.userId != me ||
+            message.content != post.content ||
+            message.replyToId != post.replyToId) {
+          continue;
+        }
+        // The list says only that a message has data; it is read by itself.
+        if (row['data'] == true) {
+          unread |= post.fileIds.isNotEmpty;
+        } else if (_idsOf(message.data?['files']) == post.fileIds) {
           return message;
         }
       }
-      if (rows.length < _page) return null;
+      if (rows.length < _page) return unread ? unknown() : null;
+      last = rows.last['id'];
     }
   }
 }
