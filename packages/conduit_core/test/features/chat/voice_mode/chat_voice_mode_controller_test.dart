@@ -35,10 +35,11 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/testing.dart';
-import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
+
+import '../../../support/on_fake_time.dart';
 
 part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_filler_cases.dart';
@@ -3879,7 +3880,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
           bufferedFinalWhenIntensityStarts != null,
     );
     _intensityController = StreamController<int>.broadcast();
-    return _transcriptController!.stream;
+    return _cancelledInZone(_transcriptController!.stream);
   }
 
   @override
@@ -3900,7 +3901,9 @@ class _FakeVoiceInputService implements VoiceModeInput {
         completedTranscriptSendable = true;
       }
     }
-    return _intensityController?.stream ?? const Stream<int>.empty();
+    return _cancelledInZone(
+      _intensityController?.stream ?? const Stream<int>.empty(),
+    );
   }
 
   Future<void> completeCurrent(

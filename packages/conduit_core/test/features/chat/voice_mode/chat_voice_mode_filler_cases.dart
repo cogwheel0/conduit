@@ -1,36 +1,21 @@
 part of 'chat_voice_mode_controller_test.dart';
 
-/// Runs [body] on fake time. A stream's cancel finishes in the root zone,
-/// which the fake clock does not run, so the real event queue turns between
-/// its steps.
-Future<void> _onFakeTime(Future<void> Function() body) async {
-  final fake = FakeAsync();
-  var done = false;
-  (Object, StackTrace)? failed;
-  fake.run((_) {
-    body().then<void>(
-      (_) => done = true,
-      onError: (Object error, StackTrace stack) {
-        failed = (error, stack);
-        done = true;
-      },
-    );
-  });
-  while (!done && fake.elapsed < const Duration(minutes: 2)) {
-    fake.elapse(const Duration(milliseconds: 100));
-    await pumpEventQueue();
-  }
-  if (failed case (final error, final stack)) {
-    Error.throwWithStackTrace(error, stack);
-  }
-  check(because: 'finished within two minutes', done).isTrue();
-}
+/// [source], whose cancel finishes in the zone that cancels. A broadcast
+/// stream's own finishes in the root zone, which fake time does not run.
+Stream<T> _cancelledInZone<T>(Stream<T> source) => Stream.multi((listener) {
+  final subscription = source.listen(
+    listener.addSync,
+    onError: listener.addErrorSync,
+    onDone: listener.closeSync,
+  );
+  listener.onCancel = () async => unawaited(subscription.cancel());
+});
 
 void _fillerSoundTests() {
   for (final isFinal in [true, false]) {
     test('a call goes on listening through coughs written as '
         '${isFinal ? 'final' : 'unfinished'} sounds, and then allows as many '
-        'silences as ever', () => _onFakeTime(() async {
+        'silences as ever', () => onFakeTime(() async {
       final input = _FakeVoiceInputService();
       final container = _callContainer(input);
       addTearDown(container.dispose);
@@ -68,8 +53,32 @@ void _fillerSoundTests() {
     }));
   }
 
+  test('a cough before the microphone is muted still ends the silences '
+      'counted before it', () => onFakeTime(() async {
+    final input = _FakeVoiceInputService();
+    final container = _callContainer(input);
+    addTearDown(container.dispose);
+    final controller = container.read(chatVoiceModeControllerProvider.notifier);
+    Future<ChatVoiceModePhase> afterSilence() async {
+      await input.completeCurrent('', finalResult: false);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      return container.read(chatVoiceModeControllerProvider).phase;
+    }
+
+    await controller.start(startNewConversation: false);
+    for (var i = 1; i <= 4; i++) {
+      check(await afterSilence()).equals(ChatVoiceModePhase.listening);
+    }
+    await input.completeCurrent('Ah.', close: false);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await controller.toggleMute();
+    await controller.toggleMute();
+
+    check(await afterSilence()).equals(ChatVoiceModePhase.listening);
+  }));
+
   test('a cough does not interrupt the reply, and words after it do',
-      () => _onFakeTime(() async {
+      () => onFakeTime(() async {
     final call = await _startBargeInCall();
     await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
 

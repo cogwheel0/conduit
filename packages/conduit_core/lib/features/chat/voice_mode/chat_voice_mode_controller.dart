@@ -1596,7 +1596,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     if (!_isCurrent(token) || state.isMuted) return;
 
     _currentTranscript = event.text;
-    final ignored = event.isFinal && isOnlyFillerSounds(event.text);
+    final filler = isOnlyFillerSounds(event.text);
+    // A cough is no silence, whether or not the recognizer finishes it.
+    // Counted as it is heard: muting ends a listen without a restart.
+    if (filler) _emptyTranscriptRestarts = 0;
+    final ignored = event.isFinal && filler;
     if (state.isActive && state.phase != ChatVoiceModePhase.paused) {
       state = state.copyWith(transcript: ignored ? '' : event.text);
     }
@@ -1779,11 +1783,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   Future<void> _restartAfterEmptyTranscript(int token) async {
-    // A cough is no silence: the microphone heard something, whether or not
-    // the recognizer finished it.
-    if (isOnlyFillerSounds(_currentTranscript)) {
-      _emptyTranscriptRestarts = 0;
-    } else if (++_emptyTranscriptRestarts > _maxEmptyTranscriptRestarts) {
+    if (!isOnlyFillerSounds(_currentTranscript) &&
+        ++_emptyTranscriptRestarts > _maxEmptyTranscriptRestarts) {
       state = state.copyWith(
         phase: ChatVoiceModePhase.paused,
         errorMessage: 'No speech detected.',
