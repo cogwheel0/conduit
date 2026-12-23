@@ -1,4 +1,4 @@
-// Run with `dart run tool/benchmarks/direct_streaming_projection.dart`.
+// Run with `dart tool/benchmarks/direct_streaming_projection.dart`.
 // For timing, compile to an executable with `dart compile exe` first.
 import 'dart:convert';
 

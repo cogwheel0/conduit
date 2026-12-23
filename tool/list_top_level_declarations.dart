@@ -1,7 +1,7 @@
 // Prints the top-level declarations of a Dart library as TSV, so that `part`
 // cuts can be planned against a real parse instead of hand-counted lines.
 //
-//   dart run tool/list_top_level_declarations.dart <library.dart>
+//   dart tool/list_top_level_declarations.dart <library.dart>
 //
 // Emits `startLine<TAB>endLine<TAB>kind<TAB>name`, 1-based and inclusive, and
 // partitions the file exactly: a declaration's range starts on the first

@@ -207,7 +207,7 @@ public struct TranscriptWords {
           ? strings.markdownDetailsGroupPendingTitle(summary: summary)
           : strings.markdownDetailsGroupCompleteTitle(summary: summary)
       }
-      return block.statuses?.last?.description ?? ""
+      return block.statuses?.last.map(status) ?? ""
     case .codeInterpreter: return strings.codeInterpreter
     case .codeExecution:
       let name = block.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -217,6 +217,19 @@ public struct TranscriptWords {
       if block.isError == true { return strings.contextCompactionFailed }
       return block.pending == true ? strings.compactingContext : strings.contextCompacted
     default: return ""
+    }
+  }
+
+  /// A status line: the core's own in the app's language, else the server's
+  /// words.
+  func status(_ line: MessageStatusDto) -> String {
+    switch line.phrase {
+    case .knowledgeSearch: line.query.map { strings.chatStatusSearchingKnowledge(query: $0) } ?? line.description
+    case .searching: strings.chatStatusSearching
+    case .querying: strings.chatStatusQuerying
+    case .sourcesRetrieved: line.count.map { strings.chatStatusSources(count: $0) } ?? line.description
+    case .processing: strings.chatStatusProcessing
+    default: line.description
     }
   }
 
@@ -232,7 +245,7 @@ public struct TranscriptWords {
         return lines.joined(separator: "\n")
       }.joined(separator: "\n\n")
     case .status:
-      return (block.statuses ?? []).map(\.description).joined(separator: "\n")
+      return (block.statuses ?? []).map(status).joined(separator: "\n")
     case .codeInterpreter, .codeExecution:
       var parts = [block.code ?? ""]
       if let output = block.output, !output.isEmpty { parts.append("\(strings.output):\n\(output)") }

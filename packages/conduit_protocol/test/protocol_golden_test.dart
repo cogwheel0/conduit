@@ -36,7 +36,7 @@ void main() {
       isEmpty,
       reason:
           'The daemon and the UI decode the same bytes only as long as these '
-          'hold. If a change is intended, run `dart run tool/dump_goldens.dart`.'
+          'hold. If a change is intended, run `dart tool/dump_goldens.dart`.'
           '\n${failures.join('\n')}',
     );
   });
@@ -79,7 +79,7 @@ void main() {
           'These DTOs cross the wire with no fixture, so nothing golden-checks '
           'their encoding. Add one to protocol_fixtures.dart, add its '
           '`fromJson` to protocolDecoders, and run '
-          '`dart run tool/dump_goldens.dart`.',
+          '`dart tool/dump_goldens.dart`.',
     );
   });
 }

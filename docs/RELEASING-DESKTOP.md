@@ -485,11 +485,14 @@ checks the bundled conduitd, and `appcast.sh` checks that:
   is started only when none was ever published: a failed lookup stops the
   release.
 
-`release_test.sh` (run by `desktop.yml`'s workspace job) checks these
-feed safeguards and the publishing ones against synthetic feeds and keys.
-On macOS it also checks `verify_feed` against feeds the pinned Sparkle's
-`sign_update` signs, and runs `appcast.sh` through its `generate_appcast`
-for a release, a bridge release and the release after it.
+`release_test.sh` (run by `desktop.yml`'s workspace job, and by the
+release before it builds) checks these feed safeguards and the
+publishing ones against synthetic feeds and keys. On macOS it also
+checks `verify_feed` against feeds the pinned Sparkle's `sign_update`
+signs, and runs `appcast.sh` through its `generate_appcast` for a
+release, a bridge release and the release after it. On a pull request
+that changes neither `desktop/packaging` nor `desktop.yml`, it mounts no
+real disk image (`--without-disk-images`) and its output says so.
 
 For Windows and Linux, `build.ps1` and `package.sh` check the install
 folder (complete, no test harness, the notices made for that OS), the

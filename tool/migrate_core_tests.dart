@@ -1,6 +1,6 @@
 // Moves tests of extracted code into `packages/conduit_core/test`.
 //
-//   dart run tool/migrate_core_tests.dart [--apply]
+//   dart tool/migrate_core_tests.dart [--apply]
 //
 // Without `--apply` it reports what it would do and changes nothing.
 //

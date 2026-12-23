@@ -62,7 +62,7 @@ Say how you found the problem, how you checked the fix, and what you saw.
   change is about motion or timing. Upload them to the PR; do not commit them.
 - Say which platforms and which kinds of connection you tried, and which you
   could not.
-- Run `dart run tool/check_changed.dart` before you push. CI runs the full
+- Run `dart tool/check_changed.dart` before you push. CI runs the full
   suites.
 
 <a id="privacy"></a>
