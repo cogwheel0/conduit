@@ -132,9 +132,15 @@ class SsoAuthPage extends ConsumerStatefulWidget {
 
 class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   InAppWebViewController? _controller;
-  bool _isLoading = true;
   bool _tokenCaptured = false;
+
+  // The page prepares a window, shows it, or has failed. Only [_prepare],
+  // [_show] and [_fail] go from one to another: nothing else sets these.
+  bool _showing = false;
   String? _error;
+
+  /// Whether the window shown is loading, or its token in use.
+  bool _isLoading = true;
 
   /// The account this start signs in to, read once its clean-up is done: the
   /// window opens its address, and the token is checked against it.
@@ -144,7 +150,6 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   bool _sessionResetInProgress = false;
   String? _expectedReplacementLoadUrl;
   VoidCallback? _releasePendingSessionReset;
-  bool _shouldRenderWebView = false;
   TailscaleWebViewGate? _gate;
 
   /// The session was cleared for this sign-in: a Retry after only the
@@ -180,15 +185,9 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     // Check platform support first - auth WebViews are mobile-only here.
     if (!isWebViewSupported) {
       if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      setState(() {
-        _error = l10n.ssoPlatformNotSupported;
-        _isLoading = false;
-      });
-      return;
+      return _fail(AppLocalizations.of(context)!.ssoPlatformNotSupported);
     }
-    // Retry: the loading state while the session and the gate are readied.
-    if (_error != null) setState(() => _error = null);
+    _prepare();
 
     final isCurrent = _attempts.begin();
     final ServerConfig? account;
@@ -203,22 +202,20 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       DebugLogger.warning('sso-account-not-ready', scope: 'auth/sso');
       final l10n = AppLocalizations.of(context)!;
       final auth = ref.read(authStateManagerProvider.notifier);
-      setState(() {
-        _error = auth.signOutUnfinished
+      // A failed read is kept: Retry reads the saved accounts again.
+      ref
+        ..invalidate(serverConfigsProvider)
+        ..invalidate(activeServerProvider);
+      return _fail(
+        auth.signOutUnfinished
             ? l10n.earlierSignInNotCleared
-            : l10n.ssoAuthFailed;
-        _isLoading = false;
-      });
-      return;
+            : l10n.ssoAuthFailed,
+      );
     }
     if (!mounted || !isCurrent()) return;
 
     if (account == null) {
-      setState(() {
-        _error = AppLocalizations.of(context)!.serverAddressUnavailable;
-        _isLoading = false;
-      });
-      return;
+      return _fail(AppLocalizations.of(context)!.serverAddressUnavailable);
     }
 
     _account = account;
@@ -240,12 +237,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         );
     if (!mounted || !isCurrent()) return;
     if (!webViewDataReady) {
-      setState(() {
-        _error = AppLocalizations.of(context)!.earlierSignInNotCleared;
-        _isLoading = false;
-        _shouldRenderWebView = false;
-      });
-      return;
+      return _fail(AppLocalizations.of(context)!.earlierSignInNotCleared);
     }
 
     // Clear cookies before loading to ensure a fresh identity boundary. A real
@@ -261,23 +253,31 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
     if (!mounted || !isCurrent()) return;
     if (!ready) {
-      setState(() {
-        _error = AppLocalizations.of(context)!.ssoAuthFailed;
-        _isLoading = false;
-        _shouldRenderWebView = false;
-      });
-      return;
+      return _fail(AppLocalizations.of(context)!.ssoAuthFailed);
     }
 
-    setState(() {
-      _controller = null;
-      _shouldRenderWebView = true;
-      _isLoading = true;
-      _error = null;
-      _tokenCaptured = false;
-      _sessionCleared = false;
-    });
+    _sessionCleared = false;
+    _show();
   }
+
+  void _prepare() => setState(() {
+    _showing = false;
+    _error = null;
+    _controller = null;
+    _tokenCaptured = false;
+  });
+
+  void _show() => setState(() {
+    _showing = true;
+    _error = null;
+    _isLoading = true;
+  });
+
+  void _fail(String? why) => setState(() {
+    _showing = false;
+    _error = why;
+    _controller = null;
+  });
 
   /// The account to sign in to, as it is now. First finishes a sign-out this
   /// device couldn't, which takes the account's old proxy cookie: the token
@@ -314,11 +314,8 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (!mounted) return;
-      setState(() {
-        _error = AppLocalizations.of(context)!.ssoAuthFailed;
-        _isLoading = false;
-      });
+      if (!mounted || !identical(_controller, controller)) return;
+      _fail(AppLocalizations.of(context)!.ssoAuthFailed);
     }
   }
 
@@ -336,6 +333,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   }
 
   void _onPageStarted(String url) {
+    if (!_showing) return;
     DebugLogger.auth(
       'SSO page started: ${webViewOriginForLog(url)}',
       scope: 'auth/sso',
@@ -350,10 +348,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     }
     // Increment attempt ID to cancel any in-progress retry sequences
     _captureAttemptId++;
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
+    setState(() => _isLoading = true);
   }
 
   /// Called when URL changes (may catch changes that onPageFinished misses)
@@ -383,6 +378,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   }
 
   Future<void> _onPageFinished(String url) async {
+    if (!_showing) return;
     DebugLogger.auth(
       'SSO page finished: ${webViewOriginForLog(url)}',
       scope: 'auth/sso',
@@ -390,9 +386,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
     if (_sessionResetInProgress) return;
 
-    setState(() {
-      _isLoading = false;
-    });
+    setState(() => _isLoading = false);
 
     if (_tokenCaptured) return;
 
@@ -405,10 +399,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         'SSO callback reported an OAuth error',
         scope: 'auth/sso',
       );
-      setState(() {
-        _error = error;
-      });
-      return;
+      return _fail(error);
     }
 
     // Check if this is a page on our server where a token might be present
@@ -667,19 +658,6 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
             openWebUiServerIdentityUrl(_account!.url);
   }
 
-  /// Drops the window, its token unused, and opens one for the account as it
-  /// is now.
-  Future<void> _startAgain() {
-    _captureAttemptId++;
-    setState(() {
-      _controller = null;
-      _tokenCaptured = false;
-      _shouldRenderWebView = false;
-      _isLoading = true;
-    });
-    return _initializeWebView();
-  }
-
   Future<void> _handleToken(String token) async {
     if (_tokenCaptured || !mounted || _attempts.left) return;
     if (_sessionResetInProgress) return;
@@ -688,16 +666,23 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     DebugLogger.auth('Handling captured SSO token', scope: 'auth/sso');
     _tokenCaptured = true;
 
-    setState(() {
-      _isLoading = true;
-    });
+    setState(() => _isLoading = true);
 
     final l10n = AppLocalizations.of(context)!;
 
     try {
       final moved = await _accountMoved();
       if (!mounted || _attempts.left) return;
-      if (moved) return await _startAgain();
+      if (moved) {
+        // A start finishes a sign-out: not one begun since, for a window's
+        // token. Retry does.
+        if (ref.read(authStateManagerProvider.notifier).signOutUnfinished) {
+          _tokenCaptured = false;
+          return _fail(l10n.ssoAuthFailed);
+        }
+        _captureAttemptId++;
+        return await _initializeWebView();
+      }
       final authActions = ref.read(authActionsProvider);
       final success = await authActions.loginWithApiKey(
         trimmedToken,
@@ -714,11 +699,8 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         // changes to authenticated. The router redirect will navigate to chat.
         // We don't need to call context.go() here - it can cause race conditions.
       } else {
-        setState(() {
-          _error = l10n.ssoAuthFailed;
-          _isLoading = false;
-          _tokenCaptured = false;
-        });
+        _tokenCaptured = false;
+        _fail(l10n.ssoAuthFailed);
       }
     } catch (e) {
       DebugLogger.error(
@@ -727,11 +709,8 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         data: {'errorType': e.runtimeType.toString()},
       );
       if (!mounted) return;
-      setState(() {
-        _error = signInFailureMessage(l10n, e);
-        _isLoading = false;
-        _tokenCaptured = false;
-      });
+      _tokenCaptured = false;
+      _fail(signInFailureMessage(l10n, e));
     }
   }
 
@@ -746,12 +725,9 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     );
 
     // Only show error for main frame failures
-    if (request.isForMainFrame ?? false) {
+    if (mounted && _showing && (request.isForMainFrame ?? false)) {
       _cancelPendingSessionReset();
-      setState(() {
-        _error = AppLocalizations.of(context)!.pleaseCheckConnection;
-        _isLoading = false;
-      });
+      _fail(AppLocalizations.of(context)!.pleaseCheckConnection);
     }
   }
 
@@ -792,8 +768,8 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
     try {
       await refreshSsoAuthWebView<InAppWebViewController>(
-        // After a failure the window is gone: start over, account included.
-        controller: _error == null ? _controller : null,
+        // None once it failed: it starts over then, account included.
+        controller: _controller,
         initialize: _initializeWebView,
         setSessionResetInProgress: (inProgress) {
           _sessionResetInProgress = inProgress;
@@ -807,7 +783,6 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
           setState(() {
             _isLoading = true;
-            _error = null;
             _tokenCaptured = false;
           });
 
@@ -819,10 +794,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
             return;
           }
           if (!cookiesCleared) {
-            setState(() {
-              _error = AppLocalizations.of(context)!.ssoAuthFailed;
-              _isLoading = false;
-            });
+            _fail(AppLocalizations.of(context)!.ssoAuthFailed);
             releaseSessionReset();
             return;
           }
@@ -852,10 +824,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         stackTrace: stackTrace,
       );
       if (!mounted) return;
-      setState(() {
-        _error = AppLocalizations.of(context)!.ssoAuthFailed;
-        _isLoading = false;
-      });
+      _fail(AppLocalizations.of(context)!.ssoAuthFailed);
     }
   }
 
@@ -890,7 +859,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     }
 
     // Guard against rendering WebView on unsupported platforms.
-    if (!_shouldRenderWebView || !isWebViewSupported) {
+    if (!_showing || !isWebViewSupported) {
       return _buildLoadingState(l10n);
     }
 

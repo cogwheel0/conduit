@@ -396,6 +396,45 @@ void main() {
       check(device.markerSet).isFalse();
     }
 
+    // A new sign-in takes the mark away, so nothing may be left by then that
+    // signs the other account in again.
+    for (final (what, key) in [
+      ('session', 'auth_token_server_v1:b'),
+      ('saved password', 'user_credentials_server_v1:b'),
+    ]) {
+      test('and a $what of another account that the device refuses to delete '
+          'is no use after a new sign-in, nor after a restart', () async {
+        final process = await unfinished();
+        await leave();
+        server.users['b@example.test'] = (
+          id: 'user-b',
+          password: 'invented-password-a',
+        );
+        device
+          ..webView.purgeSucceeds = true
+          ..secure.alwaysRefusedDeleteKey = key;
+        await process.container.read(activeServerProvider.future);
+        check(await process.auth.login(email, 'invented-password-a')).isTrue();
+        check(device.markerSet).isFalse();
+
+        await device.restart();
+        final next = await device.start(openWebUi: proxy);
+        check(next.current.user?.id).equals('user-a');
+        await next.auth
+            .switchToAccount('b')
+            .then<Object?>((it) => it, onError: (Object error) => error);
+        await next.settled();
+        check(next.current.isAuthenticated).isFalse();
+        check((await device.secure.readAll()).values).not(
+          (it) => it.any(
+            (it) => it
+              ..contains(tokenB)
+              ..contains('b@example.test'),
+          ),
+        );
+      });
+    }
+
     const added = ServerConfig(
       id: 'c',
       name: 'C',

@@ -209,7 +209,8 @@ void main() {
 
 const _leftover = 'auth_token_server_v1:another';
 
-/// Secure storage that can refuse to delete what an earlier account left.
+/// Secure storage that can refuse to delete, or empty, what an earlier account
+/// left.
 final class _Keychain extends InMemorySecureKeyValueStore {
   var refuses = false;
 
@@ -217,4 +218,10 @@ final class _Keychain extends InMemorySecureKeyValueStore {
   Future<void> delete({required String key}) => refuses && key == _leftover
       ? throw StateError('refused')
       : super.delete(key: key);
+
+  @override
+  Future<void> write({required String key, required String? value}) =>
+      refuses && key == _leftover
+      ? throw StateError('refused')
+      : super.write(key: key, value: value);
 }

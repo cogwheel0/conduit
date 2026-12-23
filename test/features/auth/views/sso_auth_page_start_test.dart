@@ -119,6 +119,67 @@ void main() {
     check('${page.url}').equals('https://moved.example/auth');
   });
 
+  testWidgets('Retry shows no window before its clean-up is done, and the one '
+      'it shows then is read', (tester) async {
+    Completer<void>? cleaning;
+    final (rig, actions) = await open(
+      tester,
+      left: opened,
+      given: (rig) => when(
+        () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+      ).thenAnswer((call) async {
+        // Not at the first start: that one goes on without it.
+        if (cleaning == null) throw StateError('refused');
+        await cleaning.future;
+        return (call.namedArguments[#canClear] as bool Function())();
+      }),
+    );
+    await wait(tester);
+    await signIn(tester, rig);
+    check(actions.askedFor).length.equals(1);
+    final built = rig.webViewsBuilt;
+    final old = rig.view!;
+
+    cleaning = Completer<void>();
+    await tester.tap(find.text('Retry'));
+    await wait(tester);
+    // What the window that is gone still says changes nothing.
+    final gone = InAppWebViewController.fromPlatform(platform: _Window());
+    old.onLoadStart!(gone, WebUri('${opened.url}/auth'));
+    old.onLoadStop!(gone, WebUri('${opened.url}/auth?error=late'));
+    old.onReceivedError!(
+      gone,
+      WebResourceRequest(url: WebUri(opened.url), isForMainFrame: true),
+      WebResourceError(type: WebResourceErrorType.CANCELLED, description: ''),
+    );
+    await wait(tester);
+    expect(find.byType(InAppWebView), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    check(rig.webViewsBuilt).equals(built);
+
+    cleaning.complete();
+    await wait(tester);
+    expect(find.byType(InAppWebView), findsOneWidget);
+    await signIn(tester, rig);
+    check(actions.askedFor).length.equals(2);
+  });
+
+  testWidgets('a late word from the window that failed does not show it again', (
+    tester,
+  ) async {
+    final (rig, _) = await open(tester, left: opened);
+    await wait(tester);
+    await signIn(tester, rig);
+    expect(find.text('Retry'), findsOneWidget);
+    rig.view!.onLoadStart!(
+      InAppWebViewController.fromPlatform(platform: _Window()),
+      WebUri('${opened.url}/auth'),
+    );
+    await wait(tester, 2);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.byType(InAppWebView), findsNothing);
+  });
+
   testWidgets('moved to another address meanwhile, the window opens the '
       'address its token is checked against', (tester) async {
     final (rig, actions) = await open(
@@ -147,6 +208,25 @@ void main() {
     final after = await signIn(tester, rig);
     check('${after.url}').equals('https://moved.example/auth');
     check(actions.askedFor.single).equals(moved);
+  });
+
+  testWidgets('a token from an address the account has left finishes no '
+      'sign-out begun since', (tester) async {
+    final (rig, actions) = await open(tester, left: opened);
+    await wait(tester);
+    clearInteractions(rig.storage);
+    await rig.preferences.setBool(PreferenceKeys.incompleteLogoutFence, true);
+    when(rig.storage.getServerConfigsStrict).thenAnswer(
+      (_) async => [opened.copyWith(url: 'https://moved.example')],
+    );
+    rig.refreshAccounts();
+    await signIn(tester, rig);
+    await wait(tester);
+    verifyNever(
+      () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+    );
+    check(actions.askedFor).isEmpty();
+    expect(find.text('Retry'), findsOneWidget);
   });
 
   testWidgets('left while the window\'s store is made ready, it builds no '
@@ -179,17 +259,21 @@ void main() {
       WebViewCookieHelper.runSerializedDataOperation(() => busy.future),
     );
     var wanted = true;
-    final cleared = WebViewCookieHelper.clearCookies(wanted: () => wanted);
+    final cleared = [
+      WebViewCookieHelper.clearCookies(wanted: () => wanted),
+      WebViewCookieHelper.clearWebsiteData(wanted: () => wanted),
+    ];
     wanted = false;
     busy.complete();
-    check(await cleared).isFalse();
+    check(await Future.wait(cleared)).deepEquals([false, false]);
     check(rig.storeClears).equals(0);
   });
 
   for (final fails in [false, true]) {
     testWidgets('an account that ${fails ? 'cannot be read' : 'takes for ever '
-        'to read'} stops it within 15 seconds, in words', (tester) async {
-      await open(
+        'to read'} stops it within 15 seconds, in words, and Retry reads it '
+        'again', (tester) async {
+      final (rig, _) = await open(
         tester,
         left: opened,
         given: (rig) => when(rig.storage.getServerConfigsStrict).thenAnswer(
@@ -201,7 +285,13 @@ void main() {
       await wait(tester, 155);
       final l10n = lookupAppLocalizations(const Locale('en'));
       expect(find.text(l10n.earlierSignInNotCleared), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
+
+      when(
+        rig.storage.getServerConfigsStrict,
+      ).thenAnswer((_) async => [opened]);
+      await tester.tap(find.text('Retry'));
+      await wait(tester);
+      check(rig.webViewsBuilt).isGreaterThan(0);
       await tester.pumpWidget(const SizedBox());
       await wait(tester);
     });

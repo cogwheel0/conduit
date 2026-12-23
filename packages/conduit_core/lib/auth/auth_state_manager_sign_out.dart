@@ -617,8 +617,9 @@ extension _SignOut on AuthStateManager {
 
   /// Whose session a token's sign-in through [api] would be. A window's token
   /// is only for the account as it was [opened]: refused here, it was sent to
-  /// nobody. It clears nothing; storage that does not answer in
-  /// [_signInAccountLimit] is told as [finishUnfinishedSignOut] tells it.
+  /// nobody. It clears nothing. Storage that does not answer in
+  /// [_signInAccountLimit] is told as [finishUnfinishedSignOut] tells it, or
+  /// with no sign-out unfinished, as too slow.
   Future<ServerSessionOwnershipSnapshot> _tokenOwnership(
     OptimizedStorageService storage,
     ApiService api, {
@@ -649,9 +650,11 @@ extension _SignOut on AuthStateManager {
 
     return read().timeout(
       _signInAccountLimit,
-      onTimeout: () => throw const OpenWebUiWebSignInException(
-        OpenWebUiWebSignInFailure.signOutUnfinished,
-      ),
+      onTimeout: () => throw signOutUnfinished
+          ? const OpenWebUiWebSignInException(
+              OpenWebUiWebSignInFailure.signOutUnfinished,
+            )
+          : TimeoutException(signInTimedOutMessage),
     );
   }
 }

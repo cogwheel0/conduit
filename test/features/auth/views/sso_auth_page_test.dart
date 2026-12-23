@@ -129,6 +129,27 @@ void main() {
       check(resetInProgress).isFalse();
     });
 
+    test('asks both clears whether the sign-in is still wanted', () async {
+      var wanted = true;
+      final cleared = <String>[];
+      Future<bool> clear(String what, bool Function()? stillWanted) async {
+        if (!stillWanted!()) return false;
+        cleared.add(what);
+        // Left while the first is under way.
+        wanted = false;
+        return true;
+      }
+
+      final ready = await prepareFreshSsoWebViewSession(
+        wanted: () => wanted,
+        clearCookies: ({wanted}) => clear('cookies', wanted),
+        clearWebsiteData: ({wanted}) => clear('website data', wanted),
+      );
+
+      check(ready).isFalse();
+      check(cleared).deepEquals(['cookies']);
+    });
+
     test('reports a failed boundary when cookie clearing fails', () async {
       final ready = await prepareFreshSsoWebViewSession(
         clearCookies: ({wanted}) async => false,

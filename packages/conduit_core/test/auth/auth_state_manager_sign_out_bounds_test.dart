@@ -148,6 +148,24 @@ void main() {
     check(took).isLessOrEqual(const Duration(seconds: 15));
   });
 
+  test('a pasted token that waits for storage with no sign-out unfinished is '
+      'told as too slow, not as an earlier sign-in', () {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    finishesWithinBound(() async {
+      await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      final process = await device.start();
+      await process.container.read(activeServerProvider.future);
+      device.secure.stalledDeleteKey = 'auth_token_v2';
+      unawaited(device.storage.clearAuthDataIf(canClear: () => true));
+      await pumpEventQueue();
+      final said = await process.auth
+          .loginWithApiKey(tokenNew)
+          .then<Object?>((it) => it, onError: (Object error) => error);
+      check(classifySignInFailure('$said')).equals(SignInFailure.timedOut);
+    });
+  });
+
   test('a sign-in says within 15 seconds that an earlier sign-out is '
       'unfinished while the mark for it cannot be taken away, and works once '
       'that late write is done', () {

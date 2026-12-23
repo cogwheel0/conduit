@@ -960,7 +960,9 @@ void main() {
             id == null ? null : 'browser_sign_in_session_v1:$id';
         secure
           ..undeletableOnceKey = key(once)
-          ..undeletableKey = key(always);
+          ..undeletableKey = key(always)
+          // Nor can it be emptied.
+          ..refusedKey = key(always);
 
         final dropped = await droppedBy(() async {
           try {
