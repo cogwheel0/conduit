@@ -1,5 +1,4 @@
 {
-  "protocolVersion": "wire-b90ae87e291b",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {

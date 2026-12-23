@@ -50,7 +50,7 @@ Future<json_rpc.Peer> windowClientOf(
   });
   await client.sendRequest(
     ConduitMethods.systemHandshake,
-    const HandshakeRequest(
+    HandshakeRequest(
       protocolVersion: kConduitProtocolVersion,
       clientName: 'test',
       clientVersion: '0.0.0',

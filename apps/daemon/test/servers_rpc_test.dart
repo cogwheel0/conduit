@@ -70,7 +70,7 @@ void main() {
     final early = callTyped<HandshakeResponse>(
       peer,
       ConduitMethods.systemHandshake,
-      params: const HandshakeRequest(
+      params: HandshakeRequest(
         protocolVersion: kConduitProtocolVersion,
         clientName: 'test',
         clientVersion: '0.0.0',
@@ -134,7 +134,7 @@ void main() {
   Future<HandshakeResponse> handshakeAgain() => callTyped<HandshakeResponse>(
     peer,
     ConduitMethods.systemHandshake,
-    params: const HandshakeRequest(
+    params: HandshakeRequest(
       protocolVersion: kConduitProtocolVersion,
       clientName: 'test',
       clientVersion: '0.0.0',
