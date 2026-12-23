@@ -67,6 +67,7 @@ export 'package:conduit_core/features/chat/services/openwebui_session_request.da
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
@@ -115,10 +116,12 @@ import 'package:conduit_core/sync/clock.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show tailscaleRefusalIn;
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show OutboxDeferralException, TimedOutboxDeferral;
-import 'package:conduit_core/sync/pull_sync.dart' 
-    show parseChatRowsWorker, tookMessage;
+import 'package:conduit_core/sync/pull_sync.dart'
+    show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
