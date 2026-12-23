@@ -149,6 +149,7 @@ void main() {
           },
           <String, dynamic>{'id': 'joined', 'name': 'Joined'},
         ]);
+        await pumpEventQueue();
         final refreshed = await container.read(channelsListProvider.future);
         expect(refreshed.map((channel) => channel.id), contains('joined'));
       },
@@ -264,6 +265,7 @@ void main() {
       api.complete(2, <Map<String, dynamic>>[
         <String, dynamic>{'id': 'c2', 'name': 'Two', 'is_channel_muted': true},
       ]);
+      await pumpEventQueue();
       final channels = await container.read(channelsListProvider.future);
 
       expect(channels.single.isChannelMuted, isTrue);
@@ -296,6 +298,7 @@ void main() {
     api.complete(2, <Map<String, dynamic>>[
       <String, dynamic>{'id': 'c2', 'name': 'Tides'},
     ]);
+    await pumpEventQueue();
     final channels = await container.read(channelsListProvider.future);
 
     expect(channels.single.name, 'Tides');
