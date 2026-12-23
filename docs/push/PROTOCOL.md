@@ -134,8 +134,8 @@ Responses:
 | 201, 202 | Delivered to Apple, Google or the distributor. |
 | 404, 410 | Subscription is dead. Delete it. |
 | 413 | Body too large. Not retried. |
-| 429 | May be sent again after `Retry-After`, or a growing wait without it, for up to a minute; then dropped. The Open WebUI function does; the Hermes plugin drops it at once. |
-| 5xx | Dropped. Notifications are best effort and are not retried, except that the Open WebUI function sends a `calendar` push again, with the same `dk`, until the event begins or a minute after the first try, whichever is later, for about 8 minutes (at most 14, if each try uses up its minute); the same after a timeout or no connection. |
+| 429 | May be sent again after `Retry-After`, or a growing wait without it, for up to a minute; then dropped. The Open WebUI function does. The Hermes plugin sends only a `waiting` push again, as for a 5xx, and drops any other at once. |
+| 5xx | Dropped. Notifications are best effort and are not retried, with two exceptions, which hold after a timeout or no connection too. The Hermes plugin (1.2.2 and newer) sends a `waiting` push again, with the same `dk`, to each device that did not accept it, while the prompt is open and at most 15 minutes after it opened: after 10, 20 and 30 seconds, then every minute, each up to a fifth longer at random and never before `Retry-After`. The Open WebUI function sends a `calendar` push again, with the same `dk`, until the event begins or a minute after the first try, whichever is later, for about 8 minutes (at most 14, if each try uses up its minute). |
 
 No VAPID is used in protocol 1. An endpoint is an unguessable capability.
 

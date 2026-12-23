@@ -181,6 +181,7 @@ class Relay:
         self.status = 201
         self.by_endpoint: Dict[str, int] = {}
         self.fail = False
+        self.retry_after: Dict[str, str] = {}  # endpoint -> its Retry-After
         self.meanwhile: Dict[str, Any] = {}  # endpoint -> what happens while it answers
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -190,7 +191,9 @@ class Relay:
         meanwhile = self.meanwhile.pop(str(request.url), None)
         if meanwhile is not None:
             meanwhile()
-        return httpx.Response(self.by_endpoint.get(str(request.url), self.status))
+        url = str(request.url)
+        headers = {"Retry-After": self.retry_after[url]} if url in self.retry_after else {}
+        return httpx.Response(self.by_endpoint.get(url, self.status), headers=headers)
 
 
 class Device:
@@ -264,7 +267,7 @@ def run(coro):
 # -- ops -----------------------------------------------------------------------
 
 def test_hello(env):
-    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.2.1", "proto": 1}
+    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.2.2", "proto": 1}
 
 
 def test_unknown_and_malformed_requests(env):
@@ -973,6 +976,7 @@ class _Later:
         self.fire()
         env.hooks.dispatcher.join()
         env.hooks.waiting_dispatcher.join()
+        env.hooks.waiting_again_dispatcher.join()
 
     def run_out(self, env) -> None:
         for _ in range(20):
@@ -985,6 +989,7 @@ def later(env, monkeypatch):
     timer = _Later()
     monkeypatch.setattr(env.hooks, "scheduler", timer)
     monkeypatch.setattr(env.hooks, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: timer.now))
+    monkeypatch.setattr(env.hooks.random, "uniform", lambda low, high: low)
     return timer
 
 
@@ -1053,6 +1058,164 @@ def test_a_prompt_answered_while_its_push_waits_for_a_send_thread_pushes_nothing
     for fn, args in busy.queued:
         fn(*args)
     assert env.relay.requests == []
+
+
+@pytest.mark.parametrize("status", [0, 429, 500, 503])
+def test_a_waiting_push_that_failed_in_passing_is_sent_again(env, later, status):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.fail = status == 0
+    env.relay.status = status
+    _ask(env)
+    later.run_due(env)
+    assert [delay for delay, _, _ in later.calls] == [10.0]
+    env.relay.fail, env.relay.status = False, 201
+    env.relay.requests.clear()
+    later.run_due(env)
+    [request] = env.pushes_for(device)
+    # The same key, so a device that did get the first one stays quiet.
+    assert device.open(request)["dk"] == "hermes:sess-1:waiting:req-1"
+    assert (later.pending, env.hooks._prompts) == ({}, {})
+
+
+def test_only_the_device_that_did_not_accept_is_sent_a_waiting_push_again(env, later):
+    good, bad = Device("good", events=["waiting"]), Device("bad", events=["waiting"])
+    env.subscribe(good)
+    env.subscribe(bad)
+    env.relay.by_endpoint[bad.endpoint] = 502
+    _ask(env)
+    later.run_due(env)
+    later.run_due(env)
+    assert (len(env.pushes_for(good)), len(env.pushes_for(bad))) == (1, 2)
+    # Push turned off there: nothing more goes to it.
+    assert env.op({"op": "unsubscribe", "sid": bad.sid})["removed"]
+    later.run_due(env)
+    assert len(env.pushes_for(bad)) == 2
+    assert (later.pending, env.hooks._prompts) == ({}, {})
+
+
+@pytest.mark.parametrize("status", [400, 404, 410, 413])
+def test_a_waiting_push_refused_for_good_is_not_sent_again(env, later, status):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.status = status
+    _ask(env)
+    later.run_due(env)
+    assert len(env.pushes_for(device)) == 1
+    assert (later.pending, env.hooks._prompts) == ({}, {})
+
+
+def test_a_prompt_answered_between_tries_is_not_sent_again(env, later):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.status = 503
+    _ask(env)
+    later.run_due(env)
+    _answer(env)
+    assert later.pending == {}
+    # And one answered while its push was on the way.
+    env.relay.meanwhile[device.endpoint] = lambda: _answer(env, request="req-2")
+    _ask(env, request="req-2")
+    later.run_due(env)
+    assert len(env.pushes_for(device)) == 2
+    assert later.pending == {}
+
+
+def test_a_waiting_push_is_tried_with_growing_waits_for_fifteen_minutes(env, later, caplog):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.status = 503
+    _ask(env)
+    opened, tried = later.now, []
+    with caplog.at_level("INFO", logger=env.hooks.logger.name):
+        while later.pending:
+            later.run_due(env)
+            tried.append(later.now - opened)
+    assert tried[:6] == [10.0, 20.0, 40.0, 70.0, 130.0, 190.0]
+    assert 840.0 < tried[-1] <= 900.0
+    assert len(env.pushes_for(device)) == len(tried)
+    assert env.hooks._prompts == {}
+    assert "kind=waiting gave_up=1" in caplog.text
+
+
+def test_a_retry_after_is_kept_to(env, later):
+    slow, soon = Device("slow", events=["waiting"]), Device("soon", events=["waiting"])
+    env.subscribe(slow)
+    env.subscribe(soon)
+    env.relay.status = 429
+    env.relay.retry_after[slow.endpoint] = "45"
+    _ask(env)
+    later.run_due(env)
+    later.run_due(env)
+    assert (len(env.pushes_for(slow)), len(env.pushes_for(soon))) == (1, 2)
+    env.relay.retry_after[slow.endpoint] = "3600"
+    while later.pending:
+        later.run_due(env)
+    # Longer than the prompt is news: not tried again.
+    assert len(env.pushes_for(slow)) == 2
+
+
+@pytest.mark.parametrize("value,seconds", [
+    ("30", 30.0), ("", 0.0), ("soon", 0.0), ("-5", 0.0), ("9" * 400, float("inf")),
+    ("Thu, 01 Jan 1970 00:00:00 GMT", 0.0),
+])
+def test_retry_after_reads_a_number_or_a_date(env, value, seconds):
+    assert env.sender.retry_after(httpx.Response(429, headers={"Retry-After": value})) == seconds
+
+
+def test_waits_between_tries_are_spread_a_little_and_never_shorter(env):
+    waits = [env.hooks._pause(1, 0.0) for _ in range(200)]
+    assert all(20.0 <= wait <= 24.0 for wait in waits) and len(set(waits)) > 1
+    assert all(env.hooks._pause(1, 45.0) >= 45.0 for _ in range(50))
+
+
+def test_a_full_waiting_lane_keeps_the_prompt_until_there_is_room(env, later, monkeypatch):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    working = env.hooks.waiting_dispatcher
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", env.hooks.Dispatcher(workers=0, maxsize=1))
+    _ask(env, request="req-0")
+    _ask(env, request="req-1")
+    later.fire()
+    assert [(key, delay) for key, (delay, _, _) in later.pending.items()] == [("req-1", 1.0)]
+    # Longer than a prompt with no watch is looked at again.
+    for _ in range(30):
+        later.fire()
+    monkeypatch.setattr(env.hooks, "waiting_dispatcher", working)
+    later.run_due(env)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["dk"].endswith(":req-1")
+
+
+def test_tries_again_never_hold_up_another_prompts_first_try(env, later, monkeypatch):
+    # The lane for tries again is stuck on a device that does not answer.
+    monkeypatch.setattr(env.hooks, "waiting_again_dispatcher", env.hooks.Dispatcher(workers=0, maxsize=1))
+    good, bad = Device("good", events=["waiting"]), Device("bad", events=["waiting"])
+    env.subscribe(good)
+    env.subscribe(bad)
+    env.relay.by_endpoint[bad.endpoint] = 503
+    for request in ("req-0", "req-1"):
+        _ask(env, request=request)
+    later.fire()
+    env.hooks.waiting_dispatcher.join()
+    later.fire()  # one takes the stuck lane's only place, the other waits for it
+    assert list(later.pending) == ["req-1"]
+    _ask(env, request="req-2")
+    later.fire()
+    env.hooks.waiting_dispatcher.join()
+    assert len(env.pushes_for(good)) == 3
+
+
+def test_a_prompt_being_sent_again_keeps_its_place_from_ones_nobody_watched(env, later, monkeypatch):
+    monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
+    env.subscribe(Device("wants", events=["waiting"]))
+    env.relay.status = 503
+    _ask(env, platform="local", session="desk-1", request="w-1")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    later.run_due(env)
+    for index in range(3):
+        _ask(env, platform="local", session=f"other-{index}", request=f"o-{index}")
+    assert list(env.hooks._prompts) == ["w-1", "o-1", "o-2"]
 
 
 def test_prompts_nobody_asked_for_schedule_nothing(env, later):
@@ -1848,7 +2011,7 @@ def test_dashboard_routes(dashboard):
     assert set(api.router.routes) == {("GET", "/v1/hello"), ("POST", "/v1/events")}
     assert run(api.router.routes[("GET", "/v1/hello")]())["plugin"] == "conduit"
     status, body = api.handle_events(b'{"op": "hello"}', None)
-    assert (status, body["version"]) == (200, "1.2.1")
+    assert (status, body["version"]) == (200, "1.2.2")
     device = Device("a")
     status, body = api.handle_events(json.dumps({"op": "subscribe", "sub": device.sub()}).encode(), "current")
     assert (status, body) == (200, {"ok": True})

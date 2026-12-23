@@ -9,12 +9,13 @@ endpoints, keys, ids or text.
 
 from __future__ import annotations
 
+import email.utils
 import logging
 import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Container, Dict, Iterator, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -133,55 +134,87 @@ def wants(sub: Dict[str, Any], kind: str) -> bool:
     return isinstance(events, list) and kind in events
 
 
-def post(sub: Dict[str, Any], push: Dict[str, Any]) -> int:
-    """Sends one sealed push. Returns the HTTP status, or 0 when nothing was answered."""
+class Attempt(NamedTuple):
+    sid: str
+    # The HTTP status, or 0 when nothing was answered.
+    status: int
+    # For a push that failed in passing: the seconds the endpoint asked to wait, or 0. None when it
+    # was accepted, or would be refused again.
+    again: Optional[float] = None
+
+
+def retry_after(response: Any) -> float:
+    """The seconds ``Retry-After`` asks for, as a number or a date; 0 when it says nothing readable."""
+    value = str(response.headers.get("Retry-After") or "").strip()
+    if value.isascii() and value.isdigit():
+        return float(value)
+    try:
+        # A date with no zone reads as UTC, as every HTTP date is.
+        date = email.utils.mktime_tz(email.utils.parsedate_tz(value))
+    except Exception:  # any server may answer anything here
+        return 0.0
+    return max(date - time.time(), 0.0)
+
+
+def post(sub: Dict[str, Any], push: Dict[str, Any]) -> Attempt:
+    """Sends one sealed push."""
+    sid = str(sub.get("sid"))
     endpoint = str(sub.get("endpoint") or "")
     if urlsplit(endpoint).scheme != "https":
         logger.warning("conduit push: skipped a subscription with a non-https endpoint")
-        return 0
+        return Attempt(sid, 0)
     try:
         body = cp.seal(push, sub)
         headers = wp.headers(push["k"], wp.b64u_decode(sub["auth"]), push["dk"])
     except Exception as error:  # bad stored keys, or a payload that cannot fit
         logger.warning("conduit push: could not seal a push (%s)", type(error).__name__)
-        return 0
+        return Attempt(sid, 0)
     try:
         with _quiet(), httpx.Client(
             timeout=TIMEOUT_SECONDS, follow_redirects=False, transport=HTTP_TRANSPORT,
         ) as client:
-            return client.post(endpoint, content=body, headers=headers).status_code
+            response = client.post(endpoint, content=body, headers=headers)
     except Exception as error:
         logger.info("conduit push: delivery attempt failed (%s)", type(error).__name__)
-        return 0
+        return Attempt(sid, 0, 0.0)
+    status = response.status_code
+    passing = status == 429 or status >= 500
+    return Attempt(sid, status, retry_after(response) if passing else None)
 
 
 def deliver(
     home: Path, push: Dict[str, Any], *, only_sid: Optional[str] = None, now: Optional[float] = None,
 ) -> List[Tuple[str, int]]:
-    """Sends ``push`` to every subscription that wants its kind (or just ``only_sid``).
+    """``attempt`` for every subscription that wants the push's kind, or just ``only_sid``.
+    Returns ``(sid, status)`` pairs."""
+    sids = None if only_sid is None else (only_sid,)
+    return [(answer.sid, answer.status) for answer in attempt(home, push, only=sids, now=now)]
 
-    Returns ``(sid, status)`` pairs and deletes the subscriptions whose
-    endpoint answered 404/410, by ``(sid, endpoint)``.
-    """
+
+def attempt(
+    home: Path, push: Dict[str, Any], *, only: Optional[Container[str]] = None, now: Optional[float] = None,
+) -> List[Attempt]:
+    """Sends ``push`` once to every subscription that wants its kind, or to those of ``only`` still
+    there, and deletes the ones whose endpoint answered 404/410, by ``(sid, endpoint)``."""
     store = Store(home)
     now = time.time() if now is None else now
     kind = push.get("k", "")
     subs = store.subscriptions(now)
-    if only_sid is not None:
-        targets = [s for s in subs if s.get("sid") == only_sid]
+    if only is not None:
+        targets = [s for s in subs if s.get("sid") in only]
     else:
         targets = [s for s in subs if wants(s, kind)]
     answers = [(s, post(s, push)) for s in targets]
-    dead = [(s.get("sid"), s.get("endpoint")) for s, status in answers if status in DEAD_STATUSES]
+    dead = [(s.get("sid"), s.get("endpoint")) for s, answer in answers if answer.status in DEAD_STATUSES]
     pruned = 0
     if dead:
         try:
             pruned = store.remove_dead(dead, now)
         except Exception as error:
             logger.warning("conduit push: could not prune subscriptions (%s)", type(error).__name__)
-    results = [(str(s.get("sid")), status) for s, status in answers]
+    results = [answer for _, answer in answers]
     if results:
-        sent = sum(1 for _, status in results if 200 <= status < 300)
+        sent = sum(1 for answer in results if 200 <= answer.status < 300)
         logger.info(
             "conduit push: kind=%s sent=%d failed=%d pruned=%d",
             kind, sent, len(results) - sent - len(dead), pruned,

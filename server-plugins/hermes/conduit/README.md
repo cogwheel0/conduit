@@ -148,6 +148,11 @@ to five seconds, and so is a watched reply while `state.db` can't be read. A
 `mobile` session needs no watch, so an `unwatch` doesn't quiet it. Older versions
 of the plugin answer `{"ok": false, "error": "unknown_op"}`.
 
+From version 1.2.2, a waiting prompt whose push fails in passing (no answer, a
+429 or a server error) is sent again to that device until it is accepted, the
+prompt is answered or over, or 15 minutes have gone by since it opened. What is
+left to send is kept in memory only. Replies and cron deliveries are sent once.
+
 The watch is what makes a session notify, not proof that Conduit started it.
 Whoever holds this profile's API server key can watch any of this profile's
 sessions of the kinds Conduit uses: an API server client's, Conduit's own, and
