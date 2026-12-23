@@ -119,6 +119,46 @@ void main() {
         .equals(restingWidth);
   });
 
+  // Without a tap handler (a chat loading, or an agent with no model to pick)
+  // the pill is a plain surface. The app bar gives its title no height limit.
+  testWidgets('in an app bar the pill keeps its height when it cannot be '
+      'tapped', (tester) async {
+    final showsTitle = ValueNotifier<bool>(true);
+    addTearDown(showsTitle.dispose);
+    Future<Size> pillSize({bool isLoading = false, bool showChevron = true}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          home: Scaffold(
+            appBar: AppBar(
+              title: ConduitAdaptiveAppBarModelSelector(
+                label: 'GPT-5 Mini',
+                title: 'Sourdough plan',
+                showsTitle: showsTitle,
+                maxWidth: 260,
+                isLoading: isLoading,
+                showChevron: showChevron,
+                onPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      check(tester.takeException()).isNull();
+      return tester.getSize(find.byType(ConduitAdaptiveAppBarModelSelector));
+    }
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      final tappable = await pillSize();
+      check(tappable.height).isLessOrEqual(kToolbarHeight);
+      check((await pillSize(isLoading: true)).height).equals(tappable.height);
+      check((await pillSize(showChevron: false)).height).equals(
+        tappable.height,
+      );
+    }
+  });
+
   testWidgets('a reversal mid-way returns without finishing first', (
     tester,
   ) async {
