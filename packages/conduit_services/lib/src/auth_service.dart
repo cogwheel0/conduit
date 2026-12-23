@@ -715,13 +715,15 @@ final class AuthService {
     // never merged into it, nor overwritten by it.
     final storage = _container.read(optimizedStorageServiceProvider);
     final account = AccountScope.capture(_container);
-    final revocations = storage.sessionRevocationRevision;
-    final configs = storage.serverConfigRevision;
     final stillAdding = _container.read(accountAdditionOriginProvider) == null
         ? null
         : _container
               .read(accountAdditionOriginProvider.notifier)
               .stillInProgress();
+    // Finishing an earlier sign-out moves these two itself.
+    final signOutFinished = await _manager.finishUnfinishedSignOut();
+    final revocations = storage.sessionRevocationRevision;
+    final configs = storage.serverConfigRevision;
     bool accountUnchanged() =>
         account.isCurrent &&
         storage.sessionRevocationRevision == revocations &&
@@ -792,7 +794,11 @@ final class AuthService {
         // The proxy let us through but Open WebUI still wants credentials.
         // Not an error: the UI shows its sign-in form next, whose requests
         // pass the proxy too -- so the cookie the window captured stays on
-        // the account, as the phone's sign-in page carries it on.
+        // the account, as the phone's sign-in page carries it on. Not sent
+        // while an earlier sign-out is unfinished: the form could only fail.
+        if (!signOutFinished) {
+          throw _webSignInError(OpenWebUiWebSignInFailure.signOutUnfinished);
+        }
         await _keepProxyCookie(serverConfig, unchanged);
       case ProxySessionRejected(:final failure):
         throw RpcError(
@@ -892,6 +898,7 @@ final class AuthService {
           OpenWebUiWebSignInFailure.unexpectedAnswer ||
           OpenWebUiWebSignInFailure.unsupported ||
           OpenWebUiWebSignInFailure.proxySignInRequired ||
+          OpenWebUiWebSignInFailure.signOutUnfinished ||
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
         args: <String, String>{

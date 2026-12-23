@@ -79,6 +79,9 @@ final class WebSignInRig {
   /// The cookies put in the window's store, by name, since the last wipe.
   final windowCookies = <String, String>{};
 
+  /// While set, the window's store cannot be cleared.
+  bool storeStays = false;
+
   /// The hosts any were put there for.
   final windowCookiesFor = <String>{};
   final preferences = RefusablePreferences();
@@ -209,7 +212,9 @@ final class _Cookies extends PlatformCookieManager {
   @override
   Future<bool> deleteAllCookies() async {
     _needsPlugin();
-    _FakeWebViews._live!.rig.windowCookies.clear();
+    final rig = _FakeWebViews._live!.rig;
+    if (rig.storeStays) throw StateError('the store stays');
+    rig.windowCookies.clear();
     return true;
   }
 

@@ -790,6 +790,14 @@ final class FakeWebView implements CookieJarPort {
   /// While set, a full purge does not answer until it completes.
   Completer<void>? holdPurges;
 
+  /// While set, finishing an earlier purge does not answer until it
+  /// completes; then with [pendingAnswer], when set.
+  Completer<void>? holdPending;
+  bool? pendingAnswer;
+
+  /// Completes when finishing an earlier purge is asked for.
+  final pendingAsked = Completer<void>();
+
   /// Completes when a full purge is asked for.
   final purgeAsked = Completer<void>();
 
@@ -808,7 +816,11 @@ final class FakeWebView implements CookieJarPort {
   @override
   Future<bool> completePendingClear() async {
     pendingPurgesFinished++;
-    return purgeSucceeds;
+    if (holdPending case final hold?) {
+      if (!pendingAsked.isCompleted) pendingAsked.complete();
+      await hold.future;
+    }
+    return pendingAnswer ?? purgeSucceeds;
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/views/openwebui_web_sign_in_page.dart';
 import 'package:conduit/features/auth/views/proxy_auth_result.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
@@ -182,5 +183,23 @@ void main() {
     check(rig.windowCookies).deepEquals({'proxy_session': 'old'});
     check(rig.windowCookiesFor).deepEquals({'away.example'});
     check(rig.webViewsBuilt).isGreaterThan(0);
+  });
+
+  testWidgets('what an earlier sign-in left in the store cannot be cleared: it '
+      'says so, asks nothing of the server, and Retry goes on once it can',
+      (tester) async {
+    final (rig, opened) = await open(
+      tester,
+      given: (rig) => rig.storeStays = true,
+    );
+    await wait(tester);
+    final l10n = AppLocalizations.of(tester.element(find.text('Retry')))!;
+    expect(find.text(l10n.earlierSignInNotCleared), findsOneWidget);
+    check(rig.clientCookies).isEmpty();
+
+    rig.storeStays = false;
+    await tester.tap(find.text('Retry'));
+    await wait(tester);
+    check(opened).length.equals(1);
   });
 }

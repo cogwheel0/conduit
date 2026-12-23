@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
@@ -215,6 +217,143 @@ void main() {
           .serverConfig
           .customHeaders['Cookie'],
     ).equals('proxy_session=second');
+  });
+
+  group('an earlier sign-out left unfinished on the device', () {
+    /// Signed in, then signed out while the web view could not be purged.
+    Future<SignOutProcess> unfinished() async {
+      final process = await started();
+      await process.auth.beginOpenWebUiWebSignIn();
+      await process.auth.completeOpenWebUiWebSignIn(approved());
+      check(process.current.isAuthenticated).isTrue();
+      device.webView.purgeSucceeds = false;
+      await process.auth.logout();
+      check(device.markerSet).isTrue();
+      server.webSignInCookies.clear();
+      proxy.live = 'second';
+      return process;
+    }
+
+    Future<void> signsIn(SignOutProcess process) async {
+      final ended = process.current.token;
+      check(ended).isNull();
+      final at = await turnedAway(process);
+      check(at.customHeaders['Cookie']).isNull();
+      await process.auth
+          .beginOpenWebUiWebSignIn(atProxy: (server: at, cookies: fresh));
+      check(await process.auth.completeOpenWebUiWebSignIn(approved()))
+          .isTrue();
+      check(process.current.isAuthenticated).isTrue();
+      check(device.markerSet).isFalse();
+      // Nothing of the session before: neither its proxy cookie, sent or
+      // kept, nor another account's, which the clean-up clears too.
+      check(server.webSignInCookies).isNotEmpty();
+      check(server.webSignInCookies)
+          .every((it) => it.equals('proxy_session=second'));
+      check(await cookies()).deepEquals({'a': 'proxy_session=second', 'b': null});
+    }
+
+    test('is finished by the next sign-in, which goes through the proxy',
+        () async {
+      final process = await unfinished();
+      device.webView.purgeSucceeds = true;
+      await signsIn(process);
+    });
+
+    test('takes with it whatever that sign-out could not delete: no old '
+        'session or proxy cookie is sent, kept or come back to', () async {
+      final process = await unfinished();
+      // What deletes that were refused leave: both accounts' proxy cookies,
+      // the old session's token and the other account's sign-in.
+      await device.storage.saveServerConfigs([account, other]);
+      await device.secure.write(key: 'auth_token_v2', value: tokenA);
+      await device.secure.write(key: 'auth_token_server_v1:b', value: tokenB);
+      device.webView.purgeSucceeds = true;
+      await signsIn(process);
+      check(process.current.token).not((it) => it.equals(tokenA));
+      check(await device.secure.read(key: 'auth_token_v2'))
+          .equals(process.current.token);
+      check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
+    });
+
+    test('that a restart could not finish either is finished by the next '
+        'sign-in', () async {
+      await unfinished();
+      await device.restart();
+      final next = await device.start(openWebUi: proxy);
+      check(device.markerSet).isTrue();
+      device.webView.purgeSucceeds = true;
+      await signsIn(next);
+    });
+
+    test('and that still cannot be finished is what the sign-in says, not '
+        'that the proxy wants a sign-in, until it can', () async {
+      final process = await unfinished();
+      await failsWith(
+        process.auth.beginOpenWebUiWebSignIn(),
+        OpenWebUiWebSignInFailure.signOutUnfinished,
+      );
+      check(device.markerSet).isTrue();
+      device.webView.purgeSucceeds = true;
+      await signsIn(process);
+    });
+
+    test('and that cannot be finished keeps nobody out of a server with no '
+        'proxy in front', () async {
+      final process = await unfinished();
+      proxy.live = 'none';
+      proxy.open = true;
+      await process.auth.beginOpenWebUiWebSignIn();
+      check(await process.auth.completeOpenWebUiWebSignIn(approved()))
+          .isTrue();
+      check(process.current.isAuthenticated).isTrue();
+    });
+
+    test('never takes a sign-in that commits while it is being finished',
+        () async {
+      final process = await unfinished();
+      device.webView
+        ..purgeSucceeds = true
+        ..holdPending = Completer<void>();
+      final beginning = process.auth
+          .beginOpenWebUiWebSignIn()
+          .then<Object?>((_) => null, onError: (Object error) => error);
+      await Future.any([device.webView.pendingAsked.future, beginning]);
+      check(device.webView.pendingAsked.isCompleted).isTrue();
+      check(
+        await process.auth.commitPrevalidatedProxySession(
+          serverConfig: serverA,
+          token: tokenNew,
+          user: users[tokenNew]!,
+        ),
+      ).isTrue();
+      device.webView.holdPending!.complete();
+      await beginning;
+
+      check(process.current.token).equals(tokenNew);
+      check(await device.secure.read(key: 'auth_token_v2')).equals(tokenNew);
+      check((await cookies())['a']).equals(serverA.customHeaders['Cookie']);
+    });
+
+    test('a newer sign-out begun while it is being finished keeps its own '
+        'mark', () async {
+      final process = await unfinished();
+      device.webView
+        ..purgeSucceeds = true
+        ..holdPending = Completer<void>();
+      final beginning = process.auth
+          .beginOpenWebUiWebSignIn()
+          .then<Object?>((_) => null, onError: (Object error) => error);
+      await Future.any([device.webView.pendingAsked.future, beginning]);
+      check(device.webView.pendingAsked.isCompleted).isTrue();
+      device.webView.purgeSucceeds = false;
+      await process.auth.logout();
+      device.webView.pendingAnswer = true;
+      device.webView.holdPending!.complete();
+      await beginning;
+
+      check(device.markerSet).isTrue();
+    });
   });
 
   test('the account\'s cookies stay as they were until the session commits, '
