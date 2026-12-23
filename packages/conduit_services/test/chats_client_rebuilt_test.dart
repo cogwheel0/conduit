@@ -497,19 +497,51 @@ void main() {
     }
   }
 
-  test('a batch moves nothing more once the account changed', () async {
-    final busy = Completer<void>();
-    final save = container
-        .read(chatLocksProvider)
-        .runExclusive('chat-a', () => busy.future);
+  for (final chatIds in [
+    ['chat-a', 'chat-b'],
+    // The change comes during the last one.
+    ['chat-a'],
+  ]) {
+    test('a batch of ${chatIds.length} is refused once the account changed, '
+        'and moves nothing more', () async {
+      final busy = Completer<void>();
+      final save = container
+          .read(chatLocksProvider)
+          .runExclusive('chat-a', () => busy.future);
 
-    final refused = expectLater(
-      chats.bulk(
-        const BulkChats(
-          chatIds: ['chat-a', 'chat-b'],
-          action: BulkChatAction.move,
-          folderId: 'folder-seeds',
+      final refused = expectLater(
+        chats.bulk(
+          BulkChats(
+            chatIds: chatIds,
+            action: BulkChatAction.move,
+            folderId: 'folder-seeds',
+          ),
         ),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
+              .having((e) => e.args, 'args', {'reason': 'account'}),
+        ),
+      );
+      session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      busy.complete();
+      await save;
+      await refused;
+
+      expect(asked.toggles, isEmpty);
+    });
+  }
+
+  test('a batch whose account changes while the list is read again is refused, '
+      'not answered with the other account\'s chats', () async {
+    engine.whileCycling = () {
+      session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+    };
+    await expectLater(
+      chats.bulk(
+        const BulkChats(chatIds: ['chat-a'], action: BulkChatAction.archive),
       ),
       throwsA(
         isA<RpcError>()
@@ -517,13 +549,6 @@ void main() {
             .having((e) => e.args, 'args', {'reason': 'account'}),
       ),
     );
-    session = Object();
-    container.invalidate(openWebUiAuthSessionEpochProvider);
-    busy.complete();
-    await save;
-    await refused;
-
-    expect(asked.toggles, isEmpty);
   });
 
   test('a title whose account changed while the model wrote it is refused '

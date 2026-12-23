@@ -1128,11 +1128,11 @@ class WorkspacePersonAvatar extends StatelessWidget {
     final trimmed = name.trim();
     final initial = trimmed.isEmpty
         ? null
-        : String.fromCharCode(trimmed.runes.first).toUpperCase();
+        : trimmed.characters.first.toUpperCase();
     Widget fallback(BuildContext context, double size) =>
         BrandService.createBrandAvatar(
           size: size,
-          fallbackText: initial,
+          initials: initial,
           context: context,
         );
     return AvatarImage(
