@@ -601,6 +601,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Žádný výstup"),
         "thread": .text("Vlákno"),
         "fileRefusalImagesNotTaken": .text("Tento server Hermes neumí číst obrázky. Odeberte je, ať lze zprávu odeslat."),
+        "fileRefusalModelReadsNoImages": .text("Tento model nečte obrázky. Odeberte obrázek, nebo vyberte model, který je čte."),
         "fileRefusalPdfNotTaken": .text("Tento server Hermes neumí číst PDF. Přiložte místo toho textový soubor nebo DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Můžete přiložit 1 obrázek.", .few: "Můžete přiložit nejvýše %1$ld obrázky.", .many: "Můžete přiložit nejvýše %1$ld obrázku.", .other: "Můžete přiložit nejvýše %1$ld obrázků."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Můžete přiložit 1 soubor.", .few: "Můžete přiložit nejvýše %1$ld soubory.", .many: "Můžete přiložit nejvýše %1$ld souboru.", .other: "Můžete přiložit nejvýše %1$ld souborů."])]),
@@ -614,6 +615,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Soubor %1$@ nelze přečíst jako text. Uložte ho v kódování UTF-8 a přiložte ho znovu."),
         "fileRefusalFileLocked": .format("Soubor %1$@ je chráněn heslem. Odstraňte heslo a přiložte ho znovu."),
         "fileRefusalTooMuchText": .text("Tyto soubory obsahují příliš mnoho textu. Odeberte některý nebo přiložte kratší."),
+        "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje příliš mnoho PDF nebo příliš dlouhá PDF. Začněte nový chat a přiložte ta, která ještě potřebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
         "fileRefusalNotRegenerated": .text("Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory."),
       ])
@@ -1207,6 +1209,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Keine Ausgabe"),
         "thread": .text("Thread"),
         "fileRefusalImagesNotTaken": .text("Dieser Hermes-Server kann keine Bilder lesen. Entferne sie, um deine Nachricht zu senden."),
+        "fileRefusalModelReadsNoImages": .text("Dieses Modell liest keine Bilder. Entferne das Bild oder wähle ein Modell, das Bilder liest."),
         "fileRefusalPdfNotTaken": .text("Dieser Hermes-Server kann keine PDFs lesen. Hänge stattdessen eine Text- oder DOCX-Datei an."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Du kannst 1 Bild anhängen.", .other: "Du kannst bis zu %1$ld Bilder anhängen."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Du kannst 1 Datei anhängen.", .other: "Du kannst bis zu %1$ld Dateien anhängen."])]),
@@ -1220,6 +1223,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ kann nicht als Text gelesen werden. Speichere die Datei als UTF-8 und hänge sie noch einmal an."),
         "fileRefusalFileLocked": .format("%1$@ ist passwortgeschützt. Entferne das Passwort und hänge die Datei noch einmal an."),
         "fileRefusalTooMuchText": .text("Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an."),
+        "fileRefusalTooMuchChatPdfText": .text("Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst."),
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
         "fileRefusalNotRegenerated": .text("Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut."),
       ])
@@ -1813,6 +1817,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Sin salida"),
         "thread": .text("Hilo"),
         "fileRefusalImagesNotTaken": .text("Este servidor de Hermes no puede leer imágenes. Quítalas para enviar tu mensaje."),
+        "fileRefusalModelReadsNoImages": .text("Este modelo no lee imágenes. Quita la imagen o elige un modelo que las lea."),
         "fileRefusalPdfNotTaken": .text("Este servidor de Hermes no puede leer PDF. Adjunta un archivo de texto o DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Puedes adjuntar 1 imagen.", .many: "Puedes adjuntar hasta %1$ld imágenes.", .other: "Puedes adjuntar hasta %1$ld imágenes."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Puedes adjuntar 1 archivo.", .many: "Puedes adjuntar hasta %1$ld archivos.", .other: "Puedes adjuntar hasta %1$ld archivos."])]),
@@ -1826,6 +1831,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ no se puede leer como texto. Guárdalo en UTF-8 y vuelve a adjuntarlo."),
         "fileRefusalFileLocked": .format("%1$@ está protegido con contraseña. Quita la contraseña y vuelve a adjuntarlo."),
         "fileRefusalTooMuchText": .text("Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos."),
+        "fileRefusalTooMuchChatPdfText": .text("Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites."),
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
         "fileRefusalNotRegenerated": .text("Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos."),
       ])
@@ -2419,6 +2425,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Aucune sortie"),
         "thread": .text("Fil"),
         "fileRefusalImagesNotTaken": .text("Ce serveur Hermes ne peut pas lire les images. Retirez-les pour envoyer votre message."),
+        "fileRefusalModelReadsNoImages": .text("Ce modèle ne lit pas les images. Retirez l'image ou choisissez un modèle qui les lit."),
         "fileRefusalPdfNotTaken": .text("Ce serveur Hermes ne peut pas lire les PDF. Joignez plutôt un fichier texte ou DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Vous pouvez joindre 1 image.", .many: "Vous pouvez joindre jusqu’à %1$ld images.", .other: "Vous pouvez joindre jusqu’à %1$ld images."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Vous pouvez joindre 1 fichier.", .many: "Vous pouvez joindre jusqu’à %1$ld fichiers.", .other: "Vous pouvez joindre jusqu’à %1$ld fichiers."])]),
@@ -2432,6 +2439,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Impossible de lire %1$@ comme du texte. Enregistrez-le en UTF-8, puis joignez-le à nouveau."),
         "fileRefusalFileLocked": .format("%1$@ est protégé par un mot de passe. Retirez le mot de passe, puis joignez-le à nouveau."),
         "fileRefusalTooMuchText": .text("Ces fichiers contiennent trop de texte. Retirez-en un ou joignez-en de plus courts."),
+        "fileRefusalTooMuchChatPdfText": .text("Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin."),
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
         "fileRefusalNotRegenerated": .text("Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints."),
       ])
@@ -3025,6 +3033,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Nessun output"),
         "thread": .text("Thread"),
         "fileRefusalImagesNotTaken": .text("Questo server Hermes non può leggere le immagini. Rimuovile per inviare il messaggio."),
+        "fileRefusalModelReadsNoImages": .text("Questo modello non legge immagini. Rimuovi l'immagine o scegli un modello che le legge."),
         "fileRefusalPdfNotTaken": .text("Questo server Hermes non può leggere i PDF. Allega invece un file di testo o DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Puoi allegare 1 immagine.", .many: "Puoi allegare fino a %1$ld immagini.", .other: "Puoi allegare fino a %1$ld immagini."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Puoi allegare 1 file.", .many: "Puoi allegare fino a %1$ld file.", .other: "Puoi allegare fino a %1$ld file."])]),
@@ -3038,6 +3047,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Impossibile leggere %1$@ come testo. Salvalo in UTF-8, poi allegalo di nuovo."),
         "fileRefusalFileLocked": .format("%1$@ è protetto da password. Rimuovi la password, poi allegalo di nuovo."),
         "fileRefusalTooMuchText": .text("Questi file contengono troppo testo. Rimuovine uno o allegane di più brevi."),
+        "fileRefusalTooMuchChatPdfText": .text("Questa chat contiene troppi PDF o PDF troppo lunghi. Inizia una nuova chat e allega quelli che ti servono ancora."),
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
         "fileRefusalNotRegenerated": .text("Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati."),
       ])
@@ -3631,6 +3641,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("出力なし"),
         "thread": .text("スレッド"),
         "fileRefusalImagesNotTaken": .text("この Hermes サーバーは画像を読み取れません。メッセージを送信するには画像を削除してください。"),
+        "fileRefusalModelReadsNoImages": .text("このモデルは画像を読み込めません。画像を削除するか、画像を読み込めるモデルを選んでください。"),
         "fileRefusalPdfNotTaken": .text("この Hermes サーバーは PDF を読み取れません。代わりにテキストまたは DOCX ファイルを添付してください。"),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "添付できる画像は %1$ld 枚までです。"])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "添付できるファイルは %1$ld 件までです。"])]),
@@ -3644,6 +3655,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ をテキストとして読み取れません。UTF-8 で保存してから、もう一度添付してください。"),
         "fileRefusalFileLocked": .format("%1$@ はパスワードで保護されています。パスワードを解除してから、もう一度添付してください。"),
         "fileRefusalTooMuchText": .text("ファイルのテキストが多すぎます。1 件削除するか、より短いファイルを添付してください。"),
+        "fileRefusalTooMuchChatPdfText": .text("このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。"),
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
         "fileRefusalNotRegenerated": .text("「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。"),
       ])
@@ -4237,6 +4249,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("출력 없음"),
         "thread": .text("스레드"),
         "fileRefusalImagesNotTaken": .text("이 Hermes 서버는 이미지를 읽을 수 없습니다. 메시지를 보내려면 이미지를 제거하세요."),
+        "fileRefusalModelReadsNoImages": .text("이 모델은 이미지를 읽지 않습니다. 이미지를 제거하거나 이미지를 읽는 모델을 선택하세요."),
         "fileRefusalPdfNotTaken": .text("이 Hermes 서버는 PDF를 읽을 수 없습니다. 대신 텍스트 또는 DOCX 파일을 첨부하세요."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "이미지는 최대 %1$ld개까지 첨부할 수 있습니다."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "파일은 최대 %1$ld개까지 첨부할 수 있습니다."])]),
@@ -4250,6 +4263,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ 파일을 텍스트로 읽을 수 없습니다. UTF-8로 저장한 후 다시 첨부하세요."),
         "fileRefusalFileLocked": .format("%1$@ 파일은 암호로 보호되어 있습니다. 암호를 해제한 후 다시 첨부하세요."),
         "fileRefusalTooMuchText": .text("파일에 텍스트가 너무 많습니다. 하나를 제거하거나 더 짧은 파일을 첨부하세요."),
+        "fileRefusalTooMuchChatPdfText": .text("이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요."),
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
         "fileRefusalNotRegenerated": .text("재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요."),
       ])
@@ -4843,6 +4857,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Geen uitvoer"),
         "thread": .text("Thread"),
         "fileRefusalImagesNotTaken": .text("Deze Hermes-server kan geen afbeeldingen lezen. Verwijder ze om je bericht te versturen."),
+        "fileRefusalModelReadsNoImages": .text("Dit model leest geen afbeeldingen. Verwijder de afbeelding of kies een model dat ze leest."),
         "fileRefusalPdfNotTaken": .text("Deze Hermes-server kan geen pdf's lezen. Voeg in plaats daarvan een tekst- of DOCX-bestand toe."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Je kunt 1 afbeelding toevoegen.", .other: "Je kunt maximaal %1$ld afbeeldingen toevoegen."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Je kunt 1 bestand toevoegen.", .other: "Je kunt maximaal %1$ld bestanden toevoegen."])]),
@@ -4856,6 +4871,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ kan niet als tekst worden gelezen. Sla het op als UTF-8 en voeg het opnieuw toe."),
         "fileRefusalFileLocked": .format("%1$@ is beveiligd met een wachtwoord. Verwijder het wachtwoord en voeg het bestand opnieuw toe."),
         "fileRefusalTooMuchText": .text("Deze bestanden bevatten te veel tekst. Verwijder er een of voeg kortere toe."),
+        "fileRefusalTooMuchChatPdfText": .text("Deze chat bevat te veel of te lange pdf's. Begin een nieuwe chat en voeg de pdf's toe die je nog nodig hebt."),
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
         "fileRefusalNotRegenerated": .text("Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij."),
       ])
@@ -5449,6 +5465,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Brak wyjścia"),
         "thread": .text("Wątek"),
         "fileRefusalImagesNotTaken": .text("Ten serwer Hermes nie odczytuje obrazów. Usuń je, aby wysłać wiadomość."),
+        "fileRefusalModelReadsNoImages": .text("Ten model nie odczytuje obrazów. Usuń obraz lub wybierz model, który je odczytuje."),
         "fileRefusalPdfNotTaken": .text("Ten serwer Hermes nie odczytuje plików PDF. Załącz zamiast tego plik tekstowy lub DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Możesz załączyć 1 obraz.", .few: "Możesz załączyć maksymalnie %1$ld obrazy.", .many: "Możesz załączyć maksymalnie %1$ld obrazów.", .other: "Możesz załączyć maksymalnie %1$ld obrazu."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Możesz załączyć 1 plik.", .few: "Możesz załączyć maksymalnie %1$ld pliki.", .many: "Możesz załączyć maksymalnie %1$ld plików.", .other: "Możesz załączyć maksymalnie %1$ld pliku."])]),
@@ -5462,6 +5479,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Nie można odczytać pliku %1$@ jako tekstu. Zapisz go w kodowaniu UTF-8, a następnie załącz ponownie."),
         "fileRefusalFileLocked": .format("Plik %1$@ jest chroniony hasłem. Usuń hasło, a następnie załącz go ponownie."),
         "fileRefusalTooMuchText": .text("Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze."),
+        "fileRefusalTooMuchChatPdfText": .text("Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz."),
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
         "fileRefusalNotRegenerated": .text("Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami."),
       ])
@@ -6055,6 +6073,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Нет вывода"),
         "thread": .text("Ветка"),
         "fileRefusalImagesNotTaken": .text("Этот сервер Hermes не умеет читать изображения. Удалите их, чтобы отправить сообщение."),
+        "fileRefusalModelReadsNoImages": .text("Эта модель не читает изображения. Удалите изображение или выберите модель, которая их читает."),
         "fileRefusalPdfNotTaken": .text("Этот сервер Hermes не умеет читать PDF. Приложите вместо него текстовый файл или DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Можно приложить не более %1$ld изображения.", .few: "Можно приложить не более %1$ld изображений.", .many: "Можно приложить не более %1$ld изображений.", .other: "Можно приложить не более %1$ld изображения."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Можно приложить не более %1$ld файла.", .few: "Можно приложить не более %1$ld файлов.", .many: "Можно приложить не более %1$ld файлов.", .other: "Можно приложить не более %1$ld файла."])]),
@@ -6068,6 +6087,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Не удаётся прочитать файл %1$@ как текст. Сохраните его в UTF-8 и приложите ещё раз."),
         "fileRefusalFileLocked": .format("Файл %1$@ защищён паролем. Снимите пароль и приложите файл ещё раз."),
         "fileRefusalTooMuchText": .text("В этих файлах слишком много текста. Удалите один из них или приложите файлы покороче."),
+        "fileRefusalTooMuchChatPdfText": .text("В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны."),
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
         "fileRefusalNotRegenerated": .text("Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы."),
       ])
@@ -6661,6 +6681,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("Žiadny výstup"),
         "thread": .text("Vlákno"),
         "fileRefusalImagesNotTaken": .text("Tento server Hermes nedokáže čítať obrázky. Odstráňte ich, aby sa správa dala odoslať."),
+        "fileRefusalModelReadsNoImages": .text("Tento model nečíta obrázky. Odstráňte obrázok alebo vyberte model, ktorý ich číta."),
         "fileRefusalPdfNotTaken": .text("Tento server Hermes nedokáže čítať PDF. Priložte namiesto toho textový súbor alebo DOCX."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Môžete priložiť 1 obrázok.", .few: "Môžete priložiť najviac %1$ld obrázky.", .many: "Môžete priložiť najviac %1$ld obrázka.", .other: "Môžete priložiť najviac %1$ld obrázkov."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "Môžete priložiť 1 súbor.", .few: "Môžete priložiť najviac %1$ld súbory.", .many: "Môžete priložiť najviac %1$ld súboru.", .other: "Môžete priložiť najviac %1$ld súborov."])]),
@@ -6674,6 +6695,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Súbor %1$@ sa nedá prečítať ako text. Uložte ho v kódovaní UTF-8 a priložte ho znova."),
         "fileRefusalFileLocked": .format("Súbor %1$@ je chránený heslom. Odstráňte heslo a priložte ho znova."),
         "fileRefusalTooMuchText": .text("Tieto súbory obsahujú príliš veľa textu. Odstráňte niektorý alebo priložte kratšie."),
+        "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
         "fileRefusalNotRegenerated": .text("Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi."),
       ])
@@ -7267,6 +7289,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("无输出"),
         "thread": .text("话题串"),
         "fileRefusalImagesNotTaken": .text("此 Hermes 服务器无法读取图片。请移除图片后再发送消息。"),
+        "fileRefusalModelReadsNoImages": .text("此模型无法读取图片。请移除图片，或选择能读取图片的模型。"),
         "fileRefusalPdfNotTaken": .text("此 Hermes 服务器无法读取 PDF。请改为附加文本或 DOCX 文件。"),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "最多可以附加 %1$ld 张图片。"])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "最多可以附加 %1$ld 个文件。"])]),
@@ -7280,6 +7303,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("无法将 %1$@ 作为文本读取。请将其保存为 UTF-8，然后重新附加。"),
         "fileRefusalFileLocked": .format("%1$@ 受密码保护。请移除密码后重新附加。"),
         "fileRefusalTooMuchText": .text("这些文件的文本过多。请移除一个，或附加更短的文件。"),
+        "fileRefusalTooMuchChatPdfText": .text("此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
         "fileRefusalNotRegenerated": .text("“重新生成”无法再次发送文件。请附上文件重新发送消息。"),
       ])
@@ -7873,6 +7897,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("無輸出"),
         "thread": .text("討論串"),
         "fileRefusalImagesNotTaken": .text("此 Hermes 伺服器無法讀取圖片。請移除圖片後再傳送訊息。"),
+        "fileRefusalModelReadsNoImages": .text("此模型無法讀取圖片。請移除圖片，或選擇能讀取圖片的模型。"),
         "fileRefusalPdfNotTaken": .text("此 Hermes 伺服器無法讀取 PDF。請改為附加文字或 DOCX 檔案。"),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "最多可以附加 %1$ld 張圖片。"])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "最多可以附加 %1$ld 個檔案。"])]),
@@ -7886,6 +7911,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("無法將 %1$@ 當作文字讀取。請將其儲存為 UTF-8，然後重新附加。"),
         "fileRefusalFileLocked": .format("%1$@ 受密碼保護。請移除密碼後重新附加。"),
         "fileRefusalTooMuchText": .text("這些檔案的文字過多。請移除一個，或附加較短的檔案。"),
+        "fileRefusalTooMuchChatPdfText": .text("此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
         "fileRefusalNotRegenerated": .text("「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。"),
       ])
@@ -8479,6 +8505,7 @@ extension ConduitStrings {
         "commandNoOutput": .text("No output"),
         "thread": .text("Thread"),
         "fileRefusalImagesNotTaken": .text("This Hermes server can't read images. Remove them to send your message."),
+        "fileRefusalModelReadsNoImages": .text("This model doesn't read pictures. Remove the picture, or choose a model that reads them."),
         "fileRefusalPdfNotTaken": .text("This Hermes server can't read PDFs. Attach a text or DOCX file instead."),
         "fileRefusalTooManyImages": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "You can attach 1 image.", .other: "You can attach up to %1$ld images."])]),
         "fileRefusalTooManyFiles": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "You can attach 1 file.", .other: "You can attach up to %1$ld files."])]),
@@ -8492,6 +8519,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ can't be read as text. Save it as UTF-8, then attach it again."),
         "fileRefusalFileLocked": .format("%1$@ is password protected. Remove the password, then attach it again."),
         "fileRefusalTooMuchText": .text("These files hold too much text. Remove one or attach shorter ones."),
+        "fileRefusalTooMuchChatPdfText": .text("This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need."),
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
         "fileRefusalNotRegenerated": .text("Files can't be sent again with Regenerate. Send your message again with the files attached."),
       ])
@@ -9032,8 +9060,10 @@ extension ConduitStrings {
     ("commandNoOutput", \.commandNoOutput),
     ("thread", \.thread),
     ("fileRefusalImagesNotTaken", \.fileRefusalImagesNotTaken),
+    ("fileRefusalModelReadsNoImages", \.fileRefusalModelReadsNoImages),
     ("fileRefusalPdfNotTaken", \.fileRefusalPdfNotTaken),
     ("fileRefusalTooMuchText", \.fileRefusalTooMuchText),
+    ("fileRefusalTooMuchChatPdfText", \.fileRefusalTooMuchChatPdfText),
     ("fileRefusalAttachedElsewhere", \.fileRefusalAttachedElsewhere),
     ("fileRefusalNotRegenerated", \.fileRefusalNotRegenerated),
   ]
@@ -12090,6 +12120,11 @@ extension ConduitStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no images. 'Hermes' is a product name; keep it.
   public var fileRefusalImagesNotTaken: String { self.table.text("fileRefusalImagesNotTaken") }
 
+  /// This model doesn't read pictures. Remove the picture, or choose a model that reads them.
+  ///
+  /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures.
+  public var fileRefusalModelReadsNoImages: String { self.table.text("fileRefusalModelReadsNoImages") }
+
   /// This Hermes server can't read PDFs. Attach a text or DOCX file instead.
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it.
@@ -12176,6 +12211,11 @@ extension ConduitStrings {
   ///
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files hold more text than one message takes.
   public var fileRefusalTooMuchText: String { self.table.text("fileRefusalTooMuchText") }
+
+  /// This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need.
+  ///
+  /// Shown as an answer's error. The chat's earlier messages have more PDFs, or PDFs with more text, than can be sent again with each new message. Only a new chat helps.
+  public var fileRefusalTooMuchChatPdfText: String { self.table.text("fileRefusalTooMuchChatPdfText") }
 
   /// Hermes can't use these files. Remove them, then attach them again from this device.
   ///

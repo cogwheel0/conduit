@@ -78,6 +78,8 @@ import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
 import 'package:conduit_core/services/user_trusted_certificates.dart';
 
+import 'core/network/self_signed_image_cache_manager.dart'
+    show installDefaultImageCacheManager;
 import 'core/persistence/hive_bootstrap.dart';
 import 'core/utils/model_logos.dart';
 
@@ -112,6 +114,7 @@ import 'package:conduit_core/features/chat/services/request_completion_runner.da
 
 import 'features/chat/providers/text_to_speech_provider.dart';
 import 'core/services/callkit_service.dart';
+import 'features/chat/services/lost_photo_pick.dart';
 import 'features/chat/services/voice_input_service.dart';
 import 'features/chat/voice_mode/chat_voice_audio_session_coordinator.dart';
 import 'features/chat/voice_mode/chat_voice_mode_controller.dart';
@@ -272,6 +275,7 @@ void main() {
       WidgetsFlutterBinding.ensureInitialized();
       if (!kIsWeb) {
         TailscaleHttpOverrides.install();
+        installDefaultImageCacheManager();
       }
       // Conduit intentionally owns separate direct-local and per-server files.
       driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -788,6 +792,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     ref.read(openWebUiRouteResolverProvider);
     ref.read(quickActionsCoordinatorProvider);
     ref.read(chatWakelockCoordinatorProvider);
+    unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the
     // Flutter Settings pages send theirs to.
     final settingsController = ref.read(settingsControllerProvider)

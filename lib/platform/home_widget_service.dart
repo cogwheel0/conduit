@@ -310,8 +310,9 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     }
 
     try {
-      final picker = ImagePicker();
-      final image = await picker.pickImage(source: ImageSource.camera);
+      final image = await openPhotoPicker(
+        (picker) => picker.pickImage(source: ImageSource.camera),
+      );
 
       if (image != null) {
         _attach(await compressPickedImage(_pickedAttachment(image)));
@@ -346,8 +347,9 @@ class HomeWidgetCoordinator extends _$HomeWidgetCoordinator {
     }
 
     try {
-      final picker = ImagePicker();
-      final images = await picker.pickMultiImage();
+      final images = await openPhotoPicker(
+        (picker) => picker.pickMultiImage(),
+      );
 
       if (images.isNotEmpty) {
         final attachments = await Future.wait(

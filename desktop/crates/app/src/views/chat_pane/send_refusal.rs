@@ -90,6 +90,15 @@ pub fn queue_refusal_text(queue: &QueueState, l10n: &L10n) -> String {
         .unwrap_or_else(|| l10n.queued_drafts_send_failed())
 }
 
+/// Why a file was not taken, by the core's `FileRefusalReason` alone: what an
+/// answer's error block carries.
+pub fn file_refusal_reason_text(reason: &str, l10n: &L10n) -> Option<String> {
+    file_refusal_text(
+        &BTreeMap::from([("refusal".to_string(), reason.to_string())]),
+        l10n,
+    )
+}
+
 /// Why a file was not taken: `args.refusal` is the core's
 /// `FileRefusalReason`, `name` the file's own and `limit` a count, or
 /// megabytes. `None` for a reason this build does not know.
@@ -104,6 +113,7 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         .unwrap_or_default();
     Some(match args.get("refusal")?.as_str() {
         "imagesNotTaken" => l10n.file_refusal_images_not_taken(),
+        "modelReadsNoImages" => l10n.file_refusal_model_reads_no_images(),
         "pdfNotTaken" => l10n.file_refusal_pdf_not_taken(),
         "tooManyImages" => l10n.file_refusal_too_many_images(limit),
         "tooManyFiles" => l10n.file_refusal_too_many_files(limit),
@@ -117,6 +127,7 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
         "notUtf8" => l10n.file_refusal_not_utf8(&name),
         "fileLocked" => l10n.file_refusal_file_locked(&name),
         "tooMuchText" => l10n.file_refusal_too_much_text(),
+        "tooMuchChatPdfText" => l10n.file_refusal_too_much_chat_pdf_text(),
         "attachedElsewhere" => l10n.file_refusal_attached_elsewhere(),
         "notRegenerated" => l10n.file_refusal_not_regenerated(),
         _ => return None,
