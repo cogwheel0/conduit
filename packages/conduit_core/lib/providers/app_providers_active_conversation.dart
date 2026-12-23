@@ -2,8 +2,15 @@ part of 'app_providers.dart';
 
 final activeConversationProvider =
     NotifierProvider<ActiveConversationNotifier, Conversation?>(
-      ActiveConversationNotifier.new,
+      () => ActiveConversationNotifier(followsAccount: true),
     );
+
+/// The LibreChat account that owns the Chats tab, or null.
+final _libreChatAccountInChargeProvider = Provider<String?>(
+  (ref) => ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat
+      ? ref.watch(activeLibreChatAccountProvider)?.id
+      : null,
+);
 
 enum ActiveConversationRemapNamespace { openWebUi, direct, hermes, libreChat }
 
@@ -132,8 +139,29 @@ bool isActiveConversationInPlaceRemap(
 }
 
 class ActiveConversationNotifier extends Notifier<Conversation?> {
+  ActiveConversationNotifier({this.followsAccount = false});
+
+  /// Whether a LibreChat chat closes once its account no longer owns the
+  /// Chats tab. The app's open chat does; a chat session's scope is ended by
+  /// its host.
+  final bool followsAccount;
+
   @override
-  Conversation? build() => null;
+  Conversation? build() {
+    if (followsAccount) {
+      // Closed here, not by a listener elsewhere: what reads both the open
+      // chat and the account then rebuilds once, with the chat closed. A
+      // write from outside while providers refresh can rebuild it twice,
+      // which in a debug build stops every provider until a restart.
+      ref.listen(_libreChatAccountInChargeProvider, (previous, _) {
+        final open = state;
+        if (previous != null && open != null && isLibreChatConversation(open)) {
+          set(null);
+        }
+      });
+    }
+    return null;
+  }
 
   void set(Conversation? conversation) {
     final previous = state;
