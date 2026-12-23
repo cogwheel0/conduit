@@ -241,11 +241,12 @@ in turn when that file is missing. No secret is read, and no release or tag
 is made or changed. It is the cheapest way to find out whether the runner
 images (Xcode 26+, Windows Server 2025, Ubuntu 22.04), the disk and the time
 limits hold before a real tag. `desktop.yml`'s bundle job runs the Mac's
-rehearsal on every push to `main` that touches the desktop app, and on a
+rehearsal every two hours on `main` when the packages changed, and on a
 pull request into `main` that changes the packaging (see
 [BUILDING-DESKTOP.md](BUILDING-DESKTOP.md) for which); a stacked pull
 request skips it unless it has the `full-ci` label. Its Windows and Linux
-package and install-smoke jobs run on the same paths, whatever the base.
+package and install-smoke jobs run with it, on a pull request whatever the
+base. A release uses nothing those runs made: it builds every file itself.
 
 ## Secrets and variables
 
