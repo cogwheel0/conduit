@@ -378,28 +378,28 @@ class Folders extends _$Folders {
   /// Throws [FolderActionException] before sending anything when it cannot be
   /// done; a refusal from the server is rethrown as it came.
   Future<bool> renameFolder(String id, String name) async {
-    final api = _requireFoldersAvailable();
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw const FolderActionException(FolderActionFailure.emptyName);
     }
-    final folders = await future;
-    final folder = _ownFolder(folders, id);
-    if (folder.name == trimmed) return false;
-    _refuseTakenName(
-      folders,
-      name: trimmed,
-      parentId: folder.parentId,
-      except: id,
-    );
-    await api.updateFolder(id, name: trimmed);
-    await _storeConfirmed(
-      id,
-      (current) => current.copyWith(name: trimmed),
-      name: Value(trimmed),
-    );
-    refreshConversationsCache(ref, includeFolders: true);
-    return true;
+    return _changeFolders((account, folders) async {
+      final folder = _ownFolder(folders, id);
+      if (folder.name == trimmed) return false;
+      _refuseTakenName(
+        folders,
+        name: trimmed,
+        parentId: folder.parentId,
+        except: id,
+      );
+      await account.send((api) => api.updateFolder(id, name: trimmed));
+      await _storeConfirmed(
+        account,
+        id,
+        (current) => current.copyWith(name: trimmed),
+        name: Value(trimmed),
+      );
+      return true;
+    });
   }
 
   /// Moves a folder the account owns into [parentId], another of its own
@@ -411,85 +411,164 @@ class Folders extends _$Folders {
   /// each is refused here with [FolderActionException] before anything is
   /// sent.
   Future<bool> moveFolder(String id, String? parentId) async {
-    final api = _requireFoldersAvailable();
     final target = parentId == null || parentId.isEmpty ? null : parentId;
-    final folders = await future;
-    final folder = _ownFolder(folders, id);
-    final current = folder.parentId == null || folder.parentId!.isEmpty
-        ? null
-        : folder.parentId;
-    if (current == target) return false;
-    if (target != null) {
-      final parent = folders.where((f) => f.id == target).firstOrNull;
-      if (parent == null) {
-        throw const FolderActionException(FolderActionFailure.notFound);
+    return _changeFolders((account, folders) async {
+      final folder = _ownFolder(folders, id);
+      final current = folder.parentId == null || folder.parentId!.isEmpty
+          ? null
+          : folder.parentId;
+      if (current == target) return false;
+      if (target != null) {
+        final parent = folders.where((f) => f.id == target).firstOrNull;
+        if (parent == null) {
+          throw const FolderActionException(FolderActionFailure.notFound);
+        }
+        if (parent.shared) {
+          throw const FolderActionException(FolderActionFailure.notOwner);
+        }
+        if (folderSubtree(folders, id).contains(target)) {
+          throw const FolderActionException(FolderActionFailure.intoItself);
+        }
       }
-      if (parent.shared) {
-        throw const FolderActionException(FolderActionFailure.notOwner);
-      }
-      if (folderSubtree(folders, id).contains(target)) {
-        throw const FolderActionException(FolderActionFailure.intoItself);
-      }
-    }
-    _refuseTakenName(folders, name: folder.name, parentId: target, except: id);
-    await api.updateFolderParent(id, target);
-    await _storeConfirmed(
-      id,
-      (current) => current.copyWith(parentId: target),
-      parentId: Value(target),
-    );
-    refreshConversationsCache(ref, includeFolders: true);
-    return true;
+      _refuseTakenName(
+        folders,
+        name: folder.name,
+        parentId: target,
+        except: id,
+      );
+      await account.send((api) => api.updateFolderParent(id, target));
+      await _storeConfirmed(
+        account,
+        id,
+        (current) => current.copyWith(parentId: target),
+        parentId: Value(target),
+      );
+      return true;
+    });
   }
 
   /// A rename or move the server took: shown at once, and stored over the
   /// row as it is when the answer arrives, under the folder's lock. The list
   /// here can lag the database, and writing its copy back would drop what
-  /// was stored meanwhile (an unsent project edit's dirty mark). Another
-  /// account's store, in charge by then, has no row of this id.
+  /// was stored meanwhile (an unsent project edit's dirty mark).
   Future<void> _storeConfirmed(
+    OpenWebUiAccountHold account,
     String id,
     Folder Function(Folder folder) shown, {
     Value<String> name = const Value.absent(),
     Value<String?> parentId = const Value.absent(),
   }) async {
-    final current = state.asData?.value;
-    final update = current == null
-        ? null
-        : _transformItemById(current, id, shown, idOf: (f) => f.id);
-    if (update != null) _replaceState(update.items);
-    final db = ref.read(appDatabaseProvider);
-    if (db == null) return;
-    await ref
-        .read(folderLocksProvider)
-        .runExclusive(
+    if (account.isCurrent) {
+      final current = state.asData?.value;
+      final update = current == null
+          ? null
+          : _transformItemById(current, id, shown, idOf: (f) => f.id);
+      if (update != null) _replaceState(update.items);
+    }
+    await account.store(
+      (db) => folderLocksOf(db).runExclusive(id, () async {
+        if (!account.mayStore) return;
+        await db.foldersDao.recordServerNameOrParent(
           id,
-          () => db.foldersDao.recordServerNameOrParent(
-            id,
-            name: name,
-            parentId: parentId,
-          ),
+          name: name,
+          parentId: parentId,
         );
+      }),
+    );
+    if (account.isCurrent) refreshConversationsCache(ref, includeFolders: true);
   }
 
-  /// Deletes a folder the account owns, and its subfolders with it, keeping
-  /// their chats and notes ([deleteFolderKeepingContents]).
+  /// Deletes a folder the account owns and its subfolders on the server,
+  /// keeping the chats and notes in them (`delete_contents=false`; Open
+  /// WebUI's default would delete them all), then here: the folders leave this
+  /// device, and every chat in them leaves the folder, loaded or not, open or
+  /// not.
+  ///
+  /// Open WebUI moves those chats without touching their `updated_at`, so
+  /// no pull rewrites them, and a chat still naming the folder would be
+  /// moved back into it by its next push.
   ///
   /// Throws [FolderActionException] before sending anything when it cannot be
   /// done.
-  Future<void> deleteFolder(String id) async {
-    _requireFoldersAvailable();
-    _ownFolder(await future, id);
-    await deleteFolderKeepingContents(id);
+  Future<void> deleteFolder(String id) => _changeFolders((
+    account,
+    folders,
+  ) async {
+    _ownFolder(folders, id);
+    // Worked out before the request: a pull that lands while it is out
+    // already drops the subfolders from the list.
+    final subtree = folderSubtree(folders, id);
+    await account.send((api) => api.deleteFolderRaw(id, deleteContents: false));
+    await _removeFolderTree(account, subtree);
+    if (account.isCurrent) refreshConversationsCache(ref, includeFolders: true);
+  });
+
+  /// Makes a folder named [name] on the server, at the top level or in
+  /// [parentId], and lists it here.
+  ///
+  /// Throws [OpenWebUiAccountChangedException] when the account changed
+  /// meanwhile: the next one does not list the folder.
+  Future<Folder> createFolder(String name, {String? parentId}) {
+    final container = ref.container;
+    return OpenWebUiAccountHold.during(container, (account) async {
+      final created = await account.send(
+        (api) => api.createFolder(name: name, parentId: parentId),
+      );
+      final folder = Folder.fromJson(Map<String, dynamic>.from(created));
+      account.require();
+      try {
+        await _listed(container);
+      } catch (_) {
+        // The folder is made: the refresh below reads the list again.
+      }
+      account.require();
+      upsertFolderFromRemote(folder);
+      refreshConversationsCache(container, includeFolders: true);
+      return folder;
+    });
   }
 
-  /// The signed-in Open WebUI account's API, when its folders can be edited.
-  ApiService _requireFoldersAvailable() {
-    final api = ref.read(apiServiceProvider);
-    if (api == null || !ref.read(foldersAvailableProvider)) {
+  /// Runs [change] of the signed-in account's folders for that account
+  /// ([OpenWebUiAccountHold]). Without a client the folders are away too, so it
+  /// waits for the one on its way.
+  Future<T> _changeFolders<T>(
+    Future<T> Function(OpenWebUiAccountHold account, List<Folder> folders)
+    change,
+  ) async {
+    // This notifier's own [ref] ends when the client comes back.
+    final container = ref.container;
+    if (openWebUiAccountGone(container)) _requireFoldersAvailable();
+    return OpenWebUiAccountHold.during(container, (account) async {
+      while (true) {
+        _requireFoldersAvailable();
+        final folders = await _listed(container);
+        account.require();
+        if (container.read(apiServiceProvider) != null) {
+          return change(account, folders);
+        }
+        // The client went while they were read, and its folders with it.
+        await account.send((_) async {});
+        account.require();
+      }
+    });
+  }
+
+  /// The folders, listened to while they are read: a read cut off by a rebuild
+  /// ends only for a provider somebody listens to.
+  static Future<List<Folder>> _listed(ProviderContainer container) async {
+    final listening = container.listen(foldersProvider, (_, _) {});
+    try {
+      return await container.read(foldersProvider.future);
+    } finally {
+      listening.close();
+    }
+  }
+
+  void _requireFoldersAvailable() {
+    if (ref.read(apiServiceProvider) == null ||
+        !ref.read(foldersAvailableProvider)) {
       throw const FolderActionException(FolderActionFailure.unavailable);
     }
-    return api;
   }
 
   static Folder _ownFolder(List<Folder> folders, String id) {
@@ -556,36 +635,38 @@ class Folders extends _$Folders {
   /// Applies a server-confirmed folder deletion.
   void removeFolderFromRemote(String id) => removeFolder(id);
 
-  /// Deletes folder [id] and its subfolders on the server, keeping the chats
-  /// and notes in them (`delete_contents=false`; Open WebUI's default would
-  /// delete them all), then here: the folders leave this device, and every
-  /// chat in them leaves the folder, loaded or not, open or not.
-  ///
-  /// Open WebUI moves those chats without touching their `updated_at`, so
-  /// no pull rewrites them, and a chat still naming the folder would be
-  /// moved back into it by its next push.
-  Future<void> deleteFolderKeepingContents(String id) async {
-    final api = ref.read(apiServiceProvider);
-    if (api == null) throw StateError('No API service');
-    // Worked out before the request: a pull that lands while it is out
-    // already drops the subfolders from the list.
-    final subtree = folderSubtree(state.asData?.value ?? const <Folder>[], id);
-    // The store the folder is in: another account in charge by the time the
-    // server has answered has its own, which is not this folder's.
-    final db = ref.read(appDatabaseProvider);
-    bool sameAccount() =>
-        ref.mounted && identical(ref.read(appDatabaseProvider), db);
-    await api.deleteFolderRaw(id, deleteContents: false);
-    if (!sameAccount()) return;
-    await _removeFolderTree(subtree, sameAccount);
-    if (!sameAccount()) return;
-    refreshConversationsCache(ref, includeFolders: true);
+  Future<void> _removeFolderTree(
+    OpenWebUiAccountHold account,
+    Set<String> subtree,
+  ) async {
+    if (account.isCurrent) _showWithoutFolders(subtree);
+    await account.store((db) async {
+      final locks = chatLocksOf(db);
+      // Before the first write: a late copy of a chat or of the folder list
+      // can land between any two.
+      db.foldersDao.noteDeletedHere(subtree);
+      for (final folderId in subtree) {
+        if (!account.mayStore) return;
+        await db.foldersDao.hardDelete(folderId);
+        for (final chat in await db.chatsDao.getChatsInFolder(folderId)) {
+          await locks.runExclusive(chat.id, () async {
+            if (!account.mayStore) return;
+            // Read again under the lock: the chat may have been moved to a
+            // folder that stays while this waited for it.
+            final row = await db.chatsDao.getChat(chat.id);
+            if (row == null || !subtree.contains(row.folderId)) return;
+            db.chatsDao.noteFolderSetHere(chat.id, null);
+            await db.chatsDao.updateEnvelope(
+              chat.id,
+              folderId: const Value<String?>(null),
+            );
+          });
+        }
+      }
+    });
   }
 
-  Future<void> _removeFolderTree(
-    Set<String> subtree,
-    bool Function() sameAccount,
-  ) async {
+  void _showWithoutFolders(Set<String> subtree) {
     final folders = state.asData?.value ?? const <Folder>[];
     final kept = folders.where((f) => !subtree.contains(f.id)).toList();
     if (kept.length != folders.length) _replaceState(kept);
@@ -611,28 +692,6 @@ class Folders extends _$Folders {
           open.copyWith(folderId: null),
         ),
       );
-    }
-    final db = ref.read(appDatabaseProvider);
-    if (db == null) return;
-    db.foldersDao.noteDeletedHere(subtree);
-    final locks = ref.read(chatLocksProvider);
-    for (final folderId in subtree) {
-      if (!sameAccount()) return;
-      await db.foldersDao.hardDelete(folderId);
-      for (final chat in await db.chatsDao.getChatsInFolder(folderId)) {
-        await locks.runExclusive(chat.id, () async {
-          if (!sameAccount()) return;
-          // Read again under the lock: the chat may have been moved to a
-          // folder that stays while this waited for it.
-          final row = await db.chatsDao.getChat(chat.id);
-          if (row == null || !subtree.contains(row.folderId)) return;
-          db.chatsDao.noteFolderSetHere(chat.id, null);
-          await db.chatsDao.updateEnvelope(
-            chat.id,
-            folderId: const Value<String?>(null),
-          );
-        });
-      }
     }
   }
 

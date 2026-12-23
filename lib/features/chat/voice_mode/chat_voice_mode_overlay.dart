@@ -358,9 +358,15 @@ class _ExpandedVoicePanel extends ConsumerWidget {
         ),
       ],
     );
-    final expandPowerSaveError =
+    final expandError =
         !onGlass &&
-        snapshot.errorKind == ChatVoiceModeError.onDeviceSttPowerSave;
+        switch (snapshot.errorKind) {
+          ChatVoiceModeError.onDeviceSttPowerSave ||
+          ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
+          ChatVoiceModeError.onDeviceSttFailed ||
+          ChatVoiceModeError.onDeviceSttFailedUseServer => true,
+          _ => false,
+        };
     final message =
         voiceModeErrorText(
           l10n,
@@ -395,8 +401,8 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             style: AppTypography.small.copyWith(
               color: Theme.of(context).colorScheme.error,
             ),
-            maxLines: expandPowerSaveError ? null : _errorMaxLines,
-            overflow: expandPowerSaveError ? null : TextOverflow.ellipsis,
+            maxLines: expandError ? null : _errorMaxLines,
+            overflow: expandError ? null : TextOverflow.ellipsis,
           );
     final controls = LayoutBuilder(
       builder: (context, constraints) {
