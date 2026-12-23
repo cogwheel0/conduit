@@ -1,3 +1,4 @@
+import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -434,7 +435,7 @@ Future<void> showTerminalFileDialog(
     builder: (dialogContext) {
       return ThemedDialogs.buildBase(
         context: dialogContext,
-        title: sanitizeUtf16(title),
+        title: sanitizeUtf16(undisguisedName(title)),
         // Any text size or a phone on its side: the whole scrolls.
         scrollable: path != null,
         content: path == null
@@ -444,7 +445,7 @@ Future<void> showTerminalFileDialog(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    sanitizeUtf16(path),
+                    sanitizeUtf16(undisguisedName(path)),
                     textDirection: TextDirection.ltr,
                     style: AppTypography.codeStyle.copyWith(
                       color: dialogContext.conduitTheme.textSecondary,

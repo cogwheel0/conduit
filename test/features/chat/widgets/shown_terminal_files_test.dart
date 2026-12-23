@@ -106,6 +106,19 @@ void main() {
     expect(find.text('<h1>Tides</h1>'), findsOneWidget);
   });
 
+  testWidgets('a path cannot pass for another one where it is shown', (
+    tester,
+  ) async {
+    const path = '/srv/\u202Egnp.exe';
+    await pump(tester, {path: 'box'});
+    await tester.tap(find.text('_gnp.exe'));
+    await tester.pumpAndSettle();
+
+    expect(terminals.asked.last, 'read box $path in chat-1');
+    expect(find.text('/srv/_gnp.exe'), findsOneWidget);
+    expect(find.textContaining('\u202E'), findsNothing);
+  });
+
   testWidgets("a terminal made per model is the reply's model's", (
     tester,
   ) async {
