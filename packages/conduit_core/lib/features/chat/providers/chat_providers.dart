@@ -110,6 +110,7 @@ import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/sync/outbox_op_wait.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 
 import 'package:conduit_core/sync/clock.dart';
