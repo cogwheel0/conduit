@@ -81,6 +81,9 @@ Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
   return OpenWebUiAccountHold.during(ref, (account) {
     Future<({String id, T answer})> change(String rawId) async {
       if (before != null) {
+        // The client can have gone while the chat was waited for, and the
+        // account's database with it.
+        await account.send((_) async {});
         account.require();
         await before(rawId);
       }

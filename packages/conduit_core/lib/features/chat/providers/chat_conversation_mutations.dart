@@ -1298,6 +1298,10 @@ Future<void> archiveConversation(
     }
 
     // Refresh conversations list to reflect the change
+    _readProvider(
+      ref,
+      conversationsProvider.notifier,
+    ).refreshFolderConversations();
     refreshConversationsCache(ref);
   } catch (e) {
     DebugLogger.log(

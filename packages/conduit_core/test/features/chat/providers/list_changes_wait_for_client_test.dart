@@ -380,6 +380,28 @@ void main() {
         .not((it) => it.contains('made'));
   });
 
+  test('a delete whose connection goes while it waits for the chat is sent on '
+      'the one that follows', () async {
+    final busy = Completer<void>();
+    final other = container
+        .read(chatLocksProvider)
+        .runExclusive('chat', () => busy.future);
+    final deleting = deleteConversation(container, 'chat');
+    await pumpEventQueue();
+    setClient(null);
+    configRead = Completer();
+    container.invalidate(activeServerProvider);
+    busy.complete();
+    await other;
+    await pumpEventQueue();
+    setClient(rebuilt);
+    configRead.complete(_server);
+    await deleting;
+
+    check(asked.sent).isEmpty();
+    check(rebuilt.sent).deepEquals(['delete chat']);
+  });
+
   test('nothing is done before a chat change for an account that took over '
       'while it waited for the chat', () async {
     final busy = Completer<void>();
