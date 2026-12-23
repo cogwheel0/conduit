@@ -2057,7 +2057,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     name: 'Morning brief',
     prompt: 'Summarise the news',
     schedule: '0 8 * * *',
-    scheduleText: 'Every day at 8:00 AM',
     cadence: HermesCadenceDto(
       kind: HermesCadenceKind.daily,
       hour: 8,
@@ -5409,7 +5408,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'callStateRefused': const CallState(
     phase: CallPhase.error,
     errorKind: CallErrorKind.message,
-    error: 'Sign in to start a voice call.',
     refusal: CallRefusal.signInRequired,
   ),
   'callStateIdle': const CallState(),
