@@ -131,16 +131,17 @@ jobs:
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
       # Building needs only the path dependencies under third_party/;
       # openwebui-src/ and hermes-src/ are reference sources, a few hundred
-      # MB that no step reads. They fetch while Flutter installs.
-      - parallel:
-          # The Flutter SDK is cached nowhere: the 1.7 GB copy saved about 10
-          # seconds on Linux, and GitHub keeps 10 GB for the whole repository.
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              pub-cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      # MB that no step reads. They come before the Flutter action, not beside
+      # it: its pub cache key searches the whole tree for pubspec.lock, and
+      # fails when it meets a clone in progress.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      # The Flutter SDK is cached nowhere: the 1.7 GB copy saved about 10
+      # seconds on Linux, and GitHub keeps 10 GB for the whole repository.
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
       # One `pub get` at the workspace root resolves every member.
       - run: flutter pub get
       # Before anything runs the build hooks: package:sqlite3's hook
@@ -224,13 +225,13 @@ jobs:
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - parallel:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
               pub-cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
           # Its own cache holds all of ~/.gradle/caches under a key with no
           # fallback; the step below keeps a smaller one.
           - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
@@ -355,13 +356,12 @@ jobs:
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              pub-cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
       - run: flutter pub get
       # Before anything runs the build hooks, as in the mobile job.
       - uses: ./.github/actions/sqlite3-library
@@ -529,13 +529,12 @@ jobs:
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              pub-cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
       - run: flutter pub get
       # Before anything runs the build hooks, as in the mobile job.
       - uses: ./.github/actions/sqlite3-library
@@ -631,13 +630,12 @@ jobs:
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job.
-      - parallel:
-          - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              pub-cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
       - run: flutter pub get
       - name: Check package boundaries
         run: dart tool/check_package_boundaries.dart
