@@ -56,6 +56,8 @@
 #                    offers it as the "Build box" terminal
 #   --proxy-port N   the fake sign-in proxy's port (CONDUIT_OWUI_PROXY_PORT,
 #                    default the server's + 5); its sign-in page takes N+1
+#   --proxy-path P   with `proxy start`: the server is under this path of the
+#                    proxy only (/webui), and doesn't know it
 #
 #   CONDUIT_DEV_CACHE    the cache root (~/Library/Caches/conduit-dev on
 #                        macOS, ${XDG_CACHE_HOME:-~/.cache}/conduit-dev elsewhere)
@@ -85,6 +87,7 @@ MODEL_PORT=${CONDUIT_OWUI_MODEL_PORT:-}
 HERMES_PORT=${CONDUIT_OWUI_HERMES_PORT:-}
 TERMINAL_PORT=${CONDUIT_OWUI_TERMINAL_PORT:-}
 PROXY_PORT=${CONDUIT_OWUI_PROXY_PORT:-}
+PROXY_PATH=
 
 command=${1:-}
 [ $# -gt 0 ] && shift
@@ -110,6 +113,7 @@ while [ $# -gt 0 ]; do
     --hermes-port) HERMES_PORT=$2; shift 2 ;;
     --terminal-port) TERMINAL_PORT=$2; shift 2 ;;
     --proxy-port) PROXY_PORT=$2; shift 2 ;;
+    --proxy-path) PROXY_PATH=/${2#/}; shift 2 ;;
     -*) echo "unknown option: $1" >&2; exit 64 ;;
     *)
       if { [ "$command" != chat ] && [ "$command" != showcase ] && [ "$command" != media ] && [ "$command" != tool-permissions ]; } || [ -n "$ARG2" ]; then
@@ -600,7 +604,7 @@ proxy() {
       echo "$PROXY_PORT" > "$STATE/proxy_port"
       nohup "$VENV/bin/python" -I "$TOOL_DIR/fake_proxy.py" \
         --port "$PROXY_PORT" --sign-in-port "$((PROXY_PORT + 1))" \
-        --upstream "$URL" --log "$STATE/proxy_requests.jsonl" \
+        --upstream "$URL" --base-path "$PROXY_PATH" --log "$STATE/proxy_requests.jsonl" \
         > "$STATE/fake_proxy.log" 2>&1 &
       pid_record "$STATE/fake_proxy.pid" $!
       for _ in $(seq 1 40); do
@@ -614,7 +618,7 @@ proxy() {
       if ! grep -q '^OWUI_PROXY_URL=' "$ENV_FILE"; then
         printf '\n# The fake sign-in proxy (owui.sh proxy start)\nOWUI_PROXY_URL=http://127.0.0.1:%s\n' "$PROXY_PORT" >> "$ENV_FILE"
       fi
-      echo "proxy at http://127.0.0.1:$PROXY_PORT (sign-in page on $((PROXY_PORT + 1)))"
+      echo "proxy at http://127.0.0.1:$PROXY_PORT$PROXY_PATH (sign-in page on $((PROXY_PORT + 1)))"
       ;;
     expire)
       if ! alive fake_proxy; then

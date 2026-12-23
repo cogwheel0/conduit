@@ -3,12 +3,16 @@ in front of the local Open WebUI, for the desktop app's proxy sign-in and
 proxy-renewal passes. Standard library only.
 
 Usage (owui.sh proxy start runs it):
-  python3 -I fake_proxy.py --port N --sign-in-port M --upstream URL [--log FILE]
+  python3 -I fake_proxy.py --port N --sign-in-port M --upstream URL
+                           [--base-path /webui] [--log FILE]
 
 - http://127.0.0.1:N forwards everything to the server, websockets
   included, while it is open (as it starts: a server can be added through
   it) or the request carries a live `conduit_proxy` session cookie.
   Guarded, a request without one is sent (302) to the sign-in page.
+- With --base-path, the server is at http://127.0.0.1:N/webui only, and
+  isn't told: the path is taken off what it is asked, and anything
+  outside it is 404 (logged), as on a host that serves other things.
 - The sign-in page, at http://localhost:M (another origin, as an identity
   provider is), shows Continue; or, while it "remembers" the user, as an
   identity provider with a live session does, sends them straight back.
@@ -198,6 +202,16 @@ def handle_proxy(conn, args):
             log({'method': method, 'path': path, 'status': 302, 'cookie': sid is not None})
             return
 
+        base = args.base_path
+        if base and not (path + '/').startswith(base + '/'):
+            read_body(conn, headers, rest)
+            respond(conn, 404, 'Not Found')
+            log({'method': method, 'path': path, 'status': 404})
+            return
+        target = target[len(base):]
+        if not target.startswith('/'):
+            target = '/' + target
+
         upstream = urllib.parse.urlsplit(args.upstream)
         up = socket.create_connection((upstream.hostname, upstream.port or 80), timeout=30)
         up.settimeout(None)
@@ -315,6 +329,7 @@ def main():
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--sign-in-port', type=int, required=True)
     parser.add_argument('--upstream', required=True)
+    parser.add_argument('--base-path', default='', type=lambda p: p.rstrip('/'))
     parser.add_argument('--log')
     args = parser.parse_args()
     LOG = args.log
