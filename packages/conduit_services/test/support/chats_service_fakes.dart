@@ -117,6 +117,18 @@ final class NotingOwuiApi extends ApiService {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> getAllChatTags() async {
+    toggles.add('read all tags');
+    return const [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getChatTags(String chatId) async {
+    toggles.add('read tags $chatId');
+    return const [];
+  }
+
+  @override
   Future<List<Map<String, dynamic>>> addChatTag(
     String chatId,
     String name, {

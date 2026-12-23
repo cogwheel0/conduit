@@ -83,7 +83,8 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
         OpenWebUiNotConnectedException,
         openChatAskedFor,
         openWebUiAccountGone,
-        sendInOpenWebUiSession;
+        sendInOpenWebUiSession,
+        untilOpenWebUiClientBack;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart' as core;
 import 'package:conduit_core/models/model.dart';
@@ -1284,19 +1285,12 @@ final class ChatsService {
   // Tags
   // -----------------------------------------------------------------------
 
-  Future<TagList> allTags() async =>
-      TagList(tags: _tagsFrom(await _api.getAllChatTags()));
+  Future<TagList> allTags() => _readTags(null, (api, _) => api.getAllChatTags());
 
   /// The chat's tags as its server keeps them: the list's rows carry
   /// none.
-  Future<TagList> chatTags(String chatId) async {
-    if (_moved(chatId) case final moved?) chatId = await moved;
-    final session = _container.read(openWebUiAuthSessionEpochProvider);
-    final api = _api;
-    final rows = await api.getChatTags(chatId);
-    _stillThe(session, api);
-    return TagList(tags: _tagsFrom(rows));
-  }
+  Future<TagList> chatTags(String chatId) =>
+      _readTags(chatId, (api, id) => api.getChatTags(id));
 
   /// Still the account [session] and [api] were read under: one that
   /// signed in since, even on the same client, gets nothing of it.
