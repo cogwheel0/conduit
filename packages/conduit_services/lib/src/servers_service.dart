@@ -116,6 +116,7 @@ final class ServersService {
     // stays.
     final updated = await _storage.editServerConfig(
       id,
+      replacesHeaders: draft.customHeaders != null,
       (existing) => existing.copyWith(
         name: name,
         url: url,

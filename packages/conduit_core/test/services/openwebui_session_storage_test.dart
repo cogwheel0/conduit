@@ -534,13 +534,20 @@ void main() {
     });
   });
 
-  for (final (edit, url, stay) in [
-    ('respells an address', 'https://chat.example.com/', true),
-    ('names the server\'s other address', 'http://10.0.0.2:3000', true),
-    ('moves an address', 'https://chat.example.org', false),
+  // What each address keeps for a, whether b keeps its cookie, and [typed]:
+  // the headers the edit replaces a's with, if it does.
+  const lan = 'http://10.0.0.2:3000';
+  const typed = {'Cookie': 'proxy=typed'};
+  for (final (edit, url, headers, home, other, bStays) in [
+    ('respells an address', 'https://chat.example.com/', null, 'a', 'a-lan', true),
+    ('names the server\'s other address', lan, null, 'a', 'a-lan', true),
+    ('clears the headers there', lan, <String, String>{}, 'a', null, true),
+    ('gives another cookie there', lan, typed, 'a', 'typed', true),
+    ('moves an address', 'https://chat.example.org', null, null, 'a-lan', false),
+    ('moves it with a cookie', 'https://chat.example.org', typed, 'typed', 'a-lan', false),
   ]) {
-    test('an edit that $edit ${stay ? 'keeps' : 'drops'} the cookies captured '
-        'there, takes none along, and answers what was saved', () async {
+    test('an edit that $edit leaves each address the cookies captured or '
+        'given there, and answers what was saved', () async {
       await storage.saveServerConfigs([
         for (final id in ['a', 'b'])
           ServerConfig(
@@ -574,19 +581,27 @@ void main() {
 
       final answered = await storage.editServerConfig(
         'a',
-        (stored) => stored.copyWith(url: url),
+        (stored) => stored.copyWith(
+          url: url,
+          customHeaders: headers ?? stored.customHeaders,
+        ),
+        replacesHeaders: headers != null,
       );
 
       final registry = await storage.getOpenWebUiRegistryStrict();
-      for (final id in ['a', 'b']) {
-        check(because: id, registry.account(id)!.capturedHeaders).deepEquals({
-          if (stay) saved.endpoints.single.id: {'Cookie': 'proxy=$id'},
-          if (id == 'a') 'lan': {'Cookie': 'proxy=a-lan'},
-        });
-      }
-      check(answered).equals(
-        (await storage.getServerConfigs()).firstWhere((it) => it.id == 'a'),
-      );
+      final homeId = saved.endpoints.single.id;
+      check(registry.account('a')!.capturedHeaders).deepEquals({
+        if (home != null) homeId: {'Cookie': 'proxy=$home'},
+        if (other != null) 'lan': {'Cookie': 'proxy=$other'},
+      });
+      check(registry.account('b')!.capturedHeaders).deepEquals({
+        if (bStays) homeId: {'Cookie': 'proxy=b'},
+      });
+      final cookie = url == lan ? other : home;
+      check(answered!.url).equals(url);
+      check(answered.customHeaders).deepEquals({
+        if (cookie != null) 'Cookie': 'proxy=$cookie',
+      });
     });
   }
 
