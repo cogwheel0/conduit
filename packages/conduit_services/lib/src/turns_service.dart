@@ -1322,6 +1322,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       await _requireChatParamsAccess(model, request, account);
     }
     await _requireBackendFor(model);
+    if (request.chatId == null) await _accountStoreFor(request, model, account);
     account.require('the backend was ready');
     final session = await _sessionFor(
       request.chatId,
@@ -4155,7 +4156,17 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .lastOrNull;
     if (answer == null) return null;
     queued.followed(chatId, answer.id);
-    return _startFollowed(session, answer, messages, clientOwned: false);
+    return _startFollowed(
+      session,
+      answer,
+      messages,
+      clientOwned: false,
+      // One request asks for every column of a comparison.
+      companions: _comparisonColumns(
+        messages,
+        answer,
+      ).where((column) => column.id != answer.id),
+    );
   }
 
   /// Follows [answer], streaming in [session] though no request here
@@ -4236,6 +4247,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         !queued.isQueued(chatId, turn.messageId)) {
       return;
     }
+    _endWaitingCompanions(turn, queued: true);
     turn.finished = true;
     _releaseTurnStreams(turn);
     if (!turn.ended.isCompleted) turn.ended.complete();
@@ -5390,13 +5402,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A send for the app's open chat takes it only while it is the chat the
     // send was asked for: the app may have opened another during the
     // request's waits, whatever still answers in the one it left.
-    if (openChat && chatId != _appChatId()) {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: <String, String>{'reason': 'closed'},
-        debugMessage: 'the app has another chat open',
-      );
-    }
+    if (openChat) _requireAppChat(chatId);
     // A scope still busy in the chat (a send on its way, an answer told)
     // keeps the chat's requests until it is done, whether or not the app has
     // since opened the chat: one chat, one turn at a time.
@@ -6249,6 +6255,46 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       if (DateTime.now().isAfter(deadline)) return null;
       await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
+  /// Refuses a send for the app's open chat once that is not [chatId].
+  void _requireAppChat(String? chatId) {
+    if (chatId == _appChatId()) return;
+    throw const RpcError(
+      code: ConduitErrorCodes.conflict,
+      args: <String, String>{'reason': 'closed'},
+      debugMessage: 'the app has another chat open',
+    );
+  }
+
+  /// Waits for the account's store before a session takes [request]'s new chat
+  /// on [model] ([accountStoreForTurn]): made without it, the chat would change
+  /// its id under the session.
+  Future<void> _accountStoreFor(
+    SendTurn request,
+    Model model,
+    AccountScope account,
+  ) async {
+    try {
+      await accountStoreForTurn(
+        _container,
+        model,
+        temporary: request.openChat ? null : request.temporary,
+        openChat: request.openChat,
+        shows: request.openChat && request.model == null,
+      );
+    } on ChatBackendNotReadyException {
+      account.require('its store was open');
+      throw _openWebUiSignedOut;
+    } on ChatSendNotSent {
+      account.require('its store was open');
+      if (request.openChat) _requireAppChat(request.chatId);
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'changed'},
+        debugMessage: 'the account was not ready, or what was asked for changed',
+      );
     }
   }
 

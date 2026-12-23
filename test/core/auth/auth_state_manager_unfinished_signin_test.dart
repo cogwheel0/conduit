@@ -236,6 +236,7 @@ final class _CommittingStorage extends _Storage {
     Map<String, String>? rememberedCredentials,
     Map<String, String>? expectedSavedCredentials,
     BrowserSessionCommit? browserSession,
+    Map<String, String>? sessionHeaders,
     void Function()? onRollbackUncertain,
   }) async {
     if (!canCommit()) return false;

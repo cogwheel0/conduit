@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-fda2ee08353e",
+  "protocolVersion": "wire-da4d7dd37220",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -2169,7 +2169,7 @@
     },
     {
       "name": "hermes.jobs.stop",
-      "params": "HermesJobRef",
+      "params": "HermesJobStop",
       "result": "HermesJobs"
     },
     {

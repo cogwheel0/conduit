@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -43,9 +44,43 @@ import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../../support/on_fake_time.dart';
+
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
+/// The account's store: closed until a sign-in opened it.
+final _storeProvider = NotifierProvider<_Store, AppDatabase?>(_Store.new);
+
+final class _Store extends Notifier<AppDatabase?> {
+  @override
+  AppDatabase? build() => _failed ? throw StateError('not a database') : null;
+
+  bool _failed = false;
+
+  void open(AppDatabase store) => state = store;
+
+  void fail() {
+    _failed = true;
+    ref.invalidateSelf();
+  }
+}
+
+/// The client for the account's address, a new one for another address.
+final _clientProvider = NotifierProvider<_Client, ApiService>(_Client.new);
+
+final class _Client extends Notifier<ApiService> {
+  @override
+  ApiService build() => _api();
+
+  void readdress() => state = _api();
+}
+
+final class _Isolation extends OpenWebUiAccountStorageIsolation {
+  @override
+  void build() {}
 }
 
 final class _Hermes extends HermesConfigController {
@@ -213,6 +248,7 @@ void main() {
     Completer<void>? hermesHydration,
     LibreChatSessionHandle? libreChat,
     ApiService? api,
+    Override? apiOverride,
     AuthState auth = _signedOut,
     DirectModelRegistry? registry,
     bool reviewerMode = false,
@@ -225,7 +261,7 @@ void main() {
         ),
         hermesApiServiceProvider.overrideWithValue(hermesService),
         libreChatSessionHandleProvider.overrideWithValue(libreChat),
-        apiServiceProvider.overrideWithValue(api),
+        apiOverride ?? apiServiceProvider.overrideWithValue(api),
         authStateManagerProvider.overrideWith(() => _Auth(auth)),
         directModelRegistryProvider.overrideWithValue(
           registry ?? DirectModelRegistry(),
@@ -560,6 +596,215 @@ void main() {
           );
       check(container.read(chatMessagesProvider))
           .deepEquals([question, answer]);
+    });
+  });
+
+  // A sign-in clears what another account may have left before it opens the
+  // account's store. The models can be there first.
+  group('a message sent before the account\'s store is open', () {
+    late AppDatabase store;
+
+    setUp(() => store = AppDatabase(NativeDatabase.memory()));
+    tearDown(() => store.close());
+
+    Future<ProviderContainer> signingIn({
+      Model model = _openWebUiModel,
+      DirectModelRegistry? registry,
+      DirectHistoryPolicy policy = DirectHistoryPolicy.syncWithOpenWebUI,
+    }) async {
+      final container = containerWith(
+        apiOverride: apiServiceProvider.overrideWith(
+          (ref) => ref.watch(_clientProvider),
+        ),
+        auth: _signedIn,
+        registry: registry,
+        hermes: _apiKeyHermes,
+        hermesService: _hermesService(),
+        libreChat: _libreChatSession(),
+        extra: [
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+          openWebUiAccountStorageIsolationProvider.overrideWith(_Isolation.new),
+          appDatabaseProvider.overrideWith((ref) => ref.watch(_storeProvider)),
+          directHistoryPolicyProvider.overrideWithBuild((_, _) => policy),
+          activeServerProvider.overrideWith((ref) async => _api().serverConfig),
+          socketServiceProvider.overrideWithValue(null),
+          selectedModelProvider.overrideWith(() => _Selected(model)),
+          syncEngineProvider.overrideWith(_NoDrainSync.new),
+        ],
+      );
+      await container.read(authStateManagerProvider.future);
+      container
+        ..read(openWebUiAuthSessionEpochProvider)
+        ..read(openWebUiAccountStorageIsolationProvider)
+        // As the composer does: unheard, the switch falls back.
+        ..listen(temporaryChatEnabledProvider, (_, _) {})
+        ..listen(chatMessagesProvider, (_, _) {});
+      await pumpEventQueue();
+      return container;
+    }
+
+    // Access is open already, as when the account's database is reopened and
+    // what closed it is not done yet.
+    void opens(ProviderContainer container) =>
+        container.read(_storeProvider.notifier).open(store);
+
+    test('goes into it once it is open', () async {
+      final container = await signingIn();
+      final owner = captureChatSendOwner(container);
+      final sent = durableSend(container, 'Any herons?', null);
+      await pumpEventQueue();
+      check(container.read(chatMessagesProvider)).isEmpty();
+
+      opens(container);
+      check(chatSendOwnerIsCurrent(container, owner)).isTrue();
+      await sent;
+      final ops = await store.select(store.outboxOps).get();
+      check(ops.map((op) => op.kind)).contains('requestCompletion');
+    });
+
+    for (final (what, change) in <(String, void Function(ProviderContainer))>[
+      (
+        'the account\'s address changes',
+        (c) => c.read(_clientProvider.notifier).readdress(),
+      ),
+      (
+        'another model is picked',
+        (c) => c
+            .read(selectedModelProvider.notifier)
+            .set(const Model(id: 'other-model', name: 'Other model')),
+      ),
+      (
+        'Temporary is switched',
+        (c) => c.read(temporaryChatEnabledProvider.notifier).set(true),
+      ),
+      (
+        'a folder is opened',
+        (c) => c.read(pendingFolderIdProvider.notifier).set('folder-1'),
+      ),
+      (
+        'another chat is opened',
+        (c) => c
+            .read(activeConversationProvider.notifier)
+            .set(_nativeHermesChat()),
+      ),
+    ]) {
+      test('goes nowhere when $what meanwhile', () async {
+        final container = await signingIn();
+        final sent = durableSend(container, 'Any herons?', null);
+        final refused = check(sent).throws<ChatSendNotSent>();
+        await pumpEventQueue();
+        change(container);
+        opens(container);
+        await refused;
+        check(await store.select(store.outboxOps).get()).isEmpty();
+      });
+    }
+
+    test(
+      'asked for as a temporary one is not kept once Temporary is off',
+      () async {
+        final container = await signingIn();
+        container.read(temporaryChatEnabledProvider.notifier).set(true);
+        final refused = check(durableSend(container, 'Any herons?', null))
+            .throws<ChatSendNotSent>();
+        await pumpEventQueue();
+        container.read(temporaryChatEnabledProvider.notifier).set(false);
+        opens(container);
+        await refused;
+        check(await store.select(store.chats).get()).isEmpty();
+        check(await store.select(store.outboxOps).get()).isEmpty();
+      },
+    );
+
+    for (final during in [false, true]) {
+      test('is refused when opening it throws'
+          '${during ? ' during the wait' : ''}', () async {
+        final container = await signingIn();
+        void fail() => container.read(_storeProvider.notifier).fail();
+        if (!during) fail();
+        final refused = check(durableSend(container, 'Any herons?', null))
+            .throws<ChatBackendNotReadyException>();
+        await pumpEventQueue();
+        if (during) fail();
+        await refused;
+        check(container.read(chatMessagesProvider)).isEmpty();
+      });
+    }
+
+    test('is refused when it cannot be opened', () async {
+      final container = await signingIn();
+      final refused = check(durableSend(container, 'Any herons?', null))
+          .throws<ChatBackendNotReadyException>(
+            (it) => it
+                .has((e) => e.reason, 'reason')
+                .equals(ChatBackendNotReady.openWebUiSignedOut),
+          );
+      container.read(openWebUiDatabaseAccessProvider.notifier).close();
+      await refused;
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(activeConversationProvider)).isNull();
+    });
+
+    test(
+      'is not sent when it takes too long to open, and nobody is told to '
+      'sign in',
+      () => onFakeTime(() async {
+        final container = await signingIn();
+        final refused = check(durableSend(container, 'Any herons?', null))
+            .throws<ChatSendNotSent>();
+        await Future<void>.delayed(const Duration(minutes: 1));
+        await refused;
+        check(container.read(chatMessagesProvider)).isEmpty();
+      }),
+    );
+
+    test('waits only where its chat needs it', () async {
+      final registry = DirectModelRegistry();
+      final device = _directModel(registry, DirectModelSource.device);
+      Future<bool> asked(
+        Model model, {
+        DirectHistoryPolicy policy = DirectHistoryPolicy.syncWithOpenWebUI,
+        bool app = false,
+        bool? temporary,
+        bool certified = false,
+      }) async {
+        final container = await signingIn(
+          model: model,
+          registry: registry,
+          policy: policy,
+        );
+        await container.read(activeServerProvider.future);
+        container.read(temporaryChatEnabledProvider.notifier).set(app);
+        if (certified) {
+          container
+              .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+              .set('server');
+        }
+        final wait = accountStoreForTurn(
+          container,
+          model,
+          temporary: temporary,
+        );
+        opens(container);
+        await wait;
+        return wait != null;
+      }
+
+      const chat = _openWebUiModel;
+      check(await asked(chat)).isTrue();
+      check(await asked(chat, certified: true)).isTrue();
+      check(await asked(device)).isTrue();
+      check(await asked(device, policy: DirectHistoryPolicy.localOnly))
+          .isFalse();
+      check(await asked(_libreChatModel)).isFalse();
+      // A temporary one needs no store, only the account to be certified, and
+      // goes by its request before the app's switch.
+      check(await asked(chat, app: true)).isTrue();
+      check(await asked(chat, app: true, certified: true)).isFalse();
+      check(await asked(chat, temporary: true, certified: true)).isFalse();
+      check(await asked(chat, app: true, temporary: false, certified: true))
+          .isTrue();
+      check(await asked(device, temporary: true)).isFalse();
     });
   });
 

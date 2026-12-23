@@ -885,9 +885,16 @@ final class AuthService {
           OpenWebUiWebSignInFailure.expired ||
           OpenWebUiWebSignInFailure.unexpectedAnswer ||
           OpenWebUiWebSignInFailure.unsupported ||
+          OpenWebUiWebSignInFailure.proxySignInRequired ||
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
-        args: <String, String>{'reason': failure.name},
+        args: <String, String>{
+          // `refused` until the window signs in at the proxy first, as the
+          // phone's page does (docs/parity/desktop.md).
+          'reason': failure == OpenWebUiWebSignInFailure.proxySignInRequired
+              ? OpenWebUiWebSignInFailure.refused.name
+              : failure.name,
+        },
       );
 
   /// A capture that can no longer be kept as it was made: the window signs

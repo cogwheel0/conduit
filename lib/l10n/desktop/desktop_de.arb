@@ -183,7 +183,7 @@
   "desktopHermesStatus": "Status",
   "desktopHermesUnreachable": "Nicht erreichbar",
   "desktopHermesRefresh": "Aktualisieren",
-  "desktopHermesStatusFailed": "Der Serverstatus konnte nicht gelesen werden.",
+  "desktopServerStatusFailed": "Der Serverstatus konnte nicht gelesen werden.",
   "desktopHermesReviewSchedules": "Zeitpläne ansehen",
   "desktopHermesScheduledAgentsFooter": "Prompts, die der Agent nach Zeitplan ausführt. Du findest sie auch im Hermes-Bereich der Seitenleiste.",
   "desktopHermesSkillsFooter": "Tippe in einem Hermes-Chat /, um einen davon zu verwenden.",

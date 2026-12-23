@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-fda2ee08353e";
+pub const PROTOCOL_VERSION: &str = "wire-da4d7dd37220";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -9429,8 +9429,7 @@ pub struct HermesRef {
 }
 
 /// Params naming a scheduled job by id, for an action on the connection
-/// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.stop`,
-/// `hermes.jobs.runs`).
+/// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.runs`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HermesJobRef {
@@ -9438,6 +9437,21 @@ pub struct HermesJobRef {
     /// The Hermes connection the request was made under
     /// (`HermesChanged.connection`): refused once another is in use. Null
     /// from an older window, not checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+}
+
+/// Params of `hermes.jobs.stop`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesJobStop {
+    pub id: String,
+    /// The run to stop: the pressed row's `HermesJobDto.runId`. Once it has
+    /// ended, a later run is left alone. Null when the row had none:
+    /// whichever run is live is stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// As `HermesJobRef.connection`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<String>,
 }
@@ -9807,6 +9821,10 @@ pub struct HermesJobDto {
     /// A run is in flight, or a Run Now is waiting for its run.
     #[serde(default)]
     pub running: bool,
+    /// The run in flight, by the id a Stop names (`HermesJobStop.run`). Null
+    /// when none is, or a Run Now's is not listed yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
     /// A Stop was sent and the run has not ended yet.
     #[serde(default)]
     pub stopping: bool,
@@ -9855,8 +9873,9 @@ pub struct HermesJobs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saved_id: Option<String>,
     /// The change this answers was made, but the jobs could not be read
-    /// again after it: `jobs` is not the list (keep the one shown and read
-    /// it again). `savedId` still names what the change wrote.
+    /// again after it: read them again. `jobs` are the rows last answered,
+    /// with the run just started or stopped marked; empty, keep the ones
+    /// shown. `savedId` still names what the change wrote.
     #[serde(default)]
     pub list_failed: bool,
 }
@@ -26115,13 +26134,13 @@ pub mod methods {
     /// Stops a scheduled agent's running run (its schedule stays); answers
     /// with the jobs, and how the Stop settles comes in their notices.
     ///
-    /// `hermes.jobs.stop`: HermesJobRef -> HermesJobs.
+    /// `hermes.jobs.stop`: HermesJobStop -> HermesJobs.
     #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
     pub struct HermesJobsStop;
 
     impl RpcMethod for HermesJobsStop {
         const NAME: &'static str = "hermes.jobs.stop";
-        type Params = super::HermesJobRef;
+        type Params = super::HermesJobStop;
         type Result = super::HermesJobs;
     }
 
@@ -29410,7 +29429,7 @@ pub const METHODS: &[MethodSpec] = &[
     },
     MethodSpec {
         name: "hermes.jobs.stop",
-        params: Some("HermesJobRef"),
+        params: Some("HermesJobStop"),
         result: Some("HermesJobs"),
     },
     MethodSpec {
@@ -31267,6 +31286,7 @@ pub mod conformance {
         "HermesJobEdit",
         "HermesJobNotice",
         "HermesJobRef",
+        "HermesJobStop",
         "HermesJobToggle",
         "HermesJobs",
         "HermesMarkedAllRead",
@@ -32130,6 +32150,7 @@ pub mod conformance {
             "HermesJobEdit" => roundtrip::<super::HermesJobEdit>(json),
             "HermesJobNotice" => roundtrip::<super::HermesJobNotice>(json),
             "HermesJobRef" => roundtrip::<super::HermesJobRef>(json),
+            "HermesJobStop" => roundtrip::<super::HermesJobStop>(json),
             "HermesJobToggle" => roundtrip::<super::HermesJobToggle>(json),
             "HermesJobs" => roundtrip::<super::HermesJobs>(json),
             "HermesMarkedAllRead" => roundtrip::<super::HermesMarkedAllRead>(json),
