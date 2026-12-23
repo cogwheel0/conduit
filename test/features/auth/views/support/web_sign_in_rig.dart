@@ -99,6 +99,11 @@ final class WebSignInRig {
     return file.existsSync() ? file.readAsStringSync() : null;
   }
 
+  /// An earlier sign-in's data is still owed a clear, from an earlier run.
+  void oweClear() => File(
+    '${markDirectory.path}/sign_in_store_in_use',
+  ).writeAsStringSync('full');
+
   /// From now on the mark cannot be written: where it would go is a file.
   void refuseMark() {
     final blocked = File('${markDirectory.path}/blocked')

@@ -14,6 +14,12 @@ final _renewalTimers = Expando<({String token, Timer timer})>(
   'openwebui-session-renewal-timer',
 );
 
+/// The clean-up of an unfinished sign-out under way, at most one, and the
+/// auth attempt it was begun under.
+final _finishingSignOut = Expando<({int revision, Future<void> done})>(
+  'openwebui-finishing-sign-out',
+);
+
 /// How long a renewal ahead of expiry waits, once it failed for want of a
 /// network, before it tries again.
 const _renewalRetryDelay = Duration(seconds: 30);
@@ -436,49 +442,86 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     return _ref.mounted ? renewedFrom(_current.token) : null;
   }
 
-  /// Finishes the sign-out an earlier try left unfinished on this device,
-  /// for a sign-in about to begin: what is left of every saved sign-in goes,
-  /// as at the next start, and only then may a proxy's cookie be sent again.
-  /// True once none is owed.
+  /// Whether a sign-out is unfinished on this device: until it is finished,
+  /// no proxy cookie is sent.
+  bool get signOutUnfinished =>
+      _ref.read(incompleteLogoutFenceProvider.notifier).desiredSuppressed ||
+      _ref.read(incompleteLogoutFenceProvider) ||
+      AuthStateManager._incompleteSignOutMarkerStored();
+
+  /// Finishes the sign-out an earlier try left unfinished on this device:
+  /// what is left of every saved sign-in goes, as at the next start, and only
+  /// then may a proxy's cookie be sent again. True once none is owed.
   ///
-  /// Before the sign-in's own proxy cookies are saved anywhere: this clears
-  /// the saved ones. A session that signs in meanwhile, or a newer sign-out,
-  /// owns what is left; nothing is cleared under a session in use.
+  /// Only as a sign-in begins, once it is known to be current and for the
+  /// account in use, and before any request or window of its own: never for
+  /// a result that comes in. One runs at a time, and whoever asks meanwhile
+  /// waits for it; it takes [OptimizedStorageService.signOutWebViewPurgeLimit]
+  /// at most. A session that signs in meanwhile, or a newer sign-out, owns
+  /// what is left; nothing is cleared under a session in use.
   Future<bool> finishUnfinishedSignOut() async {
-    final fence = _ref.read(incompleteLogoutFenceProvider.notifier);
-    bool owed() =>
-        fence.desiredSuppressed ||
-        _ref.read(incompleteLogoutFenceProvider) ||
-        AuthStateManager._incompleteSignOutMarkerStored();
-    if (!owed()) return true;
-    final revision = _authAttemptRevision;
+    while (_ref.mounted && signOutUnfinished) {
+      final revision = _authAttemptRevision;
+      final running = _finishingSignOut[this] ??= (
+        revision: revision,
+        done: _finishSignOutOnce(
+          revision,
+        ).whenComplete(() => _finishingSignOut[this] = null),
+      );
+      await running.done;
+      // One begun before a newer attempt stopped for it: run again for that.
+      if (running.revision == revision) break;
+    }
+    return _ref.mounted && !signOutUnfinished;
+  }
+
+  Future<void> _finishSignOutOnce(int revision) async {
+    var over = false;
     bool mine() =>
+        !over &&
         _ref.mounted &&
         _authAttemptRevision == revision &&
-        !_current.hasValidToken;
+        !_current.hasValidToken &&
+        signOutUnfinished;
     try {
-      // Asked under the lock every sign-in commits in.
-      final cleared = await _ref
-          .read(optimizedStorageServiceProvider)
-          .clearAuthDataIf(canClear: () => mine() && owed());
-      if (cleared && mine()) {
-        final purged = await _ref
-            .read(cookieJarProvider)
-            .completePendingClear();
-        if (purged && mine()) {
-          _invalidateServerProviders();
-          // Read again before anything is let through: the client in memory
-          // may still carry the cookie just cleared.
-          await _ref
-              .read(activeServerProvider.future)
-              .timeout(const Duration(seconds: 5));
-          if (mine()) await _releaseFinishedSignOut(fence);
-        }
-      }
+      // The lock and the web view can each be held by an earlier purge.
+      await _clearWhatSignOutLeft(
+        mine,
+      ).timeout(OptimizedStorageService.signOutWebViewPurgeLimit);
     } catch (error) {
       _logAuthenticationFailure('unfinished-sign-out-not-finished', error);
+    } finally {
+      over = true;
     }
-    return _ref.mounted && !owed();
+  }
+
+  Future<void> _clearWhatSignOutLeft(bool Function() mine) async {
+    var began = false;
+    try {
+      // Asked under the lock every sign-in commits in.
+      await _ref
+          .read(optimizedStorageServiceProvider)
+          .clearAuthDataIf(canClear: () => began = mine());
+    } finally {
+      // Also after a clear that failed half-way: the client in memory may
+      // still carry the cookie just cleared, and no longer be the account
+      // that is saved. Read again before the sign-in goes on with it.
+      if (began && _ref.mounted) {
+        _invalidateServerProviders();
+        await _ref.read(activeServerProvider.future);
+      }
+    }
+    if (!mine()) return;
+    if (!await _ref.read(cookieJarProvider).completePendingClear()) return;
+    if (!mine()) return;
+    // A reset that failed part-way left more than this cleared.
+    if (PreferencesStore.getBool(PreferenceKeys.incompleteAppDataClear) ==
+        true) {
+      _ref.read(failedResetHoldProvider.notifier).set(true);
+    }
+    await _releaseFinishedSignOut(
+      _ref.read(incompleteLogoutFenceProvider.notifier),
+    );
   }
 
   Future<void> _releaseFinishedSignOut(IncompleteLogoutFence fence) async {
@@ -546,30 +589,39 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     }
 
     try {
-      // Before the saved servers are read: it clears their proxy cookies.
-      final signOutFinished = await finishUnfinishedSignOut();
       final storage = _ref.read(optimizedStorageServiceProvider);
-      // Only the account in use signs in here, as its callback must be.
-      final active = await storage.getEffectiveActiveServerId();
-      final id = accountId ?? active;
-      final configs = await storage.getServerConfigsStrict();
-      final config = configs.where((c) => c.id == id).firstOrNull;
-      // Refused before it touches anything: the sign-in already waiting,
-      // another window's, goes on.
-      if (config == null || id != active) {
-        throw const OpenWebUiWebSignInException(
-          OpenWebUiWebSignInFailure.superseded,
-        );
+      Future<ServerConfig> eligible() async {
+        // Only the account in use signs in here, as its callback must be.
+        final active = await storage.getEffectiveActiveServerId();
+        final id = accountId ?? active;
+        final configs = await storage.getServerConfigsStrict();
+        final config = configs.where((c) => c.id == id).firstOrNull;
+        // Refused before it touches anything: the sign-in already waiting,
+        // another window's, goes on.
+        if (config == null || id != active) {
+          throw const OpenWebUiWebSignInException(
+            OpenWebUiWebSignInFailure.superseded,
+          );
+        }
+        // Eligible: it replaces what waits, the one whose code is being
+        // exchanged included, unless a newer begin did, or sign-ins were
+        // ended, meanwhile.
+        if (turn <= (_webSignInsEndedUpTo[this] ?? 0) ||
+            (_webSignIns[this]?.turn ?? 0) > turn ||
+            (_completingWebSignIns[this]?.turn ?? 0) > turn) {
+          throw const OpenWebUiWebSignInException(
+            OpenWebUiWebSignInFailure.expired,
+          );
+        }
+        return config;
       }
-      // Eligible: it replaces what waits, the one whose code is being
-      // exchanged included, unless a newer begin did, or sign-ins were
-      // ended, meanwhile.
-      if (turn <= (_webSignInsEndedUpTo[this] ?? 0) ||
-          (_webSignIns[this]?.turn ?? 0) > turn ||
-          (_completingWebSignIns[this]?.turn ?? 0) > turn) {
-        throw const OpenWebUiWebSignInException(
-          OpenWebUiWebSignInFailure.expired,
-        );
+
+      var config = await eligible();
+      // The account's proxy cookies go with it, and it takes a while: the
+      // account is read, and this sign-in asked about, once more.
+      if (signOutUnfinished) {
+        await finishUnfinishedSignOut();
+        config = await eligible();
       }
       final serverPort = Uri.tryParse(config.url)?.port;
       final request = made = OpenWebUiWebSignInRequest.start(
@@ -619,11 +671,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       } catch (error) {
         if (error is OpenWebUiWebSignInException) rethrow;
         if (_turnedAwayByProxy(error)) {
-          throw signOutFinished
-              ? OpenWebUiWebSignInException.atProxy(config)
-              : const OpenWebUiWebSignInException(
+          throw signOutUnfinished
+              ? const OpenWebUiWebSignInException(
                   OpenWebUiWebSignInFailure.signOutUnfinished,
-                );
+                )
+              : OpenWebUiWebSignInException.atProxy(config);
         }
         final failure = _webSignInFailureFrom(error);
         if (failure == null) rethrow;

@@ -62,6 +62,29 @@ void main() {
     check(because: 'still waiting after $bound', done).isTrue();
   }
 
+  test('a sign-in goes on in bounded time while the web view\'s clean-up for '
+      'an earlier sign-out never answers, and nothing that comes of it later '
+      'counts', () async {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    final server = FakeOpenWebUiSessions()
+      ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+    late SignOutProcess process;
+    finishesWithinBound(() async {
+      await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      process = await device.start(openWebUi: server);
+      await process.container
+          .read(incompleteLogoutFenceProvider.notifier)
+          .persist(true);
+      final held = device.webView.holdPending = Completer<void>();
+      await process.auth.beginOpenWebUiWebSignIn();
+      held.complete();
+      await pumpEventQueue();
+    });
+    check(server.webSignIns).length.equals(1);
+    check(device.markerSet).isTrue();
+  });
+
   final ways =
       <String, Future<void> Function(SignOutProcess process)>{
         'a sign-out': (process) => process.auth.logout(),

@@ -720,8 +720,6 @@ final class AuthService {
         : _container
               .read(accountAdditionOriginProvider.notifier)
               .stillInProgress();
-    // Finishing an earlier sign-out moves these two itself.
-    final signOutFinished = await _manager.finishUnfinishedSignOut();
     final revocations = storage.sessionRevocationRevision;
     final configs = storage.serverConfigRevision;
     bool accountUnchanged() =>
@@ -760,9 +758,15 @@ final class AuthService {
       );
     }
 
+    // An earlier sign-out still unfinished (the window's begin could not
+    // finish it) holds every proxy cookie back: the server is asked without
+    // any, and a sign-in that needs one is refused.
+    final held = _manager.signOutUnfinished;
+    final server = held ? _withoutProxyCookies(active) : active;
+    final cookies = held ? const <String, String>{} : params.cookies;
     final outcome = await prevalidateProxySession(
-      serverConfig: active,
-      capture: ProxyAuthCapture(cookies: params.cookies, token: params.token),
+      serverConfig: server,
+      capture: ProxyAuthCapture(cookies: cookies, token: params.token),
       workerManager: _container.read(workerManagerProvider),
     );
     if (outcome is! ProxySessionRejected &&
@@ -772,6 +776,15 @@ final class AuthService {
     }
 
     switch (outcome) {
+      // From 0.14.2 a session signed in to in a browser stays the browser's:
+      // only the proxy's cookie is kept, and the server's own page signs in.
+      case ProxySessionAuthenticated(:final backendConfig) ||
+              ProxySessionNeedsSignIn(:final backendConfig)
+          when backendConfig.hasAppSessions:
+        await _keepProxyCookie(
+          withFreshProxyCookies(server, cookies),
+          unchanged,
+        );
       case ProxySessionAuthenticated(
         :final serverConfig,
         :final token,
@@ -794,12 +807,13 @@ final class AuthService {
         // The proxy let us through but Open WebUI still wants credentials.
         // Not an error: the UI shows its sign-in form next, whose requests
         // pass the proxy too -- so the cookie the window captured stays on
-        // the account, as the phone's sign-in page carries it on. Not sent
-        // while an earlier sign-out is unfinished: the form could only fail.
-        if (!signOutFinished) {
-          throw _webSignInError(OpenWebUiWebSignInFailure.signOutUnfinished);
-        }
+        // the account, as the phone's sign-in page carries it on.
         await _keepProxyCookie(serverConfig, unchanged);
+      case ProxySessionRejected(:final failure)
+          when held &&
+              (failure == ProxySessionFailure.serverUnreachable ||
+                  failure == ProxySessionFailure.notOpenWebUi):
+        throw _webSignInError(OpenWebUiWebSignInFailure.signOutUnfinished);
       case ProxySessionRejected(:final failure):
         throw RpcError(
           code: switch (failure) {
@@ -901,12 +915,14 @@ final class AuthService {
           OpenWebUiWebSignInFailure.signOutUnfinished ||
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
-        args: <String, String>{
-          // `refused` until the window signs in at the proxy first, as the
-          // phone's page does (docs/parity/desktop.md).
-          'reason': failure == OpenWebUiWebSignInFailure.proxySignInRequired
-              ? OpenWebUiWebSignInFailure.refused.name
-              : failure.name,
+        args: <String, String>{'reason': failure.name},
+      );
+
+  static ServerConfig _withoutProxyCookies(ServerConfig config) =>
+      config.copyWith(
+        customHeaders: {
+          for (final header in config.customHeaders.entries)
+            if (!isCapturedSessionHeader(header.key)) header.key: header.value,
         },
       );
 

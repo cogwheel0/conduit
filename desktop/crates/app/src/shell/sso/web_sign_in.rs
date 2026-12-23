@@ -163,22 +163,27 @@ fn host_is_ascii(url: &str) -> bool {
 pub enum SsoPath {
     /// The server's own page (Open WebUI 0.14.2 and later).
     ServerPage(WebSignInStarted),
-    /// The server has no sign-in for apps there (before 0.14.2): the window
-    /// that reads its session as before.
+    /// The server has no sign-in for apps there (before 0.14.2), or the
+    /// sign-in proxy in front of it turned the request away: the window that
+    /// reads the session, the proxy's included.
     ReadsSession,
     /// No window: the begin was refused, for the reason it gives.
     Refused(RpcError),
 }
 
-/// [`SsoPath`] from `auth.beginWebSignIn`'s answer. Only the daemon's
+/// [`SsoPath`] from `auth.beginWebSignIn`'s answer. The daemon's
 /// "unsupported" (a server that said a version before 0.14.2, or that has no
-/// such route) keeps the earlier window: any other refusal is told as is.
+/// such route) keeps the earlier window, and "proxySignInRequired" opens it
+/// for the proxy's own page: any other refusal is told as is.
 pub fn sso_path(begun: Result<WebSignInStarted, RpcError>) -> SsoPath {
     match begun {
         Ok(started) => SsoPath::ServerPage(started),
         Err(e)
             if e.code == ErrorCode::SignInFailed
-                && e.args.get("reason").map(String::as_str) == Some("unsupported") =>
+                && matches!(
+                    e.args.get("reason").map(String::as_str),
+                    Some("unsupported" | "proxySignInRequired")
+                ) =>
         {
             SsoPath::ReadsSession
         }
@@ -437,21 +442,24 @@ mod tests {
     }
 
     #[test]
-    fn only_a_server_without_the_sign_in_keeps_the_earlier_window() {
+    fn the_earlier_window_opens_for_an_older_server_or_its_proxy_only() {
         let started = WebSignInStarted {
             approval_url: "https://chat.example/auth/sessions/abc".into(),
             callback_prefix: "http://127.0.0.1:50123".into(),
         };
         assert_eq!(sso_path(Ok(started.clone())), SsoPath::ServerPage(started));
-        assert_eq!(
-            sso_path(Err(refused(ErrorCode::SignInFailed, Some("unsupported")))),
-            SsoPath::ReadsSession
-        );
+        for reason in ["unsupported", "proxySignInRequired"] {
+            assert_eq!(
+                sso_path(Err(refused(ErrorCode::SignInFailed, Some(reason)))),
+                SsoPath::ReadsSession
+            );
+        }
         // Refusals of the sign-in itself, and a server not reached: no
         // window that could not sign in either.
         for e in [
             refused(ErrorCode::SignInDisabled, Some("disabled")),
             refused(ErrorCode::SignInFailed, Some("refused")),
+            refused(ErrorCode::SignInFailed, Some("signOutUnfinished")),
             refused(ErrorCode::SessionExpired, Some("superseded")),
             refused(ErrorCode::ConnectionFailed, None),
         ] {

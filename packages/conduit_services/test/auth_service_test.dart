@@ -508,7 +508,7 @@ void main() {
       ).throws<RpcError>(
         (e) => e
           ..has((e) => e.code, 'code').equals(ConduitErrorCodes.signInFailed)
-          ..has((e) => e.args, 'args').deepEquals({'reason': 'refused'}),
+          ..has((e) => e.args, 'args').deepEquals({'reason': 'proxySignInRequired'}),
       );
     });
   }

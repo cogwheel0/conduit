@@ -173,11 +173,12 @@ class _OpenWebUiWebSignInPageState
     });
     // A fresh store: the sign-in is always the user's own, now.
     if (!isWebViewSupported) return _fail(null);
-    final ready =
-        await WebViewCookieHelper.ensurePendingLogoutDataCleared() &&
-        await _wipeStore();
+    final cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared();
     if (!mounted || attempt != _attempt) return;
-    if (!ready) return _fail(OpenWebUiWebSignInFailure.signOutUnfinished);
+    if (!cleared) return _fail(OpenWebUiWebSignInFailure.signOutUnfinished);
+    final wiped = await _wipeStore();
+    if (!mounted || attempt != _attempt) return;
+    if (!wiped) return _fail(null);
     // The request begun and not yet shown: ended on every way out but one,
     // the web view showing it ([_started] then ends it when left).
     String? begun;

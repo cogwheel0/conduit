@@ -185,21 +185,30 @@ void main() {
     check(rig.webViewsBuilt).isGreaterThan(0);
   });
 
-  testWidgets('what an earlier sign-in left in the store cannot be cleared: it '
-      'says so, asks nothing of the server, and Retry goes on once it can',
-      (tester) async {
-    final (rig, opened) = await open(
-      tester,
-      given: (rig) => rig.storeStays = true,
-    );
-    await wait(tester);
-    final l10n = AppLocalizations.of(tester.element(find.text('Retry')))!;
-    expect(find.text(l10n.earlierSignInNotCleared), findsOneWidget);
-    check(rig.clientCookies).isEmpty();
+  for (final owed in [true, false]) {
+    testWidgets('${owed ? 'what an earlier sign-in left' : 'its own store'} '
+        'cannot be cleared: it says ${owed ? 'so' : 'the sign-in did not '
+        'finish'}, asks nothing of the server, and Retry goes on once it '
+        'can', (tester) async {
+      final (rig, opened) = await open(
+        tester,
+        given: (rig) {
+          rig.storeStays = true;
+          if (owed) rig.oweClear();
+        },
+      );
+      await wait(tester);
+      final l10n = AppLocalizations.of(tester.element(find.text('Retry')))!;
+      expect(
+        find.text(owed ? l10n.earlierSignInNotCleared : l10n.webSignInNotFinished),
+        findsOneWidget,
+      );
+      check(rig.clientCookies).isEmpty();
 
-    rig.storeStays = false;
-    await tester.tap(find.text('Retry'));
-    await wait(tester);
-    check(opened).length.equals(1);
-  });
+      rig.storeStays = false;
+      await tester.tap(find.text('Retry'));
+      await wait(tester);
+      check(opened).length.equals(1);
+    });
+  }
 }
