@@ -24,7 +24,7 @@ It sends a notification when:
 | Someone replies in a channel thread | As in Open WebUI's own notifications: the author of the message the reply quotes, or else of the message the thread is under, and anyone it mentions. Only members, and in standard channels only those who still have read access. Model replies don't notify. Version 1.1.0 or newer of the function. |
 | A scheduled task finishes | The task's owner, on devices where they turned on that account's scheduled tasks (off until they do), whoever ran it. Version 1.2.0 or newer of the function. |
 | A scheduled task fails | The same people, under the same switch. The notification names the task and says it failed; the error stays on the server. Version 1.4.0 or newer of the function. |
-| A calendar event's alert comes due | The event's owner, as Open WebUI's own alert, on devices where Calendar Reminders are on for that account. Only the title and start are sent. If the push endpoint fails for a moment, it is tried again for up to about 8 minutes, but not after the event has begun, except for up to a minute (version 1.5.3). Version 1.5.0 or newer of the function. |
+| A calendar event's alert comes due | The event's owner, as Open WebUI's own alert, on devices where Calendar Reminders are on for that account. Only the title and start are sent. If the push endpoint fails for a moment, it is tried again for about 8 minutes (at most 14, if each try uses up its minute), but not after the event has begun, except for up to a minute (version 1.5.3). Version 1.5.0 or newer of the function. |
 
 An account archived on Open WebUI 0.14.1 gets none of them from then on, read
 again as each notification leaves (one already sent is not recalled): version

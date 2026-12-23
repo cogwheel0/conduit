@@ -2312,14 +2312,14 @@ def test_only_the_test_a_device_asked_for_last_is_recorded(world, fn, older, rec
         world.gate = first
         await handle(fn, **valves_updated())
         await posts(world, 1)
+        before = set(fn._tasks)
         # Asked again while the first is still out; this one is answered first.
         phone.entry["test"] = {"nonce": "nonce-0002", "at": now}
         world.subscribe("u1", phone)
         world.gate = None
         world.responses[phone.endpoint] = 403
         await handle(fn, **valves_updated())
-        while len(fn._tasks) > 1:
-            await asyncio.sleep(0.1)
+        await asyncio.gather(*set(fn._tasks) - before)
         world.responses[phone.endpoint] = older
         first.set()
         await fn._wait_idle()
@@ -2341,13 +2341,13 @@ def test_nothing_replaces_why_a_test_removed_its_device(world, fn, late):
         world.gate = first
         await handle(fn, **(valves_updated() if late == "an older test" else finished()))
         await posts(world, 1)
+        before = set(fn._tasks)
         phone.entry["test"] = {"nonce": "nonce-0002", "at": now}
         world.subscribe("u1", phone)
         world.gate = None
         world.responses[phone.endpoint] = 410
         await handle(fn, **valves_updated())
-        while len(fn._tasks) > 1:
-            await asyncio.sleep(0.1)
+        await asyncio.gather(*set(fn._tasks) - before)
         world.responses[phone.endpoint] = 503
         first.set()
         await fn._wait_idle()
@@ -2372,6 +2372,21 @@ def test_a_device_registered_again_has_its_own_test_result(world, fn):
         dispatch(fn, **valves_updated())
         status = world.status("u1")[phone.sid]
         assert (status["err"], status["nonce"]) == (err, nonce)
+
+
+@pytest.mark.parametrize("earlier", [410, 201])
+def test_a_malformed_registration_says_so_after_an_earlier_test(world, fn, earlier):
+    now = int(time.time())
+    phone = Device(test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone)
+    world.responses[phone.endpoint] = earlier
+    dispatch(fn, **valves_updated())
+    phone.entry.update(p256dh="short", test={"nonce": "nonce-0002", "at": now})
+    world.subscribe("u1", phone, status=world.status("u1"))
+    dispatch(fn, **valves_updated())
+    status = world.status("u1")[phone.sid]
+    # Conduit reads a result with another test's nonce as none at all.
+    assert status["err"] == "invalid" and "nonce" not in status
 
 
 def test_a_test_held_back_as_its_device_went_says_so(world, fn):
