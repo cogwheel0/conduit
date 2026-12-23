@@ -1095,10 +1095,8 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
       shown = conversations.showConversationUnread(conversationId);
       conversations.refreshFolderConversations();
       await _inReadStateOrder(
-        ref,
         db,
-        api,
-        (client) => client.markConversationUnread(rawId),
+        () => _readStateClient(ref, db, api).markConversationUnread(rawId),
       );
       refused = false;
     } catch (e) {
@@ -1144,20 +1142,16 @@ Future<void> markConversationUnread(dynamic ref, String conversationId) async {
 final _readStateWrites = Expando<Future<void>>('readStateWrites');
 
 Future<T> _inReadStateOrder<T>(
-  dynamic ref,
   AppDatabase account,
-  ApiService pressed,
-  Future<T> Function(ApiService client) write,
+  Future<T> Function() write,
 ) {
   final before = _readStateWrites[account] ?? Future<void>.value();
-  final run = before.then(
-    (_) => write(_readStateClient(ref, account, pressed)),
-  );
+  final run = before.then((_) => write());
   _readStateWrites[account] = run.then<void>((_) {}, onError: (_) {});
   return run;
 }
 
-/// The client a read-state write goes out on when its turn comes: the one
+/// The client a mark of unread goes out on when its turn comes: the one
 /// it was pressed on, or, once the provider has retired that one (it closes
 /// a replaced client to new requests), the account's current one. With the
 /// account gone by then, the write fails as a refused one does.

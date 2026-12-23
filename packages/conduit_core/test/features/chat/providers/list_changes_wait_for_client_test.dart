@@ -8,9 +8,12 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiNotConnectedException;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -48,6 +51,9 @@ final class _Api extends ApiService {
   }
 
   void Function()? whileDeleting;
+
+  @override
+  Future<void> markAllConversationsRead() async => sent.add('mark all read');
 
   @override
   Future<void> pinConversation(String id, bool pinned) async =>
@@ -153,6 +159,8 @@ void main() {
   late _Api rebuilt;
   late _Api? client;
   late Object session;
+  late User? user;
+  late AppDatabase onDevice;
   late Completer<ServerConfig?> configRead;
   late AppDatabase Function() openDatabase;
   late ProviderContainer container;
@@ -166,6 +174,9 @@ void main() {
     addTearDown(rebuilt.dispose);
     client = asked;
     session = Object();
+    user = null;
+    onDevice = AppDatabase(NativeDatabase.memory());
+    addTearDown(onDevice.close);
     configRead = Completer()..complete(_server);
     openDatabase = () => db;
     _HeldFolders.held = null;
@@ -189,7 +200,8 @@ void main() {
         activeServerProvider.overrideWith((ref) => configRead.future),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
         isAuthenticatedProvider2.overrideWithValue(true),
-        currentUserProvider2.overrideWithValue(null),
+        currentUserProvider2.overrideWith((ref) => user),
+        directLocalDatabaseProvider.overrideWithValue(onDevice),
         foldersAvailableProvider.overrideWith(
           (ref) => ref.watch(apiServiceProvider) != null,
         ),
@@ -598,5 +610,98 @@ void main() {
 
       check(await db.chatsDao.getChat('chat')).isNotNull();
     });
+  });
+
+  group('Mark All as Read', () {
+    setUp(() async {
+      user = const User(
+        id: 'me',
+        username: 'me',
+        email: 'me@example.test',
+        role: 'user',
+      );
+      container.invalidate(currentUserProvider2);
+      for (final store in [db, onDevice]) {
+        await store.chatsDao.upsertEnvelopeStub(
+          id: 'chat',
+          title: 'Chat',
+          createdAt: 1,
+          updatedAt: 50,
+        );
+      }
+    });
+
+    Future<bool> read(AppDatabase store) async =>
+        (await store.chatsDao.getChat('chat'))!.lastReadAt == 50;
+
+    void loseClient() {
+      configRead = Completer();
+      container.invalidate(activeServerProvider);
+      setClient(null);
+    }
+
+    test("waits for the connection made again, and reads the account's chats "
+        'through it', () async {
+      loseClient();
+
+      final marking = markAllConversationsRead(container);
+      await pumpEventQueue();
+      check(await read(onDevice)).isFalse();
+      setClient(rebuilt);
+      configRead.complete(_server);
+      await marking;
+
+      check(rebuilt.sent).deepEquals(['mark all read']);
+      check((await read(db), await read(onDevice))).equals((true, false));
+    });
+
+    for (final (state, then, refused) in [
+      (
+        'whose connection does not come back',
+        () {},
+        (Subject<Future<void>> it) =>
+            it.throws<OpenWebUiNotConnectedException>(),
+      ),
+      (
+        'another took over from meanwhile',
+        () {
+          changeAccount();
+          setClient(rebuilt);
+        },
+        (Subject<Future<void>> it) =>
+            it.throws<OpenWebUiAccountChangedException>(),
+      ),
+    ]) {
+      test('fails for an account $state, with nothing marked', () async {
+        loseClient();
+
+        final marking = refused(check(markAllConversationsRead(container)));
+        await pumpEventQueue();
+        then();
+        configRead.complete(_server);
+        await marking;
+
+        check([...asked.sent, ...rebuilt.sent]).isEmpty();
+        check((await read(db), await read(onDevice))).equals((false, false));
+      });
+    }
+
+    for (final known in [true, false]) {
+      test('with no account, ${known ? '' : 'though that is still being read, '}'
+          'reads the chats on this device', () async {
+        configRead = Completer()..complete(null);
+        container.invalidate(activeServerProvider);
+        setClient(null);
+        await container.read(activeServerProvider.future);
+        if (!known) loseClient();
+
+        final marking = markAllConversationsRead(container);
+        await pumpEventQueue();
+        if (!known) configRead.complete(null);
+        await marking;
+
+        check((await read(db), await read(onDevice))).equals((false, true));
+      });
+    }
   });
 }

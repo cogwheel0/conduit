@@ -556,6 +556,24 @@ void main() {
     }
   }
 
+  test('a Mark All as Read whose connection does not come back is refused, to '
+      'be tried again', () async {
+    loseClient();
+    final refused = expectLater(
+      chats.markAllRead(),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.connectionFailed)
+            .having((e) => e.retryable, 'retryable', isTrue),
+      ),
+    );
+    await pumpEventQueue();
+    configRead.complete(asked.serverConfig);
+    await refused;
+
+    expect(asked.toggles, isEmpty);
+  });
+
   for (final (name, change) in changes) {
     test('the $name waiting for a client is not sent as an account that takes '
         'over meanwhile', () async {

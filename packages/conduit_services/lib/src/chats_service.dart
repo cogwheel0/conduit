@@ -2651,7 +2651,14 @@ final class ChatsService {
   /// Asked twice, both run: each write only raises a read.
   Future<ChatList> markAllRead() async {
     try {
-      await markAllConversationsRead(_container);
+      await _asSession(
+        'the chats were marked read',
+        () => markAllConversationsRead(_container),
+      );
+    } on RpcError catch (error) {
+      throw error.copyWith(
+        retryable: error.code == ConduitErrorCodes.connectionFailed,
+      );
     } on Object catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.serverError,
