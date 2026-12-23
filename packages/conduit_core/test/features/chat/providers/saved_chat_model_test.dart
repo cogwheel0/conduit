@@ -776,9 +776,13 @@ void main() {
     durableSend(app.container, 'Hello', null).ignore();
     await pumpEventQueue();
     check(app.container.read(activeConversationProvider)).isNotNull();
-    check(app.container.read(toolSignInNoticesProvider)).deepEquals([
-      'Ferry desk',
-    ]);
+    // Waiting to go, it names the tool its model has on, though that is off
+    // for want of a sign-in: whether it goes is settled as the request does.
+    final db = app.container.read(appDatabaseProvider)!;
+    final waiting = await db.select(db.outboxOps).get();
+    check(
+      waiting.where((op) => op.payload.contains('server:mcp:ferry')),
+    ).length.equals(1);
 
     app.models.show([...listed]);
     await pumpEventQueue();
@@ -830,6 +834,9 @@ void main() {
     chat.finishStreamingMessage('a2');
     await pumpEventQueue();
     check(reads()).equals(2);
+    // Continued, the same answer meets it again.
+    chat.appendStatusUpdate('a2', failed);
+    check(reads()).equals(3);
 
     // Another status says nothing of a sign-in.
     chat.addMessage(
@@ -838,7 +845,7 @@ void main() {
         statuses: const [ChatStatusUpdate(action: 'web_search', done: true)],
       ),
     );
-    check(reads()).equals(2);
+    check(reads()).equals(3);
   });
 
   test('a file attached while a Direct model of the chat is looked up stays '

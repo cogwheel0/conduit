@@ -10448,5 +10448,21 @@
   "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale.",
   "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
   "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
-  "toolSignInEnded": "Twoje logowanie do {tool} wygasło. Włącz narzędzie, aby zalogować się ponownie."
+  "@toolSignInMessageSentWithout": {
+    "description": "Notice in a chat, once: the chat's model has this tool on, but the user isn't signed in to it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "toolSignInEnded": "Twoje logowanie do {tool} wygasło. Włącz narzędzie, aby zalogować się ponownie.",
+  "@toolSignInEnded": {
+    "description": "Notice in a chat: the user's sign-in to a tool that was on has ended, so it was switched off. Switching it on opens its sign-in page.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -1,7 +1,7 @@
 {
-  "id": "weather",
-  "name": "Weather",
-  "description": "Current conditions for a city",
+  "id": "server:mcp:ferry",
+  "name": "Ferry desk",
+  "description": "Timetables and tickets",
   "device": false,
-  "needsSignIn": false
+  "needsSignIn": true
 }

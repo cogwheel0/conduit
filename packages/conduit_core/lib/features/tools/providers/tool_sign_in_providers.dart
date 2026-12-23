@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
@@ -14,8 +15,8 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 /// Signs the user in to a tool that wants a sign-in of their own. One at a
-/// time: its state is the callback the one waiting is for, null when none
-/// is. A page closes when its own is no longer there.
+/// time: its state is the attempt waiting, null when none is. A page closes
+/// when its own is no longer there.
 final toolSignInProvider = NotifierProvider<ToolSignIns, String?>(
   ToolSignIns.new,
 );
@@ -47,8 +48,11 @@ class ToolSignIns extends Notifier<String?> {
   }
 
   /// Asks the server for [toolId]'s sign-in, and answers the page to show
-  /// and the callback to catch. Replaces one still waiting.
-  Future<({Uri signInUrl, String callback})> begin(String toolId) async {
+  /// and the callback to catch. Replaces one still waiting, which can come
+  /// back to the same callback: only its [cancel]'s attempt is its own.
+  Future<({String attempt, Uri signInUrl, String callback})> begin(
+    String toolId,
+  ) async {
     final turn = ++_turn;
     _end();
     final serverId = toolSignInServerId(toolId);
@@ -91,9 +95,13 @@ class ToolSignIns extends Notifier<String?> {
       owner: owner,
       auth: auth,
     );
-    state = start.callback;
+    final attempt = state = const Uuid().v4();
     DebugLogger.auth('tool-sign-in-started', scope: 'tools/sign-in');
-    return (signInUrl: start.signInUrl, callback: start.callback);
+    return (
+      attempt: attempt,
+      signInUrl: start.signInUrl,
+      callback: start.callback,
+    );
   }
 
   /// Hands the server [callbackUrl], the navigation the page caught, and
@@ -150,9 +158,9 @@ class ToolSignIns extends Notifier<String?> {
     return tool;
   }
 
-  /// Ends the sign-in waiting for [callback]; true when there was one.
-  bool cancel(String callback) {
-    if (state != callback) return false;
+  /// Ends [attempt]; true when it was the one waiting.
+  bool cancel(String attempt) {
+    if (state != attempt) return false;
     _turn++;
     _end();
     return true;

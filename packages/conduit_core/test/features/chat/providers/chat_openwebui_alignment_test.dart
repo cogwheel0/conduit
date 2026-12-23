@@ -48,9 +48,6 @@ void main() {
       final toolIds = toolIdsForRequestForTest(container, selected);
 
       check(toolIds).deepEquals(const ['calculator', 'search']);
-      check(container.read(toolSignInNoticesProvider)).deepEquals([
-        'Ferry desk',
-      ]);
 
       // Where the UI can't say so, the server still gets to.
       final silent = ProviderContainer(
@@ -64,7 +61,6 @@ void main() {
       check(
         toolIdsForRequestForTest(silent, selected),
       ).deepEquals(const ['calculator', 'server:mcp:ferry', 'search']);
-      check(silent.read(toolSignInNoticesProvider)).isEmpty();
     });
 
     test(

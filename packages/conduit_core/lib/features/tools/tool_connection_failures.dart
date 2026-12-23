@@ -7,9 +7,10 @@ import 'package:conduit_core/models/chat_message.dart';
 /// It goes by a chat's messages, where the status ends up however it came:
 /// as the answer streams, with a finished copy, or in a chat opened later.
 final class ToolConnectionFailures {
-  final _found = <String>{};
+  /// How many each answer held: one that is continued keeps its id.
+  final _found = <String, int>{};
 
-  /// Whether [next] holds such an answer not found before.
+  /// Whether [next] holds such a status not found before.
   bool newIn(List<ChatMessage>? previous, List<ChatMessage> next) {
     var any = false;
     for (var i = 0; i < next.length; i++) {
@@ -19,10 +20,12 @@ final class ToolConnectionFailures {
           identical(previous[i], message)) {
         continue;
       }
-      if (message.statusHistory.any(
-        (status) => status.action == 'tool_connection',
-      )) {
-        any = _found.add(message.id) || any;
+      final failures = message.statusHistory
+          .where((status) => status.action == 'tool_connection')
+          .length;
+      if (failures > (_found[message.id] ?? 0)) {
+        _found[message.id] = failures;
+        any = true;
       }
     }
     return any;

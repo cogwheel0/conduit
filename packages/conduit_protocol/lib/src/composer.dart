@@ -37,6 +37,36 @@ abstract class ToolSignInStart with _$ToolSignInStart {
       _$ToolSignInStartFromJson(json);
 }
 
+/// Reply to `composer.beginToolSignIn`.
+@freezed
+abstract class ToolSignInStarted with _$ToolSignInStarted {
+  const factory ToolSignInStarted({
+    /// This sign-in's own name, for `composer.cancelToolSignIn`: another to
+    /// the same tool has the same [callbackPrefix].
+    required String attemptId,
+
+    /// The first page of the tool's own sign-in site.
+    required String approvalUrl,
+
+    /// The address whose navigation the window catches instead of loading
+    /// it, its query aside.
+    required String callbackPrefix,
+  }) = _ToolSignInStarted;
+
+  factory ToolSignInStarted.fromJson(Map<String, dynamic> json) =>
+      _$ToolSignInStartedFromJson(json);
+}
+
+/// Params for `composer.cancelToolSignIn`.
+@freezed
+abstract class ToolSignInCancel with _$ToolSignInCancel {
+  const factory ToolSignInCancel({required String attemptId}) =
+      _ToolSignInCancel;
+
+  factory ToolSignInCancel.fromJson(Map<String, dynamic> json) =>
+      _$ToolSignInCancelFromJson(json);
+}
+
 /// Params for `composer.setTemporary`: the app composer's temporary chat
 /// switch turned [on] or off.
 @freezed

@@ -1383,17 +1383,9 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'toolSummary': r'''
 {
-  "id": "weather",
-  "name": "Weather",
-  "description": "Current conditions for a city",
-  "device": false,
-  "needsSignIn": false
-}''',
-
-  'toolSummaryNeedsSignIn': r'''
-{
   "id": "server:mcp:ferry",
   "name": "Ferry desk",
+  "description": "Timetables and tickets",
   "device": false,
   "needsSignIn": true
 }''',
@@ -1401,6 +1393,18 @@ const Map<String, String> protocolGoldens = <String, String>{
   'toolSignInStart': r'''
 {
   "toolId": "server:mcp:ferry"
+}''',
+
+  'toolSignInStarted': r'''
+{
+  "attemptId": "a1",
+  "approvalUrl": "https://login.example/authorize?state=s",
+  "callbackPrefix": "https://chat.example/oauth/clients/mcp:ferry/callback"
+}''',
+
+  'toolSignInCancel': r'''
+{
+  "attemptId": "a1"
 }''',
 
   'toolSummaryDevice': r'''

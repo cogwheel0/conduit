@@ -29,6 +29,9 @@ final class _Server implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   bool signedIn = false;
   Future<void>? hold;
+
+  /// A request came while [hold] was on.
+  final arrived = Completer<void>();
   ResponseBody Function() authorize = () => redirect(signIn());
   ResponseBody Function()? callback;
 
@@ -75,7 +78,10 @@ final class _Server implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
-    await hold;
+    if (hold case final hold?) {
+      if (!arrived.isCompleted) arrived.complete();
+      await hold;
+    }
     final path = options.uri.path;
     if (path.endsWith('/authorize')) return authorize();
     if (path.endsWith('/callback')) {
@@ -332,7 +338,7 @@ void main() {
       final held = Completer<void>();
       server.hold = held.future;
       final beginning = failure(signIns().begin(_ferry));
-      await Future<void>.delayed(Duration.zero);
+      await server.arrived.future;
       container.read(_epoch.notifier).change();
       held.complete();
       check(await beginning).equals(ToolSignInFailure.superseded);
@@ -344,16 +350,27 @@ void main() {
       final held = Completer<void>();
       server.hold = held.future;
       final first = failure(signIns().begin(_ferry));
-      await Future<void>.delayed(Duration.zero);
+      await server.arrived.future;
       final second = signIns().begin(_ferry);
       held.complete();
       check(await first).equals(ToolSignInFailure.expired);
       final started = await second;
-      check(signIns().cancel(started.callback)).isTrue();
-      check(signIns().cancel(started.callback)).isFalse();
+      check(signIns().cancel(started.attempt)).isTrue();
+      check(signIns().cancel(started.attempt)).isFalse();
       check(
         await failure(signIns().complete(answer())),
       ).equals(ToolSignInFailure.expired);
+    });
+
+    test('replaced by another to the same tool, can\'t end it', () async {
+      final first = await signIns().begin(_ferry);
+      final second = await signIns().begin(_ferry);
+      // The server gives both the same address to come back to.
+      check(second.callback).equals(first.callback);
+
+      check(signIns().cancel(first.attempt)).isFalse();
+      check(container.read(toolSignInProvider)).equals(second.attempt);
+      check(await failure(signIns().complete(answer()))).isNull();
     });
 
     test('is refused when the server can\'t start it, or names an address no '

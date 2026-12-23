@@ -47,6 +47,8 @@ import 'package:conduit_core/models/model_controls.dart'
 import 'package:conduit_core/features/integrations/personal_connection_display.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show tailscaleRefusalIn;
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tools/tool_sign_in.dart'
@@ -60,6 +62,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/features/tether/tether_offers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -99,10 +102,11 @@ final class ComposerService {
   );
 
   /// `composer.beginToolSignIn`.
-  Future<WebSignInStarted> beginToolSignIn(ToolSignInStart request) =>
+  Future<ToolSignInStarted> beginToolSignIn(ToolSignInStart request) =>
       _toolSignIn((signIns) async {
         final started = await signIns.begin(request.toolId);
-        return WebSignInStarted(
+        return ToolSignInStarted(
+          attemptId: started.attempt,
           approvalUrl: started.signInUrl.toString(),
           callbackPrefix: started.callback,
         );
@@ -116,10 +120,10 @@ final class ComposerService {
       );
 
   /// `composer.cancelToolSignIn`.
-  CancelledResult cancelToolSignIn(WebSignInCancel request) => CancelledResult(
+  CancelledResult cancelToolSignIn(ToolSignInCancel request) => CancelledResult(
     cancelled: _container
         .read(toolSignInProvider.notifier)
-        .cancel(request.callbackPrefix),
+        .cancel(request.attemptId),
   );
 
   Future<T> _toolSignIn<T>(Future<T> Function(ToolSignIns signIns) run) async {
@@ -131,6 +135,14 @@ final class ComposerService {
             ? ConduitErrorCodes.sessionExpired
             : ConduitErrorCodes.signInFailed,
         args: <String, String>{'reason': error.failure.name},
+      );
+    } on DioException catch (error) {
+      // Tailscale's own refusal is said as any refused call's is.
+      if (tailscaleRefusalIn(error) != null) rethrow;
+      throw RpcError(
+        code: error.response?.statusCode == 401
+            ? ConduitErrorCodes.sessionExpired
+            : ConduitErrorCodes.connectionFailed,
       );
     }
   }

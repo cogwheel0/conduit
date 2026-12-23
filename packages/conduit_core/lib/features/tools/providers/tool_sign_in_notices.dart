@@ -1,9 +1,8 @@
+import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart';
 
-import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
-import 'package:conduit_core/providers/chat_picks_session.dart';
 
 /// Whether a message goes out without a tool the user is not signed in to.
 /// False in a host whose UI cannot say so yet: the server is sent the tool
@@ -23,47 +22,55 @@ class ToolsLeftOff extends Notifier<List<Tool>> {
   void set(List<Tool> tools) => state = List.unmodifiable(tools);
 }
 
-/// The names of the tools a message went out without, for the chat to say;
-/// it clears them as it does.
-final toolSignInNoticesProvider =
-    NotifierProvider<ToolSignInNotices, List<String>>(ToolSignInNotices.new);
+/// A tool the server was sent a message in [chatId] without.
+@immutable
+final class ToolSignInNotice {
+  const ToolSignInNotice(this.chatId, this.toolName);
 
-class ToolSignInNotices extends Notifier<List<String>> {
-  /// Each tool a chat was told of, by the chat: its saved id once it has
-  /// one, and what the user's picks in it belong to until then.
-  final _told = <(Object chat, String toolId)>{};
+  final String chatId;
+  final String toolName;
+}
+
+/// What the chats have yet to say. Each says its own once it is open
+/// ([openChatToolSignInNoticesProvider]), whichever was on screen as its
+/// message went.
+final toolSignInNoticesProvider =
+    NotifierProvider<ToolSignInNotices, List<ToolSignInNotice>>(
+      ToolSignInNotices.new,
+    );
+
+class ToolSignInNotices extends Notifier<List<ToolSignInNotice>> {
+  final _told = <(String chatId, String toolId)>{};
 
   @override
-  List<String> build() => const <String>[];
+  List<ToolSignInNotice> build() => const <ToolSignInNotice>[];
 
-  /// A message with [selected] tools goes out without those the user is not
-  /// signed in to, [toolsLeftOffProvider]'s included: said once per chat for
-  /// each.
-  void messageSent(Iterable<String> selected) {
-    if (!ref.read(leavesOutSignedOutToolsProvider)) return;
-    final left = {
-      for (final tool in ref.read(toolsLeftOffProvider)) tool.id: tool,
-      for (final tool in ref.read(toolsListProvider).value ?? const <Tool>[])
-        if (tool.needsSignIn && selected.contains(tool.id)) tool.id: tool,
-    };
+  /// The server took a message of [chatId] without [tools]: said once per
+  /// chat for each.
+  void sentWithout(String chatId, Iterable<Tool> tools) {
     // Set at once: the chat shows, and clears, what it hears of.
-    final names = [
-      for (final tool in left.values)
-        if (_note(tool)) tool.name,
+    final notices = [
+      for (final tool in tools)
+        if (_told.add((chatId, tool.id))) ToolSignInNotice(chatId, tool.name),
     ];
-    if (names.isNotEmpty) state = [...state, ...names];
+    if (notices.isNotEmpty) state = [...state, ...notices];
   }
 
-  /// Whether the open chat had not been told of [tool] yet.
-  bool _note(Tool tool) {
-    final chats = <Object>[
-      ref.read(chatPicksSessionProvider),
-      ?ref.read(activeConversationProvider)?.id,
+  /// The open chat has said its own.
+  void said() {
+    final open = ref.read(activeConversationProvider)?.id;
+    state = [
+      for (final notice in state)
+        if (notice.chatId != open) notice,
     ];
-    final known = chats.any((chat) => _told.contains((chat, tool.id)));
-    _told.addAll([for (final chat in chats) (chat, tool.id)]);
-    return !known;
   }
-
-  void clear() => state = const <String>[];
 }
+
+/// The names of the tools the open chat has yet to say it was sent without.
+final openChatToolSignInNoticesProvider = Provider<List<String>>((ref) {
+  final open = ref.watch(activeConversationProvider.select((chat) => chat?.id));
+  return [
+    for (final notice in ref.watch(toolSignInNoticesProvider))
+      if (notice.chatId == open) notice.toolName,
+  ];
+});

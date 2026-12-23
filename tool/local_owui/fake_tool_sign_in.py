@@ -225,7 +225,8 @@ button, a {{ box-sizing: border-box; display: block; font: inherit; margin: .75r
 
     def _back(self, request, answer):
         query = urllib.parse.urlencode({**answer, 'state': request['state']})
-        self._send(302, headers={'Location': f"{request['redirect_uri']}?{query}"})
+        back = request['redirect_uri']
+        self._send(302, headers={'Location': f"{back}{'&' if '?' in back else '?'}{query}"})
 
     def _register(self, raw):
         try:

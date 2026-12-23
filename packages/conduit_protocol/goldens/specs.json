@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-387eb9ca42e2",
+  "protocolVersion": "wire-051c3d7648ed",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -925,7 +925,7 @@
     {
       "name": "composer.beginToolSignIn",
       "params": "ToolSignInStart",
-      "result": "WebSignInStarted"
+      "result": "ToolSignInStarted"
     },
     {
       "name": "composer.completeToolSignIn",
@@ -934,7 +934,7 @@
     },
     {
       "name": "composer.cancelToolSignIn",
-      "params": "WebSignInCancel",
+      "params": "ToolSignInCancel",
       "result": "CancelledResult"
     },
     {

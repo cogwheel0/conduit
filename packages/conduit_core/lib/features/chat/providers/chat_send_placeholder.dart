@@ -647,11 +647,10 @@ Future<void> durableSend(
       : null;
   admissionApi?.beginSend(assistantMessageId);
   onAssistantPlaceholderCreated?.call(sendHandle);
-  ref.read(toolSignInNoticesProvider.notifier).messageSent(toolIds ?? const <String>[]);
 
   final chatLocks = ref.read(chatLocksProvider);
   final attachmentList = attachments ?? const <String>[];
-  final toolIdList = toolIds ?? const <String>[];
+  final toolIdList = _toolsToAdmit(ref, toolIds);
   final databaseLease = ref.read(databaseManagerProvider).tryAcquireLease(db);
   final capturedSyncEngine = ref.read(syncEngineProvider.notifier);
   final durableContextOwner = captureOpenWebUiCompletionOwner(

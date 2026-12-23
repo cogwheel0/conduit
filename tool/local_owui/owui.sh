@@ -688,6 +688,8 @@ tool_sign_in_command() {
         pid_record "$STATE/fake_tool_sign_in.pid" $!
         wait_listening 'tools that need a sign-in' "$TOOL_PORT" || exit 1
         pid_refresh "$STATE/fake_tool_sign_in.pid"
+        # It knows none of the sign-ins the server may still hold.
+        tool_sign_in expire
       fi
       # Again after a restart of the server, which forgets its connectors.
       tool_sign_in on
@@ -702,12 +704,15 @@ tool_sign_in_command() {
       if [ "$TOOL_ACTION" = expire ]; then tool_sign_in expire; else echo 'tool sign-ins revoked at their service'; fi
       ;;
     stop)
-      if alive server && [ -f "$ENV_FILE" ]; then tool_sign_in off; fi
+      # Stopped whether or not the server lets go of its connectors.
+      failed=0
+      if alive server && [ -f "$ENV_FILE" ]; then tool_sign_in off || failed=$?; fi
       case $(pid_stop "$STATE/fake_tool_sign_in.pid") in
         stopped) echo "stopped fake_tool_sign_in" ;;
         killed) echo "stopped fake_tool_sign_in (killed)" ;;
       esac
       rm -f "$STATE/fake_tool_sign_in.pid"
+      return "$failed"
       ;;
   esac
 }

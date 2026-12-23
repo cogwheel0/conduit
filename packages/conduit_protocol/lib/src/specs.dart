@@ -1039,10 +1039,10 @@ abstract final class ConduitMethodSpecs {
         result: OkResult.fromJson,
       );
   static const composerBeginToolSignIn =
-      ConduitMethodSpec<ToolSignInStart, WebSignInStarted>(
+      ConduitMethodSpec<ToolSignInStart, ToolSignInStarted>(
         ConduitMethods.composerBeginToolSignIn,
         params: ToolSignInStart.fromJson,
-        result: WebSignInStarted.fromJson,
+        result: ToolSignInStarted.fromJson,
       );
   static const composerCompleteToolSignIn =
       ConduitMethodSpec<WebSignInCallback, ToolSummary>(
@@ -1051,9 +1051,9 @@ abstract final class ConduitMethodSpecs {
         result: ToolSummary.fromJson,
       );
   static const composerCancelToolSignIn =
-      ConduitMethodSpec<WebSignInCancel, CancelledResult>(
+      ConduitMethodSpec<ToolSignInCancel, CancelledResult>(
         ConduitMethods.composerCancelToolSignIn,
-        params: WebSignInCancel.fromJson,
+        params: ToolSignInCancel.fromJson,
         result: CancelledResult.fromJson,
       );
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.*

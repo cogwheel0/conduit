@@ -230,6 +230,8 @@ import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dar
 
 import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/tools/tool_sign_in.dart'
+    show toolSignInServerId;
 import 'package:conduit_core/features/tools/tool_connection_failures.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/model_controls.dart';

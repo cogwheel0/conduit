@@ -183,17 +183,23 @@ final class _TurnUserSettings {
   /// Reads them with [first]. When that fails they are read once more as
   /// [session], through the client in use by then. This does not wait for that
   /// read, so the answer does not either; [settled] does.
+  ///
+  /// Meanwhile the server is asked about the sign-ins of [toolIds]' tools.
   static Future<_TurnUserSettings> read(
     dynamic ref, {
     required Object session,
     required Future<Map<String, dynamic>> Function() first,
+    Iterable<String> toolIds = const <String>[],
   }) async {
+    final signIns = _readToolSignIns(ref, toolIds);
     try {
       return _TurnUserSettings._(await first());
     } catch (_) {
       final unread = _TurnUserSettings._(null);
       unread.settled = unread._readAgain(ref, session);
       return unread;
+    } finally {
+      await signIns;
     }
   }
 
@@ -549,26 +555,56 @@ bool _isDirectServerToolSelection(String id) {
       id.startsWith(kDirectMcpToolIdPrefix);
 }
 
-/// The server's own tools among [selectedToolIds], for a request to it. One
-/// the server says the user is not signed in to is left out: it could only
-/// fail. With [chat], a message of the open chat, which then says so.
-List<String> _toolIdsForRequest(
-  dynamic ref,
-  Iterable<String> selectedToolIds, {
-  bool chat = true,
-}) {
-  final tools =
-      (ref.read(toolsListProvider) as AsyncValue<List<Tool>>).value ??
-      const <Tool>[];
+/// The tools a turn is admitted with: [selected], and those its model has on
+/// that stay off for want of a sign-in, so that the request can say so.
+List<String> _toolsToAdmit(dynamic ref, Iterable<String>? selected) => {
+  ...?selected,
+  if (ref.read(leavesOutSignedOutToolsProvider) as bool)
+    for (final tool in ref.read(toolsLeftOffProvider) as List<Tool>) tool.id,
+}.toList(growable: false);
+
+/// Before a turn leaves out one of [admitted] for want of a sign-in, the
+/// server is asked once more: the user can have signed in elsewhere since. Not
+/// for longer than the turn waits for its settings, and never fails.
+Future<void> _readToolSignIns(dynamic ref, Iterable<String> admitted) async {
+  final ids = {
+    for (final id in admitted)
+      if (toolSignInServerId(id) != null) id,
+  };
+  if (ids.isEmpty || !(ref.read(leavesOutSignedOutToolsProvider) as bool)) {
+    return;
+  }
+  Future<void> read() async {
+    // A list still loading at start-up says nothing yet, nor does one that
+    // could not be read.
+    final known = await (ref.read(toolsListProvider.future)
+            as Future<List<Tool>>)
+        .then<List<Tool>?>((tools) => tools, onError: (Object _) => null);
+    if (known?.any((t) => t.needsSignIn && ids.contains(t.id)) ?? true) {
+      await (ref.read(toolsListProvider.notifier) as ToolsList).refresh();
+    }
+  }
+
+  try {
+    await read().timeout(_kAdmissionSettingsTimeout);
+  } catch (_) {
+    DebugLogger.warning('tool-sign-ins-unread', scope: 'chat/providers');
+  }
+}
+
+List<Tool> _serverTools(dynamic ref) =>
+    (ref.read(toolsListProvider) as AsyncValue<List<Tool>>).value ??
+    const <Tool>[];
+
+/// The server's own tools among [admitted], for a request to it. One the
+/// server says the user is not signed in to is left out: it could only fail.
+List<String> _toolIdsForRequest(dynamic ref, Iterable<String> admitted) {
   final signedOut = {
     if (ref.read(leavesOutSignedOutToolsProvider) as bool)
-      for (final tool in tools)
+      for (final tool in _serverTools(ref))
         if (tool.needsSignIn) tool.id,
   };
-  if (chat) {
-    ref.read(toolSignInNoticesProvider.notifier).messageSent(selectedToolIds);
-  }
-  return selectedToolIds
+  return admitted
       .where(
         (id) =>
             !signedOut.contains(id) &&
@@ -576,6 +612,22 @@ List<String> _toolIdsForRequest(
             !isLibreChatToolId(id),
       )
       .toList(growable: false);
+}
+
+/// The server took a request in [chatId] with [sent] of the [admitted] tools:
+/// that chat says which it went without. Never said of a request that was not
+/// taken.
+void _sentWith(
+  dynamic ref,
+  String? chatId,
+  List<String> admitted,
+  List<String> sent,
+) {
+  if (chatId == null) return;
+  ref.read(toolSignInNoticesProvider.notifier).sentWithout(chatId, [
+    for (final tool in _serverTools(ref))
+      if (admitted.contains(tool.id) && !sent.contains(tool.id)) tool,
+  ]);
 }
 
 List _extractConfiguredToolServers(Map<String, dynamic>? settings) {
@@ -894,9 +946,7 @@ String? _resolveTerminalIdForRequest({required String? selectedTerminalId}) {
 List<String> toolIdsForRequestForTest(
   ProviderContainer container,
   List<String> selectedToolIds,
-) {
-  return _toolIdsForRequest(container, selectedToolIds);
-}
+) => _toolIdsForRequest(container, selectedToolIds);
 
 @visibleForTesting
 List filterSelectedConfiguredToolServersForTest({

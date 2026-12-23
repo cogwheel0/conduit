@@ -214,16 +214,19 @@ final modelToolsAutoSelectionProvider = Provider<void>((ref) {
     }
 
     void updateSelection(List<Tool> availableTools) {
-      // A tool that wants a sign-in is never on without it.
-      bool usable(String id) =>
-          availableTools.any((tool) => tool.id == id && !tool.needsSignIn);
-      final validToolIds = modelToolIds.where(usable).toList();
+      final offered = {for (final tool in availableTools) tool.id: tool};
+      // A default that wants a sign-in is not on without it. The user's own
+      // pick stays: the request leaves it out, and the chat says so.
+      final validToolIds = [
+        for (final id in modelToolIds)
+          if (offered[id]?.needsSignIn == false) id,
+      ];
 
       final currentSelection = ref.read(selectedToolIdsProvider);
       final nextSelection = mergeModelDefaults(
         currentSelection,
         validToolIds,
-        isOffered: usable,
+        isOffered: offered.containsKey,
         model: model,
       );
       ref.read(toolsLeftOffProvider.notifier).set([

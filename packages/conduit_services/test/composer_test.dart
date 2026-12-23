@@ -56,15 +56,16 @@ import 'support/core.dart';
 void main() {
   test('windows hear that a tool sign-in began to count or ended, and no list '
       'is read for it', () async {
+    var reads = 0;
     final container = ProviderContainer(
-      overrides: [toolsListProvider.overrideWith(_Tools.new)],
+      overrides: [toolsListProvider.overrideWith(() => _Tools(() => reads++))],
     );
     addTearDown(container.dispose);
     var heard = 0;
     final watch = watchToolSignIns(container, () => heard++);
     addTearDown(watch.close);
     await pumpEventQueue();
-    expect(_Tools.reads, 0);
+    expect(reads, 0);
 
     await container.read(toolsListProvider.future);
     await pumpEventQueue();
@@ -94,7 +95,7 @@ void main() {
     expect(
       composer
           .cancelToolSignIn(
-            WebSignInCancel(callbackPrefix: started.callbackPrefix),
+            ToolSignInCancel(attemptId: started.attemptId),
           )
           .cancelled,
       isTrue,
@@ -120,6 +121,20 @@ void main() {
               )
               .having((e) => e.args['reason'], 'reason', failure.name),
         ),
+      );
+    }
+
+    // No answer from the tool's sign-in: the account's session, or the way.
+    _ToolSignIns.failure = null;
+    addTearDown(() => _ToolSignIns.status = null);
+    for (final (status, code) in [
+      (401, ConduitErrorCodes.sessionExpired),
+      (502, ConduitErrorCodes.connectionFailed),
+    ]) {
+      _ToolSignIns.status = status;
+      await expectLater(
+        composer.beginToolSignIn(const ToolSignInStart(toolId: 'x')),
+        throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
       );
     }
   });
@@ -862,14 +877,25 @@ final class _NotFound implements HttpClientAdapter {
 
 final class _ToolSignIns extends ToolSignIns {
   static ToolSignInFailure? failure;
+  static int? status;
 
   @override
   String? build() => null;
 
   @override
-  Future<({Uri signInUrl, String callback})> begin(String toolId) async {
+  Future<({String attempt, Uri signInUrl, String callback})> begin(
+    String toolId,
+  ) async {
     if (failure case final failure?) throw ToolSignInException(failure);
+    if (status case final status?) {
+      final request = RequestOptions();
+      throw DioException(
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: status),
+      );
+    }
     return (
+      attempt: 'attempt-1',
       signInUrl: Uri.parse('https://login.example/authorize'),
       callback: 'https://chat.example/callback',
     );
@@ -880,7 +906,7 @@ final class _ToolSignIns extends ToolSignIns {
       const Tool(id: 'server:mcp:ferry', name: 'Ferry desk');
 
   @override
-  bool cancel(String callback) => callback == 'https://chat.example/callback';
+  bool cancel(String attempt) => attempt == 'attempt-1';
 }
 
 final class _Tools extends ToolsList {
@@ -888,11 +914,12 @@ final class _Tools extends ToolsList {
     Tool(id: 'server:mcp:ferry', name: 'Ferry desk', needsSignIn: needed),
   ];
 
-  static int reads = 0;
+  _Tools(this._read);
+  final void Function() _read;
 
   @override
   Future<List<Tool>> build() async {
-    reads++;
+    _read();
     return _list(needed: false);
   }
 

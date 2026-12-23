@@ -443,7 +443,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   }
 
   final chatLocks = ref.read(chatLocksProvider);
-  final toolIdList = toolIds ?? const <String>[];
+  final toolIdList = _toolsToAdmit(ref, toolIds);
   final databaseLease = ref.read(databaseManagerProvider).tryAcquireLease(db);
   final capturedSyncEngine = ref.read(syncEngineProvider.notifier);
   final durableContextOwner = captureOpenWebUiCompletionOwner(
@@ -658,7 +658,6 @@ Map<String, dynamic> _durableComparisonAssistantPayload({
     timestamp: timestamp,
     viaTether: isTetherModel(model),
   ),
-  // The column is what keeps two runs of one model apart, here and upstream.
   kMessageModelIdxMetadataKey: slot.modelIdx,
 };
 
@@ -782,6 +781,7 @@ Future<void> runComparisonCompletion(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    toolIds: toolIds,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -824,8 +824,7 @@ Future<void> runComparisonCompletion(
   requireOwner();
 
   final toolIdsForApi = _toolIdsForRequest(ref, toolIds);
-  // The history the server sees ends at the user message: the answers being
-  // requested are not part of it.
+  // The history the server sees ends at the user message.
   final history = [
     for (final message in messages)
       if (!slotIds.contains(message.id)) message,
@@ -1014,6 +1013,7 @@ Future<void> runComparisonCompletion(
         viaTether: viaTether.contains(primary.assistantMessageId),
         authSnapshot: owner.authSnapshot,
       );
+      _sentWith(ref, owner.chatId, toolIds, toolIdsForApi);
     } on ChatCompletionStopped {
       await settleStoppedOpenWebUiCompletion(
         ref,
@@ -1023,6 +1023,7 @@ Future<void> runComparisonCompletion(
       );
       return;
     } on ChatCompletionHeld {
+      _sentWith(ref, owner.chatId, toolIds, toolIdsForApi);
       await settleHeldOpenWebUiCompletion(
         ref,
         api: api,
@@ -1402,8 +1403,7 @@ Future<void> recoverSubmittedOpenWebUiComparison(
   // the next drain owns recovery; or the answers stay as they are, keeping
   // their accepted markers, for a later pull to collect.
   if (end != _LandingEnd.missing) return;
-  // If another account has signed in since, what was read says nothing about
-  // this work.
+  // Another account signed in since: what was read is not about this work.
   for (final id in missing) {
     if (!openWebUiCompletionContextIsCurrent(ref, owner)) return;
     await _markHeadlessCompletionRecoveryFailed(

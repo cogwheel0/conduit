@@ -112,40 +112,31 @@ void main() {
     check(container.read(selectedToolIdsProvider)).deepEquals(['t3']);
   });
 
-  test('a default tool that wants a sign-in is on only with it, and the chat '
-      'says once that a message went without it', () async {
+  test('a default tool that wants a sign-in is on only with it, and a message '
+      'that goes without it can say so', () async {
     void read(Set<String> signedOut) =>
         (container.read(toolsListProvider.notifier) as _Tools).read(signedOut);
     List<String> selected() => container.read(selectedToolIdsProvider);
-    List<String> sent() {
-      final notices = container.read(toolSignInNoticesProvider.notifier);
-      notices.messageSent(selected());
-      final said = container.read(toolSignInNoticesProvider);
-      notices.clear();
-      return said;
-    }
+    List<String> leftOff() => [
+      for (final tool in container.read(toolsLeftOffProvider)) tool.id,
+    ];
 
     container.read(modelToolsAutoSelectionProvider);
     read({'t2'});
     choose(_model('a', toolIds: ['t1', 't2']));
     await _settle();
     check(selected()).deepEquals(['t1']);
-    check(sent()).deepEquals(['t2']);
-    check(sent()).isEmpty();
+    check(leftOff()).deepEquals(['t2']);
 
-    // Another chat says it again.
-    clearSelectedFiltersForConversationBoundary(container);
-    await _settle();
-    check(sent()).deepEquals(['t2']);
-
-    // Signed in: the model's default comes on. A tool the user has on whose
-    // sign-in ends is said too.
+    // Signed in: the model's default comes on.
     read({});
     await _settle();
     check(selected()).deepEquals(['t1', 't2']);
     container.read(selectedToolIdsProvider.notifier).set(['t1', 't3']);
     read({'t3', 't4'});
-    check(sent()).deepEquals(['t3']);
+    await _settle();
+    // The user's own pick stays on: it is the request that leaves it out.
+    check(selected()).deepEquals(['t1', 't3']);
 
     // A default the user turned off is not missed.
     clearSelectedFiltersForConversationBoundary(container);
@@ -154,7 +145,7 @@ void main() {
     container.read(selectedToolIdsProvider.notifier).set(['t1']);
     read({'t2'});
     await _settle();
-    check(sent()).isEmpty();
+    check(leftOff()).isEmpty();
   });
 
   test('web search turned on in a chat stays through a switch of model, and '

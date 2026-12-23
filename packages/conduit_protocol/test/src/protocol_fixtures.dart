@@ -674,16 +674,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     messageId: 'msg-assistant-2',
   ),
   'toolSummary': const ToolSummary(
-    id: 'weather',
-    name: 'Weather',
-    description: 'Current conditions for a city',
-  ),
-  'toolSummaryNeedsSignIn': const ToolSummary(
     id: 'server:mcp:ferry',
     name: 'Ferry desk',
+    description: 'Timetables and tickets',
     needsSignIn: true,
   ),
   'toolSignInStart': const ToolSignInStart(toolId: 'server:mcp:ferry'),
+  'toolSignInStarted': const ToolSignInStarted(
+    attemptId: 'a1',
+    approvalUrl: 'https://login.example/authorize?state=s',
+    callbackPrefix: 'https://chat.example/oauth/clients/mcp:ferry/callback',
+  ),
+  'toolSignInCancel': const ToolSignInCancel(attemptId: 'a1'),
   'toolSummaryDevice': const ToolSummary(
     id: 'server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools',
     name: 'Studio Mac · Garage tools',
