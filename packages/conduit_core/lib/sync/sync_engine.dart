@@ -706,6 +706,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         debugLabel: 'pull.normalizeChatRows',
       ),
       onProgress: onProgress,
+      onAnswered: () => drainOutbox().ignore(),
       fetchMemo: _pullFetchMemo,
       readerAccountId: () =>
           ref.mounted &&
@@ -881,7 +882,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     _outboxWake?.cancel();
     final wake = _outboxWake = OutboxWake(
       clock: clock,
-      mayRetry: () => mayRetryOutbox(ref),
+      gate: OutboxRetryGate(ref),
       drain: () => drainOutbox().ignore(),
     );
     late final OutboxDrainer drainer;

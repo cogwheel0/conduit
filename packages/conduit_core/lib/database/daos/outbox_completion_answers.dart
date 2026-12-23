@@ -66,52 +66,6 @@ CompletionTried? _triedOf(OutboxOp op, Map<String, dynamic> payload) =>
             : null,
     };
 
-/// Whether answer [row] says it has ended, or null when it does not say. One
-/// whose request was refused here before it went has not.
-bool? answerEnded(MessageRow row) => switch (jsonDecode(row.payload)) {
-  {'metadata': {'completionRefused': true}} => false,
-  {'done': final bool done} => done,
-  _ => null,
-};
-
-/// Requests that failed here, though the server took one of their tries.
-extension OutboxLandedAnswers on OutboxDao {
-  /// The failed requests of chat [chatId] with an answer still to come.
-  Future<List<int>> failedUnanswered(String chatId) async => [
-    for (final op
-        in await (select(outboxOps)..where(
-              (t) =>
-                  t.chatId.equals(chatId) &
-                  t.kind.equals(OutboxKind.requestCompletion.name) &
-                  t.status.equals(OutboxStatus.failed),
-            ))
-            .get())
-      if (!await _answered(chatId, op)) op.seq,
-  ];
-
-  /// Ends those of [failed] whose answers a pull of chat [chatId] has brought
-  /// since: there is nothing left to retry or cancel, or to hold up what waits
-  /// behind them.
-  Future<void> settleAnswered(String chatId, List<int> failed) async {
-    for (final seq in failed) {
-      final op = await opBySeq(seq);
-      if (op != null && await _answered(chatId, op)) await markDone(seq);
-    }
-  }
-
-  /// Whether all its answers have ended. A server that marks none has given
-  /// one with words.
-  Future<bool> _answered(String chatId, OutboxOp op) async {
-    final ids = requestCompletionAnswerIds(op.payload);
-    for (final id in ids) {
-      final row = await attachedDatabase.messagesDao.getMessage(chatId, id);
-      if (row == null) return false;
-      if (!(answerEnded(row) ?? row.content.trim().isNotEmpty)) return false;
-    }
-    return ids.isNotEmpty;
-  }
-}
-
 extension OutboxCompletionTries on OutboxDao {
   /// The request made for answer [assistantMessageId] of chat [chatId] that has
   /// no reply yet, or null when none was.
@@ -145,6 +99,30 @@ extension OutboxCompletionTries on OutboxDao {
         },
       });
     }
+  });
+
+  /// Ends each request of chat [chatId] that was made and whose answers have
+  /// all [finished] on the server, as a pull finds them: there is nothing left
+  /// to ask for, retry or cancel. One under way is ended too, and what comes of
+  /// its try no longer matters. A held one is left to its settle. Returns
+  /// whether there was one.
+  Future<bool> settleAnswered(
+    String chatId,
+    bool Function(String answerId) finished,
+  ) => transaction(() async {
+    var settled = false;
+    for (final (op, payload) in await _completionOps(chatId)) {
+      final answers = requestCompletionAnswerIds(op.payload);
+      if (payload['held'] == true ||
+          _triedOf(op, payload) == null ||
+          answers.isEmpty ||
+          !answers.every(finished)) {
+        continue;
+      }
+      await markDone(op.seq);
+      settled = true;
+    }
+    return settled;
   });
 
   /// The person asks for the failed request [seq] again: what a try came to is
@@ -184,43 +162,6 @@ extension OutboxCompletionTries on OutboxDao {
       await _write(op, payload, taken ? {'submitted': true} : {'tried': false});
     }
   });
-
-  /// The answers of the request for [answerId] in chat [chatId], when the
-  /// server may have it.
-  Future<Set<String>> triedAnswers(String chatId, String answerId) async {
-    for (final (op, payload) in await _completionOps(chatId)) {
-      final ids = requestCompletionAnswerIds(op.payload);
-      if (ids.contains(answerId) && _triedOf(op, payload) != null) return ids;
-    }
-    return const {};
-  }
-
-  /// Has the server drop the answers [cancelled] requests may have begun there
-  /// and that are gone here: a save that leaves them out does not, and the next
-  /// pull would bring them back.
-  Future<void> deleteTriedAnswers(
-    String chatId,
-    Iterable<OutboxOp> cancelled,
-  ) async {
-    final ids = <String>[];
-    for (final op in cancelled) {
-      final payload = jsonDecode(op.payload);
-      if (payload is! Map<String, dynamic> || _triedOf(op, payload) == null) {
-        continue;
-      }
-      for (final id in requestCompletionAnswerIds(op.payload)) {
-        if (await attachedDatabase.messagesDao.getMessage(chatId, id) == null) {
-          ids.add(id);
-        }
-      }
-    }
-    if (ids.isEmpty) return;
-    await enqueue(
-      kind: OutboxKind.deleteMessages,
-      chatId: chatId,
-      payload: {kDeleteMessagesIdsKey: ids},
-    );
-  }
 
   Future<void> _write(
     OutboxOp op,

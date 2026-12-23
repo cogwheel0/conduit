@@ -778,7 +778,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     final result = await transaction(() async {
       link = _latestShareLink(server.chat.id, readAt, shareId);
       final queued = await _queuedTurnWords(server.chat.id);
-      final failed = await _outboxDao.failedUnanswered(server.chat.id);
       final merged = await _mergeServerChatRows(
         server: await _inFolderKept(server, readAt),
         shareId: link,
@@ -790,7 +789,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         readBeforeLocalWrite: readBeforeLocalWrite,
       );
       await _settleDroppedTurns(server.chat.id, queued);
-      await _outboxDao.settleAnswered(server.chat.id, failed);
       return merged;
     });
     if (!result.staleRead) _noteShareLinkRead(server.chat.id, readAt, link);
@@ -3548,8 +3546,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// Cancels one queued assistant completion from the chat UI. Unlike
   /// [cancelPendingCompletion], this is scoped to a single assistant placeholder
   /// and also removes parked `failed` ops so the failed-response affordance can
-  /// be dismissed without touching other queued turns for the chat. An answer
-  /// that has landed since stays.
+  /// be dismissed without touching other queued turns for the chat.
   Future<int> cancelQueuedCompletion(
     String chatId, {
     required String assistantMessageId,
@@ -3598,7 +3595,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
                     t.role.equals('assistant'),
               ))
               .get();
-      placeholders.removeWhere((row) => answerEnded(row) == true);
 
       final removedOps = await (delete(
         _outboxDao.outboxOps,
@@ -3639,7 +3635,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         );
 
         await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
-        await _outboxDao.deleteTriedAnswers(chatId, matchingOps);
       }
 
       return removedOps;

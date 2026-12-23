@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -50,6 +52,22 @@ class _Runner implements RequestCompletionRunner {
   }
 }
 
+/// Writes a reply in 'chat-slow' until [over], beside the tries [others] has.
+class _Slow implements RequestCompletionRunner {
+  _Slow(this.others);
+
+  final _Runner others;
+  final over = Completer<void>();
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) => chatId == 'chat-slow'
+      ? over.future
+      : others.run(chatId: chatId, payload: payload);
+}
+
 /// Fails every save of a chat, and counts them.
 class _DownClient extends FakeSyncApiClient {
   _DownClient() : super(FakeOpenWebUiServer());
@@ -76,7 +94,7 @@ class _Online extends Notifier<bool> {
 }
 
 class _App {
-  _App(this.db, _Runner runner, {SyncApiClient? client}) {
+  _App(this.db, RequestCompletionRunner runner, {SyncApiClient? client}) {
     container = ProviderContainer(
       overrides: [
         ...openWebUiStorageOpenOverrides(database: db),
@@ -133,7 +151,8 @@ void main() {
     String name,
     Future<void> Function(
       AppDatabase db,
-      _App Function(_Runner runner, {SyncApiClient? client}) open,
+      _App Function(RequestCompletionRunner runner, {SyncApiClient? client})
+      open,
     )
     body,
   ) => test(
@@ -242,11 +261,44 @@ void main() {
       final op = (await db.outboxDao.opBySeq(seq))!;
       check(op.status).equals(OutboxStatus.pending);
       check(op.lastError).isNotNull().contains('502');
+      // No sync of another account's is what brings this one back: only a
+      // sign-in drains it for its own reasons.
       back(app);
-      await app.engine.drainOutbox();
+      if (name == 'signed out') await app.engine.drainOutbox();
+      await _seconds(1);
       check(runner.ran.length).equals(2);
     });
   }
+
+  wakeTest('one that failed is tried as it comes due while a long reply runs '
+      'in another chat', (db, open) async {
+    await send(db, 'chat-slow');
+    await send(db);
+    final runner = _Runner(1);
+    final slow = _Slow(runner);
+    final drained = open(slow).engine.drainOutbox();
+    await _seconds(20);
+    check(runner.at).deepEquals([0, 15]);
+    slow.over.complete();
+    await drained;
+  });
+
+  wakeTest('one that failed once and now waits for another reply is not asked '
+      'after, after a restart either', (db, open) async {
+    final seq = await send(db);
+    await db.outboxDao.markFailedRetryable(
+      seq,
+      error: '502',
+      nextAttemptAt: _TestClock().nowEpochSeconds(),
+    );
+    final first = open(_Runner(99, _Busy()));
+    await first.engine.drainOutbox();
+    first.container.dispose();
+    final app = open(_Runner(99, _Busy()));
+    await app.engine.drainOutbox();
+    await _seconds(60);
+    check(app.drains).equals(1);
+  });
 
   wakeTest('one waiting for another reply to end is not asked after', (
     db,

@@ -10,6 +10,7 @@ import 'package:conduit_core/features/librechat/services/librechat_session_store
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/outbox_wake.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
@@ -22,10 +23,29 @@ class _TestClock implements SyncClock {
   int nowEpochSeconds() => clock.now().millisecondsSinceEpoch ~/ 1000;
 }
 
+class _Gate implements OutboxRetryGate {
+  _Gate(this.isOpen);
+
+  @override
+  bool isOpen;
+  void Function()? _then;
+
+  @override
+  void Function() onOpen(void Function() then) {
+    _then = then;
+    return () => _then = null;
+  }
+
+  void open() {
+    isOpen = true;
+    _then?.call();
+  }
+}
+
 void main() {
   for (final (name, closed, mayRetry, tries) in [
     ('is tried again as it comes due', false, true, 3),
-    ('is left while nothing may be tried again', false, false, 1),
+    ('is left until something may be tried again', false, false, 1),
     ('is left once its engine is closed', true, true, 1),
   ]) {
     test(
@@ -49,12 +69,13 @@ void main() {
             renew: auth.renew,
           ),
         );
+        final gate = _Gate(mayRetry);
         final engine = LibreChatSyncEngine(
           db: db,
           api: LibreChatApiService(client),
           backoff: Backoff(jitter: () => 0.9999),
           clock: _TestClock(),
-          mayRetry: () => mayRetry,
+          retryGate: gate,
         );
         fake.addConversation(
           'c1',
@@ -79,6 +100,11 @@ void main() {
         if (closed) await engine.close();
         await Future<void>.delayed(const Duration(seconds: 10));
         check(asked).equals(tries);
+        if (!mayRetry) {
+          gate.open();
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          check(asked).equals(tries + 1);
+        }
 
         await engine.close();
         client.close();

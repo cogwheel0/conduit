@@ -390,7 +390,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
       };
       final running =
           (heldAnswers[message.id]?.isStreaming == true &&
-              (!_headlessAssistantLanded(message) ||
+              (!answerLanded(message) ||
                   unfinished.contains(message.id))) ||
           message.versions.any(
             (version) =>

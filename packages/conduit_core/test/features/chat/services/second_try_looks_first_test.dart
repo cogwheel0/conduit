@@ -56,6 +56,9 @@ class _Web implements HttpClientAdapter {
   final List<Object?> answersAsked = [];
   Map<String, Object?>? Function(int request) onAsk = (_) => null;
 
+  /// Holds back the server's reply to a request while set.
+  Completer<void>? holdReply;
+
   /// How often the chat was read, by either client, and what a read gives: the server's copy,
   /// unless this throws or gives another.
   int reads = 0;
@@ -113,6 +116,7 @@ class _Web implements HttpClientAdapter {
       case '/api/chat/completions':
         answersAsked.add((options.data as Map)['id']);
         final answer = onAsk(++asked);
+        await holdReply?.future;
         return answer == null ? drop() : json(answer);
       // An older server's send saves its turn itself.
       case '/api/v1/chats/$_chat':
@@ -223,18 +227,6 @@ class _App {
           ChatStorageKind.openWebUi,
         ),
       );
-
-  Future<void> cancel(String id) async {
-    open();
-    final info = container.listen(
-      queuedCompletionInfoByMessageProvider.future,
-      (_, _) {},
-    );
-    final shown = (await info.read())[id]!;
-    info.close();
-    await container.read(queuedCompletionActionsProvider).cancel(shown);
-    await Future<void>.delayed(const Duration(seconds: 1));
-  }
 
   /// Retry on answer [id], which shows Send Failed.
   Future<void> retry(String id) async {
@@ -736,6 +728,15 @@ void main() {
       },
     ),
     ('unmarked, from an older server', '0.8.12', {'content': 'Grey ones.'}),
+    (
+      'a picture alone, from an older server',
+      '0.8.12',
+      {
+        'files': [
+          {'type': 'image', 'url': '/heron.png'},
+        ],
+      },
+    ),
   ]) {
     secondTry('a failed request whose answer a pull brings ($name) is settled '
         'with it, and what waited behind it goes', (app, web) async {
@@ -746,8 +747,8 @@ void main() {
 
       await Future<void>.delayed(const Duration(minutes: 1));
       web.write('a1', saved);
-      await app.engine.requestPull(reason: 'test');
-      await Future<void>.delayed(const Duration(seconds: 5));
+      await app.engine.pullChatNow(_chat);
+      await Future<void>.delayed(const Duration(seconds: 1));
 
       check(
         (await app.ops()).map((op) => op.payload),
@@ -774,48 +775,6 @@ void main() {
     check(web.asked).equals(1);
   });
 
-  for (final (name, others, stops) in [
-    ('is stopped there', <String>[], 1),
-    ('is left to run beside another reply', ['other'], 0),
-  ]) {
-    secondTry('Cancel on a request the server is answering takes the answer '
-        'back there too, and its run $name', (app, web) async {
-      web.onAsk = (_) {
-        web.write('a1', taken);
-        for (final run in ['run-1', ...others]) {
-          web.server.runTask(_chat, run);
-        }
-        return null;
-      };
-      await app.send(['a1']);
-      await _park(app);
-      final asks = <String>[];
-      web.onOther = (options) => asks.add(options.path);
-
-      await app.cancel('a1');
-      await app.engine.drainNow();
-      check(asks.where((path) => path.endsWith('/runs/cancel'))).length
-          .equals(stops);
-      check(web.messages.keys).deepEquals(['q1']);
-      await app.engine.pullChatNow(_chat);
-      check(await app.db.messagesDao.getMessage(_chat, 'a1')).isNull();
-      check(await app.ops()).isEmpty();
-    });
-  }
-
-  secondTry('Cancel on a request never made asks the server nothing', (
-    app,
-    web,
-  ) async {
-    // With no socket a comparison is not sent.
-    await app.send(['a1', 'a2'], session: null);
-    await _park(app);
-    await app.cancel('a1');
-    check(web.taskAsks).isEmpty();
-    check((await app.ops()).map((op) => op.kind))
-        .deepEquals([OutboxKind.updateChat.name]);
-  });
-
   secondTry('Cancel pressed as the answer comes takes nothing away', (
     app,
     web,
@@ -838,16 +797,42 @@ void main() {
     check(web.messages.keys).contains('a1');
   });
 
-  secondTry('an answer still being written leaves its failed request', (
-    app,
-    web,
-  ) async {
+  secondTry('an answer a pull stores during the last try settles the request, '
+      'though that try then fails', (app, web) async {
     await app.send(['a1']);
-    await _park(app);
-    web.write('a1', {...taken, 'content': 'Grey'});
+    final op = (await app.ops()).single;
+    await app.db.update(app.db.outboxOps).replace(op.copyWith(attempts: 4));
+    await app.send(['b1'], question: 'q2');
+
+    // It comes due, and the server's reply to it is held back.
+    final reply = web.holdReply = Completer<void>();
+    await Future<void>.delayed(const Duration(seconds: 20));
+    check(web.answersAsked).deepEquals(['a1', 'a1']);
+    check((await app.ops()).first.status).equals(OutboxStatus.inFlight);
+    web.write('a1', finished);
     await app.engine.pullChatNow(_chat);
-    check((await app.ops()).single.status).equals(OutboxStatus.failed);
+    web.holdReply = null;
+    reply.complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(await app.text('a1')).equals('Grey ones.');
+    check(web.answersAsked).deepEquals(['a1', 'a1', 'b1']);
+    check((await app.ops()).where((op) => op.status == OutboxStatus.failed))
+        .isEmpty();
   });
+
+  for (final (name, version, saved) in [
+    ('still being written', '0.14.3', {...taken, 'content': 'Grey'}),
+    ('with nothing in it yet', '0.8.12', {'content': null}),
+  ]) {
+    secondTry('an answer $name leaves its failed request', (app, web) async {
+      await app.send(['a1']);
+      await _park(app);
+      await Future<void>.delayed(const Duration(minutes: 1));
+      web.write('a1', saved);
+      await app.engine.pullChatNow(_chat);
+      check((await app.ops()).single.status).equals(OutboxStatus.failed);
+    }, version: version);
+  }
 
   secondTry('a copy of the chat older than the device\'s does not tell that a '
       'request never arrived', (app, web) async {

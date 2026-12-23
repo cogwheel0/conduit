@@ -31,8 +31,6 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 
 import 'chat_providers.dart'
     show
-        captureOpenWebUiCompletionOwner,
-        stopCancelledTurn,
         chatMessagesProvider,
         conversationUsesOpenWebUiStorage,
         errorMentionsReasoningEffort;
@@ -696,34 +694,18 @@ class QueuedCompletionActions {
       return 0;
     }
 
-    var sent = const <String>{};
     final result = await _runSessionAtomicMutation<int>(
       info: info,
       database: db,
-      mutation: () async {
-        sent = await db.outboxDao.triedAnswers(
-          info.chatId,
-          info.assistantMessageId,
-        );
-        return db.chatsDao.cancelQueuedCompletion(
-          info.chatId,
-          assistantMessageId: info.assistantMessageId,
-        );
-      },
+      mutation: () => db.chatsDao.cancelQueuedCompletion(
+        info.chatId,
+        assistantMessageId: info.assistantMessageId,
+      ),
     );
     if (!result.committed) return 0;
     final removed = result.value ?? 0;
     if (removed == 0) return 0;
-    if (sent.isNotEmpty) {
-      final owner = captureOpenWebUiCompletionOwner(_ref, chatId: info.chatId);
-      unawaited(stopCancelledTurn(_ref, owner: owner, answerIds: sent));
-    }
-    // An answer that had landed stayed: the page keeps it too.
-    final kept = await db.messagesDao.getMessage(
-      info.chatId,
-      info.assistantMessageId,
-    );
-    if (kept != null || !info._isCurrent(_ref)) return removed;
+    if (!info._isCurrent(_ref)) return removed;
 
     final active = _ref.read(activeConversationProvider);
     if (active != null && info._ownsActiveConversation(_ref)) {

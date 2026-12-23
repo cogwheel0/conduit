@@ -118,46 +118,6 @@ void main() {
     },
   );
 
-  for (final (name, end, kept) in <(String, Map<String, Object?>, bool)>[
-    ('has landed', {'done': true, 'content': 'Grey ones.'}, true),
-    (
-      'was refused before it went',
-      {
-        'done': true,
-        'isStreaming': false,
-        'error': {'content': 'No such model'},
-        'metadata': {'completionRefused': true},
-      },
-      false,
-    ),
-  ]) {
-    test('Cancel on a failed one whose answer $name '
-        '${kept ? 'keeps' : 'removes'} the answer', () async {
-      await db.outboxDao.markParked(unsent, error: 'timeout');
-      final row = (await db.messagesDao.getMessage('c1', 'a2'))!;
-      await db
-          .update(db.messages)
-          .replace(
-            row.copyWith(
-              content: '${end['content'] ?? ''}',
-              payload: jsonEncode({
-                ...jsonDecode(row.payload) as Map<String, dynamic>,
-                ...end,
-              }),
-            ),
-          );
-
-      check(
-        await db.chatsDao.cancelQueuedCompletion(
-          'c1',
-          assistantMessageId: 'a2',
-        ),
-      ).equals(1);
-      check(await db.outboxDao.opBySeq(unsent)).isNull();
-      check((await rows()).contains('a2')).equals(kept);
-    });
-  }
-
   test(
     'its chat counts as running a response, and one not sent does not',
     () async {

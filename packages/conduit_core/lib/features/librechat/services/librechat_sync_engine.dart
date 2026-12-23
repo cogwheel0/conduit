@@ -46,7 +46,7 @@ final class LibreChatSyncEngine {
     SyncClock? clock,
     Backoff? backoff,
     bool Function()? isOnline,
-    bool Function()? mayRetry,
+    OutboxRetryGate? retryGate,
     bool Function(String conversationId)? isGenerating,
     Future<void> Function()? Function()? holdDatabase,
     RequestCompletionRunner? completion,
@@ -62,7 +62,7 @@ final class LibreChatSyncEngine {
     _adapter = LibreChatChatAdapter(this);
     _wake = OutboxWake(
       clock: _clock,
-      mayRetry: mayRetry ?? _isOnline,
+      gate: retryGate,
       drain: () => drain().ignore(),
     );
     _drainer = OutboxDrainer(

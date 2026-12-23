@@ -8,6 +8,11 @@ import 'outbox_tailscale_release.dart';
 /// this one is to be drained again as it comes due, after a restart too.
 const String kTimedDeferral = 'deferred for a time';
 
+/// Begins the last error of an op put off until something else is over, another
+/// reply in its chat say. However it fared before, it is not one to be tried
+/// again at a time of its own.
+const String kUntimedDeferral = 'deferred: ';
+
 extension OutboxTimedDeferral on OutboxDao {
   /// When the first op put off with [kTimedDeferral] is due, or null when none
   /// waits so. One put off again for another reason (offline) waits for that.
@@ -32,7 +37,8 @@ extension OutboxTimedDeferral on OutboxDao {
                   t.attempts.isBiggerThanValue(0) &
                   t.nextAttemptAt.isBiggerThanValue(nowEpochSeconds) &
                   t.lastError.isNotValue('offline') &
-                  t.lastError.isNotValue(kTimedDeferral),
+                  t.lastError.isNotValue(kTimedDeferral) &
+                  t.lastError.like('$kUntimedDeferral%').not(),
             ))
             .get();
     return {

@@ -126,12 +126,12 @@ class OutboxDrainer {
   /// app and the daemon, where nothing waits.
   final Future<void> Function()? _testGate;
 
-  /// Told as each drain ends when the first op put off for a time of its own
-  /// ([TimedOutboxDeferral]) is due, and the first to be tried again, in epoch
-  /// seconds; null when none waits. The host drains again then
-  /// ([OutboxWake]). The first is read from the stored ops, so one that came
-  /// due too late for this drain, or was put off before a restart, is not
-  /// lost.
+  /// Told as an op is put off, and as each drain ends, when the first op put
+  /// off for a time of its own ([TimedOutboxDeferral]) is due, and the first to
+  /// be tried again, in epoch seconds; null when none waits. The host drains
+  /// again then ([OutboxWake]). The first is read from the stored ops, so one
+  /// that came due too late for this drain, or was put off before a restart,
+  /// is not lost.
   final void Function({int? timed, int? retry})? _onWait;
 
   /// When each op whose attempt failed is due again, by its seq, until it is
@@ -143,6 +143,13 @@ class OutboxDrainer {
   /// [_claimTail] so a returned op is reserved in this set before any other
   /// worker can claim.
   final Set<String> _busy = <String>{};
+
+  /// The workers of the running pass, [kPoolSize] at most. One out of work is
+  /// gone, and a failed op that comes due meanwhile puts another in its place.
+  final Set<Future<void>> _workers = <Future<void>>{};
+
+  /// What the first of them to fail in this pass threw.
+  (Object, StackTrace)? _workerFailure;
 
   /// Queue domains whose op met an ended session in this drain
   /// ([_endedSession]): not claimed again until the next drain.
@@ -212,16 +219,23 @@ class OutboxDrainer {
     // the chats it would touch free for everything else.
     if (_testGate case final gate?) await gate();
     _drainAsked = true;
+    // Due, and so tried now if it can be; one that cannot (a parked op goes
+    // first, say, or it is gone) is not come back to.
+    final now = _clock.nowEpochSeconds();
+    final waiting = _retries.length;
+    _retries.removeWhere((_, at) => at <= now);
     if (_draining) {
       _askRerun();
+      // What came due is not held up by a long reply another worker has.
+      if (_retries.length < waiting &&
+          _workers.isNotEmpty &&
+          _workers.length < kPoolSize) {
+        _startWorker();
+      }
       return;
     }
     _draining = true;
     _heldThisDrain.clear();
-    // Due, and so tried now if it can be; one that cannot (a parked op goes
-    // first, say, or it is gone) is not come back to.
-    final now = _clock.nowEpochSeconds();
-    _retries.removeWhere((_, due) => due <= now);
     final drained = _drained = Completer<void>();
     try {
       await _recoverStrandedOnce();
@@ -298,9 +312,7 @@ class OutboxDrainer {
   Future<void> _recoverStrandedOnce() async {
     if (_recovered) return;
     final reclaimed = await _db.outboxDao.resetInFlightToPending();
-    _retries.addAll(
-      await _db.outboxDao.retriesAfter(_clock.nowEpochSeconds()),
-    );
+    _retries.addAll(await _db.outboxDao.retriesAfter(_clock.nowEpochSeconds()));
     await _db.outboxDao.releaseTailscaleRefused(
       nowEpochSeconds: _clock.nowEpochSeconds(),
     );
@@ -442,7 +454,24 @@ class OutboxDrainer {
   }
 
   Future<void> _runPass() async {
-    await Future.wait([for (var i = 0; i < kPoolSize; i++) _worker()]);
+    for (var i = 0; i < kPoolSize; i++) {
+      _startWorker();
+    }
+    while (_workers.isNotEmpty) {
+      await Future.wait(_workers.toList());
+    }
+    if (_workerFailure case (final error, final stack)) {
+      _workerFailure = null;
+      Error.throwWithStackTrace(error, stack);
+    }
+  }
+
+  void _startWorker() {
+    late final Future<void> worker;
+    worker = _worker()
+        .onError<Object>((error, stack) => _workerFailure ??= (error, stack))
+        .whenComplete(() => _workers.remove(worker));
+    _workers.add(worker);
   }
 
   Future<void> _worker() async {
@@ -612,8 +641,10 @@ class OutboxDrainer {
     Object error,
     StackTrace stack,
   ) async {
-    if (kind == OutboxKind.requestCompletion && await _handledAsStopped(op)) {
-      return;
+    if (kind == OutboxKind.requestCompletion) {
+      // Its answer came meanwhile, and a pull ended it.
+      if (await _db.outboxDao.opBySeq(op.seq) == null) return;
+      if (await _handledAsStopped(op)) return;
     }
     final message = error.toString();
     // The server must go through Tailscale and the node is not ready: nothing
@@ -645,9 +676,10 @@ class OutboxDrainer {
       final seconds = timed ? error.retryAfter.inSeconds : 1;
       await _db.outboxDao.markDeferred(
         op.seq,
-        error: timed ? kTimedDeferral : message,
+        error: timed ? kTimedDeferral : '$kUntimedDeferral$message',
         nextAttemptAt: _retryAt(op, _clock.nowEpochSeconds() + seconds),
       );
+      if (timed) await _tellWait();
       return;
     }
 
@@ -711,6 +743,7 @@ class OutboxDrainer {
       nextAttemptAt: nextAttemptAt,
     );
     _retries[op.seq] = nextAttemptAt;
+    await _tellWait();
   }
 
   /// Open WebUI's note and folder routes answer 401 when the session has
