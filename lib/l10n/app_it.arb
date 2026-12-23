@@ -3852,6 +3852,7 @@
   "personalToolSettingsOwnerChanged": "L'account connesso è cambiato, quindi non è stato salvato nulla. Riapri le impostazioni per continuare.",
   "personalToolSettingsInvalid": "Il server non ha accettato questi valori.",
   "noteReadOnlyNotice": "Questa nota è di sola lettura. Puoi leggerla, ma non modificarla.",
+  "noteDeleteRefused": "“{title}” è di nuovo tra le tue note. Puoi leggerla, ma non eliminarla.",
   "notePages": "Pagine",
   "notePagesDescription": "Scegli una pagina da leggere o modificare. Aggiungi, rinomina o sposta le pagine in Open WebUI sul web.",
   "notePageChipLabel": "Pagina {page}. Mostra le pagine della nota.",

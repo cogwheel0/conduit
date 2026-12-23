@@ -236,12 +236,14 @@ class NotePushSync {
     required IdRemapper remapper,
     String? Function()? currentAccountId,
     bool? Function()? notePagesServer,
+    void Function(String title)? onDeleteRefused,
   }) : _client = client,
        _db = db,
        _noteLocks = noteLocks,
        _remapper = remapper,
        _currentAccountId = currentAccountId,
-       _notePagesServer = notePagesServer;
+       _notePagesServer = notePagesServer,
+       _onDeleteRefused = onDeleteRefused;
 
   final SyncApiClient _client;
   final AppDatabase _db;
@@ -255,6 +257,10 @@ class NotePushSync {
   /// Whether the server stores notes as pages (Open WebUI 0.12.5+), null when
   /// unknown; read when an op replays, as the server can change meanwhile.
   final bool? Function()? _notePagesServer;
+
+  /// Told the title of a note that is back because the server refused to
+  /// delete it.
+  final void Function(String title)? _onDeleteRefused;
 
   SyncApiClient _ownedClient() =>
       _client.ownedBy(_db) ?? (throw const _NoteSessionUnavailable());
@@ -560,14 +566,74 @@ class NotePushSync {
   // ---- noteDelete (§7.5 analog) ----
 
   /// Confirms the server delete (404 already-gone is success), then purges the
-  /// local rows. 401/403 propagates so the drainer parks the op (rows stay
-  /// tombstoned).
+  /// local rows. A 403 for a note the account can still read is the server's
+  /// refusal: the note comes back. Any other 401/403 propagates so the drainer
+  /// holds or parks the op (rows stay tombstoned).
   Future<void> pushNoteDelete(String noteId) async {
     final client = _ownedClient();
     await _noteLocks.runExclusive(noteId, () async {
-      await client.deleteNote(noteId);
+      try {
+        await client.deleteNote(noteId);
+      } on SyncTerminalException catch (error) {
+        if (error.statusCode == 403 && await _restoreRefused(client, noteId)) {
+          return;
+        }
+        rethrow;
+      }
       await _db.notesDao.purgeReconciledNote(noteId);
     });
+  }
+
+  /// Settles the deletes parked on a refusal, as versions before this one
+  /// left them. The note is only read, never deleted again: that was asked
+  /// for long ago. Returns whether one could not be read just now.
+  Future<bool> settleRefusedDeletes() async {
+    final parked = await _db.outboxDao.parkedOfKind(OutboxKind.noteDelete);
+    var undecided = false;
+    for (final op in parked) {
+      final noteId = op.chatId;
+      if (noteId == null || !(op.lastError ?? '').contains('(403)')) continue;
+      final client = _ownedClient();
+      try {
+        await _noteLocks.runExclusive(
+          noteId,
+          () => _restoreRefused(client, noteId),
+        );
+      } catch (error, stackTrace) {
+        undecided = true;
+        DebugLogger.error(
+          'refused-delete-not-settled',
+          scope: 'sync/notes',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    return undecided;
+  }
+
+  /// Puts [noteId] back, or purges it when it is gone after all. False when
+  /// the server lets the account not even read it, or something before the
+  /// server answered: then nothing says the note is still the account's.
+  /// Caller holds the note lock.
+  Future<bool> _restoreRefused(SyncApiClient client, String noteId) async {
+    final Map<String, dynamic>? raw;
+    try {
+      raw = await client.getNoteRaw(noteId);
+    } on SyncTerminalException {
+      return false;
+    }
+    if (raw == null) {
+      await _db.notesDao.purgeReconciledNote(noteId);
+      return true;
+    }
+    await _db.notesDao.restoreRefusedDelete(
+      raw,
+      readerId: _currentAccountId?.call(),
+    );
+    final title = raw['title'];
+    _onDeleteRefused?.call(title is String ? title.trim() : '');
+    return true;
   }
 
   // ---- notePin (dedicated axis) ----

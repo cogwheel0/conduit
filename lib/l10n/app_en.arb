@@ -8068,6 +8068,13 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
+  "noteDeleteRefused": "“{title}” is back in your notes. You can read it, but you can't delete it.",
+  "@noteDeleteRefused": {
+    "description": "Notice when the server refused to delete a note, because the account may only read it: it is shown in the list again.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "notePages": "Pages",
   "@notePages": {"description": "Title of the sheet, and the menu item, that list the pages of a note with several pages (Open WebUI 0.12.5 and later)."},
   "notePagesDescription": "Pick a page to read or edit. Add, rename or move pages in Open WebUI on the web.",

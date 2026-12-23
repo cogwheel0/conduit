@@ -165,6 +165,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'features/hermes/services/hermes_dashboard_rest_bridge.dart';
 import 'features/hermes/widgets/hermes_connection_switcher.dart';
 import 'features/hermes/widgets/hermes_model_switch_prompt.dart';
+import 'features/notes/utils/note_delete_refused.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 
@@ -596,6 +597,13 @@ void main() {
                 (name) => confirmHermesConnectionSwitch(
                   ref.read(uiRequestPortProvider),
                   name,
+                ),
+          ),
+          hostNoteDeleteRefusedProvider.overrideWith(
+            (ref) =>
+                (title) => showNoteDeleteRefused(
+                  ref.read(uiRequestPortProvider),
+                  title,
                 ),
           ),
           hermesModelSwitchPromptProvider.overrideWith(

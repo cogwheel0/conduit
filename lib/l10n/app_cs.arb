@@ -5989,6 +5989,7 @@
   "personalToolSettingsOwnerChanged": "Přihlášený účet se změnil, proto se nic neuložilo. Znovu otevřete nastavení a pokračujte.",
   "personalToolSettingsInvalid": "Server tyto hodnoty nepřijal.",
   "noteReadOnlyNotice": "Tato poznámka je jen pro čtení. Můžete si ji přečíst, ale ne změnit.",
+  "noteDeleteRefused": "Poznámka „{title}“ je zpět mezi vašimi poznámkami. Můžete si ji přečíst, ale ne smazat.",
   "notePages": "Stránky",
   "notePagesDescription": "Vyberte stránku ke čtení nebo úpravám. Stránky přidáte, přejmenujete nebo přesunete v Open WebUI na webu.",
   "notePageChipLabel": "Stránka {page}. Zobrazí stránky poznámky.",

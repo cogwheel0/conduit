@@ -18,7 +18,8 @@ import 'package:conduit_core/sync/sync_entity_adapter.dart';
 /// difference never reaches the interface. Carries the NANOSECOND clock unit
 /// implicitly via [pullOverlap] + each list item's `updatedAt` and the
 /// dedicated [watermarkKey]; those NEVER meet the chat (seconds) domain (R-09).
-class NoteAdapter implements SyncEntityAdapter, SyncEntityPullPrepare {
+class NoteAdapter
+    implements SyncEntityAdapter, SyncEntityPullPrepare, ParkedOpRecovery {
   NoteAdapter({required NotePullSync pull, required NotePushSync push})
     : _pull = pull,
       _push = push;
@@ -87,6 +88,10 @@ class NoteAdapter implements SyncEntityAdapter, SyncEntityPullPrepare {
     raw,
     hasPendingCreateHashes: _hasPendingCreateHashes,
   );
+
+  @override
+  Future<bool> rearmRecoverable({required int nowEpochSeconds}) =>
+      _push.settleRefusedDeletes();
 
   @override
   Future<void> pushOp(OutboxOp op) async {

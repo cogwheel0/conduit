@@ -674,6 +674,27 @@ LIMIT 1
     });
   }
 
+  /// Puts back a note whose delete the server refused, as it holds it now
+  /// ([serverRaw]), and drops the delete. An edit from before the delete was
+  /// given up with it, so nothing here counts as newer. Caller holds the note
+  /// lock.
+  Future<void> restoreRefusedDelete(
+    Map<String, dynamic> serverRaw, {
+    String? readerId,
+  }) {
+    final id = serverRaw['id'] as String;
+    return transaction(() async {
+      await (update(notes)..where((t) => t.id.equals(id))).write(
+        const NotesCompanion(
+          deleted: Value(false),
+          serverUpdatedAt: Value(null),
+        ),
+      );
+      await _outboxDao.purgeFor([id], OutboxKind.noteDelete);
+      await mergeServerNote(serverRaw: serverRaw, readerId: readerId);
+    });
+  }
+
   /// Pure-local drop of a `local:` note whose create never reached the server:
   /// delete the row + every pending outbox op for it, NO `noteDelete` op.
   /// Caller holds the note lock.

@@ -5683,6 +5683,7 @@
   "personalToolSettingsOwnerChanged": "ログイン中のアカウントが変更されたため、何も保存されませんでした。設定を開き直して続行してください。",
   "personalToolSettingsInvalid": "サーバーがこれらの値を受け付けませんでした。",
   "noteReadOnlyNotice": "このノートは読み取り専用です。閲覧のみ可能で、変更はできません。",
+  "noteDeleteRefused": "「{title}」はノートに戻りました。閲覧はできますが、削除はできません。",
   "notePages": "ページ",
   "notePagesDescription": "読む・編集するページを選んでください。ページの追加・名前変更・移動はウェブ版の Open WebUI で行えます。",
   "notePageChipLabel": "ページ {page}。ノートのページを表示します。",
