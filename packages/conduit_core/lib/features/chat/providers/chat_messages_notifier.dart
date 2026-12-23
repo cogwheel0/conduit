@@ -262,7 +262,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           // While resuming a reopened, server-active chat the progressive poll
           // owns content; don't let a same-id server snapshot (isStreaming:false)
           // clobber the streaming state and end it prematurely.
+          // A change beside the messages (its read date, title or tasks)
+          // carries the same list on, which may be older than what the page
+          // took from the store since: equal only when it is that very list.
           if (!_isResumeStreamingActive &&
+              previous?.messages != next?.messages &&
               _shouldAdoptServerMessages(serverMessages)) {
             _adoptServerMessages(
               serverMessages,
