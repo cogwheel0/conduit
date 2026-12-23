@@ -172,13 +172,16 @@ final class _NoHermes extends HermesConfigController {
 }
 
 final class _RecordingSyncEngine extends SyncEngine {
-  _RecordingSyncEngine(this.pulls);
+  _RecordingSyncEngine(this.pulls, {this.pullFailure});
 
   final List<String> pulls;
+  final Object? pullFailure;
 
   @override
   Future<PullResult?> requestPull({required String reason}) {
     pulls.add(reason);
+    final failure = pullFailure;
+    if (failure != null) return Future.error(failure);
     return Future<PullResult?>.value(null);
   }
 }
@@ -446,6 +449,7 @@ void main() {
     List<Override> extraOverrides = const [],
     bool signedIn = true,
     bool reviewer = false,
+    Object? pullFailure,
   }) {
     final container = ProviderContainer(
       overrides: [
@@ -457,7 +461,9 @@ void main() {
         isAuthenticatedProvider2.overrideWithValue(signedIn),
         reviewerModeProvider.overrideWithValue(reviewer),
         socketServiceProvider.overrideWithValue(null),
-        syncEngineProvider.overrideWith(() => _RecordingSyncEngine(pulls)),
+        syncEngineProvider.overrideWith(
+          () => _RecordingSyncEngine(pulls, pullFailure: pullFailure),
+        ),
         legacyConversationCachePurgerProvider.overrideWith(
           (ref) => () async {},
         ),
@@ -2225,6 +2231,36 @@ void main() {
         expect(listed(container).single.archived, isTrue);
         expect(pulls, ['cache-refresh']);
       });
+    });
+
+    test('updates the drawer listing of the chat\'s folder, also when the '
+        'pull after it fails', () async {
+      final container = containerWith(
+        pulls: <String>[],
+        apiOverride: apiServiceProvider.overrideWithValue(_MutationApi()),
+        pullFailure: StateError('offline'),
+      );
+      await serverDb.chatsDao.upsertServerChat(
+        rows: _rows('chat-f', title: 'Filed', updatedAt: 100, folderId: 'f-1'),
+      );
+      await container.read(conversationsProvider.future);
+      final folder = folderConversationSummariesProvider('f-1');
+      final subscription = container.listen(folder, (_, _) {});
+      addTearDown(subscription.close);
+      // Every other input of the listing settles first, so only the archive
+      // can make it read the database again.
+      final foldersSubscription = container.listen(foldersProvider, (_, _) {});
+      addTearDown(foldersSubscription.close);
+      await container.read(foldersProvider.future);
+      await pumpEventQueue();
+      Future<bool> archivedThere() async =>
+          (await container.read(folder.future)).single.archived;
+      expect(await archivedThere(), isFalse);
+
+      await archiveConversation(container, _openWebUiScoped('chat-f'), true);
+      await pumpEventQueue();
+
+      expect(await archivedThere(), isTrue);
     });
 
     test('a failing Open WebUI archive restores the active chat and '
