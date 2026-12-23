@@ -154,6 +154,47 @@ void main() {
     );
   });
 
+  for (final twoStep in [false, true]) {
+    test('Always saved by another window during a sign-in'
+        '${twoStep ? ' waiting for its code' : ''} that picked nothing '
+        'stays', () async {
+      await bench.saveLibreChatAccount(routing: ServerTailscaleRouting.never);
+      bench.fake.addUser(
+        email: _casey,
+        password: 'pw-casey',
+        totpCode: twoStep ? '246810' : null,
+      );
+      Future<void> alwaysElsewhere() => bench.container
+          .read(libreChatRegistryProvider.notifier)
+          .setRouting(bench.fake.baseUrl, ServerTailscaleRouting.always);
+
+      await bench.service.probe(LibreChatProbe(url: bench.fake.baseUrl));
+      if (!twoStep) await alwaysElsewhere();
+      var done = await bench.service.signIn(
+        LibreChatSignIn(
+          url: bench.fake.baseUrl,
+          email: _casey,
+          password: 'pw-casey',
+        ),
+      );
+      if (twoStep) {
+        await alwaysElsewhere();
+        done = await bench.service.verify(
+          LibreChatVerify(flowId: done.flowId!, code: '246810'),
+        );
+      }
+
+      expect(done.outcome, LibreChatSignInOutcome.signedIn);
+      expect(
+        [
+          for (final account in done.accounts!.libreChatAccounts)
+            account.tailscaleRouting,
+        ],
+        ['always', 'always'],
+      );
+    });
+  }
+
   test('a routing is changed once the server answers, and asks before it '
       'stops an answer', () async {
     final avery = await bench.saveLibreChatAccount();

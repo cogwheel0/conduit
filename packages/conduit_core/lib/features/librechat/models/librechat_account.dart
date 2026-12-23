@@ -223,6 +223,14 @@ final class LibreChatRegistry {
     );
   }
 
+  /// The server at [baseUrl] as a sign-in asks it: reached by [picked], or,
+  /// with nothing picked, naming no routing of its own (Automatic), so each
+  /// request goes by what is saved for it then.
+  LibreChatServer serverToAsk(
+    String baseUrl,
+    ServerTailscaleRouting? picked,
+  ) => serverAt(baseUrl).withRouting(picked ?? ServerTailscaleRouting.auto);
+
   /// With every account on the server at [baseUrl] reaching it by [routing].
   /// The accounts of one server share it: one left at Always would keep the
   /// others from leaving Tailscale.

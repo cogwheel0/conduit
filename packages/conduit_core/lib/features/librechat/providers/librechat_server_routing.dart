@@ -14,8 +14,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter;
 
-/// What routes the requests that check [server], or sign in to it, before it
-/// is saved with its Tailscale routing: the app's router as if it were saved
+/// What routes the requests that check [server], or sign in to it, before the
+/// Tailscale routing picked for it is saved: the app's router as if it were saved
 /// already. Null for a server with no account here, which the app's own
 /// router carries.
 TailscaleRouter Function()? libreChatCheckRouter(

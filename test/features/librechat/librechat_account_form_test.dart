@@ -12,7 +12,6 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
-import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -173,6 +172,44 @@ void main() {
     check(selector().value).equals(ServerTailscaleRouting.never);
     check(await signIn('ops@example.com', 'opspassword'))
         .equals(ServerTailscaleRouting.never);
+
+    // Another one picked there replaces it.
+    await tapKey(tester, 'librechat-change-server');
+    selector().onChanged(ServerTailscaleRouting.auto);
+    await tester.pump();
+    check(await signIn('ops@example.com', 'opspassword'))
+        .equals(ServerTailscaleRouting.auto);
+  });
+
+  testWidgets('Always saved elsewhere during a sign-in that picked nothing '
+      'stays', (tester) async {
+    fake
+      ..addUser()
+      ..addUser(email: 'ops@example.com', password: 'opspassword');
+    final container = await pumpForm(tester);
+    Future<void> signIn(String email, String password) async {
+      await type(tester, 'librechat-email-field', email);
+      await type(tester, 'librechat-password-field', password);
+      await tapKey(tester, 'librechat-sign-in');
+    }
+
+    await probe(tester);
+    await signIn('dev@example.com', 'devpassword');
+    await tapKey(tester, 'librechat-change-server');
+    await probe(tester);
+    await container
+        .read(libreChatRegistryProvider.notifier)
+        .setRouting(fake.baseUrl, ServerTailscaleRouting.always);
+    await signIn('ops@example.com', 'opspassword');
+
+    check(signedIn).length.equals(2);
+    final registry = container.read(libreChatRegistryProvider).requireValue;
+    check([
+      for (final account in registry.accounts) account.server.tailscaleRouting,
+    ]).deepEquals([
+      ServerTailscaleRouting.always,
+      ServerTailscaleRouting.always,
+    ]);
   });
 
   testWidgets('single sign-on at a server saved as Always says why its page '
@@ -268,39 +305,6 @@ void main() {
     check(typed('librechat-password-field')).isEmpty();
   });
 
-  test('signing in again keeps how the saved server is reached', () async {
-    fake.addUser();
-    final registry = LibreChatRegistry(
-      accounts: [
-        LibreChatAccount(
-          id: 'librechat:saved',
-          server: LibreChatServer(
-            baseUrl: fake.baseUrl,
-            tailscaleRouting: ServerTailscaleRouting.always,
-          ),
-          userId: 'saved-user',
-        ),
-      ],
-    );
-    LibreChatServer? saved;
-    final controller = LibreChatSignInController(
-      saveSignedIn: ({required server, required session, info}) async {
-        saved = server;
-        return LibreChatAccount.forUser(server, session.user);
-      },
-      serverAt: (baseUrl) async => registry.serverAt(baseUrl),
-      adapter: fake,
-    );
-    addTearDown(controller.dispose);
-
-    await controller.startAt(fake.baseUrl);
-    controller.email.text = 'dev@example.com';
-    controller.password.text = 'devpassword';
-    await controller.signIn();
-
-    check(saved?.tailscaleRouting).equals(ServerTailscaleRouting.always);
-  });
-
   for (final backup in ['sample-backup', 'wrong-backup']) {
     test('back discards the late answer to $backup and resets sign-in', () async {
       fake.addUser(
@@ -310,7 +314,7 @@ void main() {
         backupCodes: ['sample-backup'],
       );
       final controller = LibreChatSignInController(
-        saveSignedIn: ({required server, required session, info}) async {
+        saveSignedIn: ({required server, required session, info, routing}) async {
           fail('A cancelled sign-in must not save an account');
         },
         adapter: fake,
@@ -450,7 +454,7 @@ void main() {
 
     LibreChatSignInController controllerFor() {
       final controller = LibreChatSignInController(
-        saveSignedIn: ({required server, required session, info}) async =>
+        saveSignedIn: ({required server, required session, info, routing}) async =>
             LibreChatAccount.forUser(server, session.user),
         adapter: fake,
       );

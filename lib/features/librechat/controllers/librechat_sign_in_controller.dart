@@ -60,6 +60,7 @@ typedef LibreChatSaveSignedIn = Future<LibreChatAccount> Function({
   required LibreChatServer server,
   required LibreChatSession session,
   LibreChatServerInfo? info,
+  ServerTailscaleRouting? routing,
 });
 
 /// Drives adding a LibreChat account: the address, then a password (local
@@ -67,23 +68,32 @@ typedef LibreChatSaveSignedIn = Future<LibreChatAccount> Function({
 class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInController({
     required LibreChatSaveSignedIn saveSignedIn,
-    Future<LibreChatServer> Function(String baseUrl)? serverAt,
+    Future<LibreChatServer> Function(
+      String baseUrl,
+      ServerTailscaleRouting? picked,
+    )?
+    serverToAsk,
     this.routerFor,
     HttpClientAdapter? adapter,
   }) : _saveSignedIn = saveSignedIn,
-       _serverAt = serverAt,
+       _serverToAsk = serverToAsk,
        _adapter = adapter;
 
   final LibreChatSaveSignedIn _saveSignedIn;
 
   /// The server at an address with the settings saved accounts reach it by
-  /// ([LibreChatRegistry.serverAt]): the sign-in saves the server it went
+  /// ([LibreChatRegistry.serverToAsk]): the sign-in saves the server it went
   /// to over the account's.
-  final Future<LibreChatServer> Function(String baseUrl)? _serverAt;
+  final Future<LibreChatServer> Function(
+    String baseUrl,
+    ServerTailscaleRouting? picked,
+  )?
+  _serverToAsk;
   final HttpClientAdapter? _adapter;
 
-  /// What routes the requests to a server before it is saved
-  /// (`libreChatCheckRouter`).
+  /// What routes the requests to a server before the routing picked for it is
+  /// saved (`libreChatCheckRouter`). With none picked, the app's own router
+  /// does.
   final TailscaleRouter Function()? Function(LibreChatServer server)?
   routerFor;
 
@@ -153,14 +163,13 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
-    final saved =
-        await _serverAt?.call(baseUrl) ?? LibreChatServer(baseUrl: baseUrl);
-    final chosen = routing;
-    final candidate = chosen == null ? saved : saved.withRouting(chosen);
+    final candidate =
+        await _serverToAsk?.call(baseUrl, routing) ??
+        LibreChatServer(baseUrl: baseUrl);
     final result = await probeLibreChatServer(
       candidate,
       adapter: _adapter,
-      routerFor: routerFor?.call(candidate),
+      routerFor: _routerFor(candidate),
     );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
@@ -289,14 +298,22 @@ class LibreChatSignInController extends ChangeNotifier {
     _notify();
   }
 
+  TailscaleRouter Function()? _routerFor(LibreChatServer server) =>
+      routing == null ? null : routerFor?.call(server);
+
   LibreChatAuthService _auth() => LibreChatAuthService(
     server!,
     adapter: _adapter,
-    routerFor: routerFor?.call(server!),
+    routerFor: _routerFor(server!),
   );
 
   Future<LibreChatAccount> _save(LibreChatSession session) =>
-      _saveSignedIn(server: server!, session: session, info: info);
+      _saveSignedIn(
+        server: server!,
+        session: session,
+        info: info,
+        routing: routing,
+      );
 
   Future<void> _run(Future<void> Function() action) async {
     if (busy) return;

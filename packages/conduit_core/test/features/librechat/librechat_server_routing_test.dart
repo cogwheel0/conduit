@@ -16,6 +16,7 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
+import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
@@ -239,6 +240,31 @@ void main() {
       check(route(container)).isA<TailscaleRefusedRoute>();
     },
   );
+
+  test('a sign-in that picked no routing asks the server as it is saved at '
+      'each request', () async {
+    final container = await run([
+      _account('wren', routing: ServerTailscaleRouting.never),
+    ]);
+    final server = container
+        .read(libreChatRegistryProvider)
+        .requireValue
+        .serverToAsk(_reef, null);
+    Future<LibreChatProbeResult> asks() => HttpOverrides.runWithHttpOverrides(
+      () => probeLibreChatServer(server),
+      TailscaleHttpOverrides(previous: dials),
+    );
+    check(await asks()).isA<LibreChatProbeFound>();
+    dials.dialed.clear();
+
+    await container
+        .read(libreChatRegistryProvider.notifier)
+        .setRouting(_reef, ServerTailscaleRouting.always);
+    container.read(tailscaleServerOverridesSyncProvider);
+
+    check(await asks()).isA<LibreChatProbeUnreachable>();
+    check(dials.dialed).isEmpty();
+  });
 
   test('a reply still being written is stopped only once agreed', () async {
     var stopped = 0;

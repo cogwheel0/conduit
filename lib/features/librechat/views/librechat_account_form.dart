@@ -99,17 +99,19 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     // Saved without being put in use: [LibreChatAccountForm.onSignedIn]
     // switches to it, asking first when that would stop a reply, and only
     // while the form is still open.
-    saveSignedIn: ({required server, required session, info}) => ref
+    saveSignedIn: ({required server, required session, info, routing}) => ref
         .read(libreChatAccountsProvider)
         .saveSignedIn(
           server: server,
           session: session,
           info: info,
+          routing: routing,
           activate: false,
         ),
     adapter: ref.read(libreChatHttpAdapterProvider),
-    serverAt: (baseUrl) async =>
-        (await ref.read(libreChatRegistryProvider.future)).serverAt(baseUrl),
+    serverToAsk: (baseUrl, picked) async => (await ref.read(
+      libreChatRegistryProvider.future,
+    )).serverToAsk(baseUrl, picked),
     routerFor: _routerFor,
   );
 
