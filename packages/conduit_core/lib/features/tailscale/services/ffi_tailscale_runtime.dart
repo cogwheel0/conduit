@@ -28,6 +28,22 @@ typedef _StartDart = int Function(
 typedef _StatusNative = Pointer<Utf8> Function(Int64 handle);
 typedef _StatusDart = Pointer<Utf8> Function(int handle);
 
+typedef _CheckRouteNative = Int32 Function(
+  Int64 handle,
+  Int64 id,
+  Pointer<Utf8> addr,
+);
+typedef _CheckRouteDart = int Function(int handle, int id, Pointer<Utf8> addr);
+
+typedef _SetTailnetOnlyNative = Void Function(
+  Int64 handle,
+  Pointer<Utf8> hostsJson,
+);
+typedef _SetTailnetOnlyDart = void Function(
+  int handle,
+  Pointer<Utf8> hostsJson,
+);
+
 typedef _LogoutNative = Int32 Function(
   Int64 handle,
   Pointer<Pointer<Utf8>> errorOut,
@@ -65,6 +81,13 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
   int _handle = 0;
   Future<void>? _starting;
   bool _disposed = false;
+
+  Map<String, bool>? _tailnetOnlyHosts;
+  final Map<int, Completer<TailscaleRouteAnswer>> _routeQuestions = {};
+  int _nextRouteQuestion = 0;
+
+  /// The node answers within five seconds; one that is stopped, never.
+  static const _routeAnswerWait = Duration(seconds: 6);
 
   @override
   bool get isAvailable => _bindings != null;
@@ -127,7 +150,35 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
       throw StateError(error ?? 'Failed to start Tailscale node.');
     }
     _handle = handle;
+    bindings.setTailnetOnly(handle, _tailnetOnlyHosts);
     _networkFeed?.resend();
+  }
+
+  @override
+  Future<TailscaleRouteAnswer> routeTo(String host, int port) async {
+    final bindings = _bindings;
+    final handle = _handle;
+    if (bindings == null || handle == 0) return TailscaleRouteAnswer.unknown;
+    final id = ++_nextRouteQuestion;
+    final answer = _routeQuestions[id] = Completer<TailscaleRouteAnswer>();
+    try {
+      final address = host.contains(':') ? '[$host]:$port' : '$host:$port';
+      if (!bindings.checkRoute(handle, id, address)) {
+        return TailscaleRouteAnswer.unknown;
+      }
+      return await answer.future.timeout(
+        _routeAnswerWait,
+        onTimeout: () => TailscaleRouteAnswer.unknown,
+      );
+    } finally {
+      _routeQuestions.remove(id);
+    }
+  }
+
+  @override
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {
+    _tailnetOnlyHosts = hosts;
+    if (_handle != 0) _bindings?.setTailnetOnly(_handle, hosts);
   }
 
   @override
@@ -226,6 +277,11 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
         case 'status':
           _events.add(
             TailscaleStatusRuntimeEvent(TailscaleStatus.fromNativeJson(map)),
+          );
+        case 'route':
+          _routeQuestions[map['id']]?.complete(
+            TailscaleRouteAnswer.values.asNameMap()[map['route']] ??
+                TailscaleRouteAnswer.unknown,
           );
         case 'state_write':
           final key = map['key']?.toString();
@@ -362,7 +418,14 @@ final class _TailscaleNativeBindings {
       ),
       freeString = lib.lookupFunction<_FreeStringNative, _FreeStringDart>(
         'conduit_ts_free_string',
-      );
+      ),
+      _checkRoute = lib.lookupFunction<_CheckRouteNative, _CheckRouteDart>(
+        'conduit_ts_check_route',
+      ),
+      _setTailnetOnly = lib
+          .lookupFunction<_SetTailnetOnlyNative, _SetTailnetOnlyDart>(
+            'conduit_ts_set_tailnet_only',
+          );
 
   final DynamicLibrary _lib;
   final _NativeAddresses addresses;
@@ -371,6 +434,32 @@ final class _TailscaleNativeBindings {
       .lookupFunction<_SetNetworksNative, _SetNetworksDart>(
         'conduit_ts_set_networks',
       );
+
+  // Looked up at once: an older library, whose proxy may reach a server set
+  // to Always over the ordinary network, is no library at all.
+  final _CheckRouteDart _checkRoute;
+  final _SetTailnetOnlyDart _setTailnetOnly;
+
+  /// Runs on the caller's isolate: the answer comes as an event. False when
+  /// there is no such node.
+  bool checkRoute(int handle, int id, String address) {
+    final addr = address.toNativeUtf8();
+    try {
+      return _checkRoute(handle, id, addr) != 0;
+    } finally {
+      calloc.free(addr);
+    }
+  }
+
+  /// Runs on the caller's isolate: it waits for nothing.
+  void setTailnetOnly(int handle, Map<String, bool>? hosts) {
+    final json = jsonEncode(hosts).toNativeUtf8();
+    try {
+      _setTailnetOnly(handle, json);
+    } finally {
+      calloc.free(json);
+    }
+  }
 
   /// Runs on the caller's isolate: it stores the list and returns.
   void setNetworks(String networks) {

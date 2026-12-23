@@ -4797,31 +4797,6 @@
   "@desktopChannelCancelReply": {
     "description": "Tooltip of the close button on the \"Replying to …\" bar above the channel composer."
   },
-  "desktopChannelTypingOne": "{name} is typing…",
-  "@desktopChannelTypingOne": {
-    "description": "Line above a channel's composer while one person ({name}) is typing.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopChannelTypingTwo": "{first} and {second} are typing…",
-  "@desktopChannelTypingTwo": {
-    "description": "Line above a channel's composer while two people are typing.",
-    "placeholders": {
-      "first": {
-        "type": "String"
-      },
-      "second": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopChannelTypingMany": "Several people are typing…",
-  "@desktopChannelTypingMany": {
-    "description": "Line above a channel's composer while three or more people are typing."
-  },
   "desktopChannelMessageHint": "Message {channel}",
   "@desktopChannelMessageHint": {
     "description": "Placeholder of a channel's composer; {channel} is its name or, for a direct message, the people in it.",
@@ -6428,9 +6403,9 @@
   "@desktopHermesRefresh": {
     "description": "Button that reads the Hermes server's status again."
   },
-  "desktopHermesStatusFailed": "Couldn't read the server's status.",
-  "@desktopHermesStatusFailed": {
-    "description": "Shown when the Hermes status could not be read."
+  "desktopServerStatusFailed": "Couldn't read the server's status.",
+  "@desktopServerStatusFailed": {
+    "description": "Shown when a server's status could not be read: a Hermes server's, or an API key's in the account's settings."
   },
   "desktopHermesReviewSchedules": "Review Schedules",
   "@desktopHermesReviewSchedules": {
@@ -6847,36 +6822,6 @@
         "type": "String"
       }
     }
-  },
-  "desktopStatusSearchingKnowledge": "Searching Knowledge for “{query}”",
-  "@desktopStatusSearchingKnowledge": {
-    "description": "A line of an answer's status timeline while it searches the Knowledge (Workspace › Knowledge) for {query}, the words it searched for.",
-    "placeholders": {
-      "query": {
-        "type": "String"
-      }
-    }
-  },
-  "desktopStatusSearching": "Searching",
-  "@desktopStatusSearching": {
-    "description": "A line of an answer's status timeline once its web searches are under way."
-  },
-  "desktopStatusQuerying": "Querying",
-  "@desktopStatusQuerying": {
-    "description": "A line of an answer's status timeline once its knowledge queries are under way."
-  },
-  "desktopStatusSources": "{count, plural, =0{No sources found} =1{Retrieved 1 source} other{Retrieved # sources}}",
-  "@desktopStatusSources": {
-    "description": "A line of an answer's status timeline: how many sources its search found ({count}).",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "desktopStatusProcessing": "Processing",
-  "@desktopStatusProcessing": {
-    "description": "A line of an answer's status timeline for an update that says nothing more."
   },
   "desktopCallRefusalModelRequired": "Choose a model before starting a voice call.",
   "@desktopCallRefusalModelRequired": {

@@ -48,6 +48,7 @@ pub fn refused_block(kind: &str, l10n: &L10n) -> Option<String> {
     match kind {
         "tailscaleAlwaysNotConnected" => Some(l10n.tailscale_always_not_connected()),
         "tailscaleAlwaysNotInBuild" => Some(l10n.tailscale_always_not_in_build()),
+        "tailscaleAlwaysNoRoute" => Some(l10n.tailscale_always_no_route()),
         _ => None,
     }
 }
@@ -81,29 +82,57 @@ fn tailscale_always_words(args: &BTreeMap<String, String>, l10n: &L10n) -> Optio
     if arg("routing") != Some("always") {
         return None;
     }
-    Some(tailscale_always_said(
-        arg("reason") == Some("notInBuild"),
-        l10n,
-    ))
+    Some(tailscale_always_said(AlwaysReason::of(arg("reason")), l10n))
+}
+
+/// Why a server set to Always use Tailscale was not asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AlwaysReason {
+    NotConnected,
+    NotInBuild,
+    /// Tailscale is connected and has no route to the server's address.
+    NoRoute,
+}
+
+impl AlwaysReason {
+    /// The refusal's `reason` as the daemon names it.
+    pub fn of(reason: Option<&str>) -> Self {
+        match reason {
+            Some("notInBuild") => Self::NotInBuild,
+            Some("noRoute") => Self::NoRoute,
+            _ => Self::NotConnected,
+        }
+    }
 }
 
 /// What an answer waiting for its server, set to Always, says: the waiting
 /// title (`offline` or not), and why ([`tailscale_always_said`]).
-pub fn queued_always(offline: bool, not_in_build: bool, l10n: &L10n) -> (String, String) {
+pub fn queued_always(offline: bool, reason: AlwaysReason, l10n: &L10n) -> (String, String) {
     let title = if offline {
         l10n.chat_queued_offline_title()
     } else {
         l10n.chat_queued_pending_title()
     };
-    (title, tailscale_always_said(not_in_build, l10n))
+    (title, tailscale_always_said(reason, l10n))
 }
 
-/// The Always sentence: Tailscale isn't connected, or `not_in_build`.
-pub fn tailscale_always_said(not_in_build: bool, l10n: &L10n) -> String {
-    if not_in_build {
-        l10n.tailscale_always_not_in_build()
+/// What an answer that stopped retrying says: that it failed, and why when
+/// its account's settings could not be read.
+pub fn queued_failed(settings_unread: bool, l10n: &L10n) -> (String, String) {
+    let message = if settings_unread {
+        l10n.settings_unread()
     } else {
-        l10n.tailscale_always_not_connected()
+        l10n.desktop_queued_failed_message()
+    };
+    (l10n.chat_queued_failed_title(), message)
+}
+
+/// The Always sentence for `reason`.
+pub fn tailscale_always_said(reason: AlwaysReason, l10n: &L10n) -> String {
+    match reason {
+        AlwaysReason::NotConnected => l10n.tailscale_always_not_connected(),
+        AlwaysReason::NotInBuild => l10n.tailscale_always_not_in_build(),
+        AlwaysReason::NoRoute => l10n.tailscale_always_no_route(),
     }
 }
 
@@ -278,6 +307,7 @@ pub fn server_address_problem(
         P::Unreachable => l10n.could_not_connect_generic(),
         P::TailscaleAlwaysNotConnected => l10n.tailscale_always_not_connected(),
         P::TailscaleAlwaysNotInBuild => l10n.tailscale_always_not_in_build(),
+        P::TailscaleAlwaysNoRoute => l10n.tailscale_always_no_route(),
         P::NotOpenWebUi => l10n.server_not_open_web_ui(),
         P::ServerUnavailable => l10n.server_error_unavailable(),
         P::ServerError => l10n.server_error_generic(),
@@ -456,6 +486,7 @@ mod tests {
             P::Unreachable,
             P::TailscaleAlwaysNotConnected,
             P::TailscaleAlwaysNotInBuild,
+            P::TailscaleAlwaysNoRoute,
             P::NotOpenWebUi,
             P::ServerUnavailable,
             P::ServerError,

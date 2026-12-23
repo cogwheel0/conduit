@@ -1,5 +1,4 @@
 {
-  "protocolVersion": "wire-fda2ee08353e",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -2169,7 +2168,7 @@
     },
     {
       "name": "hermes.jobs.stop",
-      "params": "HermesJobRef",
+      "params": "HermesJobStop",
       "result": "HermesJobs"
     },
     {
@@ -2596,6 +2595,11 @@
       "name": "librechat.completeSso",
       "params": "LibreChatSsoCompletion",
       "result": "LibreChatSignInResult"
+    },
+    {
+      "name": "librechat.setRouting",
+      "params": "LibreChatSetRouting",
+      "result": "LibreChatSetRoutingResult"
     },
     {
       "name": "librechat.composer",

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/avatar_initials.dart';
 
 /// Neutral gradient and ink of a monogram avatar, as iOS draws a contact
 /// without a photo: grey in both appearances, never a hue.
@@ -61,26 +62,18 @@ void paintSidebarMonogram(
     ).createShader(rect);
   canvas.drawOval(rect, disc);
   if (initials.isEmpty) return;
-  final painter = TextPainter(
-    text: TextSpan(
-      text: initials,
-      style: TextStyle(
-        color: colors.foreground,
-        fontSize: rect.height * 0.4,
-        fontWeight: FontWeight.w600,
-        height: 1,
-        letterSpacing: rect.height * 0.01,
-      ),
-    ),
-    textAlign: TextAlign.center,
-    textDirection: TextDirection.ltr,
-    maxLines: 1,
-  )..layout(maxWidth: rect.width);
-  painter.paint(
+  paintAvatarInitials(
     canvas,
-    rect.center - Offset(painter.width / 2, painter.height / 2),
+    rect,
+    initials,
+    TextStyle(
+      color: colors.foreground,
+      fontSize: rect.height * 0.4,
+      fontWeight: FontWeight.w600,
+      height: 1,
+      letterSpacing: rect.height * 0.01,
+    ),
   );
-  painter.dispose();
 }
 
 /// The user's initials on a neutral disc, for an account without a photo.

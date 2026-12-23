@@ -73,12 +73,7 @@ final class _ChatVoiceModeFailure implements Exception {
 
 ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
   _ChatVoiceModeFailure(:final kind) => kind,
-  VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
-  VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
-  VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
-  VoiceInputSpeechRefusedException() =>
-    ChatVoiceModeError.speechRecognitionDenied,
-  _ => ChatVoiceModeError.other,
+  _ => voiceInputErrorKind(error),
 };
 
 /// Where a realtime call in [callChatId] stands once [nextChatId] is open.
@@ -937,8 +932,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
 
       final wasAwaitingAssistant = _awaitingAssistant;
+      // A reply that has ended still shows as speaking until the microphone
+      // opens again. There is nothing of it left to resume.
       _pausedDuringSpeech =
-          state.phase == ChatVoiceModePhase.speaking || state.isSpeaking;
+          wasAwaitingAssistant &&
+          (state.phase == ChatVoiceModePhase.speaking || state.isSpeaking);
       _pausedDuringAssistantTurn = wasAwaitingAssistant;
       ++_listenAttempt;
       await _cancelListening();
@@ -977,14 +975,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
       if (_pausedDuringAssistantTurn) {
         await _resumePausedAssistantTurn(token);
-        return;
-      }
-
-      if (_pausedDuringSpeech) {
-        _pausedDuringSpeech = false;
-        await _textToSpeech!.resume();
-        if (_disposed) return;
-        state = state.copyWith(phase: ChatVoiceModePhase.speaking);
         return;
       }
 

@@ -221,6 +221,7 @@ impl ChannelPane {
                 this.on_connection(e, cx)
             }),
             cx.observe_window_activation(window, |this, window, cx| this.report_front(window, cx)),
+            cx.on_release(|this, cx| this.leave_front(cx)),
             // The picker's keys, ahead of the window's own bindings (Esc is
             // Stop Generating there), as the composer takes its menu's.
             crate::shell::app_prompt::intercept_behind(cx, {
@@ -276,6 +277,11 @@ impl ChannelPane {
     /// listening, and the channel is no longer in front.
     pub fn close(&mut self, cx: &mut Context<Self>) {
         self.store.update(cx, |s, cx| s.close(cx));
+        self.leave_front(cx);
+    }
+
+    /// Closed, or its window leaves the screen.
+    pub fn leave_front(&mut self, cx: &mut App) {
         if self.in_front == Some(true) {
             let rpc = self.stores.connection.read(cx).rpc();
             crate::stores::channel::focus(&rpc, None, cx);
@@ -860,13 +866,7 @@ impl ChannelPane {
     // ── Drawing ─────────────────────────────────────────────────────────
 
     fn typing_line(&self, l: &L10n, t: &ConduitTheme, cx: &App) -> Option<AnyElement> {
-        let names = &self.store.read(cx).typing;
-        let text = match names.as_slice() {
-            [] => return None,
-            [one] => l.desktop_channel_typing_one(one),
-            [a, b] => l.desktop_channel_typing_two(a, b),
-            _ => l.desktop_channel_typing_many(),
-        };
+        let text = model::typing_text(&self.store.read(cx).typing, l)?;
         Some(
             div()
                 .id("channel-typing")

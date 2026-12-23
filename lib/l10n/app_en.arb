@@ -3852,6 +3852,31 @@
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
   },
+  "channelTypingOne": "{name} is typing…",
+  "@channelTypingOne": {
+    "description": "Line above a channel's composer while one person ({name}) is typing.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "channelTypingTwo": "{first} and {second} are typing…",
+  "@channelTypingTwo": {
+    "description": "Line above a channel's composer while two people are typing.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      }
+    }
+  },
+  "channelTypingMany": "Several people are typing…",
+  "@channelTypingMany": {
+    "description": "Line above a channel's composer while three or more people are typing."
+  },
   "channelMembers": "{count} {count, plural, =1{member} other{members}}",
   "@channelMembers": {
     "description": "Member count display in channel header",
@@ -7979,6 +8004,8 @@
   "@directToolLoopNoAnswer": {"description": "Error shown when a Direct model kept asking for tools instead of answering after Conduit stopped offering them."},
   "heldReplyStillRunning": "The server is still working on this reply. Open this chat again later to see it.",
   "@heldReplyStillRunning": {"description": "Error shown on a reply when Conduit stopped waiting for the server to finish it, without a live connection; the server may still be writing it."},
+  "settingsUnread": "Couldn't read your settings on the server, so no answer was requested. Try again.",
+  "@settingsUnread": {"description": "Error shown when Conduit could not read the account's Open WebUI settings, which hold a tool server or terminal picked for the chat, and so did not ask the model for an answer. Shown on an answer, on a queued answer that stopped retrying (beside Retry), and as a notice when Continue Response fails. The message itself may already be on the server, so never say that nothing was sent."},
   "directContextLimitOllamaNote": "For Ollama models on your own server, a limit you choose here is also the context window Ollama loads the model with. A larger window uses more memory.",
   "@directContextLimitOllamaNote": {"description": "Note under the Direct context limit list: for local Ollama models the chosen limit is also sent as the context window, which costs memory."},
   "directContextCompactionModelCount": "{count, plural, =1{1 model} other{{count} models}}",
@@ -9886,6 +9913,10 @@
   "@accountsAddressChangeStopsReply": {
     "description": "Body of the confirmation shown before saving or removing the server address in use while a reply is still streaming."
   },
+  "libreChatConnectionChangeStopsReply": "Changing how Conduit connects to this server stops it.",
+  "@libreChatConnectionChangeStopsReply": {
+    "description": "Body of the confirmation shown before a LibreChat server's Tailscale routing is changed while a reply from it is still streaming. \"it\" is the reply."
+  },
   "accountsAddressChangeAnyway": "Change Anyway",
   "@accountsAddressChangeAnyway": {
     "description": "Confirms changing or removing the server address in use even though it stops the reply that is still streaming."
@@ -10254,6 +10285,40 @@
   "modelPickerApplePccSubtitle": "On Apple's private servers",
   "@modelPickerApplePccSubtitle": {
     "description": "One-line subtitle under Apple Private Cloud Compute in the model picker (the other rows show a model id there): where the model runs. Sentence case, short; the title already says Private Cloud Compute."
+  },
+  "modelPickerHermesSubtitle": "Your self-hosted Hermes agent",
+  "@modelPickerHermesSubtitle": {
+    "description": "One-line subtitle under the Hermes agent in the model picker (the other rows show a model id there). 'Hermes' is a product name; keep it."
+  },
+  "chatStatusSearchingKnowledge": "Searching Knowledge for “{query}”",
+  "@chatStatusSearchingKnowledge": {
+    "description": "A line of an answer's status timeline while it searches the Knowledge (Workspace › Knowledge) for {query}, the words it searched for.",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "chatStatusSearching": "Searching",
+  "@chatStatusSearching": {
+    "description": "A line of an answer's status timeline once its web searches are under way."
+  },
+  "chatStatusQuerying": "Querying",
+  "@chatStatusQuerying": {
+    "description": "A line of an answer's status timeline once its knowledge queries are under way."
+  },
+  "chatStatusSources": "{count, plural, =0{No sources found} one{Retrieved {count} source} other{Retrieved {count} sources}}",
+  "@chatStatusSources": {
+    "description": "A line of an answer's status timeline: how many sources its search found ({count}).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "chatStatusProcessing": "Processing",
+  "@chatStatusProcessing": {
+    "description": "A line of an answer's status timeline for an update that says nothing more."
   },
   "accountsSavedServers": "Saved Servers",
   "@accountsSavedServers": {
@@ -12862,9 +12927,21 @@
   "@ttsVoiceRequiresNetwork": {
     "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
   },
+  "onDeviceSpeechNotWorking": "On-device speech recognition isn't working on this device.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "On-device speech recognition isn't working on this device. Switch Speech to Text to Server in Settings → Voice.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving or switch Speech to text to Server.",
   "@voiceCallPowerSaveBlocked": {
-    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server could take the speech instead."
   },
   "tailscaleTitle": "Tailscale",
   "@tailscaleTitle": {
@@ -13141,6 +13218,10 @@
   "tailscaleAlwaysNotInBuild": "This server is set to always use Tailscale, which isn't included in this build.",
   "@tailscaleAlwaysNotInBuild": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library."
+  },
+  "tailscaleAlwaysNoRoute": "This server is set to always use Tailscale, but Tailscale has no route to its address.",
+  "@tailscaleAlwaysNoRoute": {
+    "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet)."
   },
   "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all.",
   "@tailscaleAlwaysNote": {

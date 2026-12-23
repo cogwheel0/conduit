@@ -11,8 +11,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,18 +32,45 @@ type localTailscaleProxy struct {
 	authValue string
 	port      int
 
+	// A request with tailnetUsername (the same password), or to a host in
+	// tailnetOnly, is reached over the tailnet or refused. Its connections
+	// are pooled apart: one dialled for another request may have gone over
+	// the device's own network.
+	tailnetTransport *http.Transport
+	tailnetDial      dialContextFunc
+	tailnetUsername  string
+	tailnetAuthValue string
+	tailnetOnly      atomic.Pointer[tailnetOnlyHosts]
+
 	closeOnce sync.Once
 
-	// Shutdown does not track hijacked connections, so Close ends the open
-	// tunnels itself.
-	tunnelsMu     sync.Mutex
-	tunnelsClosed bool
-	nextTunnel    uint64
-	tunnels       map[uint64]func()
+	// What is under way. Shutdown does not track hijacked connections, so
+	// Close ends them itself.
+	trafficMu   sync.Mutex
+	closed      bool
+	nextTraffic uint64
+	underWay    map[uint64]traffic
 }
 
-func newLocalTailscaleProxy(dial dialContextFunc) (*localTailscaleProxy, error) {
-	if dial == nil {
+// traffic is a connection being made, a request or a hijacked connection.
+// ordinary is the address of one that may leave over the device's own
+// network, empty for the tailnet's.
+type traffic struct {
+	ordinary string
+	end      func()
+}
+
+// tailnetOnlyHosts are the hosts of servers set to Always use Tailscale, for
+// web views: they carry one set of credentials for every host. A host is
+// false while its server is only being signed in to, not saved. every is for
+// while those servers are not known.
+type tailnetOnlyHosts struct {
+	every bool
+	hosts map[string]bool
+}
+
+func newLocalTailscaleProxy(dial, tailnetDial dialContextFunc) (*localTailscaleProxy, error) {
+	if dial == nil || tailnetDial == nil {
 		return nil, errors.New("dialer is required")
 	}
 
@@ -65,26 +94,42 @@ func newLocalTailscaleProxy(dial dialContextFunc) (*localTailscaleProxy, error) 
 		return nil, errors.New("unexpected listener address")
 	}
 
-	expectedCreds := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
-	transport := &http.Transport{
-		DialContext:           dial,
-		ForceAttemptHTTP2:     false,
-		DisableCompression:    true,
-		MaxIdleConns:          64,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   15 * time.Second,
-		ExpectContinueTimeout: 2 * time.Second,
+	transport := func(dial dialContextFunc) *http.Transport {
+		return &http.Transport{
+			DialContext:           dial,
+			ForceAttemptHTTP2:     false,
+			DisableCompression:    true,
+			MaxIdleConns:          64,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   15 * time.Second,
+			ExpectContinueTimeout: 2 * time.Second,
+		}
 	}
+	authValue := func(username string) string {
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
+	}
+	tailnetUsername := username + "-tailnet"
 
 	p := &localTailscaleProxy{
-		listener:  ln,
-		transport: transport,
-		dial:      dial,
-		username:  username,
-		password:  password,
-		authValue: "Basic " + expectedCreds,
-		port:      tcpAddr.Port,
+		listener:         ln,
+		username:         username,
+		password:         password,
+		authValue:        authValue(username),
+		port:             tcpAddr.Port,
+		tailnetTransport: transport(tailnetDial),
+		tailnetDial:      tailnetDial,
+		tailnetUsername:  tailnetUsername,
+		tailnetAuthValue: authValue(tailnetUsername),
 	}
+	// A transport lets a connection it is making outlive the request.
+	p.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer p.track(traffic{addr, cancel})()
+		return dial(ctx, network, addr)
+	}
+	p.transport = transport(p.dial)
+	p.tailnetOnly.Store(&tailnetOnlyHosts{every: true})
 	p.server = &http.Server{
 		Handler:           p,
 		ReadHeaderTimeout: 30 * time.Second,
@@ -101,6 +146,7 @@ func (p *localTailscaleProxy) Close() error {
 	var closeErr error
 	p.closeOnce.Do(func() {
 		p.transport.CloseIdleConnections()
+		p.tailnetTransport.CloseIdleConnections()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		closeErr = p.server.Shutdown(ctx)
@@ -109,65 +155,125 @@ func (p *localTailscaleProxy) Close() error {
 		_ = p.server.Close()
 		_ = p.listener.Close()
 
-		p.tunnelsMu.Lock()
-		p.tunnelsClosed = true
-		open := p.tunnels
-		p.tunnels = nil
-		p.tunnelsMu.Unlock()
-		for _, closeTunnel := range open {
-			closeTunnel()
+		p.trafficMu.Lock()
+		p.closed = true
+		left := p.underWay
+		p.underWay = nil
+		p.trafficMu.Unlock()
+		for _, t := range left {
+			t.end()
 		}
 	})
 	return closeErr
 }
 
-// trackTunnel lets Close end a hijacked tunnel, ending it at once if the
-// proxy is already closed. The returned func forgets it.
-func (p *localTailscaleProxy) trackTunnel(closeTunnel func()) (untrack func()) {
-	p.tunnelsMu.Lock()
-	if p.tunnelsClosed {
-		p.tunnelsMu.Unlock()
-		closeTunnel()
+// track lets Close and setTailnetOnly end t, ending it at once if they
+// already would have. The returned func forgets it.
+func (p *localTailscaleProxy) track(t traffic) (untrack func()) {
+	p.trafficMu.Lock()
+	if p.closed || p.tailnetOnly.Load().saved(t.ordinary) {
+		p.trafficMu.Unlock()
+		t.end()
 		return func() {}
 	}
-	if p.tunnels == nil {
-		p.tunnels = map[uint64]func(){}
+	if p.underWay == nil {
+		p.underWay = map[uint64]traffic{}
 	}
-	id := p.nextTunnel
-	p.nextTunnel++
-	p.tunnels[id] = closeTunnel
-	p.tunnelsMu.Unlock()
+	id := p.nextTraffic
+	p.nextTraffic++
+	p.underWay[id] = t
+	p.trafficMu.Unlock()
 	return func() {
-		p.tunnelsMu.Lock()
-		delete(p.tunnels, id)
-		p.tunnelsMu.Unlock()
+		p.trafficMu.Lock()
+		delete(p.underWay, id)
+		p.trafficMu.Unlock()
 	}
 }
 
 func (p *localTailscaleProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !p.isAuthorized(r) {
+	authorized, tailnetOnly := p.authorize(r)
+	if !authorized {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="conduit-tailscale"`)
 		http.Error(w, "Proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}
 
 	if r.Method == http.MethodConnect {
-		p.handleConnect(w, r)
+		p.handleConnect(w, r, tailnetOnly)
 		return
 	}
 
-	p.handleHTTP(w, r)
+	p.handleHTTP(w, r, tailnetOnly)
 }
 
-func (p *localTailscaleProxy) isAuthorized(r *http.Request) bool {
-	got := r.Header.Get("Proxy-Authorization")
-	if len(got) != len(p.authValue) {
-		return false
+// authorize says whether r carries the proxy's credentials, and whether they
+// are those of a request that must stay on the tailnet.
+func (p *localTailscaleProxy) authorize(r *http.Request) (authorized, tailnetOnly bool) {
+	got := []byte(r.Header.Get("Proxy-Authorization"))
+	tailnetOnly = subtle.ConstantTimeCompare(got, []byte(p.tailnetAuthValue)) == 1
+	return tailnetOnly || subtle.ConstantTimeCompare(got, []byte(p.authValue)) == 1, tailnetOnly
+}
+
+// setTailnetOnly replaces the hosts reached only over the tailnet; nil is
+// every host. What is under way over the device's own network to a saved one
+// is ended. For every host nothing is: it was let out while the servers were
+// known, and they are read again too often to cut it each time.
+func (p *localTailscaleProxy) setTailnetOnly(hosts map[string]bool) {
+	only := &tailnetOnlyHosts{every: hosts == nil, hosts: map[string]bool{}}
+	for host, saved := range hosts {
+		key := hostKey(host)
+		only.hosts[key] = only.hosts[key] || saved
 	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(p.authValue)) == 1
+	p.tailnetOnly.Store(only)
+
+	// Under the lock, so none is ended once it is over and its connection
+	// serves another request.
+	p.trafficMu.Lock()
+	for id, t := range p.underWay {
+		if only.saved(t.ordinary) {
+			t.end()
+			delete(p.underWay, id)
+		}
+	}
+	p.trafficMu.Unlock()
+	if len(hosts) > 0 {
+		p.transport.CloseIdleConnections()
+	}
 }
 
-func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
+// staysOnTailnet reports whether addr (host or host:port) is one of the hosts
+// setTailnetOnly named.
+func (p *localTailscaleProxy) staysOnTailnet(addr string) bool {
+	only := p.tailnetOnly.Load()
+	_, named := only.hosts[addrKey(addr)]
+	return only.every || named
+}
+
+// saved reports whether addr (host or host:port) is at the host of a saved
+// server.
+func (only *tailnetOnlyHosts) saved(addr string) bool {
+	return only.hosts[addrKey(addr)]
+}
+
+// addrKey is the hostKey of addr (host or host:port).
+func addrKey(addr string) string {
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		addr = host
+	}
+	return hostKey(addr)
+}
+
+// hostKey is host in one spelling: lower case, no root dot, no brackets, an
+// IPv4 address written as IPv6 as IPv4.
+func hostKey(host string) string {
+	host = strings.TrimRight(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap().String()
+	}
+	return host
+}
+
+func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Request, tailnetOnly bool) {
 	targetAddr := r.Host
 	if targetAddr == "" {
 		targetAddr = r.URL.Host
@@ -176,8 +282,12 @@ func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Reque
 		targetAddr += ":443"
 	}
 
+	dial, ordinary := p.dial, targetAddr
+	if tailnetOnly || p.staysOnTailnet(targetAddr) {
+		dial, ordinary = p.tailnetDial, ""
+	}
 	dialCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	upstream, err := p.dial(dialCtx, "tcp", targetAddr)
+	upstream, err := dial(dialCtx, "tcp", targetAddr)
 	cancel()
 	if err != nil {
 		http.Error(w, "Tailscale dial failed: "+err.Error(), http.StatusBadGateway)
@@ -196,10 +306,10 @@ func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Reque
 		_ = upstream.Close()
 		return
 	}
-	defer p.trackTunnel(func() {
+	defer p.track(traffic{ordinary, func() {
 		_ = clientConn.Close()
 		_ = upstream.Close()
-	})()
+	}})()
 
 	_, err = clientConn.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
 	if err != nil {
@@ -211,8 +321,10 @@ func (p *localTailscaleProxy) handleConnect(w http.ResponseWriter, r *http.Reque
 	tunnelBidirectional(clientConn, clientBuf, upstream)
 }
 
-func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request) {
-	outReq := r.Clone(r.Context())
+func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request, tailnetOnly bool) {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	outReq := r.Clone(ctx)
 	outReq.RequestURI = ""
 	// The server fills in the trailers' values once the body is read, which
 	// is after the clone: the transport sends them from the same map.
@@ -227,7 +339,16 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request)
 	isUpgrade := isWebSocketUpgrade(outReq.Header)
 	stripHopByHopHeaders(outReq.Header, isUpgrade)
 
-	resp, err := p.transport.RoundTrip(outReq)
+	transport, ordinary := p.transport, outReq.URL.Host
+	if tailnetOnly || p.staysOnTailnet(outReq.URL.Host) {
+		transport, ordinary = p.tailnetTransport, ""
+	}
+	defer p.track(traffic{ordinary, func() {
+		cancel()
+		// A client that stopped reading would hold the response open.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now())
+	}})()
+	resp, err := transport.RoundTrip(outReq)
 	if err != nil {
 		http.Error(w, "Tailscale request failed: "+err.Error(), http.StatusBadGateway)
 		return
@@ -235,7 +356,7 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request)
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusSwitchingProtocols {
-		p.handleProtocolUpgrade(w, resp)
+		p.handleProtocolUpgrade(w, resp, ordinary)
 		return
 	}
 
@@ -284,7 +405,7 @@ func (p *localTailscaleProxy) handleHTTP(w http.ResponseWriter, r *http.Request)
 	}
 }
 
-func (p *localTailscaleProxy) handleProtocolUpgrade(w http.ResponseWriter, resp *http.Response) {
+func (p *localTailscaleProxy) handleProtocolUpgrade(w http.ResponseWriter, resp *http.Response, ordinary string) {
 	upstreamRW, ok := resp.Body.(io.ReadWriteCloser)
 	if !ok {
 		http.Error(w, "Protocol upgrade unsupported", http.StatusBadGateway)
@@ -301,10 +422,10 @@ func (p *localTailscaleProxy) handleProtocolUpgrade(w http.ResponseWriter, resp 
 		_ = upstreamRW.Close()
 		return
 	}
-	defer p.trackTunnel(func() {
+	defer p.track(traffic{ordinary, func() {
 		_ = clientConn.Close()
 		_ = upstreamRW.Close()
-	})()
+	}})()
 
 	// Forward 101 status line and headers verbatim to the client.
 	respCopy := *resp

@@ -63,7 +63,7 @@ use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
 use crate::stores::composer::{
     Attachment, ComposerEvent, ComposerStore, MentionTarget, Trigger, TriggerKind, UploadState,
-    match_models, match_prompts, mentions_in, model_label, trigger_at,
+    match_models, match_prompts, mentions_in, model_description, model_label, trigger_at,
 };
 use crate::stores::dictation::{DictationEvent, DictationStore, Target as DictationTarget};
 
@@ -1517,7 +1517,7 @@ impl ChatComposer {
                         group: grouped.then(|| l10n.desktop_mention_models()),
                         icon: IconName::Sparkles,
                         title: model_label(m),
-                        detail: m.description.clone().unwrap_or_default(),
+                        detail: model_description(m, l10n),
                         pick: Pick::Model(Box::new(m.clone())),
                     });
                 }

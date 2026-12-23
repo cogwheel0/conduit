@@ -1548,23 +1548,23 @@ impl HermesAdminStore {
         }
         let call = rpc.call::<methods::HermesJobs>(&NoParams);
         let ticket = self.ask_jobs();
-        let asked = self.generation;
-        self.reads_out.of(asked).jobs += 1;
+        self.reads_out.of(ticket.generation).jobs += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 // Asked before a reset or a switch, it is not this one's.
-                if s.generation == asked {
-                    s.reads_out.of(asked).jobs -= 1;
+                if !s.is_current(ticket.generation) {
+                    return;
                 }
+                s.reads_out.of(ticket.generation).jobs -= 1;
                 match result {
-                    Ok(jobs) => {
-                        s.answer_jobs(ticket, jobs, cx);
-                    }
-                    Err(_) if !s.answers(ticket, |s| &mut s.jobs_order) => {}
+                    Ok(jobs) => _ = s.answer_jobs(ticket, jobs, cx),
                     Err(e) => {
-                        // A failed poll keeps the list shown; a first read says so.
-                        if !matches!(s.jobs, Some(Loaded::Ready(_))) {
+                        // A failed poll keeps the list, not knowing if a stopped run
+                        // goes on; a first read says so.
+                        if let Some(Loaded::Ready(list)) = &mut s.jobs {
+                            list.jobs.iter_mut().for_each(|j| j.stopping = false);
+                        } else {
                             s.jobs = Some(Loaded::Failed(e.to_string()));
                         }
                         s.changed(cx);
@@ -1584,8 +1584,7 @@ impl HermesAdminStore {
 
     /// The jobs `ticket`'s read or action answered with: taken unless
     /// another connection came into use or something asked later was taken
-    /// first, or its list could not be read; what it says once, its notices,
-    /// is kept either way. Whether they were.
+    /// first; its notices are kept either way. Whether they were.
     pub fn answer_jobs(
         &mut self,
         ticket: Ticket,
@@ -1596,17 +1595,18 @@ impl HermesAdminStore {
             return false;
         }
         self.pending_notices.append(&mut jobs.notices);
+        self.changed(cx);
         if !self.jobs_order.take(ticket.seq) {
-            self.changed(cx);
             return false;
         }
-        // Made, but not read again after: the list shown stays, read anew.
-        if jobs.list_failed {
-            self.changed(cx);
-            self.refresh_jobs(cx);
-            return true;
+        // Made, but not read after: with no rows the ones shown stay. Read anew.
+        let unread = std::mem::take(&mut jobs.list_failed);
+        if !unread || !jobs.jobs.is_empty() {
+            self.take_jobs(jobs, cx);
         }
-        self.take_jobs(jobs, cx);
+        if unread {
+            self.refresh_jobs(cx);
+        }
         true
     }
 

@@ -8,6 +8,22 @@ import XCTest
 final class ChatPageStateTests: XCTestCase {
   private let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
 
+  func testACoreStatusLineIsSaidInTheAppsLanguage() {
+    let words = TranscriptWords(ConduitStrings(languageTag: "de", preferredLanguages: []))
+    let lines = [
+      MessageStatusDto(description: "As sent", phrase: .sourcesRetrieved, count: 4),
+      MessageStatusDto(description: "Reading the chart"),
+    ]
+    let block = MessageBlockDto(kind: .status, statuses: lines)
+    XCTAssertEqual(words.title(block), "Reading the chart")
+    XCTAssertEqual(
+      words.body(block),
+      """
+      4 Quellen abgerufen
+      Reading the chart
+      """)
+  }
+
   func testTheBarNamesTheChatANewChatOrAnUntitledOne() {
     XCTAssertEqual(
       ChatPageContent(ChatPageFacts(chatId: "chat-ebb", title: " Tide tables "), strings: english)
@@ -343,7 +359,9 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(reason(.unsupported), .noModels)
     XCTAssertEqual(reason(.unauthenticated), .notReady)
     XCTAssertEqual(reason(.notFound), .notReady)
+    XCTAssertEqual(reason(.notFound, ["model": "retired"]), .modelGone)
     XCTAssertEqual(reason(.serverError), .failed)
+    XCTAssertEqual(reason(.serverError, ["reason": "settingsUnread"]), .settingsUnread)
     XCTAssertEqual(NotSent(CancellationError()), .failed)
     XCTAssertEqual(
       reason(.tailscaleNotConnected, ["routing": "always", "reason": "notInBuild"]), .always(.notInBuild))
@@ -744,6 +762,9 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(words.editRefusal(.composerHolds), english.nativeChatPageNotSent, "said, and the edit stays")
     XCTAssertEqual(words.editRefusal(.notReady), english.nativeChatPageNotSent)
     XCTAssertEqual(words.editRefusal(.replyRunning), english.chatDataControlsResponseRunning)
+    XCTAssertEqual(words.editRefusal(.modelGone), english.chatBackendModelUnavailable)
+    XCTAssertEqual(
+      words.notSent(.modelGone), "\(english.nativeChatPageNotSent) · \(english.chatBackendModelUnavailable)")
     XCTAssertNil(words.editRefusal(.chatClosed))
     XCTAssertNil(words.editRefusal(.stopped))
   }

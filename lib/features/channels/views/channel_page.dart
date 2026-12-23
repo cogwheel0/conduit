@@ -22,7 +22,6 @@ import '../../../shared/services/navigation_service.dart';
 import '../../../core/utils/model_icon_utils.dart';
 
 import 'package:conduit_core/utils/recency_sections.dart';
-import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
@@ -44,10 +43,13 @@ import '../../navigation/widgets/sidebar_page_leading_button.dart';
 
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/channel_socket_handler.dart';
+import '../utils/channel_attachments.dart';
 import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import '../widgets/channel_app_content.dart';
@@ -356,25 +358,26 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   // Sending messages
   // ---------------------------------------------------------------------------
 
-  Future<void> _sendMessage(String text) async {
+  /// Whether the server has the message: until then the composer keeps it,
+  /// and the reply it answers.
+  Future<bool> _sendMessage(String text) async {
     final content = text.trim();
-    if (content.isEmpty || _isSending) return;
+    if (content.isEmpty || _isSending) return false;
 
     final api = ref.read(apiServiceProvider);
-    if (api == null) return;
+    final posts = ref.read(channelPostsProvider);
+    if (api == null || posts == null) return false;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     final channelId = widget.channelId;
     final replyToId = _replyToMessage?.id;
     final operationGeneration = _operationGeneration;
 
-    if (!mounted || operationGeneration != _operationGeneration) return;
+    if (!mounted || operationGeneration != _operationGeneration) return false;
     setState(() => _isSending = true);
     try {
-      final tempId = DateTime.now().microsecondsSinceEpoch.toString();
-      final json = await api.postChannelMessage(
+      final posted = await posts.post(
         channelId,
         content: content,
-        tempId: tempId,
         replyToId: replyToId,
       );
       if (!mounted ||
@@ -384,13 +387,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             channelId,
             operationGeneration,
           )) {
-        return;
+        // Taken all the same: its draft goes, with nothing here to show it in.
+        return true;
       }
       final channelMessages = ref.read(
         channelMessagesProvider(channelId).notifier,
       );
       _storeOwnMessage(
-        ChannelMessage.fromJson(json),
+        posted,
         store: channelMessages.prependMessage,
         fillSender: channelMessages.fillSender,
         api: api,
@@ -398,7 +402,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         channelId: channelId,
         operationGeneration: operationGeneration,
       );
-      _clearReplyTo();
+      if (_replyToMessage?.id == replyToId) _clearReplyTo();
+      return true;
     } catch (e, s) {
       developer.log(
         'Failed to send channel message',
@@ -413,12 +418,17 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             channelId,
             operationGeneration,
           )) {
-        return;
+        return false;
       }
       final l10n = AppLocalizations.of(context);
       if (l10n != null) {
-        AdaptiveSnackBar.show(context, message: l10n.channelSendError);
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.channelSendError,
+          type: AdaptiveSnackBarType.error,
+        );
       }
+      return false;
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
         setState(() => _isSending = false);
@@ -578,7 +588,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     if (channelAcceptsPostsHere(ref.read, channelId) == false) {
       final l10n = AppLocalizations.of(context);
       if (l10n != null) {
-        AdaptiveSnackBar.show(context, message: l10n.channelSendError);
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.channelSendError,
+          type: AdaptiveSnackBarType.error,
+        );
       }
       return;
     }
@@ -606,7 +620,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           return;
         }
         attachmentSizes[attachment] = fileSize;
-        if (!_validateChannelAttachmentSize(fileSize, 20)) {
+        if (!validateChannelAttachmentSize(fileSize, 20)) {
           if (!mounted ||
               !_ownsChannelOperation(
                 api,
@@ -619,6 +633,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           AdaptiveSnackBar.show(
             context,
             message: AppLocalizations.of(context)!.channelSendError,
+            type: AdaptiveSnackBarType.error,
           );
           return;
         }
@@ -635,7 +650,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           return;
         }
         final fileSize = attachmentSizes[attachment]!;
-        final contentType = _contentTypeForChannelAttachment(attachment);
+        final contentType = contentTypeForChannelAttachment(attachment);
         final fileId = await api.uploadFile(
           attachment.file.path,
           attachment.displayName,
@@ -663,14 +678,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
       if (files.isEmpty) return;
 
-      final tempId = DateTime.now().microsecondsSinceEpoch.toString();
-      final json = await api.postChannelMessage(
+      final posts = ref.read(channelPostsProvider);
+      if (posts == null) return;
+      final message = await posts.post(
         channelId,
         content: '',
-        tempId: tempId,
         replyToId: replyToId,
         parentId: parentMessageId,
-        data: {'files': files},
+        files: files,
       );
       if (!mounted ||
           !_ownsChannelOperation(
@@ -682,7 +697,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         return;
       }
 
-      final message = ChannelMessage.fromJson(json);
       if (parentMessageId != null) {
         final replies = ref.read(
           threadMessagesProvider(channelId, parentMessageId).notifier,
@@ -730,39 +744,13 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.channelSendError,
+        type: AdaptiveSnackBarType.error,
       );
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
         setState(() => _isSending = false);
       }
     }
-  }
-
-  bool _validateChannelAttachmentSize(int fileSize, int maxSizeMB) {
-    final maxSizeBytes = maxSizeMB * 1024 * 1024;
-    return fileSize <= maxSizeBytes;
-  }
-
-  String? _contentTypeForChannelAttachment(LocalAttachment attachment) {
-    return switch (attachment.extension) {
-      '.jpg' || '.jpeg' => 'image/jpeg',
-      '.png' => 'image/png',
-      '.gif' => 'image/gif',
-      '.webp' => 'image/webp',
-      '.heic' => 'image/heic',
-      '.heif' => 'image/heif',
-      '.bmp' => 'image/bmp',
-      '.pdf' => 'application/pdf',
-      '.txt' => 'text/plain',
-      '.md' => 'text/markdown',
-      '.csv' => 'text/csv',
-      '.json' => 'application/json',
-      '.mp4' => 'video/mp4',
-      '.mov' => 'video/quicktime',
-      '.mp3' => 'audio/mpeg',
-      '.wav' => 'audio/wav',
-      _ => null,
-    };
   }
 
   // ---------------------------------------------------------------------------
@@ -1083,6 +1071,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     final operationGeneration = _operationGeneration;
+    final l10n = AppLocalizations.of(context)!;
     final result = await showEditChannelFormDialog(
       context,
       channel: channel,
@@ -1103,8 +1092,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     }
 
     try {
-      final json = await api.updateChannel(
+      final json = await editChannel(
+        api,
         channel.id,
+        shown: channel,
         name: result.name,
         description: result.description,
       );
@@ -1116,9 +1107,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       )) {
         return;
       }
-      final updated = Channel.fromJson(json);
-      ref.read(activeChannelProvider.notifier).set(updated);
-      ref.read(channelsListProvider.notifier).updateChannel(updated);
+      ref
+          .read(channelsListProvider.notifier)
+          .applyEditResponse(Channel.fromJson(json));
     } catch (e, s) {
       developer.log(
         'Failed to update channel',
@@ -1126,6 +1117,17 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         error: e,
         stackTrace: s,
       );
+      if (!mounted ||
+          !_ownsChannelOperation(
+            api,
+            authSessionEpoch,
+            channelId,
+            operationGeneration,
+          ) ||
+          !_isChannelShown(channelId)) {
+        return;
+      }
+      AdaptiveSnackBar.show(context, message: l10n.errorMessage);
     }
   }
 
@@ -1802,10 +1804,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                   if (typingUsers.isEmpty) {
                     return const SizedBox.shrink();
                   }
-                  final names = typingUsers.values.toList();
-                  final text = names.length == 1
-                      ? '${names.first} is typing...'
-                      : '${names.join(", ")} are typing...';
+                  final l10n = AppLocalizations.of(context)!;
+                  final text = switch (typingUsers.values.toList()) {
+                    [final one] => l10n.channelTypingOne(one),
+                    [final a, final b] => l10n.channelTypingTwo(a, b),
+                    _ => l10n.channelTypingMany,
+                  };
                   return Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: Spacing.md,
@@ -1847,7 +1851,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final modelId = message.meta!['model_id'] as String?;
       return buildModelAvatarUrl(api, modelId);
     }
-    return resolveUserProfileImageUrl(api, message.user?.profileImageUrl);
+    return channelSenderPictureUrl(api, message);
   }
 
   /// Opens the interactive member list on every platform. The owner is captured

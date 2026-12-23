@@ -1,10 +1,15 @@
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_manager.dart'
+    show DatabaseLifetimeLease;
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// A change to an Open WebUI chat that waited while another account (or
@@ -76,6 +81,95 @@ Future<T> sendInOpenWebUiSession<T>(
       // Not read, or not in time: what is there now decides.
     }
   }
+}
+
+/// The Open WebUI account a change of its chats or folders was asked for, held
+/// until the change is done. After its first `await` the change reads neither
+/// the client nor the database in use, which may be another account's by then:
+/// it goes through [send] and [store], and asks [require] or [isCurrent] in the
+/// turn that touches anything else of the account in charge.
+final class OpenWebUiAccountHold {
+  OpenWebUiAccountHold._(this._ref, this._session);
+
+  /// Runs [change] for the account in charge now, once it has a client: its
+  /// database is away with that one.
+  static Future<T> during<T>(
+    dynamic ref,
+    Future<T> Function(OpenWebUiAccountHold account) change,
+  ) async {
+    final Object session = ref.read(openWebUiAuthSessionEpochProvider);
+    final account = OpenWebUiAccountHold._(ref, session);
+    if (ref.read(apiServiceProvider) == null) {
+      await account.send((_) async {});
+      account.require();
+    }
+    DatabaseLifetimeLease? lease;
+    try {
+      final AppDatabase? database = ref.read(appDatabaseProvider);
+      account.database = database;
+      if (database != null) {
+        lease = ref.read(databaseManagerProvider).tryAcquireLease(database);
+      }
+    } catch (error, stackTrace) {
+      _notStored(error, stackTrace);
+    }
+    try {
+      return await change(account);
+    } finally {
+      await lease?.release();
+    }
+  }
+
+  final dynamic _ref;
+  final Object _session;
+
+  /// The account's own database, kept open through a switch to another
+  /// account. Null when it has none, or none that opens.
+  AppDatabase? database;
+
+  /// Whether the account is still the one in charge.
+  bool get isCurrent =>
+      identical(_session, _ref.read(openWebUiAuthSessionEpochProvider));
+
+  void require() {
+    if (!isCurrent) throw const OpenWebUiAccountChangedException();
+  }
+
+  /// [sendInOpenWebUiSession], as this account.
+  Future<T> send<T>(Future<T> Function(ApiService api) request) =>
+      sendInOpenWebUiSession(_ref, _session, request);
+
+  /// Whether [database] may be written: another session of the same server can
+  /// have taken it over.
+  bool get mayStore {
+    if (isCurrent) return true;
+    try {
+      return !identical(database, _ref.read(appDatabaseProvider));
+    } catch (_) {
+      // The next account's, which could not open.
+      return true;
+    }
+  }
+
+  /// Writes what the server took to [database]. The server's part is done: a
+  /// write that fails is only logged.
+  Future<void> store(Future<void> Function(AppDatabase database) write) async {
+    final database = this.database;
+    if (database == null || !mayStore) return;
+    try {
+      await write(database);
+    } catch (error, stackTrace) {
+      _notStored(error, stackTrace);
+    }
+  }
+
+  static void _notStored(Object error, StackTrace stackTrace) =>
+      DebugLogger.error(
+        'server-change-not-stored',
+        scope: 'chat/providers',
+        error: error,
+        stackTrace: stackTrace,
+      );
 }
 
 /// Waits, as a request would, for the client that a reload of the server's

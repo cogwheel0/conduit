@@ -8,6 +8,10 @@ import 'package:conduit_core/database/local_conversation_loader.dart'
     show readStoredConversation;
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatSessionRegistryProvider;
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show selectedToolIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show userPermissionsProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
@@ -475,6 +479,36 @@ void main() {
     await turns.continueAnswer(ref);
     check(await again).equals('completed');
     await turns.settled(chatId);
+    check((await shownAnswer()).content).equals('A day. Then fire it.');
+  });
+
+  test('with a tool server of the account\'s own picked and its settings '
+      'unread, says why and leaves the answer', () async {
+    owui.directConnections = true;
+    owui.permissions = <String, dynamic>{
+      'features': <String, dynamic>{'direct_tool_servers': true},
+    };
+    await signIn();
+    await answeredChat();
+    owui.chats.answer = 'Then fire it.';
+    final end = ended('glaze-a');
+    await turns.continueAnswer(ref);
+    await end;
+    await turns.settled(chatId);
+
+    // The chat's own scope, open since.
+    runtime.container
+        .read(chatSessionRegistryProvider)
+        .scopes
+        .single
+        .container
+        .read(selectedToolIdsProvider.notifier)
+        .set(const ['direct_server:weather']);
+    owui.settingsBroken = true;
+    await check(turns.continueAnswer(ref)).throws<RpcError>(
+      (it) => it.has((e) => e.args['reason'], 'reason').equals('settingsUnread'),
+    );
+    check(owui.chats.completions).length.equals(1);
     check((await shownAnswer()).content).equals('A day. Then fire it.');
   });
 

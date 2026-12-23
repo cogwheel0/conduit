@@ -96,6 +96,7 @@ pub async fn run(inputs: &E2eInputs, dir: &Path, cx: &mut AsyncApp) -> bool {
             url: lc_url.clone(),
             email: lc_email,
             password: lc_password,
+            tailscale_routing: None,
             force: true,
         })
         .await

@@ -39,6 +39,8 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show tailscaleRefusalIn;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/oauth_login_probe.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
@@ -90,6 +92,8 @@ import 'package:conduit_core/utils/json_normalization.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
+import 'package:conduit_core/utils/system_prompt.dart'
+    show systemPromptFromSettings;
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/settings_service.dart';
@@ -385,6 +389,7 @@ class ApiService extends _ApiServiceBase
     super.publicHealthPinnedConnectTimeout,
     super.publicHealthRequestTimeout,
     super.reportsRouteRefusals,
+    super.routerFor,
   });
 
   /// How long a chat completion request that is answered only once its reply

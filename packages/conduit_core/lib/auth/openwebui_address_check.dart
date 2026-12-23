@@ -138,15 +138,7 @@ Map<String, String> keptAddressSessionHeaders({
       : registry.server(serverId)?.endpoint(endpointId);
   if (stored == null ||
       draft.customHeaders.keys.any(isCapturedSessionHeader) ||
-      !stored.sameSessionOwner(
-        OpenWebUiEndpoint(
-          id: stored.id,
-          url: draft.url,
-          mtlsCertificateChainPem: draft.mtlsCertificateChainPem,
-          mtlsPrivateKeyPem: draft.mtlsPrivateKeyPem,
-          mtlsPrivateKeyPassword: draft.mtlsPrivateKeyPassword,
-        ),
-      )) {
+      !stored.sameSessionOwner(OpenWebUiEndpoint.fromConfig(draft))) {
     return const <String, String>{};
   }
   for (final accountId in accountIds) {
@@ -156,6 +148,28 @@ Map<String, String> keptAddressSessionHeaders({
     if (kept != null && kept.isNotEmpty) return kept;
   }
   return const <String, String>{};
+}
+
+/// [draft] with the session headers -- a reverse proxy's cookie -- that
+/// [from], a saved account's connection, carries.
+///
+/// Only while [draft] reaches where they were captured: the same URL and
+/// client certificate. A cookie never goes to an address it was not captured
+/// for, nor over one [draft] already carries.
+ServerConfig withSessionHeadersOf(ServerConfig? from, ServerConfig draft) {
+  if (from == null ||
+      draft.customHeaders.keys.any(isCapturedSessionHeader) ||
+      !OpenWebUiEndpoint.fromConfig(from)
+          .sameSessionOwner(OpenWebUiEndpoint.fromConfig(draft))) {
+    return draft;
+  }
+  return draft.copyWith(
+    customHeaders: {
+      ...draft.customHeaders,
+      for (final entry in from.customHeaders.entries)
+        if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+    },
+  );
 }
 
 OpenWebUiAddressCheckResult _found(

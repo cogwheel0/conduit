@@ -32,7 +32,7 @@ change is about motion or timing. Upload them here. Do not commit them. -->
 - [ ] Nothing in the diff, this description, or the attachments shows a real
       chat, prompt, server address, credential, or other personal detail. All
       example content is invented.
-- [ ] `dart run tool/check_changed.dart` passes.
+- [ ] `dart tool/check_changed.dart` passes.
 
 By opening this pull request you agree to the
 [licensing terms](https://github.com/cogwheel0/conduit/blob/main/CONTRIBUTING.md#licensing)

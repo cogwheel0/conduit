@@ -61,14 +61,14 @@ void main() {
     expect(
       actual.keys.toSet(),
       expected.keys.toSet(),
-      reason: 'run `dart run tool/dump_goldens.dart`',
+      reason: 'run `dart tool/dump_goldens.dart`',
     );
     for (final MapEntry(key: name, value: contents) in expected.entries) {
       expect(
         actual[name],
         contents,
         reason:
-            '$goldensDir/$name is stale: run `dart run tool/dump_goldens.dart`',
+            '$goldensDir/$name is stale: run `dart tool/dump_goldens.dart`',
       );
     }
   });

@@ -428,6 +428,13 @@ final class CountingTailscale implements TailscaleRuntimePort {
   Future<TailscaleStatus?> refreshStatus() async => null;
 
   @override
+  Future<TailscaleRouteAnswer> routeTo(String host, int port) async =>
+      TailscaleRouteAnswer.tailnet;
+
+  @override
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
+
+  @override
   Future<void> logout() async {}
 
   @override
@@ -575,6 +582,7 @@ final class _Storage extends OptimizedStorageService {
     Map<String, String>? rememberedCredentials,
     Map<String, String>? expectedSavedCredentials,
     BrowserSessionCommit? browserSession,
+    Map<String, String>? sessionHeaders,
     void Function()? onRollbackUncertain,
   }) {
     final fails = _device.commitFailsAfterShown;
@@ -590,6 +598,7 @@ final class _Storage extends OptimizedStorageService {
       rememberedCredentials: rememberedCredentials,
       expectedSavedCredentials: expectedSavedCredentials,
       browserSession: browserSession,
+      sessionHeaders: sessionHeaders,
       onRollbackUncertain: onRollbackUncertain,
     );
   }

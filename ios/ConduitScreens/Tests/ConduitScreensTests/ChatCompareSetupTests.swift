@@ -94,7 +94,7 @@ final class ChatCompareSetupTests: XCTestCase {
     host.answers[Methods.TurnsSend.name] = [
       .failure(
         RpcError(
-          code: .invalidParams, args: ["reason": "visionUnsupported", "models": "maple-model,birch-model"]))
+          code: .invalidParams, args: ["reason": "visionUnsupported", "models": #"["maple-model","birch-model"]"#]))
     ]
     do {
       try await model.send("Name this colour", typed: "Name this colour", compare: ["maple-model", "birch-model"])
@@ -122,7 +122,7 @@ final class ChatCompareSetupTests: XCTestCase {
 
   func testEachRefusalSaysItsWordsNamingItsModelsAsThePickerDoes() {
     let listed = Self.list.models
-    func words(_ reason: String, _ models: String? = nil, source: String? = nil) -> String {
+    func words(_ reason: String, _ models: String = "[]", source: String? = nil) -> String {
       var args = ["reason": reason]
       args["models"] = models
       args["source"] = source
@@ -135,42 +135,34 @@ final class ChatCompareSetupTests: XCTestCase {
     XCTAssertEqual(words("unavailable"), strings.chatCompareErrorUnavailable)
     XCTAssertEqual(words("wrongModelCount"), strings.chatCompareErrorUnavailable)
     XCTAssertEqual(
-      words("modelUnavailable", "gone-model"), strings.chatCompareErrorModelUnavailable(models: "gone-model", count: 1),
+      words("modelUnavailable", #"["gone-model"]"#), strings.chatCompareErrorModelUnavailable(models: "gone-model", count: 1),
       "a model the list no longer has, by its id")
     XCTAssertEqual(
-      words("visionUnsupported", "maple-model,birch-model"),
+      words("visionUnsupported", #"["maple-model","birch-model"]"#),
       strings.chatCompareErrorVision(models: "Maple and Birch", count: 2))
     XCTAssertEqual(
-      words("terminalConflict", "maple-model,maple-model"), strings.chatCompareErrorTerminal(models: "Maple", count: 1),
+      words("terminalConflict", #"["maple-model","maple-model"]"#), strings.chatCompareErrorTerminal(models: "Maple", count: 1),
       "a model named twice, once")
     XCTAssertEqual(
       words("interpreterUnsupported"),
       strings.chatCompareErrorInterpreter(models: strings.chatComparisonUnnamedModel, count: 1))
     XCTAssertEqual(
-      words("settingsConflict", "birch-model", source: "chatOverride"),
+      words("settingsConflict", #"["birch-model"]"#, source: "chatOverride"),
       strings.chatCompareErrorEffortOverride(models: "Birch", count: 1))
     XCTAssertEqual(
-      words("settingsConflict", "birch-model", source: "modelPicker"), strings.chatCompareErrorEffortPicker)
+      words("settingsConflict", #"["birch-model"]"#, source: "modelPicker"), strings.chatCompareErrorEffortPicker)
     XCTAssertEqual(words("settingsConflict"), strings.chatCompareErrorEffortPicker, "no source named")
   }
 
-  /// The host joins a refusal's ids with commas, and an id may hold one:
-  /// the ids are read back against the ones the comparison sent.
-  func testARefusalsIdsAreReadBackAgainstTheModelsSent() {
+  func testARefusalNamesModelsWhoseIdsHoldCommas() {
     let refused = NotSent(
-      RpcError(code: .invalidParams, args: ["reason": "visionUnsupported", "models": "org/a,b,maple-model"]))
-    guard case .comparison(_, let models, _) = refused else { return XCTFail("a comparison's refusal") }
-    XCTAssertEqual(ComparisonRefusal.ids(models, sent: ["maple-model", "org/a,b"]), ["org/a,b", "maple-model"])
-    XCTAssertEqual(ComparisonRefusal.ids(["gone", "maple-model"], sent: ["maple-model"]), ["gone", "maple-model"])
-    // An id may hold commas side by side: its empty pieces are kept.
-    let doubled = NotSent(
-      RpcError(code: .invalidParams, args: ["reason": "modelUnavailable", "models": "org/a,,b"]))
-    guard case .comparison(_, let pieces, _) = doubled else { return XCTFail("a comparison's refusal") }
-    XCTAssertEqual(ComparisonRefusal.ids(pieces, sent: ["org/a,,b", "maple-model"]), ["org/a,,b"])
-    guard case .comparison(_, let none, _) = NotSent(
-      RpcError(code: .invalidParams, args: ["reason": "unavailable"]))
-    else { return XCTFail("a comparison's refusal") }
-    XCTAssertEqual(none, [])
+      RpcError(
+        code: .invalidParams, args: ["reason": "visionUnsupported", "models": #"["org/a,,b","maple-model"]"#]))
+    XCTAssertEqual(
+      refused, .comparison(reason: "visionUnsupported", models: ["org/a,,b", "maple-model"], source: nil))
+    XCTAssertEqual(
+      NotSent(RpcError(code: .invalidParams, args: ["reason": "unavailable"])),
+      .comparison(reason: "unavailable", models: [], source: nil))
   }
 
   // MARK: The owner rule

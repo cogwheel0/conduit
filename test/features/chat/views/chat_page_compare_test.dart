@@ -72,6 +72,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_database.dart';
+import '../../../support/temporary_folder.dart';
 
 part 'chat_page_compare_context.dart';
 part 'chat_page_compare_fakes.dart';
@@ -81,20 +82,7 @@ part 'chat_page_compare_fakes.dart';
 void main() {
   final l10n = AppLocalizationsEn();
 
-  setUpAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          (_) async => Directory.systemTemp.path,
-        );
-  });
-  tearDownAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          null,
-        );
-  });
+  setUpAll(useTemporaryFolder);
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 4; i++) {
@@ -850,7 +838,8 @@ void main() {
       tester,
     ) async {
       const done = FileUploadStatus.completed;
-      final file = _upload('pond.txt', status: done, fileId: id);
+      final gone = _GoneFile();
+      final file = _upload('pond.txt', status: done, fileId: id, file: gone);
       final container = await compareOnPage(
         tester,
         ordinarySend: true,
@@ -861,20 +850,24 @@ void main() {
           hermesConfigProvider.overrideWith(_DesktopHermesConfig.new),
           hermesApiServiceProvider.overrideWithValue(_NoNewSessionDesktopApi()),
         ],
-        whileSending: !left
-            ? null
-            : (container) => container
-                  .read(activeConversationProvider.notifier)
-                  .set(
-                    Conversation(
-                      id: 'another',
-                      title: 'Another',
-                      createdAt: DateTime.utc(2026),
-                      updatedAt: DateTime.utc(2026),
-                    ),
+        whileSending: (container) {
+          if (left) {
+            container
+                .read(activeConversationProvider.notifier)
+                .set(
+                  Conversation(
+                    id: 'another',
+                    title: 'Another',
+                    createdAt: DateTime.utc(2026),
+                    updatedAt: DateTime.utc(2026),
                   ),
+                );
+          }
+          gone.answer.complete();
+        },
       );
 
+      expect(gone.asked, id == 'hermes-local:gone');
       expect(find.text(reason), left ? findsNothing : findsOneWidget);
       if (left) return;
       expect(composerText(tester), 'compare this');

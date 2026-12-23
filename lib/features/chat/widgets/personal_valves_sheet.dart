@@ -147,10 +147,8 @@ class _PersonalValvesSheetState extends ConsumerState<PersonalValvesSheet> {
     final saving = editor?.saving ?? false;
 
     // showCustom does not inset for the software keyboard, so the sheet does
-    // it the way ThemedSheets.showSurface does. The surface wraps its child in
-    // an unbounded column when it draws the handle, so the handle sits in this
-    // column instead. The form then scrolls in the space left above the
-    // keyboard and Save stays visible.
+    // it the way ThemedSheets.showSurface does. The form then scrolls in the
+    // space left above the keyboard and Save stays visible.
     // Back, the close button and a swipe all ask before throwing edits away.
     return DiscardChangesScope(
       dirty: dirty,

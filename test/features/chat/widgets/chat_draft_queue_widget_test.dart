@@ -106,7 +106,10 @@ class _Settings extends AppSettingsNotifier {
 
 class _Engine extends SyncEngine {
   @override
-  SyncStatus build() => const SyncStatus();
+  SyncStatus build() {
+    ref.onDispose(close);
+    return const SyncStatus();
+  }
 
   @override
   Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}

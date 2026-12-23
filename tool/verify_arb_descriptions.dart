@@ -8,7 +8,7 @@ import 'dart:io';
 /// catalog and `desktop_en.arb` for desktop-only strings — so a new
 /// front-end cannot quietly skip the description requirement.
 ///
-/// Usage: dart run tool/verify_arb_descriptions.dart
+/// Usage: dart tool/verify_arb_descriptions.dart
 Future<void> main() async {
   final templates =
       Directory('lib/l10n')

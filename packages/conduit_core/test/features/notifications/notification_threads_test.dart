@@ -161,6 +161,7 @@ void main() {
         overrides: [
           directLocalDatabaseProvider.overrideWithValue(directDb),
           apiServiceProvider.overrideWithValue(null),
+          activeServerProvider.overrideWith((ref) => null),
           primaryAccountKindProvider.overrideWithValue(
             PrimaryAccountKind.openWebUi,
           ),
@@ -428,6 +429,7 @@ void main() {
           ),
         );
       }
+      await container.read(activeServerProvider.future);
       await markAllConversationsRead(container);
       check(port.cleared.single).deepEquals({
         'direct|chat:direct-local:1',
