@@ -35,7 +35,10 @@ void main() {
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('turns-held');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      outboxDrainGate: drainsInTurn(() => runtime),
+    );
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -133,8 +136,9 @@ void main() {
   ];
 
   /// [send] in [chatId] once an answer runs there elsewhere (and [shows]
-  /// has it on screen) and no drain runs, so that the server holds it before
-  /// it returns, the delete of its empty answers held while a window
+  /// has it on screen); its own drain takes it ([drainsInTurn]), so that the
+  /// server holds it before it returns, the delete of its empty answers held
+  /// while a window
   /// that comes then subscribes: returns what it was sent as and what that
   /// window heard.
   Future<(SendTurnAccepted, List<EventEnvelope>, Completer<void>)> held(

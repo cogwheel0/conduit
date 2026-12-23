@@ -5426,5 +5426,6 @@
   "commandNoOutput": "출력 없음",
   "tailscaleAlwaysNotConnected": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다.",
   "tailscaleAlwaysNotInBuild": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다.",
+  "tailscaleAlwaysNoRoute": "이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다.",
   "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다."
 }

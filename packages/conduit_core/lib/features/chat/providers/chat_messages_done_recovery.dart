@@ -162,7 +162,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       if (taskIds.isNotEmpty ||
           _disposed ||
           activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
-          this._shouldProtectLocalStreamingState) {
+          this._shouldProtectLocalStreamingState ||
+          // A regeneration would take the change for another's and give up.
+          // The chat's next change checks again.
+          _regenerationsPreparing > 0) {
         return;
       }
       _finishAnswersWithoutTask(eligible);
@@ -324,11 +327,14 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       // A restored streaming tail settles through the final fetch below:
       // finished first, it would leave nothing to retry that fetch should it
       // fail. Its answers are finished once the fetch succeeds.
-      _finishAnswersWithoutTask(
-        settlesThroughFetch
-            ? eligible.where((id) => id != openedMessageId)
-            : eligible,
-      );
+      // Not under a regeneration, as in [_finishEarlierAnswersWithoutTask].
+      if (_regenerationsPreparing == 0) {
+        _finishAnswersWithoutTask(
+          settlesThroughFetch
+              ? eligible.where((id) => id != openedMessageId)
+              : eligible,
+        );
+      }
       if (!settlesThroughFetch) {
         _reopenedStreamingMessageId = null;
         _stopRemoteTaskMonitor();
@@ -715,6 +721,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         isStreaming: true,
       );
     }
+    _heldOffMessages = null;
     _messages = List<ChatMessage>.unmodifiable(reconciled);
     // Stored finished, with the error, so the chat opens on it with Retry,
     // and the server's copy is given what streamed here when it has less.

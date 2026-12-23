@@ -450,6 +450,7 @@ final class ChatDataControlsService {
   Future<ChatImportResult> importChats(ChatImportPreview preview) async {
     _requireOwner();
     final readGeneration = locks.generation;
+    final readAt = database.chatsDao.beginServerRead();
     final List<Map<String, dynamic>> created;
     try {
       created = await api.importChats(preview.body);
@@ -461,7 +462,9 @@ final class ChatDataControlsService {
     var stored = 0;
     for (final envelope in created) {
       try {
-        if (await _storeServerEnvelope(envelope, readGeneration)) stored++;
+        if (await _storeServerEnvelope(envelope, readGeneration, readAt)) {
+          stored++;
+        }
       } on ChatDataControlsException {
         rethrow;
       } catch (error) {
@@ -478,6 +481,7 @@ final class ChatDataControlsService {
   Future<bool> _storeServerEnvelope(
     Map<String, dynamic> envelope,
     int readGeneration,
+    int readAt,
   ) async {
     final id = envelope['id'];
     if (id is! String || id.isEmpty || envelope['chat'] is! Map) return false;
@@ -504,13 +508,14 @@ final class ChatDataControlsService {
     return locks.runExclusive(id, () async {
       _requireOwner();
       if (locks.generation != readGeneration) return false;
-      await database.chatsDao.mergeServerChat(
+      final write = await database.chatsDao.mergeServerChat(
         server: rows,
+        readAt: readAt,
         shareId: shareId is String ? shareId : null,
         userId: envelope['user_id']?.toString(),
         meta: meta,
       );
-      return true;
+      return !write.deletedHere;
     });
   }
 

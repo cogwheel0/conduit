@@ -225,6 +225,7 @@ final class DirectEditorMessages {
     required this.reachFailed,
     required this.tailscaleAlwaysNotConnected,
     required this.tailscaleAlwaysNotInBuild,
+    required this.tailscaleAlwaysNoRoute,
     required this.saveConflict,
     required this.saveFailed,
     required this.unavailable,
@@ -236,9 +237,11 @@ final class DirectEditorMessages {
   final String reachFailed;
 
   /// What a probe refused for a server set to Always use Tailscale says,
-  /// while Tailscale isn't connected and when the build lacks it.
+  /// while Tailscale isn't connected, when the build lacks it and when it
+  /// has no route to the address.
   final String tailscaleAlwaysNotConnected;
   final String tailscaleAlwaysNotInBuild;
+  final String tailscaleAlwaysNoRoute;
   final String saveConflict;
   final String saveFailed;
   final String unavailable;
@@ -250,6 +253,7 @@ final class DirectEditorMessages {
         error,
         notConnected: tailscaleAlwaysNotConnected,
         notInBuild: tailscaleAlwaysNotInBuild,
+        noRoute: tailscaleAlwaysNoRoute,
       ) ??
       reachFailed;
 }
