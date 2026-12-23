@@ -5,6 +5,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -73,6 +74,7 @@ void main() {
         'it back', () async {
       seed();
       await pull.run();
+      final readsBefore = client.chatFetchStarts.length;
       final held = client.holdChat();
 
       final pulling = fetch();
@@ -82,6 +84,94 @@ void main() {
       await pulling;
 
       check(await db.chatsDao.getChat('chat-kite')).isNull();
+      // Nor asks for it again, which the server refuses.
+      check(client.chatFetchStarts.skip(readsBefore)).length.equals(1);
+    });
+
+    for (final (what, here, elsewhere, store)
+        in <
+          (String, void Function(), void Function(), Future<void> Function())
+        >[
+          (
+            'archived here',
+            () => server.toggleArchive('chat-kite'),
+            () => server.togglePin('chat-kite'),
+            () => db.chatsDao.updateEnvelope(
+              'chat-kite',
+              archived: const Value(true),
+            ),
+          ),
+          (
+            'pinned here',
+            () => server.togglePin('chat-kite'),
+            () => server.toggleArchive('chat-kite'),
+            () => db.chatsDao.updateEnvelope(
+              'chat-kite',
+              pinned: const Value(true),
+            ),
+          ),
+        ]) {
+      test('$how that read a chat before it was $what takes what another '
+          'device changed', () async {
+        seed();
+        await pull.run();
+        seed(updatedAt: 200);
+        elsewhere();
+        final held = client.holdChat();
+
+        final pulling = fetch();
+        await held.taken;
+        await changeHere(here, store);
+        held.release();
+        await pulling;
+
+        final stored = (await db.chatsDao.getChat('chat-kite'))!;
+        check(stored.archived).isTrue();
+        check(stored.pinned).isTrue();
+      });
+    }
+
+    test('$how that read a chat before its share link changed here takes a '
+        'pin made on another device', () async {
+      seed();
+      await pull.run();
+      seed(updatedAt: 200);
+      server.togglePin('chat-kite');
+      final held = client.holdChat();
+
+      final pulling = fetch();
+      await held.taken;
+      await changeHere(
+        () {},
+        () => db.chatsDao.updateEnvelope(
+          'chat-kite',
+          shareId: const Value('share-here'),
+        ),
+      );
+      held.release();
+      await pulling;
+
+      final stored = (await db.chatsDao.getChat('chat-kite'))!;
+      check(stored.pinned).isTrue();
+      check(stored.shareId).equals('share-here');
+    });
+
+    test('$how that read a chat not stored yet before it was pinned here '
+        'stores it, pinned', () async {
+      seed();
+      final held = client.holdChat();
+
+      final pulling = fetch();
+      await held.taken;
+      await changeHere(
+        () => server.togglePin('chat-kite'),
+        () =>
+            db.chatsDao.updateEnvelope('chat-kite', pinned: const Value(true)),
+      );
+      held.release();
+      await pulling;
+
+      check((await db.chatsDao.getChat('chat-kite'))!.pinned).isTrue();
     });
 
     test('$how that read a chat before it was archived and pinned here '
@@ -115,6 +205,21 @@ void main() {
     });
   }
 
+  test('a chat deleted here while a sync cycle reads it does not hold the '
+      'other chats back', () async {
+    seed();
+    final held = client.holdChat();
+
+    final pulling = pull.run();
+    await held.taken;
+    await deleteHere();
+    held.release();
+    final result = await pulling;
+
+    check(await db.chatsDao.getChat('chat-kite')).isNull();
+    check(result.watermarkAdvanced).isTrue();
+  });
+
   test('an archived list read before a chat on it was deleted here does not '
       'bring it back', () async {
     seed(archived: true);
@@ -136,7 +241,9 @@ void main() {
 
 typedef _Hold = ({Future<void> taken, void Function() release});
 
-/// Holds a read between the server's answer and the pull.
+/// Holds a read between the server's answer and the pull, and answers for a
+/// chat the server does not have as Open WebUI does: 401, not 404
+/// (`get_chat_by_id` in `routers/chats.py`), which `ApiService` throws.
 final class _HeldClient extends FakeSyncApiClient {
   _HeldClient(super.server);
 
@@ -167,6 +274,14 @@ final class _HeldClient extends FakeSyncApiClient {
   @override
   Future<Map<String, dynamic>?> getChatRaw(String id) async {
     final answer = await super.getChatRaw(id);
+    if (answer == null) {
+      final request = RequestOptions(path: '/api/v1/chats/$id');
+      throw DioException.badResponse(
+        statusCode: 401,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: 401),
+      );
+    }
     final gate = _chat;
     _chat = null;
     gate?.$1.complete();

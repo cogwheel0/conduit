@@ -1144,6 +1144,72 @@ void main() {
         .equals('text of a3');
   });
 
+  group('a chat changed here while a read is in flight', () {
+    Future<void> stub() => db.chatsDao.upsertEnvelopeStub(
+      id: 'c1',
+      title: 'Stub',
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    Matcher fails(ChatBranchFailure reason) => throwsA(
+      isA<ChatBranchException>().having((e) => e.reason, 'reason', reason),
+    );
+
+    test('a deleted one does not come back with its body', () async {
+      await stub();
+
+      await expectLater(
+        service(
+          loader: (chatId) async {
+            final envelope = _envelope(_branchedBlob(), id: chatId);
+            await db.chatsDao.hardDelete(chatId);
+            return envelope;
+          },
+        ).readGraph('c1'),
+        fails(ChatBranchFailure.unavailable),
+      );
+      check(await db.chatsDao.getChat('c1')).isNull();
+    });
+
+    test('an archived one stays so, and takes its pin from the body', () async {
+      await stub();
+
+      await service(
+        loader: (chatId) async {
+          final envelope = {
+            ..._envelope(_branchedBlob(), id: chatId),
+            'pinned': true,
+          };
+          await db.chatsDao.updateEnvelope(chatId, archived: const Value(true));
+          return envelope;
+        },
+      ).readGraph('c1');
+
+      final stored = (await db.chatsDao.getChat('c1'))!;
+      check(stored.archived).isTrue();
+      check(stored.pinned).isTrue();
+    });
+
+    test('a fork a pull stored first and deleted since is not stored '
+        'again', () async {
+      await seed(_branchedBlob());
+
+      await expectLater(
+        service().forkAt(
+          chatId: 'c1',
+          messageId: 'a2',
+          request: (_, _) async {
+            await seed(_branchedBlob(), id: 'fork-1');
+            await db.chatsDao.hardDelete('fork-1');
+            return _envelope(_branchedBlob(), id: 'fork-1');
+          },
+        ),
+        fails(ChatBranchFailure.forkFailed),
+      );
+      check(await db.chatsDao.getChat('fork-1')).isNull();
+    });
+  });
+
   group('an account-wide delete that ends while a read is in flight', () {
     test('a body loaded before it is not stored after it', () async {
       await db.chatsDao.upsertEnvelopeStub(

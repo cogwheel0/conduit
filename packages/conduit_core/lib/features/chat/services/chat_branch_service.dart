@@ -488,6 +488,7 @@ final class ChatBranchService {
     int? readGeneration,
   }) async {
     readGeneration ??= locks.generation;
+    final readAt = database.chatsDao.beginServerRead();
     final Map<String, dynamic> envelope;
     try {
       envelope = await request();
@@ -507,6 +508,7 @@ final class ChatBranchService {
         forkId,
         envelope,
         readGeneration: readGeneration,
+        readAt: readAt,
         staleFailure: ChatBranchFailure.forkFailed,
       );
     } on ChatBranchException {
@@ -529,7 +531,10 @@ final class ChatBranchService {
   }) async {
     _requireOwner();
     if (await _needsBody(chatId)) await _materialize(chatId);
-    final read = await database.chatsDao.editableAnswerTextOf(chatId, messageId);
+    final read = await database.chatsDao.editableAnswerTextOf(
+      chatId,
+      messageId,
+    );
     _requireOwner();
     if (!read.found) {
       throw const ChatBranchException(ChatBranchFailure.messageNotFound);
@@ -686,7 +691,7 @@ final class ChatBranchService {
   /// [readGeneration] is the lock generation from before the envelope was
   /// requested. An account-wide change that ended since may have deleted the
   /// chat, so a stale read is dropped with [staleFailure] instead of bringing it
-  /// back.
+  /// back. So is one of a chat deleted here since [readAt].
   Future<void> _storeEnvelope(
     String chatId,
     Map<String, dynamic> envelope, {
@@ -721,13 +726,14 @@ final class ChatBranchService {
       if (readGeneration != null && readGeneration != locks.generation) {
         throw ChatBranchException(staleFailure);
       }
-      await database.chatsDao.mergeServerChat(
+      final write = await database.chatsDao.mergeServerChat(
         server: rows,
         readAt: readAt,
         shareId: shareId is String ? shareId : null,
         userId: envelope['user_id']?.toString(),
         meta: meta,
       );
+      if (write.deletedHere) throw ChatBranchException(staleFailure);
     });
   }
 }
