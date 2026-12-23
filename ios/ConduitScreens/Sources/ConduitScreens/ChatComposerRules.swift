@@ -229,6 +229,9 @@ public enum NotSent: Equatable, Sendable {
   case comparison(reason: String, models: [String], source: String?)
   /// The server is set to Always use Tailscale, which isn't on.
   case always(AlwaysRefusal)
+  /// The account's settings, which hold a tool server or terminal picked for
+  /// it, could not be read.
+  case settingsUnread
   /// Anything else, a conflict that does not say a reply runs included.
   case failed
 
@@ -249,6 +252,10 @@ public enum NotSent: Equatable, Sendable {
     // (a conflict, or the turn's chat closed before it started).
     if error.args["reason"] == "closed" {
       self = .chatClosed
+      return
+    }
+    if error.args["reason"] == "settingsUnread" {
+      self = .settingsUnread
       return
     }
     switch error.code {
