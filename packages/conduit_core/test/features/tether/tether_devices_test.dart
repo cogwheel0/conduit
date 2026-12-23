@@ -88,6 +88,15 @@ final class _Discovery extends DirectModelDiscoveryController {
   Future<void> refresh() async {}
 }
 
+final _epoch = NotifierProvider<_Epoch, Object>(_Epoch.new);
+
+/// Which account is signed in: another one each time it changes.
+final class _Epoch extends Notifier<Object> {
+  @override
+  Object build() => Object();
+  void change() => state = Object();
+}
+
 /// Answers held until a test gives them, in the order they were asked for.
 final class _Answers<T> {
   final asked = <Completer<T>>[];
@@ -639,7 +648,9 @@ void main() {
         overrides: [
           isAuthenticatedProvider2.overrideWithValue(true),
           authTokenProvider3.overrideWithValue('token-1'),
-          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_epoch),
+          ),
           activeServerProvider.overrideWith((ref) async => _server),
           apiServiceProvider.overrideWithValue(tools.apiService),
           optimizedStorageServiceProvider.overrideWithValue(storage),
@@ -730,6 +741,71 @@ void main() {
           await later;
         });
       }
+    }
+
+    test('and a failure is not shown over a later read under way', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const [_offeredTool]);
+      await container.read(toolsListProvider.future);
+
+      final earlier = list().refresh();
+      await tools.reads.askedFor(2);
+      final later = list().refresh();
+      await tools.reads.askedFor(3);
+      fail(1);
+      await pumpEventQueue();
+      check(shown().hasError).isFalse();
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+
+      answer(2, const []);
+      await Future.wait([earlier, later]);
+      check(shown().value).isNotNull().isEmpty();
+    });
+
+    for (final (order, own) in [
+      ('before that account is read', null),
+      ('before that account\'s own read fails', 'after'),
+      ('after that account\'s own read failed', 'before'),
+    ]) {
+      test('and a failure says nothing of the account switched to, $order',
+          () async {
+        await open(holdCache: true);
+        final cache = storage.toolCacheReads!;
+        await cache.askedFor(1);
+        cache.asked[0].complete(const []);
+        await tools.reads.askedFor(1);
+        answer(0, const []);
+        await container.read(toolsListProvider.future);
+
+        final before = list().refresh();
+        await tools.reads.askedFor(2);
+        container.read(_epoch.notifier).change();
+        container.read(toolsListProvider);
+        await cache.askedFor(2);
+        if (own == null) {
+          fail(1);
+          await pumpEventQueue();
+          check(shown().hasError).isFalse();
+        }
+        cache.asked[1].complete(const [_offeredTool]);
+        await tools.reads.askedFor(3);
+        final ownFailure = StateError('the other account is unreachable');
+        if (own == 'before') tools.reads.asked[2].completeError(ownFailure);
+        await pumpEventQueue();
+        if (own != null) fail(1);
+        await pumpEventQueue();
+        if (own == 'after') {
+          check(shown().hasError).isFalse();
+          tools.reads.asked[2].completeError(ownFailure);
+          await pumpEventQueue();
+        }
+        check(shown().value).isNotNull().deepEquals([_offeredTool]);
+        check(shown().error).equals(own == null ? null : ownFailure);
+
+        if (own == null) answer(2, const [_offeredTool]);
+        await before;
+      });
     }
 
     test('but not a later one that has a result', () async {

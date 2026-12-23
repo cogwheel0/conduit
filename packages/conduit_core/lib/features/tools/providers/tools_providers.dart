@@ -101,13 +101,22 @@ class ToolsList extends _$ToolsList {
     if (toolsService == null) {
       return;
     }
+    final asked = _captureOwnership(toolsService);
     final result = await AsyncValue.guard(
       () => _fetchAndPersist(toolsService, load),
     );
     if (!ref.mounted || load.isSuperseded) return;
     final owned = result.value;
     if (result.hasValue && owned == null) return;
-    if (keepOnFailure && result.hasError) return;
+    // A failure outranks no read that started later, and says nothing of
+    // another account.
+    if (result.hasError &&
+        (keepOnFailure ||
+            !load.isNewest ||
+            asked == null ||
+            !openWebUiCacheOwnershipIsCurrent(ref, asked))) {
+      return;
+    }
     state = result.whenData((value) => value!.tools);
   }
 

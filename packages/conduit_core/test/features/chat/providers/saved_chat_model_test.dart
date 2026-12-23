@@ -184,13 +184,15 @@ Conversation _chat(
 );
 
 final class _Tools extends ToolsList {
-  int reads = 0;
+  /// Whether each read was to keep the list when it fails.
+  final reads = <bool>[];
 
   @override
   Future<List<Tool>> build() async => const [];
 
   @override
-  Future<void> refresh({bool keepOnFailure = false}) async => reads++;
+  Future<void> refresh({bool keepOnFailure = false}) async =>
+      reads.add(keepOnFailure);
 }
 
 void main() {
@@ -783,7 +785,7 @@ void main() {
     final app = await signedIn(
       overrides: [toolsListProvider.overrideWith(_Tools.new)],
     );
-    int reads() =>
+    List<bool> reads() =>
         (app.container.read(toolsListProvider.notifier) as _Tools).reads;
     const line = ChatStatusUpdate(action: 'tool_connection', done: true);
     ChatMessage answer({
@@ -804,18 +806,18 @@ void main() {
     // With the finished answer the server holds, and not before it.
     show(answer(streaming: true));
     await pumpEventQueue();
-    check(reads()).equals(0);
+    check(reads()).isEmpty();
     show(answer(statuses: [line]));
     await pumpEventQueue();
-    check(reads()).equals(1);
+    check(reads()).deepEquals([true]);
     show(answer(statuses: [line]).copyWith(content: 'Hello again'));
     await pumpEventQueue();
-    check(reads()).equals(1);
+    check(reads()).deepEquals([true]);
 
     // Finished while another chat was open.
     show(answer(statuses: [line]).copyWith(id: 'b1'), chat: 'there');
     await pumpEventQueue();
-    check(reads()).equals(2);
+    check(reads()).deepEquals([true, true]);
   });
 
   test('a file attached while a Direct model of the chat is looked up stays '
