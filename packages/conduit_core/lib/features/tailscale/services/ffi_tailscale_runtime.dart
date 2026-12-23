@@ -100,6 +100,10 @@ final class FfiTailscaleRuntime implements TailscaleRuntimePort {
     TailscaleStartParams params,
   ) async {
     await _networkFeed?.open();
+    if (_disposed) {
+      _networkFeed?.close();
+      return;
+    }
     _eventCallback = NativeCallable<_EventCbNative>.listener(_onNativeEvent);
 
     final configPayload = jsonEncode(<String, Object?>{
