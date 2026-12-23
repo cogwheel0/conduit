@@ -1,0 +1,219 @@
+//! A link to a channel, or to a thread in it, on the account's own Open
+//! WebUI server (`https://server/channels/{id}?thread={message}`): opened
+//! here, from words Open WebUI holds.
+//!
+//! The daemon decides (`channels.resolveLink`) and reads what the link names
+//! first; this only acts on its answer. Any other link goes to the browser.
+
+use conduit_protocol::{ChannelLinkRef, ChannelLinkTarget, ErrorCode, NoticeLevel, methods};
+use gpui_kit::{App, AsyncApp, Global};
+
+use crate::l10n::ActiveL10n as _;
+use crate::stores::Stores;
+use crate::stores::chat::ChatStore;
+use crate::stores::navigation::AreaItem;
+use crate::views::chat::markdown::open_web_link;
+
+/// What a clicked link does here.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Plan {
+    Open {
+        channel_id: String,
+        thread_id: Option<String>,
+    },
+    /// The channel or message is gone, or not for this account.
+    Unavailable,
+    /// The browser, as any link.
+    Web,
+}
+
+/// Whether `url` can be a channel's link: only then is the daemon asked, so
+/// any other link opens at once.
+pub fn may_be_channel(url: &str) -> bool {
+    url.contains("/channels/")
+}
+
+/// Whether the links in the answer drawn under `key` are its Open WebUI
+/// server's: the core's `answerLinksAreOpenWebUi`. An account also keeps
+/// chats a Direct model or a Hermes agent answered.
+pub fn answer_is_open_web_ui(store: &ChatStore, key: &str) -> bool {
+    store.abilities().open_web_ui
+        && store
+            .row_for_key(key)
+            .and_then(|row| store.item(row))
+            .is_some_and(|item| {
+                let model = item.model.as_deref().unwrap_or_default();
+                !model.starts_with("direct:") && !model.starts_with("hermes:agent:")
+            })
+}
+
+/// Opens `url`, clicked in words Open WebUI holds.
+pub fn open(url: &str, cx: &mut App) {
+    let stores = cx
+        .try_global::<crate::AppState>()
+        .filter(|_| may_be_channel(url))
+        .map(|s| s.stores.clone());
+    let Some(stores) = stores else {
+        return open_web_link(url, cx);
+    };
+    let link = url.to_string();
+    resolve(
+        &stores.clone(),
+        link.clone(),
+        move |plan, cx| match plan {
+            Plan::Open {
+                channel_id,
+                thread_id,
+            } => {
+                let item = AreaItem::Channel(channel_id);
+                crate::desktop::open_item(item.clone(), cx);
+                stores.navigation.update(cx, |n, cx| {
+                    if let Some(thread) = thread_id
+                        && n.selected_item() == Some(&item)
+                    {
+                        n.ask_channel_thread(thread, cx);
+                    }
+                });
+            }
+            Plan::Unavailable => {
+                let text = cx.l10n().channel_link_unavailable();
+                stores
+                    .toasts
+                    .update(cx, |t, cx| t.show(NoticeLevel::Warning, text, cx));
+            }
+            Plan::Web => open_web_link(&link, cx),
+        },
+        cx,
+    );
+}
+
+/// The links asked about so far: only the last one clicked does something.
+#[derive(Default)]
+struct Clicks(u64);
+
+impl Global for Clicks {}
+
+/// Asks the daemon about `url` and hands `done` what to do. Nothing once
+/// another account is in charge than the one the link was clicked under, or
+/// another link was clicked since.
+pub fn resolve(
+    stores: &Stores,
+    url: String,
+    done: impl FnOnce(Plan, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let call = stores
+        .connection
+        .read(cx)
+        .rpc()
+        .call::<methods::ChannelsResolveLink>(&ChannelLinkRef { url });
+    let stores = stores.clone();
+    let asked = stores.accounts.read(cx).scope_key();
+    let clicks = cx.default_global::<Clicks>();
+    clicks.0 += 1;
+    let click = clicks.0;
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let result = call.await;
+        cx.update(|cx| {
+            if stores.accounts.read(cx).scope_key() != asked || cx.global::<Clicks>().0 != click {
+                return;
+            }
+            let plan = match result {
+                Ok(ChannelLinkTarget {
+                    channel_id: Some(channel_id),
+                    thread_id,
+                }) => Plan::Open {
+                    channel_id,
+                    thread_id,
+                },
+                Ok(_) => Plan::Web,
+                Err(e) if e.code == ErrorCode::NotFound => Plan::Unavailable,
+                Err(e) if e.code == ErrorCode::SessionExpired => return,
+                Err(e) => {
+                    log::warn!("channels.resolveLink: {e}");
+                    Plan::Web
+                }
+            };
+            done(plan, cx);
+        });
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use conduit_daemon::RpcError;
+
+    use super::*;
+    use crate::views::sheet::bench::{bench, switch_account};
+
+    const LINK: &str = "/channels/c1?thread=m7";
+
+    /// The core's answer decides: a channel with its thread, a refusal, or
+    /// the browser. An answer that comes once another account is in charge
+    /// does nothing, nor does one to a link another click has overtaken.
+    #[gpui_kit::test]
+    fn the_cores_answer_decides(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let plans: Rc<RefCell<Vec<Plan>>> = Rc::default();
+        let click = |vcx: &mut gpui_kit::VisualTestContext| {
+            let plans = plans.clone();
+            vcx.update(|_, cx| {
+                resolve(
+                    &stores,
+                    LINK.into(),
+                    move |plan, _| plans.borrow_mut().push(plan),
+                    cx,
+                )
+            });
+            vcx.run_until_parked();
+        };
+        let open = Plan::Open {
+            channel_id: "c1".into(),
+            thread_id: Some("m7".into()),
+        };
+        let target = ChannelLinkTarget {
+            channel_id: Some("c1".into()),
+            thread_id: Some("m7".into()),
+        };
+        daemon.returns::<methods::ChannelsResolveLink>(target);
+        click(vcx);
+        daemon.once::<methods::ChannelsResolveLink>(Ok(ChannelLinkTarget {
+            channel_id: None,
+            thread_id: None,
+        }));
+        click(vcx);
+        daemon.once::<methods::ChannelsResolveLink>(Err(RpcError::new(ErrorCode::NotFound)));
+        click(vcx);
+        daemon.once::<methods::ChannelsResolveLink>(Err(RpcError::new(ErrorCode::ServerError)));
+        click(vcx);
+        daemon.once::<methods::ChannelsResolveLink>(Err(RpcError::new(ErrorCode::SessionExpired)));
+        click(vcx);
+        let said = vec![open, Plan::Web, Plan::Unavailable, Plan::Web];
+        assert_eq!(*plans.borrow(), said);
+
+        let held = daemon.hold::<methods::ChannelsResolveLink>();
+        click(vcx);
+        switch_account(&stores, vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(*plans.borrow(), said, "the next account's screen is left");
+
+        // A slow answer comes after a later link has opened.
+        let held = daemon.hold_one::<methods::ChannelsResolveLink>(0);
+        click(vcx);
+        daemon.returns::<methods::ChannelsResolveLink>(ChannelLinkTarget {
+            channel_id: Some("c2".into()),
+            thread_id: None,
+        });
+        click(vcx);
+        held.release();
+        vcx.run_until_parked();
+        let plans = plans.borrow();
+        assert_eq!(plans.len(), said.len() + 1, "the last click wins");
+        assert!(matches!(plans.last(), Some(Plan::Open { channel_id, .. }) if channel_id == "c2"));
+    }
+}

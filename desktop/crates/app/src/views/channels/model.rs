@@ -194,9 +194,48 @@ pub fn typing_text(names: &[String], l: &L10n) -> Option<String> {
     })
 }
 
+/// `content` with mention markup as `@Name` (Copy Text).
+pub fn strip_mentions(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    let mut rest = content;
+    while let Some(start) = rest.find("<@") {
+        out.push_str(&rest[..start]);
+        let tail = &rest[start..];
+        let parsed = tail.find('>').and_then(|end| {
+            let inner = &tail[2..end];
+            let (kind_id, label) = inner.split_once('|')?;
+            let kind = kind_id.split_once(':')?.0;
+            (kind.len() == 1 && kind.chars().all(|c| c.is_ascii_uppercase()))
+                .then(|| (end, label.to_string()))
+        });
+        match parsed {
+            Some((end, label)) => {
+                out.push('@');
+                out.push_str(&label);
+                rest = &tail[end + 1..];
+            }
+            None => {
+                out.push_str("<@");
+                rest = &tail[2..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mentions_copy_as_names() {
+        assert_eq!(
+            strip_mentions("Ask <@U:u2|Juniper> and <@M:fake|Kestrel 8B> <@nope"),
+            "Ask @Juniper and @Kestrel 8B <@nope"
+        );
+        assert_eq!(strip_mentions("plain"), "plain");
+    }
 
     #[test]
     fn the_core_shared_typing_cases() {

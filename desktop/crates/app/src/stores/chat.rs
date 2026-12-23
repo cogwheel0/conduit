@@ -6896,6 +6896,7 @@ mod tests {
     }
 
     mod answer_group;
+    mod answer_links;
     mod comparison_ends;
     mod queue_read;
     mod queued_comparison;

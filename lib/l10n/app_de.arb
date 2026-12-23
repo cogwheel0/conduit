@@ -1433,6 +1433,7 @@
   "channelLoadError": "Kanäle konnten nicht geladen werden",
   "channelSendError": "Nachricht konnte nicht gesendet werden",
   "channelDeleted": "Dieser Kanal wurde gelöscht",
+  "channelLinkUnavailable": "Dieser Kanal oder diese Nachricht ist für dich nicht verfügbar.",
   "searchChannels": "Kanäle suchen...",
   "channelUnreadCount": "{count, plural, =1{1 ungelesene Nachricht} other{{count} ungelesene Nachrichten}}",
   "channelCreateError": "Kanal konnte nicht erstellt werden",

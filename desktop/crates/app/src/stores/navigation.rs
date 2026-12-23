@@ -228,6 +228,9 @@ pub struct NavigationStore {
     back: Vec<Selection>,
     /// What Back left, most recent last (Forward pops it).
     forward: Vec<Selection>,
+    /// The thread a link asked for in the channel selected, until that
+    /// channel's pane opens it: the channel and the thread's first message.
+    channel_thread: Option<(String, String)>,
 }
 
 impl Default for NavigationStore {
@@ -237,6 +240,7 @@ impl Default for NavigationStore {
             new_chat_folder: None,
             back: vec![],
             forward: vec![],
+            channel_thread: None,
         }
     }
 }
@@ -284,6 +288,21 @@ impl NavigationStore {
     /// Shows `item` in its area's pane.
     pub fn open_item(&mut self, item: AreaItem, cx: &mut Context<Self>) {
         self.set(Selection::Area(item), cx);
+    }
+
+    /// Opens the thread under message `thread` in the channel selected.
+    pub fn ask_channel_thread(&mut self, thread: String, cx: &mut Context<Self>) {
+        if let Some(AreaItem::Channel(id)) = self.selected_item() {
+            self.channel_thread = Some((id.clone(), thread));
+            cx.notify();
+        }
+    }
+
+    /// The thread asked for in channel `id`, once; one asked for in another
+    /// channel is forgotten.
+    pub fn take_channel_thread(&mut self, id: &str) -> Option<String> {
+        let (channel, thread) = self.channel_thread.take()?;
+        (channel == id).then_some(thread)
     }
 
     /// Shows `item` in place of what shows: not a step of history (the

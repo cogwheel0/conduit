@@ -102,9 +102,7 @@ fn actions(
                 let url = url.clone();
                 Button::new(ElementId::Name(id.into()), label)
                     .icon(IconName::ExternalLink)
-                    .on_click(Rc::new(move |_, _, cx| {
-                        crate::views::chat::markdown::open_web_link(&url, cx)
-                    }))
+                    .on_click(Rc::new(move |_, _, cx| super::link::open(&url, cx)))
             }
             (None, Some(action_id)) => {
                 let action_id = action_id.clone();
@@ -164,7 +162,7 @@ fn embed_card<V: 'static>(
                     .underline()
                     .child(SharedString::from(embed.title.clone()))
                     .tip(url.clone(), None)
-                    .on_click(move |_, _, cx| crate::views::chat::markdown::open_web_link(&url, cx))
+                    .on_click(move |_, _, cx| super::link::open(&url, cx))
                     .into_any_element()
             }
             None => title
@@ -175,7 +173,7 @@ fn embed_card<V: 'static>(
     if !embed.description.trim().is_empty() {
         let state = text(&format!("{key}-description"), &embed.description, cx);
         body = body.child(div().text_size(px(m.small)).text_color(r.text).child(
-            crate::views::chat::markdown::chat_text(&state, format!("{key}-description").into()),
+            crate::views::chat::markdown::server_text(&state, format!("{key}-description").into()),
         ));
     }
     if !embed.fields.is_empty() {
@@ -202,7 +200,7 @@ fn embed_card<V: 'static>(
                             .child(SharedString::from(field.name.clone())),
                     )
                     .child(div().text_size(px(m.small)).text_color(r.text).child(
-                        crate::views::chat::markdown::chat_text(
+                        crate::views::chat::markdown::server_text(
                             &state,
                             format!("{key}-field{n}").into(),
                         ),
@@ -286,7 +284,7 @@ pub fn private_reply<V: 'static>(
     if !reply.content.trim().is_empty() && reply.kind != ChannelAppReplyKind::Download {
         let state = text(&format!("{key}-content"), &reply.content, cx);
         column = column.child(div().text_size(px(m.body)).text_color(r.text).child(
-            crate::views::chat::markdown::chat_text(&state, format!("{key}-content").into()),
+            crate::views::chat::markdown::server_text(&state, format!("{key}-content").into()),
         ));
     }
     for (n, embed) in reply.embeds.iter().enumerate() {

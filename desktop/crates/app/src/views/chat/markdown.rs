@@ -5,8 +5,8 @@
 //!   transcript's source popover for `sources[n - 1]` (through the
 //!   [`super::CitationTarget`] global, since markdown plugins and link
 //!   handlers must be `Send + Sync` and cannot hold the view);
-//! * links: `conduit-cite:` the same way, http(s) in the browser, anything
-//!   else refused;
+//! * links: `conduit-cite:` the same way, a channel on the account's server
+//!   here ([`link`]), http(s) in the browser, anything else refused;
 //! * images: `data:image/…` inline (decoded once and cached); any other
 //!   picture through [`super::remote_image`]: the account's server's files
 //!   load, another site's only after a click or once its site is allowed;
@@ -35,11 +35,25 @@ use gpui_kit::{
 
 use super::CitationTarget;
 use crate::l10n::ActiveL10n as _;
+use crate::views::channels::link;
 
 /// The TextView for one message's markdown. `key` names the message, so a
 /// citation knows whose sources it points into.
 pub fn chat_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
     chat_text_live(state, key, false)
+}
+
+/// [`chat_text`] for words Open WebUI holds (a channel's, an app's, a report
+/// its server wrote): a link in them to a channel there opens here.
+pub fn server_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
+    let link_key = key.clone();
+    chat_text(state, key).on_link_click(move |url, event, window, cx| {
+        if link::may_be_channel(url) {
+            link::open(url, cx);
+        } else {
+            open_link(&link_key, url, event.position(), window, cx);
+        }
+    })
 }
 
 /// [`chat_text`] for a message that may still be `streaming`: a diagram's
@@ -118,9 +132,17 @@ pub fn open_link(key: &str, url: &str, position: Point<Pixels>, window: &mut Win
     } else if crate::views::shared_link::is_shared_chat_link(url) {
         // A shared chat's link opens here when it is on the user's server.
         crate::views::shared_link::open(url.to_string(), true, cx);
+    } else if link::may_be_channel(url) && answer_is_open_web_ui(key, cx) {
+        link::open(url, cx);
     } else {
         open_web_link(url, cx);
     }
+}
+
+fn answer_is_open_web_ui(key: &str, cx: &App) -> bool {
+    cx.try_global::<CitationTarget>()
+        .and_then(|t| t.0.upgrade())
+        .is_some_and(|t| link::answer_is_open_web_ui(t.read(cx).store.read(cx), key))
 }
 
 /// `url` when the system may open it from a chat: http, https or mailto.

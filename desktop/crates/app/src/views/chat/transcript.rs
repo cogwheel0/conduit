@@ -146,7 +146,7 @@ struct AnswerPin {
 }
 
 pub struct Transcript {
-    store: Entity<ChatStore>,
+    pub(super) store: Entity<ChatStore>,
     host: RowHost,
     list: ListState,
     keys: Vec<String>,

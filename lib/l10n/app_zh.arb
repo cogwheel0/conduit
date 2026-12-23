@@ -1431,6 +1431,7 @@
   "channelLoadError": "无法加载频道",
   "channelSendError": "无法发送消息",
   "channelDeleted": "此频道已被删除",
+  "channelLinkUnavailable": "无法查看此频道或消息。",
   "searchChannels": "搜索频道...",
   "channelUnreadCount": "{count} 条未读消息",
   "channelCreateError": "无法创建频道",
