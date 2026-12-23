@@ -1008,6 +1008,28 @@ void main() {
       check(bound.config.switchedTo).deepEquals(<String>[otherId]);
     });
 
+    test('a switch accepted once the turn is no longer wanted does not '
+        'happen', () async {
+      var wanted = true;
+      final bound = await bind(
+        accept: true,
+        connectionIdentity: otherIdentity,
+        activeAnswers: false,
+        prompt: () async {
+          wanted = false;
+          return true;
+        },
+      );
+      addTearDown(bound.container.dispose);
+
+      await check(
+        prepareChatTurnBackend(bound.container, wanted: () => wanted)!,
+      ).throws<ChatSendNotSent>();
+
+      check(bound.asked).deepEquals(<String>['Other agent']);
+      check(bound.config.switchedTo).isEmpty();
+    });
+
     test('a send is offered the switch once, though the active connection has '
         'not the chat\'s model', () async {
       final bound = await bind(

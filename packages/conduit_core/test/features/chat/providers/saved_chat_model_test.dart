@@ -563,6 +563,45 @@ void main() {
     check(selected(app.container)).equals(agent.id);
   });
 
+  for (final offered in [true, false]) {
+    test('a turn asked for while its chat\'s coding agent is looked up runs on '
+        '${offered ? 'the agent' : 'the default, the agent being gone'} once '
+        'the app has left the chat, and selects no terminal', () async {
+      const agent = Model(id: 'agent:t1:codex:gpt', name: 'Codex');
+      _Api.agentsAsked = [];
+      final app = await signedIn(
+        overrides: [
+          terminalAgentsSupportedProvider.overrideWithValue(true),
+          terminalSystemServersForChatProvider.overrideWithValue(
+            (_) async => [
+              TerminalServerInfo(
+                kind: TerminalServerKind.system,
+                selectionId: 't1',
+                systemServerId: 't1',
+                baseUrl: Uri.parse('https://owui.example/t1'),
+              ),
+            ],
+          ),
+        ],
+      );
+      app.list.complete(listed);
+      await pumpEventQueue();
+      final chat = _chat(agent.id);
+      open(app.container, chat);
+      final model = chatModelOnceLeft(app.container, chat);
+      app.container.read(chatPicksSessionProvider.notifier).newConversation();
+      open(app.container, _chat(_chatModel.id, id: 'other'));
+      final answer = Future.sync(model);
+      await pumpEventQueue();
+      for (final asked in _Api.agentsAsked) {
+        asked.complete([if (offered) agent]);
+      }
+      check((await answer)?.id).equals(offered ? agent.id : _accountDefault.id);
+      check(app.container.read(selectedTerminalIdProvider)).isNull();
+      check(selected(app.container)).equals(_chatModel.id);
+    });
+  }
+
   test('a new comparison\'s chat is on the first model compared, not the one '
       'the composer had', () async {
     final app = await signedIn();

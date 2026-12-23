@@ -762,7 +762,10 @@ Future<void>? _requireAnsweringBackendReady(dynamic ref) {
 ///
 /// Must run before the send registers its run: switching cancels every live
 /// Hermes run. Completes synchronously when there is nothing to offer.
-FutureOr<void> _offerHermesConnectionSwitchForMixedChat(dynamic ref) {
+FutureOr<void> _offerHermesConnectionSwitchForMixedChat(
+  dynamic ref, {
+  bool Function()? wanted,
+}) {
   final HermesConnectionProfile? target;
   try {
     target = _hermesConnectionOwningMixedChatSession(ref);
@@ -771,8 +774,8 @@ FutureOr<void> _offerHermesConnectionSwitchForMixedChat(dynamic ref) {
     // session could not be reused anyway.
     return null;
   }
-  if (target == null) return null;
-  return _promptHermesConnectionSwitch(ref, target);
+  if (target == null || !(wanted?.call() ?? true)) return null;
+  return _promptHermesConnectionSwitch(ref, target, wanted: wanted);
 }
 
 @visibleForTesting
@@ -782,8 +785,9 @@ Future<void> offerHermesConnectionSwitchForMixedChatForTest(
 
 Future<void> _promptHermesConnectionSwitch(
   dynamic ref,
-  HermesConnectionProfile target,
-) async {
+  HermesConnectionProfile target, {
+  bool Function()? wanted,
+}) async {
   final conversationId =
       (ref.read(activeConversationProvider) as Conversation?)?.id;
   final prompt =
@@ -796,6 +800,7 @@ Future<void> _promptHermesConnectionSwitch(
     accepted = false;
   }
   if (!accepted ||
+      !(wanted?.call() ?? true) ||
       (ref.read(activeConversationProvider) as Conversation?)?.id !=
           conversationId) {
     return;

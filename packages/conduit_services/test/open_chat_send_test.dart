@@ -615,6 +615,22 @@ void main() {
     );
   });
 
+  test('a call whose account changes as its model is looked up leaves the '
+      'selection as it is', () async {
+    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+    final app = runtime.container;
+    final models = await readSettled(app, modelsProvider.future);
+    final holding = turns.holdForCall(chatId: chatId);
+    app.invalidate(openWebUiAuthSessionEpochProvider);
+    final kiln = models.firstWhere((m) => m.id == 'kiln-model');
+    app.read(selectedModelProvider.notifier).set(kiln);
+    await check(holding).throws<RpcError>(
+      (it) =>
+          it.has((e) => e.code, 'code').equals(ConduitErrorCodes.sessionExpired),
+    );
+    expect(app.read(selectedModelProvider)?.id, 'kiln-model');
+  });
+
   group('composer.setTemporary', () {
     test('turns the app composer\'s switch on and off for its new chat', () {
       final app = runtime.container;

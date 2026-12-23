@@ -645,6 +645,32 @@ void main() {
     });
   }
 
+  test('goes into its chat with the model shown there, though LibreChat\'s '
+      'models cannot be read', () async {
+    const kept = Model(id: 'librechat:Sample:kept', name: 'Kept');
+    await closedBehindCamera(chat: harbour, model: kept);
+    lost = [await photo(30)];
+    final after = run(
+      extra: [
+        libreChatModelCatalogProvider.overrideWith(
+          (ref) async => throw StateError('the server is away'),
+        ),
+      ],
+    );
+    await loaded(after);
+    await after
+        .read(libreChatModelCatalogProvider.future)
+        .then((_) {}, onError: (Object _) {});
+    final recovery = after.read(lostPhotoPickProvider);
+    await settle();
+
+    // The person opens it; the model it had is still the one shown.
+    open(after, harbour);
+    after.read(selectedModelProvider.notifier).set(kept);
+    await recovery;
+    check(tray(after)).deepEquals(['shore.png']);
+  });
+
   test('is refused when the models are read again and it takes no pictures '
       'any more', () async {
     await closedBehindCamera(chat: harbour);
