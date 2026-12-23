@@ -10,7 +10,7 @@
     {"name": "an API route", "typed": "https://example.com/api/config", "baseUrl": "https://example.com"},
     {"name": "a sub-path that only starts like a page", "typed": "https://example.com/apis", "baseUrl": "https://example.com/apis"},
     {"name": "another scheme", "typed": "ftp://example.com", "baseUrl": null},
-    {"name": "a user in the address", "typed": "https://u:p@x.com", "baseUrl": null},
+    {"name": "a user in the address", "typed": "https://u:p@chat.example.com", "baseUrl": null},
     {"name": "no host", "typed": "https://", "baseUrl": null},
     {"name": "nothing", "typed": "  ", "baseUrl": null}
   ]
