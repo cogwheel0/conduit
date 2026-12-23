@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
@@ -1594,32 +1595,25 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   void _handleTranscriptEvent(VoiceTranscriptEvent event, int token) {
     if (!_isCurrent(token) || state.isMuted) return;
 
-    final ignored = event.isFinal && _ignoresFillerSounds(event.text);
-    final text = ignored ? '' : event.text;
-    _currentTranscript = text;
+    _currentTranscript = event.text;
+    final ignored = event.isFinal && isOnlyFillerSounds(event.text);
     if (state.isActive && state.phase != ChatVoiceModePhase.paused) {
-      state = state.copyWith(transcript: text);
+      state = state.copyWith(transcript: ignored ? '' : event.text);
     }
-    if (ignored) return;
+    if (ignored) {
+      DebugLogger.info('filler-sounds-ignored', scope: 'chat/voice_mode');
+      return;
+    }
 
     if (event.isFinal) {
       _inBackground(
         _handleFinalTranscript(
-          (text: text, stillCaption: event.stillCaption),
+          (text: event.text, stillCaption: event.stillCaption),
           token,
         ),
         'final-transcript',
       );
     }
-  }
-
-  /// Whether [transcript] is only a sound and no turn. The microphone did
-  /// hear something, so it does not count towards "No speech detected".
-  bool _ignoresFillerSounds(String transcript) {
-    if (!isOnlyFillerSounds(transcript)) return false;
-    _emptyTranscriptRestarts = 0;
-    DebugLogger.info('filler-sounds-ignored', scope: 'chat/voice_mode');
-    return true;
   }
 
   Future<void> _handleFinalTranscript(_FinalTranscript heard, int token) async {
@@ -1654,7 +1648,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final transcript = input.lastCompletedTranscriptSendable
         ? _currentTranscript.trim()
         : '';
-    if (transcript.isEmpty || _ignoresFillerSounds(transcript)) {
+    if (transcript.isEmpty || isOnlyFillerSounds(transcript)) {
       await _restartAfterEmptyTranscript(token);
       return;
     }
@@ -1785,8 +1779,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   Future<void> _restartAfterEmptyTranscript(int token) async {
-    _emptyTranscriptRestarts++;
-    if (_emptyTranscriptRestarts > _maxEmptyTranscriptRestarts) {
+    // A cough is no silence: the microphone heard something, whether or not
+    // the recognizer finished it.
+    if (isOnlyFillerSounds(_currentTranscript)) {
+      _emptyTranscriptRestarts = 0;
+    } else if (++_emptyTranscriptRestarts > _maxEmptyTranscriptRestarts) {
       state = state.copyWith(
         phase: ChatVoiceModePhase.paused,
         errorMessage: 'No speech detected.',
@@ -1795,7 +1792,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
-    final exponent = _emptyTranscriptRestarts - 1;
+    final exponent = math.max(0, _emptyTranscriptRestarts - 1);
     final delayMs = (_emptyTranscriptBaseDelayMs << exponent).clamp(
       _emptyTranscriptBaseDelayMs,
       _emptyTranscriptMaxDelayMs,
