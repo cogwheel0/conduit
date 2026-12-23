@@ -698,6 +698,38 @@ void main() {
     });
   }
 
+  testWidgets('dictation that fails says nothing once it is tried again in '
+      'the same chat', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final store = ComposerDraftStore(db);
+    final service = _FailingRecognizerInput('ANDROID_SPEECH_5', server: true);
+    final asked = service.refusalGate = Completer<void>();
+    try {
+      await pump(tester, draftOwner: (
+        owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
+        scope: 'chat:one', chatId: 'one', store: store, temporary: false,
+      ), service: service);
+      await tester.tap(find.byIcon(Icons.mic));
+      await pumpDatabaseOperation(tester, () => service.started);
+      await tester.pumpAndSettle();
+      service.fail();
+      await pumpDatabaseOperation(tester, () => service.refusalAsked.future);
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.mic));
+      await pumpDatabaseOperation(tester, () => service.startedAgain);
+      asked.complete();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.textContaining('On-device speech recognition'), findsNothing);
+      expect(find.byIcon(Icons.mic), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpDatabaseOperation(tester, service.dispose);
+      container.dispose();
+      await pumpDatabaseOperation(tester, db.close);
+    }
+  });
+
   testWidgets('the microphone declined once says so, without Open Settings: '
       'the next press asks again', (tester) async {
     await pump(tester);
@@ -775,6 +807,7 @@ class _FailingRecognizerInput extends VoiceInputService {
   final _FailingRecognizer _recognizer;
 
   Future<void> get started => _recognizer.started.future;
+  Future<void> get startedAgain => _recognizer.startedAgain.future;
 
   /// Holds the answer about permissions; [refusalAsked] says it was asked.
   Completer<void>? refusalGate;
@@ -804,6 +837,7 @@ class _FailingRecognizer extends _RefusedRecognizer {
 
   final events = StreamController<NativeSttEvent>.broadcast();
   final started = Completer<void>();
+  final startedAgain = Completer<void>();
 
   @override
   Future<Stream<NativeSttEvent>> startListening({
@@ -814,7 +848,7 @@ class _FailingRecognizer extends _RefusedRecognizer {
     bool allowOnlineFallback = false,
     bool emitAudio = false,
   }) async {
-    started.complete();
+    (started.isCompleted ? startedAgain : started).complete();
     return events.stream;
   }
 }

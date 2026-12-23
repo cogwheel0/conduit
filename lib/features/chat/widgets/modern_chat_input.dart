@@ -6330,7 +6330,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 unawaited(
                   _showVoiceRefused(
                     why ?? l10n.errorMessage,
-                    origin: origin,
+                    run: run,
                     duration: Duration(seconds: why == null ? 2 : 6),
                   ),
                 );
@@ -6361,7 +6361,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _showVoiceRefused(
           AppLocalizations.of(context)?.errorMessage ??
               'Failed to start voice input',
-          origin: origin,
+          run: run,
         ),
       );
       setState(() => _isRecording = false);
@@ -6475,15 +6475,19 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   /// Dictation could not listen: what the person refused the app, with a way
   /// to its Settings where only they can undo it, or else [otherwise]. Said
-  /// only while the composer still holds [origin], the chat dictated in: it
-  /// names what that chat's backend offers.
+  /// only while [run] is the last dictation, and the composer still holds
+  /// the chat dictated in: it names what that chat's backend offers.
   Future<void> _showVoiceRefused(
     String otherwise, {
-    required ComposerDraftContext origin,
+    required ComposerDictation run,
     Duration duration = const Duration(seconds: 2),
   }) async {
     final refusal = await _voiceInputService.refusal();
-    if (!mounted || ref.read(composerDraftContextProvider) != origin) return;
+    if (!mounted ||
+        _dictation != run ||
+        ref.read(composerDraftContextProvider) != run.origin) {
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
     final notice = voiceInputRefusalNotice(l10n, refusal);
     if (notice == null) {
