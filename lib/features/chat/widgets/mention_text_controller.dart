@@ -88,6 +88,31 @@ class MentionTextEditingController extends TextEditingController
           ],
         });
 
+  /// [snapshot] without [sent] at its start, and the space after it. Each
+  /// mention behind it moves by that length; those in it go with it. A text
+  /// that no longer starts with [sent] stays as it is.
+  static String draftWithoutSent(String snapshot, String sent) {
+    if (snapshot.isEmpty) return snapshot;
+    final draft = jsonDecode(snapshot) as Map<String, dynamic>;
+    final text = draft['text'] as String;
+    if (!text.startsWith(sent)) return snapshot;
+    final left = text.substring(sent.length).trimLeft();
+    if (left.isEmpty) return '';
+    final taken = text.length - left.length;
+    return jsonEncode({
+      ...draft,
+      'text': left,
+      'mentions': [
+        for (final mention in draft['mentions'] as List)
+          if (mention case {
+            'start': final int start,
+            'end': final int end,
+          } when start >= taken)
+            {...mention, 'start': start - taken, 'end': end - taken},
+      ],
+    });
+  }
+
   @override
   bool restoreDraft(String snapshot) {
     if (snapshot.isEmpty) {
