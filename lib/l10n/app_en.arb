@@ -12580,6 +12580,10 @@
   "@fileRefusalImagesNotTaken": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no images. 'Hermes' is a product name; keep it."
   },
+  "fileRefusalModelReadsNoImages": "This model doesn't read pictures. Remove the picture, or choose a model that reads them.",
+  "@fileRefusalModelReadsNoImages": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures."
+  },
   "fileRefusalPdfNotTaken": "This Hermes server can't read PDFs. Attach a text or DOCX file instead.",
   "@fileRefusalPdfNotTaken": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it."
@@ -12695,6 +12699,10 @@
   "fileRefusalTooMuchText": "These files hold too much text. Remove one or attach shorter ones.",
   "@fileRefusalTooMuchText": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files hold more text than one message takes."
+  },
+  "fileRefusalTooMuchChatPdfText": "This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need.",
+  "@fileRefusalTooMuchChatPdfText": {
+    "description": "Shown as an answer's error. The chat's earlier messages have more PDFs, or PDFs with more text, than can be sent again with each new message. Only a new chat helps."
   },
   "fileRefusalAttachedElsewhere": "Hermes can't use these files. Remove them, then attach them again from this device.",
   "@fileRefusalAttachedElsewhere": {
