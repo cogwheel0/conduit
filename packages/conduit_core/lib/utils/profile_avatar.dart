@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:characters/characters.dart';
 import 'package:image/image.dart' as img;
 
 /// The avatar Open WebUI assigns when a user has none. Its profile update
@@ -38,8 +39,8 @@ bool isDefaultProfileImageUrl(String? url) {
 
 /// Up to two initials for [name]: the first two characters of a single
 /// word, or the first character of each of the first two words; `U` for an
-/// empty name. Characters are Unicode code points, so a surrogate pair is
-/// never split.
+/// empty name. Characters are what a reader sees as one, so an emoji joined
+/// from several is never split.
 String extractAvatarInitials(String name) {
   final words = name
       .trim()
@@ -47,8 +48,7 @@ String extractAvatarInitials(String name) {
       .where((part) => part.isNotEmpty)
       .toList();
   if (words.isEmpty) return 'U';
-  String take(String word, int count) =>
-      String.fromCharCodes(word.runes.take(count));
+  String take(String word, int count) => word.characters.take(count).string;
   if (words.length == 1) return take(words.first, 2).toUpperCase();
   return '${take(words[0], 1)}${take(words[1], 1)}'.toUpperCase();
 }

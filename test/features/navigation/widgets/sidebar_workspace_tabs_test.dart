@@ -429,10 +429,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      tester.widget<UserAvatar>(find.byType(UserAvatar)).fallbackText,
-      'HL',
-    );
+    expect(find.text('HL'), findsOneWidget);
   });
 
   testWidgets('LibreChat in charge names and draws the button, over Hermes', (

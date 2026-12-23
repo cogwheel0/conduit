@@ -230,8 +230,15 @@ class _RefusedVoice extends _HeldVoice {
   final bool whileListening;
   VoiceInputRefusal? refused;
 
+  /// Holds the answers to what was refused.
+  Completer<void>? asking;
+
   @override
-  Future<VoiceInputRefusal?> refusal() async => refused;
+  Future<VoiceInputRefusal?> refusal() async {
+    final answer = refused;
+    await asking?.future;
+    return answer;
+  }
 
   @override
   Future<Stream<String>> beginListening({
@@ -420,6 +427,14 @@ void main() {
 
   AppLocalizations l10n(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byType(NoteEditorPage)))!;
+
+  Future<void> startDictation(WidgetTester tester) async {
+    ignoreSheetInk();
+    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l10n(tester).dictation).last);
+    await tester.pumpAndSettle();
+  }
 
   testWidgets('a read-only note opens for reading and cannot be edited', (
     tester,
@@ -662,10 +677,7 @@ void main() {
     await storeLocally(note);
     await pumpEditor(tester, _DetailApi(detail: note), voice: voice);
 
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
+    await startDictation(tester);
     // Listening is still starting when the user picks another page.
     await tester.tap(find.byKey(const ValueKey<String>('note-page-chip')));
     await tester.pumpAndSettle();
@@ -695,10 +707,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('note-page-p2')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
+    await startDictation(tester);
 
     // The web removes the page, then the first words are saved to it.
     await storeLocally(
@@ -738,10 +747,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('note-page-p2')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
+    await startDictation(tester);
 
     // While listening starts, the web removes the page and a save of the
     // text typed meanwhile finds it gone.
@@ -1371,10 +1377,7 @@ void main() {
     await storeLocally(note);
     final voice = _HeldVoice()..ready.complete(true);
     await pumpEditor(tester, _DetailApi(detail: note), voice: voice);
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
+    await startDictation(tester);
     expect(voice.run, isNotNull);
 
     await tester.tap(
@@ -1408,10 +1411,7 @@ void main() {
     await storeLocally(note);
     final voice = _HeldVoice()..ready.complete(true);
     await pumpEditor(tester, _DetailApi(detail: note), voice: voice);
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
+    await startDictation(tester);
     final run = voice.run!;
     run.add('spoken');
     await tester.pump();
@@ -1468,10 +1468,7 @@ void main() {
     await storeLocally(note);
     final voice = _HeldVoice()..ready.complete(true);
     await pumpEditor(tester, _DetailApi(detail: note), voice: voice);
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
+    await startDictation(tester);
     voice.run!
       ..add('spoken')
       ..close();
@@ -1525,10 +1522,7 @@ void main() {
     await storeLocally(note);
     final voice = _HeldVoice();
     await pumpEditor(tester, _DetailApi(detail: note), voice: voice);
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
+    await startDictation(tester);
 
     await tester.tap(
       find.descendant(
@@ -1567,10 +1561,7 @@ void main() {
       _DetailApi(detail: note),
       voice: voice,
     );
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
+    await startDictation(tester);
     expect(voice.run, isNotNull);
     // The removal waits for the note, which something else holds.
     final held = Completer<void>();
@@ -2087,14 +2078,6 @@ void main() {
     return router;
   }
 
-  Future<void> startDictation(WidgetTester tester) async {
-    ignoreSheetInk();
-    await tester.tap(find.byTooltip(l10n(tester).voiceOptions));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(l10n(tester).dictation).last);
-    await tester.pumpAndSettle();
-  }
-
   for (final whileListening in [false, true]) {
     testWidgets('dictation refused the microphone '
         '${whileListening ? 'by the recorder' : 'before it listens'} says so, '
@@ -2115,6 +2098,18 @@ void main() {
             .removeCurrentSnackBar();
         await tester.pumpAndSettle();
       }
+
+      // An answer that comes once another try began is that try's no longer.
+      final first = voice.asking = Completer<void>();
+      await startDictation(tester);
+      voice.asking = Completer<void>();
+      await startDictation(tester);
+      first.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(l10n(tester).microphonePermissionDenied), findsNothing);
+      voice.asking!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(l10n(tester).microphonePermissionDenied), findsOne);
     });
   }
 

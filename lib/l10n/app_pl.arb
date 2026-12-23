@@ -10201,6 +10201,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach.",
   "hermesFilesOnlyForHermesModels": "Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń.",
   "fileRefusalImagesNotTaken": "Ten serwer Hermes nie odczytuje obrazów. Usuń je, aby wysłać wiadomość.",
+  "fileRefusalModelReadsNoImages": "Ten model nie odczytuje obrazów. Usuń obraz lub wybierz model, który je odczytuje.",
   "fileRefusalPdfNotTaken": "Ten serwer Hermes nie odczytuje plików PDF. Załącz zamiast tego plik tekstowy lub DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Możesz załączyć 1 obraz.} few{Możesz załączyć maksymalnie {count} obrazy.} many{Możesz załączyć maksymalnie {count} obrazów.} other{Możesz załączyć maksymalnie {count} obrazu.}}",
   "@fileRefusalTooManyImages": {
@@ -10300,6 +10301,7 @@
     }
   },
   "fileRefusalTooMuchText": "Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.",
+  "fileRefusalTooMuchChatPdfText": "Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz.",
   "fileRefusalAttachedElsewhere": "Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.",
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
   "labsTitle": "Laboratorium",
@@ -10358,9 +10360,21 @@
   "@ttsVoiceRequiresNetwork": {
     "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
   },
+  "onDeviceSpeechNotWorking": "Rozpoznawanie mowy na urządzeniu nie działa na tym urządzeniu.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Rozpoznawanie mowy na urządzeniu nie działa na tym urządzeniu. Przełącz opcję Zamiana mowy na tekst na Serwer w Ustawienia → Głos.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Tryb oszczędzania energii może blokować rozpoznawanie mowy na urządzeniu. Wyłącz oszczędzanie energii.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Tryb oszczędzania energii może blokować rozpoznawanie mowy na urządzeniu. Wyłącz oszczędzanie energii lub przełącz zamianę mowy na tekst na Serwer.",
   "@voiceCallPowerSaveBlocked": {
-    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server could take the speech instead."
   },
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Łącz się z prywatnymi serwerami przez swój tailnet",

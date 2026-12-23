@@ -5508,6 +5508,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes n’accepte des fichiers que dans ses propres chats.",
   "hermesFilesOnlyForHermesModels": "Les fichiers ajoutés pour Hermes ne vont qu’à Hermes. Choisissez un modèle Hermes ou retirez-les.",
   "fileRefusalImagesNotTaken": "Ce serveur Hermes ne peut pas lire les images. Retirez-les pour envoyer votre message.",
+  "fileRefusalModelReadsNoImages": "Ce modèle ne lit pas les images. Retirez l'image ou choisissez un modèle qui les lit.",
   "fileRefusalPdfNotTaken": "Ce serveur Hermes ne peut pas lire les PDF. Joignez plutôt un fichier texte ou DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Vous pouvez joindre 1 image.} many{Vous pouvez joindre jusqu’à {count} images.} other{Vous pouvez joindre jusqu’à {count} images.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Vous pouvez joindre 1 fichier.} many{Vous pouvez joindre jusqu’à {count} fichiers.} other{Vous pouvez joindre jusqu’à {count} fichiers.}}",
@@ -5521,6 +5522,7 @@
   "fileRefusalNotUtf8": "Impossible de lire {name} comme du texte. Enregistrez-le en UTF-8, puis joignez-le à nouveau.",
   "fileRefusalFileLocked": "{name} est protégé par un mot de passe. Retirez le mot de passe, puis joignez-le à nouveau.",
   "fileRefusalTooMuchText": "Ces fichiers contiennent trop de texte. Retirez-en un ou joignez-en de plus courts.",
+  "fileRefusalTooMuchChatPdfText": "Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin.",
   "fileRefusalAttachedElsewhere": "Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.",
   "fileRefusalNotRegenerated": "Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.",
   "labsTitle": "Labo",
@@ -5561,6 +5563,18 @@
   },
   "memoryServerOff": "Les mémoires sont désactivées sur ce serveur.",
   "ttsVoiceRequiresNetwork": "Nécessite le réseau",
+  "onDeviceSpeechNotWorking": "La reconnaissance vocale sur l’appareil ne fonctionne pas sur cet appareil.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "La reconnaissance vocale sur l’appareil ne fonctionne pas sur cet appareil. Passez Voix vers texte sur Serveur dans Réglages → Voix.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Le mode d’économie d’énergie bloque peut-être la reconnaissance vocale sur l’appareil. Désactivez l’économie d’énergie.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Le mode d’économie d’énergie bloque peut-être la reconnaissance vocale sur l’appareil. Désactivez l’économie d’énergie ou passez la reconnaissance vocale sur Serveur.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Se connecter à des serveurs privés via votre tailnet",

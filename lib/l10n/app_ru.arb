@@ -5545,6 +5545,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes принимает файлы только в своих собственных чатах.",
   "hermesFilesOnlyForHermesModels": "Файлы, добавленные для Hermes, отправляются только в Hermes. Выберите модель Hermes или удалите их.",
   "fileRefusalImagesNotTaken": "Этот сервер Hermes не умеет читать изображения. Удалите их, чтобы отправить сообщение.",
+  "fileRefusalModelReadsNoImages": "Эта модель не читает изображения. Удалите изображение или выберите модель, которая их читает.",
   "fileRefusalPdfNotTaken": "Этот сервер Hermes не умеет читать PDF. Приложите вместо него текстовый файл или DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Можно приложить не более {count} изображения.} few{Можно приложить не более {count} изображений.} many{Можно приложить не более {count} изображений.} other{Можно приложить не более {count} изображения.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Можно приложить не более {count} файла.} few{Можно приложить не более {count} файлов.} many{Можно приложить не более {count} файлов.} other{Можно приложить не более {count} файла.}}",
@@ -5558,6 +5559,7 @@
   "fileRefusalNotUtf8": "Не удаётся прочитать файл {name} как текст. Сохраните его в UTF-8 и приложите ещё раз.",
   "fileRefusalFileLocked": "Файл {name} защищён паролем. Снимите пароль и приложите файл ещё раз.",
   "fileRefusalTooMuchText": "В этих файлах слишком много текста. Удалите один из них или приложите файлы покороче.",
+  "fileRefusalTooMuchChatPdfText": "В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны.",
   "fileRefusalAttachedElsewhere": "Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.",
   "fileRefusalNotRegenerated": "Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы.",
   "labsTitle": "Лаборатория",
@@ -5598,6 +5600,18 @@
   },
   "memoryServerOff": "На этом сервере память отключена.",
   "ttsVoiceRequiresNetwork": "Требуется сеть",
+  "onDeviceSpeechNotWorking": "Распознавание речи на устройстве не работает на этом устройстве.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Распознавание речи на устройстве не работает на этом устройстве. В разделе Настройки → Голос переключите «Речь в текст» на «Сервер».",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение или переключите распознавание речи на Сервер.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Подключайтесь к приватным серверам через ваш tailnet",

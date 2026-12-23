@@ -503,8 +503,6 @@ final class DirectFilesService {
     }
   }
 
-  static const String _inlineTooLarge = 'inline image too large';
-
   static RpcError _refused(
     DirectAttachmentRefusal refusal,
     int? limit, {
@@ -516,7 +514,7 @@ final class DirectFilesService {
       if (limit != null) 'limit': '$limit',
       'fileId': ?fileId,
     },
-    debugMessage: refusal.message(limit: limit),
+    debugMessage: 'refused for a Direct model: ${refusal.name}',
   );
 
   /// Forgets [folder], gone from under this service (a cleaner, or a sweep
@@ -669,10 +667,9 @@ final class DirectFilesService {
           bytes = decodedImageByteLength(
             id,
             maxDecodedBytes: limits.maxImageBytesTotal,
-            tooLargeMessage: _inlineTooLarge,
           );
-        } on DirectChatInputException catch (error) {
-          if (error.message == _inlineTooLarge) {
+        } on DirectFileRefusedException catch (error) {
+          if (error.isTooLarge) {
             throw _refused(
               DirectAttachmentRefusal.imagesTooLarge,
               limits.maxImageBytesTotal,

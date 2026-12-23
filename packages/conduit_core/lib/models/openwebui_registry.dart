@@ -89,6 +89,22 @@ final class OpenWebUiEndpoint {
            if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
        });
 
+  /// How [config], an account's connection, reaches its server: without the
+  /// session headers the account captured there.
+  factory OpenWebUiEndpoint.fromConfig(ServerConfig config, {String id = ''}) =>
+      OpenWebUiEndpoint(
+        id: id,
+        url: config.url,
+        customHeaders: config.customHeaders,
+        allowSelfSignedCertificates: config.allowSelfSignedCertificates,
+        mtlsCertificateChainPem: config.mtlsCertificateChainPem,
+        mtlsCertificateLabel: config.mtlsCertificateLabel,
+        mtlsPrivateKeyPem: config.mtlsPrivateKeyPem,
+        mtlsPrivateKeyLabel: config.mtlsPrivateKeyLabel,
+        mtlsPrivateKeyPassword: config.mtlsPrivateKeyPassword,
+        tailscaleRouting: config.tailscaleRouting,
+      );
+
   final String id;
   final String url;
 
@@ -110,7 +126,7 @@ final class OpenWebUiEndpoint {
   /// as it is now: [sameConnection], apart from the session headers the
   /// account captured there.
   bool carries(ServerConfig config) =>
-      sameConnection(_splitConfig(config).connection);
+      sameConnection(OpenWebUiEndpoint.fromConfig(config));
 
   /// Whether [other] reaches the server the same way: same URL, headers, TLS
   /// policy, client identity and Tailscale routing. Ids and labels are names,
@@ -554,6 +570,11 @@ final class OpenWebUiRegistry {
   /// two accounts on one server are saved together and only one was edited,
   /// the other's unchanged copy must not undo that edit. When both carry
   /// different edits, the one later in [configs] wins.
+  ///
+  /// A config's captured headers count as captured at the config's own
+  /// address, so a caller that moves a connection takes the old ones off
+  /// first. An endpoint that ends at another address keeps none of them,
+  /// whichever account moved it.
   OpenWebUiRegistry mergeServerConfigs(
     Iterable<ServerConfig> configs, {
     Map<String, String> selectedEndpoints = const <String, String>{},
@@ -577,6 +598,8 @@ final class OpenWebUiRegistry {
     }
 
     final nextAccounts = <OpenWebUiAccount>[];
+    final filed =
+        <String, ({String endpointId, OpenWebUiEndpoint connection})>{};
     final seenAccountIds = <String>{};
     for (final config in configs) {
       if (!seenAccountIds.add(config.id)) continue;
@@ -620,6 +643,7 @@ final class OpenWebUiRegistry {
         }
       }
       draft.referenced = true;
+      filed[config.id] = (endpointId: endpointId, connection: connection);
 
       final keepsServer = existing != null && existing.serverId == draft.id;
       nextAccounts.add(
@@ -646,7 +670,64 @@ final class OpenWebUiRegistry {
         for (final draft in drafts.values)
           if (draft.referenced) draft.build(),
       ],
-      accounts: nextAccounts,
+      accounts: [
+        for (final account in nextAccounts)
+          _withCookiesOfTheirAddress(
+            account,
+            drafts[account.serverId]!,
+            filed[account.id]!,
+          ),
+      ],
+    );
+  }
+
+  /// [config], an account's connection moved to where it goes now, with the
+  /// session headers the account has stored there and no others. There is the
+  /// route [mergeServerConfigs] files it under, unless the move changes that
+  /// route's own address.
+  ServerConfig withSessionHeadersStoredAt(
+    ServerConfig config,
+    Map<String, String> selectedEndpoints,
+  ) {
+    final connection = OpenWebUiEndpoint.fromConfig(config);
+    final account = this.account(config.id);
+    final server = account == null ? null : this.server(account.serverId);
+    final route = server?.routeForConnection(
+      config,
+      selectedEndpointId: selectedEndpoints[server.id],
+    );
+    return config.copyWith(
+      customHeaders: {
+        ...connection.customHeaders,
+        if (route != null && route.sameSessionOwner(connection))
+          ...?account?.capturedHeaders[route.id],
+      },
+    );
+  }
+
+  /// [account] without the cookies captured elsewhere than where [draft] puts
+  /// their endpoint: those of [filed] at the address the account's config
+  /// named, any other at the address stored before.
+  OpenWebUiAccount _withCookiesOfTheirAddress(
+    OpenWebUiAccount account,
+    _ServerDraft draft,
+    ({String endpointId, OpenWebUiEndpoint connection}) filed,
+  ) {
+    bool stays(String endpointId) {
+      final now = draft.endpoint(endpointId);
+      final capturedAt = endpointId == filed.endpointId
+          ? filed.connection
+          : draft.original.endpoint(endpointId);
+      return now == null ||
+          capturedAt == null ||
+          capturedAt.sameSessionOwner(now);
+    }
+
+    return account.copyWith(
+      capturedHeaders: {
+        for (final entry in account.capturedHeaders.entries)
+          if (stays(entry.key)) entry.key: entry.value,
+      },
     );
   }
 
@@ -792,26 +873,12 @@ const Object _unset = Object();
 ({OpenWebUiEndpoint connection, Map<String, String> captured}) _splitConfig(
   ServerConfig config,
 ) {
-  final headers = <String, String>{};
-  final captured = <String, String>{};
-  for (final entry in config.customHeaders.entries) {
-    (isCapturedSessionHeader(entry.key) ? captured : headers)[entry.key] =
-        entry.value;
-  }
   return (
-    connection: OpenWebUiEndpoint(
-      id: '',
-      url: config.url,
-      customHeaders: headers,
-      allowSelfSignedCertificates: config.allowSelfSignedCertificates,
-      mtlsCertificateChainPem: config.mtlsCertificateChainPem,
-      mtlsCertificateLabel: config.mtlsCertificateLabel,
-      mtlsPrivateKeyPem: config.mtlsPrivateKeyPem,
-      mtlsPrivateKeyLabel: config.mtlsPrivateKeyLabel,
-      mtlsPrivateKeyPassword: config.mtlsPrivateKeyPassword,
-      tailscaleRouting: config.tailscaleRouting,
-    ),
-    captured: captured,
+    connection: OpenWebUiEndpoint.fromConfig(config),
+    captured: {
+      for (final entry in config.customHeaders.entries)
+        if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+    },
   );
 }
 
@@ -859,6 +926,9 @@ final class _ServerDraft {
     if (stored == null || stored.sameConnection(connection)) return;
     _edits[endpointId] = stored.withConnectionOf(connection);
   }
+
+  OpenWebUiEndpoint? endpoint(String endpointId) =>
+      _edits[endpointId] ?? original.endpoint(endpointId);
 
   void rename(String name) {
     if (name != original.name) _name = name;

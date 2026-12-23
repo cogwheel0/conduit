@@ -141,14 +141,23 @@ and a session nobody watches is fine. When `state.db` can't be read to the end
 of that lineage it ends nothing and answers `{"ok": false, "error":
 "lineage_unavailable"}`. A reply is decided against the watches as its turn
 ends, and a waiting prompt against those as it comes due, so a `watch` or an
-`unwatch` landing while the push waits to be sent doesn't change it. A `mobile`
-session needs no watch, so an `unwatch` doesn't quiet it. Older versions of the
-plugin answer `{"ok": false, "error": "unknown_op"}`.
+`unwatch` landing while the push waits to be sent doesn't change it. A reply
+whose watch comes only after its turn ended is not pushed. From version 1.2.1, a
+prompt still open that no watch covers as it comes due is checked again for up
+to five seconds, and so is a watched reply while `state.db` can't be read. A
+`mobile` session needs no watch, so an `unwatch` doesn't quiet it. Older versions
+of the plugin answer `{"ok": false, "error": "unknown_op"}`.
 
 The watch is what makes a session notify, not proof that Conduit started it.
 Whoever holds this profile's API server key can watch any of this profile's
-sessions; that session's replies (with their preview) and waiting prompts
-(title only) then reach the devices subscribed to this profile. The same key
+sessions of the kinds Conduit uses: an API server client's, Conduit's own, and
+Hermes Desktop's, which Hermes stores like Conduit's desktop-mode chats. From
+version 1.2.1, a `watch` on a messaging, CLI or cron session answers
+`{"ok": false, "error": "invalid_session_id"}`, and such a session never
+notifies. (While `state.db` can't be read, the `watch` is accepted, and the
+session is checked again before anything is pushed.) Before 1.2.1, any session can be watched. A watched session's replies
+(with their preview) and waiting prompts (title only) then reach the devices
+subscribed to this profile. The same key
 already reads every session of the profile in full over the API server. Each
 profile keeps its own watches and subscriptions, and its turns read only its
 own. In Hermes as of commit `48e11bb` (December 2026), a multi-profile gateway

@@ -1526,9 +1526,17 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
 
   Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
     // Stored first: notifications read the stored choice, as soon as the
-    // change is seen.
-    await SettingsService.setNotificationOpenWebUiScheduledEnabled(value);
-    state = state.copyWith(notificationOpenWebUiScheduledEnabled: value);
+    // change is seen. The store holds it at once (a sign-out clearing refuses
+    // it): what it holds is shown, and only then the disk is waited for.
+    final stored = SettingsService.setNotificationOpenWebUiScheduledEnabled(
+      value,
+    );
+    const key = SettingsService._notificationOpenWebUiScheduledKey;
+    state = state.copyWith(
+      notificationOpenWebUiScheduledEnabled:
+          SettingsService._getPreference<bool>(key) ?? false,
+    );
+    await stored;
   }
 
   Future<void> setNotificationChannelMentionsOnly(bool value) async {

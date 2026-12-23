@@ -7645,6 +7645,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes prijíma súbory len vo svojich vlastných chatoch.",
   "hermesFilesOnlyForHermesModels": "Súbory pridané pre Hermes idú len do Hermes. Vyberte model Hermes alebo ich odstráňte.",
   "fileRefusalImagesNotTaken": "Tento server Hermes nedokáže čítať obrázky. Odstráňte ich, aby sa správa dala odoslať.",
+  "fileRefusalModelReadsNoImages": "Tento model nečíta obrázky. Odstráňte obrázok alebo vyberte model, ktorý ich číta.",
   "fileRefusalPdfNotTaken": "Tento server Hermes nedokáže čítať PDF. Priložte namiesto toho textový súbor alebo DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Môžete priložiť 1 obrázok.} few{Môžete priložiť najviac {count} obrázky.} many{Môžete priložiť najviac {count} obrázka.} other{Môžete priložiť najviac {count} obrázkov.}}",
   "fileRefusalTooManyFiles": "{count, plural, one{Môžete priložiť 1 súbor.} few{Môžete priložiť najviac {count} súbory.} many{Môžete priložiť najviac {count} súboru.} other{Môžete priložiť najviac {count} súborov.}}",
@@ -7658,6 +7659,7 @@
   "fileRefusalNotUtf8": "Súbor {name} sa nedá prečítať ako text. Uložte ho v kódovaní UTF-8 a priložte ho znova.",
   "fileRefusalFileLocked": "Súbor {name} je chránený heslom. Odstráňte heslo a priložte ho znova.",
   "fileRefusalTooMuchText": "Tieto súbory obsahujú príliš veľa textu. Odstráňte niektorý alebo priložte kratšie.",
+  "fileRefusalTooMuchChatPdfText": "Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete.",
   "fileRefusalAttachedElsewhere": "Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.",
   "fileRefusalNotRegenerated": "Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi.",
   "labsTitle": "Laboratórium",
@@ -7698,6 +7700,18 @@
   },
   "memoryServerOff": "Pamäte sú na tomto serveri vypnuté.",
   "ttsVoiceRequiresNetwork": "Vyžaduje sieť",
+  "onDeviceSpeechNotWorking": "Rozpoznávanie reči v zariadení na tomto zariadení nefunguje.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Rozpoznávanie reči v zariadení na tomto zariadení nefunguje. V časti Nastavenia → Hlas prepnite Reč na text na Server.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim alebo prepnite prevod reči na text na Server.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Pripojte sa k súkromným serverom cez svoj tailnet",
