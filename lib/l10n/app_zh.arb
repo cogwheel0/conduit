@@ -4530,6 +4530,7 @@
   "accountsSignOutStopsReply": "退出登录会停止该回复。",
   "accountsSwitchAnyway": "仍然切换",
   "accountsAddressChangeStopsReply": "更改正在使用的地址会停止该回复。",
+  "libreChatConnectionChangeStopsReply": "更改 Conduit 连接此服务器的方式会停止该回复。",
   "accountsAddressChangeAnyway": "仍然更改",
   "accountsSignOutAnyway": "仍然退出登录",
   "accountsServerAddresses": "地址",

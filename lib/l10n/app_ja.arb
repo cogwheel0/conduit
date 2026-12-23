@@ -6361,6 +6361,7 @@
   "accountsSignOutStopsReply": "サインアウトすると停止します。",
   "accountsSwitchAnyway": "それでも切り替える",
   "accountsAddressChangeStopsReply": "使用中のアドレスを変更すると停止します。",
+  "libreChatConnectionChangeStopsReply": "Conduit がこのサーバーに接続する方法を変更すると停止します。",
   "accountsAddressChangeAnyway": "それでも変更する",
   "accountsSignOutAnyway": "それでもサインアウト",
   "accountsServerAddresses": "アドレス",

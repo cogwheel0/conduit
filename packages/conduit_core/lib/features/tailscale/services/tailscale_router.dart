@@ -264,9 +264,10 @@ final class TailscaleRouter {
   final Map<Object, String> _drafts = {};
 
   /// The addresses of servers set to Direct only being signed in to before
-  /// they are saved, by their holds: left out only while every other host is
-  /// held back ([heldBackDirectHosts]).
-  final Map<Object, ({String host, int port, bool secure})> _directDrafts = {};
+  /// they are saved, by their holds ([directOnlyHosts]; held back,
+  /// [heldBackDirectHosts]). `literal` is [_addressHosts] for a draft.
+  final Map<Object, ({String host, int port, bool secure, bool literal})>
+  _directDrafts = {};
 
   /// Whether a server saved at [url] can be routed: it names a host, read
   /// as [setServerOverrides] reads it, which drops one that names none.
@@ -278,12 +279,11 @@ final class TailscaleRouter {
 
   /// Counts [url], a server not saved yet, as saved with [routing] in the
   /// web view rule until the returned function lets it go: a sign-in page
-  /// for it set to Always is refused, or goes through the node. The rule
-  /// covers every web view, so a page's draft may add to what it refuses or
-  /// sends through the node, and takes a host off it only while every host
-  /// is held back ([webViewsHeldBack]): a draft set to Direct only may keep
-  /// its own origin direct then ([heldBackDirectHosts]), as its own
-  /// requests are. Requests are routed by
+  /// for it set to Always is refused, or goes through the node, and one set
+  /// to Direct only goes direct, as its own requests do. The rule covers
+  /// every web view, so Always wins over any draft, and while every host is
+  /// held back ([webViewsHeldBack]) a Direct only draft keeps its own origin
+  /// alone direct ([heldBackDirectHosts]). Requests are routed by
   /// what is saved, never by a draft. Holding tells no change: what applies
   /// the rule asks for it again.
   void Function() holdDraft(String url, ServerTailscaleRouting routing) {
@@ -304,6 +304,7 @@ final class TailscaleRouter {
           host: host,
           port: uri.port,
           secure: uri.isScheme('https'),
+          literal: tailscaleHostAddressBytes(uri.host) != null,
         );
       case ServerTailscaleRouting.auto:
         return () {};
@@ -327,7 +328,8 @@ final class TailscaleRouter {
     if (!_heldBack) return const {};
     final always = alwaysHosts;
     return {
-      for (final (:host, :port, :secure) in _directDrafts.values)
+      for (final (:host, :port, :secure, literal: _)
+          in _directDrafts.values)
         if (!always.contains(host))
           for (final scheme in secure ? ['https', 'wss'] : ['http', 'ws'])
             '$scheme://${host.contains(':') ? '[$host]' : host}:$port',
@@ -437,14 +439,32 @@ final class TailscaleRouter {
     // Always, or when one there may not go direct any more: another server's
     // starts again, and none goes on that must not.
     for (final (connection, :wasAlways, :ways) in direct) {
-      if (_isAlways(connection.uri) &&
-          (!wasAlways || _directWays(connection.uri) < ways)) {
+      if (_endsDirect(connection.uri, wasAlways: wasAlways, ways: ways)) {
         connection.end();
       }
     }
     _tellHosts();
     _changes.add(null);
   }
+
+  /// Whether the direct connections to [uri]'s address end now that this is
+  /// what is saved, given what it was before.
+  bool _endsDirect(Uri uri, {required bool wasAlways, required int ways}) =>
+      _isAlways(uri) && (!wasAlways || _directWays(uri) < ways);
+
+  /// The addresses of the direct connections open now that end once what
+  /// [next] counts as saved ([withSaved]) is: every one at an address may go,
+  /// whichever server there it was made for.
+  List<Uri> directConnectionsEndedBy(TailscaleRouter next) => [
+    for (final connection in _direct.where(
+      (uri) => next._endsDirect(
+        uri,
+        wasAlways: _isAlways(uri),
+        ways: _directWays(uri),
+      ),
+    ))
+      connection.uri,
+  ];
 
   /// Clears runtime state and overrides (for tests and sign-out).
   void reset() {
@@ -761,15 +781,18 @@ final class TailscaleRouter {
     return domains.toList(growable: false);
   }
 
-  /// Hosts of servers saved as [ServerTailscaleRouting.never]. A web view's
-  /// proxy rules work by host, so every port on such a host stays direct.
-  /// A draft held as Always on the host wins, as a saved one does.
-  Set<String> get directOnlyHosts => {
-    for (final entry in _hostOverrides.entries)
-      if (entry.value == ServerTailscaleRouting.never &&
-          !_drafts.containsValue(entry.key))
-        entry.key,
-  };
+  /// Hosts of servers saved as [ServerTailscaleRouting.never], and of drafts
+  /// held so ([holdDraft]). A web view's proxy rules work by host, so every
+  /// port on such a host stays direct. Always on the host wins, saved or a
+  /// draft's. One that is not a plain host ([_plainHost]) is not left out.
+  Set<String> get directOnlyHosts {
+    final always = alwaysHosts;
+    return {
+      for (final entry in _hostOverrides.entries)
+        if (entry.value == ServerTailscaleRouting.never) entry.key,
+      for (final draft in _directDrafts.values) draft.host,
+    }.where(_plainHost.hasMatch).toSet().difference(always);
+  }
 
   /// Hosts of servers saved as [ServerTailscaleRouting.always], and of
   /// drafts held as Always ([holdDraft]).
@@ -830,7 +853,13 @@ final class TailscaleRouter {
       if (switchOn)
         ...addressRangesWithout(
           kTailscaleAddressRanges,
-          directOnlyHosts.where(_addressHosts.contains),
+          directOnlyHosts.where(
+            (host) =>
+                _addressHosts.contains(host) ||
+                _directDrafts.values.any(
+                  (draft) => draft.literal && draft.host == host,
+                ),
+          ),
         ),
     ];
   }
@@ -1362,7 +1391,9 @@ Uri? _parseServerUri(String raw) {
   return uri;
 }
 
-final _plainHost = RegExp(r'^[a-z0-9._:-]+$');
+/// A host a web view rule can name alone. One with an empty label, such as
+/// `.ts.net`, would name every host under it.
+final _plainHost = RegExp(r'^(?!\.|.*\.\.)[a-z0-9._:-]+$');
 
 String _originKey(Uri uri) {
   final scheme = uri.scheme.toLowerCase();

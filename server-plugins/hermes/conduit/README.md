@@ -134,19 +134,27 @@ hours), or on one Hermes compressed it from (the plugin reads the session's
 lineage from `state.db`, read-only), so other apps using the same server stay
 quiet. Such a push names the watched session, the chat Conduit knows.
 
-`{"op": "unwatch", "session_id": "…"}` (plugin 1.2.0 and newer) ends that
-watch, and the watches on the sessions it was compressed from, which a reply in
-it would otherwise still match. It answers `{"ok": true, "ended": <how many>}`,
-and a session nobody watches is fine. When `state.db` can't be read to the end
-of that lineage it ends nothing and answers `{"ok": false, "error":
+`{"op": "unwatch", "session_id": "…"}` (plugin 1.2.0 and newer) ends that watch,
+and the watches on the sessions it was compressed from, which a reply in it
+would otherwise still match. It answers `{"ok": true, "ended": <how many>}`, and
+a session nobody watches is fine. When `state.db` can't be read to the end of
+that lineage it ends nothing and answers `{"ok": false, "error":
 "lineage_unavailable"}`. A reply is decided against the watches as its turn
-ends, and a waiting prompt against those as it comes due, so a `watch` or an
-`unwatch` landing while the push waits to be sent doesn't change it. A reply
-whose watch comes only after its turn ended is not pushed. From version 1.2.1, a
-prompt still open that no watch covers as it comes due is checked again for up
-to five seconds, and so is a watched reply while `state.db` can't be read. A
-`mobile` session needs no watch, so an `unwatch` doesn't quiet it. Older versions
-of the plugin answer `{"ok": false, "error": "unknown_op"}`.
+ends, and a waiting prompt's first push against those as it comes due, so a
+`watch` or an `unwatch` landing while that push waits to be sent doesn't change
+it. A reply whose watch comes only after its turn ended is not pushed. From
+version 1.2.1, a prompt still open that no watch covers as it comes due is
+checked again for up to five seconds, and so is a watched reply while `state.db`
+can't be read. A `mobile` session needs no watch, so an `unwatch` doesn't quiet
+it. Older versions of the plugin answer `{"ok": false, "error": "unknown_op"}`.
+
+From version 1.2.2, a waiting prompt whose push fails in passing (no answer, a
+408, a 429 or a server error) is sent again to that device until it is accepted,
+the prompt is answered or over, or 15 minutes have gone by since it opened. Each
+new try asks again which devices still want this kind and, before each of them,
+whether the session is still watched, so an `unwatch` ends these tries, unless
+the watches can't be read. What is left to send is kept in memory only. Replies
+and cron deliveries are sent once.
 
 The watch is what makes a session notify, not proof that Conduit started it.
 Whoever holds this profile's API server key can watch any of this profile's
