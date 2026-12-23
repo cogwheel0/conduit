@@ -65,7 +65,7 @@ final class _Tools extends ToolsList {
   Future<List<Tool>> build() async => const <Tool>[];
 
   @override
-  Future<void> refresh() async =>
+  Future<void> refresh({bool keepOnFailure = false}) async =>
       state = const AsyncData<List<Tool>>(<Tool>[_offeredTool]);
 }
 

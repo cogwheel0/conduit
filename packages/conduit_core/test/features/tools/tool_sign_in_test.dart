@@ -14,8 +14,11 @@ import 'package:conduit_core/features/tools/tool_sign_in.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -108,19 +111,18 @@ final class _SignedIn extends AuthStateManager {
       const AuthState(status: AuthStatus.authenticated, token: 'the-token');
 }
 
+/// The app's own list, read from the server and never from the device.
 final class _Tools extends ToolsList {
   @override
-  Future<List<Tool>> build() async => _read();
+  Future<List<Tool>> build() => ref.read(toolsServiceProvider)!.getTools();
+}
 
-  Future<List<Tool>> _read() =>
-      ToolsService(ref.read(apiServiceProvider)!).getTools();
+final class _Storage implements OptimizedStorageService {
+  @override
+  Future<void> saveLocalTools(List<Tool> tools) async {}
 
   @override
-  Future<void> refresh() async {
-    final read = await AsyncValue.guard(_read);
-    // One nobody waits for can end after the test does.
-    if (ref.mounted) state = read;
-  }
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final _epoch = NotifierProvider<_Epoch, Object>(_Epoch.new);
@@ -178,6 +180,8 @@ void main() {
     ToolSignIns signIns() => container.read(toolSignInProvider.notifier);
 
     setUp(() async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
       server = _Server();
       const config = ServerConfig(
         id: 'a',
@@ -204,6 +208,7 @@ void main() {
             (ref) => ref.watch(_epoch),
           ),
           toolsListProvider.overrideWith(_Tools.new),
+          optimizedStorageServiceProvider.overrideWithValue(_Storage()),
         ],
       );
       addTearDown(container.dispose);
@@ -330,6 +335,17 @@ void main() {
       };
       await signIns().begin(_ferry);
       check(await failure(signIns().complete(answer()))).isNull();
+    });
+
+    test('is left as it was listed when a read nobody asked for fails', () async {
+      final tools = container.read(toolsListProvider.notifier);
+      server.listFails = true;
+      await tools.refresh(keepOnFailure: true);
+      final kept = container.read(toolsListProvider);
+      check(kept.hasError).isFalse();
+      check(kept.value).isNotNull().length.equals(1);
+      await tools.refresh();
+      check(container.read(toolsListProvider).hasError).isTrue();
     });
 
     test('is given up ten minutes later', () async {

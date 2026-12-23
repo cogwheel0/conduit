@@ -782,7 +782,7 @@ class _FakeToolsList extends ToolsList {
   Future<List<Tool>> build() async => _tools;
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool keepOnFailure = false}) async {
     state = AsyncData(_tools);
   }
 }

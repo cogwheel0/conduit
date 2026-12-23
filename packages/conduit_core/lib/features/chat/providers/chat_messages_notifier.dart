@@ -157,9 +157,15 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   @override
   List<ChatMessage> build() {
     listenSelf((previous, next) {
-      if (answerEndedWithoutTool(previous, next)) {
-        unawaited(ref.read(toolsListProvider.notifier).refresh());
-      }
+      final answer = answerWithoutTool(next);
+      if (answer == null || answer == answerWithoutTool(previous)) return;
+      // Not while this provider is being built.
+      scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        unawaited(
+          ref.read(toolsListProvider.notifier).refresh(keepOnFailure: true),
+        );
+      });
     });
     if (!_initialized) {
       _initialized = true;

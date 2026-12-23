@@ -57,6 +57,8 @@ import 'package:conduit_core/features/tools/tool_sign_in.dart'
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show answeredWithWebPage;
 import 'package:conduit_core/services/settings_service.dart'
     show appSettingsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -143,6 +145,10 @@ final class ComposerService {
       // Tailscale's own refusal is said as any refused call's is.
       if (tailscaleRefusalIn(error) != null) rethrow;
       final status = switch (error) {
+        // A proxy's own page is no word on the account's session.
+        DioException(:final response?)
+            when answeredWithWebPage(response.headers) =>
+          null,
         DioException(:final response) => response?.statusCode,
         ApiError(:final statusCode) => statusCode,
         _ => null,

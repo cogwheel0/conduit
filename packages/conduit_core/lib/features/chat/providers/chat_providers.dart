@@ -230,7 +230,7 @@ import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dar
 
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tools/tool_without_sign_in.dart'
-    show answerEndedWithoutTool;
+    show answerWithoutTool;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'

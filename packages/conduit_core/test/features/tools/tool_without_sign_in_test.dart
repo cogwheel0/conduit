@@ -24,35 +24,16 @@ ChatMessage _answer({
 );
 
 void main() {
-  test('an answer without a tool is noticed as it ends, each time', () {
-    final streaming = _answer(streaming: true, statuses: [_line]);
+  test('only a finished last answer that names a tool out of reach counts', () {
     final ended = _answer(statuses: [_line]);
-    for (final (why, before, after, noticed) in [
-      ('ends', [streaming], [ended], true),
-      (
-        'the line comes with its end',
-        [_answer(streaming: true)],
-        [ended],
-        true,
-      ),
-      ('the line comes after it', [_answer()], [ended], true),
-      ('goes on', [ended], [streaming], false),
-      (
-        'is read again',
-        [ended],
-        [
-          _answer(statuses: [_line]),
-        ],
-        false,
-      ),
-      ('was never seen going', <ChatMessage>[], [ended], false),
-      ('ends with its tools', [_answer(streaming: true)], [_answer()], false),
+    for (final (why, messages, id) in [
+      ('ended', [_answer(id: 'a0'), ended], 'a1'),
+      ('goes on', [_answer(streaming: true, statuses: [_line])], null),
+      ('had its tools', [_answer()], null),
+      ('is not the last', [ended, _answer(id: 'a2')], null),
+      ('no chat', <ChatMessage>[], null),
     ]) {
-      check(
-        because: why,
-        answerEndedWithoutTool(before, after),
-      ).equals(noticed);
+      check(because: why, answerWithoutTool(messages)).equals(id);
     }
-    check(answerEndedWithoutTool(null, [ended])).isFalse();
   });
 }

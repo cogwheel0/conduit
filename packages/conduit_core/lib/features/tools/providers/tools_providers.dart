@@ -77,18 +77,19 @@ class ToolsList extends _$ToolsList {
 
   /// Reads the list again. A read already under way, which may have asked
   /// before the server's list changed, is superseded rather than joined.
-  /// Completes once the newest read has finished.
-  Future<void> refresh() async {
+  /// Completes once the newest read has finished. One nobody asked for has
+  /// [keepOnFailure]: the list that is there stays when it can't be read.
+  Future<void> refresh({bool keepOnFailure = false}) async {
     final load = _loads.start();
     try {
-      await _refresh(load);
+      await _refresh(load, keepOnFailure: keepOnFailure);
     } finally {
       load.finish();
     }
     await _loads.settled();
   }
 
-  Future<void> _refresh(ListLoad load) async {
+  Future<void> _refresh(ListLoad load, {required bool keepOnFailure}) async {
     if (!ref.read(isAuthenticatedProvider2)) {
       state = const AsyncData<List<Tool>>(<Tool>[]);
       return;
@@ -104,6 +105,7 @@ class ToolsList extends _$ToolsList {
     if (!ref.mounted || !load.isNewest) return;
     final owned = result.value;
     if (result.hasValue && owned == null) return;
+    if (keepOnFailure && result.hasError && state is AsyncData) return;
     state = result.whenData((value) => value!.tools);
   }
 

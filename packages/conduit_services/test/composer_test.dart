@@ -128,11 +128,14 @@ void main() {
     // No answer from the tool's sign-in: the account's session, or the way.
     _ToolSignIns.failure = null;
     addTearDown(() => _ToolSignIns.status = null);
-    for (final (status, code) in [
-      (401, ConduitErrorCodes.sessionExpired),
-      (502, ConduitErrorCodes.connectionFailed),
+    addTearDown(() => _ToolSignIns.page = false);
+    for (final (status, page, code) in [
+      (401, false, ConduitErrorCodes.sessionExpired),
+      (401, true, ConduitErrorCodes.connectionFailed),
+      (502, false, ConduitErrorCodes.connectionFailed),
     ]) {
       _ToolSignIns.status = status;
+      _ToolSignIns.page = page;
       await expectLater(
         composer.beginToolSignIn(const ToolSignInStart(toolId: 'x')),
         throwsA(isA<RpcError>().having((e) => e.code, 'code', code)),
@@ -895,6 +898,9 @@ final class _NotFound implements HttpClientAdapter {
 final class _ToolSignIns extends ToolSignIns {
   static ToolSignInFailure? failure;
   static int? status;
+
+  /// Whether a proxy's web page is the answer.
+  static bool page = false;
   static ApiError? unread;
 
   @override
@@ -909,7 +915,13 @@ final class _ToolSignIns extends ToolSignIns {
       final request = RequestOptions();
       throw DioException(
         requestOptions: request,
-        response: Response(requestOptions: request, statusCode: status),
+        response: Response(
+          requestOptions: request,
+          statusCode: status,
+          headers: Headers.fromMap({
+            if (page) 'content-type': ['text/html; charset=utf-8'],
+          }),
+        ),
       );
     }
     return (

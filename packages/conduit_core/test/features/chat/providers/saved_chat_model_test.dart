@@ -190,7 +190,7 @@ final class _Tools extends ToolsList {
   Future<List<Tool>> build() async => const [];
 
   @override
-  Future<void> refresh() async => reads++;
+  Future<void> refresh({bool keepOnFailure = false}) async => reads++;
 }
 
 void main() {
@@ -778,8 +778,8 @@ void main() {
     check(selected(app.container)).equals(_picked.id);
   });
 
-  test('an answer Open WebUI gave without a tool has the tools read again as it '
-      'ends, however the server\'s line came', () async {
+  test('an answer Open WebUI gave without a tool has the tools read again once, '
+      'as it ends or as its chat is opened', () async {
     final app = await signedIn(
       overrides: [toolsListProvider.overrideWith(_Tools.new)],
     );
@@ -797,16 +797,25 @@ void main() {
       isStreaming: streaming,
       statusHistory: statuses,
     );
-    void show(ChatMessage message) => app.container
+    void show(ChatMessage message, {String chat = 'here'}) => app.container
         .read(activeConversationProvider.notifier)
-        .set(_chat(_chatModel.id).copyWith(messages: [message]));
+        .set(_chat(_chatModel.id).copyWith(id: chat, messages: [message]));
 
     // With the finished answer the server holds, and not before it.
     show(answer(streaming: true));
     await pumpEventQueue();
+    check(reads()).equals(0);
     show(answer(statuses: [line]));
     await pumpEventQueue();
     check(reads()).equals(1);
+    show(answer(statuses: [line]).copyWith(content: 'Hello again'));
+    await pumpEventQueue();
+    check(reads()).equals(1);
+
+    // Finished while another chat was open.
+    show(answer(statuses: [line]).copyWith(id: 'b1'), chat: 'there');
+    await pumpEventQueue();
+    check(reads()).equals(2);
   });
 
   test('a file attached while a Direct model of the chat is looked up stays '
