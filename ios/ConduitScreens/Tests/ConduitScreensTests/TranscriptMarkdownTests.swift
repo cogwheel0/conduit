@@ -130,10 +130,34 @@ final class TranscriptMarkdownTests: XCTestCase {
     }
   }
 
+  /// A private-use character in a link's address is the address's too, in
+  /// an autolink and in an inline link, and the words around it keep theirs.
+  func testAPrivateUseCharacterInALinksAddressStaysInIt() throws {
+    let address = "https://example.invalid/\u{E000}0\u{E001}/guide"
+    for link in ["<\(address)>", "[the guide](\(address))"] {
+      let (text, spans) = try marked("Mark \u{E000}0\u{E001}, see \(link) and $y$")
+      XCTAssertEqual(spans, ["$y$"], link)
+      XCTAssertTrue(text.string.hasPrefix("Mark \u{E000}0\u{E001}, see "), text.string)
+      var links: [String] = []
+      text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+        if let url = value as? URL { links.append(url.absoluteString.removingPercentEncoding ?? "") }
+      }
+      XCTAssertEqual(links, [address], link)
+    }
+  }
+
+  /// A private-use character written as an entity reaches the parsed text
+  /// without having been in the markdown: a formula after it is still one.
+  func testAPrivateUseCharacterFromAnEntityHidesNoFormula() throws {
+    let (text, spans) = try marked("Mark &#xE000; and $y$")
+    XCTAssertEqual(spans, ["$y$"])
+    XCTAssertEqual(text.string, "Mark \u{E000} and $y$")
+  }
+
   /// The core's cases: what the producer writes, lifted back out exactly.
   func testInlineMathLiftsWhatTheProducerWrites() throws {
     let cases = try TranscriptRulesTests.fixture("inline_math")
-    XCTAssertEqual(cases.count, 17)
+    XCTAssertEqual(cases.count, 19)
     for testCase in cases {
       let name = testCase["name"] as! String
       let (tex, outside) = InlineMath.spans(testCase["markdown"] as! String)
