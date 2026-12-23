@@ -51,6 +51,7 @@ class AdaptiveAuthHarness {
     this.authActions,
     this.savedUsername,
     this.savedAuthType,
+    this.savedAccountId,
     this.lastSignedInWithPastedToken = false,
     this.serverSays,
     this.addingAccountFrom,
@@ -71,7 +72,7 @@ class AdaptiveAuthHarness {
           : {
               'username': savedUsername!,
               // The account in use's, whichever server the page is for.
-              'serverId': (activeServer ?? server).id,
+              'serverId': savedAccountId ?? (activeServer ?? server).id,
               'authType': ?savedAuthType,
             };
     });
@@ -135,6 +136,9 @@ class AdaptiveAuthHarness {
 
   /// The username of the sign-in saved on the device, if any.
   final String? savedUsername;
+
+  /// The account it is of, when it is not the one in use.
+  final String? savedAccountId;
 
   /// How that saved sign-in was made (`AuthTypes`), when it says.
   final String? savedAuthType;

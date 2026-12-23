@@ -762,6 +762,9 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
 
   /// Refused every time, until cleared.
   String? alwaysRefusedDeleteKey;
+
+  /// Written as failing while set.
+  String? unwritableKey;
   String? _gatedKey;
   HeldGate? _gate;
 
@@ -780,6 +783,12 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
       await gate.release.future;
     }
     return super.read(key: key);
+  }
+
+  @override
+  Future<void> write({required String key, required String? value}) {
+    if (key == unwritableKey) throw StateError('keychain locked');
+    return super.write(key: key, value: value);
   }
 
   @override

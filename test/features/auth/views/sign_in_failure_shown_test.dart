@@ -91,12 +91,12 @@ void main() {
     await harness.unmount(tester);
   });
 
-  testWidgets('a username typed before the saved one is read stays', (
-    tester,
-  ) async {
+  testWidgets('a username typed before the saved one is read stays, and so '
+      'does the cursor', (tester) async {
     final savedRead = Completer<void>();
     final harness = AdaptiveAuthHarness(
       server: server,
+      platform: TargetPlatform.iOS,
       savedUsername: 'avery@example.test',
     )..savedSignInHeld = savedRead;
     addTearDown(harness.dispose);
@@ -111,6 +111,11 @@ void main() {
 
     expect(find.text('riley@ex'), findsOneWidget);
     expect(find.text('avery@example.test'), findsNothing);
+    final [username, password] = tester
+        .widgetList<EditableText>(find.byType(EditableText))
+        .toList();
+    expect(username.focusNode.hasFocus, isTrue);
+    expect(password.focusNode.hasFocus, isFalse);
 
     await harness.unmount(tester);
   });
@@ -118,9 +123,20 @@ void main() {
   // The auth state's error, and the saved sign-in, are the active account's.
   // Change Server opens the sign-in of a server that becomes active only with
   // its first attempt.
-  for (final (name, onNewServer) in [
-    ('is not told on the form of another server', true),
-    ('is told when its own sign-in opens again', false),
+  for (final (name, onNewServer, savedOf, filledIn) in [
+    ('is not told on the form of another server', true, null, ''),
+    (
+      'is told when its own sign-in opens again',
+      false,
+      null,
+      'avery@example.test',
+    ),
+    (
+      'is told, without the name of another account whose sign-in is saved',
+      false,
+      'server-3',
+      '',
+    ),
   ]) {
     testWidgets('a refusal of the account in use $name', (tester) async {
       final harness = AdaptiveAuthHarness(
@@ -133,6 +149,7 @@ void main() {
             : server,
         activeServer: server,
         savedUsername: 'avery@example.test',
+        savedAccountId: savedOf,
         backendConfig: onNewServer ? const BackendConfig() : null,
         serverSays: const BackendConfig(),
         authState: const AuthState(
@@ -153,7 +170,7 @@ void main() {
             .widget<EditableText>(find.byType(EditableText).first)
             .controller
             .text,
-        onNewServer ? '' : 'avery@example.test',
+        filledIn,
       );
       expect(
         find.textContaining('Your account has been archived'),
@@ -167,21 +184,47 @@ void main() {
   // Which account is in use can take a while to read. The form is usable
   // meanwhile: the late answer adds the message, and leaves a form the user
   // has typed in or picked as it is.
-  for (final (error, shown, did, form) in [
+  for (final (error, shown, did, form, platform) in [
     (
       openWebUiAccountArchivedMessage,
       'Your account has been archived',
       'typed',
       'credentials_form',
+      TargetPlatform.iOS,
     ),
-    ('apiKeyNotSupported', 'API key', 'typed', 'credentials_form'),
-    ('apiKeyNotSupported', 'API key', 'picked LDAP', 'ldap_form'),
+    (
+      'apiKeyNotSupported',
+      'API key',
+      'typed',
+      'credentials_form',
+      TargetPlatform.iOS,
+    ),
+    (
+      'apiKeyNotSupported',
+      'API key',
+      'picked LDAP',
+      'ldap_form',
+      TargetPlatform.iOS,
+    ),
     // Untouched, it opens the token's form, as when known at once.
-    ('apiKeyNotSupported', 'API key', 'touched nothing', 'api_key_form'),
-    ('apiKeyNotSupported', 'API key', 'only tapped a field', 'api_key_form'),
+    (
+      'apiKeyNotSupported',
+      'API key',
+      'touched nothing',
+      'api_key_form',
+      TargetPlatform.iOS,
+    ),
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.android])
+      (
+        'apiKeyNotSupported',
+        'API key',
+        'only tapped a field',
+        'api_key_form',
+        platform,
+      ),
   ]) {
     testWidgets('"$error" learned late, the user having $did, shows on the '
-        '$form', (tester) async {
+        '$form (${platform.name})', (tester) async {
       debugIsWebViewSupportedOverride = false;
       addTearDown(() => debugIsWebViewSupportedOverride = null);
       const saved = 'avery@example.test';
@@ -190,8 +233,7 @@ void main() {
       final harness =
           AdaptiveAuthHarness(
               server: server,
-              // Its form is the one whose fields the page focuses.
-              platform: TargetPlatform.iOS,
+              platform: platform,
               backendConfig: const BackendConfig(enableLdap: true),
               savedUsername: did == 'only tapped a field' ? null : saved,
               authState: AuthState(
@@ -216,11 +258,12 @@ void main() {
         ))
           (field.controller.text, field.focusNode.hasFocus),
       ];
-      // The first empty field has the focus at once.
+      // The first empty field has the focus at once, on Apple's form only.
+      final ios = platform == TargetPlatform.iOS;
       expect(
         fields(),
         did == 'only tapped a field'
-            ? [('', true), ('', false)]
+            ? [('', ios), ('', false)]
             : [(saved, false), ('', true)],
       );
       switch (did) {
@@ -231,9 +274,13 @@ void main() {
         case 'only tapped a field':
           await tester.tap(find.byType(EditableText).last);
           await tester.tap(
-            find.byKey(
-              const ValueKey<String>('authentication-password-visibility'),
-            ),
+            ios
+                ? find.byKey(
+                    const ValueKey<String>(
+                      'authentication-password-visibility',
+                    ),
+                  )
+                : find.byTooltip('Show Password'),
           );
       }
       await tester.pumpAndSettle();
@@ -244,7 +291,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(ValueKey(form)), findsOneWidget);
-      expect(find.textContaining(shown), findsOneWidget);
+      // Android's token form names API keys in its hint as well.
+      expect(find.textContaining(shown), ios ? findsOneWidget : findsWidgets);
       if (form == 'api_key_form') {
         // The keyboard stays, and the token is hidden.
         expect(fields(), [('', true)]);

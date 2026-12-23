@@ -428,25 +428,70 @@ void main() {
     // rotated token is the only one the server still takes: it stays, behind
     // the connection issue, as the earlier cookie no longer reaches the
     // server.
-    test('a renewal that fails once the session renewed shows the connection '
-        'issue again, and keeps the renewed session', () async {
+    for (final (meanwhile, cookie) in [
+      ('nothing else happens', 'old'),
+      ('the route gets another header', 'old'),
+      ('the earlier cookie cannot be written back', 'renewed'),
+      ('a newer proxy sign-in saves its own cookie', 'newer'),
+    ]) {
+    test('a renewal that fails once the session renewed keeps that session, '
+        'behind the connection issue unless a newer sign-in took the route: '
+        '$meanwhile', () async {
       server.expireAccessTokens();
       proxy.hooks['POST /api/v1/auths/sessions/refresh'] = () async {
-        // The renewal's own check of the new token is still let through.
+        // The renewal's own check of the new token is let through; the last
+        // question is not.
         proxy.hooks['GET /api/v1/auths/'] = () async =>
-            proxy.people.remove('proxy_session=renewed');
+            proxy.hooks['GET /api/v1/auths/'] = () async {
+          proxy.people.remove('proxy_session=renewed');
+          switch (meanwhile) {
+            case 'the route gets another header':
+              final registry =
+                  await device.storage.getOpenWebUiRegistryStrict();
+              await device.storage.editServerEndpoints(
+                registry.account('a')!.serverId,
+                (routes) => [
+                  OpenWebUiEndpoint(
+                    id: routes.single.id,
+                    url: routes.single.url,
+                    customHeaders: const {'X-Tenant': 't'},
+                  ),
+                ],
+              );
+            case 'the earlier cookie cannot be written back':
+              device.secure.unwritableKey =
+                  'openwebui_registry_v1';
+            case 'a newer proxy sign-in saves its own cookie':
+              proxy.people['proxy_session=newer'] = email;
+              final registry =
+                  await device.storage.getOpenWebUiRegistryStrict();
+              await device.storage.saveEndpointSessionHeaders(
+                accountId: 'a',
+                route: registry
+                    .server(registry.account('a')!.serverId)!
+                    .endpoints
+                    .single,
+                headers: const {'Cookie': 'proxy_session=newer'},
+                sessionRevision: device.storage.sessionRevocationRevision,
+              );
+          }
+        };
       };
 
       await check(renew('renewed')).throws<Object>();
 
       final after = await process.settled();
-      check(after.status).equals(AuthStatus.error);
+      device.secure.unwritableKey = null;
+      check(after.status).equals(
+        cookie == 'newer' ? AuthStatus.authenticated : AuthStatus.error,
+      );
       check(sameOpenWebUiSession(after.token, began)).isTrue();
       check(after.token).isNotNull().not((it) => it.equals(began));
-      check(await storedCookies()).deepEquals(['proxy_session=old']);
+      check(await storedCookies()).deepEquals(['proxy_session=$cookie']);
       check((await device.secure.readAll())['auth_token_v2'])
           .equals(after.token);
     });
+    }
 
     // Every write a renewal makes to its route (the install, the confirming
     // write, the rollback) is a compare-and-set against what it last read or
@@ -598,6 +643,7 @@ final class _CookieProxy {
   }
 
   Future<void> _answer(HttpRequest request) async {
+    await hooks.remove('${request.method} ${request.uri.path}')?.call();
     final cookie = request.headers.value(HttpHeaders.cookieHeader) ?? '';
     final person = cookie
         .split(';')
@@ -611,7 +657,6 @@ final class _CookieProxy {
       await request.response.close();
       return;
     }
-    await hooks.remove('${request.method} ${request.uri.path}')?.call();
     final headers = <String, dynamic>{};
     request.headers.forEach((name, values) => headers[name] = values.join(','));
     if (headers['authorization'] case final String auth) {

@@ -1,3 +1,4 @@
+import 'package:collection/collection.dart' show MapEquality;
 import 'package:dio/dio.dart' show DioException;
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart' show AsyncValue;
@@ -75,6 +76,9 @@ Map<String, String> _sessionHeaders(Map<String, String> headers) => {
   for (final entry in headers.entries)
     if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
 };
+
+bool _same(Map<String, String> a, Map<String, String> b) =>
+    const MapEquality<String, String>().equals(a, b);
 
 /// The route [routeId] of [accountId]'s server in [registry], if saved.
 OpenWebUiEndpoint? _routeOf(
@@ -265,18 +269,49 @@ Future<bool> renewProxySessionInPlace(
   if (!mayCommit()) return false;
   if (!await swap(before, installed)) return false;
 
+  // Whether the account still reaches its server where this renewal wrote,
+  // through cookies this renewal left there. Another route in use, or a newer
+  // sign-in's cookies, is not this renewal's to report on.
+  Future<bool> stillThroughThis() async {
+    final now = (await storage.getServerConfigsStrict())
+        .where((config) => config.id == activeServer.id)
+        .firstOrNull;
+    if (now == null ||
+        !route.sameSessionOwner(
+          OpenWebUiEndpoint(
+            id: route.id,
+            url: now.url,
+            mtlsCertificateChainPem: now.mtlsCertificateChainPem,
+            mtlsPrivateKeyPem: now.mtlsPrivateKeyPem,
+            mtlsPrivateKeyPassword: now.mtlsPrivateKeyPassword,
+          ),
+        )) {
+      return false;
+    }
+    final cookies = _sessionHeaders(now.customHeaders);
+    return _same(cookies, before) || _same(cookies, installed);
+  }
+
   // Nothing of a renewal that stops here on stays: the earlier cookies go
-  // back, and with them the connection issue, should the session have been
-  // shown signed in through the new ones. Its renewed token stays: the server
-  // takes no earlier one.
+  // back, and a session shown signed in through the new ones shows the
+  // connection issue, also when the cookies could not be put back or read.
+  // Its renewed token stays: the server takes no earlier one.
   Future<void> undo() async {
-    if (!await swap(installed, before)) return;
-    final ServerConfig? active = await ref.read(activeServerProvider.future);
-    // The app may reach the server through another route by now.
-    if (active?.id != activeServer.id || !route.carries(active!)) return;
+    var unproved = true;
+    try {
+      await swap(installed, before);
+      unproved = await stillThroughThis();
+    } catch (error) {
+      // What stopped the renewal is what its caller hears.
+      DebugLogger.error(
+        'proxy-renewal-undo-failed',
+        scope: 'auth/connection',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
     final AsyncValue<AuthState> state = ref.read(authStateManagerProvider);
     final now = state.value;
-    if (kept?.status == AuthStatus.error &&
+    if (unproved &&
         now != null &&
         now.isAuthenticated &&
         sameOpenWebUiSession(now.token, kept?.token)) {
@@ -318,18 +353,7 @@ Future<bool> renewProxySessionInPlace(
     }
     renewed = true;
   } finally {
-    if (!renewed) {
-      try {
-        await undo();
-      } catch (error) {
-        // What stopped the renewal is what its caller hears.
-        DebugLogger.error(
-          'proxy-renewal-undo-failed',
-          scope: 'auth/connection',
-          data: {'errorType': error.runtimeType.toString()},
-        );
-      }
-    }
+    if (!renewed) await undo();
   }
   // Its refusals were of the session just replaced.
   ref
