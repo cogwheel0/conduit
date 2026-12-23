@@ -1,6 +1,6 @@
 // Says whether failing tests also fail on main.
 //
-//   dart run tool/known_failures.dart [--package=DIR] <results.json | test>...
+//   dart tool/known_failures.dart [--package=DIR] <results.json | test>...
 //
 // A results file is what `flutter test` or `dart test` writes with
 // `--file-reporter json:<file>` (or `--reporter json > <file>`), here or
@@ -21,7 +21,7 @@
 // $XDG_CACHE_HOME/conduit/test-results (~/.cache/conduit/test-results).
 // Run it from the repository root.
 //
-//   dart run tool/known_failures.dart record <out.json> <DIR>=<results.json>...
+//   dart tool/known_failures.dart record <out.json> <DIR>=<results.json>...
 //
 // is CI's half: it reduces results files to test names and outcomes.
 import 'dart:convert';
@@ -412,7 +412,7 @@ Future<void> main(List<String> args) async {
   }
   if (inputs.isEmpty) {
     stderr.writeln(
-      'Usage: dart run tool/known_failures.dart [--package=DIR] '
+      'Usage: dart tool/known_failures.dart [--package=DIR] '
       '<results.json | test>...',
     );
     exitCode = 64;
@@ -488,7 +488,7 @@ Future<void> main(List<String> args) async {
 int _record(List<String> args) {
   if (args.length < 2 || args.skip(1).any((a) => !a.contains('='))) {
     stderr.writeln(
-      'Usage: dart run tool/known_failures.dart record <out.json> '
+      'Usage: dart tool/known_failures.dart record <out.json> '
       '<DIR>=<results.json>...',
     );
     return 64;

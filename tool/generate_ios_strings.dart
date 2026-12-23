@@ -3,8 +3,8 @@
 // holds each locale's strings and plural rule, and a typed accessor per key.
 // The package has no resources, so linking it copies nothing into the app.
 //
-//   dart run tool/generate_ios_strings.dart           # write them
-//   dart run tool/generate_ios_strings.dart --check   # exit 1 when stale
+//   dart tool/generate_ios_strings.dart           # write them
+//   dart tool/generate_ios_strings.dart --check   # exit 1 when stale
 //
 // Only the keys listed in ios/ConduitStrings/keys.txt are written. It also
 // regenerates the package's test fixtures (ios/ConduitStrings/Tests/Fixtures),
@@ -509,7 +509,7 @@ void main(List<String> args) {
     if (stale.isNotEmpty) {
       stderr.writeln(
         'The iOS strings are stale (${stale.join(', ')}): run '
-        '`dart run tool/generate_ios_strings.dart` and commit what it writes.',
+        '`dart tool/generate_ios_strings.dart` and commit what it writes.',
       );
       exitCode = 1;
     }

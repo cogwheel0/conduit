@@ -5389,6 +5389,21 @@ pub fn is_apple_on_device(model: &ModelSummary) -> bool {
     model.connection.is_some() && model.capabilities.iter().any(|c| c == "apple_on_device")
 }
 
+/// `model`'s description, in the app's language where the core wrote it: the
+/// Hermes agent the core offers itself (`kHermesDefaultModelId`) and Apple's
+/// models.
+pub fn model_description(model: &ModelSummary, l10n: &crate::l10n::L10n) -> String {
+    if model.id == "hermes:agent:default" {
+        l10n.model_picker_hermes_subtitle()
+    } else if is_apple_on_device(model) {
+        l10n.model_picker_apple_on_device_subtitle()
+    } else if model.connection.is_some() && model.capabilities.iter().any(|c| c == "apple_pcc") {
+        l10n.model_picker_apple_pcc_subtitle()
+    } else {
+        model.description.clone().unwrap_or_default()
+    }
+}
+
 /// One row of the model picker's list.
 // A picker holds a few dozen rows for as long as it is open: boxing every
 // model to shrink the heading would buy nothing.
@@ -5668,6 +5683,39 @@ mod tests {
             logo: None,
             agent: None,
             device: None,
+        }
+    }
+
+    /// What the core words itself is said in the app's language; a server's or
+    /// a connection's own words stay.
+    #[test]
+    fn a_model_is_described_in_the_apps_language_where_the_core_wrote_it() {
+        let l10n = crate::l10n::L10n::new("de");
+        let described = |id: &str, capability: &str| {
+            let mut model = summary(id, false);
+            model.description = Some("As sent".into());
+            if !capability.is_empty() {
+                model.connection = Some("Apple".into());
+                model.capabilities = vec![capability.into()];
+            }
+            model_description(&model, &l10n)
+        };
+        for (id, capability, want) in [
+            (
+                "hermes:agent:default",
+                "",
+                l10n.model_picker_hermes_subtitle(),
+            ),
+            ("hermes:agent:tides", "", "As sent".into()),
+            (
+                "a",
+                "apple_on_device",
+                l10n.model_picker_apple_on_device_subtitle(),
+            ),
+            ("a", "apple_pcc", l10n.model_picker_apple_pcc_subtitle()),
+            ("a", "vision", "As sent".into()),
+        ] {
+            assert_eq!(described(id, capability), want, "{id} {capability}");
         }
     }
 
@@ -6017,7 +6065,7 @@ mod tests {
         apple.capabilities = vec!["apple_on_device".into(), "structured_outputs".into()];
         assert_eq!(model_label(&apple), "Apple On-Device");
         assert!(is_apple_on_device(&apple));
-        // A server's model cannot claim to be Apple's: it has no connection.
+        // The daemon names a connection only for a model the app made.
         apple.connection = None;
         assert!(!is_apple_on_device(&apple));
         // A coding agent's row is called by where it runs too: its
