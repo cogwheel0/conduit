@@ -8,7 +8,10 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart';
 
@@ -65,6 +68,7 @@ class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInController({
     required LibreChatSaveSignedIn saveSignedIn,
     Future<LibreChatServer> Function(String baseUrl)? serverAt,
+    this.routerFor,
     HttpClientAdapter? adapter,
   }) : _saveSignedIn = saveSignedIn,
        _serverAt = serverAt,
@@ -78,6 +82,11 @@ class LibreChatSignInController extends ChangeNotifier {
   final Future<LibreChatServer> Function(String baseUrl)? _serverAt;
   final HttpClientAdapter? _adapter;
 
+  /// What routes the requests to a server before it is saved
+  /// (`libreChatCheckRouter`).
+  final TailscaleRouter Function()? Function(LibreChatServer server)?
+  routerFor;
+
   final TextEditingController address = TextEditingController();
   final TextEditingController email = TextEditingController();
   final TextEditingController password = TextEditingController();
@@ -86,6 +95,10 @@ class LibreChatSignInController extends ChangeNotifier {
   LibreChatSignInStep step = LibreChatSignInStep.server;
   LibreChatServer? server;
   LibreChatServerInfo? info;
+
+  /// Whether inbuilt Tailscale carries the server, as chosen in the form;
+  /// null keeps what its saved accounts have.
+  ServerTailscaleRouting? routing;
 
   /// The issue to show, with the server's own words when it gave some.
   LibreChatSignInIssue? issue;
@@ -123,6 +136,12 @@ class LibreChatSignInController extends ChangeNotifier {
     _notify();
   }
 
+  void chooseRouting(ServerTailscaleRouting value) {
+    routing = value;
+    issue = null;
+    _notify();
+  }
+
   /// Checks the typed address and reads how to sign in there.
   Future<void> probe() => _run(() async {
     final baseUrl = LibreChatServer.normalizeBaseUrl(address.text);
@@ -130,9 +149,15 @@ class LibreChatSignInController extends ChangeNotifier {
       issue = LibreChatSignInIssue.invalidAddress;
       return;
     }
-    final candidate =
+    final saved =
         await _serverAt?.call(baseUrl) ?? LibreChatServer(baseUrl: baseUrl);
-    final result = await probeLibreChatServer(candidate, adapter: _adapter);
+    final chosen = routing;
+    final candidate = chosen == null ? saved : saved.withRouting(chosen);
+    final result = await probeLibreChatServer(
+      candidate,
+      adapter: _adapter,
+      routerFor: routerFor?.call(candidate),
+    );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
         this.server = server;
@@ -260,8 +285,11 @@ class LibreChatSignInController extends ChangeNotifier {
     _notify();
   }
 
-  LibreChatAuthService _auth() =>
-      LibreChatAuthService(server!, adapter: _adapter);
+  LibreChatAuthService _auth() => LibreChatAuthService(
+    server!,
+    adapter: _adapter,
+    routerFor: routerFor?.call(server!),
+  );
 
   Future<LibreChatAccount> _save(LibreChatSession session) =>
       _saveSignedIn(server: server!, session: session, info: info);

@@ -1,0 +1,186 @@
+import 'dart:async';
+
+import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/utils/native_librechat_server_pages.dart';
+import 'package:conduit/features/settings/pages/librechat_server_settings_pages.dart';
+import 'package:conduit/features/settings/settings_page_module.dart';
+import 'package:conduit/features/settings/settings_pages.dart';
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show libreChatRepliesRunProvider, stopAllLibreChatRunsProvider;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final AppLocalizations _l10n = AppLocalizationsEn();
+const _reef = 'https://chat.example.com';
+final _pageId = nativeLibreChatServerPageId(_reef);
+final _routingRow = libreChatServerRowId('tailscale-routing', _reef);
+
+/// Settings, its questions answered by [answer].
+class _Surface extends SettingsSurface {
+  _Surface(super.ref, this.answer);
+  final String? Function(String title) answer;
+
+  @override
+  Future<String?> ask({
+    required String title,
+    String? message,
+    required List<NativeSheetAlertAction> actions,
+  }) async => answer(title);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late FakeLibreChatServer fake;
+  late ProviderContainer container;
+  late bool replying;
+  late int stopped;
+  late List<String> asked;
+  String? answer;
+
+  setUp(() async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    fake = FakeLibreChatServer();
+    replying = false;
+    stopped = 0;
+    asked = [];
+    answer = null;
+    final store = LibreChatRegistryStore(InMemorySecureKeyValueStore());
+    await store.update(
+      (_) => LibreChatRegistry(
+        accounts: [
+          for (final user in ['wren', 'finch'])
+            LibreChatAccount.forUser(
+              const LibreChatServer(baseUrl: _reef),
+              LibreChatUser(id: user, name: user),
+              serverTitle: 'Reef',
+            ),
+        ],
+      ),
+    );
+    container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        libreChatRegistryStoreProvider.overrideWithValue(store),
+        libreChatHttpAdapterProvider.overrideWithValue(fake),
+        libreChatRepliesRunProvider.overrideWithValue((_) => replying),
+        stopAllLibreChatRunsProvider.overrideWithValue(() => stopped++),
+        settingsSurfaceProvider.overrideWith(
+          (ref) => _Surface(ref, (title) {
+            asked.add(title);
+            return answer;
+          }),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(settingsPagesProvider.notifier).register([
+      NativeSheetDetailConfig(id: _pageId, title: ''),
+    ]);
+  });
+
+  LibreChatServerSettingsPages module() => container
+      .read(settingsPageModulesProvider)
+      .whereType<LibreChatServerSettingsPages>()
+      .single;
+
+  List<NativeSheetItemConfig> rows() => [
+    for (final section
+        in container.read(settingsPagesProvider)[_pageId]!.sections)
+      ...section.items,
+  ];
+
+  NativeSheetItemConfig routing() =>
+      rows().singleWhere((row) => row.id == _routingRow);
+
+  Future<void> choose(ServerTailscaleRouting to) async {
+    await module().handleChange(_routingRow, to.storageValue, _l10n);
+    await module().work;
+  }
+
+  Future<List<String>> saved() async => [
+    for (final account in (await container.read(
+      libreChatRegistryProvider.future,
+    )).accounts)
+      account.server.tailscaleRouting.storageValue,
+  ];
+
+  test('the page saves a routing the server answers by, for every account '
+      'on it', () async {
+    await module().hydrate(_pageId, _l10n);
+    expect(routing().value, 'auto');
+    final release = Completer<void>();
+    fake.beforeAnswer = (_) => release.future;
+
+    await module().handleChange(_routingRow, 'never', _l10n);
+    await pumpEventQueue();
+    // Being checked: shown as chosen, and not to be changed again.
+    expect(routing().value, 'never');
+    expect(routing().disabled, isTrue);
+    expect(await saved(), ['auto', 'auto']);
+    release.complete();
+    await module().work;
+
+    expect(await saved(), ['never', 'never']);
+    expect(routing().value, 'never');
+    expect(routing().disabled, isFalse);
+  });
+
+  for (final (name, failure, said) in [
+    (
+      'Always without Tailscale connected',
+      const TailscaleRouteRefused(TailscaleRefusalReason.off, always: true),
+      _l10n.tailscaleAlwaysNotConnected,
+    ),
+    ('no answer', StateError('away'), _l10n.libreChatUnreachable),
+  ]) {
+    test('$name says why and goes back to what is saved', () async {
+      await module().hydrate(_pageId, _l10n);
+      fake.beforeAnswer = (_) async => throw failure;
+
+      await choose(ServerTailscaleRouting.always);
+
+      expect(rows().first.title, said);
+      expect(routing().value, 'auto');
+      expect(await saved(), ['auto', 'auto']);
+    });
+  }
+
+  test('a reply being written is asked about, and a page left saves '
+      'nothing', () async {
+    await module().hydrate(_pageId, _l10n);
+    replying = true;
+    answer = 'cancel';
+    await choose(ServerTailscaleRouting.never);
+    expect(asked, [_l10n.accountsReplyInProgressTitle]);
+    expect(stopped, 0);
+    expect(await saved(), ['auto', 'auto']);
+
+    answer = 'change';
+    await choose(ServerTailscaleRouting.never);
+    expect(stopped, 1);
+    expect(await saved(), ['never', 'never']);
+
+    replying = false;
+    final release = Completer<void>();
+    fake.beforeAnswer = (_) => release.future;
+    await module().handleChange(_routingRow, 'auto', _l10n);
+    module().pageLeft(_pageId);
+    release.complete();
+    await module().work;
+    expect(await saved(), ['never', 'never']);
+  });
+}

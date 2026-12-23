@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/widgets/auth_grouped_form.dart';
 import 'package:conduit/features/librechat/controllers/librechat_sign_in_controller.dart';
 import 'package:conduit/features/librechat/views/librechat_account_form.dart';
+import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
@@ -128,6 +129,43 @@ void main() {
     // Saved, not yet in use: the switch the form hands it to puts it in
     // use, asking first when that would stop a reply.
     check(registry.activeId).isNull();
+  });
+
+  testWidgets('a routing chosen is saved with the sign-in, and one saved is '
+      'shown for its server and kept', (tester) async {
+    fake
+      ..addUser()
+      ..addUser(email: 'ops@example.com', password: 'opspassword');
+    Future<ServerTailscaleRouting> signIn(String email, String password) async {
+      await probe(tester);
+      await type(tester, 'librechat-email-field', email);
+      await type(tester, 'librechat-password-field', password);
+      await tapKey(tester, 'librechat-sign-in');
+      return signedIn.last.server.tailscaleRouting;
+    }
+
+    TailscaleServerRoutingSelector selector() => tester.widget(
+      find.byKey(const Key('librechat-tailscale-routing')),
+    );
+    await pumpForm(tester);
+    // Behind Advanced Settings, as for Open WebUI.
+    check(find.byType(TailscaleServerRoutingSelector).evaluate()).isEmpty();
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    await tester.tap(find.text(l10n.advancedSettings));
+    await tester.pumpAndSettle();
+    check(selector().value).equals(ServerTailscaleRouting.auto);
+    selector().onChanged(ServerTailscaleRouting.never);
+    await tester.pump();
+    check(selector().value).equals(ServerTailscaleRouting.never);
+    check(await signIn('dev@example.com', 'devpassword'))
+        .equals(ServerTailscaleRouting.never);
+
+    // Another account, with nothing chosen: the server's own setting.
+    await tapKey(tester, 'librechat-change-server');
+    await tester.pumpAndSettle();
+    check(selector().value).equals(ServerTailscaleRouting.never);
+    check(await signIn('ops@example.com', 'opspassword'))
+        .equals(ServerTailscaleRouting.never);
   });
 
   testWidgets('a sign-in that cannot be saved says so', (tester) async {

@@ -2,8 +2,13 @@ import 'dart:async';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:flutter/services.dart' show TextInputAction, TextInputType;
@@ -13,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/utility/utility_presentation.dart';
 import '../../auth/widgets/auth_grouped_form.dart';
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
 import '../controllers/librechat_sign_in_controller.dart';
@@ -100,7 +106,42 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     adapter: ref.read(libreChatHttpAdapterProvider),
     serverAt: (baseUrl) async =>
         (await ref.read(libreChatRegistryProvider.future)).serverAt(baseUrl),
+    routerFor: _routerFor,
   );
+
+  TailscaleRouter Function()? _routerFor(LibreChatServer server) =>
+      switch (ref.read(libreChatRegistryProvider).value) {
+        final registry? => libreChatCheckRouter(ref.container, registry, server),
+        null => null,
+      };
+
+  /// Whether the advanced settings show: as last opened or closed, else
+  /// while the routing is not Automatic.
+  bool get _showsAdvanced =>
+      _advancedOpened ?? _shownRouting != ServerTailscaleRouting.auto;
+  bool? _advancedOpened;
+
+  void _openAdvanced(bool open) => setState(() => _advancedOpened = open);
+
+  Widget _routing(bool busy) => TailscaleServerRoutingSelector(
+    key: const Key('librechat-tailscale-routing'),
+    value: _shownRouting,
+    onChanged: busy ? (_) {} : _controller.chooseRouting,
+  );
+
+  /// The routing chosen, else the one the typed server's accounts have.
+  ServerTailscaleRouting get _shownRouting {
+    final baseUrl = LibreChatServer.normalizeBaseUrl(_controller.address.text);
+    return _controller.routing ??
+        (baseUrl == null
+            ? null
+            : ref
+                  .watch(libreChatRegistryProvider)
+                  .value
+                  ?.serverAt(baseUrl)
+                  .tailscaleRouting) ??
+        ServerTailscaleRouting.auto;
+  }
 
   final _serverFocus = FocusNode();
   final _emailFocus = FocusNode();
@@ -235,6 +276,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
       server: server,
       info: info,
       provider: provider,
+      routerOnceSaved: _routerFor(server),
     );
     if (!mounted) return;
     if (cookies == null) {
@@ -307,51 +349,61 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
 
   // iOS: inset-grouped steps.
 
-  _Step _cupertinoServerStep(AppLocalizations l10n, bool busy) => (
-    body: [
-      AuthGroupedSection(
-        key: const Key('librechat-server-section'),
-        footer: widget.notice ?? l10n.serverAddressFooter,
-        error: busy ? null : _issueText(l10n),
-        children: [
-          AuthGroupedTextField(
-            key: const Key('librechat-server-field'),
-            controller: _controller.address,
-            focusNode: _serverFocus,
-            label: l10n.authFieldServer,
-            placeholder: _addressPlaceholder,
-            semanticLabel: l10n.libreChatAddAccountMessage,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.go,
-            autofocus: widget.autofocus && widget.initialServer == null,
-            readOnly: busy,
-            autofillHints: const [AutofillHints.url],
-            onSubmitted: (_) => _controller.probe(),
-          ),
-        ],
-      ),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TailscalePeerPickerButton(
-          enabled: !busy,
-          onPeerUrlSelected: (url) {
-            _controller.address.text = url;
-            _serverFocus.requestFocus();
-          },
+  _Step _cupertinoServerStep(AppLocalizations l10n, bool busy) {
+    final advanced = _showsAdvanced;
+    return (
+      body: [
+        AuthGroupedSection(
+          key: const Key('librechat-server-section'),
+          footer: widget.notice ?? l10n.serverAddressFooter,
+          error: busy ? null : _issueText(l10n),
+          children: [
+            AuthGroupedTextField(
+              key: const Key('librechat-server-field'),
+              controller: _controller.address,
+              focusNode: _serverFocus,
+              label: l10n.authFieldServer,
+              placeholder: _addressPlaceholder,
+              semanticLabel: l10n.libreChatAddAccountMessage,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.go,
+              autofocus: widget.autofocus && widget.initialServer == null,
+              readOnly: busy,
+              autofillHints: const [AutofillHints.url],
+              onSubmitted: (_) => _controller.probe(),
+            ),
+            AuthGroupedRow(
+              key: const Key('librechat-advanced'),
+              title: l10n.advancedSettings,
+              expanded: advanced,
+              onTap: () => _openAdvanced(!advanced),
+            ),
+          ],
         ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TailscalePeerPickerButton(
+            enabled: !busy,
+            onPeerUrlSelected: (url) {
+              _controller.address.text = url;
+              _serverFocus.requestFocus();
+            },
+          ),
+        ),
+        if (advanced) ...[const SizedBox(height: Spacing.sm), _routing(busy)],
+      ],
+      action: AuthPrimaryButton(
+        key: const Key('librechat-continue'),
+        label: l10n.connectToServerButton,
+        busyLabel: l10n.connecting,
+        busy: busy,
+        onPressed: _controller.address.text.trim().isEmpty
+            ? null
+            : _controller.probe,
       ),
-    ],
-    action: AuthPrimaryButton(
-      key: const Key('librechat-continue'),
-      label: l10n.connectToServerButton,
-      busyLabel: l10n.connecting,
-      busy: busy,
-      onPressed: _controller.address.text.trim().isEmpty
-          ? null
-          : _controller.probe,
-    ),
-    after: const <Widget>[],
-  );
+      after: const <Widget>[],
+    );
+  }
 
   _Step _cupertinoMethodsStep(AppLocalizations l10n, bool busy) {
     final info = _controller.info!;
@@ -567,49 +619,65 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     ];
   }
 
-  _Step _serverStep(AppLocalizations l10n, bool busy) => (
-    body: [
-      ..._notice(),
-      _intro(l10n.libreChatAddAccountMessage),
-      const SizedBox(height: Spacing.lg),
-      _materialFields([
-        AccessibleFormField(
-          key: const Key('librechat-server-field'),
-          enabled: !busy,
-          label: l10n.serverUrl,
-          hint: 'chat.example.com',
-          controller: _controller.address,
-          focusNode: _serverFocus,
-          keyboardType: TextInputType.url,
-          textInputAction: TextInputAction.go,
-          autocorrect: false,
-          autofocus: widget.autofocus && widget.initialServer == null,
-          onSubmitted: (_) => _controller.probe(),
-          isRequired: true,
+  _Step _serverStep(AppLocalizations l10n, bool busy) {
+    final advanced = _showsAdvanced;
+    return (
+      body: [
+        ..._notice(),
+        _intro(l10n.libreChatAddAccountMessage),
+        const SizedBox(height: Spacing.lg),
+        _materialFields([
+          AccessibleFormField(
+            key: const Key('librechat-server-field'),
+            enabled: !busy,
+            label: l10n.serverUrl,
+            hint: 'chat.example.com',
+            controller: _controller.address,
+            focusNode: _serverFocus,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.go,
+            autocorrect: false,
+            autofocus: widget.autofocus && widget.initialServer == null,
+            onSubmitted: (_) => _controller.probe(),
+            isRequired: true,
+          ),
+        ]),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TailscalePeerPickerButton(
+            enabled: !busy,
+            onPeerUrlSelected: (url) {
+              _controller.address.text = url;
+              _serverFocus.requestFocus();
+            },
+          ),
         ),
-      ]),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TailscalePeerPickerButton(
-          enabled: !busy,
-          onPeerUrlSelected: (url) {
-            _controller.address.text = url;
-            _serverFocus.requestFocus();
-          },
+        UtilityDisclosureSection(
+          key: const Key('librechat-advanced'),
+          title: l10n.advancedSettings,
+          leading: Icon(
+            Icons.tune_rounded,
+            color: context.conduitTheme.iconSecondary,
+            size: IconSize.medium,
+          ),
+          expanded: advanced,
+          onChanged: _openAdvanced,
+          flat: true,
+          child: _routing(busy),
         ),
+      ],
+      action: ConduitButton(
+        key: const Key('librechat-continue'),
+        text: l10n.continueButton,
+        isLoading: busy,
+        isFullWidth: true,
+        onPressed: busy || _controller.address.text.trim().isEmpty
+            ? null
+            : _controller.probe,
       ),
-    ],
-    action: ConduitButton(
-      key: const Key('librechat-continue'),
-      text: l10n.continueButton,
-      isLoading: busy,
-      isFullWidth: true,
-      onPressed: busy || _controller.address.text.trim().isEmpty
-          ? null
-          : _controller.probe,
-    ),
-    after: const <Widget>[],
-  );
+      after: const <Widget>[],
+    );
+  }
 
   _Step _methodsStep(AppLocalizations l10n, bool busy) {
     final info = _controller.info!;

@@ -58,7 +58,7 @@ const serverAddressesAddAccountActionId = 'server-add-account';
 const serverBrowserSignInActionId = 'server-browser-sign-in';
 
 String serverAddressesPageId(String serverId) =>
-    '$serverAddressesPagePrefix${Uri.encodeComponent(serverId)}';
+    nativeServerAddressesPageId(serverId);
 
 /// The key of the editor of [endpointId] on [serverId], or of a new
 /// address when [endpointId] is null.

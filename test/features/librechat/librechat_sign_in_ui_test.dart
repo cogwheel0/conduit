@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/utils/account_display.dart';
+import 'package:conduit/core/utils/native_librechat_server_pages.dart';
 import 'package:conduit/core/utils/native_sheet_utils.dart';
 import 'package:conduit/features/auth/views/backend_chooser_page.dart';
 import 'package:conduit/features/librechat/views/librechat_sign_in_page.dart';
@@ -311,6 +312,7 @@ void main() {
         libreChatRows(enabled: true, accounts: [account]),
       ).deepEquals([
         'accounts-librechat|null|false',
+        '${nativeLibreChatServerPageId(account.server.baseUrl)}|null|false',
         '$nativeLibreChatUseActionId:${account.id}|'
             '$nativeLibreChatUseActionId|false',
         'accounts-librechat-add|$nativeAccountAddActionId|false',
@@ -369,7 +371,7 @@ void main() {
         accounts: [account],
         inCharge: account.id,
       );
-      check(inUse[1]).equals(
+      check(inUse[2]).equals(
         '$nativeLibreChatUseActionId:${account.id}|null|true',
       );
       final signedOut = libreChatRows(
@@ -378,7 +380,7 @@ void main() {
         inCharge: account.id,
         signedIn: false,
       );
-      check(signedOut[1]).equals(
+      check(signedOut[2]).equals(
         '$nativeLibreChatUseActionId:${account.id}|'
         '$nativeLibreChatUseActionId|true',
       );

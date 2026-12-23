@@ -39,6 +39,7 @@ import '../../features/settings/pages/direct_connection_page_ids.dart';
 import '../../features/settings/pages/hermes_page_ids.dart';
 import '../../features/settings/pages/push_page_ids.dart';
 import 'account_display.dart';
+import 'native_librechat_server_pages.dart';
 import 'native_push_sheets.dart';
 export 'native_push_sheets.dart' show buildNativePushTargetsDetail;
 import 'tts_voice_utils.dart';
@@ -555,6 +556,10 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
   for (final entry in accounts ?? const <OpenWebUiAccountEntry>[]) {
     byServer.putIfAbsent(entry.server.id, () => []).add(entry);
   }
+  final byLibreChatServer = <String, List<LibreChatAccount>>{};
+  for (final account in libreChatAccounts) {
+    byLibreChatServer.putIfAbsent(account.server.baseUrl, () => []).add(account);
+  }
   final saved = directProfiles ?? const <DirectConnectionProfile>[];
   return NativeSheetDetailConfig(
     id: nativeAccountsDetailId,
@@ -627,26 +632,35 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               sfSymbol: 'bubble.left.and.bubble.right',
               kind: NativeSheetItemKind.info,
             ),
-            for (final account in libreChatAccounts)
-              _nativeSwitchItem(
-                id: '$nativeLibreChatUseActionId:${account.id}',
-                title: account.displayName,
-                subtitle: [
-                  if (account.id == libreChatInChargeId &&
-                      !libreChatInChargeSignedIn)
-                    l10n.accountsSignedOut,
-                  account.serverTitle ?? account.host,
-                ].join(' · '),
-                avatarName: account.displayName,
-                checked: account.id == libreChatInChargeId,
-                // The account in charge, signed out, is switched to again,
-                // which opens its sign-in.
-                inUse:
-                    account.id == libreChatInChargeId &&
-                    libreChatInChargeSignedIn,
-                actionId: nativeLibreChatUseActionId,
-                actionValue: account.id,
+            for (final MapEntry(key: baseUrl, value: accounts)
+                in byLibreChatServer.entries) ...[
+              // Opens the server's page: how it is reached.
+              NativeSheetItemConfig(
+                id: nativeLibreChatServerPageId(baseUrl),
+                title: accounts.first.serverTitle ?? accounts.first.host,
+                sfSymbol: 'server.rack',
               ),
+              for (final account in accounts)
+                _nativeSwitchItem(
+                  id: '$nativeLibreChatUseActionId:${account.id}',
+                  title: account.displayName,
+                  subtitle: [
+                    if (account.id == libreChatInChargeId &&
+                        !libreChatInChargeSignedIn)
+                      l10n.accountsSignedOut,
+                    account.serverTitle ?? account.host,
+                  ].join(' · '),
+                  avatarName: account.displayName,
+                  checked: account.id == libreChatInChargeId,
+                  // The account in charge, signed out, is switched to again,
+                  // which opens its sign-in.
+                  inUse:
+                      account.id == libreChatInChargeId &&
+                      libreChatInChargeSignedIn,
+                  actionId: nativeLibreChatUseActionId,
+                  actionValue: account.id,
+                ),
+            ],
             _nativeAddItem(
               'accounts-librechat-add',
               title: l10n.libreChatAddAccount,
@@ -930,6 +944,9 @@ NativeSheetDetailConfig buildNativeAccountSignOutDetail(
 /// Prefix of the page of one saved Open WebUI server, its accounts and
 /// addresses; the server's URI-encoded id follows.
 const nativeServerAddressesPagePrefix = 'server-addresses:';
+
+String nativeServerAddressesPageId(String serverId) =>
+    '$nativeServerAddressesPagePrefix${Uri.encodeComponent(serverId)}';
 
 /// [subtitle] led by "Push needs attention" when [scope] is in
 /// [pushAttention], as the Flutter account rows' chip said.
