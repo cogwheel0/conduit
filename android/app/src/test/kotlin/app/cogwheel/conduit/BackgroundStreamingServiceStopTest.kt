@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
@@ -70,6 +71,20 @@ class BackgroundStreamingServiceStopTest {
     private fun startCall(vararg ids: String = arrayOf("call")): Intent {
         requestStart(*ids)
         return app.nextStartedService
+    }
+
+    /** A start refused without an exception, as with the battery use restricted. */
+    private fun refuseStart() {
+        val context = ReflectionHelpers.getField<Context>(handler, "context")
+        ReflectionHelpers.setField(
+            handler,
+            "context",
+            object : ContextWrapper(context) {
+                override fun startForegroundService(service: Intent): ComponentName? = null
+            },
+        )
+        runCatching { requestStart("call") }
+        ReflectionHelpers.setField(handler, "context", context)
     }
 
     private fun endCall() =
@@ -140,18 +155,7 @@ class BackgroundStreamingServiceStopTest {
     fun aStartAndroidRefusesCountsAsNone() {
         val first = startCall()
         endCall()
-
-        // Refused without an exception, as with the battery use restricted.
-        val context = ReflectionHelpers.getField<Context>(handler, "context")
-        ReflectionHelpers.setField(
-            handler,
-            "context",
-            object : ContextWrapper(context) {
-                override fun startForegroundService(service: Intent): ComponentName? = null
-            },
-        )
-        runCatching { requestStart("call") }
-        ReflectionHelpers.setField(handler, "context", context)
+        refuseStart()
 
         // The stop from before still holds for the start that does arrive.
         val service = createService()
@@ -161,6 +165,39 @@ class BackgroundStreamingServiceStopTest {
         // And nothing is on its way any more, so a stop need not wait.
         endCall()
         assertNotNull(app.nextStoppedService)
+    }
+
+    @Test
+    fun aRefusedStartStopsTheOneBeforeIt() {
+        val first = startCall()
+        refuseStart()
+        assertNull("stopped before it was up", app.nextStoppedService)
+
+        val service = createService()
+        service.deliver(first, 1)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        service.destroy()
+
+        // One that is up already is stopped at once.
+        createService().deliver(startCall(), 1)
+        refuseStart()
+        assertNotNull(app.nextStoppedService)
+    }
+
+    @Test
+    fun aServiceThatFailedAndThenComesUpIsStopped() {
+        val start = startCall()
+        val service = Robolectric.buildService(BackgroundStreamingService::class.java)
+        shadowOf(service.get()).setThrowInStartForeground(IllegalStateException("refused"))
+        service.create()
+        // The handler hears of the failure and forgets the call.
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0L, handler.getActiveStreamCount())
+
+        shadowOf(service.get()).setThrowInStartForeground(null)
+        service.deliver(start, 1)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        service.destroy()
     }
 
     @Test

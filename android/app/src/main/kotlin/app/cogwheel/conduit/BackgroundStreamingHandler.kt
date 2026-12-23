@@ -677,7 +677,8 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
                         
                         // Clear active streams since service failed
                         activeLeases.clear()
-                        isServiceRequested = false
+                        // It may have come up on a later try.
+                        stopForegroundService()
                     }
                     
                     BackgroundStreamingService.ACTION_TIME_LIMIT_APPROACHING -> {
@@ -848,7 +849,8 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
             println("BackgroundStreamingHandler: Failed to start foreground service: ${e.message}")
             notifyServiceFailure(e)
             activeLeases.clear()
-            isServiceRequested = false
+            // An earlier start may be up or still on its way.
+            stopForegroundService()
             stopBackgroundMonitoring()
             return false
         }
@@ -856,8 +858,8 @@ class BackgroundStreamingHandler(private val activity: MainActivity) : Backgroun
 
     private fun stopForegroundService() {
         try {
-            BackgroundStreamingService.stop(context)
             isServiceRequested = false
+            BackgroundStreamingService.stop(context)
         } catch (e: Exception) {
             println("BackgroundStreamingHandler: Failed to stop foreground service: ${e.message}")
         }
