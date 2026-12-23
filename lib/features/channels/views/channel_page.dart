@@ -44,6 +44,7 @@ import '../../navigation/widgets/sidebar_page_leading_button.dart';
 
 import 'package:conduit_core/features/channels/providers/channel_app_replies.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -356,25 +357,26 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   // Sending messages
   // ---------------------------------------------------------------------------
 
-  Future<void> _sendMessage(String text) async {
+  /// Whether the server has the message: until then the composer keeps it,
+  /// and the reply it answers.
+  Future<bool> _sendMessage(String text) async {
     final content = text.trim();
-    if (content.isEmpty || _isSending) return;
+    if (content.isEmpty || _isSending) return false;
 
     final api = ref.read(apiServiceProvider);
-    if (api == null) return;
+    final posts = ref.read(channelPostsProvider);
+    if (api == null || posts == null) return false;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     final channelId = widget.channelId;
     final replyToId = _replyToMessage?.id;
     final operationGeneration = _operationGeneration;
 
-    if (!mounted || operationGeneration != _operationGeneration) return;
+    if (!mounted || operationGeneration != _operationGeneration) return false;
     setState(() => _isSending = true);
     try {
-      final tempId = DateTime.now().microsecondsSinceEpoch.toString();
-      final json = await api.postChannelMessage(
+      final posted = await posts.post(
         channelId,
         content: content,
-        tempId: tempId,
         replyToId: replyToId,
       );
       if (!mounted ||
@@ -384,13 +386,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             channelId,
             operationGeneration,
           )) {
-        return;
+        // Taken all the same: its draft goes, with nothing here to show it in.
+        return true;
       }
       final channelMessages = ref.read(
         channelMessagesProvider(channelId).notifier,
       );
       _storeOwnMessage(
-        ChannelMessage.fromJson(json),
+        posted,
         store: channelMessages.prependMessage,
         fillSender: channelMessages.fillSender,
         api: api,
@@ -398,7 +401,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         channelId: channelId,
         operationGeneration: operationGeneration,
       );
-      _clearReplyTo();
+      if (_replyToMessage?.id == replyToId) _clearReplyTo();
+      return true;
     } catch (e, s) {
       developer.log(
         'Failed to send channel message',
@@ -413,12 +417,17 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             channelId,
             operationGeneration,
           )) {
-        return;
+        return false;
       }
       final l10n = AppLocalizations.of(context);
       if (l10n != null) {
-        AdaptiveSnackBar.show(context, message: l10n.channelSendError);
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.channelSendError,
+          type: AdaptiveSnackBarType.error,
+        );
       }
+      return false;
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
         setState(() => _isSending = false);
@@ -578,7 +587,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     if (channelAcceptsPostsHere(ref.read, channelId) == false) {
       final l10n = AppLocalizations.of(context);
       if (l10n != null) {
-        AdaptiveSnackBar.show(context, message: l10n.channelSendError);
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.channelSendError,
+          type: AdaptiveSnackBarType.error,
+        );
       }
       return;
     }
@@ -619,6 +632,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           AdaptiveSnackBar.show(
             context,
             message: AppLocalizations.of(context)!.channelSendError,
+            type: AdaptiveSnackBarType.error,
           );
           return;
         }
@@ -663,14 +677,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
       if (files.isEmpty) return;
 
-      final tempId = DateTime.now().microsecondsSinceEpoch.toString();
-      final json = await api.postChannelMessage(
+      final posts = ref.read(channelPostsProvider);
+      if (posts == null) return;
+      final message = await posts.post(
         channelId,
         content: '',
-        tempId: tempId,
         replyToId: replyToId,
         parentId: parentMessageId,
-        data: {'files': files},
+        files: files,
       );
       if (!mounted ||
           !_ownsChannelOperation(
@@ -682,7 +696,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         return;
       }
 
-      final message = ChannelMessage.fromJson(json);
       if (parentMessageId != null) {
         final replies = ref.read(
           threadMessagesProvider(channelId, parentMessageId).notifier,
@@ -730,6 +743,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.channelSendError,
+        type: AdaptiveSnackBarType.error,
       );
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
@@ -1802,10 +1816,12 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                   if (typingUsers.isEmpty) {
                     return const SizedBox.shrink();
                   }
-                  final names = typingUsers.values.toList();
-                  final text = names.length == 1
-                      ? '${names.first} is typing...'
-                      : '${names.join(", ")} are typing...';
+                  final l10n = AppLocalizations.of(context)!;
+                  final text = switch (typingUsers.values.toList()) {
+                    [final one] => l10n.channelTypingOne(one),
+                    [final a, final b] => l10n.channelTypingTwo(a, b),
+                    _ => l10n.channelTypingMany,
+                  };
                   return Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: Spacing.md,
