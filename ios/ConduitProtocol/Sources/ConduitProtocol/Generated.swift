@@ -587,6 +587,9 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
   public var hasSession: Bool
   /// UTC milliseconds of the last switch to it or sign-in on it.
   public var lastUsedMs: Int?
+  /// Inbuilt Tailscale routing for its server: `auto`, `always`, or
+  /// `never`, the same for every account on the server.
+  public var tailscaleRouting: String
 
   public init(
     id: String,
@@ -595,7 +598,8 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     user: AccountUser? = nil,
     isActive: Bool = false,
     hasSession: Bool = false,
-    lastUsedMs: Int? = nil
+    lastUsedMs: Int? = nil,
+    tailscaleRouting: String = "auto"
   ) {
     self.id = id
     self.baseUrl = baseUrl
@@ -604,6 +608,7 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     self.isActive = isActive
     self.hasSession = hasSession
     self.lastUsedMs = lastUsedMs
+    self.tailscaleRouting = tailscaleRouting
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -614,6 +619,7 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     case isActive
     case hasSession
     case lastUsedMs
+    case tailscaleRouting
   }
 
   public init(from decoder: Decoder) throws {
@@ -625,6 +631,7 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     self.isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? false
     self.hasSession = try container.decodeIfPresent(Bool.self, forKey: .hasSession) ?? false
     self.lastUsedMs = try container.decodeIfPresent(Int.self, forKey: .lastUsedMs)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -636,6 +643,7 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     try container.encode(self.isActive, forKey: .isActive)
     try container.encode(self.hasSession, forKey: .hasSession)
     try container.encodeIfPresent(self.lastUsedMs, forKey: .lastUsedMs)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
   }
 }
 
@@ -30778,25 +30786,35 @@ public struct LibreChatServerDto: Codable, Equatable, Sendable {
 /// Params for `librechat.probe`.
 public struct LibreChatProbe: Codable, Equatable, Sendable {
   public var url: String
+  /// Inbuilt Tailscale routing for a server with no account here yet:
+  /// `auto`, `always`, or `never`; null is `auto`. The check goes by it. A
+  /// saved server keeps its own, whatever this says: `librechat.setRouting`
+  /// changes that.
+  public var tailscaleRouting: String?
 
   public init(
-    url: String
+    url: String,
+    tailscaleRouting: String? = nil
   ) {
     self.url = url
+    self.tailscaleRouting = tailscaleRouting
   }
 
   private enum CodingKeys: String, CodingKey {
     case url
+    case tailscaleRouting
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.url = try container.decode(String.self, forKey: .url)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.url, forKey: .url)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
   }
 }
 
@@ -30838,6 +30856,9 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
   public var url: String
   public var email: String
   public var password: String
+  /// As [LibreChatProbe.tailscaleRouting]: every request of this sign-in
+  /// goes by it, a code's too, and the account is saved with it.
+  public var tailscaleRouting: String?
   /// Put the account in charge even while an answer is being written in
   /// the account it replaces, stopping it.
   public var force: Bool
@@ -30846,11 +30867,13 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     url: String,
     email: String,
     password: String,
+    tailscaleRouting: String? = nil,
     force: Bool = false
   ) {
     self.url = url
     self.email = email
     self.password = password
+    self.tailscaleRouting = tailscaleRouting
     self.force = force
   }
 
@@ -30858,6 +30881,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     case url
     case email
     case password
+    case tailscaleRouting
     case force
   }
 
@@ -30866,6 +30890,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     self.url = try container.decode(String.self, forKey: .url)
     self.email = try container.decode(String.self, forKey: .email)
     self.password = try container.decode(String.self, forKey: .password)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
     self.force = try container.decodeIfPresent(Bool.self, forKey: .force) ?? false
   }
 
@@ -30874,6 +30899,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     try container.encode(self.url, forKey: .url)
     try container.encode(self.email, forKey: .email)
     try container.encode(self.password, forKey: .password)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.force, forKey: .force)
   }
 }
@@ -30929,30 +30955,37 @@ public struct LibreChatSsoStart: Codable, Equatable, Sendable {
   public var url: String
   /// A [LibreChatSsoProviderDto.kind].
   public var provider: String
+  /// As [LibreChatSignIn.tailscaleRouting], the completion included.
+  public var tailscaleRouting: String?
 
   public init(
     url: String,
-    provider: String
+    provider: String,
+    tailscaleRouting: String? = nil
   ) {
     self.url = url
     self.provider = provider
+    self.tailscaleRouting = tailscaleRouting
   }
 
   private enum CodingKeys: String, CodingKey {
     case url
     case provider
+    case tailscaleRouting
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.url = try container.decode(String.self, forKey: .url)
     self.provider = try container.decode(String.self, forKey: .provider)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.provider, forKey: .provider)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
   }
 }
 
@@ -31063,6 +31096,122 @@ public struct LibreChatSsoCompletion: Codable, Equatable, Sendable {
     try container.encode(self.cookies, forKey: .cookies)
     try container.encode(self.force, forKey: .force)
     try container.encodeIfPresent(self.startId, forKey: .startId)
+  }
+}
+
+/// Params for `librechat.setRouting`.
+public struct LibreChatSetRouting: Codable, Equatable, Sendable {
+  /// An account on the server; every account on it follows.
+  public var accountId: String
+  /// `auto`, `always`, or `never`.
+  public var tailscaleRouting: String
+  /// Save it even while an answer is being written through the server,
+  /// stopping it.
+  public var force: Bool
+
+  public init(
+    accountId: String,
+    tailscaleRouting: String,
+    force: Bool = false
+  ) {
+    self.accountId = accountId
+    self.tailscaleRouting = tailscaleRouting
+    self.force = force
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case tailscaleRouting
+    case force
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.tailscaleRouting = try container.decode(String.self, forKey: .tailscaleRouting)
+    self.force = try container.decodeIfPresent(Bool.self, forKey: .force) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
+    try container.encode(self.force, forKey: .force)
+  }
+}
+
+/// What `librechat.setRouting` came to. A server set to Always that
+/// Tailscale cannot reach fails the call instead, as `librechat.probe` does.
+public enum LibreChatSetRoutingOutcome: Codable, Hashable, Sendable {
+  case saved
+  /// Not saved: an answer is still being written. Ask, then `force`.
+  case blockedByActiveReply
+  /// Not saved: nothing answered that way.
+  case unreachable
+  /// Not saved: something other than LibreChat answered.
+  case notLibreChat
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "saved": self = .saved
+    case "blockedByActiveReply": self = .blockedByActiveReply
+    case "unreachable": self = .unreachable
+    case "notLibreChat": self = .notLibreChat
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .saved: return "saved"
+    case .blockedByActiveReply: return "blockedByActiveReply"
+    case .unreachable: return "unreachable"
+    case .notLibreChat: return "notLibreChat"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `librechat.setRouting`: the accounts after it.
+public struct LibreChatSetRoutingResult: Codable, Equatable, Sendable {
+  public var outcome: LibreChatSetRoutingOutcome
+  public var accounts: AccountList
+
+  public init(
+    outcome: LibreChatSetRoutingOutcome,
+    accounts: AccountList
+  ) {
+    self.outcome = outcome
+    self.accounts = accounts
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case accounts
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(LibreChatSetRoutingOutcome.self, forKey: .outcome)
+    self.accounts = try container.decode(AccountList.self, forKey: .accounts)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encode(self.accounts, forKey: .accounts)
   }
 }
 
@@ -54259,6 +54408,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.LibreChatSignInResult
   }
 
+  /// Changes whether a saved account's server is reached through inbuilt
+  /// Tailscale, once it has answered that way.
+  ///
+  /// `librechat.setRouting`: LibreChatSetRouting -> LibreChatSetRoutingResult.
+  public enum LibrechatSetRouting: ConduitMethod {
+    public static let name = "librechat.setRouting"
+    public typealias Params = ConduitProtocol.LibreChatSetRouting
+    public typealias Result = ConduitProtocol.LibreChatSetRoutingResult
+  }
+
   /// The tools the composer may offer a LibreChat turn.
   ///
   /// `librechat.composer`: LibreChatComposerTarget -> LibreChatComposer.
@@ -54868,6 +55027,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "librechat.verify", params: "LibreChatVerify", result: "LibreChatSignInResult"),
   MethodSpec(name: "librechat.ssoStart", params: "LibreChatSsoStart", result: "LibreChatSsoPlan"),
   MethodSpec(name: "librechat.completeSso", params: "LibreChatSsoCompletion", result: "LibreChatSignInResult"),
+  MethodSpec(name: "librechat.setRouting", params: "LibreChatSetRouting", result: "LibreChatSetRoutingResult"),
   MethodSpec(name: "librechat.composer", params: "LibreChatComposerTarget", result: "LibreChatComposer"),
   MethodSpec(name: "librechat.memories.list", params: nil, result: "LibreChatMemories"),
   MethodSpec(name: "librechat.memories.save", params: "LibreChatMemoryEdit", result: "LibreChatMemories"),
@@ -56110,6 +56270,8 @@ public enum Conformance {
     "LibreChatProbe",
     "LibreChatProbeResult",
     "LibreChatServerDto",
+    "LibreChatSetRouting",
+    "LibreChatSetRoutingResult",
     "LibreChatSignIn",
     "LibreChatSignInResult",
     "LibreChatSsoCompletion",
@@ -56958,6 +57120,8 @@ public enum Conformance {
     case "LibreChatProbe": return try json.roundTrip(LibreChatProbe.self)
     case "LibreChatProbeResult": return try json.roundTrip(LibreChatProbeResult.self)
     case "LibreChatServerDto": return try json.roundTrip(LibreChatServerDto.self)
+    case "LibreChatSetRouting": return try json.roundTrip(LibreChatSetRouting.self)
+    case "LibreChatSetRoutingResult": return try json.roundTrip(LibreChatSetRoutingResult.self)
     case "LibreChatSignIn": return try json.roundTrip(LibreChatSignIn.self)
     case "LibreChatSignInResult": return try json.roundTrip(LibreChatSignInResult.self)
     case "LibreChatSsoCompletion": return try json.roundTrip(LibreChatSsoCompletion.self)
@@ -57804,7 +57968,7 @@ let wireEntries: [UInt64] = [
   0x6464f5a92cc9, // dto KnowledgeList
   0xd04cdfd85c65, // dto KnowledgeQuery
   0xe9fd47c7e746, // dto KnowledgeSummary
-  0xdc91cbb9eac3, // dto LibreChatAccountSummary
+  0xa7a3fd298937, // dto LibreChatAccountSummary
   0x5cc1a27712dc, // dto LibreChatComposer
   0x4cec68d7955b, // dto LibreChatComposerTarget
   0xde80f1a78595, // dto LibreChatFeatures
@@ -57814,15 +57978,17 @@ let wireEntries: [UInt64] = [
   0x6181237d7b20, // dto LibreChatMemoryEdit
   0x92e2e37f954e, // dto LibreChatMemoryRef
   0x42d783dd90d8, // dto LibreChatMemoryToggle
-  0xd715cf383a61, // dto LibreChatProbe
+  0x900a84ba62db, // dto LibreChatProbe
   0x234d478e0425, // dto LibreChatProbeResult
   0x88dfc4de566a, // dto LibreChatServerDto
-  0x5252500df9fb, // dto LibreChatSignIn
+  0xccd0c69f053b, // dto LibreChatSetRouting
+  0x0659d43128a8, // dto LibreChatSetRoutingResult
+  0x6ebb1fd833f1, // dto LibreChatSignIn
   0xf465ec9bb83d, // dto LibreChatSignInResult
   0x0b545042b904, // dto LibreChatSsoCompletion
   0xb3117515a1a8, // dto LibreChatSsoPlan
   0xdc3299787ba3, // dto LibreChatSsoProviderDto
-  0x5428ddc3b946, // dto LibreChatSsoStart
+  0xd90f04dcab1d, // dto LibreChatSsoStart
   0x40ecc8f20c5c, // dto LibreChatVerify
   0xef27195931f6, // dto LocationCommand
   0xc80dffb92aae, // dto LocationReport
@@ -58249,6 +58415,7 @@ let wireEntries: [UInt64] = [
   0xf3aa7dbba99a, // enum HostNamespace
   0x32531e304c97, // enum LibreChatProbeOutcome
   0x08ac1cb66fcf, // enum LibreChatSessionPhase
+  0x181cd63a694a, // enum LibreChatSetRoutingOutcome
   0x7c798a9f3873, // enum LibreChatSignInOutcome
   0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
   0x1ddb857248d1, // enum LocationCommandKind
@@ -58680,6 +58847,7 @@ let wireEntries: [UInt64] = [
   0xf989f28ac194, // method librechat.memories.save
   0xf16437deeb83, // method librechat.memories.setEnabled
   0x74d0ef0a0083, // method librechat.probe
+  0x7368be2cce6c, // method librechat.setRouting
   0x8a9de56a5e33, // method librechat.signIn
   0xaeffb862d75d, // method librechat.ssoStart
   0xbf16e07cb86f, // method librechat.verify
@@ -59338,6 +59506,7 @@ let wireEntries: [UInt64] = [
   0xabad861e02f0, // name ConduitMethods.librechatMemoriesSetEnabled
   0x19b46fc356a6, // name ConduitMethods.librechatPrefix
   0x11f5e35a6ea9, // name ConduitMethods.librechatProbe
+  0x76f46dad5d0d, // name ConduitMethods.librechatSetRouting
   0xeab3a16711eb, // name ConduitMethods.librechatSignIn
   0x979cf3755078, // name ConduitMethods.librechatSsoStart
   0x566fee939aa4, // name ConduitMethods.librechatVerify

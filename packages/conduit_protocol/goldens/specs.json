@@ -2597,6 +2597,11 @@
       "result": "LibreChatSignInResult"
     },
     {
+      "name": "librechat.setRouting",
+      "params": "LibreChatSetRouting",
+      "result": "LibreChatSetRoutingResult"
+    },
+    {
       "name": "librechat.composer",
       "params": "LibreChatComposerTarget",
       "result": "LibreChatComposer"
