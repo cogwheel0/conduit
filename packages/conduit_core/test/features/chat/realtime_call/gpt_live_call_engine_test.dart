@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/gpt_live_call_engine.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
@@ -117,6 +118,15 @@ final class _Host implements BridgeCallHost {
     final turn = _Turn();
     turns.add(turn);
     return turn;
+  }
+
+  final added = <String>[];
+  var adds = true;
+
+  @override
+  Future<bool> addToRunningTurn(String text) async {
+    added.add(text);
+    return adds;
   }
 
   @override
@@ -514,6 +524,277 @@ void main() {
 
       check(failure).isA<RealtimeBridgeException>();
       check(engine.state.phase).equals(RealtimeCallPhase.ended);
+    });
+  });
+
+  // GPT-Live can say its hand-off line and never open the delegation
+  // (#2115): the call then hands the words over itself.
+  group('a promise with no delegation', () {
+    void live(void Function(FakeAsync async) body) => fakeAsync((async) {
+      media = _Media();
+      host = _Host();
+      engine = GptLiveCallEngine(
+        media: media,
+        host: host,
+        callId: 'call',
+        clock: () => clock.now(),
+        closeTimeout: const Duration(milliseconds: 20),
+        open: (_, _) async => 'v=0\r\nanswer\r\n',
+      );
+      unawaited(engine.connect());
+      async.flushMicrotasks();
+      media.receive({'type': 'session.started'});
+      async.flushMicrotasks();
+      media.sent.clear();
+      body(async);
+      unawaited(engine.end());
+      async.elapse(const Duration(seconds: 1));
+    });
+
+    /// The user asks, and the voice promises and goes quiet.
+    void promised(FakeAsync async) {
+      says('Create a note ');
+      says('about the shelf');
+      async.elapse(const Duration(seconds: 2));
+      voiceSays('On it.');
+      async.flushMicrotasks();
+    }
+
+    const quiet = Duration(seconds: 3);
+    const words = 'Create a note about the shelf';
+
+    test('is handed over after three quiet seconds, as any request is', () {
+      live((async) {
+        promised(async);
+        async.elapse(quiet - const Duration(milliseconds: 1));
+        check(host.requests).isEmpty();
+        async.elapse(const Duration(milliseconds: 1));
+
+        check(host.requests).deepEquals([
+          (words, 'User: $words\nVoice assistant: On it.'),
+        ]);
+        check(engine.state.working).isTrue();
+
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        async.flushMicrotasks();
+        check(media.sent.last['content']).equals('Done.');
+        // The voice opened no delegation to answer under.
+        check(media.sent.last).containsKey('delegation_id');
+        check(media.sent.last['delegation_id']).isNull();
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).length.equals(1);
+      });
+    });
+
+    test('is not handed over for any other reply', () {
+      for (final reply in [
+        "I've created the note.",
+        'Which shelf should I check?',
+        'Let me check: seven times eight is fifty-six.',
+        "I'll switch to Spanish.",
+      ]) {
+        live((async) {
+          says('Create a note about the shelf');
+          async.elapse(const Duration(seconds: 2));
+          voiceSays(reply);
+          async.elapse(const Duration(minutes: 1));
+          check(because: reply, host.requests).isEmpty();
+        });
+      }
+    });
+
+    test('waits until the voice and the user are both quiet', () {
+      live((async) {
+        promised(async);
+        async.elapse(const Duration(seconds: 2));
+        voiceSays(' One moment.');
+        async.elapse(const Duration(seconds: 2));
+        check(host.requests).isEmpty();
+        async.elapse(const Duration(seconds: 1));
+        check(host.requests).length.equals(1);
+      });
+    });
+
+    test('gives way to the delegation the voice opens meanwhile', () {
+      live((async) {
+        promised(async);
+        async.elapse(const Duration(seconds: 2));
+        delegates('del-1');
+        async.elapse(const Duration(minutes: 1));
+
+        check(host.requests).length.equals(1);
+        check(media.sent.first['delegation_id']).equals('del-1');
+      });
+    });
+
+    test('is not run again for a delegation that comes late', () {
+      live((async) {
+        promised(async);
+        async.elapse(quiet);
+        async.elapse(const Duration(seconds: 1));
+        delegates('del-late');
+        async.flushMicrotasks();
+
+        check(host.requests).length.equals(1);
+        check(host.turns.single.cancelled).isFalse();
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        async.flushMicrotasks();
+        // The answer goes to the delegation the voice waits on.
+        check(media.sent.last['content']).equals('Done.');
+        check(media.sent.last['delegation_id']).equals('del-late');
+      });
+    });
+
+    test('is not run again when its answer came before the late one', () {
+      live((async) {
+        promised(async);
+        async.elapse(quiet);
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        async.elapse(const Duration(seconds: 1));
+        delegates('del-late');
+        async.flushMicrotasks();
+
+        check(host.requests).length.equals(1);
+        // Quietly: the voice has said the answer already.
+        check(media.sent.last['type']).equals('session.thinking.append');
+        check(media.sent.last['delegation_id']).equals('del-late');
+      });
+    });
+
+    // The voice hands these over late, with the request still running. In any
+    // language, the chat's model tells what they are.
+    for (final more in ['Thanks', 'No, stop', 'And what is the weather?']) {
+      test('keeps running, and is given "$more"', () {
+        live((async) {
+          promised(async);
+          async.elapse(quiet);
+          says(more);
+          async.elapse(const Duration(seconds: 2));
+          delegates('del-late');
+          async.flushMicrotasks();
+
+          check(host.turns.single.cancelled).isFalse();
+          check(host.requests).length.equals(1);
+          check(host.added).deepEquals([more]);
+          host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+          async.flushMicrotasks();
+          check(media.sent.last['content']).equals('Done.');
+          check(media.sent.last['delegation_id']).equals('del-late');
+        });
+      });
+    }
+
+    test('says so when the words may not have reached it', () {
+      live((async) {
+        host.adds = false;
+        promised(async);
+        async.elapse(quiet);
+        says('No, stop');
+        delegates('del-late');
+        async.flushMicrotasks();
+
+        check(host.turns.single.cancelled).isFalse();
+        check(media.sent.last['type']).equals('session.commentary.append');
+      });
+    });
+
+    test('new words after its answer are a request of their own', () {
+      live((async) {
+        promised(async);
+        async.elapse(quiet);
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        says('And what is the weather?');
+        delegates('del-1');
+        async.flushMicrotasks();
+
+        check(host.added).isEmpty();
+        check(host.requests.last.$1).equals('And what is the weather?');
+      });
+    });
+
+    test('takes no words from minutes ago', () {
+      live((async) {
+        says('Never mind');
+        async.elapse(const Duration(minutes: 6));
+        promised(async);
+        async.elapse(quiet);
+        check(host.requests.single.$1).equals(words);
+      });
+    });
+
+    test('new words in the quiet start it over', () {
+      live((async) {
+        promised(async);
+        async.elapse(const Duration(seconds: 2));
+        says('Thanks');
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).isEmpty();
+      });
+    });
+
+    test('is dropped when the call ends', () {
+      live((async) {
+        promised(async);
+        unawaited(engine.end());
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).isEmpty();
+      });
+    });
+
+    test('goes over with the microphone muted meanwhile', () {
+      live((async) {
+        promised(async);
+        engine.setMuted(true);
+        async.elapse(quiet);
+        check(host.requests).length.equals(1);
+      });
+    });
+
+    test('waits for a paused call to resume', () {
+      live((async) {
+        promised(async);
+        engine.setPaused(true);
+        voiceSays(' One moment.');
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).isEmpty();
+
+        engine.setPaused(false);
+        async.elapse(quiet);
+        check(host.requests.single.$1).equals(words);
+      });
+    });
+
+    test('is the running request\'s while one runs', () {
+      live((async) {
+        says('Plan my day');
+        delegates('del-1');
+        async.elapse(const Duration(seconds: 2));
+        says('How is it going?');
+        async.elapse(const Duration(seconds: 2));
+        voiceSays('One moment.');
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym.');
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).length.equals(1);
+      });
+    });
+
+    test('is not read out of an answer the voice was handed', () {
+      live((async) {
+        says('Plan my day');
+        delegates('del-1');
+        async.flushMicrotasks();
+        host.turns.single.move(
+          DelegatedTurnState.completed,
+          answer: "Gym at 7. I'll check the weather tomorrow.",
+        );
+        async.flushMicrotasks();
+        voiceSays('Gym at 7.');
+        says('Okay');
+        async.elapse(const Duration(seconds: 2));
+        voiceSays("I'll check the weather tomorrow.");
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).length.equals(1);
+      });
     });
   });
 

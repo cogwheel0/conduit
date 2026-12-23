@@ -5,13 +5,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/call_window.dart';
+import 'support/fake_hermes_gateway.dart';
 import 'support/fake_hermes_server.dart';
 import 'support/core.dart';
 
@@ -142,6 +145,19 @@ void main() {
     final ended = await calls.end();
     expect(ended.chatId, chatId);
 
+    // The same words typed ask the same, but for the turns before them.
+    await turns.send(
+      SendTurn(
+        chatId: chatId,
+        text: 'Which way is the tide going',
+        model: agent.id,
+      ),
+    );
+    await _until(() => hermesServer.runRequests.last != asked);
+    Map<String, dynamic> alone(Map<String, dynamic> run) =>
+        {...run}..remove('conversation_history');
+    expect(alone(hermesServer.runRequests.last), alone(asked));
+
     // Hermes turned off: no call with its model.
     await hermes.saveSettings(
       HermesSettingsEdit(
@@ -151,6 +167,101 @@ void main() {
       ),
     );
     expect((await composer.options()).voiceCall, isFalse);
+  });
+
+  // A call's turn is a typed turn with speech around it: the session's agent
+  // answers both with its own tools.
+  test('a call asks a Desktop Gateway what the same words typed ask', () async {
+    final gateway = await FakeHermesGateway.start();
+    addTearDown(gateway.close);
+    gateway.rest['GET /api/sessions/stored-1/messages'] = (_, _) =>
+        (200, {'messages': <Object?>[]});
+    gateway.answers['config.get'] = (_) => {'value': 'medium'};
+    gateway.answers['prompt.submit'] = (params) {
+      final session = params['session_id'] as String;
+      scheduleMicrotask(() {
+        gateway
+          ..event(session, 'message.start', {})
+          ..event(session, 'message.complete', {'text': 'Going out.'})
+          ..event(session, 'session.info', {'running': false});
+      });
+      return {'status': 'streaming'};
+    };
+    await hermes.saveSettings(
+      HermesSettingsEdit(
+        enabled: true,
+        baseUrl: gateway.baseUrl,
+        mode: 'desktop',
+        legacyToken: 'token',
+      ),
+    );
+    final models = ModelsService(runtime.container);
+    ModelSummary? agent;
+    final deadline = DateTime.now().add(const Duration(seconds: 20));
+    while (agent == null && DateTime.now().isBefore(deadline)) {
+      agent = (await models.list()).models
+          .where((m) => m.id.startsWith('hermes:'))
+          .firstOrNull;
+    }
+    await models.select(agent!.id);
+    const chat = 'local:hermes_stored-1';
+    const words = 'Which way is the tide going';
+    final scope = await turns.holdScope(chat);
+    addTearDown(() => turns.releaseScope(chat));
+    List<Map<String, dynamic>> submits() => gateway.paramsOf('prompt.submit');
+
+    final finished = Completer<void>();
+    events.attach('probe', (envelope) {
+      if (envelope.event == ConduitEvents.turnFinished) finished.complete();
+    });
+    await turns.send(SendTurn(chatId: chat, text: words, model: agent.id));
+    await finished.future;
+    events.detach('probe');
+    final typed = submits().single;
+
+    final window = CallWindow(events, calls, speech);
+    addTearDown(() => events.detach('window'));
+    await calls.start(CallStart(chatId: chat, model: agent.id));
+    await window.until(() => window.last?.phase == CallPhase.listening);
+    window.say(window.listens.single.listen, words);
+    await window.until(() => window.listens.length == 2);
+    await calls.end();
+    expect(submits(), [typed, typed]);
+
+    // A realtime call's hand-over says where it came from, and no more.
+    final host = Provider(
+      (ref) => ChatBridgeCallHost(ref, onNotice: (_) {}),
+    );
+    final call = ProviderContainer(
+      parent: scope,
+      overrides: [
+        host.overrideWith((ref) => ChatBridgeCallHost(ref, onNotice: (_) {})),
+      ],
+    );
+    addTearDown(call.dispose);
+    gateway.answers['prompt.submit'] = (_) => {'status': 'streaming'};
+    gateway.answers['session.steer'] = (_) => {'status': 'queued'};
+    await call.read(host).delegate(
+      words,
+      userVoice: const {'call_id': 'call'},
+      spokenContext: 'User: $words',
+    );
+    await _until(() => submits().length == 3);
+    expect(submits().last, {
+      ...typed,
+      'surface': 'voice-live',
+      'voice_context': 'User: $words',
+    });
+
+    // What is said while it runs goes into it.
+    gateway.event('rt-stored-1', 'message.start', {});
+    expect(await call.read(host).addToRunningTurn('Thanks'), isTrue);
+    expect(gateway.paramsOf('session.steer').single['text'], 'Thanks');
+    expect(submits(), hasLength(3));
+    expect(gateway.paramsOf('session.interrupt'), isEmpty);
+    gateway
+      ..event('rt-stored-1', 'message.complete', {'text': 'Going out.'})
+      ..event('rt-stored-1', 'session.info', {'running': false});
   });
 }
 

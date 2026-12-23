@@ -89,6 +89,11 @@ abstract interface class BridgeCallHost {
     String? spokenContext,
   });
 
+  /// Gives the turn running in the chat more of the user's words, to take
+  /// into account as it works; once it has just ended, they follow it. False
+  /// when they may not have reached it.
+  Future<bool> addToRunningTurn(String text);
+
   /// A problem worth telling the user that does not end the call.
   void notice(ChatVoiceModeNotice notice);
 }

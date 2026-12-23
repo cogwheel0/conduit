@@ -208,6 +208,9 @@ final class _Host implements BridgeCallHost {
   }
 
   @override
+  Future<bool> addToRunningTurn(String text) async => false;
+
+  @override
   void notice(ChatVoiceModeNotice notice) => notices.add(notice);
 }
 

@@ -7,6 +7,9 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
+    show HermesSteerUncertain;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesApprovalMeta, kHermesDecisionMeta, kHermesTransport;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -200,6 +203,22 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     _turns.add(chatTurn);
     if (sendFailed) chatTurn.sendFailed();
     return chatTurn;
+  }
+
+  @override
+  Future<bool> addToRunningTurn(String text) async {
+    if (!_inCallChat) return false;
+    try {
+      return await _ref
+          .read(hermesBusyTurnControllerProvider)
+          .submit(
+            action: HermesBusyTurnAction.steer,
+            text: text,
+            localStreaming: _ref.read(isChatStreamingProvider),
+          );
+    } on HermesSteerUncertain {
+      return false;
+    }
   }
 
   @override
