@@ -860,13 +860,7 @@ impl ChannelPane {
     // ── Drawing ─────────────────────────────────────────────────────────
 
     fn typing_line(&self, l: &L10n, t: &ConduitTheme, cx: &App) -> Option<AnyElement> {
-        let names = &self.store.read(cx).typing;
-        let text = match names.as_slice() {
-            [] => return None,
-            [one] => l.desktop_channel_typing_one(one),
-            [a, b] => l.desktop_channel_typing_two(a, b),
-            _ => l.desktop_channel_typing_many(),
-        };
+        let text = model::typing_text(&self.store.read(cx).typing, l)?;
         Some(
             div()
                 .id("channel-typing")
