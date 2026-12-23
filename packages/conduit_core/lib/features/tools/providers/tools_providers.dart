@@ -47,7 +47,7 @@ class ToolsList extends _$ToolsList {
         (cacheOwnership == null ||
             openWebUiCacheOwnershipIsCurrent(ref, cacheOwnership));
     final start = _loads.sinceNow(current: current);
-    final cached = await storage.getLocalTools();
+    final cached = _withoutDeleted(await storage.getLocalTools(), start);
     if (!current()) return const <Tool>[];
     // What the server listed meanwhile is newer than what the device kept.
     if (start.isAnswered) return state.value ?? cached;
@@ -78,11 +78,13 @@ class ToolsList extends _$ToolsList {
   /// Reads the list again. A read already under way is not joined: it may
   /// have asked before the server's list changed. The list that is there, or
   /// on its way, stays when it can't be read. Completes once a list that was
-  /// read is on the device, for the next start without a connection.
-  Future<void> refresh() async {
+  /// read is on the device, for the next start without a connection. Answers
+  /// whether one was read: the list then holds it, or a later one.
+  Future<bool> refresh() async {
     try {
-      await readFromServer();
+      if (await readFromServer() == null) return false;
       await _loads.written;
+      return true;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'refresh-failed',
@@ -90,6 +92,7 @@ class ToolsList extends _$ToolsList {
         error: error,
         stackTrace: stackTrace,
       );
+      return false;
     }
   }
 
@@ -110,18 +113,42 @@ class ToolsList extends _$ToolsList {
     }
   }
 
-  /// Takes tool [id], which the server just deleted, out of the list, also
-  /// when the list can't be read again. A read under way may still list it.
+  /// The tools deleted on the server, each with where the reads stood then.
+  final _deleted = <String, ListLoad>{};
+
+  /// Takes tool [id], which the server just deleted, out of the list and off
+  /// the device, also when the list can't be read again. A read that began
+  /// before may still list it, and gives it up too.
   Future<void> removeDeleted(String id) async {
+    final deletion = _deleted[id] = _loads.sinceNow(current: _sameAccount());
     final tools = state.value;
-    if (tools == null || !tools.any((tool) => tool.id == id)) return;
-    final load = _loads.start(current: _sameAccount());
-    _publish([
-      for (final tool in tools)
-        if (tool.id != id) tool,
-    ], load);
-    load.finish();
+    if (tools != null && tools.any((tool) => tool.id == id)) {
+      state = AsyncData<List<Tool>>(_withoutDeleted(tools, deletion));
+    }
+    final storage = ref.read(optimizedStorageServiceProvider);
+    _save(deletion, () async {
+      final kept = await storage.getLocalTools();
+      if (!kept.any((tool) => tool.id == id) || !deletion.isCurrent) return;
+      await storage.saveLocalTools(_withoutDeleted(kept, deletion));
+    });
     await _loads.written;
+  }
+
+  /// [tools], as [load] read them, without those deleted since it began.
+  List<Tool> _withoutDeleted(List<Tool> tools, ListLoad load) {
+    bool gone(Tool tool) {
+      final deletion = _deleted[tool.id];
+      return deletion != null &&
+          deletion.isCurrent &&
+          !load.isAfter(deletion);
+    }
+
+    return tools.any(gone)
+        ? [
+            for (final tool in tools)
+              if (!gone(tool)) tool,
+          ]
+        : tools;
   }
 
   /// Whether the account signed in now still is, asked later.
@@ -154,23 +181,24 @@ class ToolsList extends _$ToolsList {
     return tools;
   }
 
-  void _publish(List<Tool> tools, ListLoad load) {
+  void _publish(List<Tool> read, ListLoad load) {
+    final tools = _withoutDeleted(read, load);
     load.gotResult();
     state = AsyncData<List<Tool>>(tools);
     final storage = ref.read(optimizedStorageServiceProvider);
-    unawaited(
-      load
-          .write(() => storage.saveLocalTools(tools), unlessSuperseded: true)
-          .onError((error, stackTrace) {
-            DebugLogger.error(
-              'save-failed',
-              scope: 'tools',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }),
-    );
+    _save(load, () => storage.saveLocalTools(tools));
   }
+
+  void _save(ListLoad load, Future<void> Function() save) => unawaited(
+    load.write(save, unlessSuperseded: true).onError((error, stackTrace) {
+      DebugLogger.error(
+        'save-failed',
+        scope: 'tools',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }),
+  );
 
   OpenWebUiCacheOwnershipSnapshot? _captureOwnership(ToolsService service) {
     return captureOpenWebUiCacheOwnership(

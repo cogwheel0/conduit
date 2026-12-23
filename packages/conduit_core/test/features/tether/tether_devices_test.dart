@@ -65,8 +65,10 @@ final class _Tools extends ToolsList {
   Future<List<Tool>> build() async => const <Tool>[];
 
   @override
-  Future<void> refresh() async =>
-      state = const AsyncData<List<Tool>>(<Tool>[_offeredTool]);
+  Future<bool> refresh() async {
+    state = const AsyncData<List<Tool>>(<Tool>[_offeredTool]);
+    return true;
+  }
 }
 
 final class _Hermes extends HermesConfigController {
@@ -194,7 +196,7 @@ final class _Storage implements OptimizedStorageService {
 
   @override
   Future<List<Tool>> getLocalTools() async =>
-      await toolCacheReads?.ask() ?? const <Tool>[];
+      await toolCacheReads?.ask() ?? savedTools ?? const <Tool>[];
 
   @override
   Future<void> saveLocalTools(List<Tool> tools) async {
@@ -953,6 +955,53 @@ void main() {
       await pumpEventQueue();
       check(shown().value).isNotNull().isEmpty();
       check(storage.savedTools).isNotNull().isEmpty();
+    });
+
+    for (final (name, kept) in [
+      ('kept on the device', true),
+      ('only a read under way lists', false),
+    ]) {
+      test('a tool $name stays away when deleted before the list is there',
+          () async {
+        await open(holdCache: true);
+        final cache = storage.toolCacheReads!;
+        await cache.askedFor(1);
+        if (!kept) {
+          cache.asked[0].complete(const []);
+          await tools.reads.askedFor(1);
+        }
+        final removed = list().removeDeleted(_offeredTool.id);
+        await cache.askedFor(2);
+        cache.asked[1].complete(kept ? const [_offeredTool] : const []);
+        await removed;
+        if (kept) {
+          check(storage.savedTools).isNotNull().isEmpty();
+          cache.asked[0].complete(const [_offeredTool]);
+          await tools.reads.askedFor(1);
+          fail(0);
+        } else {
+          answer(0, const [_offeredTool]);
+        }
+        await pumpEventQueue();
+
+        check(shown().value ?? const <Tool>[]).isEmpty();
+        check(storage.savedTools).isNotNull().isEmpty();
+      });
+    }
+
+    test('a tool made again under a deleted one\'s id is listed', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const [_offeredTool]);
+      await container.read(toolsListProvider.future);
+      await list().removeDeleted(_offeredTool.id);
+      final again = list().refresh();
+      await tools.reads.askedFor(2);
+      answer(1, const [_offeredTool]);
+      await again;
+
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+      check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
     });
 
     test('but with nothing to show, a list that fails says so', () async {

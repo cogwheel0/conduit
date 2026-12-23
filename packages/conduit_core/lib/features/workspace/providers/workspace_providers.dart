@@ -1007,6 +1007,7 @@ class WorkspaceTools extends _$WorkspaceTools {
         ]);
       }
       await ref.read(toolsListProvider.notifier).removeDeleted(id);
+      session.ensureCurrent(ref);
       await refresh();
     } catch (error, stackTrace) {
       if (session.isCurrent(ref)) {
@@ -1154,8 +1155,10 @@ class WorkspaceTools extends _$WorkspaceTools {
   Future<void> _reconcileChatConsumers() async {
     final session = WorkspaceSessionIdentity.read(ref);
     try {
-      final tools = await ref.read(toolsListProvider.notifier).readFromServer();
-      if (tools == null || !session.isCurrent(ref)) return;
+      final read = await ref.read(toolsListProvider.notifier).refresh();
+      if (!read || !session.isCurrent(ref)) return;
+      // Not this read's own answer: a newer one may have come first.
+      final tools = ref.read(toolsListProvider).value ?? const [];
       final available = {for (final tool in tools) tool.id};
       final selected = ref.read(selectedToolIdsProvider);
       // `direct_server:` selections resolve to MCP / direct-server tools that

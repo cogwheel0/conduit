@@ -11,12 +11,14 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/tools_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
+import 'package:conduit_core/features/workspace/providers/workspace_session.dart';
 import 'package:conduit/features/workspace/providers/workspace_providers.dart';
 
 void main() {
@@ -366,6 +368,66 @@ void main() {
     check(container.read(selectedToolIdsProvider)).deepEquals(['beta_tool']);
   });
 
+  test('a deletion that outlives its account does nothing to the next one', () async {
+    final api = _WorkspaceToolsApi();
+    final storage = _Storage()..hold = Completer<void>();
+    final container = _toolsContainer(
+      api,
+      cacheTools: const [Tool(id: 'alpha', name: 'Alpha')],
+      storage: storage,
+    );
+    addTearDown(container.dispose);
+    await container.read(workspaceToolsProvider.future);
+    await container.read(toolsListProvider.future);
+    final asked = api.lists;
+
+    final deletion = container
+        .read(workspaceToolsProvider.notifier)
+        .delete('alpha');
+    final refused = check(deletion).throws<WorkspaceSessionChanged>();
+    await pumpEventQueue();
+    container.read(_token.notifier).change();
+    await pumpEventQueue();
+    final rebuilt = api.lists;
+    storage.hold!.complete();
+    await refused;
+
+    check(asked).equals(1);
+    check(api.lists).equals(rebuilt);
+  });
+
+  test('an answer that comes after a newer one deselects by the newer', () async {
+    final api = _WorkspaceToolsApi();
+    final server = _HeldToolsService(api);
+    final container = _toolsContainer(api, server: server);
+    addTearDown(container.dispose);
+    const alpha = Tool(id: 'alpha', name: 'Alpha');
+    const beta = Tool(id: 'beta_tool', name: 'Beta');
+    await container.read(workspaceToolsProvider.future);
+    container.listen(toolsListProvider, (_, _) {});
+    await pumpEventQueue();
+    server.asked[0].complete(const [alpha]);
+    await container.read(toolsListProvider.future);
+    container.read(selectedToolIdsProvider.notifier).set(['alpha']);
+
+    final earlier = container.read(workspaceToolsProvider.notifier).refresh();
+    await pumpEventQueue();
+    // Alpha gives way to beta on the server, and the chat's list is read
+    // again and answers first.
+    final later = container.read(toolsListProvider.notifier).refresh();
+    await pumpEventQueue();
+    server.asked[2].complete(const [beta]);
+    await later;
+    container.read(selectedToolIdsProvider.notifier).set([
+      'alpha',
+      'beta_tool',
+    ]);
+    server.asked[1].complete(const [alpha]);
+    await earlier;
+
+    check(container.read(selectedToolIdsProvider)).deepEquals(['beta_tool']);
+  });
+
   for (final (name, listed) in [
     ('the chat\'s tools', true),
     ('any list', false),
@@ -405,20 +467,34 @@ void main() {
   }
 }
 
+final _token = NotifierProvider<_Token, String>(_Token.new);
+
+/// The session's token, another account's once it changes.
+class _Token extends Notifier<String> {
+  @override
+  String build() => 'token-1';
+  void change() => state = 'token-2';
+}
+
 ProviderContainer _toolsContainer(
   _WorkspaceToolsApi api, {
-  required List<Tool> cacheTools,
+  List<Tool> cacheTools = const [],
   bool unreachable = false,
+  ToolsService? server,
+  _Storage? storage,
 }) {
   return ProviderContainer(
     overrides: [
       reviewerModeProvider.overrideWithValue(false),
       apiServiceProvider.overrideWithValue(api),
       isAuthenticatedProvider2.overrideWithValue(true),
-      optimizedStorageServiceProvider.overrideWithValue(_Storage()),
-      toolsListProvider.overrideWith(
-        () => _FakeToolsList(cacheTools, unreachable: unreachable),
-      ),
+      optimizedStorageServiceProvider.overrideWithValue(storage ?? _Storage()),
+      if (server != null)
+        toolsServiceProvider.overrideWithValue(server)
+      else
+        toolsListProvider.overrideWith(
+          () => _FakeToolsList(cacheTools, unreachable: unreachable),
+        ),
       activeServerProvider.overrideWith(
         (ref) => const ServerConfig(
           id: 'workspace-server',
@@ -434,7 +510,7 @@ ProviderContainer _toolsContainer(
           role: 'user',
         ),
       ),
-      authTokenProvider3.overrideWithValue('token-1'),
+      authTokenProvider3.overrideWith((ref) => ref.watch(_token)),
     ],
   );
 }
@@ -803,14 +879,17 @@ class _WorkspaceToolsApi extends ApiService {
 
   final deleted = <String>[];
   bool listFails = false;
+  int lists = 0;
   List<WorkspaceToolSummary> remaining = const [
     WorkspaceToolSummary(id: 'alpha', name: 'Alpha', userId: 'u'),
     WorkspaceToolSummary(id: 'beta_tool', name: 'Beta', userId: 'u'),
   ];
 
   @override
-  Future<List<WorkspaceToolSummary>> getWorkspaceTools() async =>
-      listFails ? throw StateError('unreachable') : remaining;
+  Future<List<WorkspaceToolSummary>> getWorkspaceTools() async {
+    lists++;
+    return listFails ? throw StateError('unreachable') : remaining;
+  }
 
   @override
   Future<void> deleteTool(String toolId) async {
@@ -818,7 +897,29 @@ class _WorkspaceToolsApi extends ApiService {
   }
 }
 
+/// The chat's tools, each reading of them answered when a test says.
+class _HeldToolsService extends ToolsService {
+  _HeldToolsService(super.api);
+
+  final asked = <Completer<List<Tool>>>[];
+
+  @override
+  Future<List<Tool>> getTools() {
+    asked.add(Completer<List<Tool>>());
+    return asked.last.future;
+  }
+}
+
 class _Storage implements OptimizedStorageService {
+  /// Holds what is asked of the device, once set.
+  Completer<void>? hold;
+
+  @override
+  Future<List<Tool>> getLocalTools() async {
+    await hold?.future;
+    return const [];
+  }
+
   @override
   Future<void> saveLocalTools(List<Tool> tools) async {}
 
@@ -836,9 +937,9 @@ class _FakeToolsList extends ToolsList {
   Future<List<Tool>> build() async => _tools;
 
   @override
-  Future<List<Tool>?> readFromServer() async {
-    if (unreachable) throw StateError('unreachable');
+  Future<bool> refresh() async {
+    if (unreachable) return false;
     state = AsyncData(_tools);
-    return _tools;
+    return true;
   }
 }

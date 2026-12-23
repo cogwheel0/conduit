@@ -189,7 +189,13 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
 
   Future<void> deleteTool(String toolId) async {
     _traceApi('Deleting tool: $toolId');
-    await _dio.delete('/api/v1/tools/id/${Uri.encodeComponent(toolId)}/delete');
+    final response = await _dio.delete(
+      '/api/v1/tools/id/${Uri.encodeComponent(toolId)}/delete',
+    );
+    // False, or a proxy's own page: the tool is still there.
+    if (response.data != true) {
+      throw StateError('Failed to delete tool: $toolId');
+    }
   }
 
   Future<Map<String, dynamic>> getToolValves(String toolId) async {

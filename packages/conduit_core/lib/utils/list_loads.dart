@@ -92,6 +92,9 @@ final class ListLoad {
     _loads._results++;
   }
 
+  /// Whether this read started after [other], or after [other] was taken.
+  bool isAfter(ListLoad other) => _number > other._number;
+
   /// A read has had a result since this one began, also one that started
   /// before it.
   bool get isAnswered => _loads._results != _resultsBefore;

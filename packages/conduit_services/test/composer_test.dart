@@ -83,13 +83,18 @@ void main() {
       expect(heard, times);
     }
 
+    // A deleted tool: a window lets go of one it had picked.
+    tools.clear();
+    await pumpEventQueue();
+    expect(heard, 3);
+
     // A window that asked while the list could not be read has no tools.
     tools.lose();
     await pumpEventQueue();
-    expect(heard, 2);
+    expect(heard, 3);
     tools.read(needed: false);
     await pumpEventQueue();
-    expect(heard, 3);
+    expect(heard, 4);
   });
 
   test('windows hear that the tools could be read after all', () async {
@@ -1063,6 +1068,8 @@ final class _Tools extends ToolsList {
   }
 
   void read({required bool needed}) => state = AsyncData(_list(needed: needed));
+
+  void clear() => state = const AsyncData([]);
 
   void lose() => state = AsyncError(StateError('unreachable'), StackTrace.empty);
 }
