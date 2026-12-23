@@ -141,7 +141,9 @@ Open the function's gear icon in **Admin Panel → Functions**.
 
 There is also a fixed limit, so that a burst can't exhaust your server: at most
 1000 notifications wait at once in each Open WebUI process. (One channel
-message, or one reply to several devices, counts as one.) At the limit the next
+message, or one reply to several devices, counts as one.) It works like this
+from version 1.5.2 of the function; before, everything shared it alike. At the
+limit the next
 reply, channel message or calendar alert is dropped, and the function logs
 `conduit push: too many notifications in flight, dropped one`. Scheduled tasks
 may take only half of it, and go to each person one run at a time; a task whose
@@ -201,8 +203,10 @@ recover. The values are:
 | `rate_limited` | The endpoint answered 429, and kept doing so for a minute (10 seconds for a test) or asked for a longer wait than that. |
 | `server_error`, `too_large`, `rejected` | The endpoint answered 5xx, 413 or another 4xx. Notifications are best effort and these aren't retried. |
 
-For an hour after a device's test, its status stays the one the test ended
-with; what happens to other notifications isn't recorded over it.
+The minute of trying again needs version 1.5.2 or newer; older ones drop a push
+answered 429 at once. From the same version on, a device's status stays the one
+its test ended with for an hour after that test; what happens to other
+notifications isn't recorded over it.
 
 If nothing arrives at all, check that the function is switched on and that its
 id is `conduit_push`.
