@@ -133,10 +133,12 @@ jobs:
       # openwebui-src/ and hermes-src/ are reference sources, a few hundred
       # MB that no step reads. They fetch while Flutter installs.
       - parallel:
+          # The Flutter SDK is cached nowhere: the 1.7 GB copy saved about 10
+          # seconds on Linux, and GitHub keeps 10 GB for the whole repository.
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       # One `pub get` at the workspace root resolves every member.
@@ -226,36 +228,42 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
-          # `basic` is the action's MIT-licensed cache provider; the default
-          # one is a proprietary component under separate terms of use.
-          # Caches are written from main only, and read everywhere.
+          # Its own cache holds all of ~/.gradle/caches under a key with no
+          # fallback; the step below keeps a smaller one.
           - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6
             with:
-              cache-provider: basic
+              cache-disabled: true
           - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with:
               go-version-file: native/tailscale/go.mod
               cache-dependency-path: native/tailscale/go.sum
-      # Gradle's build cache lets the builds below (--build-cache) reuse the
-      # plugin and Kotlin compiles, R8 and lint from main. The basic provider
-      # never replaces a saved entry, so the copy it restores would stay as
-      # it was when the build files last changed; this entry carries the
-      # build cache instead. It is keyed on what those tasks read, hashed
-      # before pub get writes local.properties, and saved from main only.
-      - name: Gradle build cache key
-        id: build-cache-key
+      # Gradle's downloads and its build cache, which lets the builds below
+      # (--build-cache) reuse the plugin and Kotlin compiles, R8 and lint from
+      # main. Left out: transforms, 1.4 GB that Gradle unpacks again from the
+      # downloads in about half a minute, and Gradle itself, a 5 second
+      # download. Keyed on the build files, so an app source change adds no
+      # copy; hashed before pub get writes local.properties. A change to them
+      # starts from main's last entry. Main itself starts afresh with each
+      # Flutter release, or the entry would only grow.
+      - name: Gradle cache key
+        id: gradle-cache-key
         run: |
           flutter_version=$(flutter --version --machine | jq -r .frameworkVersion)
-          echo "key=gradle-build-cache-$flutter_version-${{ hashFiles('android/**', 'pubspec.lock', 'third_party/**/android/**') }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: build-cache
+          echo "prefix=gradle-home-$flutter_version-" >> "$GITHUB_OUTPUT"
+      - name: Restore the Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.gradle/caches/build-cache-1
-          key: ${{ steps.build-cache-key.outputs.key }}
-          restore-keys: gradle-build-cache-
+          path: |
+            ~/.gradle/caches/*/*
+            !~/.gradle/caches/*/transforms
+          key: ${{ steps.gradle-cache-key.outputs.prefix }}${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock', 'third_party/**/android/**/*.gradle*') }}
+          restore-keys: |
+            ${{ steps.gradle-cache-key.outputs.prefix }}
+            ${{ github.event_name == 'pull_request' && 'gradle-home-' || '' }}
       # The Android jars Robolectric runs the tests on, in the local Maven
       # folder Gradle reads them from. They never change for a given version,
       # so their entry depends on nothing else. Maven Central can refuse a
@@ -325,11 +333,13 @@ jobs:
           fi
           ./gradlew --build-cache --parallel :app:testDebugUnitTest :app:assembleRelease \
             -Ptarget-platform=android-arm64 -PconduitPushVariant=foss
-      - if: github.event_name == 'push' && steps.build-cache.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.gradle/caches/build-cache-1
-          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+          path: |
+            ~/.gradle/caches/*/*
+            !~/.gradle/caches/*/transforms
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   # Each workspace member analyzes and tests from its own directory, which
   # is what proves the pub workspace actually works per package. They share
@@ -349,7 +359,7 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
@@ -474,8 +484,6 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
@@ -525,7 +533,7 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
@@ -576,8 +584,6 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
@@ -630,7 +636,7 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - run: flutter pub get
@@ -657,7 +663,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: true
+          pub-cache: true
       # These scripts import only dart:convert and dart:io, so they need no
       # pub get, submodules or build hooks.
       - name: Verify ARB descriptions
@@ -690,7 +696,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: true
+          pub-cache: true
       # pub get resolves path dependencies under these two submodules.
       - name: Fetch third_party submodules
         run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
