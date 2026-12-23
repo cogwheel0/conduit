@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
@@ -8,6 +10,7 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -61,10 +64,16 @@ class _Api extends ApiService {
         workerManager: WorkerManager(),
       );
 
+  /// While set, the settings a send prepares with are on their way.
+  Completer<void>? holdSettings;
+
   @override
   Future<Map<String, dynamic>> getUserSettings({
     ApiAuthSnapshot? authSnapshot,
-  }) async => const {};
+  }) async {
+    await holdSettings?.future;
+    return const {};
+  }
 }
 
 class _UnreadableTools extends SelectedToolIds {
@@ -186,4 +195,76 @@ void main() {
       check(container.read(chatMessagesProvider)).deepEquals(before);
     });
   }
+
+  // Held off while the answer it would bring back is being replaced.
+  test('a newer list that comes while a regeneration prepares is taken with '
+      'the next change once that fails', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.chatsDao.mergeServerChat(server: _copy(10, ['Robin?', 'robin']));
+    final api = _Api()..holdSettings = Completer<void>();
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        reviewerModeProvider.overrideWithValue(false),
+        currentUserProvider2.overrideWithValue(
+          const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
+        ),
+        apiServiceProvider.overrideWithValue(api),
+        socketServiceProvider.overrideWithValue(null),
+        selectedModelProvider.overrideWithValue(
+          const Model(id: 'model-0', name: 'Model 0'),
+        ),
+        selectedToolIdsProvider.overrideWith(_UnreadableTools.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(chatMessagesProvider, (_, _) {});
+    final chat = container.read(activeConversationProvider.notifier);
+    String answer() => container.read(chatMessagesProvider).last.content;
+    chat.set(
+      withChatStorageProvenance(
+        assembleConversation(
+          (await db.chatsDao.getChat('c1'))!,
+          await db.messagesDao.getForChat('c1'),
+        ),
+        ChatStorageKind.openWebUi,
+      ),
+    );
+    await pumpEventQueue();
+
+    final regenerating = regenerateHistoricalMessageById(container, 'm1');
+    await pumpEventQueue();
+    final open = container.read(activeConversationProvider)!;
+    chat.set(
+      open.copyWith(
+        messages: [
+          open.messages.first,
+          open.messages.last.copyWith(content: 'a robin'),
+        ],
+      ),
+    );
+    check(answer()).equals('robin');
+    api.holdSettings!.complete();
+    await check(regenerating).throws<Object>();
+    check(answer()).equals('robin');
+
+    void markRead(int day) => chat.set(
+      container
+          .read(activeConversationProvider)!
+          .copyWith(lastReadAt: DateTime(2026, 1, day)),
+    );
+    markRead(1);
+    check(answer()).equals('a robin');
+
+    // Taken now: the page goes past it, and it does not come back.
+    await db.chatsDao.mergeServerChat(
+      server: _copy(20, ['Robin?', 'a red robin']),
+    );
+    await pumpEventQueue(times: 100);
+    check(answer()).equals('a red robin');
+    markRead(2);
+    check(answer()).equals('a red robin');
+  });
 }

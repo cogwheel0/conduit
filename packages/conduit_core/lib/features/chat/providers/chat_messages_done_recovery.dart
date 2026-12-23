@@ -715,6 +715,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         isStreaming: true,
       );
     }
+    _heldOffMessages = null;
     _messages = List<ChatMessage>.unmodifiable(reconciled);
     // Stored finished, with the error, so the chat opens on it with Retry,
     // and the server's copy is given what streamed here when it has less.

@@ -265,16 +265,21 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           // A change beside the messages (its read date, title or tasks)
           // carries the same list on, which may be older than what the page
           // took from the store since: equal only when it is that very list.
-          if (!_isResumeStreamingActive &&
-              previous?.messages != next?.messages &&
-              _shouldAdoptServerMessages(serverMessages)) {
-            _adoptServerMessages(
-              serverMessages,
-              source: 'active conversation update',
-            );
-          } else {
-            _recheckEarlierAnswers();
+          // One held off when it came is offered again.
+          final offered =
+              previous?.messages != serverMessages ||
+              _heldOffMessages == serverMessages;
+          if (offered && _shouldAdoptServerMessages(serverMessages)) {
+            _heldOffMessages = serverMessages;
+            if (!_isResumeStreamingActive) {
+              _adoptServerMessages(
+                serverMessages,
+                source: 'active conversation update',
+              );
+              return;
+            }
           }
+          _recheckEarlierAnswers();
           return;
         }
 
@@ -607,6 +612,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           },
         );
   }
+
+  /// The open chat's list the page last held off, while an answer was being
+  /// written or replaced here. Null once the page takes any newer copy.
+  List<ChatMessage>? _heldOffMessages;
 
   /// The answer Continue Response is marking to go on, until its stream
   /// attaches ([holdContinuation]).

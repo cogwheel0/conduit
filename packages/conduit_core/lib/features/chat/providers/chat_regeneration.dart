@@ -800,11 +800,10 @@ Future<void> regenerateEditedHermesUserMessage(
   );
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
-  final optimisticMessages = List<ChatMessage>.unmodifiable(<ChatMessage>[
-    ...messages.sublist(0, index),
-    edited,
-  ]);
-  notifier.setMessages(optimisticMessages);
+  notifier.setMessages([...messages.sublist(0, index), edited]);
+  // As the page keeps them: with the replies of runs it still holds.
+  final optimisticMessages = ref.read(chatMessagesProvider)
+      as List<ChatMessage>;
   try {
     await regenerateMessage(
       ref,
