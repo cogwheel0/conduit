@@ -12,6 +12,5 @@
     }
   ],
   "artifacts": [],
-  "streaming": false,
-  "retryWithoutEffort": false
+  "streaming": false
 }

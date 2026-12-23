@@ -277,6 +277,10 @@ abstract class TurnStarted with _$TurnStarted {
     /// time under their own ids (their `turn.delta` and `turn.blocks` name
     /// them). Empty for an ordinary turn.
     @Default(<String>[]) List<String> companionIds,
+
+    /// The answers of these already over, told to a window that comes while
+    /// the others are still written: it did not wait for them.
+    @Default(<String>[]) List<String> over,
   }) = _TurnStarted;
 
   factory TurnStarted.fromJson(Map<String, dynamic> json) =>

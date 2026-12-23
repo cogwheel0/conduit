@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-6602bc65a36f"
+public let protocolVersion = "wire-03aa9e83eb78"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14238,8 +14238,6 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var streaming: Bool
   /// Set when this answer failed.
   public var errorCode: String?
-  /// This answer's own, as [ChatMessageDto.retryWithoutEffort].
-  public var retryWithoutEffort: Bool
 
   public init(
     id: String,
@@ -14254,8 +14252,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     slot: Int? = nil,
     merged: String? = nil,
     streaming: Bool = false,
-    errorCode: String? = nil,
-    retryWithoutEffort: Bool = false
+    errorCode: String? = nil
   ) {
     self.id = id
     self.content = content
@@ -14270,7 +14267,6 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.merged = merged
     self.streaming = streaming
     self.errorCode = errorCode
-    self.retryWithoutEffort = retryWithoutEffort
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14287,7 +14283,6 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     case merged
     case streaming
     case errorCode
-    case retryWithoutEffort
   }
 
   public init(from decoder: Decoder) throws {
@@ -14305,7 +14300,6 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.merged = try container.decodeIfPresent(String.self, forKey: .merged)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
-    self.retryWithoutEffort = try container.decodeIfPresent(Bool.self, forKey: .retryWithoutEffort) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14323,7 +14317,6 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.merged, forKey: .merged)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
-    try container.encode(self.retryWithoutEffort, forKey: .retryWithoutEffort)
   }
 }
 
@@ -44779,17 +44772,22 @@ public struct TurnStarted: Codable, Equatable, Sendable {
   /// time under their own ids (their `turn.delta` and `turn.blocks` name
   /// them). Empty for an ordinary turn.
   public var companionIds: [String]
+  /// The answers of these already over, told to a window that comes while
+  /// the others are still written: it did not wait for them.
+  public var over: [String]
 
   public init(
     chatId: String,
     messageId: String,
     model: String,
-    companionIds: [String] = []
+    companionIds: [String] = [],
+    over: [String] = []
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.model = model
     self.companionIds = companionIds
+    self.over = over
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -44797,6 +44795,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     case messageId
     case model
     case companionIds
+    case over
   }
 
   public init(from decoder: Decoder) throws {
@@ -44805,6 +44804,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     self.messageId = try container.decode(String.self, forKey: .messageId)
     self.model = try container.decode(String.self, forKey: .model)
     self.companionIds = try container.decodeIfPresent([String].self, forKey: .companionIds) ?? []
+    self.over = try container.decodeIfPresent([String].self, forKey: .over) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44813,6 +44813,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.model, forKey: .model)
     try container.encode(self.companionIds, forKey: .companionIds)
+    try container.encode(self.over, forKey: .over)
   }
 }
 

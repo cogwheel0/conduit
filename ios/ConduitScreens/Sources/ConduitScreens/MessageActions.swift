@@ -1,4 +1,3 @@
-import ConduitProtocol
 import CoreText
 import Foundation
 
@@ -270,7 +269,7 @@ public struct BarActions: Equatable, Sendable {
 
   /// The rule's actions for `facts`, laid out as `preferred` says.
   /// `rejectsReasoningEffort`: the core read the answer's error as the
-  /// model refusing the effort sent (`ChatMessageDto.refusedEffort`).
+  /// model refusing the effort sent (`ChatMessageDto.retryWithoutEffort`).
   public static func choose(
     _ facts: FooterFacts, preferred: [String]?, rejectsReasoningEffort: Bool = false
   ) -> BarActions {
@@ -280,15 +279,6 @@ public struct BarActions: Equatable, Sendable {
       ids.compactMap { id in states.first { $0.action.rawValue == id } }
     }
     return BarActions(inline: pick(layout.inline), more: pick(layout.more))
-  }
-}
-
-extension ChatMessageDto {
-  /// Whether the answer drawn (`version`, or the message itself) failed on
-  /// the reasoning effort it was sent, as the core read it.
-  func refusedEffort(version: Int?) -> Bool {
-    guard let version, versions.indices.contains(version) else { return retryWithoutEffort }
-    return versions[version].retryWithoutEffort
   }
 }
 

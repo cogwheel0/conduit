@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-6602bc65a36f";
+pub const PROTOCOL_VERSION: &str = "wire-03aa9e83eb78";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6213,9 +6213,6 @@ pub struct ChatMessageVersionDto {
     /// Set when this answer failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
-    /// This answer's own, as `ChatMessageDto.retryWithoutEffort`.
-    #[serde(default)]
-    pub retry_without_effort: bool,
 }
 
 /// Reply to `chats.get`: one conversation with its transcript.
@@ -18859,6 +18856,10 @@ pub struct TurnStarted {
     /// them). Empty for an ordinary turn.
     #[serde(default)]
     pub companion_ids: Vec<String>,
+    /// The answers of these already over, told to a window that comes while
+    /// the others are still written: it did not wait for them.
+    #[serde(default)]
+    pub over: Vec<String>,
 }
 
 /// What a session that asked for `ConduitFeatures.turnDeltaAppend` is sent

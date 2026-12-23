@@ -1220,7 +1220,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a",
   "messageId": "msg-assistant-1",
   "model": "gpt-4o",
-  "companionIds": []
+  "companionIds": [],
+  "over": []
 }''',
 
   'turnDelta': r'''
@@ -6956,8 +6957,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "artifacts": [],
-  "streaming": false,
-  "retryWithoutEffort": false
+  "streaming": false
 }''',
 
   'messageBlockText': r'''
@@ -10437,8 +10437,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "blocks": [],
       "artifacts": [],
       "slot": 1,
-      "streaming": true,
-      "retryWithoutEffort": false
+      "streaming": true
     }
   ],
   "sources": [],
@@ -10504,8 +10503,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "slot": 1,
   "merged": "Merged.",
   "streaming": false,
-  "errorCode": "rpc.serverError",
-  "retryWithoutEffort": false
+  "errorCode": "rpc.serverError"
 }''',
 
   'chatAbilities': r'''
@@ -11130,7 +11128,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "model": "fake-model",
   "companionIds": [
     "msg-b1"
-  ]
+  ],
+  "over": []
 }''',
 
   'handoffRequest': r'''

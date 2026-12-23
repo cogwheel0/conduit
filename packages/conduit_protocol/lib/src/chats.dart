@@ -466,9 +466,6 @@ abstract class ChatMessageVersionDto with _$ChatMessageVersionDto {
 
     /// Set when this answer failed.
     String? errorCode,
-
-    /// This answer's own, as [ChatMessageDto.retryWithoutEffort].
-    @Default(false) bool retryWithoutEffort,
   }) = _ChatMessageVersionDto;
 
   factory ChatMessageVersionDto.fromJson(Map<String, dynamic> json) =>

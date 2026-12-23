@@ -64,9 +64,29 @@ fn a_first_column_that_ended_before_the_chat_opened_is_not_told(cx: &mut TestApp
     let (store, _) = open(&daemon, "c1", cx);
     let told = told(&store, cx);
     store.update(cx, |s, cx| {
-        s.on_event(&turn_started("a1", &["b1"]), cx);
+        let mut started = turn_started("a1", &["b1"]);
+        if let Event::TurnStarted(e) = &mut started {
+            e.over = vec!["a1".into()];
+        }
+        s.on_event(&started, cx);
         s.on_event(&completed_turn("a1"), cx);
     });
     cx.run_until_parked();
     assert!(told.borrow().is_empty(), "{:?}", told.borrow());
+}
+
+/// A window that watched the chat as another started the comparison waits for
+/// its first answer, as for any: Auto-Copy and Auto-Playback go by it.
+#[gpui_kit::test]
+fn a_window_that_watched_is_told_of_the_first_column(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
+    let (store, _) = open(&daemon, "c1", cx);
+    let told = told(&store, cx);
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a1", &["b1"]), cx);
+        s.on_event(&completed_turn("a1"), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(*told.borrow(), ["a1"]);
 }

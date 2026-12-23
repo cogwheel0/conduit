@@ -125,10 +125,6 @@ void main() {
     return chat;
   }
 
-  Map<String, dynamic> serverMessagesOf(Map<String, dynamic> chat) =>
-      (chat['history'] as Map<String, dynamic>)['messages']
-          as Map<String, dynamic>;
-
   /// The next save of a chat on the server, once the edit's push lands.
   Future<String> nextSave() =>
       (owui.chats.chatSaved = Completer<String>()).future;
@@ -403,32 +399,6 @@ void main() {
       ),
     );
     expect((serverMessages()['glaze-a'] as Map)['content'], 'A day.');
-  });
-
-  test('Retry Without Reasoning Effort is told for the answer whose own error '
-      'was the effort, an earlier version too', () async {
-    await signIn();
-    final chat = await answeredChat(pull: false);
-    chat['params'] = <String, dynamic>{'reasoning_effort': 'high'};
-    final messages = serverMessagesOf(chat);
-    (messages['glaze-q'] as Map)['childrenIds'] = <String>['old', 'glaze-a'];
-    messages['old'] = <String, dynamic>{
-      ...messages['glaze-a'] as Map<String, dynamic>,
-      'id': 'old',
-      'content': '',
-      'error': <String, dynamic>{
-        'content': 'Unsupported parameter: reasoning_effort',
-      },
-    };
-    await runtime.container
-        .read(syncEngineProvider.notifier)
-        .pullChatNow(chatId);
-
-    final answer = (await chats.get(chatId))!.messages.last;
-    expect(answer.id, 'glaze-a');
-    expect(answer.retryWithoutEffort, isFalse);
-    expect(answer.versions.single.id, 'old');
-    expect(answer.versions.single.retryWithoutEffort, isTrue);
   });
 
   test('Duplicate stores the server\'s clone of the chat here', () async {

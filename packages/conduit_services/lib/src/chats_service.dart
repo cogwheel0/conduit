@@ -3439,14 +3439,7 @@ final class ChatsService {
           ?.whereType<String>(),
     };
     final merged = message.mergedResponse?.content.trim();
-    bool refusesEffort(
-      core.ChatMessageError? error,
-      String content,
-      String? model,
-    ) =>
-        assistant &&
-        _effortRefused(error, content, models[model], conversation);
-    final retry = refusesEffort(message.error, message.content, message.model);
+    final retry = _retryWithoutEffort(message, conversation, models);
     final mergeableIds = !compared
         ? const <String>[]
         : [
@@ -3497,11 +3490,6 @@ final class ChatsService {
             errorCode: version.error == null
                 ? null
                 : ConduitErrorCodes.serverError,
-            retryWithoutEffort: refusesEffort(
-              version.error,
-              version.content,
-              version.model ?? message.model,
-            ),
           ),
       ],
       sources: chatSourceDtos([...message.sources, ...carriedHere]),
@@ -3547,6 +3535,29 @@ final class ChatsService {
       queued: assistant ? queued : null,
       held: message.isHeldByServer,
     );
+  }
+
+  /// Whether [message], a failed answer of [conversation], was refused over
+  /// the reasoning effort the chat or the picker sent (the core's
+  /// [isReasoningEffortRejection], as a phone's footer asks it).
+  bool _retryWithoutEffort(
+    core.ChatMessage message,
+    Conversation? conversation,
+    Map<String, Model> models,
+  ) {
+    if (message.role != 'assistant' || conversation == null) return false;
+    final error = message.error?.content;
+    final content = message.content;
+    if (error == null && !assistantContentLooksLikeError(content)) return false;
+    try {
+      return isReasoningEffortRejection(
+        _ConversationReader(_container, conversation),
+        errorText: '${error ?? ''}\n$content',
+        retryModel: models[message.model],
+      );
+    } on Object {
+      return false;
+    }
   }
 }
 

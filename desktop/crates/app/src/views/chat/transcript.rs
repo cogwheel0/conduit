@@ -3079,6 +3079,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -3121,7 +3122,6 @@ mod tests {
             merged: None,
             streaming: false,
             error_code: None,
-            retry_without_effort: false,
             id: "a1".into(),
             content: "old".into(),
             timestamp_ms: 1,
@@ -3878,6 +3878,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -4113,6 +4114,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -4353,6 +4355,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),
@@ -4538,6 +4541,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),
@@ -4742,6 +4746,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec!["a1".into(), "b1".into()],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),
@@ -4784,7 +4789,6 @@ mod tests {
             merged: None,
             streaming: false,
             error_code: None,
-            retry_without_effort: false,
             id: "b1".into(),
             content: long.clone(),
             timestamp_ms: 1,
