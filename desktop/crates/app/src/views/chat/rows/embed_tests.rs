@@ -415,7 +415,52 @@ fn embed_keys_follow_the_blocks_that_draw_them() {
     blocks.extend(embeds(&["<p>a</p>", "<p>b</p>"]));
     let ids = super::super::blocks::embed_ids(&blocks);
     assert_eq!(ids.len(), 2);
-    assert!(ids.contains("e1.0") && ids.contains("e1.1"));
+    // An answer's files arrive above what is there: its page stays.
+    blocks.insert(0, empty_block(MessageBlockKind::Files));
+    assert_eq!(super::super::blocks::embed_ids(&blocks), ids);
+}
+
+#[gpui_kit::test]
+fn a_panel_stays_open_when_the_answers_files_arrive_above_it(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let subscribe: Subscribe = Rc::new(|_, _| {});
+    let rpc = daemon.rpc();
+    let store = cx.new(|cx| ChatStore::new(rpc, subscribe, "c1".into(), cx));
+    let host = RowHost {
+        store: store.downgrade(),
+        pane: RowSink::None,
+        server_id: None,
+        composer: None,
+    };
+    let thought = |body: &str| MessageBlockDto {
+        body: Some(body.into()),
+        ..empty_block(MessageBlockKind::Reasoning)
+    };
+    let mut blocks = vec![
+        thought("first"),
+        empty_block(MessageBlockKind::Text),
+        thought("second"),
+    ];
+    let open_ones = |row: &AssistantRow, blocks: &[MessageBlockDto]| -> Vec<bool> {
+        let numbers = super::super::blocks::block_numbers(blocks);
+        let of = blocks.iter().zip(numbers);
+        of.filter(|(b, _)| b.kind == MessageBlockKind::Reasoning)
+            .map(|(_, (i, _))| row.is_open(&format!("x{i}")))
+            .collect()
+    };
+    let row = cx.new(|_| AssistantRow::new(host, RowItem::default(), RowFlags::default()));
+    let (second, _) = super::super::blocks::block_numbers(&blocks)[2];
+    row.update(cx, |r, cx| r.toggle(&format!("x{second}"), cx));
+    assert_eq!(
+        row.read_with(cx, |r, _| open_ones(r, &blocks)),
+        [false, true]
+    );
+
+    blocks.insert(0, empty_block(MessageBlockKind::Files));
+    assert_eq!(
+        row.read_with(cx, |r, _| open_ones(r, &blocks)),
+        [false, true]
+    );
 }
 
 #[gpui_kit::test]

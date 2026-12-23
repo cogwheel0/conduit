@@ -1910,12 +1910,9 @@ impl AssistantRow {
         }
 
         let mut parts: Vec<(bool, AnyElement)> = vec![];
-        let mut ordinals: HashMap<MessageBlockKind, usize> = HashMap::new();
         self.selection_now = None;
-        for (i, block) in item.blocks.iter().enumerate() {
-            let ordinal = ordinals.entry(block.kind).or_default();
-            let n = *ordinal;
-            *ordinal += 1;
+        let numbers = super::blocks::block_numbers(&item.blocks);
+        for (block, (i, n)) in item.blocks.iter().zip(numbers) {
             if let Some(el) = self.render_block(i, n, block, window, cx) {
                 parts.push((is_activity(block.kind), el));
             }

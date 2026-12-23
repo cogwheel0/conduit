@@ -2770,7 +2770,10 @@ mod tests {
         draw(&transcript, cx);
         transcript.update(cx, |t, cx| {
             if let Some(RowView::Assistant(row)) = t.rows.get("a1") {
-                row.update(cx, |r, cx| r.toggle("x0", cx));
+                row.update(cx, |r, cx| {
+                    let (card, _) = crate::views::chat::blocks::block_numbers(&r.item().blocks)[0];
+                    r.toggle(&format!("x{card}"), cx)
+                });
             }
         });
         for _ in 0..20 {

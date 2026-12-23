@@ -213,8 +213,11 @@ bool _isConfigEnabled(Map<String, dynamic> server) {
   );
 }
 
-String normalizeTerminalPath(String value) {
-  var normalized = value.trim().replaceAll('\\', '/');
+/// [value], a path as typed, in the form paths are compared and sent in.
+String normalizeTerminalPath(String value) => _terminalPathOf(value.trim());
+
+String _terminalPathOf(String value) {
+  var normalized = value.replaceAll('\\', '/');
   normalized = normalized.replaceAll(RegExp(r'/+'), '/');
   if (normalized.isEmpty) {
     return '/';
@@ -792,46 +795,42 @@ class TerminalService {
     return entries;
   }
 
+  /// The file at [path] to show: text as text, any other file as its bytes.
+  ///
+  /// Open Terminal's `/files/read` answers for a model: it gives a PDF's text
+  /// instead of its pages, and refuses other binary files but pictures (415).
+  /// `/files/view` has any file as it is.
   Future<TerminalFileReadResult> readFile(
     TerminalServerInfo server,
     String path, {
     required String sessionScopeId,
   }) async {
-    final normalizedPath = normalizeTerminalPath(path);
-    final response = server.isSystem
-        ? await _requestSystem(
-            server,
-            '${server.systemRoot}/${server.systemServerId}/files/read',
-            queryParameters: <String, dynamic>{'path': normalizedPath},
-            responseType: ResponseType.bytes,
-            sessionScopeId: sessionScopeId,
-          )
-        : await _requestDirect(
-            server,
-            '/files/read',
-            queryParameters: <String, dynamic>{'path': normalizedPath},
-            responseType: ResponseType.bytes,
-            sessionScopeId: sessionScopeId,
+    if (!path.toLowerCase().endsWith('.pdf')) {
+      try {
+        final read = await _getFile(server, 'read', path, sessionScopeId);
+        if (!read.contentType.startsWith('application/json')) {
+          return TerminalFileReadResult(
+            fileName: read.name,
+            contentType: read.contentType,
+            bytes: read.bytes,
           );
-
-    final contentType =
-        response.headers.value(Headers.contentTypeHeader)?.toLowerCase() ??
-        'application/octet-stream';
-    final bytes = _coerceBytes(response.data);
-
-    if (contentType.startsWith('application/json')) {
-      final decoded = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-      return TerminalFileReadResult(
-        fileName: p.basename(normalizedPath),
-        contentType: 'text/plain',
-        text: decoded['content']?.toString() ?? '',
-      );
+        }
+        final decoded =
+            jsonDecode(utf8.decode(read.bytes)) as Map<String, dynamic>;
+        return TerminalFileReadResult(
+          fileName: read.name,
+          contentType: 'text/plain',
+          text: decoded['content']?.toString() ?? '',
+        );
+      } on DioException catch (error) {
+        if (error.response?.statusCode != 415) rethrow;
+      }
     }
-
+    final file = await _getFile(server, 'view', path, sessionScopeId);
     return TerminalFileReadResult(
-      fileName: p.basename(normalizedPath),
-      contentType: contentType,
-      bytes: bytes,
+      fileName: file.name,
+      contentType: file.contentType,
+      bytes: file.bytes,
     );
   }
 
@@ -840,36 +839,51 @@ class TerminalService {
     String path, {
     required String sessionScopeId,
   }) async {
-    final normalizedPath = normalizeTerminalPath(path);
+    final file = await _getFile(server, 'view', path, sessionScopeId);
+    final fileNameMatch = RegExp(r'filename="?([^"]+)"?')
+        .firstMatch(file.disposition);
+    return TerminalDownloadedFile(
+      fileName: fileNameMatch?.group(1) ?? file.name,
+      contentType: file.contentType,
+      bytes: file.bytes,
+    );
+  }
+
+  Future<
+    ({String name, String contentType, String disposition, Uint8List bytes})
+  >
+  _getFile(
+    TerminalServerInfo server,
+    String route,
+    String path,
+    String sessionScopeId,
+  ) async {
+    // As a listing or a tool names it, not as typed: a space at either end
+    // is part of the name.
+    final filePath = _terminalPathOf(path);
+    final query = <String, dynamic>{'path': filePath};
     final response = server.isSystem
         ? await _requestSystem(
             server,
-            '${server.systemRoot}/${server.systemServerId}/files/view',
-            queryParameters: <String, dynamic>{'path': normalizedPath},
+            '${server.systemRoot}/${server.systemServerId}/files/$route',
+            queryParameters: query,
             responseType: ResponseType.bytes,
             sessionScopeId: sessionScopeId,
           )
         : await _requestDirect(
             server,
-            '/files/view',
-            queryParameters: <String, dynamic>{'path': normalizedPath},
+            '/files/$route',
+            queryParameters: query,
             responseType: ResponseType.bytes,
             sessionScopeId: sessionScopeId,
           );
-
-    final bytes = _coerceBytes(response.data);
-    final contentType =
-        response.headers.value(Headers.contentTypeHeader)?.toLowerCase() ??
-        'application/octet-stream';
-    final disposition = response.headers.value('content-disposition') ?? '';
-    final fileNameMatch = RegExp(r'filename="?([^"]+)"?')
-        .firstMatch(disposition);
-    final fileName = fileNameMatch?.group(1) ?? p.basename(normalizedPath);
-
-    return TerminalDownloadedFile(
-      fileName: fileName,
-      contentType: contentType,
-      bytes: bytes,
+    return (
+      name: p.basename(filePath),
+      contentType:
+          response.headers.value(Headers.contentTypeHeader)?.toLowerCase() ??
+          'application/octet-stream',
+      disposition: response.headers.value('content-disposition') ?? '',
+      bytes: _coerceBytes(response.data),
     );
   }
 

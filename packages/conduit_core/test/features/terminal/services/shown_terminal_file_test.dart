@@ -24,8 +24,27 @@ void main() {
     http.listen((request) async {
       final path = request.uri.path;
       final Object? body;
-      if (path.endsWith('/files/read')) {
+      if (path.contains('/files/')) {
+        // As Open Terminal 0.19 answers: `read` gives a PDF's text and
+        // refuses other binary files but pictures, `view` any as it is.
         reads.add(request);
+        final file = request.uri.queryParameters['path']!;
+        final kind = switch (file.split('.').last) {
+          'pdf' => ContentType('application', 'pdf'),
+          'mp4' => ContentType('video', 'mp4'),
+          'png' => ContentType('image', 'png'),
+          _ => null,
+        };
+        final view = path.endsWith('/view');
+        if (view || kind?.primaryType == 'image') {
+          request.response.headers.contentType = kind;
+          request.response.add(utf8.encode('bytes of $file'));
+          return request.response.close();
+        }
+        if (kind?.primaryType == 'video') {
+          request.response.statusCode = HttpStatus.unsupportedMediaType;
+          return request.response.close();
+        }
         body = {'content': 'High water 06:12'};
       } else if (path == '/api/v1/machines/') {
         body = [
@@ -109,6 +128,8 @@ void main() {
       '/home/demo/tides.txt?path=/etc/hosts&x=1#y',
       '/home/demo/ti\ndes.txt',
       '/home/demo/%2e%2e/tides.txt',
+      // A name may begin or end with a space.
+      '/home/demo/tides.txt ',
     ];
     final box = (await find('box'))!;
     for (final path in paths) {
@@ -147,6 +168,34 @@ void main() {
     for (final read in reads) {
       expect(read.headers.value('X-Session-Id'), 'copied-chat');
       expect(read.headers.value('Authorization'), 'Bearer account-token');
+    }
+  });
+
+  test('a file that is not text comes as its bytes, a PDF too', () async {
+    final box = (await find('box'))!;
+    Future<(String?, String, String?)> read(String path) async {
+      final file = await service.readFile(box, path, sessionScopeId: 'c1');
+      final bytes = file.bytes;
+      return (
+        file.text,
+        file.contentType,
+        bytes == null ? null : utf8.decode(bytes),
+      );
+    }
+
+    expect(await read('/a/notes.txt'), (
+      'High water 06:12',
+      'text/plain',
+      null,
+    ));
+    for (final (path, type, routes) in [
+      ('/a/tides.pdf', 'application/pdf', ['view']),
+      ('/a/pier.png', 'image/png', ['read']),
+      ('/a/pier.mp4', 'video/mp4', ['read', 'view']),
+    ]) {
+      reads.clear();
+      expect(await read(path), (null, type, 'bytes of $path'));
+      expect([for (final r in reads) r.uri.pathSegments.last], routes);
     }
   });
 }
