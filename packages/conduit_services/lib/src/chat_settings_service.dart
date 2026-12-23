@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
-    show modelForId;
+    show modelForId, modelSavedWithChat;
 import 'package:conduit_core/features/chat/services/chat_model_service.dart'
     show ModelService;
 import 'package:conduit_core/database/database_provider.dart';
@@ -490,9 +490,11 @@ final class ChatSettingsService {
     if (id.isEmpty) return currentModel(_container, forChat: (chat.id,));
     final account = AccountScope.capture(_container);
     try {
-      final found = await modelForId(
+      // By the chat's own service, which another may share the id with.
+      final found = await modelSavedWithChat(
         _container.read,
         id,
+        chat: chat,
         isCurrent: () => account.isCurrent,
       );
       if (found != null) return found;

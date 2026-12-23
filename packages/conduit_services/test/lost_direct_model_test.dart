@@ -4,6 +4,10 @@ library;
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show openWebUiChatSettingsAccessProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -24,6 +28,10 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/models/openwebui_chat_settings.dart'
+    show OpenWebUiChatSettingsAccess;
+import 'package:conduit_core/services/settings_service.dart'
+    show AppSettings, appSettingsProvider;
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
@@ -46,9 +54,12 @@ final class _Listed extends Models {
 }
 
 final class _Discovery extends DirectModelDiscoveryController {
+  _Discovery([this.models = const []]);
+  final List<core.Model> models;
+
   @override
   Future<DirectModelDiscoveryState> build() async =>
-      DirectModelDiscoveryState();
+      DirectModelDiscoveryState(models: models);
 }
 
 const _agent = core.Model(id: 'agent:north:codex:gpt', name: 'Codex');
@@ -82,6 +93,12 @@ final class _AgentApi extends ApiService {
     String? automationId,
     ApiAuthSnapshot? authSnapshot,
   }) async => [_agent];
+
+  @override
+  Future<List<core.Model>> getModels({
+    bool includeHidden = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => const [];
 }
 
 LibreChatSessionHandle _signedIn() {
@@ -131,7 +148,7 @@ void main() {
         openWebUiAccountAvailableProvider.overrideWithValue(false),
         modelsProvider.overrideWith(() => listed),
         directModelRegistryProvider.overrideWithValue(registry),
-        directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        directModelDiscoveryProvider.overrideWith(() => _Discovery()),
         defaultModelProvider.overrideWith((ref) async => cloud),
         loadConversationProvider.overrideWith(
           (ref, id) async => Conversation(
@@ -200,7 +217,7 @@ void main() {
           openWebUiAccountAvailableProvider.overrideWithValue(false),
           modelsProvider.overrideWith(() => _Listed([standIn])),
           directModelRegistryProvider.overrideWithValue(registry),
-          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery()),
           defaultModelProvider.overrideWith((ref) async => standIn),
           loadConversationProvider.overrideWith(
             (ref, id) async => Conversation(
@@ -258,7 +275,7 @@ void main() {
           openWebUiAccountAvailableProvider.overrideWithValue(false),
           modelsProvider.overrideWith(() => listed),
           directModelRegistryProvider.overrideWithValue(registry),
-          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery()),
           defaultModelProvider.overrideWith((ref) async => harbor),
           loadConversationProvider.overrideWith(
             (ref, id) async => Conversation(
@@ -310,7 +327,7 @@ void main() {
           openWebUiAccountAvailableProvider.overrideWithValue(false),
           modelsProvider.overrideWith(() => listed),
           directModelRegistryProvider.overrideWithValue(registry),
-          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery()),
           defaultModelProvider.overrideWith((ref) async => harbor),
         ],
         retry: (_, _) => null,
@@ -358,7 +375,7 @@ void main() {
           apiServiceProvider.overrideWithValue(null),
           openWebUiAccountAvailableProvider.overrideWithValue(false),
           modelsProvider.overrideWith(() => listed),
-          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery()),
           defaultModelProvider.overrideWith((ref) async => null),
         ],
         retry: (_, _) => null,
@@ -438,7 +455,7 @@ void main() {
           ),
           modelsProvider.overrideWith(() => _Listed([cloud])),
           directModelRegistryProvider.overrideWithValue(registry),
-          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery()),
           defaultModelProvider.overrideWith((ref) async => null),
           loadConversationProvider.overrideWith(
             (ref, id) async => withChatStorageProvenance(
@@ -473,6 +490,61 @@ void main() {
     });
   }
 
+  // A server may name a model of its own as this device names a connection's.
+  for (final (storage, entry) in [
+    (ChatStorageKind.openWebUi, ChatSettingsEntry.editor),
+    (ChatStorageKind.directLocal, ChatSettingsEntry.none),
+  ]) {
+    test('a chat of ${storage.name} saved with an id a Direct connection '
+        'offers too has the settings menu of its own service', () async {
+      final registry = DirectModelRegistry();
+      final local = registry.replaceProfileModels(
+        DirectConnectionProfile(
+          id: 'local',
+          name: 'local',
+          adapterKey: kOllamaAdapterKey,
+          baseUrl: 'http://local.example',
+        ),
+        [DirectRemoteModel(id: 'sample')],
+      ).single;
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(_AgentApi()),
+          appDatabaseProvider.overrideWithValue(null),
+          openWebUiAccountAvailableProvider.overrideWithValue(true),
+          openWebUiChatSettingsAccessProvider.overrideWith(
+            (ref) async => OpenWebUiChatSettingsAccess.all,
+          ),
+          appSettingsProvider.overrideWithValue(
+            const AppSettings(advancedFeaturesEnabled: true),
+          ),
+          modelsProvider.overrideWith(() => _Listed([local])),
+          directModelRegistryProvider.overrideWithValue(registry),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery([local])),
+          loadConversationProvider.overrideWith(
+            (ref, id) async => withChatStorageProvenance(
+              Conversation(
+                id: id,
+                title: 'Harbour',
+                createdAt: DateTime.utc(2026),
+                updatedAt: DateTime.utc(2026),
+                model: local.id,
+              ),
+              storage,
+            ),
+          ),
+        ],
+        retry: (_, _) => null,
+      );
+      addTearDown(container.dispose);
+      container.listen(modelsProvider, (_, _) {});
+      final settings = await ChatSettingsService(container)
+          .get(const ChatSettingsQuery(chatId: 'chat'));
+      check(settings.entry).equals(entry);
+    });
+  }
+
   test('a chat on a Hermes model, with Hermes turned off, says so', () async {
     const harbor = core.Model(id: 'harbor', name: 'Harbor');
     final container = ProviderContainer(
@@ -482,7 +554,7 @@ void main() {
         openWebUiAccountAvailableProvider.overrideWithValue(false),
         hermesConfigProvider.overrideWith(_HermesOff.new),
         modelsProvider.overrideWith(() => _Listed([harbor])),
-        directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        directModelDiscoveryProvider.overrideWith(() => _Discovery()),
         defaultModelProvider.overrideWith((ref) async => harbor),
         loadConversationProvider.overrideWith(
           (ref, id) async => Conversation(
@@ -541,7 +613,7 @@ void main() {
           ),
           modelsProvider.overrideWith(() => _Listed([own, harbor, cloud])),
           directModelRegistryProvider.overrideWithValue(registry),
-          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery()),
           activeConversationProvider.overrideWith(_OpenChat.new),
           defaultModelProvider.overrideWith((ref) async => harbor),
           loadConversationProvider.overrideWith(
