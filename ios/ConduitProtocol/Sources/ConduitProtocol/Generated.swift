@@ -17425,17 +17425,24 @@ public struct ToolSummary: Codable, Equatable, Sendable {
   /// One of the user's own devices offers it through Tether, so the menu
   /// lists it under Your Devices.
   public var device: Bool
+  /// It wants a sign-in of the user's own, and has none: switching it on
+  /// is `composer.beginToolSignIn`, and it is on once that is done. A turn
+  /// can name it all the same: the server answers without it, and says in
+  /// the answer that it could not reach it.
+  public var needsSignIn: Bool
 
   public init(
     id: String,
     name: String,
     description: String? = nil,
-    device: Bool = false
+    device: Bool = false,
+    needsSignIn: Bool = false
   ) {
     self.id = id
     self.name = name
     self.description = description
     self.device = device
+    self.needsSignIn = needsSignIn
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -17443,6 +17450,7 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     case name
     case description
     case device
+    case needsSignIn
   }
 
   public init(from decoder: Decoder) throws {
@@ -17451,6 +17459,7 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     self.name = try container.decode(String.self, forKey: .name)
     self.description = try container.decodeIfPresent(String.self, forKey: .description)
     self.device = try container.decodeIfPresent(Bool.self, forKey: .device) ?? false
+    self.needsSignIn = try container.decodeIfPresent(Bool.self, forKey: .needsSignIn) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -17459,6 +17468,100 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     try container.encode(self.name, forKey: .name)
     try container.encodeIfPresent(self.description, forKey: .description)
     try container.encode(self.device, forKey: .device)
+    try container.encode(self.needsSignIn, forKey: .needsSignIn)
+  }
+}
+
+/// Params for `composer.beginToolSignIn`: the tool ([ToolSummary.id]) to
+/// sign in to.
+public struct ToolSignInStart: Codable, Equatable, Sendable {
+  public var toolId: String
+
+  public init(
+    toolId: String
+  ) {
+    self.toolId = toolId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case toolId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.toolId = try container.decode(String.self, forKey: .toolId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.toolId, forKey: .toolId)
+  }
+}
+
+/// Reply to `composer.beginToolSignIn`.
+public struct ToolSignInStarted: Codable, Equatable, Sendable {
+  /// This sign-in's own name, for `composer.cancelToolSignIn`: another to
+  /// the same tool has the same [callbackPrefix].
+  public var attemptId: String
+  /// The first page of the tool's own sign-in site.
+  public var approvalUrl: String
+  /// The address whose navigation the window catches instead of loading
+  /// it, its query aside.
+  public var callbackPrefix: String
+
+  public init(
+    attemptId: String,
+    approvalUrl: String,
+    callbackPrefix: String
+  ) {
+    self.attemptId = attemptId
+    self.approvalUrl = approvalUrl
+    self.callbackPrefix = callbackPrefix
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case attemptId
+    case approvalUrl
+    case callbackPrefix
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.attemptId = try container.decode(String.self, forKey: .attemptId)
+    self.approvalUrl = try container.decode(String.self, forKey: .approvalUrl)
+    self.callbackPrefix = try container.decode(String.self, forKey: .callbackPrefix)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.attemptId, forKey: .attemptId)
+    try container.encode(self.approvalUrl, forKey: .approvalUrl)
+    try container.encode(self.callbackPrefix, forKey: .callbackPrefix)
+  }
+}
+
+/// Params for `composer.cancelToolSignIn`.
+public struct ToolSignInCancel: Codable, Equatable, Sendable {
+  public var attemptId: String
+
+  public init(
+    attemptId: String
+  ) {
+    self.attemptId = attemptId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case attemptId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.attemptId = try container.decode(String.self, forKey: .attemptId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.attemptId, forKey: .attemptId)
   }
 }
 
@@ -51360,6 +51463,44 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// Asks the server for the sign-in of a tool with `needsSignIn`, and
+  /// answers the page to show and the callback to catch. The page carries
+  /// nothing of the account, and needs nothing. One at a time: it replaces
+  /// one still waiting. Refused with `auth.signInFailed`
+  /// (`args.reason`: `notSetUp`, for an administrator; `notFinished`;
+  /// `expired`, when another began meanwhile).
+  ///
+  /// `composer.beginToolSignIn`: ToolSignInStart -> ToolSignInStarted.
+  public enum ComposerBeginToolSignIn: ConduitMethod {
+    public static let name = "composer.beginToolSignIn"
+    public typealias Params = ConduitProtocol.ToolSignInStart
+    public typealias Result = ConduitProtocol.ToolSignInStarted
+  }
+
+  /// Hands over the navigation the window caught, once. Answers the tool
+  /// once the server lists the user as signed in to it. Refused with
+  /// `auth.signInFailed` (`args.reason`: `declined`, `notFinished`, or
+  /// `expired`, when no sign-in waits for this callback) or, when another
+  /// account is in charge than the one it was begun for,
+  /// `auth.sessionExpired`.
+  ///
+  /// `composer.completeToolSignIn`: WebSignInCallback -> ToolSummary.
+  public enum ComposerCompleteToolSignIn: ConduitMethod {
+    public static let name = "composer.completeToolSignIn"
+    public typealias Params = ConduitProtocol.WebSignInCallback
+    public typealias Result = ConduitProtocol.ToolSummary
+  }
+
+  /// The window of the sign-in `attemptId` closed. One that was replaced
+  /// ends nothing.
+  ///
+  /// `composer.cancelToolSignIn`: ToolSignInCancel -> CancelledResult.
+  public enum ComposerCancelToolSignIn: ConduitMethod {
+    public static let name = "composer.cancelToolSignIn"
+    public typealias Params = ConduitProtocol.ToolSignInCancel
+    public typealias Result = ConduitProtocol.CancelledResult
+  }
+
   /// The composer's draft for a chat (or a new chat), as the account's
   /// database keeps it.
   ///
@@ -54683,6 +54824,9 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "composer.options", params: "ComposerOptionsQuery", result: "ComposerOptions"),
   MethodSpec(name: "composer.knowledge", params: "KnowledgeQuery", result: "KnowledgeList"),
   MethodSpec(name: "composer.setTemporary", params: "ComposerTemporary", result: "OkResult"),
+  MethodSpec(name: "composer.beginToolSignIn", params: "ToolSignInStart", result: "ToolSignInStarted"),
+  MethodSpec(name: "composer.completeToolSignIn", params: "WebSignInCallback", result: "ToolSummary"),
+  MethodSpec(name: "composer.cancelToolSignIn", params: "ToolSignInCancel", result: "CancelledResult"),
   MethodSpec(name: "drafts.get", params: "DraftRef", result: "Draft"),
   MethodSpec(name: "drafts.save", params: "DraftSave", result: "Draft"),
   MethodSpec(name: "queue.get", params: "ChatRef", result: "QueueState"),
@@ -56512,6 +56656,9 @@ public enum Conformance {
     "TextAppend",
     "ToolCallDto",
     "ToolCountDto",
+    "ToolSignInCancel",
+    "ToolSignInStart",
+    "ToolSignInStarted",
     "ToolSummary",
     "TurnBlocks",
     "TurnCompleted",
@@ -57362,6 +57509,9 @@ public enum Conformance {
     case "TextAppend": return try json.roundTrip(TextAppend.self)
     case "ToolCallDto": return try json.roundTrip(ToolCallDto.self)
     case "ToolCountDto": return try json.roundTrip(ToolCountDto.self)
+    case "ToolSignInCancel": return try json.roundTrip(ToolSignInCancel.self)
+    case "ToolSignInStart": return try json.roundTrip(ToolSignInStart.self)
+    case "ToolSignInStarted": return try json.roundTrip(ToolSignInStarted.self)
     case "ToolSummary": return try json.roundTrip(ToolSummary.self)
     case "TurnBlocks": return try json.roundTrip(TurnBlocks.self)
     case "TurnCompleted": return try json.roundTrip(TurnCompleted.self)
@@ -58223,7 +58373,10 @@ let wireEntries: [UInt64] = [
   0x530167acd209, // dto TextAppend
   0xd8bbd83f93a4, // dto ToolCallDto
   0xe0f917b98cb1, // dto ToolCountDto
-  0x06d6d5797f2f, // dto ToolSummary
+  0x7e6b8544d87c, // dto ToolSignInCancel
+  0x120b0c1d078f, // dto ToolSignInStart
+  0x9dd41ef34a3d, // dto ToolSignInStarted
+  0xe846faa59b9a, // dto ToolSummary
   0x68bcdf1b1951, // dto TurnBlocks
   0x88c41af1414d, // dto TurnCompleted
   0xc27d3b12cefc, // dto TurnDelta
@@ -58677,6 +58830,9 @@ let wireEntries: [UInt64] = [
   0xcafd45993526, // method chats.tags.remove
   0xdce073054e10, // method chats.tree
   0x3243a647c73b, // method chats.unshare
+  0x253c5366dc31, // method composer.beginToolSignIn
+  0xf0e07dc504e5, // method composer.cancelToolSignIn
+  0xd49a25de689d, // method composer.completeToolSignIn
   0x962b9a4ef6a2, // method composer.knowledge
   0x31e918d298c8, // method composer.options
   0x4c0ff9bea147, // method composer.setTemporary
@@ -59319,6 +59475,9 @@ let wireEntries: [UInt64] = [
   0x48dec5417177, // name ConduitMethods.chatsTagsRemove
   0x8cf57de0bf92, // name ConduitMethods.chatsTree
   0x458879ca7fc4, // name ConduitMethods.chatsUnshare
+  0x731b15ea434a, // name ConduitMethods.composerBeginToolSignIn
+  0x2cfcb8ae52e2, // name ConduitMethods.composerCancelToolSignIn
+  0x519ca3865464, // name ConduitMethods.composerCompleteToolSignIn
   0x9de2faafe212, // name ConduitMethods.composerKnowledge
   0xc5b0b36606b5, // name ConduitMethods.composerOptions
   0x070c935fd415, // name ConduitMethods.composerPrefix
