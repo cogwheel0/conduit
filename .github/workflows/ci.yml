@@ -244,8 +244,8 @@ jobs:
       # (--build-cache) reuse the plugin and Kotlin compiles, R8 and lint from
       # main. Left out: transforms, 1.4 GB that Gradle unpacks again from the
       # downloads in about half a minute, and Gradle itself, a 5 second
-      # download. Keyed on the build files, so an app source change adds no
-      # copy; hashed before pub get writes local.properties. A change to them
+      # download. Keyed on the build files and R8's rules, so a change to the
+      # app's sources or to pubspec.lock adds no copy. A change to them
       # starts from main's last entry. Main itself starts afresh with each
       # Flutter release, or the entry would only grow.
       - name: Gradle cache key
@@ -260,7 +260,7 @@ jobs:
           path: |
             ~/.gradle/caches/*/*
             !~/.gradle/caches/*/transforms
-          key: ${{ steps.gradle-cache-key.outputs.prefix }}${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'pubspec.lock', 'third_party/**/android/**/*.gradle*') }}
+          key: ${{ steps.gradle-cache-key.outputs.prefix }}${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/app/*.pro', 'third_party/**/android/**/*.gradle*') }}
           restore-keys: |
             ${{ steps.gradle-cache-key.outputs.prefix }}
             ${{ github.event_name == 'pull_request' && 'gradle-home-' || '' }}
@@ -477,9 +477,9 @@ jobs:
         with:
           persist-credentials: false
       # Only the third_party/ submodules, as in the mobile job: the
-      # workspace resolves the app's path dependencies too. Skip caching the
-      # 2 GB macOS Flutter SDK (keep pub-cache only) so it never crowds out
-      # the desktop Cargo and Gradle caches under GitHub's 10 GB quota.
+      # workspace resolves the app's path dependencies too. Neither the 2 GB
+      # Flutter SDK nor the Dart packages are cached: restoring the packages
+      # takes about as long as downloading them.
       - parallel:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
@@ -577,9 +577,8 @@ jobs:
       - name: Make sure unzip is on PATH for the Flutter action
         shell: bash
         run: command -v unzip || choco install unzip -y --no-progress
-      # Only the third_party/ submodules, as in the mobile job. Skip caching
-      # the 1.8 GB Windows Flutter SDK (keep pub-cache only) so PR branches
-      # cannot duplicate it and evict the desktop Cargo caches.
+      # Only the third_party/ submodules, as in the mobile job. Neither the
+      # Flutter SDK nor the Dart packages are cached, as in the macOS job.
       - parallel:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
