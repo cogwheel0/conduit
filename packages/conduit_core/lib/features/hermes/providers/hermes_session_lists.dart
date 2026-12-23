@@ -32,3 +32,16 @@ Future<List<HermesSessionSummary>> hermesArchivedSessionsListedBy(
       if (session.archived && !session.hidden) session,
   ]);
 }
+
+/// [raw] session rows as summaries, newest first. Rows without an id go.
+List<HermesSessionSummary> _hermesSessionSummaries(
+  Iterable<Map<String, dynamic>> raw,
+) => _newestFirst([
+  for (final item in raw) ?HermesSessionSummary.fromJson(item),
+]);
+
+List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
+  final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+  return sessions
+    ..sort((a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch));
+}

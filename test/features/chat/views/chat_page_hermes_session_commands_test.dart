@@ -22,6 +22,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
@@ -116,8 +117,11 @@ class _Sessions extends HermesSessionsController {
       calls.add('setArchived ${session.id} $archived');
 
   @override
-  Future<void> setUnread(HermesSessionSummary session, bool unread) async =>
-      calls.add('setUnread ${session.id} $unread');
+  Future<void> setUnread(
+    HermesSessionSummary session,
+    bool unread, {
+    List<DeliveredNotification>? shown,
+  }) async => calls.add('setUnread ${session.id} $unread');
 
   @override
   Future<void> rename(String id, String title) async =>

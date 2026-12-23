@@ -286,6 +286,22 @@ final class PushBridge: NSObject, ConduitBridge, PushHostApi {
     }
   }
 
+  func deliveredNotifications(
+    completion: @escaping (Result<[String: String], Error>) -> Void
+  ) {
+    UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+      var shown: [String: String] = [:]
+      for request in notifications.map(\.request) where !request.content.threadIdentifier.isEmpty {
+        shown[request.identifier] = request.content.threadIdentifier
+      }
+      DispatchQueue.main.async { completion(.success(shown)) }
+    }
+  }
+
+  func cancelDelivered(ids: [String]) throws {
+    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+  }
+
   func takeLaunchTap() throws -> PlatformPushTap? {
     defer { launchTap = nil }
     return launchTap

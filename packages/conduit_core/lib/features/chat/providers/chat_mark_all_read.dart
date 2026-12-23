@@ -9,6 +9,9 @@ part of 'chat_providers.dart';
 /// Open WebUI's server reads its own first (`POST /api/v1/chats/read`); a
 /// refused one marks nothing here. A LibreChat account's chats and
 /// on-device chats keep their read state here alone.
+/// The notifications are listed before the boundary: one that arrives
+/// between the two is left on a chat that reads as read, never taken from
+/// one that doesn't.
 Future<void> markAllConversationsRead(dynamic ref) async {
   final accountId = _readProvider(ref, settledActiveAccountIdProvider);
   if (_libreChatInCharge(ref)) {
@@ -20,9 +23,10 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   final api = _readProvider(ref, apiServiceProvider);
   if (api == null) {
     final db = _readProvider(ref, directLocalDatabaseProvider);
+    final shown = await notificationsDeliveredNow(ref);
     final boundary = await db.chatsDao.allReadBoundary();
     final read = await db.chatsDao.markAllRead(boundary);
-    _clearAllRead(ref, read, ChatStorageKind.directLocal, accountId);
+    _clearAllRead(ref, read, ChatStorageKind.directLocal, accountId, shown);
     return;
   }
   // Held for the whole request, as for a mark of unread: a late answer
@@ -37,6 +41,7 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   }
   final lease = _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
   try {
+    final shown = await notificationsDeliveredNow(ref);
     final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
     await _inReadStateOrder(
       ref,
@@ -45,7 +50,7 @@ Future<void> markAllConversationsRead(dynamic ref) async {
       (client) => client.markAllConversationsRead(),
     );
     final read = await db.chatsDao.markAllRead(boundary);
-    _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId);
+    _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
   } finally {
     await lease?.release();
   }
@@ -59,15 +64,21 @@ bool markAllConversationsReadRetryable(Object error) {
   return status == null || status >= 500;
 }
 
-/// Once Mark All as Read is stored, the chats it read lose their delivered
-/// notifications, in the account it was asked for. A chat it skipped keeps
-/// them. A LibreChat account's have none to lose.
+/// Once Mark All as Read is stored, the chats it read lose the notifications
+/// they had when it began ([shown]), in the account it was asked for. A chat
+/// it skipped keeps them. A LibreChat account's have none to lose.
 void _clearAllRead(
   dynamic ref,
   Iterable<String> chatIds,
   ChatStorageKind storage,
   String? accountId,
-) => clearReadChatThreads(ref, [
-  for (final id in chatIds)
-    ChatStorageIdentity(rawId: id, storage: storage).scopedId,
-], accountId);
+  List<DeliveredNotification> shown,
+) => clearReadChatThreads(
+  ref,
+  [
+    for (final id in chatIds)
+      ChatStorageIdentity(rawId: id, storage: storage).scopedId,
+  ],
+  accountId,
+  among: shown,
+);

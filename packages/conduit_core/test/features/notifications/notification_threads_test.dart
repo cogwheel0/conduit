@@ -361,8 +361,8 @@ void main() {
       ]);
     });
 
-    test('Open WebUI Mark All as Read clears only the chats it read, in the '
-        'account it was asked for', () async {
+    test('Open WebUI Mark All as Read clears only the chats it read, of what '
+        'was there when asked, in the account it was asked for', () async {
       final serverDb = AppDatabase(NativeDatabase.memory());
       addTearDown(serverDb.close);
       final api = _Api();
@@ -395,11 +395,17 @@ void main() {
           lastReadAt: 100,
         );
       }
+      port.shown.addAll({
+        'c1-seen': 'owui:acct-a|chat:c1',
+        'c2-seen': 'owui:acct-a|chat:c2',
+        'other-account': 'owui:acct-b|chat:c1',
+      });
 
       final all = markAllConversationsRead(owui);
       await api.markAllArrived.future;
-      // While the server is asked: c2 is marked unread here, and another
-      // account settles.
+      // While the server is asked: a reply arrives in c1, c2 is marked
+      // unread here, and another account settles.
+      port.shown['c1-late'] = 'owui:acct-a|chat:c1';
       await serverDb.chatsDao.markUnread('c2');
       await serverDb.chatsDao.finishUnread('c2', refused: false, previous: 100);
       (owui.read(settledActiveAccountIdProvider.notifier) as _Account).settle(
@@ -407,9 +413,12 @@ void main() {
       );
       api.markAllGate.complete();
       await all;
+      await pumpEventQueue();
 
-      check(port.cleared).deepEquals([
-        {'owui:acct-a|chat:c1'},
+      check(port.shown.keys).unorderedEquals([
+        'c1-late',
+        'c2-seen',
+        'other-account',
       ]);
     });
 
@@ -428,11 +437,14 @@ void main() {
           ),
         );
       }
-      await markAllConversationsRead(container);
-      check(port.cleared.single).deepEquals({
-        'direct|chat:direct-local:1',
-        'direct|chat:direct-local:2',
+      port.shown.addAll({
+        'one': 'direct|chat:direct-local:1',
+        'two': 'direct|chat:direct-local:2',
+        'elsewhere': 'owui:acct-a|chat:c1',
       });
+      await markAllConversationsRead(container);
+      await pumpEventQueue();
+      check(port.shown.keys).deepEquals(['elsewhere']);
     });
   });
 }
@@ -440,9 +452,24 @@ void main() {
 final class _Port implements DeliveredNotificationsPort {
   final cleared = <Set<String>>[];
 
+  /// What the system shows: each notification's thread, by its id.
+  final shown = <String, String>{};
+
   @override
-  Future<void> cancelThreads(List<String> threads) async =>
-      cleared.add(threads.toSet());
+  Future<void> cancelThreads(List<String> threads) async {
+    cleared.add(threads.toSet());
+    shown.removeWhere((_, thread) => threads.contains(thread));
+  }
+
+  @override
+  Future<List<({String id, String thread})>> delivered() async => [
+    for (final MapEntry(key: id, value: thread) in shown.entries)
+      (id: id, thread: thread),
+  ];
+
+  @override
+  Future<void> cancel(List<String> ids) async =>
+      shown.removeWhere((id, _) => ids.contains(id));
 }
 
 /// The real [ShownChats], with nothing shown yet and no database to read

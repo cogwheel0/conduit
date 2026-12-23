@@ -21,10 +21,13 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
+    show notificationsDeliveredNow;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show alwaysRefusalIn;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider;
 import 'package:conduit_core/services/settings_service.dart'

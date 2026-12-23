@@ -8518,6 +8518,10 @@ interface PushHostApi {
   fun releaseNotification(dedupKey: String, localNotificationId: String)
   /** Removes delivered notifications of [scope], or of the thread it names. */
   fun cancelScope(scope: String)
+  /** The thread (iOS) or group (Android) of each one shown now, by its id. */
+  fun deliveredNotifications(callback: (Result<Map<String, String>>) -> Unit)
+  /** Removes those [deliveredNotifications] named [ids], and no other. */
+  fun cancelDelivered(ids: List<String>)
   /** The push notification that launched the app, once. */
   fun takeLaunchTap(): PlatformPushTap?
   /** Test nonces the extension or receiver decrypted for [sid] since last call. */
@@ -8733,6 +8737,42 @@ interface PushHostApi {
             val scopeArg = args[0] as String
             val wrapped: List<Any?> = try {
               api.cancelScope(scopeArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              ConduitPlatformApisPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.deliveredNotifications$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            api.deliveredNotifications{ result: Result<Map<String, String>> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                val data = result.getOrNull()
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.PushHostApi.cancelDelivered$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idsArg = args[0] as List<String>
+            val wrapped: List<Any?> = try {
+              api.cancelDelivered(idsArg)
               listOf(null)
             } catch (exception: Throwable) {
               ConduitPlatformApisPigeonUtils.wrapError(exception)

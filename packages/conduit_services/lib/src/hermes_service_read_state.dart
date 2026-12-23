@@ -9,12 +9,14 @@ extension HermesServiceReadState on HermesService {
   /// Only the sessions listed: the gateway's one page. It belongs to the
   /// connection [began] names (the one in use when it is called, by
   /// default): another coming into use stops it before its next request,
-  /// and what it marked stays marked.
+  /// and what it marked stays marked. A notification that arrives while it
+  /// runs stays, whichever session it is of.
   Future<HermesMarkedAllRead> markAllRead({String? began}) =>
       HermesService._guard(() async {
         final key = began ?? connection.current;
         connection.stillCurrent(key);
         final generation = _serverGeneration;
+        final shown = await notificationsDeliveredNow(_container);
         final listed = await _listedFor(key, generation);
         // Unlisted archived sessions would go unasked, and the answer say
         // nothing was refused.
@@ -34,7 +36,7 @@ extension HermesServiceReadState on HermesService {
             await _changingRow(id, () async {
               final session = await _summary(id);
               _stillServer(generation);
-              final marked = await _setUnread(session, false);
+              final marked = await _setUnread(session, false, shown: shown);
               _stillServer(generation);
               if (!_deleted.contains(id)) _known[id] = marked;
             });
@@ -104,11 +106,13 @@ extension HermesServiceReadState on HermesService {
   }
 
   /// Mark as Read or Mark as Unread of [session] on the gateway, as
-  /// [update] makes it.
+  /// [update] makes it, or as one of several ([shown], as
+  /// [HermesSessionsController.setUnread] takes it).
   Future<HermesSessionSummary> _setUnread(
     HermesSessionSummary session,
-    bool unread,
-  ) async {
+    bool unread, {
+    List<DeliveredNotification>? shown,
+  }) async {
     final controller = _sessions();
     if (session.unread == null) {
       throw const RpcError(
@@ -132,7 +136,7 @@ extension HermesServiceReadState on HermesService {
       // Mark as Unread made after it.
       await _reading[session.id];
       connection.stillCurrent(began);
-      await controller.setUnread(session, unread);
+      await controller.setUnread(session, unread, shown: shown);
       connection.stillCurrent(began);
     } on Object {
       if (connection.current == began) {
