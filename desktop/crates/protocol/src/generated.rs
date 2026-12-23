@@ -3967,9 +3967,8 @@ pub enum CallStandardReason {
     Unknown,
 }
 
-/// Why core refused to start a call (the core's `VoiceCallRefusal`), so
-/// the window words it in its own language; `CallState.error` keeps the
-/// English the phone shows.
+/// Why core refused to start a call (the core's `VoiceCallRefusal`), for
+/// the window to word in its own language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CallRefusal {
     #[serde(rename = "modelRequired")]
@@ -4048,7 +4047,7 @@ pub struct CallState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standard_reason: Option<CallStandardReason>,
     /// With `errorKind` `message`: why core would not start the call, when
-    /// that is the error (`error` is its English).
+    /// that is the error (`error` is then null).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<CallRefusal>,
 }
@@ -7445,6 +7444,41 @@ pub struct ToolSummary {
     /// lists it under Your Devices.
     #[serde(default)]
     pub device: bool,
+    /// It wants a sign-in of the user's own, and has none: switching it on
+    /// is `composer.beginToolSignIn`, and it is on once that is done. A turn
+    /// can name it all the same: the server answers without it, and says in
+    /// the answer that it could not reach it.
+    #[serde(default)]
+    pub needs_sign_in: bool,
+}
+
+/// Params for `composer.beginToolSignIn`: the tool (`ToolSummary.id`) to
+/// sign in to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolSignInStart {
+    pub tool_id: String,
+}
+
+/// Reply to `composer.beginToolSignIn`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolSignInStarted {
+    /// This sign-in's own name, for `composer.cancelToolSignIn`: another to
+    /// the same tool has the same `callbackPrefix`.
+    pub attempt_id: String,
+    /// The first page of the tool's own sign-in site.
+    pub approval_url: String,
+    /// The address whose navigation the window catches instead of loading
+    /// it, its query aside.
+    pub callback_prefix: String,
+}
+
+/// Params for `composer.cancelToolSignIn`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolSignInCancel {
+    pub attempt_id: String,
 }
 
 /// Params for `composer.setTemporary`: the app composer's temporary chat
@@ -9748,9 +9782,8 @@ pub enum HermesCadenceKind {
     Unknown,
 }
 
-/// A Hermes job's schedule, read (the core's `HermesCadence`): what
-/// `HermesJobDto.scheduleText` says in English, for the window to word in
-/// its own language.
+/// A Hermes job's schedule, read (the core's `HermesCadence`), for the
+/// window to word in its own language.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HermesCadenceDto {
@@ -9785,11 +9818,8 @@ pub struct HermesJobDto {
     /// Cron, or Hermes's own words for it (`every 1h`).
     #[serde(default)]
     pub schedule: String,
-    /// The schedule in words, when it could be read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub schedule_text: Option<String>,
-    /// `scheduleText` as data, when core read the schedule: the window
-    /// words it in its own language (the English is the fallback).
+    /// `schedule` as data, when core could read it; else it is shown as
+    /// written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cadence: Option<HermesCadenceDto>,
     #[serde(default = "default_hermes_job_dto_enabled")]
@@ -23181,6 +23211,53 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// Asks the server for the sign-in of a tool with `needsSignIn`, and
+    /// answers the page to show and the callback to catch. The page carries
+    /// nothing of the account, and needs nothing. One at a time: it replaces
+    /// one still waiting. Refused with `auth.signInFailed`
+    /// (`args.reason`: `notSetUp`, for an administrator; `notFinished`;
+    /// `expired`, when another began meanwhile).
+    ///
+    /// `composer.beginToolSignIn`: ToolSignInStart -> ToolSignInStarted.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerBeginToolSignIn;
+
+    impl RpcMethod for ComposerBeginToolSignIn {
+        const NAME: &'static str = "composer.beginToolSignIn";
+        type Params = super::ToolSignInStart;
+        type Result = super::ToolSignInStarted;
+    }
+
+    /// Hands over the navigation the window caught, once. Answers the tool
+    /// once the server lists the user as signed in to it. Refused with
+    /// `auth.signInFailed` (`args.reason`: `declined`, `notFinished`, or
+    /// `expired`, when no sign-in waits for this callback) or, when another
+    /// account is in charge than the one it was begun for,
+    /// `auth.sessionExpired`.
+    ///
+    /// `composer.completeToolSignIn`: WebSignInCallback -> ToolSummary.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerCompleteToolSignIn;
+
+    impl RpcMethod for ComposerCompleteToolSignIn {
+        const NAME: &'static str = "composer.completeToolSignIn";
+        type Params = super::WebSignInCallback;
+        type Result = super::ToolSummary;
+    }
+
+    /// The window of the sign-in `attemptId` closed. One that was replaced
+    /// ends nothing.
+    ///
+    /// `composer.cancelToolSignIn`: ToolSignInCancel -> CancelledResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerCancelToolSignIn;
+
+    impl RpcMethod for ComposerCancelToolSignIn {
+        const NAME: &'static str = "composer.cancelToolSignIn";
+        type Params = super::ToolSignInCancel;
+        type Result = super::CancelledResult;
+    }
+
     /// The composer's draft for a chat (or a new chat), as the account's
     /// database keeps it.
     ///
@@ -28262,6 +28339,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "composer.beginToolSignIn",
+        params: Some("ToolSignInStart"),
+        result: Some("ToolSignInStarted"),
+    },
+    MethodSpec {
+        name: "composer.completeToolSignIn",
+        params: Some("WebSignInCallback"),
+        result: Some("ToolSummary"),
+    },
+    MethodSpec {
+        name: "composer.cancelToolSignIn",
+        params: Some("ToolSignInCancel"),
+        result: Some("CancelledResult"),
+    },
+    MethodSpec {
         name: "drafts.get",
         params: Some("DraftRef"),
         result: Some("Draft"),
@@ -31728,6 +31820,9 @@ pub mod conformance {
         "TextAppend",
         "ToolCallDto",
         "ToolCountDto",
+        "ToolSignInCancel",
+        "ToolSignInStart",
+        "ToolSignInStarted",
         "ToolSummary",
         "TurnBlocks",
         "TurnCompleted",
@@ -32600,6 +32695,9 @@ pub mod conformance {
             "TextAppend" => roundtrip::<super::TextAppend>(json),
             "ToolCallDto" => roundtrip::<super::ToolCallDto>(json),
             "ToolCountDto" => roundtrip::<super::ToolCountDto>(json),
+            "ToolSignInCancel" => roundtrip::<super::ToolSignInCancel>(json),
+            "ToolSignInStart" => roundtrip::<super::ToolSignInStart>(json),
+            "ToolSignInStarted" => roundtrip::<super::ToolSignInStarted>(json),
             "ToolSummary" => roundtrip::<super::ToolSummary>(json),
             "TurnBlocks" => roundtrip::<super::TurnBlocks>(json),
             "TurnCompleted" => roundtrip::<super::TurnCompleted>(json),
@@ -33099,7 +33197,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x61c478941a2e, // dto HermesGatewayTasksChange
     0x0e732996b237, // dto HermesGatewayTasksDto
     0x1ef34841b7df, // dto HermesGatewayTasksReset
-    0x0e8f5a268423, // dto HermesJobDto
+    0x5df3bc851df2, // dto HermesJobDto
     0x39a62e2d2bfa, // dto HermesJobEdit
     0x3ae081f721bd, // dto HermesJobNotice
     0x6ee955e5b87e, // dto HermesJobRef
@@ -33461,7 +33559,10 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x530167acd209, // dto TextAppend
     0xd8bbd83f93a4, // dto ToolCallDto
     0xe0f917b98cb1, // dto ToolCountDto
-    0x06d6d5797f2f, // dto ToolSummary
+    0x7e6b8544d87c, // dto ToolSignInCancel
+    0x120b0c1d078f, // dto ToolSignInStart
+    0x9dd41ef34a3d, // dto ToolSignInStarted
+    0xe846faa59b9a, // dto ToolSummary
     0x68bcdf1b1951, // dto TurnBlocks
     0x88c41af1414d, // dto TurnCompleted
     0xc27d3b12cefc, // dto TurnDelta
@@ -33915,6 +34016,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xcafd45993526, // method chats.tags.remove
     0xdce073054e10, // method chats.tree
     0x3243a647c73b, // method chats.unshare
+    0x253c5366dc31, // method composer.beginToolSignIn
+    0xf0e07dc504e5, // method composer.cancelToolSignIn
+    0xd49a25de689d, // method composer.completeToolSignIn
     0x962b9a4ef6a2, // method composer.knowledge
     0x31e918d298c8, // method composer.options
     0x4c0ff9bea147, // method composer.setTemporary
@@ -34557,6 +34661,9 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x48dec5417177, // name ConduitMethods.chatsTagsRemove
     0x8cf57de0bf92, // name ConduitMethods.chatsTree
     0x458879ca7fc4, // name ConduitMethods.chatsUnshare
+    0x731b15ea434a, // name ConduitMethods.composerBeginToolSignIn
+    0x2cfcb8ae52e2, // name ConduitMethods.composerCancelToolSignIn
+    0x519ca3865464, // name ConduitMethods.composerCompleteToolSignIn
     0x9de2faafe212, // name ConduitMethods.composerKnowledge
     0xc5b0b36606b5, // name ConduitMethods.composerOptions
     0x070c935fd415, // name ConduitMethods.composerPrefix

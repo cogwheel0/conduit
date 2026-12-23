@@ -8,7 +8,9 @@ import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/hermes/widgets/hermes_jobs_sheet.dart';
 import 'package:conduit/features/hermes/widgets/hermes_list_look.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
+import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sheet_handle.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
@@ -60,6 +62,7 @@ void main() {
           ),
         ],
         child: const MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
           home: Scaffold(body: SizedBox(height: 640, child: HermesJobsSheet())),
         ),
       ),
@@ -75,6 +78,33 @@ void main() {
     await tester.pumpAndSettle();
 
     check(controller.toggleCalls).deepEquals([('job-1', false)]);
+  });
+
+  testWidgets('jobs sheet says a schedule in the language of the app', (
+    tester,
+  ) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hermesJobsProvider.overrideWith(_PendingJobsController.new),
+          hermesCapabilitiesProvider.overrideWith(
+            (ref) async => const HermesCapabilities(),
+          ),
+        ],
+        child: const MaterialApp(
+          locale: Locale('de'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: conduitLocalizationsDelegates,
+          home: Scaffold(body: SizedBox(height: 640, child: HermesJobsSheet())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Täglich um 09:00'), findsOneWidget);
+    expect(find.text('Nächste Ausführung nicht gemeldet'), findsOneWidget);
   });
 
   Future<Rect> openJobsSheet(
@@ -96,6 +126,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
           home: Builder(
             builder: (context) => Scaffold(
               body: TextButton(
@@ -332,6 +363,7 @@ void main() {
             ),
           ],
           child: const MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
             home: Scaffold(
               body: SizedBox(height: 640, child: HermesJobsSheet()),
             ),

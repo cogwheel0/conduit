@@ -18,6 +18,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/utils/utf16_sanitizer.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_sheets.dart';
+import '../services/hermes_schedule_text.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -270,8 +271,8 @@ String _nativeJobSubtitle(HermesJob job, AppLocalizations l10n) {
   final preview = prompt.length <= 110
       ? prompt
       : '${prompt.substring(0, 110)}…';
-  final cadence = describeHermesCronSchedule(job.schedule);
-  final timing = hermesJobTimingDetail(job);
+  final cadence = hermesScheduleText(l10n, job.schedule);
+  final timing = hermesJobTimingText(l10n, job);
   final status = job.enabled ? cadence : '$cadence · ${l10n.hermesJobPaused}';
   final rawSchedule = job.schedule.trim();
   return [
@@ -418,8 +419,7 @@ class _HermesJobSheetRowState extends ConsumerState<_HermesJobSheetRow> {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
     final job = widget.job;
-    final locale = Localizations.localeOf(context).toString();
-    final cadence = describeHermesCronSchedule(job.schedule);
+    final cadence = hermesScheduleText(l10n, job.schedule);
 
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -471,7 +471,7 @@ class _HermesJobSheetRowState extends ConsumerState<_HermesJobSheetRow> {
                 ),
                 const SizedBox(height: Spacing.xxs),
                 Text(
-                  hermesJobTimingDetail(job, locale: locale),
+                  hermesJobTimingText(l10n, job),
                   style: AppTypography.bodySmallStyle.copyWith(
                     color: theme.textSecondary,
                   ),
