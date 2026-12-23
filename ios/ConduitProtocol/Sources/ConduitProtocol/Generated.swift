@@ -7030,6 +7030,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// `directToolsUnsupported` (the model refused tool definitions; advise
   /// turning web search off), `heldReplyStillRunning` (a polling-only
   /// server may still be writing the reply; open the chat again later),
+  /// `settingsUnread` (the account's settings, which hold a tool server or
+  /// terminal picked for the turn, could not be read; no answer was asked for),
   /// and a failed relay to one of the user's Tether devices:
   /// `tetherInterrupted` (it may have run; check before repeating it),
   /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.
@@ -14689,8 +14691,13 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// It waits for the connection to come back, and goes out on its own
   /// then.
   public var offline: Bool
-  /// The last failure, in the server's or the core's words.
+  /// The last failure, in the server's or the core's words. Absent when
+  /// [errorType] names it.
   public var error: String?
+  /// Why it stopped retrying, when the apps have their own words for that,
+  /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
+  /// does not know reads as a failure without one. Absent otherwise.
+  public var errorType: String?
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.
   public var reasoningEffortRejected: Bool
@@ -14710,6 +14717,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     failed: Bool = false,
     offline: Bool = false,
     error: String? = nil,
+    errorType: String? = nil,
     reasoningEffortRejected: Bool = false,
     parentGone: Bool = false,
     alwaysRefused: String? = nil
@@ -14717,6 +14725,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     self.failed = failed
     self.offline = offline
     self.error = error
+    self.errorType = errorType
     self.reasoningEffortRejected = reasoningEffortRejected
     self.parentGone = parentGone
     self.alwaysRefused = alwaysRefused
@@ -14726,6 +14735,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     case failed
     case offline
     case error
+    case errorType
     case reasoningEffortRejected
     case parentGone
     case alwaysRefused
@@ -14736,6 +14746,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     self.failed = try container.decodeIfPresent(Bool.self, forKey: .failed) ?? false
     self.offline = try container.decodeIfPresent(Bool.self, forKey: .offline) ?? false
     self.error = try container.decodeIfPresent(String.self, forKey: .error)
+    self.errorType = try container.decodeIfPresent(String.self, forKey: .errorType)
     self.reasoningEffortRejected = try container.decodeIfPresent(Bool.self, forKey: .reasoningEffortRejected) ?? false
     self.parentGone = try container.decodeIfPresent(Bool.self, forKey: .parentGone) ?? false
     self.alwaysRefused = try container.decodeIfPresent(String.self, forKey: .alwaysRefused)
@@ -14746,6 +14757,7 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
     try container.encode(self.failed, forKey: .failed)
     try container.encode(self.offline, forKey: .offline)
     try container.encodeIfPresent(self.error, forKey: .error)
+    try container.encodeIfPresent(self.errorType, forKey: .errorType)
     try container.encode(self.reasoningEffortRejected, forKey: .reasoningEffortRejected)
     try container.encode(self.parentGone, forKey: .parentGone)
     try container.encodeIfPresent(self.alwaysRefused, forKey: .alwaysRefused)
@@ -57917,7 +57929,7 @@ let wireEntries: [UInt64] = [
   0x6e8ea836d008, // dto QueueSendNowResult
   0x7b6026350f3f, // dto QueueState
   0x03f13ed876a7, // dto QueuedAttachmentDto
-  0x7a7d40003424, // dto QueuedCompletionDto
+  0xd59c8cb38b73, // dto QueuedCompletionDto
   0xc795824d4c57, // dto QueuedDraftDto
   0xa1448fc55b17, // dto QueuedTurnRef
   0xbf6b28a7f085, // dto QuickPillOption

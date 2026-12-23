@@ -1014,8 +1014,12 @@ Future<void> _sendMessageInternal(
     // Fetch user settings and server file info in parallel
     final settingsFuture = _TurnUserSettings.read(
       ref,
-      session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api.getUserSettings(),
+      toolIds: toolIds ?? const <String>[],
+      terminalId: terminalIdForModelRequest(
+        selectedModel,
+        selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+      ),
     );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
@@ -1426,24 +1430,21 @@ Future<void> _sendMessageInternal(
       requireOpenWebUiPreflightOwner();
     }
 
-    List<Map<String, dynamic>>? toolServers;
-    final admittedToolServers = <PersonalToolAdmission>[];
-    try {
-      toolServers = await _resolveToolServersForRequest(
-        api: api,
-        userSettings: userSettingsData,
-        selectedToolIds: selectedToolIds,
-        personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-        onUnresolvedSelections: (ids) =>
-            _clearUnresolvedPersonalToolSelections(ref, ids),
-        admitted: admittedToolServers,
-      );
-    } catch (_) {}
-    requireOpenWebUiPreflightOwner();
     final terminalIdForApi = terminalIdForModelRequest(
       selectedModel,
       selectedTerminalId: selectedTerminalId,
     );
+    final admittedToolServers = <PersonalToolAdmission>[];
+    final toolServers = await _resolveToolServersForRequest(
+      ref,
+      api: api,
+      userSettings: userSettingsData,
+      selectedToolIds: selectedToolIds,
+      terminalId: terminalIdForApi,
+      inOpenChat: true,
+      admitted: admittedToolServers,
+    );
+    requireOpenWebUiPreflightOwner();
     final codeInterpreterEnabled =
         codeInterpreterAtSendStart && terminalIdForApi == null;
 

@@ -3170,6 +3170,8 @@ pub struct MessageBlockDto {
     /// `directToolsUnsupported` (the model refused tool definitions; advise
     /// turning web search off), `heldReplyStillRunning` (a polling-only
     /// server may still be writing the reply; open the chat again later),
+    /// `settingsUnread` (the account's settings, which hold a tool server or
+    /// terminal picked for the turn, could not be read; no answer was asked for),
     /// and a failed relay to one of the user's Tether devices:
     /// `tetherInterrupted` (it may have run; check before repeating it),
     /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.
@@ -6377,9 +6379,15 @@ pub struct QueuedCompletionDto {
     /// then.
     #[serde(default)]
     pub offline: bool,
-    /// The last failure, in the server's or the core's words.
+    /// The last failure, in the server's or the core's words. Absent when
+    /// `errorType` names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why it stopped retrying, when the apps have their own words for that,
+    /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
+    /// does not know reads as a failure without one. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry
     /// Without Reasoning Effort is offered.
     #[serde(default)]
@@ -33232,7 +33240,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6e8ea836d008, // dto QueueSendNowResult
     0x7b6026350f3f, // dto QueueState
     0x03f13ed876a7, // dto QueuedAttachmentDto
-    0x7a7d40003424, // dto QueuedCompletionDto
+    0xd59c8cb38b73, // dto QueuedCompletionDto
     0xc795824d4c57, // dto QueuedDraftDto
     0xa1448fc55b17, // dto QueuedTurnRef
     0xbf6b28a7f085, // dto QuickPillOption
