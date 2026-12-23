@@ -1728,16 +1728,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final refused = info.showsFailed
         ? null
         : ref.watch(queuedAlwaysRefusalProvider);
-    final message = info.settingsUnread
-        ? l10n.settingsUnread
-        : info.showsFailed
-        ? l10n.chatQueuedFailedMessage
-        : refused == TailscaleRefusalReason.notInBuild
+    final message = refused == TailscaleRefusalReason.notInBuild
         ? l10n.tailscaleAlwaysNotInBuild
         : refused == TailscaleRefusalReason.noRoute
         ? l10n.tailscaleAlwaysNoRoute
         : refused != null
         ? l10n.tailscaleAlwaysNotConnected
+        : info.settingsUnread
+        ? l10n.settingsUnread
+        : info.showsFailed
+        ? l10n.chatQueuedFailedMessage
         : info.isOffline
         ? l10n.chatQueuedOfflineMessage
         : l10n.chatQueuedPendingMessage;

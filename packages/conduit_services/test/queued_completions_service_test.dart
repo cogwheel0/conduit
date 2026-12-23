@@ -306,8 +306,8 @@ void main() {
     expect(queued.isQueued('c1', 'a1'), isFalse);
   });
 
-  test('an answer that stopped retrying says why when its settings could not '
-      'be read', () async {
+  test('an answer says why when its settings could not be read: from the '
+      'first try, while it waits for the next, and once it stopped', () async {
     final seq = await enqueue(
       OutboxKind.requestCompletion,
       payload: const RequestCompletionPayload(
@@ -315,10 +315,32 @@ void main() {
         model: 'gpt',
       ).toJson(),
     );
-    await db.outboxDao.markParked(
+    final unread = const ChatSettingsUnread().toString();
+    await db.outboxDao.markFailedRetryable(
       seq,
-      error: const ChatSettingsUnread().toString(),
+      error: unread,
+      nextAttemptAt: 0,
     );
+    await settle();
+    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+      'a1': const QueuedCompletionDto(errorType: 'settingsUnread'),
+    });
+    // Without a connection that is what it waits for.
+    container.read(_online.notifier).set(false);
+    await settle();
+    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+      'a1': const QueuedCompletionDto(offline: true),
+    });
+    container.read(_online.notifier).set(true);
+    // The next try is under way.
+    await db.outboxDao.claimNextRunnable(
+      nowEpochSeconds: 1,
+      busyChatIds: const <String>{},
+    );
+    await settle();
+    expect(await queued.forChat('c1'), isEmpty);
+
+    await db.outboxDao.markParked(seq, error: unread);
     await settle();
     expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(

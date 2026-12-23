@@ -45,6 +45,9 @@ final class QueuedAnswerTests: XCTestCase {
     XCTAssertEqual(unread.title, "Send Failed")
     XCTAssertEqual(
       unread.line, "Couldn't read your settings on the server, so no answer was requested. Try again.")
+    let waiting = words.queued(QueuedCompletionDto(errorType: "settingsUnread"))
+    XCTAssertEqual(waiting.title, "Queued for Sending")
+    XCTAssertEqual(waiting.line, unread.line)
     let unknown = words.queued(QueuedCompletionDto(failed: true, errorType: "laterOn"))
     XCTAssertEqual(unknown.line, "Retry the queued response or cancel it.")
     let offline = words.queued(QueuedCompletionDto(offline: true, error: raw))

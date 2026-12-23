@@ -80,18 +80,21 @@ final class _QueuedCompletionSessionRetired implements Exception {
 /// ([QueuedCompletionInfo]).
 abstract interface class QueuedCompletionShown {
   QueuedCompletionPhase get phase;
+  bool get isOffline;
   String? get lastError;
   String? get frozenReasoningEffort;
   String? get frozenPickedReasoningEffort;
   bool get parentGone;
 }
 
-/// Why a queued answer stopped, where the apps have words for it.
+/// Why a queued answer stopped or waits, where the apps have words for it.
 extension QueuedCompletionReason on QueuedCompletionShown {
   /// The account's settings, which hold a tool server or terminal picked for
-  /// it, could not be read (`ChatSettingsUnread`).
+  /// it, could not be read (`ChatSettingsUnread`). One that still waits says
+  /// so between its tries, unless it waits for the connection.
   bool get settingsUnread =>
-      phase == QueuedCompletionPhase.failed && isSettingsUnreadError(lastError);
+      (phase == QueuedCompletionPhase.failed || !isOffline) &&
+      isSettingsUnreadError(lastError);
 }
 
 /// Whether queued answer [info], replayed through [model], offers Retry
@@ -170,6 +173,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
   final String assistantMessageId;
   @override
   final QueuedCompletionPhase phase;
+  @override
   final bool isOffline;
   @override
   final String? lastError;
@@ -382,8 +386,8 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
 /// which can race a cold connection) often fails once and is retried after
 /// about a second, and a banner for that one attempt flashes on screen. So
 /// a pending op shows when it is offline-deferred (queued until the
-/// connection returns), has stalled across [_queuedCompletionStallAttempts]
-/// attempts, or failed an attempt and the connection is gone since: the
+/// connection returns), could not read the account's settings, has stalled
+/// across [_queuedCompletionStallAttempts] attempts, or failed an attempt and the connection is gone since: the
 /// drainer tries nothing more until it is back. An op never tried shows
 /// nothing for [isOnline] alone, which can be briefly false while
 /// connectivity resolves at startup.
@@ -507,7 +511,8 @@ _queuedCompletionDisplayEntries(
 }
 
 /// A pending op that genuinely waits: offline-deferred, held until
-/// Tailscale connects ([isTailscaleHeld]), put off because the server does not
+/// Tailscale connects ([isTailscaleHeld]), refused for settings that could not
+/// be read, put off because the server does not
 /// say whether it took the request (`lookForSentTurn`), stalled across
 /// [_queuedCompletionStallAttempts] attempts, or tried and failed with the
 /// connection gone since ([queuedCompletionDisplayOf]). One being sent right
@@ -517,6 +522,7 @@ bool _queuedOpIsStuck(OutboxOp op, {required bool isOnline}) =>
     op.status == OutboxStatus.pending &&
     (op.lastError == 'offline' ||
         isTailscaleHeld(op.lastError) ||
+        isSettingsUnreadError(op.lastError) ||
         (op.lastError == kTimedDeferral &&
             !requestCompletionSubmitted(op.payload)) ||
         op.attempts >= _queuedCompletionStallAttempts ||
@@ -537,6 +543,7 @@ final class QueuedCompletionDisplay implements QueuedCompletionShown {
   final String assistantMessageId;
   @override
   final QueuedCompletionPhase phase;
+  @override
   final bool isOffline;
   @override
   final String? lastError;

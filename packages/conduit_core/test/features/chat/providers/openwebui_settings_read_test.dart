@@ -149,8 +149,8 @@ void main() {
       check(server.reads).equals(1);
     });
 
-    onTime('is not asked again as its time runs out, but by the next turn',
-        _Server.new, (time, server, cache, turn) {
+    onTime('is not asked again as its time runs out', _Server.new,
+        (time, server, cache, turn) {
       turn();
       time.elapse(const Duration(seconds: 30));
       server.hanging.single.completeError(
@@ -158,7 +158,35 @@ void main() {
       );
       time.elapse(const Duration(seconds: 1));
       check(server.reads).equals(1);
-      turn();
+    });
+
+    // Retry after a refusal, while the request that hung is still open.
+    onTime('is asked again by the turn after a refusal, with 10 seconds of '
+        'its own', _Server.new, (time, server, cache, turn) {
+      final refused = turn();
+      time.elapse(const Duration(seconds: 10));
+      check(refused()).equals((settings: null, seconds: 10));
+
+      final again = turn();
+      check(server.reads).equals(2);
+      time.elapse(const Duration(seconds: 9));
+      check(again()).isNull();
+      server.hanging.last.complete(_settings);
+      time.flushMicrotasks();
+      check(again()).equals((settings: _settings, seconds: 9));
+    });
+
+    onTime('is asked again for a message sent anew once it is slow, unless '
+        'there is a copy', _Server.new, (time, server, cache, turn) {
+      turn(brief: true);
+      time.elapse(const Duration(seconds: 4));
+      final anew = turn(brief: true);
+      check(server.reads).equals(2);
+      time.elapse(const Duration(seconds: 3));
+      check(anew()).equals((settings: null, seconds: 3));
+
+      cache.remember(_account, _settings);
+      check(turn(brief: true)()).equals((settings: _settings, seconds: 0));
       check(server.reads).equals(2);
     });
 

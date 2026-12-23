@@ -120,3 +120,22 @@ fn a_queued_answer_waiting_for_an_always_server_says_why() {
         l10n.desktop_queued_failed_message()
     );
 }
+
+/// An answer waiting for its next try after the account's settings could not
+/// be read says so; without a connection it says that instead.
+#[test]
+fn a_queued_answer_waiting_for_the_settings_says_why() {
+    use crate::stores::chat::QueuedState as Q;
+    use crate::views::chat::rows::queued_words;
+    let l10n = crate::l10n::L10n::new("en");
+    let waiting = |offline| conduit_protocol::QueuedCompletionDto {
+        offline,
+        error_type: Some("settingsUnread".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        queued_words(Q::of(&waiting(false)), &l10n),
+        (l10n.chat_queued_pending_title(), l10n.settings_unread())
+    );
+    assert_eq!(Q::of(&waiting(true)), Q::Offline);
+}

@@ -263,8 +263,9 @@ final class OpenWebUiUserSettingsCache {
   ///
   /// Waits 10 seconds at most, or 3 with a copy to go by; both count from the
   /// start of the read, so a second turn does not wait again for a server that
-  /// hangs. [fresh] takes no copy and no read that has ended, [brief] waits 3
-  /// seconds without a copy too.
+  /// hangs. Once those 10 are up the read serves no other turn: a Retry asks
+  /// anew. [fresh] takes no copy and no read that has ended, [brief] (a message
+  /// being stored) waits 3 seconds without a copy too, on a read no older.
   Future<Map<String, dynamic>?> read(
     Object? ownerKey, {
     required Future<Map<String, dynamic>> Function() first,
@@ -274,8 +275,10 @@ final class OpenWebUiUserSettingsCache {
     bool brief = false,
   }) async {
     final last = _last;
+    Map<String, dynamic>? copy() => fresh ? null : copyFor(ownerKey);
     final read =
         last != null &&
+            !(brief && copy() == null && last.isSlow) &&
             ownerKey != null &&
             last.owner == ownerKey &&
             last.saves == _saves &&
@@ -286,7 +289,6 @@ final class OpenWebUiUserSettingsCache {
               remember(ownerKey, read.answer!);
             }
           });
-    Map<String, dynamic>? copy() => fresh ? null : copyFor(ownerKey);
     final short = brief || copy() != null;
     await Future.any([read.ended, short ? read.slow : read.late]);
     return read.answer ?? copy();
@@ -318,9 +320,11 @@ final class _SettingsRead {
   Future<void> get slow => _slow.future;
   Future<void> get late => _late.future;
 
-  /// Whether it serves another turn: while under way, or [shared] since.
+  bool get isSlow => _endedAt == null && _slow.isCompleted;
+
+  /// Whether it serves another turn: until it is late, or [shared] since.
   bool serves(Duration? shared) => switch (_endedAt) {
-    null => true,
+    null => !_late.isCompleted,
     final at =>
       answer != null &&
           shared != null &&
