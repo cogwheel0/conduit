@@ -49,6 +49,7 @@ import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
+import 'filled_with.dart';
 import 'hermes_connection.dart';
 import 'hermes_dashboard_cookies.dart';
 import 'hermes_job_runs.dart';
@@ -310,6 +311,7 @@ final class HermesAdminService {
     HermesConnectionEdit edit,
     HermesConfig saved,
   ) {
+    edit = hermesEditOver(edit, saved, mode: _modeName(saved.mode));
     final name = edit.name;
     final headers = edit.accessHeaders == null
         ? saved.accessHeaders
@@ -497,7 +499,11 @@ final class HermesAdminService {
       config = _draft(edit, saved).config;
     } on RpcError catch (error) {
       final reason = error.args['reason'];
-      if (reason == 'plainHttpConsent' || reason == 'accessHeader') rethrow;
+      if (reason == 'plainHttpConsent' ||
+          reason == 'accessHeader' ||
+          error.code == ConduitErrorCodes.conflict) {
+        rethrow;
+      }
       return HermesConnectionTestResult(
         reason: reason == 'keyRequired' ? 'keyRequired' : 'invalid',
       );

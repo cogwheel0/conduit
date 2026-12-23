@@ -177,6 +177,15 @@ pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
     }
 }
 
+/// Why a saved connection's Test or Save failed: another window may have
+/// changed the connection meanwhile.
+pub fn connection_error(error: &RpcError, l10n: &L10n) -> String {
+    match error.code {
+        ErrorCode::Conflict => l10n.direct_connection_save_conflict(),
+        _ => connect_error(error, l10n),
+    }
+}
+
 /// Whether a failed connect was the credentials' fault (a refused key),
 /// not the address's: the form puts focus on the key then.
 pub fn is_unauthorized(error: &RpcError) -> bool {

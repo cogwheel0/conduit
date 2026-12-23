@@ -146,6 +146,11 @@ abstract class DirectConnectionEdit with _$DirectConnectionEdit {
     String? privateKeyPem,
     String? privateKeyLabel,
     String? privateKeyPassword,
+
+    /// The connection as the window was given it when its form was filled.
+    /// What the edit holds alike was not changed, and stays as saved now:
+    /// another window may have changed it since. Null takes all of the edit.
+    DirectConnectionSummary? filledWith,
   }) = _DirectConnectionEdit;
 
   factory DirectConnectionEdit.fromJson(Map<String, dynamic> json) =>

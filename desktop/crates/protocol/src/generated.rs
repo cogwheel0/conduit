@@ -8768,6 +8768,11 @@ pub struct DirectConnectionEdit {
     pub private_key_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_key_password: Option<String>,
+    /// The connection as the window was given it when its form was filled.
+    /// What the edit holds alike was not changed, and stays as saved now:
+    /// another window may have changed it since. Null takes all of the edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<DirectConnectionSummary>,
 }
 
 fn default_direct_connection_edit_api_mode() -> DirectApiMode {
@@ -10315,6 +10320,10 @@ pub struct HermesConnectionEdit {
     /// saved one, empty clears it (the daemon makes one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_key: Option<String>,
+    /// The connection as the window was given it when its form was filled,
+    /// as `DirectConnectionEdit.filledWith`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<HermesConnectionDto>,
 }
 
 fn default_hermes_connection_edit_mode() -> String {
@@ -33128,7 +33137,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x94c74b64d5e5, // dto DictationTarget
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
-    0x728888795415, // dto DirectConnectionEdit
+    0xe0e259967dce, // dto DirectConnectionEdit
     0xa376b6dcb3ba, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit
@@ -33206,7 +33215,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x004dceb26e22, // dto HermesCompletionDto
     0x5bf5a5ea5f63, // dto HermesCompletions
     0x3ea234366203, // dto HermesConnectionDto
-    0x8e46b4e9b728, // dto HermesConnectionEdit
+    0x616d1120dbe6, // dto HermesConnectionEdit
     0x10ac77edcd7d, // dto HermesConnectionRef
     0x9a850cb0a605, // dto HermesConnectionTestResult
     0x19c6a4528f38, // dto HermesConnections

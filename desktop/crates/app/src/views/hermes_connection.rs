@@ -50,6 +50,9 @@ use crate::views::settings::controls::{self, Choice};
 use crate::views::sheet::{self, SheetBody};
 use crate::views::words;
 
+mod form;
+use form::Form;
+
 /// The sheet's width: room for the three ways a Desktop Gateway signs in.
 pub const WIDTH: f32 = 580.;
 /// The `SettingsChoice` menu the profile pop-up sends.
@@ -126,57 +129,6 @@ impl Auth {
             0 => Self::Native,
             2 => Self::Dashboard,
             _ => Self::Token,
-        }
-    }
-}
-
-/// What the form holds, to tell an edited form from an untouched one.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Form {
-    name: String,
-    url: String,
-    desktop: bool,
-    auth: Auth,
-    api_key: String,
-    memory_key: String,
-    memory_cleared: bool,
-    token: String,
-    profile: String,
-    headers: Vec<(String, String)>,
-    self_signed: bool,
-    tailscale_routing: String,
-}
-
-impl Form {
-    /// What counts as saved once a Save of `sent` answered: a field as it
-    /// shows now (`now`) where it was not touched while the Save was out
-    /// (`before` still equals `sent`), else what was sent, so words typed
-    /// meanwhile stay to save.
-    fn saved(sent: &Form, before: &Form, now: Form) -> Form {
-        fn pick<T: PartialEq + Clone>(sent: &T, before: &T, now: T) -> T {
-            if before == sent { now } else { sent.clone() }
-        }
-        Form {
-            name: pick(&sent.name, &before.name, now.name),
-            url: pick(&sent.url, &before.url, now.url),
-            desktop: pick(&sent.desktop, &before.desktop, now.desktop),
-            auth: pick(&sent.auth, &before.auth, now.auth),
-            api_key: pick(&sent.api_key, &before.api_key, now.api_key),
-            memory_key: pick(&sent.memory_key, &before.memory_key, now.memory_key),
-            memory_cleared: pick(
-                &sent.memory_cleared,
-                &before.memory_cleared,
-                now.memory_cleared,
-            ),
-            token: pick(&sent.token, &before.token, now.token),
-            profile: pick(&sent.profile, &before.profile, now.profile),
-            headers: pick(&sent.headers, &before.headers, now.headers),
-            self_signed: pick(&sent.self_signed, &before.self_signed, now.self_signed),
-            tailscale_routing: pick(
-                &sent.tailscale_routing,
-                &before.tailscale_routing,
-                now.tailscale_routing,
-            ),
         }
     }
 }
@@ -316,13 +268,7 @@ impl HermesConnectionSheet {
             // A saved header shows its name; its value stays in the daemon
             // and is kept while the field is left blank.
             for saved in &c.access_header_names {
-                let row = this.header_row(window, cx);
-                let saved_name = saved.clone();
-                row.name
-                    .update(cx, |i, cx| i.set_value(saved_name, window, cx));
-                forms::set_hint(&row.value, l.hermes_configured_replace_placeholder(), cx);
-                this.headers.push(row);
-                this.header_saved.push(Some(saved.clone()));
+                this.show_header(saved, window, cx);
             }
         } else {
             // A new connection: a Desktop Gateway signing in with its token
@@ -511,6 +457,7 @@ impl HermesConnectionSheet {
             allow_self_signed_certificates: self.self_signed,
             tailscale_routing: self.tailscale_routing.clone(),
             access_headers,
+            filled_with: self.existing.clone(),
         })
     }
 
@@ -879,7 +826,7 @@ impl HermesConnectionSheet {
                             s.header_refusal(&e, &l, cx);
                             forms::focus_invalid(&s.invalid_field(), window, cx);
                         }
-                        Err(e) => s.error = Some(words::connect_error(&e, &l)),
+                        Err(e) => s.error = Some(words::connection_error(&e, &l)),
                     }
                     cx.notify();
                 });
@@ -968,7 +915,7 @@ impl HermesConnectionSheet {
                             s.error = Some(match e.args.get("reason").map(String::as_str) {
                                 Some("invalidUrl") => l.desktop_invalid_server_address(),
                                 Some("keyRequired") => l.desktop_hermes_test_key_required(),
-                                _ => words::connect_error(&e, &l),
+                                _ => words::connection_error(&e, &l),
                             });
                         }
                     }
@@ -1063,6 +1010,7 @@ impl HermesConnectionSheet {
         }
         self.header_saved = kept.iter().map(|(_, n)| n.clone()).collect();
         self.headers = kept.into_iter().map(|(r, _)| r).collect();
+        self.show_saved(&saved, sent, sent_rows, window, cx);
         self.existing = Some(saved);
         self.profiles_asked = Some(self.profiles_asker(cx));
     }

@@ -704,6 +704,7 @@ impl DirectView {
             private_key_password: (private_key_pem.is_some_and(|p| !p.is_empty())
                 && !password.is_empty())
             .then_some(password),
+            filled_with: self.editing.clone(),
         })
     }
 
@@ -752,7 +753,7 @@ impl DirectView {
                     match result {
                         Ok(r) => s.note = Some(DirectNote::Tested(r)),
                         Err(e) => {
-                            s.error = Some(words::connect_error(&e, &l10n));
+                            s.error = Some(words::connection_error(&e, &l10n));
                             s.focus_invalid(Some(&e), window, cx);
                         }
                     }
@@ -1540,9 +1541,8 @@ pub fn is_openai_platform_url(value: &str) -> bool {
 /// What a refused save says.
 fn save_error(e: &RpcError, l10n: &L10n) -> String {
     match e.code {
-        ErrorCode::Conflict => l10n.direct_connection_save_conflict(),
         ErrorCode::Unsupported => l10n.open_web_ui_direct_connection_unsupported_auth(),
-        _ => words::connect_error(e, l10n),
+        _ => words::connection_error(e, l10n),
     }
 }
 

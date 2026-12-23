@@ -17,6 +17,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'filled_with.dart';
 import 'settled.dart';
 
 /// Implements `direct.*`: connections the app talks to itself.
@@ -555,8 +556,9 @@ final class DirectService {
     DirectConnectionEdit edit,
     DirectConnectionProfile? previous,
   ) {
+    if (previous == null) return _apply(edit, null);
+    edit = _unchangedAsSaved(edit, previous);
     final applied = _apply(edit, previous);
-    if (previous == null) return applied;
     // Somewhere else, only what was typed again goes along: a header typed
     // again takes no saved key, and a key no saved header.
     final moved = previous.origin != applied.origin
@@ -569,6 +571,67 @@ final class DirectService {
       previous: previous,
       next: moved,
       secretsConfirmedForNewOrigin: _secretsConfirmed(edit),
+    );
+  }
+
+  /// [edit] with what it holds as its window was filled taken from [saved].
+  static DirectConnectionEdit _unchangedAsSaved(
+    DirectConnectionEdit edit,
+    DirectConnectionProfile saved,
+  ) {
+    final filled = edit.filledWith;
+    if (filled == null) return edit;
+    final now = _summarize(saved);
+    final baseUrl = urlUnlessChanged(
+      edit.baseUrl,
+      filled.baseUrl,
+      now.baseUrl,
+    );
+    if (baseUrl == now.baseUrl &&
+        DirectConnectionProfile.originOf(edit.baseUrl) != saved.origin) {
+      throw connectionMovedElsewhere;
+    }
+    return edit.copyWith(
+      name: unlessChanged(edit.name, filled.name, now.name),
+      kind: unlessChanged(edit.kind, filled.kind, now.kind),
+      baseUrl: baseUrl,
+      apiMode: unlessChanged(edit.apiMode, filled.apiMode, now.apiMode),
+      apiVersion: unlessChanged(
+        edit.apiVersion,
+        filled.apiVersion,
+        now.apiVersion,
+      ),
+      apiKeyHeader: unlessChanged(
+        edit.apiKeyHeader,
+        filled.apiKeyHeader,
+        now.apiKeyHeader,
+      ),
+      modelIdPrefix: unlessChanged(
+        edit.modelIdPrefix,
+        filled.modelIdPrefix,
+        now.modelIdPrefix,
+      ),
+      enabled: unlessChanged(edit.enabled, filled.enabled, now.enabled),
+      // Clearing them all clears those the window showed.
+      customHeaders: (edit.customHeaders?.isEmpty ?? false)
+          ? {for (final name in filled.customHeaderNames) name: ''}
+          : edit.customHeaders,
+      manualModelIds: unlessChanged(
+        edit.manualModelIds,
+        filled.manualModelIds,
+        now.manualModelIds,
+      ),
+      allowSelfSignedCertificates: unlessChanged(
+        edit.allowSelfSignedCertificates,
+        filled.allowSelfSignedCertificates,
+        now.allowSelfSignedCertificates,
+      ),
+      tailscaleRouting: unlessChanged(
+        edit.tailscaleRouting,
+        filled.tailscaleRouting,
+        now.tailscaleRouting,
+      ),
+      tags: unlessChanged(edit.tags, filled.tags, now.tags),
     );
   }
 
