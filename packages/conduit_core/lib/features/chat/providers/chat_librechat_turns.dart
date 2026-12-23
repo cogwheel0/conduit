@@ -749,7 +749,7 @@ Future<void> _runLibreChatTurn(
   required LibreChatStreamClient streams,
   required _LibreChatConversationOwner owner,
   LibreChatTurnRequest? request,
-  int? followCreatedAt,
+  Map<String, dynamic>? followStatus,
   ChatMessage? user,
   required ChatMessage assistant,
   Model? model,
@@ -762,6 +762,12 @@ Future<void> _runLibreChatTurn(
   final runRef = registry._ref;
   final sleep = runRef.read(libreChatTurnSleepProvider);
   final following = request == null;
+  final createdAt = followStatus?['createdAt'];
+  final followCreatedAt = createdAt is int ? createdAt : null;
+  final opened = {
+    if (following)
+      for (final message in runRef.read(chatMessagesProvider)) message.id,
+  };
   final run =
       LibreChatRun._(
           assistantMessageId: assistant.id,
@@ -1117,14 +1123,17 @@ Future<void> _runLibreChatTurn(
         requireConversationOwner: true,
         persistTurn: false,
       );
-      // A followed reply the server never said a word of leaves no empty one.
+      // A followed reply the server never said a word of leaves no empty one,
+      // unless the history had it.
       final ended = run.assistant!;
       if (following &&
           error == null &&
-          isUnconfirmedLibreChatMessage(ended) &&
+          !opened.contains(ended.id) &&
           ended.content.isEmpty &&
           (ended.output ?? const []).isEmpty) {
-        visible.removeMessageById(ended.id);
+        visible
+          ..removeMessageById(ended.id)
+          .._syncConversationStateAfterStreamingUpdate();
       }
     }
     registry._finish(run);
@@ -1153,6 +1162,7 @@ Future<void> _runLibreChatTurn(
           owner.conversationId!,
           generationCreatedAt: followCreatedAt,
           resume: true,
+          status: followStatus,
         )
       : _startLibreChatTurn(runner, request, sleep);
   run._subscription = updates.listen(
@@ -1396,14 +1406,6 @@ Future<void> _followLibreChatGenerationOnOpen(
   }
   final messages = runRef.read(chatMessagesProvider);
   final model = runRef.read(selectedModelProvider);
-  final createdAt = status['createdAt'];
-  final snapshot = status['resumeState'];
-  final replyId = snapshot is Map ? snapshot['responseMessageId'] : null;
-  // A reply the history has in part carries on in its own row: Stop must
-  // name that one even if the stream never says a word.
-  final saved = messages
-      .where((message) => message.id == replyId && message.role == 'assistant')
-      .firstOrNull;
   final placeholder = ChatMessage(
     id: const Uuid().v4(),
     role: 'assistant',
@@ -1422,8 +1424,8 @@ Future<void> _followLibreChatGenerationOnOpen(
     registry,
     streams: streams,
     owner: _LibreChatConversationOwner(active),
-    followCreatedAt: createdAt is int ? createdAt : null,
-    assistant: saved?.copyWith(isStreaming: true) ?? placeholder,
+    followStatus: status,
+    assistant: placeholder,
     model: model,
   );
 }

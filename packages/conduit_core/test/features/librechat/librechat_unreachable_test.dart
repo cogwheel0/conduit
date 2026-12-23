@@ -270,23 +270,29 @@ void main() {
     for (final message in container.read(chatMessagesProvider)) message.id,
   ];
 
-  test('a reply followed in a reopened chat shows, to be stopped, when its '
-      'server is lost before it says a word', () async {
-    await openThenOffline();
-    check(running()).isTrue();
-    check(container.read(isOwnChatStreamingProvider)).isTrue();
+  for (final named in [false, true]) {
+    test('a reply followed in a reopened chat shows, to be stopped, when its '
+        'server is lost before it says a word (${named ? '' : 'not '}named)', () async {
+      if (named) resumeState = {'responseMessageId': 'a1'};
+      await openThenOffline();
+      check(running()).isTrue();
+      check(container.read(isOwnChatStreamingProvider)).isTrue();
 
-    container.read(stopGenerationProvider)();
-    final run = container.read(libreChatRunRegistryProvider);
-    await run.forConversation('c1')?.done;
-    check(shown()).deepEquals(['u1']);
-    check(
-      isLibreChatReplyRunning(
-        container,
-        container.read(activeConversationProvider),
-      ),
-    ).isFalse();
-  });
+      container.read(stopGenerationProvider)();
+      final run = container.read(libreChatRunRegistryProvider);
+      await run.forConversation('c1')?.done;
+      check(shown()).deepEquals(['u1']);
+      check(
+        container.read(activeConversationProvider)!.messages.map((it) => it.id),
+      ).deepEquals(['u1']);
+      check(
+        isLibreChatReplyRunning(
+          container,
+          container.read(activeConversationProvider),
+        ),
+      ).isFalse();
+    });
+  }
 
   test('a reply the reopened chat has in part is the one shown running, and '
       'keeps its text when stopped offline', () async {
@@ -301,6 +307,27 @@ void main() {
     check(shown()).deepEquals(['u1', 'a1']);
     check(running()).isFalse();
     check(container.read(chatMessagesProvider).last.content).equals('Partial');
+  });
+
+  test('what the server has of a reply shows when the chat is reopened, and '
+      'stays when it is stopped offline', () async {
+    resumeState = {
+      'responseMessageId': 'a1',
+      'aggregatedContent': [
+        {'type': 'text', 'text': 'Half a'},
+      ],
+    };
+    await openThenOffline();
+    check(shown()).deepEquals(['u1', 'a1']);
+    check(live().content).equals('Half a');
+    check(running()).isTrue();
+
+    container.read(stopGenerationProvider)();
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.forConversation('c1')?.done;
+    check(shown()).deepEquals(['u1', 'a1']);
+    check(running()).isFalse();
+    check(container.read(chatMessagesProvider).last.content).equals('Half a');
   });
 
   test('a question the reopened chat did not have goes above the reply already '
@@ -334,11 +361,9 @@ void main() {
     check(await told()).isTrue();
     Future<void> resumeWith(List<Map<String, dynamic>> parts) async {
       resumeState = {'responseMessageId': 'a1', 'aggregatedContent': parts};
-      final before = streams.length;
+      following = Completer<void>();
       unawaited(streams.last.close());
-      while (streams.length == before) {
-        await pumpEventQueue();
-      }
+      await following.future;
       await pumpEventQueue();
     }
 

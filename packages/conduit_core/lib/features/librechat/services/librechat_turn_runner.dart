@@ -187,13 +187,18 @@ final class LibreChatTurnRunner {
   }
 
   /// Follows the generation running in [conversationId] to the end; with
-  /// [resume], from the server's snapshot (after a restart, say).
+  /// [resume], from the server's snapshot (after a restart, say). [status] is
+  /// what the server just said of it, told first: the stream may never open.
   Stream<LibreChatTurnUpdate> follow(
     String conversationId, {
     int? generationCreatedAt,
     bool resume = false,
+    Map<String, dynamic>? status,
   }) async* {
     final reducer = LibreChatStreamReducer();
+    if (status != null) {
+      yield* Stream.fromIterable(_snapshot(reducer, _syncOf(status)));
+    }
     var resumeNext = resume;
     var failures = 0;
     var reached = true;
@@ -318,25 +323,25 @@ final class LibreChatTurnRunner {
         // The stream may never get as far as its snapshot, and the run may
         // wait for the user: the status carries the same one.
         if (status != null) {
-          final snapshot = status['resumeState'];
-          yield* Stream.fromIterable(
-            _snapshot(
-              reducer,
-              LibreChatStreamSync(
-                resumeState: {
-                  if (snapshot is Map) ...Map<String, dynamic>.from(snapshot),
-                  'pendingAction': status['pendingAction'],
-                },
-                pendingEvents: const [],
-              ),
-            ),
-          );
+          yield* Stream.fromIterable(_snapshot(reducer, _syncOf(status)));
         }
       }
       await _wait(Duration(milliseconds: 500 * (1 << (failures - 1))));
       if (_cancelled) return;
       resumeNext = true;
     }
+  }
+
+  /// The snapshot [status] carries, as the stream sends it.
+  static LibreChatStreamSync _syncOf(Map<String, dynamic> status) {
+    final snapshot = status['resumeState'];
+    return LibreChatStreamSync(
+      resumeState: {
+        if (snapshot is Map) ...Map<String, dynamic>.from(snapshot),
+        'pendingAction': status['pendingAction'],
+      },
+      pendingEvents: const [],
+    );
   }
 
   /// What [sync], from the stream or a status, tells anew. A pause, a title
