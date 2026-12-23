@@ -847,6 +847,14 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     return null;
   }
 
+  /// Whether the server marks an answer as it takes the request for it, with
+  /// `done: false` (Open WebUI 0.9.0 and later). False while its version
+  /// cannot be told.
+  Future<bool> marksAnswersTaken() async {
+    await _readServerVersionIfUnknown();
+    return _chatRequestMetadataFormat == _ChatRequestMetadataFormat.modernV09;
+  }
+
   // === Tasks control (parity with Web client) ===
   Future<void> stopTask(String taskId) => stopTaskRaw(taskId);
 

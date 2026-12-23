@@ -67,12 +67,15 @@ export 'package:conduit_core/features/chat/services/openwebui_session_request.da
 import 'package:collection/collection.dart'
     show DeepCollectionEquality, ListEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
+    show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart'
     show kLibreChatRootParentId;
@@ -113,10 +116,12 @@ import 'package:conduit_core/sync/clock.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
 
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show tailscaleRefusalIn;
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show OutboxDeferralException, TimedOutboxDeferral;
-import 'package:conduit_core/sync/pull_sync.dart' 
-    show parseChatRowsWorker, tookMessage;
+import 'package:conduit_core/sync/pull_sync.dart'
+    show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/sync/sync_api_client.dart'
     show StaleParentRefusal, SyncTerminalException;
@@ -124,6 +129,7 @@ import 'package:conduit_core/sync/sync_api_client.dart'
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
     show chatSessionScopedQueuedCompletionOverrides, queuedAnswerIds;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart'
     show chatSessionScopedComposerBusyOverrides;
@@ -310,6 +316,7 @@ part 'chat_messages_done_recovery.dart';
 part 'chat_messages_notifier.dart';
 part 'chat_messages_task_monitor.dart';
 part 'chat_mutation_ownership.dart';
+part 'chat_open_model.dart';
 part 'chat_openapi_tools.dart';
 part 'chat_openwebui_changes.dart';
 part 'chat_openwebui_requests.dart';

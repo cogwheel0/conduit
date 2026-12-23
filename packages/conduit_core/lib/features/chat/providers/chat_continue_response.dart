@@ -71,7 +71,9 @@ Future<void> continueOpenWebUiAnswer(
   }
   final modelId = continuedAnswerModelId(original);
   final model = modelId == null ? null : _listedModel(ref, modelId);
-  if (model == null) {
+  if (model == null ||
+      (hasReservedDirectIdentity(model) &&
+          ref.read(directModelRegistryProvider).resolve(model) == null)) {
     throw const ChatBackendNotReadyException(
       ChatBackendNotReady.modelUnavailable,
     );

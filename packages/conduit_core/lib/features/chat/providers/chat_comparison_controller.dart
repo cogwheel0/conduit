@@ -513,6 +513,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         title: title,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
+        model: primaryModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,
         chatParams: draftChatParams,
@@ -532,8 +533,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         ref.read(activeConversationProvider.notifier).set(localConversation);
         ref.read(pendingFolderIdProvider.notifier).clear();
       } else {
-        // The turn is still written below; its rows have no place on a draft
-        // that moved on.
+        // The turn is still written below, but not shown on a later draft.
         for (final id in [userMessageId, ...assistantIds]) {
           messagesNotifier.removeMessageById(id);
         }

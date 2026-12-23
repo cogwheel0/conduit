@@ -297,6 +297,7 @@ void _terminalAgentSelectionGuard(Ref ref) {
           if (!gone || !ref.mounted) return;
           if (!identical(ref.read(selectedModelProvider), selected)) return;
           DebugLogger.log('agent-terminal-gone', scope: 'chat/agents');
+          agentTerminalLeft(ref.read);
           unawaited(restoreDefaultModel(ref));
         }),
       );
@@ -320,6 +321,7 @@ void _terminalAgentSelectionGuard(Ref ref) {
       if (!await agentTerminalGone(selected, selected: (id: now))) return;
       if (!ref.mounted) return;
       if (!identical(ref.read(selectedModelProvider), selected)) return;
+      agentTerminalLeft(ref.read);
       unawaited(restoreDefaultModel(ref));
     }());
   });

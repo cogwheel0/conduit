@@ -1961,13 +1961,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         );
         return false;
       }
-      ref.read(selectedModelProvider.notifier).set(selectedModel);
+      ref.read(selectedModelProvider.notifier).offer(selectedModel);
     }
 
     ChatSendPlaceholderHandle? pendingSend;
     var pendingSends = const <ChatSendPlaceholderHandle>[];
     var didDispatch = false;
     try {
+      if (compareModels == null) {
+        final preparing = prepareChatTurnBackend(ref);
+        if (preparing != null) await preparing;
+        if (!mounted || !chatMutationTokenStillActive(ref, owner.chat)) {
+          return false;
+        }
+        selectedModel = ref.read(selectedModelProvider);
+      }
       // Collect uploaded file IDs (including data URLs for images)
       final attachedFiles = sentFiles?.attachments ?? const <FileUploadState>[];
       final mediaUploadController = ref.read(mediaUploadControllerProvider);
@@ -2052,6 +2060,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
           toolIds: toolIds.isNotEmpty ? toolIds : null,
           contextAttachments: contextAttachments,
+          backendPrepared: true,
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
             didDispatch = true;
@@ -2316,32 +2325,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   /// What the native picker [token] was opened for; null once its result
   /// has been taken, or long after it closed.
   _AttachOwner? _nativePickOwner(int token) => _nativePicks.owner(token);
-
-  /// Takes what a picker picked, as every way into the composer's tray
-  /// from a picker does ([acceptPickedAttachments]), while [owner] still
-  /// shows.
-  Future<bool> _acceptPicked(
-    List<LocalAttachment> picked, {
-    required bool convertImages,
-    required _AttachOwner owner,
-    Future<void> Function(String path)? discardStaged,
-  }) async {
-    final upload = ref.read(mediaUploadControllerProvider);
-    final accepted = await acceptPickedAttachments(
-      picked,
-      convertImages: convertImages,
-      owns: () => _attachOwnerIsCurrent(owner),
-      addFiles: ref.read(attachedFilesProvider.notifier).addFiles,
-      upload: (attachment, size) => upload.upload(
-        filePath: attachment.file.path,
-        fileName: attachment.displayName,
-        fileSize: size,
-      ),
-      discardStaged: discardStaged,
-    );
-    if (!accepted && !_attachOwnerIsCurrent(owner)) _sayAttachOwnerChanged();
-    return accepted;
-  }
 
   /// What the native chat page's pickers picked, or its field had pasted,
   /// and copied ([paths], shown as [names]) for [owner]: taken as this
@@ -2615,6 +2598,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         await mediaUpload.removeAttachment(attachment.file.path);
       },
       logScope: 'chat/page',
+      onNotReady: _sayNotReady,
     );
     return preparation.then<void>(
       (_) => DebugLogger.log(
@@ -6384,11 +6368,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     await restoreFocusIfNeeded();
   }
 }
-
-/// The SF Symbol for the Temporary Chat toggle in the chat header.
-@visibleForTesting
-String temporaryChatToolbarSymbol({required bool isTemporary}) =>
-    isTemporary ? 'circle.dashed.inset.filled' : 'circle.dashed';
 
 /// The composer's placeholder for a chat: "Ask" and the name of the model
 /// (or Hermes bot) it talks to, on one line and cut short past
