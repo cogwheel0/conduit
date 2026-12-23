@@ -68,15 +68,11 @@ Future<void> runQueuedCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
+    stillOwned: requireActiveOwner,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireActiveOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   // A turn admitted with the interpreter is sent only while the server still
   // runs it for this account; otherwise it is settled with the reason.
@@ -178,7 +174,6 @@ Future<void> runQueuedCompletion(
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: toolIds,
-    terminalId: terminalId,
     inOpenChat: true,
     admitted: admittedToolServers,
   );
@@ -486,15 +481,11 @@ Future<void> runHeadlessCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
+    stillOwned: requireCurrentOwner,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireCurrentOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   if (enableCodeInterpreter) {
     final unsupported = await _recheckCodeInterpreterForCompletion(
@@ -560,7 +551,6 @@ Future<void> runHeadlessCompletion(
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: toolIds,
-    terminalId: terminalId,
     inOpenChat: false,
     admitted: admittedToolServers,
   );

@@ -6,6 +6,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         OpenWebUiGlobalSettings,
+        keepOpenWebUiUserSettings,
         openWebUiSettingsOwnerKey,
         openWebUiUserSettingsCacheProvider;
 import 'package:conduit_core/models/server_config.dart';
@@ -61,7 +62,6 @@ void main() {
   const prompt = 'Answer briefly.';
   const house = 'Reply in one paragraph.';
   const cool = {'temperature': 0.3};
-  const none = <String, dynamic>{};
   for (final (what, :own, :kept, :saved, :atOnce, :readBack) in [
     (
       'a new prompt',
@@ -71,14 +71,14 @@ void main() {
       atOnce: (params: cool, systemPrompt: 'Answer at length.'),
       readBack: (params: cool, systemPrompt: 'Answer at length.'),
     ),
-    // Of the parameters nothing is known: they are not made up from the
-    // account's own, which the server's may outrank.
+    // Of the rest nothing is known, and a message goes with all or not at all:
+    // it is not made up from the account's own.
     (
       'a new prompt, with nothing kept',
       own: prompt,
       kept: null,
       saved: 'Answer at length.',
-      atOnce: (params: none, systemPrompt: 'Answer at length.'),
+      atOnce: null,
       readBack: (params: cool, systemPrompt: 'Answer at length.'),
     ),
     // Whether the server has one of its own shows once it is read.
@@ -87,7 +87,7 @@ void main() {
       own: prompt,
       kept: (params: cool, systemPrompt: prompt),
       saved: null,
-      atOnce: (params: cool, systemPrompt: null),
+      atOnce: null,
       readBack: (params: cool, systemPrompt: house),
     ),
     (
@@ -103,7 +103,7 @@ void main() {
       own: null,
       kept: (params: cool, systemPrompt: house),
       saved: '',
-      atOnce: (params: cool, systemPrompt: house),
+      atOnce: null,
       readBack: (params: cool, systemPrompt: house),
     ),
   ]) {
@@ -149,6 +149,7 @@ void main() {
         );
         addTearDown(container.dispose);
         await container.read(personalizationSettingsProvider.future);
+        keepOpenWebUiUserSettings(container, api);
         final cache = container.read(openWebUiUserSettingsCacheProvider);
         final owner = openWebUiSettingsOwnerKey(container, api)!;
         if (kept != null) {

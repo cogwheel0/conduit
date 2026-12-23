@@ -174,7 +174,6 @@ Future<void> continueOpenWebUiAnswer(
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: selectedToolIds,
-    terminalId: terminalIdForApi,
     inOpenChat: true,
     admitted: admittedToolServers,
   );

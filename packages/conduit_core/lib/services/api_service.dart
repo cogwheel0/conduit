@@ -92,8 +92,6 @@ import 'package:conduit_core/utils/json_normalization.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
-import 'package:conduit_core/utils/system_prompt.dart'
-    show systemPromptFromSettings;
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/settings_service.dart';

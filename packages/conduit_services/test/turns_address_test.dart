@@ -190,20 +190,31 @@ void main() {
   }
 
   /// A send into a chat already on the server, held at its [nth] read of
-  /// the account's settings: admission reads them twice (0 and 1), then the
-  /// outbox reads them as it prepares the request (2), after the chat's
-  /// update has gone out.
+  /// the account's settings: the first (0) as it is admitted, the last (3) by
+  /// the outbox as it prepares the request, after the chat's update has gone
+  /// out.
   Future<Future<SendTurnAccepted>> heldPreparing(
     int nth, {
     String chatId = 'chat-kitchen',
   }) async {
     owui.chats.seed(chatId, userId: 'user-ada');
+    // Only a tool server of the account's own has the outbox read them anew.
+    final atOutbox = nth > 0;
     owui
+      ..directConnections = atOutbox
+      ..permissions = <String, dynamic>{
+        'features': <String, dynamic>{'direct_tool_servers': atOutbox},
+      }
       ..settingsAsked = Completer<void>()
       ..settingsToPass = nth
       ..holdSettings = Completer<void>();
     final held = turns.send(
-      SendTurn(chatId: chatId, model: 'kettle-model', text: 'Milk?'),
+      SendTurn(
+        chatId: chatId,
+        model: 'kettle-model',
+        text: 'Milk?',
+        toolIds: [if (atOutbox) 'direct_server:kettle'],
+      ),
     )..ignore();
     await clock.during(owui.settingsAsked.future);
     expect(turns.addressAnswering, isTrue);
@@ -265,7 +276,7 @@ void main() {
 
     for (final (nth, where) in const [
       (0, 'while its admission reads settings'),
-      (2, 'while the outbox prepares its request'),
+      (3, 'while the outbox prepares its request'),
     ]) {
       test('an address change that reaches a send $where keeps its request '
           'from going out, and does not wait for an answer', () async {
@@ -756,7 +767,7 @@ void main() {
           'attempt, and its answer ends stopped', () async {
         const chatId = 'chat-kitchen';
         final chats = owui.chats;
-        final held = await heldPreparing(2);
+        final held = await heldPreparing(3);
         chats.dropHeldChats = true;
         if (reads) {
           chats

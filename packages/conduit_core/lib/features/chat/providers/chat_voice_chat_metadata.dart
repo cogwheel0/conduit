@@ -69,7 +69,6 @@ Future<void> _generateVoiceChatMetadata(
         (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
       ),
     );
-    await userSettings.settled;
     final tasks = userSettings.backgroundTasks(shouldGenerateTitle: true);
     final messages = [
       <String, dynamic>{'role': 'user', 'content': content},

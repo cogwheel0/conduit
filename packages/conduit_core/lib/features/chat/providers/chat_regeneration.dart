@@ -1309,6 +1309,7 @@ Future<void> regenerateMessage(
       first: () => api!.getUserSettings(),
       toolIds: ref.read(selectedToolIdsProvider) as List<String>,
       terminalId: terminalIdNow(),
+      refusesLater: true,
     );
     final userSettingsData = turnUserSettings.values;
     final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -1531,13 +1532,13 @@ Future<void> regenerateMessage(
       return;
     }
 
+    turnUserSettings.require();
     final admittedToolServers = <PersonalToolAdmission>[];
     final toolServers = await _resolveToolServersForRequest(
       ref,
       api: api,
       userSettings: userSettingsData,
       selectedToolIds: selectedToolIds,
-      terminalId: terminalIdForApi,
       inOpenChat: true,
       admitted: admittedToolServers,
     );

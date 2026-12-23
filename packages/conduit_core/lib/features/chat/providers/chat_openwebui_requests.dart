@@ -171,76 +171,77 @@ Future<String> _preseedAssistantAndPersist(
 String? _extractSystemPromptFromSettings(Map<String, dynamic>? settings) =>
     systemPromptFromSettings(settings);
 
-/// The account's settings as one turn has them.
-///
-/// Not read is not the same as not set. An account that saved none gets Open
-/// WebUI's defaults, but Open WebUI's own page does not open while it cannot
-/// read them, so it never asks for a title, tags or follow-ups the account may
-/// have turned off.
+/// The account's settings as one turn has them: all of them, or the turn is
+/// refused. Not read is not the same as not set.
 final class _TurnUserSettings {
   _TurnUserSettings._(this.values);
 
-  /// Reads them with [first]. When that fails they are read once more as
-  /// [session] (the one signed in now, when none is given), through the client
-  /// in use by then. This does not wait for that read, so the answer does not
-  /// either; [settled] does. Only a turn whose [toolIds] or [terminalId] name a
-  /// personal connection waits for it: the settings hold it.
+  /// Those the account's turns go by ([OpenWebUiUserSettingsCache.read]), read
+  /// with [first], or as [session] (the one signed in now, when none is given)
+  /// through the client in use by then. A turn whose [toolIds] or [terminalId]
+  /// name a personal connection goes by no copy, which may hold one that was
+  /// removed since.
+  ///
+  /// Throws [ChatSettingsUnread] when they can't be had, once [stillOwned] has
+  /// had its say about a turn nobody waits for any more. With [refusesLater]
+  /// the turn calls [require] itself, once its answer has a place to say so.
   static Future<_TurnUserSettings> read(
     dynamic ref, {
     Object? session,
     required Future<Map<String, dynamic>> Function() first,
     Iterable<String> toolIds = const <String>[],
     String? terminalId,
+    void Function()? stillOwned,
+    bool refusesLater = false,
   }) async {
+    final ProviderContainer account = ref.read(_accountContainerProvider);
     final Object asked =
-        session ?? ref.read(openWebUiAuthSessionEpochProvider) as Object;
-    final needsPersonalConnection =
-        _namesPersonalConnection(toolIds, terminalId) &&
-        _personalConnectionsAvailable(ref);
-    try {
-      return _TurnUserSettings._(await first());
-    } catch (_) {
-      final unread = _TurnUserSettings._(null);
-      unread.settled = unread._readAgain(ref, asked);
-      if (!needsPersonalConnection) return unread;
-      await unread.settled;
-      return _TurnUserSettings._(unread._readLater);
-    }
+        session ?? account.read(openWebUiAuthSessionEpochProvider);
+    Object? owner() =>
+        identical(asked, account.read(openWebUiAuthSessionEpochProvider))
+        ? openWebUiSettingsOwnerKey(account, account.read(apiServiceProvider))
+        : null;
+    final ownerKey = owner();
+    final values = await account
+        .read(openWebUiUserSettingsCacheProvider)
+        .read(
+          ownerKey,
+          first: first,
+          again: () => sendAuthorizedInOpenWebUiSession(
+            account,
+            asked,
+            (api, authSnapshot) =>
+                api.getUserSettings(authSnapshot: authSnapshot),
+          ),
+          current: () => owner() == ownerKey,
+          fresh:
+              _namesPersonalConnection(toolIds, terminalId) &&
+              _personalConnectionsAvailable(ref),
+        );
+    if (values == null) stillOwned?.call();
+    final settings = _TurnUserSettings._(values);
+    if (!refusesLater) settings.require();
+    return settings;
   }
 
-  /// What the first read gave, or the second for a turn that waited for it;
-  /// null when it failed.
+  /// Null only before a [require] still to come.
   final Map<String, dynamic>? values;
-  Map<String, dynamic>? _readLater;
 
-  /// Ends once no read is under way, and never fails.
-  Future<void> settled = Future<void>.value();
-
-  Future<void> _readAgain(dynamic ref, Object session) async {
-    try {
-      _readLater = await sendAuthorizedInOpenWebUiSession(
-        ref,
-        session,
-        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
-      );
-    } catch (_) {
-      DebugLogger.warning('user-settings-unread', scope: 'chat/providers');
-    }
+  void require() {
+    if (values == null) throw const ChatSettingsUnread();
   }
 
   /// Whether the last [backgroundTasks] asked for any.
   bool asksForTasks = false;
 
-  /// The tasks to ask for with what has been read by now. A turn hands this
-  /// to [ApiService.sendMessageSession], which calls it as it builds the
-  /// request: a second read that ends before then still counts.
+  /// The tasks to ask for.
   Map<String, dynamic> backgroundTasks({
     required bool shouldGenerateTitle,
     bool webSearchEnabled = false,
     bool imageGenerationEnabled = false,
   }) {
     final tasks = _buildOpenWebUiBackgroundTasks(
-      userSettings: values ?? _readLater,
+      userSettings: values,
       shouldGenerateTitle: shouldGenerateTitle,
       webSearchEnabled: webSearchEnabled,
       imageGenerationEnabled: imageGenerationEnabled,
@@ -671,16 +672,11 @@ bool _personalConnectionsAvailable(dynamic ref) =>
 ///
 /// A picked tool server that is gone is switched off, and said so, when the
 /// turn is [inOpenChat]: the picks of [ref] are that chat's.
-///
-/// Throws [ChatSettingsUnread] when [selectedToolIds] or [terminalId] name one
-/// and [userSettings] could not be read: nothing says it was removed, and the
-/// answer would come without it.
 Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
   dynamic ref, {
   required dynamic api,
   required Map<String, dynamic>? userSettings,
   required List<String> selectedToolIds,
-  required String? terminalId,
   required bool inOpenChat,
   List<PersonalToolAdmission>? admitted,
 }) async {
@@ -688,10 +684,6 @@ Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
     // Their specs are not fetched either: an unreachable server would only
     // hold the request up.
     if (!_personalConnectionsAvailable(ref)) return null;
-    if (userSettings == null) {
-      if (!_namesPersonalConnection(selectedToolIds, terminalId)) return null;
-      throw const ChatSettingsUnread();
-    }
     final configuredToolServers = _extractConfiguredToolServers(userSettings);
     final unresolved = resolvePersonalToolSelections(
       configuredToolServers,
@@ -734,8 +726,6 @@ Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
     }
 
     return resolved.isEmpty ? null : resolved;
-  } on ChatSettingsUnread {
-    rethrow;
   } catch (_) {
     return null;
   }

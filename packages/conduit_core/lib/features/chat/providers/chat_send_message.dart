@@ -1020,6 +1020,7 @@ Future<void> _sendMessageInternal(
         selectedModel,
         selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
       ),
+      refusesLater: true,
     );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
@@ -1434,13 +1435,13 @@ Future<void> _sendMessageInternal(
       selectedModel,
       selectedTerminalId: selectedTerminalId,
     );
+    turnUserSettings?.require();
     final admittedToolServers = <PersonalToolAdmission>[];
     final toolServers = await _resolveToolServersForRequest(
       ref,
       api: api,
       userSettings: userSettingsData,
       selectedToolIds: selectedToolIds,
-      terminalId: terminalIdForApi,
       inOpenChat: true,
       admitted: admittedToolServers,
     );

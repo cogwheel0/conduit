@@ -134,7 +134,7 @@ class _Location extends LocationService {
 class _Active extends ActiveConversationNotifier {
   _Active(this.chat);
 
-  final Conversation chat;
+  final Conversation? chat;
 
   @override
   Conversation? build() => chat;
@@ -367,6 +367,7 @@ void main() {
     _Server server, {
     String? terminal,
     Model model = const Model(id: 'model-1', name: 'Model 1'),
+    Conversation? Function(List<ChatMessage>)? active = _chat,
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -378,7 +379,9 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         activeServerProvider.overrideWith((ref) async => _server),
-        activeConversationProvider.overrideWith(() => _Active(_chat(messages))),
+        activeConversationProvider.overrideWith(
+          () => _Active(active?.call(messages)),
+        ),
         chatMessagesProvider.overrideWith(_Messages.new),
         // The composer's switches read the settings too, for themselves.
         rawUserSettingsProvider.overrideWith((ref) async => const {}),
@@ -400,9 +403,7 @@ void main() {
     return container;
   }
 
-  /// The tasks [turn] asks for on [server]. With [atTheLast], that runs once
-  /// everything but the request itself is prepared, and the request waits for
-  /// it, as it does for a Stop under way in its chat.
+  /// The tasks [turn] asks for on [server].
   Future<Object?> tasksOf(
     ({
       String name,
@@ -417,26 +418,9 @@ void main() {
       bool onAnswer,
     })
     turn,
-    _Server server, {
-    Future<void> Function()? atTheLast,
-  }) async {
+    _Server server,
+  ) async {
     final container = await open(turn.messages, server);
-
-    if (atTheLast != null) {
-      final location = container.read(locationServiceProvider) as _Location;
-      unawaited(
-        container.read(apiServiceProvider)!.holdingChatCompletions(
-          _chatId,
-          () async {
-            await location.asked.future;
-            await pumpEventQueue();
-            check(server.completions).isEmpty();
-            await atTheLast();
-            await pumpEventQueue();
-          },
-        ),
-      );
-    }
 
     // How the answer lands is not what is asked here, but a turn that ends
     // before it asked for one fails the test.
@@ -447,40 +431,65 @@ void main() {
 
   Map<String, dynamic> choices(bool on) => {
     'ui': {
+      'system': 'Answer briefly.',
+      'params': {'temperature': 0.3},
+      'memory': on,
       'title': {'auto': on},
       'autoTags': on,
       'autoFollowUps': on,
     },
   };
 
+  /// Gives the account a copy of its settings.
+  void keep(ProviderContainer container) {
+    container
+        .read(openWebUiUserSettingsCacheProvider)
+        .remember(
+          openWebUiSettingsOwnerKey(
+            container,
+            container.read(apiServiceProvider),
+          )!,
+          choices(true),
+        );
+  }
+
   for (final turn in _turns) {
     group(turn.name, () {
-      test('asks for nothing when the settings cannot be read', () async {
+      test('goes by the copy when the settings cannot be read', () async {
         final server = _Server([_unreachable, _unreachable]);
+        final container = await open(turn.messages, server);
+        keep(container);
+
+        await Future.any([server.asked.future, turn.run(container, const [])]);
+        await pumpEventQueue();
+        final request = server.completions.single;
+        check(request['background_tasks'])
+            .isA<Map<String, dynamic>>()
+            .deepEquals(turn.tasks);
+        check(request['params'])
+            .isA<Map<String, dynamic>>()['temperature']
+            .equals(0.3);
+        check(request['features'])
+            .isA<Map<String, dynamic>>()['memory']
+            .equals(true);
+        check(jsonEncode(request['messages'])).contains('Answer briefly.');
+      });
+
+      test('follows a second read of the settings', () async {
+        final server = _Server([_unreachable, () async => choices(true)]);
 
         check(await tasksOf(turn, server))
             .isA<Map<String, dynamic>>()
-            .isEmpty();
-        check(server.settingsReads).equals(2);
+            .deepEquals(turn.tasks);
       });
 
-      test('follows a second read that ends just before the request', () async {
-        final again = Completer<Object?>();
-        final server = _Server([_unreachable, () => again.future]);
-
-        final tasks = await tasksOf(
-          turn,
-          server,
-          atTheLast: () async => again.complete(choices(true)),
-        );
-        check(tasks).isA<Map<String, dynamic>>().deepEquals(turn.tasks);
-      });
-
-      for (final (what, tools, terminal) in [
-        ('tool', _picked, null),
-        ('terminal', const <String>[], _terminal),
+      // With a copy, but for the first: a personal connection takes none.
+      for (final (what, tools, terminal, kept) in [
+        ('the settings', const <String>[], null, false),
+        ('a personal tool', _picked, null, true),
+        ('a personal terminal', const <String>[], _terminal, true),
       ]) {
-        test('keeps a personal $what and does not go out without it', () async {
+        test('does not go out without $what, and says so', () async {
           final server = _Server([_unreachable, _unreachable]);
           final container = await open(
             turn.messages,
@@ -488,6 +497,7 @@ void main() {
             terminal: terminal,
           );
           container.read(selectedToolIdsProvider.notifier).set(tools);
+          if (kept) keep(container);
 
           Object? refusal;
           try {
@@ -536,6 +546,7 @@ void main() {
   test("a terminal of the server's own does not need the settings", () async {
     final server = _Server([_unreachable, _unreachable]);
     final container = await open(_waiting, server, terminal: 'terminal-1');
+    keep(container);
 
     await Future.any([
       server.asked.future,
@@ -548,7 +559,7 @@ void main() {
   for (final turn in _turns.skip(3)) {
     test('${turn.name} does not wait for a terminal its model cannot use',
         () async {
-      final server = _Server([_unreachable, () => Completer<Object?>().future]);
+      final server = _Server([_unreachable, _unreachable]);
       final container = await open(
         turn.messages,
         server,
@@ -566,10 +577,11 @@ void main() {
         ),
       );
 
+      keep(container);
       turn.run(container, const []).ignore();
       await server.asked.future;
       await pumpEventQueue();
-      check(server.settingsReads).equals(2);
+      check(server.completions).length.equals(1);
     });
   }
 
@@ -587,12 +599,15 @@ void main() {
         },
       ]);
       container = await open(turn.messages, server);
+      final api = container.read(apiServiceProvider);
+      final before = openWebUiSettingsOwnerKey(container, api);
 
       await check(turn.run(container, const [])).throws<Object>();
       check(server.completions).isEmpty();
       final kept = container.read(openWebUiUserSettingsCacheProvider);
-      for (final user in ['user-1', 'user-2']) {
-        check(kept.recall('${_server.id}\u0000$user')).isNull();
+      for (final owner in [before, openWebUiSettingsOwnerKey(container, api)]) {
+        check(owner).isNotNull();
+        check(kept.copyFor(owner)).isNull();
       }
     });
   }
@@ -630,26 +645,29 @@ void main() {
     });
   }
 
-  // One reader decides these for every turn.
-  test('a turn goes out while the settings are read again', () async {
-    final server = _Server([_unreachable, () => Completer<Object?>().future]);
+  test('settings with the tasks off ask for none', () async {
+    final server = _Server([() async => choices(false)]);
 
     check(await tasksOf(_turns.first, server))
         .isA<Map<String, dynamic>>()
         .isEmpty();
-    check(server.settingsReads).equals(2);
   });
 
-  test('a second read that finds the tasks off asks for none', () async {
-    final again = Completer<Object?>();
-    final server = _Server([_unreachable, () => again.future]);
+  // It has no chat yet when the settings are asked for.
+  test('a refused first message of a temporary chat stays in it', () async {
+    final server = _Server([_unreachable, _unreachable]);
+    final container = await open(const [], server, active: null);
+    container.read(temporaryChatEnabledProvider.notifier).set(true);
 
-    final tasks = await tasksOf(
-      _turns.first,
-      server,
-      atTheLast: () async => again.complete(choices(false)),
-    );
-    check(tasks).isA<Map<String, dynamic>>().isEmpty();
+    try {
+      await sendMessageWithContainer(container, 'And?', null, const []);
+    } catch (_) {}
+
+    check(server.completions).isEmpty();
+    final [question, answer] = container.read(chatMessagesProvider);
+    check(question.content).equals('And?');
+    check(answer.error?.content).equals(kSettingsUnreadMessage);
+    check(container.read(activeConversationProvider)).isNotNull();
   });
 
   test('an account that saved nothing gets the defaults', () async {
