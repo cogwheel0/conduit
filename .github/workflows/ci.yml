@@ -213,9 +213,10 @@ jobs:
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.android != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     env:
-      # Maven Central refuses requests from shared runners (429) for longer
-      # than the 3 seconds Gradle keeps trying by default. 7 tries take 63.
-      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7
+      # Maven Central refuses requests from shared runners (429), sometimes
+      # for over a minute. Gradle waits 1, 2, 4... seconds between tries:
+      # 9 tries last 4 minutes, its own 3 last 3 seconds.
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=9
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -255,6 +256,36 @@ jobs:
           path: ~/.gradle/caches/build-cache-1
           key: ${{ steps.build-cache-key.outputs.key }}
           restore-keys: gradle-build-cache-
+      # The Android jars Robolectric runs the tests on, in the local Maven
+      # folder Gradle reads them from. They never change for a given version,
+      # so their entry depends on nothing else. Maven Central can refuse a
+      # shared runner (429) for minutes: each file is tried for 5.
+      - name: Restore the Robolectric jars
+        id: robolectric-jars
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-jars-${{ hashFiles('android/app/robolectric-jars.txt') }}
+      - name: Fetch the Robolectric jars
+        if: steps.robolectric-jars.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        run: |
+          artifact=android-all-instrumented
+          while read -r version || [ -n "$version" ]; do
+            folder=~/.m2/repository/org/robolectric/$artifact/$version
+            mkdir -p "$folder"
+            cd "$folder"
+            for file in "$artifact-$version.pom" "$artifact-$version.jar"; do
+              curl -fsSL --fail-early --retry 10 --retry-delay 30 --retry-all-errors --remote-name-all \
+                "https://repo.maven.apache.org/maven2/org/robolectric/$artifact/$version/$file"{,.sha512}
+              echo "$(cat "$file.sha512")  $file" | sha512sum -c -
+            done
+          done < "$GITHUB_WORKSPACE/android/app/robolectric-jars.txt"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.robolectric-jars.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: ${{ steps.robolectric-jars.outputs.cache-primary-key }}
       - run: flutter pub get
       - uses: ./.github/actions/build-runner-cache
         with:
