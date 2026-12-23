@@ -1,5 +1,6 @@
 import 'dart:collection';
 
+import 'package:conduit_core/network/server_origin.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 
 /// Markdown PDF links: which links preview as a PDF, what their card is
@@ -61,22 +62,10 @@ String resolvePdfRequestUrl(String url, String? baseUrl) {
     return trimmed;
   }
 
-  var baseUri = baseUrl == null
+  final baseUri = baseUrl == null
       ? null
       : ServerTlsHttpClientFactory.parseBaseUri(baseUrl);
-  if (baseUri == null) {
-    return trimmed;
-  }
-
-  if (trimmed.startsWith('/')) {
-    return '${_baseUrlWithoutTrailingSlash(baseUri)}$trimmed';
-  }
-
-  if (!baseUri.path.endsWith('/')) {
-    baseUri = baseUri.replace(path: '${baseUri.path}/');
-  }
-
-  return baseUri.resolveUri(uri).toString();
+  return joinServerAddress('${baseUri ?? ''}', trimmed) ?? trimmed;
 }
 
 /// Height of a page rendered [width] wide; A4 proportions for a page that
@@ -179,12 +168,6 @@ String? _fileNameFromUrl(String url) {
   final segments = rawPath.split('/').where((part) => part.isNotEmpty);
   if (segments.isEmpty) return null;
   return _decodeUriComponent(segments.last).trim();
-}
-
-String _baseUrlWithoutTrailingSlash(Uri uri) {
-  final withoutFragment = uri.removeFragment();
-  final withoutQuery = withoutFragment.replace(query: null);
-  return withoutQuery.toString().replaceFirst(RegExp(r'/+$'), '');
 }
 
 String _decodeUriComponent(String value) {

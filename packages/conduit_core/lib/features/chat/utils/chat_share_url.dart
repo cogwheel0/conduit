@@ -1,6 +1,9 @@
+import 'package:conduit_core/network/server_origin.dart';
+
 /// Builds the public Open WebUI share URL for a chat snapshot.
 ///
-/// Open WebUI exposes shared chats from the server origin at `/s/{shareId}`.
+/// Open WebUI serves shared chats at `/s/{shareId}` under the server's address,
+/// which may have a path of its own (`https://host/webui`).
 Uri buildChatShareUri({required String serverUrl, required String shareId}) {
   final trimmedShareId = shareId.trim();
   if (trimmedShareId.isEmpty) {
@@ -16,7 +19,9 @@ Uri buildChatShareUri({required String serverUrl, required String shareId}) {
     scheme: serverUri.scheme,
     host: serverUri.host,
     port: serverUri.hasPort ? serverUri.port : null,
-    path: '/s/${Uri.encodeComponent(trimmedShareId)}',
+    path:
+        '${serverPathPrefix(serverUri)}/s/'
+        '${Uri.encodeComponent(trimmedShareId)}',
   );
 }
 

@@ -118,11 +118,12 @@ tool writes one local file and makes no network call, and
    so regenerate and commit all three when `pigeons/` changes. So are the
    protocol's goldens, the Mac app's Rust types and the Swift types in
    `ios/ConduitProtocol`: when a DTO in `packages/conduit_protocol` changes,
-   run its `tool/dump_goldens.dart`, `tool/generate_rust.dart` and
-   `tool/generate_swift.dart` and commit what they write. They write
-   `kConduitProtocolVersion` too, from the wire schema: never edit it by
-   hand, and after a merge conflict on it take either side and run them
-   again. When a palette in
+   run its `tool/generate_rust.dart`, `tool/generate_swift.dart` and
+   `tool/dump_goldens.dart` and commit what they write. What they write
+   includes the wire entries that `kConduitProtocolVersion` adds up: never
+   edit those by hand. Run all three again after merging another
+   protocol change, even when git merged it cleanly; on a conflict in what
+   they write, take either side first. When a palette in
    `packages/conduit_theme` changes, run its `bin/export_theme_json.dart` and
    `bin/export_theme_swift.dart` and commit the Mac app's `palettes.json` and
    `ios/ConduitTheme`'s `Generated.swift` with it. The phone's computed
@@ -205,11 +206,11 @@ and say which entries applied:
   ARB checks, the analyzer for each changed package and everything that
   depends on it, the tests beside the changed files, `cargo fmt` and `cargo
   check` for `desktop/`, and the protocol's generated Rust check when
-  `packages/conduit_protocol/` or `desktop/crates/protocol/src/generated.rs`
+  `packages/conduit_protocol/` or the crate's generated files
   changed (a protocol change needs that check to `pass`: a `skip` means the
   pinned Rust toolchain's `rustfmt` is missing; install it and run again).
-  That check and the package's tests fail when `kConduitProtocolVersion` is
-  not what the wire schema gives. It ends by naming the CI jobs it left out.
+  That check and the package's tests fail when the wire entries are not what
+  the wire schema gives. It ends by naming the CI jobs it left out.
 - While you iterate, run `flutter test <file>` for the app, or `dart test
   <file>` from a package's own directory.
 - When a test fails and you did not expect it, run `dart
