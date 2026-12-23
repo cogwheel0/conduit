@@ -213,6 +213,18 @@ final class OpenWebUiUserSettingsCache {
     );
   }
 
+  /// Applies a saved system prompt to [ownerKey]'s copy. [own] is what the
+  /// save stored for the account: without the server's defaults, so it stands
+  /// for the rest only while there is no copy yet.
+  void rememberPromptEdit(String ownerKey, Map<String, dynamic> own) {
+    final last = _entries[ownerKey];
+    if (last == null) return remember(ownerKey, own);
+    _entries[ownerKey] = (
+      params: last.params,
+      systemPrompt: _extractSystemPromptFromSettings(own),
+    );
+  }
+
   /// Applies a saved edit of the default parameters to [ownerKey]'s copy:
   /// [set] written, [remove] dropped, everything else as it was. With no
   /// copy yet, the edit applies to [from], the settings it was made on.

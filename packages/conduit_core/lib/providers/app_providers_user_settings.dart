@@ -154,9 +154,23 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final serverId = api.serverConfig.id;
+    // The account that saves it, whoever is signed in once it is saved.
+    final ownerKey = openWebUiSettingsOwnerKey(ref, api);
+    final kept = ref.read(openWebUiUserSettingsCacheProvider);
     // Saved but not read back: the rest stays as shown until a read.
     final updated =
-        await api.updateUserSystemPrompt(systemPrompt) ??
+        await api.updateUserSystemPrompt(
+          systemPrompt,
+          onSaved: ({required own, required inEffect}) {
+            if (ownerKey == null) return;
+            // A turn that can't read the settings goes by these.
+            if (inEffect == null) {
+              kept.rememberPromptEdit(ownerKey, own);
+            } else {
+              kept.remember(ownerKey, inEffect);
+            }
+          },
+        ) ??
         (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
             .copyWith(systemPrompt: normalizeServerSettingText(systemPrompt));
     if (!ref.mounted) {

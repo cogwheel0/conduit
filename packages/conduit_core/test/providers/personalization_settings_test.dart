@@ -2,7 +2,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show openWebUiSettingsOwnerKey, openWebUiUserSettingsCacheProvider;
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -47,6 +51,73 @@ void main() {
     await pins.togglePinnedModel('elm');
     check(container.read(effectivePinnedModelIdsProvider)).deepEquals(['oak']);
   });
+
+  // What a message sent offline, or while the server is slow, is sent with.
+  for (final (:readBack, :kept) in const [
+    (readBack: true, kept: true),
+    (readBack: true, kept: false),
+    (readBack: false, kept: true),
+    (readBack: false, kept: false),
+  ]) {
+    test('a new system prompt is in the settings kept for later messages'
+        '${kept ? '' : ', with none kept yet'}'
+        '${readBack ? '' : ', though it could not be read back'}', () async {
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({
+          PreferenceKeys.activeServerId: _serverConfig.id,
+        }),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final before = <String, dynamic>{
+        'ui': <String, dynamic>{
+          'system': 'Answer briefly.',
+          'params': <String, dynamic>{'temperature': 0.3},
+        },
+      };
+      final server = FakeUserSettingsServer(before);
+      final api = ApiService(
+        serverConfig: _serverConfig,
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      )..dio.httpClientAdapter = server;
+      addTearDown(api.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          ..._overrides(
+            api: api,
+            appSettings: const AppSettings(),
+            activeServer: _serverConfig,
+          ),
+          currentUserProvider2.overrideWithValue(
+            const User(
+              id: 'ada',
+              username: 'ada',
+              email: 'ada@example.com',
+              role: 'user',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(personalizationSettingsProvider.future);
+      final notifier = container.read(personalizationSettingsProvider.notifier);
+      final cache = container.read(openWebUiUserSettingsCacheProvider);
+      final owner = openWebUiSettingsOwnerKey(container, api)!;
+      if (kept) cache.remember(owner, before);
+      server.failGetsAfterPost = !readBack;
+
+      await notifier.setSystemPrompt(' Answer at length. ');
+      check(cache.recall(owner)).isNotNull()
+        ..has((c) => c.systemPrompt, 'prompt').equals('Answer at length.')
+        ..has((c) => c.params, 'params').deepEquals({'temperature': 0.3});
+
+      server.failGetsAfterPost = false;
+      await notifier.setSystemPrompt(null);
+      check(cache.recall(owner)).isNotNull()
+        ..has((c) => c.systemPrompt, 'prompt').isNull()
+        ..has((c) => c.params, 'params').deepEquals({'temperature': 0.3});
+    });
+  }
 
   group('PersonalizationSettings with server Interface defaults', () {
     setUp(() {
