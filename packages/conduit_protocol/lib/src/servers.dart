@@ -317,6 +317,11 @@ abstract class ServerAddressCheckRequest with _$ServerAddressCheckRequest {
     /// The address being edited; null adds one.
     String? endpointId,
     required ServerAddressForm form,
+
+    /// The form as the editor was filled when it opened on [endpointId]. What
+    /// [form] holds alike was not changed, and stays as saved now: another
+    /// window may have changed it since. Null takes all of [form].
+    ServerAddressForm? filledWith,
   }) = _ServerAddressCheckRequest;
 
   factory ServerAddressCheckRequest.fromJson(Map<String, dynamic> json) =>

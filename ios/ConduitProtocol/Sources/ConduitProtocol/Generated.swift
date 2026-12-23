@@ -38756,21 +38756,28 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
   /// The address being edited; null adds one.
   public var endpointId: String?
   public var form: ServerAddressForm
+  /// The form as the editor was filled when it opened on [endpointId]. What
+  /// [form] holds alike was not changed, and stays as saved now: another
+  /// window may have changed it since. Null takes all of [form].
+  public var filledWith: ServerAddressForm?
 
   public init(
     serverId: String,
     endpointId: String? = nil,
-    form: ServerAddressForm
+    form: ServerAddressForm,
+    filledWith: ServerAddressForm? = nil
   ) {
     self.serverId = serverId
     self.endpointId = endpointId
     self.form = form
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case endpointId
     case form
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -38778,6 +38785,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.endpointId = try container.decodeIfPresent(String.self, forKey: .endpointId)
     self.form = try container.decode(ServerAddressForm.self, forKey: .form)
+    self.filledWith = try container.decodeIfPresent(ServerAddressForm.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -38785,6 +38793,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encodeIfPresent(self.endpointId, forKey: .endpointId)
     try container.encode(self.form, forKey: .form)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -57965,7 +57974,7 @@ let wireEntries: [UInt64] = [
   0xee8a5854cb31, // dto SelectModel
   0x38b9b23765fb, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
-  0xe2089fd1522a, // dto ServerAddressCheckRequest
+  0x4900cda6eef7, // dto ServerAddressCheckRequest
   0xf2328abf6823, // dto ServerAddressCheckResult
   0x153ab1897408, // dto ServerAddressDto
   0xda734845a4e1, // dto ServerAddressEditResult

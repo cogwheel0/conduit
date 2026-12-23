@@ -614,6 +614,14 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tailscaleRouting": "auto",
     "headers": [],
     "clearMutualTls": false
+  },
+  "filledWith": {
+    "url": "http://chat.example.com",
+    "label": "",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "headers": [],
+    "clearMutualTls": false
   }
 }''',
 

@@ -16165,6 +16165,11 @@ pub struct ServerAddressCheckRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint_id: Option<String>,
     pub form: ServerAddressForm,
+    /// The form as the editor was filled when it opened on `endpointId`. What
+    /// `form` holds alike was not changed, and stays as saved now: another
+    /// window may have changed it since. Null takes all of `form`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<ServerAddressForm>,
 }
 
 /// What checking an address found.
@@ -33276,7 +33281,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xee8a5854cb31, // dto SelectModel
     0x38b9b23765fb, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
-    0xe2089fd1522a, // dto ServerAddressCheckRequest
+    0x4900cda6eef7, // dto ServerAddressCheckRequest
     0xf2328abf6823, // dto ServerAddressCheckResult
     0x153ab1897408, // dto ServerAddressDto
     0xda734845a4e1, // dto ServerAddressEditResult

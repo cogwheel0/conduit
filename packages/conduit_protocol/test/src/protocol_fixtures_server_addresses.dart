@@ -1,0 +1,74 @@
+import 'package:conduit_protocol/conduit_protocol.dart';
+
+/// Checking, saving, removing and ordering a server's addresses.
+final Map<String, Object> serverAddressFixtures = <String, Object>{
+  'serverAddressHeader': const ServerAddressHeader(
+    name: 'X-Conduit-Tenant',
+    value: 'acme',
+  ),
+  'serverAddressForm': const ServerAddressForm(
+    url: 'chat.home.example.net:8080',
+    label: 'Tailnet',
+    allowSelfSignedCertificates: true,
+    headers: <ServerAddressHeader>[
+      ServerAddressHeader(name: 'X-Conduit-Tenant'),
+      ServerAddressHeader(name: 'X-Region', value: 'north'),
+    ],
+    mtlsCertificateLabel: 'home-client.pem',
+    clearMutualTls: true,
+  ),
+  'serverAddressCheckRequest': const ServerAddressCheckRequest(
+    serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
+    endpointId: 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f',
+    form: ServerAddressForm(url: 'https://chat.example.com'),
+    filledWith: ServerAddressForm(url: 'http://chat.example.com'),
+  ),
+  'serverAddressCheckAnswered': const ServerAddressCheckResult(
+    outcome: ServerAddressCheckOutcome.answered,
+    checkId: '5d4c3b2a-1908-4f7e-a6d5-c4b3a2918070',
+    url: 'http://chat.home.example.net:8080',
+  ),
+  'serverAddressCheckUnusable': const ServerAddressCheckResult(
+    outcome: ServerAddressCheckOutcome.unusable,
+    problem: ServerAddressProblemCode.headerNameReserved,
+    headerName: 'Authorization',
+  ),
+  'serverAddressSaveRequest': const ServerAddressSaveRequest(
+    checkId: '5d4c3b2a-1908-4f7e-a6d5-c4b3a2918070',
+    sendSessionConfirmed: true,
+    stopReplies: true,
+    proxy: ExternalAuthCompletion(
+      origin: 'https://chat.example.com',
+      cookies: <String, String>{'_oauth2_proxy': 'synthetic-cookie'},
+    ),
+  ),
+  'serverAddressSaveAsks': const ServerAddressSaveResult(
+    outcome: ServerAddressChangeOutcome.needsConfirmation,
+    confirmation: ServerAddressConfirmation.sendSession,
+    host: 'chat.home.example.net:8080',
+  ),
+  'serverAddressSaveRefused': const ServerAddressSaveResult(
+    outcome: ServerAddressChangeOutcome.notSaved,
+    problem: ServerAddressProblemCode.differentServer,
+  ),
+  'serverAddressRemoveRequest': const ServerAddressRemoveRequest(
+    serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
+    endpointId: 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f',
+    stopReplies: true,
+  ),
+  'serverAddressReorderRequest': const ServerAddressReorderRequest(
+    serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
+    order: <String>[
+      '0a1b2c3d-4e5f-4607-8819-2a3b4c5d6e7f',
+      'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f',
+    ],
+  ),
+  'serverAddressEditResult': const ServerAddressEditResult(
+    outcome: ServerAddressChangeOutcome.needsConfirmation,
+    confirmation: ServerAddressConfirmation.replyInProgress,
+    addresses: ServerAddresses(
+      serverId: 'b5e2c4d6-7f80-4a1b-9c2d-3e4f5a6b7c8d',
+      name: 'Home',
+    ),
+  ),
+};

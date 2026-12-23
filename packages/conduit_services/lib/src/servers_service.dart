@@ -316,7 +316,8 @@ final class ServersService {
     if (endpointId != null && saved == null) {
       return _unusable(core.ServerAddressProblem.serverMissing);
     }
-    final form = request.form;
+    final form = _unchangedAsSaved(request.form, request.filledWith, saved);
+    if (form == null) return _unusable(core.ServerAddressProblem.serverMissing);
     String? formatted;
     try {
       formatted = core.formatServerAddressInput(form.url);
@@ -442,6 +443,57 @@ final class ServersService {
           behindProxy: true,
         );
     }
+  }
+
+  /// [form] with what it holds as the window was [filled] taken from [saved]
+  /// instead: the user did not change it, but another window may have since.
+  /// Before anything is asked of the server, as the address may be set to
+  /// Always now. Null once the address moved to another origin meanwhile:
+  /// what was typed here was meant for the old one.
+  static ServerAddressForm? _unchangedAsSaved(
+    ServerAddressForm form,
+    ServerAddressForm? filled,
+    OpenWebUiEndpoint? saved,
+  ) {
+    if (filled == null || saved == null) return form;
+    if (form.url == filled.url &&
+        openWebUiServerIdentityUrl(filled.url) !=
+            openWebUiServerIdentityUrl(saved.url)) {
+      return null;
+    }
+    T kept<T>(T now, T before, T stored) => now == before ? stored : now;
+    Set<String> names(Iterable<String> all) => {
+      for (final name in all) name.trim().toLowerCase(),
+    };
+    final before = names(filled.headers.map((h) => h.name));
+    final now = names(form.headers.map((h) => h.name));
+    final stored = names(saved.customHeaders.keys);
+    return form.copyWith(
+      url: kept(form.url, filled.url, saved.url),
+      label: kept(form.label, filled.label, saved.label ?? ''),
+      allowSelfSignedCertificates: kept(
+        form.allowSelfSignedCertificates,
+        filled.allowSelfSignedCertificates,
+        saved.allowSelfSignedCertificates,
+      ),
+      tailscaleRouting: kept(
+        form.tailscaleRouting,
+        filled.tailscaleRouting,
+        saved.tailscaleRouting.storageValue,
+      ),
+      headers: [
+        // Without one removed elsewhere, and with those added there.
+        for (final header in form.headers)
+          if (header.value != null ||
+              !before.contains(header.name.trim().toLowerCase()) ||
+              stored.contains(header.name.trim().toLowerCase()))
+            header,
+        for (final name in saved.customHeaders.keys)
+          if (!before.contains(name.toLowerCase()) &&
+              !now.contains(name.toLowerCase()))
+            ServerAddressHeader(name: name),
+      ],
+    );
   }
 
   /// What an edit of [saved] (none for a new address) starts from: the
