@@ -227,22 +227,15 @@ void main() {
           because: '$admin / $provider, cached',
           Model.fromJson(model.toJson()).description,
         ).equals(expected);
+        // As stored before the admin's description was read.
+        check(
+          because: '$admin / $provider, cached by an earlier version',
+          Model.fromJson({
+            ...model.toJson()..remove('description'),
+            'description': ?provider,
+          }).description,
+        ).equals(expected);
       }
-    });
-
-    test('a list stored before the admin\'s description was read has it', () {
-      final stored = Model.fromJson({
-        'id': 'helper',
-        'name': 'Helper',
-        'description': 'Provider notes',
-        'metadata': {
-          'info': {
-            'meta': {'description': 'House notes'},
-          },
-        },
-      });
-
-      check(stored.description).equals('House notes');
     });
 
     test('extracts OpenWebUI model tags from live and cached payloads', () {

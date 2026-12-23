@@ -117,14 +117,15 @@ String? modelPickerSubtitle(
   // So does a model one of the user's devices offers.
   final device = tetherModelDeviceTag(model);
   if (device != null) return device;
-  final adminDescription = model.adminDescription;
+  final name = displayNameForModel(model, catalog: catalog);
+  String? unlessName(String? text) => text == name ? null : text;
+  final adminDescription = unlessName(model.adminDescription);
   if (adminDescription != null) return adminDescription;
   final remoteId = model.metadata?['remoteModelId'];
   final fullId =
       (remoteId is String && remoteId.trim().isNotEmpty ? remoteId : model.id)
           .trim();
-  final name = displayNameForModel(model, catalog: catalog);
-  final description = model.description?.trim();
+  final description = unlessName(model.description?.trim());
   final named = !isRawModelIdName(
     model.name,
     ids: [model.id, if (remoteId is String) remoteId],

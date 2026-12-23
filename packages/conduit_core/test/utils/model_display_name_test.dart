@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -181,23 +182,28 @@ void main() {
         ),
         'openai/gpt-5-mini',
       );
-    });
-
-    test('an admin\'s description shows even under a name taken from the id', () {
-      expect(
-        modelPickerSubtitle(
-          Model.fromJson(const {
-            'id': 'openai/gpt-5-mini',
-            'name': 'openai/gpt-5-mini',
-            'description': 'Fast and cheap',
-            'info': {
-              'meta': {'description': 'For short questions'},
-            },
-          }),
-          catalog: _catalog,
-        ),
-        'For short questions',
-      );
+      // An admin's own description is shown all the same, unless it only
+      // repeats the name.
+      for (final (id, admin, line) in [
+        ('openai/gpt-5-mini', 'For short questions', 'For short questions'),
+        ('openai/gpt-5-mini', 'GPT-5 Mini', 'openai/gpt-5-mini'),
+        ('helper', 'helper', null),
+      ]) {
+        check(
+          because: '$id, $admin',
+          modelPickerSubtitle(
+            Model.fromJson({
+              'id': id,
+              'name': id,
+              'description': 'Fast and cheap',
+              'info': {
+                'meta': {'description': admin},
+              },
+            }),
+            catalog: _catalog,
+          ),
+        ).equals(line);
+      }
     });
 
     test('a named model shows its description, else its id', () {
