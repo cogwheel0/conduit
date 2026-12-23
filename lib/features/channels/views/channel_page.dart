@@ -1133,9 +1133,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       )) {
         return;
       }
-      final updated = Channel.fromJson(json);
-      ref.read(activeChannelProvider.notifier).set(updated);
-      ref.read(channelsListProvider.notifier).updateChannel(updated);
+      ref
+          .read(channelsListProvider.notifier)
+          .applyEditResponse(Channel.fromJson(json));
     } catch (e, s) {
       developer.log(
         'Failed to update channel',
