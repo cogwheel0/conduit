@@ -2,6 +2,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_extensions.dart';
+import '../widgets/avatar_initials.dart';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 
@@ -144,16 +145,24 @@ class BrandService {
       ),
       child: initials != null && initials.isNotEmpty
           ? Center(
-              child: Text(
-                initials,
-                maxLines: 1,
-                softWrap: false,
-                // The circle does not grow with the text size.
-                textScaler: TextScaler.noScaling,
-                style: TextStyle(
-                  color: iColor,
-                  fontSize: size * 0.4,
-                  fontWeight: FontWeight.w600,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: size * kAvatarInitialsWidth,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    initials,
+                    maxLines: 1,
+                    softWrap: false,
+                    // The circle does not grow with the text size.
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                      color: iColor,
+                      fontSize: size * 0.4,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             )
