@@ -1121,9 +1121,11 @@ class PushCoordinator extends _$PushCoordinator {
               _timings.fullReconcileInterval;
       if (needSubscribe) {
         final device = ref.read(pushDeviceDescriptionProvider);
+        final did = await _settings.deviceId();
+        checkpoint();
         final subscription = PushServerSubscription(
           sid: keys.sid,
-          did: await _settings.deviceId(),
+          did: did,
           endpoint: record.endpoint!,
           p256dh: keys.p256dh,
           auth: keys.auth,
@@ -1134,6 +1136,9 @@ class PushCoordinator extends _$PushCoordinator {
           // queued no resubscribe of its own.
           origin: _record(scope).origin,
         );
+        record = record.copyWith(clearSubscribedAt: true);
+        await _saveRecord(scope, record);
+        checkpoint();
         try {
           if (needTest) {
             record = await _subscribeAndTest(

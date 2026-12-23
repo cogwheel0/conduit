@@ -79,11 +79,8 @@ final class VoiceService {
       LinkedHashMap<String, _SpeechJob>();
   static const int _maxJobs = 64;
 
-  /// Whether [config]'s server transcribes. Open WebUI's STT engine `""`
-  /// is its own Whisper, so an unnamed engine is a yes; `web` means the
-  /// admin wants the browser to do it, which a desktop window cannot.
-  static bool transcribes(BackendConfig config) =>
-      config.enableAudioInput ?? (config.sttProvider?.trim() != 'web');
+  /// Whether [config]'s server transcribes ([BackendConfig.transcribes]).
+  static bool transcribes(BackendConfig config) => config.transcribes;
 
   /// Whether [config]'s server speaks. Its TTS engine `""` is the
   /// browser's voices, so only a named engine other than `web` is a yes.

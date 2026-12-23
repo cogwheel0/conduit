@@ -1503,10 +1503,16 @@ class OptimizedStorageService {
   /// another window saved meanwhile, to it or to another connection, is
   /// kept. Returns what was saved; null, saving nothing, once [id] is no
   /// longer saved.
+  ///
+  /// An edit signs in nowhere, so one that moves the connection takes no
+  /// captured session header along. Moved to another saved address of its
+  /// server, the account keeps the ones it captured there. With
+  /// [replacesHeaders] the edit's own headers are all there are.
   Future<ServerConfig?> editServerConfig(
     String id,
-    ServerConfig Function(ServerConfig stored) edit,
-  ) async {
+    ServerConfig Function(ServerConfig stored) edit, {
+    bool replacesHeaders = false,
+  }) async {
     final droppedBrowserSessions = <StoredBrowserSignInSession>[];
     try {
       return await _authStateLock.synchronized(
@@ -1514,7 +1520,13 @@ class OptimizedStorageService {
           final configs = await _getServerConfigsStrictUnlocked();
           final index = configs.indexWhere((config) => config.id == id);
           if (index < 0) return null;
-          final edited = edit(configs[index]);
+          final stored = configs[index];
+          var edited = edit(stored);
+          if (!replacesHeaders &&
+              !_hasSameServerSessionOwnershipIdentity(stored, edited)) {
+            edited = (await _registryForWriteUnlocked())
+                .withSessionHeadersStoredAt(edited, _endpointSelection());
+          }
           await _saveServerConfigsLocked(
             [...configs]..[index] = edited,
             droppedBrowserSessions,
