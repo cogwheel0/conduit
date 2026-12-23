@@ -283,8 +283,11 @@ class LibreChatSignInController extends ChangeNotifier {
   Future<LibreChatServer> _saved(LibreChatServer asked) async =>
       await _asSaved?.call(asked) ?? asked;
 
+  /// [server] as it is saved now, for the step that goes to it next.
+  Future<LibreChatServer> currentServer() => _saved(server!);
+
   Future<LibreChatAuthService> _auth() async =>
-      LibreChatAuthService(await _saved(server!), adapter: _adapter);
+      LibreChatAuthService(await currentServer(), adapter: _adapter);
 
   Future<LibreChatAccount> _save(LibreChatSession session) =>
       _saveSignedIn(server: server!, session: session, info: info);

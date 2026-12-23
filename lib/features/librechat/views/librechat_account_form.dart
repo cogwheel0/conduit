@@ -262,10 +262,12 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
       _controller.reportGoogleUnsupported();
       return;
     }
-    final server = _controller.server;
     final info = _controller.info;
-    if (server == null || info == null) return;
+    if (_controller.server == null || info == null) return;
+    final LibreChatServer server;
     try {
+      server = await _controller.currentServer();
+      if (!mounted) return;
       refuseSignInPageOfAlways(
         ProviderScope.containerOf(context, listen: false),
         server.baseUrl,
@@ -273,6 +275,10 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
       );
     } on TailscaleRouteRefused catch (error) {
       _controller.reportRefused(error);
+      return;
+    } catch (_) {
+      // The saved accounts could not be read, so neither could the setting.
+      _controller.reportFailed();
       return;
     }
     final cookies = await LibreChatSsoPage.open(

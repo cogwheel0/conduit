@@ -2,6 +2,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show libreChatRepliesRunProvider, stopLibreChatRunsOnProvider;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -77,14 +78,16 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
       if (alwaysRefusalIn(error) case final refusal?) throw refusal;
       return LibreChatRoutingOutcome.unreachable;
   }
-  final now = container.read(libreChatRegistryProvider).value;
-  final affected = [
-    for (final account in (now ?? registry).accounts)
-      if (account.server.baseUrl == server.baseUrl) account.id,
-  ];
-  if (!affected.contains(accountId)) return LibreChatRoutingOutcome.accountGone;
+  final now = container.read(libreChatRegistryProvider).value ?? registry;
+  if (now.byId(accountId)?.server.baseUrl != server.baseUrl) {
+    return LibreChatRoutingOutcome.accountGone;
+  }
   var outcome = LibreChatRoutingOutcome.saved;
-  bool mayWrite() {
+  bool mayWrite(LibreChatRegistry current) {
+    final affected = [
+      for (final account in current.accounts)
+        if (account.server.baseUrl == server.baseUrl) account.id,
+    ];
     if (!(stillWanted?.call() ?? true)) {
       outcome = LibreChatRoutingOutcome.left;
     } else if (container.read(libreChatRepliesRunProvider)(affected)) {
@@ -98,8 +101,9 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   }
 
   // Asked now, so a reply is told to stop while its connection is there, and
-  // again as this writes: the write waits for its turn and for storage.
-  if (mayWrite()) {
+  // again as this writes, of the accounts it writes: the write waits for its
+  // turn and for storage.
+  if (mayWrite(now)) {
     await container
         .read(libreChatRegistryProvider.notifier)
         .setRouting(server.baseUrl, routing, mayWrite: mayWrite);

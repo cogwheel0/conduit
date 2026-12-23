@@ -91,6 +91,9 @@ void main() {
   late Object answer;
   late int status;
   late List<String> requests;
+
+  /// Done once a change has asked, before it waits to write, about replies.
+  late Completer<void> saveQueued;
   final wren = _account('wren').id;
 
   setUp(() async {
@@ -98,6 +101,7 @@ void main() {
     SavedServersAlwaysMarker.debugReset();
     status = 200;
     requests = [];
+    saveQueued = Completer<void>();
     answer = FakeLibreChatServer().startupConfig;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
@@ -123,6 +127,7 @@ void main() {
     List<LibreChatAccount> accounts, {
     List<HermesConnectionProfile> hermes = const [],
     bool Function()? isReplying,
+    String? replyingOn,
     void Function(Iterable<String> accountIds)? onStop,
     InMemorySecureKeyValueStore? secure,
     List<Map<String, Object?>> unreadable = const [],
@@ -143,9 +148,11 @@ void main() {
         openWebUiSavedAddressesProvider.overrideWith((ref) async => const []),
         directConnectionProfilesProvider.overrideWith(_Direct.new),
         hermesConnectionsProvider.overrideWithValue(hermes),
-        libreChatRepliesRunProvider.overrideWithValue(
-          (ids) => (isReplying?.call() ?? false) && ids.contains(wren),
-        ),
+        libreChatRepliesRunProvider.overrideWithValue((ids) {
+          if (!saveQueued.isCompleted) saveQueued.complete();
+          return (isReplying?.call() ?? replyingOn != null) &&
+              ids.contains(replyingOn ?? wren);
+        }),
         stopLibreChatRunsOnProvider.overrideWithValue((ids) => onStop?.call(ids)),
       ],
     );
@@ -466,6 +473,50 @@ void main() {
       check(routings(container)).deepEquals([
         saved ? ServerTailscaleRouting.auto : ServerTailscaleRouting.always,
       ]);
+    });
+  }
+
+  for (final agreed in [false, true]) {
+    test('a reply of an account added while the change waits to be written is '
+        '${agreed ? 'stopped' : 'asked about'} too', () async {
+      final secure = _HeldStore();
+      final finch = _account('finch');
+      final stopped = <Set<String>>[];
+      final container = await run(
+        [_account('wren')],
+        secure: secure,
+        replyingOn: finch.id,
+        onStop: (ids) => stopped.add(ids.toSet()),
+      );
+      final release = Completer<void>();
+      final held = Completer<void>();
+      secure
+        ..hold = release.future
+        ..onHeld = () {
+          if (!held.isCompleted) held.complete();
+        };
+
+      // Another sign-in's save, ahead of the change in the queue.
+      final adding = container
+          .read(libreChatRegistryProvider.notifier)
+          .save(finch);
+      await held.future;
+      final saving = save(
+        container,
+        ServerTailscaleRouting.auto,
+        stopReplies: agreed,
+      );
+      await saveQueued.future;
+      secure.hold = null;
+      release.complete();
+      await adding;
+
+      check(await saving).equals(
+        agreed
+            ? LibreChatRoutingOutcome.saved
+            : LibreChatRoutingOutcome.replyRunning,
+      );
+      check(stopped).deepEquals([if (agreed) {wren, finch.id}]);
     });
   }
 

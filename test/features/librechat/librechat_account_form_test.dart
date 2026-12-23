@@ -264,6 +264,43 @@ void main() {
     });
   }
 
+  testWidgets('single sign-on goes by the setting saved as its page '
+      'opens', (tester) async {
+    fake.startupConfig
+      ..['socialLoginEnabled'] = true
+      ..['openidLoginEnabled'] = true
+      ..['openidLabel'] = 'Reef ID';
+    final container = await pumpForm(tester);
+    addTearDown(TailscaleRouter.instance.reset);
+    container.read(tailscaleRouterProvider).updateState(
+      config: const TailscaleConfig(),
+      status: const TailscaleStatus(),
+    );
+    final accounts = container.read(libreChatRegistryProvider.notifier);
+    await accounts.save(
+      LibreChatAccount(
+        id: 'librechat:wren',
+        userId: 'wren',
+        server: LibreChatServer(
+          baseUrl: fake.baseUrl,
+          tailscaleRouting: ServerTailscaleRouting.always,
+        ),
+      ),
+    );
+    await probe(tester);
+    await accounts.setRouting(fake.baseUrl, ServerTailscaleRouting.never);
+
+    await tester.tap(find.textContaining('Reef ID'));
+    await tester.pump();
+    await tester.pump();
+
+    final page = tester.widget<LibreChatSsoPage>(
+      find.byType(LibreChatSsoPage, skipOffstage: false),
+    );
+    check(page.server.tailscaleRouting).equals(ServerTailscaleRouting.never);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a sign-in that cannot be saved says so', (tester) async {
     fake.addUser();
     await pumpForm(tester, storage: _FailingWrites());

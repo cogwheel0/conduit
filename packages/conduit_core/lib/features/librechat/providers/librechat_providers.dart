@@ -158,13 +158,14 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
       });
 
   /// Reaches the server at [baseUrl] by [routing] from now on, unless
-  /// [mayWrite], asked just before this writes, says no.
+  /// [mayWrite], asked just before this writes and given the accounts it
+  /// changes, says no.
   Future<void> setRouting(
     String baseUrl,
     ServerTailscaleRouting routing, {
-    bool Function()? mayWrite,
+    bool Function(LibreChatRegistry current)? mayWrite,
   }) => _update(
-    (current) => (mayWrite?.call() ?? true)
+    (current) => (mayWrite?.call(current) ?? true)
         ? current.withRouting(baseUrl, routing)
         : current,
   );
