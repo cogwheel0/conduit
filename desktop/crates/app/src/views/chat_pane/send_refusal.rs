@@ -54,13 +54,30 @@ pub fn send_failure_text(
         },
         Some("fileRefused") => file_refusal_text(args, l10n)
             .unwrap_or_else(|| super::failure_text(ChatAction::Send, reason, l10n)),
+        None if args.contains_key("model") => l10n.chat_backend_model_unavailable(),
+        _ if let Some(text) = not_ready_text(reason, l10n) => text,
         _ => super::failure_text(ChatAction::Send, reason, l10n),
     }
 }
 
+/// Why the chat's backend cannot take a turn, in the phone's words
+/// (`chatBackendNotReadyMessage`), by the core's `ChatBackendNotReady` name.
+fn not_ready_text(reason: Option<&str>, l10n: &L10n) -> Option<String> {
+    Some(match reason? {
+        "openWebUiSignedOut" => l10n.chat_backend_sign_in_required("Open WebUI"),
+        "libreChatSignedOut" => l10n.chat_backend_sign_in_required(&l10n.libre_chat_title()),
+        "hermesAwaitsSignIn" => l10n.chat_backend_sign_in_required("Hermes"),
+        "hermesNotConfigured" => l10n.chat_backend_hermes_not_set_up(),
+        "hermesTurnedOff" => l10n.chat_backend_hermes_turned_off(),
+        _ => return None,
+    })
+}
+
 /// What the window says when the chat's `action` failed: a send in the words
-/// above, any other that a file stopped (Regenerate) by that file's reason, one
-/// that needed the account's settings (Continue) by that, else [`super::failure_text`]'s.
+/// above, any other that a file stopped (Regenerate) by that file's reason,
+/// one that needed the account's settings (Continue) by that, or one that
+/// names a `model` and no reason (the chat's is gone), else
+/// [`super::failure_text`]'s.
 pub fn action_failure_text(
     action: ChatAction,
     reason: Option<&str>,
@@ -72,7 +89,8 @@ pub fn action_failure_text(
         (ChatAction::Send, _) => Some(send_failure_text(args, models, l10n)),
         (_, Some("fileRefused")) => file_refusal_text(args, l10n),
         (_, Some("settingsUnread")) => Some(l10n.settings_unread()),
-        _ => None,
+        (_, None) if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
+        _ => not_ready_text(reason, l10n),
     }
     .unwrap_or_else(|| super::failure_text(action, reason, l10n))
 }

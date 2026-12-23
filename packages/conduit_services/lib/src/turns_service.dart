@@ -127,6 +127,7 @@ import 'hermes_cards_service.dart';
 import 'hermes_connection.dart' show HermesConnectionKey;
 import 'direct_files_service.dart';
 import 'hermes_files_service.dart';
+import 'model_refusals.dart';
 import 'hermes_service.dart';
 import 'block_parser_worker.dart';
 import 'librechat_pauses.dart';
@@ -143,6 +144,7 @@ part 'open_chat_prompts.dart';
 part 'open_chat_send.dart';
 part 'queue_service.dart';
 part 'turns_held.dart';
+part 'turns_model.dart';
 
 /// Implements `turns.*` by driving the core's chat library, the one mobile
 /// streams through.
@@ -1298,8 +1300,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
+      asked: ask(request.chatId),
       // A send that only names the chat goes on in it, should the app leave.
-      appChat: request.openChat ? _openIfNamed(request.chatId) : null,
+      mayLeave: !request.openChat,
     );
     account.require('the model was read');
     final hermes = isHermesModel(model);
@@ -1850,7 +1853,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ??
             column ??
             (session.root ? null : await selectedNow?.call()),
-        appChat: session.root ? _openIfNamed(session.chatId) : null,
+        asked: session.root ? ask(session.chatId) : null,
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),
@@ -1858,7 +1861,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       )) {
         throw RpcError(
           code: ConduitErrorCodes.unsupported,
-          args: <String, String>{'model': model.id},
+          // With a reason: a `model` alone says that it is gone.
+          args: <String, String>{
+            'model': model.id,
+            'reason': 'modelCannotAnswer',
+          },
           debugMessage: 'that model cannot answer in this chat',
         );
       }
@@ -2064,7 +2071,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       final model = await _resolveModel(
         request.model ?? (session.root ? null : await selectedNow?.call()),
-        appChat: session.root ? _openIfNamed(session.chatId) : null,
+        asked: session.root ? ask(session.chatId) : null,
       );
       await _requireBackendFor(model);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
@@ -3335,21 +3342,32 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// The scope a voice call runs in: [chatId]'s, or a new chat's (with
   /// [folderId], temporary when [temporary]), with [model] chosen. Held, so
-  /// it outlives any turn, until the hold's `release`.
+  /// it outlives any turn, until the hold's `release`. [asked] is
+  /// what the call was asked for with ([ask]); one no longer wanted by the
+  /// time it has the chat changes nothing in it, and is refused.
   Future<CallScopeHold> holdForCall({
     String? chatId,
     String? model,
+    TurnAsked? asked,
     String? folderId,
     bool temporary = false,
   }) async {
-    final account = AccountScope.capture(_container);
+    asked ??= ask(chatId);
+    final account = asked.account;
+    account.require('the call\'s model is looked up');
     if (_moved(chatId) case final moved?) chatId = await moved;
-    final chosen = await _resolveModel(model, appChat: _openIfNamed(chatId));
+    final chosen = await _resolveModel(model, asked: asked, mayLeave: true);
     account.require('the call\'s model was read');
     await _requireBackendFor(chosen);
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
+      if (!asked.isWanted) {
+        throw const RpcError(
+          code: ConduitErrorCodes.cancelled,
+          debugMessage: 'the call ended before it took the chat',
+        );
+      }
       final scope = _actOn(session);
       final running = session.turn != null && !session.turn!.finished;
       if (!running) {
@@ -6155,109 +6173,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         : session.scope.container;
   }
 
-  /// The model a turn runs with.
-  ///
-  /// The request wins when it names one, as the composer's picker does.
-  /// Otherwise the account's selection or default ([currentModel]), and
-  /// failing that the core's [modelForUnpickedSend], as on mobile.
-  ///
-  /// [appChat]: the app's open chat, when the turn runs in it. A turn there
-  /// that names no model runs on that chat's own.
-  Future<Model> _resolveModel(String? requested, {Conversation? appChat}) async {
-    final account = AccountScope.capture(_container);
-    List<Model> models;
-    try {
-      // Awaited, not read: a turn sent before anything loaded the list
-      // would otherwise find none.
-      models = await readSettled(_container, modelsProvider.future);
-    } on Object catch (error) {
-      DebugLogger.error(
-        'models-unavailable',
-        scope: 'daemon/turns',
-        error: error,
-      );
-      models = const <Model>[];
-    }
-    final id = requested?.trim();
-    if (id != null && id.isNotEmpty) {
-      final known = models.where((m) => m.id == id).firstOrNull;
-      if (known != null) return known;
-      // A direct model is the core's own object, bound in its registry; only
-      // discovery hands it out, and a connection saved a moment ago may
-      // still be being discovered.
-      if (DirectModelId.decode(id) != null) {
-        final discovered = await _discoveredDirectModel(id);
-        if (discovered != null) return discovered;
-      }
-      // A coding agent is listed by its terminal, never with the models:
-      // the one selected carries its controls; any other goes by its id,
-      // which names its terminal.
-      if (isTerminalAgentModelId(id)) {
-        final selected = _container.read(selectedModelProvider);
-        if (selected?.id == id) return selected!;
-        return Model(id: id, name: terminalAgentDisplayName(id) ?? id);
-      }
-      // A bare id shaped like a direct or Hermes model is not that model.
-      if (DirectModelId.decode(id) != null || id.startsWith('hermes:')) {
-        throw RpcError(
-          code: ConduitErrorCodes.notFound,
-          args: <String, String>{'model': id},
-          debugMessage: 'that model is not available',
-        );
-      }
-      // One the server hides from the picker but still offers (a chat saved
-      // on it), with its capabilities, by the core's one rule.
-      try {
-        final usable = await modelForId(
-          _container.read,
-          id,
-          isCurrent: () => account.isCurrent,
-        );
-        if (usable != null) return usable;
-      } on Object {
-        // Not found past the list: taken by its id, as before.
-      }
-      return Model(id: id, name: id);
-    }
-    final current = appChat != null
-        ? await _appChatModel(appChat)
-        : await currentModel(_container);
-    if (current != null) return current;
-    Model? unpicked;
-    try {
-      unpicked = await modelForUnpickedSend(_container.read);
-    } on Object {
-      // The list failed (logged above): none to take.
-    }
-    if (unpicked != null) return unpicked;
-    throw const RpcError(
-      code: ConduitErrorCodes.unsupported,
-      debugMessage: 'this server offers no models',
-    );
-  }
-
-  Future<Model?> _discoveredDirectModel(String id) async {
-    final deadline = DateTime.now().add(const Duration(seconds: 5));
-    while (true) {
-      try {
-        final state = await readSettled(
-          _container,
-          directModelDiscoveryProvider.future,
-        );
-        final model = state.models.where((m) => m.id == id).firstOrNull;
-        if (model != null) return model;
-      } on Object catch (error) {
-        DebugLogger.error(
-          'direct-discovery-failed',
-          scope: 'daemon/turns',
-          error: error,
-        );
-      }
-      if (DateTime.now().isAfter(deadline)) return null;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    }
-  }
-
   /// Refuses a send for the app's open chat once that is not [chatId].
   void _requireAppChat(String? chatId) {
     if (chatId == _appChatId()) return;
@@ -6314,43 +6229,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         await config.ensureSessionKey();
       }
     }
-    switch (chatBackendNotReady(_container, model)) {
-      case null:
-        return;
-      case ChatBackendNotReady.hermesNotConfigured ||
-          ChatBackendNotReady.hermesTurnedOff:
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthenticated,
-          args: <String, String>{'backend': 'hermes'},
-          debugMessage: 'Hermes is not configured',
-        );
-      case ChatBackendNotReady.hermesAwaitsSignIn:
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthenticated,
-          args: <String, String>{'backend': 'hermes'},
-          debugMessage: 'sign in to Hermes first',
-        );
-      case ChatBackendNotReady.libreChatSignedOut:
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthenticated,
-          args: <String, String>{'backend': 'libreChat'},
-          debugMessage: 'sign in to LibreChat first',
-        );
-      case ChatBackendNotReady.openWebUiSignedOut:
-        throw _openWebUiSignedOut;
-      // As [_resolveModel] refuses a named one.
-      case ChatBackendNotReady.modelUnavailable:
-        throw RpcError(
-          code: ConduitErrorCodes.notFound,
-          args: <String, String>{'model': model.id},
-          debugMessage: 'that model is not available',
-        );
+    if (chatBackendNotReady(_container, model) case final reason?) {
+      throw backendRefusal(reason, model: model.id);
     }
   }
 
-  static const _openWebUiSignedOut = RpcError(
-    code: ConduitErrorCodes.unauthenticated,
-    debugMessage: 'sign in before sending a turn',
+  static final _openWebUiSignedOut = backendRefusal(
+    ChatBackendNotReady.openWebUiSignedOut,
+    model: '',
   );
 
   /// The signed-in server, or the error that says why there is none.

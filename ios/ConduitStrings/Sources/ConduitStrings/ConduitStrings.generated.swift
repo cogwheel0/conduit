@@ -127,6 +127,7 @@ extension ConduitStrings {
         "readOnly": .text("Jen pro čtení"),
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otevřít na běžné stránce chatu"),
+        "chatBackendModelUnavailable": .text("Tento model už není k dispozici. Vyberte jiný model a zkuste to znovu."),
         "nativeChatPageSelectText": .text("Vybrat text"),
         "nativeChatPageFormula": .text("Vzorec"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -741,6 +742,7 @@ extension ConduitStrings {
         "readOnly": .text("Schreibgeschützt"),
         "temporaryChat": .text("Temporärer Chat"),
         "nativeChatPageStepAside": .text("In der normalen Chatseite öffnen"),
+        "chatBackendModelUnavailable": .text("Dieses Modell ist nicht mehr verfügbar. Wähle ein anderes Modell und versuche es dann erneut."),
         "nativeChatPageSelectText": .text("Text auswählen"),
         "nativeChatPageFormula": .text("Formel"),
         "nativeChatPageDiagram": .text("Diagramm"),
@@ -1355,6 +1357,7 @@ extension ConduitStrings {
         "readOnly": .text("Solo lectura"),
         "temporaryChat": .text("Chat temporal"),
         "nativeChatPageStepAside": .text("Abrir en la página de chat estándar"),
+        "chatBackendModelUnavailable": .text("Este modelo ya no está disponible. Elige otro modelo y vuelve a intentarlo."),
         "nativeChatPageSelectText": .text("Seleccionar texto"),
         "nativeChatPageFormula": .text("Fórmula"),
         "nativeChatPageDiagram": .text("Diagrama"),
@@ -1969,6 +1972,7 @@ extension ConduitStrings {
         "readOnly": .text("Lecture seule"),
         "temporaryChat": .text("Chat temporaire"),
         "nativeChatPageStepAside": .text("Ouvrir dans la page de discussion standard"),
+        "chatBackendModelUnavailable": .text("Ce modèle n'est plus disponible. Choisissez un autre modèle, puis réessayez."),
         "nativeChatPageSelectText": .text("Sélectionner le texte"),
         "nativeChatPageFormula": .text("Formule"),
         "nativeChatPageDiagram": .text("Diagramme"),
@@ -2583,6 +2587,7 @@ extension ConduitStrings {
         "readOnly": .text("Sola lettura"),
         "temporaryChat": .text("Chat temporanea"),
         "nativeChatPageStepAside": .text("Apri nella pagina chat standard"),
+        "chatBackendModelUnavailable": .text("Questo modello non è più disponibile. Scegli un altro modello, poi riprova."),
         "nativeChatPageSelectText": .text("Seleziona testo"),
         "nativeChatPageFormula": .text("Formula"),
         "nativeChatPageDiagram": .text("Diagramma"),
@@ -3197,6 +3202,7 @@ extension ConduitStrings {
         "readOnly": .text("読み取り専用"),
         "temporaryChat": .text("一時チャット"),
         "nativeChatPageStepAside": .text("通常のチャットページで開く"),
+        "chatBackendModelUnavailable": .text("このモデルは利用できなくなりました。別のモデルを選んでから、もう一度お試しください。"),
         "nativeChatPageSelectText": .text("テキストを選択"),
         "nativeChatPageFormula": .text("数式"),
         "nativeChatPageDiagram": .text("図"),
@@ -3811,6 +3817,7 @@ extension ConduitStrings {
         "readOnly": .text("읽기 전용"),
         "temporaryChat": .text("임시 채팅"),
         "nativeChatPageStepAside": .text("일반 채팅 페이지에서 열기"),
+        "chatBackendModelUnavailable": .text("이 모델은 더 이상 사용할 수 없습니다. 다른 모델을 선택한 후 다시 시도하세요."),
         "nativeChatPageSelectText": .text("텍스트 선택"),
         "nativeChatPageFormula": .text("수식"),
         "nativeChatPageDiagram": .text("다이어그램"),
@@ -4425,6 +4432,7 @@ extension ConduitStrings {
         "readOnly": .text("Alleen-lezen"),
         "temporaryChat": .text("Tijdelijke chat"),
         "nativeChatPageStepAside": .text("Openen in de standaard chatpagina"),
+        "chatBackendModelUnavailable": .text("Dit model is niet meer beschikbaar. Kies een ander model en probeer het opnieuw."),
         "nativeChatPageSelectText": .text("Tekst selecteren"),
         "nativeChatPageFormula": .text("Formule"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -5039,6 +5047,7 @@ extension ConduitStrings {
         "readOnly": .text("Tylko do odczytu"),
         "temporaryChat": .text("Czat tymczasowy"),
         "nativeChatPageStepAside": .text("Otwórz na zwykłej stronie czatu"),
+        "chatBackendModelUnavailable": .text("Ten model nie jest już dostępny. Wybierz inny model, a potem spróbuj ponownie."),
         "nativeChatPageSelectText": .text("Zaznacz tekst"),
         "nativeChatPageFormula": .text("Wzór"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -5653,6 +5662,7 @@ extension ConduitStrings {
         "readOnly": .text("Только чтение"),
         "temporaryChat": .text("Временный чат"),
         "nativeChatPageStepAside": .text("Открыть на обычной странице чата"),
+        "chatBackendModelUnavailable": .text("Эта модель больше недоступна. Выберите другую модель и повторите попытку."),
         "nativeChatPageSelectText": .text("Выбрать текст"),
         "nativeChatPageFormula": .text("Формула"),
         "nativeChatPageDiagram": .text("Диаграмма"),
@@ -6267,6 +6277,7 @@ extension ConduitStrings {
         "readOnly": .text("Iba na čítanie"),
         "temporaryChat": .text("Dočasný chat"),
         "nativeChatPageStepAside": .text("Otvoriť na bežnej stránke chatu"),
+        "chatBackendModelUnavailable": .text("Tento model už nie je k dispozícii. Vyberte iný model a skúste to znova."),
         "nativeChatPageSelectText": .text("Vybrať text"),
         "nativeChatPageFormula": .text("Vzorec"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -6881,6 +6892,7 @@ extension ConduitStrings {
         "readOnly": .text("只读"),
         "temporaryChat": .text("临时聊天"),
         "nativeChatPageStepAside": .text("在标准聊天页面中打开"),
+        "chatBackendModelUnavailable": .text("此模型已不可用。请选择其他模型，然后重试。"),
         "nativeChatPageSelectText": .text("选择文本"),
         "nativeChatPageFormula": .text("公式"),
         "nativeChatPageDiagram": .text("图表"),
@@ -7495,6 +7507,7 @@ extension ConduitStrings {
         "readOnly": .text("唯讀"),
         "temporaryChat": .text("暫時聊天"),
         "nativeChatPageStepAside": .text("在標準聊天頁面中開啟"),
+        "chatBackendModelUnavailable": .text("此模型已無法使用。請選擇其他模型，然後再試一次。"),
         "nativeChatPageSelectText": .text("選取文字"),
         "nativeChatPageFormula": .text("公式"),
         "nativeChatPageDiagram": .text("圖表"),
@@ -8109,6 +8122,7 @@ extension ConduitStrings {
         "readOnly": .text("Read-only"),
         "temporaryChat": .text("Temporary Chat"),
         "nativeChatPageStepAside": .text("Open in the standard chat page"),
+        "chatBackendModelUnavailable": .text("This model is no longer available. Pick another model, then try again."),
         "nativeChatPageSelectText": .text("Select Text"),
         "nativeChatPageFormula": .text("Formula"),
         "nativeChatPageDiagram": .text("Diagram"),
@@ -8723,6 +8737,7 @@ extension ConduitStrings {
     ("readOnly", \.readOnly),
     ("temporaryChat", \.temporaryChat),
     ("nativeChatPageStepAside", \.nativeChatPageStepAside),
+    ("chatBackendModelUnavailable", \.chatBackendModelUnavailable),
     ("nativeChatPageSelectText", \.nativeChatPageSelectText),
     ("nativeChatPageFormula", \.nativeChatPageFormula),
     ("nativeChatPageDiagram", \.nativeChatPageDiagram),
@@ -9731,6 +9746,11 @@ extension ConduitStrings {
   ///
   /// Button at the bottom of the native iPhone chat page that shows the same chat in the app's usual chat page, where everything the native page lacks works.
   public var nativeChatPageStepAside: String { self.table.text("nativeChatPageStepAside") }
+
+  /// This model is no longer available. Pick another model, then try again.
+  ///
+  /// Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays.
+  public var chatBackendModelUnavailable: String { self.table.text("chatBackendModelUnavailable") }
 
   /// Select Text
   ///

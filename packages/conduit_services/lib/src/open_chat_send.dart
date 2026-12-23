@@ -4,6 +4,26 @@ part of 'turns_service.dart';
 // turns.send in the app's open chat -- the app composer's tray
 // ---------------------------------------------------------------------------
 
+/// What a turn or a call is asked for with, taken together before its first
+/// wait ([OpenChatSend.ask]): the account, and where it is for the app's open
+/// chat, that chat and the model it used then. It may go on in that chat
+/// though the app leaves it, never under another account.
+final class TurnAsked {
+  TurnAsked._(this.account, this._chat, this._modelOnceLeft, this._wanted);
+
+  final AccountScope account;
+  final bool Function()? _wanted;
+  final Conversation? _chat;
+  final FutureOr<Model?> Function()? _modelOnceLeft;
+
+  /// Whether it still is: a call may end while its model is looked up, and
+  /// then changes nothing in the chat.
+  bool get isWanted => _wanted?.call() ?? true;
+
+  /// Whether it is for the app's open chat, whose model the app decides.
+  bool get inAppChat => _chat != null;
+}
+
 /// What a send in the app's open chat (`SendTurn.openChat`) may take from
 /// the app composer's tray, and how it takes it.
 extension OpenChatSend on TurnsService {
@@ -57,37 +77,61 @@ extension OpenChatSend on TurnsService {
     return _container.read(activeConversationProvider);
   }
 
-  /// The model [chat], the app's open one, sends with ([chatTurnModel]).
-  Future<Model?> _appChatModel(Conversation chat) async {
+  /// What a turn or a call in [chatId] (null: a new chat) is asked for with,
+  /// and whether it is still [wanted].
+  TurnAsked ask(String? chatId, {bool Function()? wanted}) {
+    final chat = _openIfNamed(chatId);
+    return TurnAsked._(
+      AccountScope.capture(_container),
+      chat,
+      chat == null ? null : chatModelOnceLeft(_container, chat),
+      wanted,
+    );
+  }
+
+  /// The model a turn asked for in the app's open chat runs with
+  /// ([chatTurnModel]). Once the app has left that chat it is refused, or
+  /// where it [mayLeave] runs with what the chat used as it was asked for.
+  Future<Model?> _appChatModel(
+    TurnAsked asked,
+    Conversation chat, {
+    required bool mayLeave,
+  }) async {
     try {
       try {
-        return await chatTurnModel(_container, chat);
+        return await chatTurnModel(
+          _container,
+          chat,
+          wanted: () => asked.isWanted,
+        );
       } on ChatBackendNotReadyException {
         // The Hermes connection the chat's session is on may still offer it:
         // the switch to it is offered before the turn is refused.
         await prepareChatTurnBackend(_container);
-        return await chatTurnModel(_container, chat);
+        return await chatTurnModel(
+          _container,
+          chat,
+          wanted: () => asked.isWanted,
+        );
       }
     } on ChatBackendNotReadyException catch (error) {
-      final gone = error.reason == ChatBackendNotReady.modelUnavailable;
-      throw RpcError(
-        code: gone
-            ? ConduitErrorCodes.notFound
-            : ConduitErrorCodes.unauthenticated,
-        args: <String, String>{
-          if (gone)
-            'model': chat.model ?? ''
-          else
-            'backend': isLibreChatConversation(chat) ? 'libreChat' : 'hermes',
-        },
-        debugMessage: 'the chat has no model to send with',
-      );
+      throw backendRefusal(error.reason, model: chat.model ?? '');
     } on ChatSendNotSent {
+      if (mayLeave) return _leftChatModel(asked, chat);
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{'reason': 'closed'},
         debugMessage: 'the app has another chat open',
       );
+    }
+  }
+
+  Future<Model?> _leftChatModel(TurnAsked asked, Conversation chat) async {
+    try {
+      return await asked._modelOnceLeft?.call() ??
+          await currentModel(_container, forChat: (chat.id,));
+    } on ChatBackendNotReadyException catch (error) {
+      throw backendRefusal(error.reason, model: chat.model ?? '');
     }
   }
 
