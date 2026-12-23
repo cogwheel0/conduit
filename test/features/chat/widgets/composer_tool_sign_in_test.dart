@@ -27,25 +27,35 @@ const _ferry = Tool(
 void main() {
   late WidgetRef composer;
 
-  for (final (entry, choose) in <(String, Future<void> Function(WidgetTester))>[
-    (
-      'its row in the panel',
-      (tester) async {
-        await tester.tap(find.byIcon(Icons.add));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Ferry desk').last);
-      },
-    ),
-    ('its quick button', (tester) => tester.tap(find.text('Ferry desk'))),
-    // What the iPhone's own panel calls for a tapped row.
-    (
-      'the native panel',
-      (_) async => toggleComposerOverflowSelection(
-        composer,
-        ComposerOverflowActionIds.tool(_ferry.id),
-      ),
-    ),
-  ]) {
+  // Pinned as a quick button only where that is what is tapped: the row in
+  // the menu is found by the same name.
+  for (final (entry, pinned, choose)
+      in <(String, bool, Future<void> Function(WidgetTester))>[
+        (
+          'its row in the menu',
+          false,
+          (tester) async {
+            expect(find.text('Ferry desk'), findsNothing);
+            await tester.tap(find.byIcon(Icons.add));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Ferry desk'));
+          },
+        ),
+        (
+          'its quick button',
+          true,
+          (tester) => tester.tap(find.text('Ferry desk')),
+        ),
+        // What the iPhone's own panel calls for a tapped row.
+        (
+          'the native panel',
+          false,
+          (_) async => toggleComposerOverflowSelection(
+            composer,
+            ComposerOverflowActionIds.tool(_ferry.id),
+          ),
+        ),
+      ]) {
     testWidgets('a tool that wants a sign-in opens it from $entry, and is not '
         'on yet', (tester) async {
       await tester.pumpWidget(
@@ -55,7 +65,9 @@ void main() {
             apiServiceProvider.overrideWithValue(_Api()),
             authTokenProvider3.overrideWithValue('token'),
             isAuthenticatedProvider2.overrideWithValue(true),
-            appSettingsProvider.overrideWith(_Settings.new),
+            appSettingsProvider.overrideWith(
+              () => _Settings(pinned ? [_ferry.id] : const []),
+            ),
             isChatStreamingProvider.overrideWithValue(false),
             webSearchAvailableProvider.overrideWithValue(false),
             imageGenerationAvailableProvider.overrideWithValue(false),
@@ -104,8 +116,12 @@ final class _Model extends SelectedModel {
 }
 
 final class _Settings extends AppSettingsNotifier {
+  _Settings(this.quickPills);
+
+  final List<String> quickPills;
+
   @override
-  AppSettings build() => AppSettings(quickPills: [_ferry.id]);
+  AppSettings build() => AppSettings(quickPills: quickPills);
 }
 
 final class _Api extends ApiService {
