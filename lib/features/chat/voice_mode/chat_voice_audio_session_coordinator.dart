@@ -13,6 +13,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'call_audio_accessories.dart';
 
 /// What a route change got from the platform: whether it took, and whether
 /// the call is on the built-in loudspeaker as far as the platform says. The
@@ -75,29 +76,6 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       );
     }
   }
-
-  /// Device types that give a call somewhere to play other than the phone
-  /// itself. Built-in earpiece, speaker and microphone are deliberately absent.
-  ///
-  /// So are A2DP and AirPlay. A voice call runs the session in communication
-  /// mode, which cannot route to either, so a device offering only those is not
-  /// somewhere the call can play. Headsets that also speak HFP still show up
-  /// here as [AudioDeviceType.bluetoothSco].
-  static const Set<AudioDeviceType> _externalAudioAccessoryTypes = {
-    AudioDeviceType.wiredHeadset,
-    AudioDeviceType.wiredHeadphones,
-    AudioDeviceType.headsetMic,
-    AudioDeviceType.bluetoothSco,
-    AudioDeviceType.bluetoothLe,
-    AudioDeviceType.usbAudio,
-    AudioDeviceType.hearingAid,
-    AudioDeviceType.carAudio,
-    AudioDeviceType.dock,
-    AudioDeviceType.lineAnalog,
-    AudioDeviceType.lineDigital,
-    AudioDeviceType.hdmi,
-    AudioDeviceType.hdmiArc,
-  };
 
   AudioSession? _session;
   AndroidAudioManager? _androidAudioManager;
@@ -185,6 +163,14 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   @override
   Stream<Object> get responseCaptureFailures =>
       _responseCaptureFailureController.stream;
+
+  @override
+  Stream<bool> get interruptions => !Platform.isIOS
+      ? const Stream<bool>.empty()
+      : Stream.fromFuture(_ensureSession()).asyncExpand(
+          (session) =>
+              session.interruptionEventStream.map((event) => event.begin),
+        );
 
   Future<Object?> _handleIosVoiceAudioRouteCall(MethodCall call) async {
     if (call.method != 'responseWaitCaptureFailed') {
@@ -507,13 +493,13 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   /// Whether the call can play through [device] in preference to the phone's
   /// own speaker. A plugged-in microphone is not somewhere to play.
   static bool _isPlayableAccessory(AudioDevice device) =>
-      device.isOutput && _externalAudioAccessoryTypes.contains(device.type);
+      device.isOutput && externalCallAccessoryTypes.contains(device.type);
 
   /// Whether [type] is an accessory a call should play through in preference
   /// to the phone's own speaker.
   @visibleForTesting
   static bool isExternalAudioAccessory(AudioDeviceType type) =>
-      _externalAudioAccessoryTypes.contains(type);
+      externalCallAccessoryTypes.contains(type);
 
   /// Picks the speakerphone for a call that has no accessory to play through.
   ///

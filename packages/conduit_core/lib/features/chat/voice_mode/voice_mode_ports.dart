@@ -139,6 +139,13 @@ final class VoiceCallKitMuteToggled extends VoiceCallKitEvent {
   final bool isMuted;
 }
 
+/// The system put the call on hold for another one, or gave it back.
+final class VoiceCallKitHoldChanged extends VoiceCallKitEvent {
+  const VoiceCallKitHoldChanged(super.callId, {required this.isOnHold});
+
+  final bool isOnHold;
+}
+
 /// The system call UI: CallKit on iOS, a call notification on Android.
 abstract interface class VoiceCallKitPort {
   /// False where the system call UI must not be used (CallKit on iPhones set
@@ -178,6 +185,11 @@ abstract interface class VoiceAudioSessionPort {
 
   /// Failures of the response-wait capture after it started.
   Stream<Object> get responseCaptureFailures;
+
+  /// True as the system takes the audio (Siri, an alarm), false as it says
+  /// that is over, which it may never do. Only where the host can tell its
+  /// own recognizer and speech from the rest of the system (iOS).
+  Stream<bool> get interruptions;
 
   /// Picks the loudspeaker for a call with no accessory attached; the next
   /// `configureFor*` pass applies it.
@@ -356,6 +368,8 @@ class NoVoiceAudioSession implements VoiceAudioSessionPort {
   Stream<bool> get speakerphoneRouteChanges => const Stream<bool>.empty();
   @override
   Stream<Object> get responseCaptureFailures => const Stream<Object>.empty();
+  @override
+  Stream<bool> get interruptions => const Stream<bool>.empty();
   @override
   Future<void> applyDefaultSpeakerphoneRoute() async {}
   @override

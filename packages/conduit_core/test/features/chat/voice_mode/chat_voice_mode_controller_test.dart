@@ -2173,7 +2173,7 @@ void main() {
       await controller.toggleMute();
 
       check(container.read(chatVoiceModeControllerProvider).isMuted).isTrue();
-      check(audioSession.responseWaitCallIds).deepEquals(<String?>[null, null]);
+      check(audioSession.responseWaitCallIds).deepEquals(<String?>[null]);
       check(audioSession.responseWaitEndCalls)
           .equals(responseWaitStopsBeforeMute);
 
@@ -2222,12 +2222,9 @@ void main() {
       );
 
       await controller.start(startNewConversation: false);
-      await input.completeCurrent('keep the first response alive');
-      await _until(() => tts.finishedTexts.isNotEmpty);
-
       input.nextResponseWaitHandoffGate = handoffGate;
-      final staleMute = controller.toggleMute();
-      await _until(() => input.responseWaitHandoffCalls == 2);
+      await input.completeCurrent('stale first response');
+      await _until(() => input.responseWaitHandoffCalls == 1);
 
       final responseWaitStopsBeforeTeardown = audioSession.responseWaitEndCalls;
       final captureStartsBeforeTeardown =
@@ -2245,7 +2242,6 @@ void main() {
       check(input.beginCalls).equals(1);
 
       handoffGate.complete();
-      await staleMute;
       await replacementStart;
 
       check(audioSession.responseWaitCallIds.length)
@@ -2256,7 +2252,7 @@ void main() {
       final sendHandoffGate = Completer<void>();
       input.nextResponseWaitHandoffGate = sendHandoffGate;
       await input.completeCurrent('stale replacement response');
-      await _until(() => input.responseWaitHandoffCalls == 3);
+      await _until(() => input.responseWaitHandoffCalls == 2);
 
       final responseWaitStopsBeforeSendTeardown =
           audioSession.responseWaitEndCalls;
@@ -4227,6 +4223,11 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   @override
   Stream<Object> get responseCaptureFailures =>
       responseCaptureFailureEvents.stream;
+
+  final interruptionEvents = StreamController<bool>.broadcast();
+
+  @override
+  Stream<bool> get interruptions => interruptionEvents.stream;
 
   void emitResponseCaptureFailure(Object error) {
     responseCaptureFailureEvents.add(error);

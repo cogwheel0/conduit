@@ -103,6 +103,16 @@ Future<void> _onFakeTime(Future<void> Function() body) async {
   check(because: 'still running after a minute', done).isTrue();
 }
 
+/// Moves [clock] on by [time] and lets what follows happen. The end of a
+/// stream's subscription completes in the root zone, so both zones take turns.
+Future<void> _elapse(FakeAsync clock, [Duration time = Duration.zero]) async {
+  clock.elapse(time);
+  for (var turn = 0; turn < 20; turn++) {
+    await pumpEventQueue(times: 2);
+    clock.flushMicrotasks();
+  }
+}
+
 void _pauseTests() {
   for (final (name, act, undo, phase) in [
     (
@@ -438,24 +448,188 @@ void _pauseTests() {
 
   test('a pause while the microphone waits to try again keeps it closed',
       () async {
-    await _onFakeTime(() async {
-      final call = await _startQuietCall();
-      final begins = call.input.beginCalls;
-      // Nothing heard: the call listens again after 250 ms.
-      await call.input.completeCurrent('');
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      final gate = call.input.nextStopListeningGate = Completer<void>();
-      final pausing = call.controller.pause();
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      gate.complete();
-      await pausing;
-      await pumpEventQueue();
+    final clock = FakeAsync();
+    late final _QuietCall call;
+    clock.run((_) => unawaited(_startQuietCall().then((it) => call = it)));
+    await _elapse(clock);
+    final begins = call.input.beginCalls;
+    // Nothing heard: the call listens again after 250 ms.
+    clock.run((_) => unawaited(call.input.completeCurrent('')));
+    await _elapse(clock, const Duration(milliseconds: 100));
+    final gate = call.input.nextStopListeningGate = Completer<void>();
+    clock.run((_) => unawaited(call.controller.pause()));
+    await _elapse(clock, const Duration(milliseconds: 500));
+    gate.complete();
+    await _elapse(clock);
 
-      check(call.state.phase).equals(ChatVoiceModePhase.paused);
-      check(call.input.beginCalls).equals(begins);
+    check(call.state.phase).equals(ChatVoiceModePhase.paused);
+    check(call.input.beginCalls).equals(begins);
+    check(call.input.isListening).isFalse();
+  });
+
+  test('a stream that ends under a reply opens again, for Barge In', () async {
+    final clock = FakeAsync();
+    late final _QuietCall call;
+    clock.run(
+      (_) => unawaited(_startQuietCall(bargeIn: true).then((it) => call = it)),
+    );
+    await _elapse(clock);
+    clock.run((_) => unawaited(call.say('is the kettle ready')));
+    await _elapse(clock);
+    clock.run((_) => unawaited(call.answer()));
+    await _elapse(clock);
+    check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+
+    clock.run((_) => unawaited(call.input.completeCurrent('')));
+    await _elapse(clock, const Duration(milliseconds: 250));
+    check(call.input.isListening).isTrue();
+    check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+
+    clock.run((_) => unawaited(call.say('and the teapot')));
+    await _elapse(clock);
+    check(call.sent).deepEquals(['is the kettle ready', 'and the teapot']);
+  });
+
+  test('a reply that ends as a mute hands the microphone over captures nothing',
+      () async {
+    final call = await _startQuietCall(bargeIn: true);
+    await call.say('is the kettle ready');
+    await call.answer();
+    final gate = call.input.nextResponseWaitHandoffGate = Completer<void>();
+    final muting = call.controller.toggleMute();
+    await pumpEventQueue();
+    check(call.input.nextResponseWaitHandoffGate).isNull();
+
+    await call.endSpeech();
+    gate.complete();
+    await muting;
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.muted);
+    check(call.audio.responseWaitCapturing).isFalse();
+    check(call.input.isListening).isFalse();
+    await call.controller.stop();
+  });
+
+  for (final (name, act, phase) in [
+    (
+      'Pause',
+      (ChatVoiceModeController c) => c.pause(),
+      ChatVoiceModePhase.paused,
+    ),
+    (
+      'Mute',
+      (ChatVoiceModeController c) => c.toggleMute(),
+      ChatVoiceModePhase.muted,
+    ),
+    (
+      'hanging up',
+      (ChatVoiceModeController c) => c.stop(),
+      ChatVoiceModePhase.ended,
+    ),
+  ]) {
+    test('$name does not wait for the microphone Resume is opening', () async {
+      final call = await _startQuietCall(bargeIn: true);
+      await call.say('is the kettle ready');
+      await call.answer();
+      await call.controller.pause();
+      final gate = call.input.nextBeginListeningGate = Completer<void>();
+      final resuming = call.controller.resume();
+      await pumpEventQueue();
+      check(call.input.nextBeginListeningGate).isNull();
+
+      await act(call.controller);
+      check(call.state.phase).equals(phase);
+      gate.complete();
+      await resuming;
+      await pumpEventQueue();
       check(call.input.isListening).isFalse();
       await call.controller.stop();
     });
+  }
+
+  for (final muted in [false, true]) {
+    test(
+        'a call the system interrupts${muted ? ', muted,' : ''} waits, and goes '
+        'on when it is given back', () async {
+      final call = await _startQuietCall(bargeIn: true);
+      await call.say('is the kettle ready');
+      await call.answer();
+      if (muted) await call.controller.toggleMute();
+      final begins = call.input.beginCalls;
+
+      call.audio.interruptionEvents.add(true);
+      await pumpEventQueue();
+      check(call.state.phase).equals(
+        muted ? ChatVoiceModePhase.muted : ChatVoiceModePhase.paused,
+      );
+      check(call.tts.pauseCalls).equals(1);
+      check(call.input.isListening).isFalse();
+      check(call.audio.responseWaitCapturing).isFalse();
+      check(call.input.beginCalls).equals(begins);
+
+      call.audio.interruptionEvents.add(false);
+      await pumpEventQueue();
+      check(call.tts.resumeCalls).equals(1);
+      check(call.input.isListening).equals(!muted);
+      check(call.audio.responseWaitCapturing).equals(muted);
+      check(call.state.phase).equals(
+        muted ? ChatVoiceModePhase.muted : ChatVoiceModePhase.speaking,
+      );
+      check(call.state.errorMessage).isNull();
+      await call.controller.stop();
+    });
+  }
+
+  test('an interruption nobody says is over ends with Resume', () async {
+    final call = await _startQuietCall();
+    call.audio.interruptionEvents.add(true);
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.paused);
+
+    await call.controller.resume();
+    check(call.state.phase).equals(ChatVoiceModePhase.listening);
+    check(call.input.isListening).isTrue();
+    await call.controller.stop();
+  });
+
+  test('a call paused by the person stays paused after an interruption',
+      () async {
+    final call = await _startQuietCall();
+    await call.controller.pause();
+    call.audio.interruptionEvents
+      ..add(true)
+      ..add(false);
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.paused);
+    check(call.input.isListening).isFalse();
+    await call.controller.stop();
+  });
+
+  test('a call on hold is given back whole, whatever else was interrupted',
+      () async {
+    final input = _FakeVoiceInputService();
+    final callKit = _AvailableCallKitService();
+    final container = _callContainer(input, callKit);
+    addTearDown(container.dispose);
+    final audio = container.read(voiceAudioSessionProvider)
+        as _FakeChatVoiceAudioSessionCoordinator;
+    ChatVoiceModePhase phase() =>
+        container.read(chatVoiceModeControllerProvider).phase;
+    await container
+        .read(chatVoiceModeControllerProvider.notifier)
+        .start(startNewConversation: false);
+
+    callKit.emit(const VoiceCallKitHoldChanged('call-1', isOnHold: true));
+    audio.interruptionEvents.add(true);
+    await pumpEventQueue();
+    check(phase()).equals(ChatVoiceModePhase.paused);
+    check(input.isListening).isFalse();
+
+    callKit.emit(const VoiceCallKitHoldChanged('call-1', isOnHold: false));
+    await pumpEventQueue();
+    check(phase()).equals(ChatVoiceModePhase.listening);
+    check(input.isListening).isTrue();
+    await container.read(chatVoiceModeControllerProvider.notifier).stop();
   });
 
   for (final muted in [false, true]) {
@@ -649,17 +823,17 @@ void _pauseTests() {
 
   for (final spoke in [true, false]) {
     test('Resume lets the reply go on before the microphone is open, and words '
-        'said as it opens end it, ${spoke ? 'mid-speech' : 'before speech'}',
+        'said once it is end it, ${spoke ? 'mid-speech' : 'before speech'}',
         () async {
       final call = await _startQuietCall(bargeIn: true);
       await call.say('is the kettle ready');
       if (spoke) await call.answer();
       await call.controller.pause();
       if (!spoke) await call.answer();
-      final gate = call.audio.nextResponseWaitEndGate = Completer<void>();
+      final gate = call.input.nextBeginListeningGate = Completer<void>();
       final resuming = call.controller.resume();
       await pumpEventQueue();
-      check(call.audio.nextResponseWaitEndGate).isNull();
+      check(call.input.nextBeginListeningGate).isNull();
       check(call.state.phase).equals(
         spoke ? ChatVoiceModePhase.speaking : ChatVoiceModePhase.sending,
       );
@@ -667,10 +841,9 @@ void _pauseTests() {
       check(call.tts.resumeCalls).equals(spoke ? 1 : 0);
       final stops = call.tts.stopCalls;
 
-      await call.say('and the teapot');
       gate.complete();
       await resuming;
-      await pumpEventQueue();
+      await call.say('and the teapot');
       check(call.tts.stopCalls).equals(stops + 1);
       check(call.sent).deepEquals(['is the kettle ready', 'and the teapot']);
       check(call.state.phase).equals(ChatVoiceModePhase.sending);
