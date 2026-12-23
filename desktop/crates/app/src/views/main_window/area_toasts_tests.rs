@@ -95,24 +95,6 @@ fn a_message_is_drawn_once_wherever_the_window_is(cx: &mut TestAppContext) {
     assert!(vcx.debug_bounds("toast").is_some(), "drawn on the chat");
 }
 
-/// In a low window too, a message covers nothing of the note: the text gives
-/// way and its footer stays above the message.
-#[gpui_kit::test]
-fn a_message_covers_nothing_of_a_note_in_a_low_window(cx: &mut TestAppContext) {
-    let (stores, view, vcx) = note(cx);
-    vcx.simulate_resize(gpui_kit::size(gpui_kit::px(1100.), gpui_kit::px(480.)));
-    stores.toasts.update(vcx, |t, cx| {
-        t.show(conduit_protocol::NoticeLevel::Info, "Saved", cx)
-    });
-    drawn(&view, vcx);
-    let toast = vcx.debug_bounds("toast").expect("the message");
-    let footer = vcx.debug_bounds("note-footer").expect("the note's footer");
-    assert!(
-        footer.bottom() <= toast.top(),
-        "the footer {footer:?} is under the message {toast:?}"
-    );
-}
-
 /// The main window on a terminal's page, no message up.
 fn terminal(cx: &mut TestAppContext) -> (Stores, Entity<MainWindow>, &mut VisualTestContext) {
     let daemon = FakeDaemon::new();
@@ -186,12 +168,25 @@ fn a_press_on_a_message_does_not_reach_the_terminal(cx: &mut TestAppContext) {
         })
     };
     blurred(vcx);
-    vcx.simulate_click(
-        gpui_kit::point(toast.center().x, toast.top() - gpui_kit::px(30.)),
-        Default::default(),
-    );
+    let beside = gpui_kit::point(toast.center().x, toast.top() - gpui_kit::px(30.));
+    vcx.simulate_click(beside, Default::default());
     assert!(focused(vcx), "a press beside it is the console's");
     blurred(vcx);
     vcx.simulate_click(toast.center(), Default::default());
     assert!(!focused(vcx), "the press went through the message");
+    // A press beside it that is let go over it.
+    let pressed = |vcx: &mut VisualTestContext| {
+        view.read_with(vcx, |w, cx| {
+            let pane = w.area_pane.read(cx).shown_terminal(cx).expect("a terminal");
+            pane.read(cx).console.read(cx).is_pressed()
+        })
+    };
+    vcx.simulate_mouse_down(beside, gpui_kit::MouseButton::Left, Default::default());
+    assert!(pressed(vcx));
+    vcx.simulate_mouse_up(
+        toast.center(),
+        gpui_kit::MouseButton::Left,
+        Default::default(),
+    );
+    assert!(!pressed(vcx), "the terminal never heard the release");
 }

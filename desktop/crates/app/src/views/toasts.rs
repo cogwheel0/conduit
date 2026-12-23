@@ -199,8 +199,10 @@ fn toast_column(
                     let card = div()
                         .id(ElementId::NamedInteger("toast".into(), id))
                         .debug_selector(|| "toast".into())
-                        // Over a terminal there is something under it to press.
-                        .occlude()
+                        // Over a terminal there is something under it to
+                        // press. Only the press: a drag from the terminal
+                        // that ends here still has to end there.
+                        .on_any_mouse_down(|_, _, cx| cx.stop_propagation())
                         .role(if toast.level == NoticeLevel::Error {
                             Role::Alert
                         } else {

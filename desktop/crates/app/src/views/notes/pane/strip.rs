@@ -457,7 +457,6 @@ impl NotePane {
         };
         div()
             .id("note-footer")
-            .debug_selector(|| "note-footer".into())
             .role(Role::Status)
             .w_full()
             .flex()

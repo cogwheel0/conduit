@@ -456,6 +456,12 @@ impl Console {
         (size.cols, size.rows)
     }
 
+    /// Whether the left button is held on the console.
+    #[cfg(test)]
+    pub fn is_pressed(&self) -> bool {
+        self.selecting
+    }
+
     /// Fits the grid to `size`, telling the shell. Called from paint.
     fn fit(&mut self, size: GridSize, cell: (f32, f32)) {
         if self.emulator.resize(size, cell)
