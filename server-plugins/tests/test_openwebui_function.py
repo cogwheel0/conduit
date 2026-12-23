@@ -2389,6 +2389,41 @@ def test_a_malformed_registration_says_so_after_an_earlier_test(world, fn, earli
     assert status["err"] == "invalid" and "nonce" not in status
 
 
+def test_a_malformed_registration_found_before_a_newer_test_does_not_replace_its_result(
+    world, fn, plugin, monkeypatch
+):
+    later = [0]
+    monkeypatch.setattr(
+        plugin, "time", SimpleNamespace(time=lambda: time.time() + later[0], monotonic=lambda: world.clock)
+    )
+    now = int(time.time())
+    phone = Device()
+    phone.entry["p256dh"], key = "short", phone.entry["p256dh"]
+    slow = Device(host="nas.example", test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone, slow)
+    first = asyncio.Event()
+
+    async def run():
+        # Finds the phone malformed, and waits for the other device's test.
+        world.gate = first
+        await handle(fn, **valves_updated())
+        await posts(world, 1)
+        before = set(fn._tasks)
+        later[0] = 5
+        phone.entry.update(p256dh=key, test={"nonce": "nonce-0002", "at": now})
+        world.subscribe("u1", phone, slow)
+        world.gate = None
+        world.responses[phone.endpoint] = 410
+        await handle(fn, **valves_updated())
+        await asyncio.gather(*set(fn._tasks) - before)
+        first.set()
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    status = world.status("u1")[phone.sid]
+    assert (status["err"], status["nonce"]) == ("gone", "nonce-0002")
+
+
 def test_a_test_held_back_as_its_device_went_says_so(world, fn):
     # An older test finds the device gone, and so ends the one asked for last.
     now = int(time.time())

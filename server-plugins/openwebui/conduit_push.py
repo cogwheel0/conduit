@@ -757,8 +757,9 @@ def _merge_commit(
     whether anything changed.
 
     A push still out when a test removed its device says nothing new about it.
-    "invalid" is no push's result but a malformed registration's: it stands,
-    and without the nonce of a test before it, which isn't the one asked for.
+    "invalid" is no push's result but a malformed registration's: it stands
+    over a test before it, and without that one's nonce, which isn't the one
+    asked for. A test of a device registered well since is newer than it.
     """
 
     def tested(entry: Any) -> bool:
@@ -789,7 +790,8 @@ def _merge_commit(
         if tested(previous):
             if sid in registered and "nonce" not in entry:
                 continue
-            if sid not in before and previous.get("err") == "gone" and entry.get("err") != "invalid":
+            stands = entry.get("err") == "invalid" and _int(entry.get("at")) >= _int(previous.get("at"))
+            if sid not in before and previous.get("err") == "gone" and not stands:
                 continue
         entry = dict(entry)
         last = asked.get(sid)
