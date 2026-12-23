@@ -5,6 +5,8 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
+import 'package:conduit_core/models/openwebui_registry.dart'
+    show isCapturedSessionHeader;
 import 'package:conduit_core/models/server_config.dart';
 
 /// Open WebUI 0.14.2's sign-in for an app through a web view: SSO, a
@@ -259,8 +261,18 @@ const Set<String> openWebUiOwnCookieNames = {
 Map<String, String> webSignInProxyCookies(ServerConfig server) =>
     _proxyCookiesIn(cookiesFromHeaders(server.customHeaders));
 
+/// What a new sign-in at the proxy that turned [server]'s request away left
+/// in the browser: [server] is the refusal's own
+/// ([OpenWebUiWebSignInException.server]), so the cookies go nowhere else.
+typedef OpenWebUiProxySignIn = ({
+  ServerConfig server,
+  Map<String, String> cookies,
+});
+
 /// [server] with [captured], what a new sign-in at its proxy left in the
-/// browser, in place of any proxy session it kept. Only for a server whose
+/// browser, in place of the whole session it kept: the window's store was
+/// empty before, and a proxy drops cookies too (oauth2-proxy reads a stale
+/// whole one before the chunks that replaced it). Only for a server whose
 /// proxy just turned a request away: a browser does not say who set a
 /// cookie, and an ordinary server's would make it look like one behind a
 /// proxy.
@@ -271,10 +283,13 @@ ServerConfig withFreshProxyCookies(
   final fresh = _proxyCookiesIn(captured);
   if (fresh.isEmpty) return server;
   return server.copyWith(
-    customHeaders: mergeCapturedProxyCookiesIntoHeaders(
-      headers: server.customHeaders,
-      capturedCookies: fresh,
-    ),
+    customHeaders: {
+      for (final entry in server.customHeaders.entries)
+        if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+      'Cookie': [
+        for (final entry in fresh.entries) '${entry.key}=${entry.value}',
+      ].join('; '),
+    },
   );
 }
 
@@ -319,12 +334,18 @@ enum OpenWebUiWebSignInFailure {
 }
 
 final class OpenWebUiWebSignInException implements Exception {
-  const OpenWebUiWebSignInException(this.failure, {this.cause});
+  const OpenWebUiWebSignInException(this.failure)
+    : server = null;
+
+  /// The proxy in front of [server] turned the request away.
+  const OpenWebUiWebSignInException.atProxy(ServerConfig this.server)
+    : failure = OpenWebUiWebSignInFailure.proxySignInRequired;
 
   final OpenWebUiWebSignInFailure failure;
 
-  /// What the request met, for [OpenWebUiWebSignInFailure.proxySignInRequired].
-  final Object? cause;
+  /// The account at the address whose proxy turned it away, with
+  /// [OpenWebUiWebSignInFailure.proxySignInRequired] only.
+  final ServerConfig? server;
 
   @override
   String toString() => 'OpenWebUiWebSignInException(${failure.name})';

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart' show when;
 
 import 'support/web_sign_in_rig.dart';
 
@@ -23,9 +24,11 @@ void main() {
 
   /// The proxy's pages opened, each still waiting for its answer.
   Future<(WebSignInRig, List<ProxyAuthConfig>)> open(
-    WidgetTester tester,
-  ) async {
+    WidgetTester tester, {
+    void Function(WebSignInRig rig)? given,
+  }) async {
     final rig = WebSignInRig(server, sessionRequest: 302);
+    given?.call(rig);
     InAppWebViewPlatform.instance = rig.webViews;
     final opened = <ProxyAuthConfig>[];
     await tester.pumpWidget(
@@ -69,7 +72,7 @@ void main() {
     final (rig, opened) = await open(tester);
     await wait(tester);
     check(opened).length.equals(1);
-    check(opened.single.serverConfig).identicalTo(server);
+    check(opened.single.serverConfig.url).equals(server.url);
     check(rig.webViewsBuilt).equals(0);
 
     rig.sessionRequest = 'request-1';
@@ -115,4 +118,50 @@ void main() {
       check(opened).length.equals(2);
     });
   }
+
+  testWidgets('the proxy\'s page opens with the store marked on disk, in this '
+      'page\'s store, which leaving wipes', (tester) async {
+    final (rig, opened) = await open(tester);
+    await wait(tester);
+    check(opened).length.equals(1);
+    check(rig.markOnDisk).equals('window');
+    check(opened.single.storeIsOpeners).isTrue();
+
+    // The proxy's page and Open WebUI behind it leave their cookies.
+    rig.windowCookies['proxy_session'] = 'abandoned';
+    await tester.pumpWidget(const SizedBox());
+    await wait(tester);
+
+    check(rig.windowCookies).isEmpty();
+    check(rig.markOnDisk).isNull();
+  });
+
+  testWidgets('unmarked, the proxy\'s page does not open', (tester) async {
+    final (_, opened) = await open(tester, given: (rig) => rig.refuseMark());
+    await wait(tester);
+    check(opened).isEmpty();
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('it opens the proxy of the address that refused, not of the one '
+      'the page was opened with', (tester) async {
+    final moved = server.copyWith(url: 'https://home.example');
+    final (rig, opened) = await open(
+      tester,
+      given: (rig) => when(
+        rig.storage.getServerConfigsStrict,
+      ).thenAnswer((_) async => [moved]),
+    );
+    await wait(tester);
+    check(opened.single.serverConfig).equals(moved);
+
+    rig.sessionRequest = 'request-1';
+    await answer(
+      tester,
+      opened.single,
+      const ProxyAuthResult.success(cookies: {'proxy_session': 'fresh'}),
+    );
+    check(rig.clientCookies.last).equals('proxy_session=fresh');
+    check(rig.windowCookiesFor).deepEquals({'home.example'});
+  });
 }

@@ -1,10 +1,26 @@
 part of 'optimized_storage_service.dart';
 
+/// [account] with [from]'s session headers in place of its own; as it is
+/// when null.
+ServerConfig _withSessionHeaders(
+  ServerConfig account,
+  Map<String, String>? from,
+) => from == null
+    ? account
+    : account.copyWith(
+        customHeaders: {
+          for (final entry in account.customHeaders.entries)
+            if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+          for (final entry in from.entries)
+            if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+        },
+      );
+
 /// A route's captured session headers, replaced only by whoever last saw
 /// them: a proxy renewal's every write is one of these.
 extension RouteSessionHeaderSwap on OptimizedStorageService {
-  /// The route [account], a projection of the registry, was read from, for
-  /// [replaceEndpointSessionHeaders]; null once no route carries it.
+  /// The route [account], a projection of the registry, was read from; null
+  /// once no route carries it.
   Future<OpenWebUiEndpoint?> routeCarrying(ServerConfig account) async {
     final registry = await getOpenWebUiRegistryStrict();
     final saved = registry.account(account.id);

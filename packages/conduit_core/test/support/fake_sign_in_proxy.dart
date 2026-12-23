@@ -23,7 +23,8 @@ final class FakeSignInProxy implements HttpClientAdapter {
   var refusesPlainly = false;
 
   /// When set, what every request is answered instead, its session or not:
-  /// something in front of the server that is no sign-in proxy.
+  /// a redirect goes to the same address on another host, as one that moved
+  /// does.
   ({int status, bool page})? answers;
 
   /// `/api/config` reaches the server whatever the session.
@@ -51,6 +52,8 @@ final class FakeSignInProxy implements HttpClientAdapter {
         headers: {
           if (answer.page)
             Headers.contentTypeHeader: ['text/html; charset=utf-8'],
+          if (answer.status case >= 300 && < 400)
+            'location': ['${options.uri.replace(host: 'moved.example')}'],
         },
       );
     }

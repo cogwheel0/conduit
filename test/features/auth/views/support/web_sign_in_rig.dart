@@ -75,6 +75,9 @@ final class WebSignInRig {
 
   /// The cookies put in the window's store, by name, since the last wipe.
   final windowCookies = <String, String>{};
+
+  /// The hosts any were put there for.
+  final windowCookiesFor = <String>{};
   final preferences = RefusablePreferences();
 
   /// The web view plugin for this test, for the test file to install.
@@ -180,6 +183,10 @@ final class _FakeWebViews extends InAppWebViewPlatform {
   ) => _Cookies(params);
 
   @override
+  PlatformInAppWebViewController createPlatformInAppWebViewControllerStatic() =>
+      _Controller();
+
+  @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(
     PlatformInAppWebViewWidgetCreationParams params,
   ) {
@@ -219,7 +226,9 @@ final class _Cookies extends PlatformCookieManager {
     PlatformInAppWebViewController? webViewController,
   }) async {
     _needsPlugin();
-    _FakeWebViews._live!.rig.windowCookies[name] = value;
+    _FakeWebViews._live!.rig
+      ..windowCookies[name] = value
+      ..windowCookiesFor.add(url.host);
     return true;
   }
 
@@ -228,6 +237,16 @@ final class _Cookies extends PlatformCookieManager {
     _needsPlugin();
     return const [];
   }
+}
+
+final class _Controller extends PlatformInAppWebViewController {
+  _Controller()
+    : super.implementation(
+        const PlatformInAppWebViewControllerCreationParams(id: null),
+      );
+
+  @override
+  Future<void> clearAllCache({bool includeDiskFiles = true}) async {}
 }
 
 final class _WebView extends PlatformInAppWebViewWidget {

@@ -55,6 +55,36 @@ void main() {
       check(WebViewCookieHelper.ownsSignInStore(closing)).isFalse();
     });
   }
+
+  testWidgets('the proxy page leaves the store to the page that opened it and '
+      'owns it', (tester) async {
+    debugIsWebViewSupportedOverride = false;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final opener = WebViewCookieHelper.claimSignInStore();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: AdaptiveApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: GoRouter(
+            routes: [
+              GoRoute(
+                path: '/',
+                builder: (_, _) => const ProxyAuthPage(
+                  config: ProxyAuthConfig(
+                    serverConfig: server,
+                    storeIsOpeners: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    check(WebViewCookieHelper.ownsSignInStore(opener)).isTrue();
+  });
 }
 
 class _SignedOut extends AuthStateManager {

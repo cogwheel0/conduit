@@ -68,10 +68,17 @@ void main() {
     (e) => e.has((e) => e.failure, 'failure').equals(failure),
   );
 
-  Future<void> turnedAway(SignOutProcess process) => failsWith(
-    process.auth.beginOpenWebUiWebSignIn(),
-    OpenWebUiWebSignInFailure.proxySignInRequired,
-  );
+  /// The address whose proxy turned the request away, as the host gets it.
+  Future<ServerConfig> turnedAway(SignOutProcess process) async {
+    try {
+      await process.auth.beginOpenWebUiWebSignIn();
+    } on OpenWebUiWebSignInException catch (error) {
+      check(error.failure)
+          .equals(OpenWebUiWebSignInFailure.proxySignInRequired);
+      return error.server!;
+    }
+    throw StateError('the proxy let it through');
+  }
 
   String approved() => server.approve(server.webSignIns.keys.last, email);
 
@@ -86,16 +93,16 @@ void main() {
           ..live = 'second'
           ..refusesPlainly = plainly;
 
-        await failsWith(
-          process.auth.beginOpenWebUiWebSignIn(),
-          OpenWebUiWebSignInFailure.proxySignInRequired,
-        );
+        final at = await turnedAway(process);
         check(server.webSignIns).isEmpty();
         check(await cookies()).deepEquals(untouched);
 
         await process.auth.beginOpenWebUiWebSignIn(
           // The proxy's window is a browser: Open WebUI's own come along.
-          proxyCookies: {...fresh, 'token': 'web', 'owui-session': 'web'},
+          atProxy: (
+            server: at,
+            cookies: {...fresh, 'token': 'web', 'owui-session': 'web'},
+          ),
         );
         check(await cookies()).deepEquals(untouched);
         check(await process.auth.completeOpenWebUiWebSignIn(approved()))
@@ -120,15 +127,16 @@ void main() {
       final process = await started();
       proxy.live = 'second';
       Future<void> begin() async {
-        await turnedAway(process);
-        await process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
+        final at = await turnedAway(process);
+        await process.auth
+            .beginOpenWebUiWebSignIn(atProxy: (server: at, cookies: fresh));
       }
 
-      await turnedAway(process);
+      final at = await turnedAway(process);
 
       await failsWith(
         process.auth.beginOpenWebUiWebSignIn(
-          proxyCookies: {'proxy_session': 'wrong'},
+          atProxy: (server: at, cookies: {'proxy_session': 'wrong'}),
         ),
         OpenWebUiWebSignInFailure.proxySignInRequired,
       );
@@ -166,8 +174,9 @@ void main() {
   test('a commit that fails puts the earlier cookies back', () async {
     final process = await started();
     proxy.live = 'second';
-    await turnedAway(process);
-    await process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
+    final at = await turnedAway(process);
+    await process.auth
+        .beginOpenWebUiWebSignIn(atProxy: (server: at, cookies: fresh));
     device.commitFailsAfterShown = true;
 
     try {
@@ -190,9 +199,10 @@ void main() {
     await process.auth.logout();
     check((await cookies())['a']).isNull();
 
-    await turnedAway(process);
+    final at = await turnedAway(process);
     proxy.live = 'second';
-    await process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
+    await process.auth
+        .beginOpenWebUiWebSignIn(atProxy: (server: at, cookies: fresh));
     check((await cookies())['a']).isNull();
     check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
 
@@ -207,23 +217,102 @@ void main() {
     ).equals('proxy_session=second');
   });
 
-  test('cookies no refusal asked for are ignored: an ordinary server\'s '
-      'account keeps none', () async {
-    const plain = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
-    await device.storage.saveServerConfigs([plain]);
-    await device.storage.setActiveServerId(plain.id);
-    final process = await device.start(openWebUi: server);
+  test('the account\'s cookies stay as they were until the session commits, '
+      'and one ended just before that is ended at the server too', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    await process.auth
+        .beginOpenWebUiWebSignIn(atProxy: (server: at, cookies: fresh));
 
-    await process.auth.beginOpenWebUiWebSignIn(proxyCookies: fresh);
-    check(server.webSignInCookies).deepEquals([null]);
-    check(await process.auth.completeOpenWebUiWebSignIn(approved())).isTrue();
-    check((await cookies())['a']).isNull();
+    // The third read of who owns the session is the commit's own.
+    var reads = 0;
+    Future<void> read() async {
+      if (++reads < 3) {
+        device.afterNextOwnershipCapture = read;
+        return;
+      }
+      check(await cookies()).deepEquals(untouched);
+      process.auth.cancelOpenWebUiWebSignIn();
+    }
+
+    device.afterNextOwnershipCapture = read;
+    await failsWith(
+      process.auth.completeOpenWebUiWebSignIn(approved()),
+      OpenWebUiWebSignInFailure.superseded,
+    );
+    check(reads).equals(3);
+    check(await cookies()).deepEquals(untouched);
+    check(server.sessionLive(server.webSignIns.keys.last)).isFalse();
   });
+
+  test('a session the proxy now keeps in several cookies replaces the one '
+      'it kept', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    await process.auth.beginOpenWebUiWebSignIn(
+      atProxy: (server: at, cookies: {...fresh, 'proxy_session_1': 'more'}),
+    );
+    await process.auth.completeOpenWebUiWebSignIn(approved());
+    check((await cookies())['a'])
+        .equals('proxy_session=second; proxy_session_1=more');
+
+    await process.auth.logout();
+    await device.storage.saveServerConfigs([account, other]);
+    proxy.live = 'third';
+    final again = await turnedAway(process);
+    check(
+      withFreshProxyCookies(again, {
+        'proxy_session_0': 'a',
+        'proxy_session_1': 'b',
+      }).customHeaders,
+    ).deepEquals({
+      'X-Team': 'blue',
+      'Cookie': 'proxy_session_0=a; proxy_session_1=b',
+    });
+  });
+
+  test('cookies from another address than the account is reached at now are '
+      'not sent, nor kept', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    await device.storage
+        .saveServerConfigs([account.copyWith(url: 'https://c.example'), other]);
+    proxy.live = 'first';
+    server.webSignInCookies.clear();
+
+    await process.auth
+        .beginOpenWebUiWebSignIn(atProxy: (server: at, cookies: fresh));
+
+    check(server.webSignInCookies.whereType<String>())
+        .every((it) => it.not((it) => it.contains('second')));
+  });
+
+  for (final (what, answers, plainly) in [
+    ('a bare 401', null, true),
+    ('a page', (status: 401, page: true), false),
+    ('its own sign-in page\'s address', null, false),
+  ]) {
+    test('a proxy that lets the server\'s settings through and answers the '
+        'sign-in with $what is a proxy, with no session kept', () async {
+      final process = await started(
+        const ServerConfig(id: 'a', name: 'A', url: 'https://a.example'),
+      );
+      proxy
+        ..live = 'second'
+        ..letsConfigThrough = true
+        ..answers = answers
+        ..refusesPlainly = plainly;
+      check((await turnedAway(process)).url).equals('https://a.example');
+    });
+  }
 
   for (final (what, status, page, readsConfig) in [
     ('a maintenance page', 503, true, false),
     ('a wrong address behind a load balancer', 404, true, false),
-    ('an address that redirects to https', 301, false, true),
+    ('an address that moved', 301, false, true),
   ]) {
     test('$what is not a proxy asking for its sign-in', () async {
       final process = await started(
