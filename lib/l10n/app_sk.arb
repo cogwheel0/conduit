@@ -6762,7 +6762,7 @@
   "composerAttachPhotos": "Fotky",
   "modelPickerAppleOnDeviceSubtitle": "Na tomto zariadení, funguje offline",
   "modelPickerApplePccSubtitle": "Na súkromných serveroch Apple",
-  "modelPickerHermesSubtitle": "Váš vlastný agent Hermes",
+  "modelPickerHermesSubtitle": "Váš agent Hermes na vlastnom serveri",
   "chatStatusSearchingKnowledge": "Vyhľadávanie v znalostiach: „{query}“",
   "chatStatusSearching": "Vyhľadávanie",
   "chatStatusQuerying": "Dopytovanie",

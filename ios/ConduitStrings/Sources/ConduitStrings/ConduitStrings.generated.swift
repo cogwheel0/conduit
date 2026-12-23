@@ -1232,7 +1232,7 @@ extension ConduitStrings {
         "chatStatusSearchingKnowledge": .format("Wissen wird nach „%1$@“ durchsucht"),
         "chatStatusSearching": .text("Suche läuft"),
         "chatStatusQuerying": .text("Abfrage läuft"),
-        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Keine Quellen gefunden", .one: "1 Quelle abgerufen", .other: "%1$ld Quellen abgerufen"])]),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Keine Quellen gefunden", .one: "%1$ld Quelle abgerufen", .other: "%1$ld Quellen abgerufen"])]),
         "chatStatusProcessing": .text("Wird verarbeitet"),
       ])
     case "es":
@@ -1844,7 +1844,7 @@ extension ConduitStrings {
         "chatStatusSearchingKnowledge": .format("Buscando «%1$@» en Conocimiento"),
         "chatStatusSearching": .text("Buscando"),
         "chatStatusQuerying": .text("Consultando"),
-        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No se encontraron fuentes", .one: "Se obtuvo 1 fuente", .other: "Se obtuvieron %1$ld fuentes"])]),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No se encontraron fuentes", .one: "Se obtuvo %1$ld fuente", .other: "Se obtuvieron %1$ld fuentes"])]),
         "chatStatusProcessing": .text("Procesando"),
       ])
     case "fr":
@@ -2456,7 +2456,7 @@ extension ConduitStrings {
         "chatStatusSearchingKnowledge": .format("Recherche de « %1$@ » dans les connaissances"),
         "chatStatusSearching": .text("Recherche en cours"),
         "chatStatusQuerying": .text("Interrogation en cours"),
-        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Aucune source trouvée", .one: "1 source récupérée", .other: "%1$ld sources récupérées"])]),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Aucune source trouvée", .one: "%1$ld source récupérée", .other: "%1$ld sources récupérées"])]),
         "chatStatusProcessing": .text("Traitement en cours"),
       ])
     case "it":
@@ -3068,7 +3068,7 @@ extension ConduitStrings {
         "chatStatusSearchingKnowledge": .format("Ricerca di “%1$@” nella conoscenza"),
         "chatStatusSearching": .text("Ricerca in corso"),
         "chatStatusQuerying": .text("Interrogazione in corso"),
-        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nessuna fonte trovata", .one: "1 fonte recuperata", .other: "%1$ld fonti recuperate"])]),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Nessuna fonte trovata", .one: "%1$ld fonte recuperata", .other: "%1$ld fonti recuperate"])]),
         "chatStatusProcessing": .text("Elaborazione in corso"),
       ])
     case "ja":
@@ -4904,7 +4904,7 @@ extension ConduitStrings {
         "chatStatusSearchingKnowledge": .format("Kennis doorzoeken op ‘%1$@’"),
         "chatStatusSearching": .text("Zoeken"),
         "chatStatusQuerying": .text("Bevragen"),
-        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Geen bronnen gevonden", .one: "1 bron opgehaald", .other: "%1$ld bronnen opgehaald"])]),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "Geen bronnen gevonden", .one: "%1$ld bron opgehaald", .other: "%1$ld bronnen opgehaald"])]),
         "chatStatusProcessing": .text("Bezig met verwerken"),
       ])
     case "pl":
@@ -8576,7 +8576,7 @@ extension ConduitStrings {
         "chatStatusSearchingKnowledge": .format("Searching Knowledge for “%1$@”"),
         "chatStatusSearching": .text("Searching"),
         "chatStatusQuerying": .text("Querying"),
-        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No sources found", .one: "Retrieved 1 source", .other: "Retrieved %1$ld sources"])]),
+        "chatStatusSources": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.zero: "No sources found", .one: "Retrieved %1$ld source", .other: "Retrieved %1$ld sources"])]),
         "chatStatusProcessing": .text("Processing"),
       ])
     }
@@ -12297,7 +12297,7 @@ extension ConduitStrings {
   /// A line of an answer's status timeline once its knowledge queries are under way.
   public var chatStatusQuerying: String { self.table.text("chatStatusQuerying") }
 
-  /// {count, plural, =0{No sources found} one{Retrieved 1 source} other{Retrieved {count} sources}}
+  /// {count, plural, =0{No sources found} one{Retrieved {count} source} other{Retrieved {count} sources}}
   ///
   /// A line of an answer's status timeline: how many sources its search found ({count}).
   public func chatStatusSources(count a1: Int) -> String {

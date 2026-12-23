@@ -4662,7 +4662,7 @@
   "composerAttachPhotos": "Фото",
   "modelPickerAppleOnDeviceSubtitle": "На этом устройстве, работает офлайн",
   "modelPickerApplePccSubtitle": "На частных серверах Apple",
-  "modelPickerHermesSubtitle": "Ваш собственный агент Hermes",
+  "modelPickerHermesSubtitle": "Ваш агент Hermes на собственном сервере",
   "chatStatusSearchingKnowledge": "Поиск в базе знаний: «{query}»",
   "chatStatusSearching": "Поиск",
   "chatStatusQuerying": "Выполнение запросов",

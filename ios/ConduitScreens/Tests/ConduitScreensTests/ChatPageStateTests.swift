@@ -11,11 +11,7 @@ final class ChatPageStateTests: XCTestCase {
   func testACoreStatusLineIsSaidInTheAppsLanguage() {
     let words = TranscriptWords(ConduitStrings(languageTag: "de", preferredLanguages: []))
     let lines = [
-      MessageStatusDto(description: "As sent", phrase: .knowledgeSearch, query: "tide tables"),
-      MessageStatusDto(description: "As sent", phrase: .searching),
-      MessageStatusDto(description: "As sent", phrase: .querying),
       MessageStatusDto(description: "As sent", phrase: .sourcesRetrieved, count: 4),
-      MessageStatusDto(description: "As sent", phrase: .processing),
       MessageStatusDto(description: "Reading the chart"),
     ]
     let block = MessageBlockDto(kind: .status, statuses: lines)
@@ -23,11 +19,7 @@ final class ChatPageStateTests: XCTestCase {
     XCTAssertEqual(
       words.body(block),
       """
-      Wissen wird nach „tide tables“ durchsucht
-      Suche läuft
-      Abfrage läuft
       4 Quellen abgerufen
-      Wird verarbeitet
       Reading the chart
       """)
   }

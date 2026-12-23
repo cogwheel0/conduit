@@ -4629,7 +4629,7 @@
   "chatStatusSearchingKnowledge": "Wissen wird nach „{query}“ durchsucht",
   "chatStatusSearching": "Suche läuft",
   "chatStatusQuerying": "Abfrage läuft",
-  "chatStatusSources": "{count, plural, =0{Keine Quellen gefunden} one{1 Quelle abgerufen} other{{count} Quellen abgerufen}}",
+  "chatStatusSources": "{count, plural, =0{Keine Quellen gefunden} one{{count} Quelle abgerufen} other{{count} Quellen abgerufen}}",
   "chatStatusProcessing": "Wird verarbeitet",
   "accountsSavedServers": "Gespeicherte Server",
   "computerEnabledDescription": "Desktop- und Browsersitzungen in Chats ansehen und steuern.",

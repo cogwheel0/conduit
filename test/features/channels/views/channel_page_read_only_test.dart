@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:conduit/features/channels/views/channel_page.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
@@ -150,14 +152,29 @@ void main() {
     final typing = ProviderScope.containerOf(
       tester.element(find.byType(ChannelPage)),
     ).read(channelTypingUsersProvider.notifier);
-    for (final (name, line) in [
-      ('Wren', 'Wren is typing…'),
-      ('Ada', 'Wren and Ada are typing…'),
-      ('Kit', 'Several people are typing…'),
-    ]) {
-      typing.setTyping(name, name);
+    final shared = jsonDecode(
+      File(
+        'packages/conduit_core/test/fixtures/channel_typing.json',
+      ).readAsStringSync(),
+    ) as Map<String, dynamic>;
+    for (final raw in shared['cases'] as List<dynamic>) {
+      final wanted = raw as Map<String, dynamic>;
+      typing.clear();
+      for (final name in (wanted['typing'] as List<dynamic>).cast<String>()) {
+        typing.setTyping(name, name);
+      }
       await tester.pump();
-      expect(find.text(line), findsOneWidget);
+      final expected = wanted['expected'] as String?;
+      expect(
+        [
+          for (final text in tester.widgetList<Text>(
+            find.textContaining('typing…'),
+          ))
+            text.data,
+        ],
+        [?expected],
+        reason: wanted['name'] as String,
+      );
     }
   });
 

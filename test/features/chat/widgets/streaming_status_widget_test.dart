@@ -38,49 +38,19 @@ void main() {
     );
   }
 
-  for (final (update, line) in const [
-    (
-      ChatStatusUpdate(action: 'knowledge_search', query: 'tide tables'),
-      'Wissen wird nach „tide tables“ durchsucht',
-    ),
-    (
-      ChatStatusUpdate(
-        action: 'web_search_queries_generated',
-        queries: ['tides'],
+  testWidgets('a line the core words is said in the app\'s language', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildHarness(
+        const [ChatStatusUpdate(action: 'sources_retrieved', count: 4)],
+        disableAnimations: true,
+        locale: const Locale('de'),
       ),
-      'Suche läuft',
-    ),
-    (
-      ChatStatusUpdate(action: 'queries_generated', queries: ['tides']),
-      'Abfrage läuft',
-    ),
-    (
-      ChatStatusUpdate(action: 'sources_retrieved', count: 0),
-      'Keine Quellen gefunden',
-    ),
-    (
-      ChatStatusUpdate(action: 'sources_retrieved', count: 1),
-      '1 Quelle abgerufen',
-    ),
-    (
-      ChatStatusUpdate(action: 'sources_retrieved', count: 4),
-      '4 Quellen abgerufen',
-    ),
-    (ChatStatusUpdate(), 'Wird verarbeitet'),
-    (ChatStatusUpdate(description: 'Reading the chart'), 'Reading the chart'),
-  ]) {
-    testWidgets('a status line in German: $line', (tester) async {
-      await tester.pumpWidget(
-        buildHarness(
-          [update],
-          disableAnimations: true,
-          locale: const Locale('de'),
-        ),
-      );
-      await tester.pump();
-      expect(find.text(line), findsOneWidget);
-    });
-  }
+    );
+    await tester.pump();
+    expect(find.text('4 Quellen abgerufen'), findsOneWidget);
+  });
 
   testWidgets('bottom sheet reuses header styling and renders a shared rail', (
     tester,

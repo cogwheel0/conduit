@@ -4629,7 +4629,7 @@
   "chatStatusSearchingKnowledge": "Recherche de « {query} » dans les connaissances",
   "chatStatusSearching": "Recherche en cours",
   "chatStatusQuerying": "Interrogation en cours",
-  "chatStatusSources": "{count, plural, =0{Aucune source trouvée} one{1 source récupérée} other{{count} sources récupérées}}",
+  "chatStatusSources": "{count, plural, =0{Aucune source trouvée} one{{count} source récupérée} other{{count} sources récupérées}}",
   "chatStatusProcessing": "Traitement en cours",
   "accountsSavedServers": "Serveurs enregistrés",
   "computerEnabledDescription": "Observez et contrôlez le bureau et le navigateur dans les discussions.",

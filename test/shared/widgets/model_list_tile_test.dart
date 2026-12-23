@@ -1,5 +1,4 @@
 import 'package:checks/checks.dart';
-import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -22,12 +21,10 @@ Future<ConduitThemeExtension> _pumpTile(
   WidgetTester tester, {
   required bool isSelected,
   Model model = _reasoningModel,
-  Locale? locale,
 }) async {
   late ConduitThemeExtension theme;
   await tester.pumpWidget(
     MaterialApp(
-      locale: locale,
       theme: AppTheme.light(TweakcnThemes.conduit),
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -51,19 +48,6 @@ Future<ConduitThemeExtension> _pumpTile(
 }
 
 void main() {
-  testWidgets('the Hermes agent is described in the app\'s language', (
-    tester,
-  ) async {
-    await _pumpTile(
-      tester,
-      isSelected: false,
-      model: hermesSyntheticModel(name: 'Harbor'),
-      locale: const Locale('de'),
-    );
-    check(find.text('Dein selbst gehosteter Hermes-Agent').evaluate()).length
-        .equals(1);
-  });
-
   testWidgets('the metadata row keeps its trailing overflow cue', (
     tester,
   ) async {

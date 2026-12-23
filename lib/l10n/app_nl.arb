@@ -4628,7 +4628,7 @@
   "chatStatusSearchingKnowledge": "Kennis doorzoeken op ‘{query}’",
   "chatStatusSearching": "Zoeken",
   "chatStatusQuerying": "Bevragen",
-  "chatStatusSources": "{count, plural, =0{Geen bronnen gevonden} one{1 bron opgehaald} other{{count} bronnen opgehaald}}",
+  "chatStatusSources": "{count, plural, =0{Geen bronnen gevonden} one{{count} bron opgehaald} other{{count} bronnen opgehaald}}",
   "chatStatusProcessing": "Bezig met verwerken",
   "accountsSavedServers": "Opgeslagen servers",
   "computerEnabledDescription": "Bekijk en bedien desktop- en browsersessies in chats.",

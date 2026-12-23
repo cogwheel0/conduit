@@ -10301,7 +10301,7 @@
   "@chatStatusQuerying": {
     "description": "A line of an answer's status timeline once its knowledge queries are under way."
   },
-  "chatStatusSources": "{count, plural, =0{No sources found} one{Retrieved 1 source} other{Retrieved {count} sources}}",
+  "chatStatusSources": "{count, plural, =0{No sources found} one{Retrieved {count} source} other{Retrieved {count} sources}}",
   "@chatStatusSources": {
     "description": "A line of an answer's status timeline: how many sources its search found ({count}).",
     "placeholders": {
