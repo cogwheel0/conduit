@@ -13,6 +13,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -32,6 +33,8 @@ const _me = User(
   role: 'user',
 );
 
+const _failure = 'Something went wrong. Please try again.';
+
 /// A private group as Open WebUI answers for it.
 const _stored = <String, dynamic>{
   'id': 'c1',
@@ -46,9 +49,16 @@ const _stored = <String, dynamic>{
   'write_access': true,
 };
 
-/// Answers for the channel, and keeps each edit's body.
+/// Answers for the channel, and keeps each edit's body. An edit's answer is
+/// the stored row alone, under the name the server gave it.
 final class _Server implements HttpClientAdapter {
   final edits = <Object?>[];
+
+  /// The end of the path of the requests that fail, and what happens as one
+  /// does.
+  String? failing;
+  void Function()? onFailure;
+  late void Function() endSession;
 
   @override
   Future<ResponseBody> fetch(
@@ -56,10 +66,18 @@ final class _Server implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    if (failing case final path? when options.path.endsWith(path)) {
+      onFailure?.call();
+      return ResponseBody.fromString('{"detail": "no"}', 500);
+    }
     final Object answer;
     if (options.path.endsWith('/c1/update')) {
       edits.add(options.data);
-      answer = {..._stored, ...options.data as Map<String, dynamic>};
+      answer = {
+        ..._stored,
+        ...options.data as Map<String, dynamic>,
+        'name': 'rock-pools-2',
+      }..removeWhere((key, _) => key == 'is_manager' || key == 'write_access');
     } else if (options.path.endsWith('/channels/c1')) {
       answer = _stored;
     } else if (options.path.endsWith('/channels/')) {
@@ -103,62 +121,89 @@ final _forms = <String, (Widget, Future<void> Function(WidgetTester))>{
   ),
 };
 
+Future<(_Server, ProviderContainer)> _open(
+  WidgetTester tester,
+  Widget home,
+) async {
+  final server = _Server();
+  final api = ApiService(
+    serverConfig: const ServerConfig(
+      id: 'test-server',
+      name: 'Test Server',
+      url: 'https://example.com',
+    ),
+    workerManager: WorkerManager(),
+    authToken: 'token-a',
+  );
+  api.dio.httpClientAdapter = server;
+  addTearDown(api.dispose);
+  final session = NotifierProvider<_Session, Object>(_Session.new);
+  final container = ProviderContainer(
+    overrides: [
+      apiServiceProvider.overrideWithValue(api),
+      openWebUiAuthSessionEpochProvider.overrideWith(
+        (ref) => ref.watch(session),
+      ),
+      currentUserProvider.overrideWith((ref) async => _me),
+      currentUserProvider2.overrideWithValue(_me),
+      socketServiceProvider.overrideWithValue(null),
+      userPermissionsProvider.overrideWith(
+        (ref) async => const <String, dynamic>{},
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  server.endSession = () => container.read(session.notifier).replace();
+  final router = GoRouter(
+    routes: [GoRoute(path: '/', builder: (_, _) => home)],
+  );
+  addTearDown(router.dispose);
+  NavigationService.attachRouter(router);
+  addTearDown(NavigationService.detachRouter);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: router,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return (server, container);
+}
+
+/// The sign-in session, replaced as another account signs in.
+class _Session extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void replace() => state = Object();
+}
+
+Future<void> _rename(
+  WidgetTester tester,
+  Future<void> Function(WidgetTester) openForm,
+) async {
+  await openForm(tester);
+  await tester.pumpAndSettle();
+  await tester.enterText(
+    find.widgetWithText(TextField, 'tide-pools').last,
+    'rock-pools',
+  );
+  await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   for (final MapEntry(key: name, value: (home, openForm)) in _forms.entries) {
-    testWidgets('a rename on the channel $name keeps the rest of the channel', (
-      tester,
-    ) async {
-      final server = _Server();
-      final api = ApiService(
-        serverConfig: const ServerConfig(
-          id: 'test-server',
-          name: 'Test Server',
-          url: 'https://example.com',
-        ),
-        workerManager: WorkerManager(),
-        authToken: 'token-a',
-      );
-      api.dio.httpClientAdapter = server;
-      addTearDown(api.dispose);
-      final container = ProviderContainer(
-        overrides: [
-          apiServiceProvider.overrideWithValue(api),
-          currentUserProvider.overrideWith((ref) async => _me),
-          currentUserProvider2.overrideWithValue(_me),
-          socketServiceProvider.overrideWithValue(null),
-          userPermissionsProvider.overrideWith(
-            (ref) async => const <String, dynamic>{},
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-      final router = GoRouter(
-        routes: [GoRoute(path: '/', builder: (_, _) => home)],
-      );
-      addTearDown(router.dispose);
-      NavigationService.attachRouter(router);
-      addTearDown(NavigationService.detachRouter);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp.router(
-            theme: AppTheme.light(TweakcnThemes.t3Chat),
-            localizationsDelegates: conduitLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            routerConfig: router,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
+    testWidgets('a rename on the channel $name keeps the rest of the channel, '
+        "and shows the server's answer", (tester) async {
+      final (server, container) = await _open(tester, home);
 
-      await openForm(tester);
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextField, 'tide-pools').last,
-        'rock-pools',
-      );
-      await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
-      await tester.pumpAndSettle();
+      await _rename(tester, openForm);
 
       check(server.edits.single).isA<Map<String, dynamic>>().deepEquals({
         'name': 'rock-pools',
@@ -167,6 +212,38 @@ void main() {
         'data': {'season': 'spring'},
         'meta': {'colour': 'teal'},
       });
+      expect(find.textContaining('rock-pools-2'), findsOneWidget);
+      expect(find.textContaining('tide-pools'), findsNothing);
+      // What the answer leaves out stays.
+      final listed = container.read(channelsListProvider).value!.single;
+      check(listed.name).equals('rock-pools-2');
+      check(listed.isManager).isTrue();
+    });
+
+    for (final (what, path) in [('read', '/c1'), ('saved', '/c1/update')]) {
+      testWidgets('a rename on the channel $name says when the channel could '
+          'not be $what', (tester) async {
+        final (server, _) = await _open(tester, home);
+        server.failing = path;
+
+        await _rename(tester, openForm);
+
+        expect(find.text(_failure), findsOneWidget);
+        expect(find.textContaining('tide-pools'), findsOneWidget);
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+      });
+    }
+
+    testWidgets('a rename on the channel $name that fails for the account '
+        'before says nothing', (tester) async {
+      final (server, _) = await _open(tester, home);
+      server
+        ..failing = '/c1/update'
+        ..onFailure = server.endSession;
+
+      await _rename(tester, openForm);
+
+      expect(find.text(_failure), findsNothing);
     });
   }
 }

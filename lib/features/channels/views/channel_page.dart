@@ -1098,6 +1098,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     final operationGeneration = _operationGeneration;
+    final l10n = AppLocalizations.of(context)!;
     final result = await showEditChannelFormDialog(
       context,
       channel: channel,
@@ -1143,6 +1144,16 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         error: e,
         stackTrace: s,
       );
+      if (!mounted ||
+          !_ownsChannelOperation(
+            api,
+            authSessionEpoch,
+            channelId,
+            operationGeneration,
+          )) {
+        return;
+      }
+      AdaptiveSnackBar.show(context, message: l10n.errorMessage);
     }
   }
 
