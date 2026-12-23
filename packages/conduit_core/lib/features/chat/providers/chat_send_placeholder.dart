@@ -433,7 +433,6 @@ Future<void> durableSend(
       ref,
       model,
       conversation: ref.read(activeConversationProvider),
-      composer: true,
     );
     if (store != null) await store;
   }
@@ -557,14 +556,8 @@ Future<void> durableSend(
   // temporary chat (never persisted): the inline send path.
   if (route != ChatSendRoute.outbox || db == null || selectedModel == null) {
     // Never a chat made on the server alone, for want of the account's store.
-    if (db == null &&
-        selectedModel != null &&
-        turnUsesAccountStore(
-          ref,
-          selectedModel,
-          conversation: activeAtSendStart,
-        )) {
-      requireAccountStore(ref, selectedModel);
+    if (selectedModel != null) {
+      requireAccountStore(ref, selectedModel, conversation: activeAtSendStart);
     }
     await inlineSend();
     return;

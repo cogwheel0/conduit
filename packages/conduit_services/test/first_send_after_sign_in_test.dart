@@ -9,6 +9,7 @@ import 'package:conduit_core/database/database_provider.dart'
         appDatabaseProvider,
         databaseManagerProvider,
         openWebUiDatabasePurgeProvider;
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/sync_triggers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -135,14 +136,51 @@ void main() {
     expect(owui.chats.completions, hasLength(1));
   });
 
+  // Until the account is certified, a chat of its is cleared as one that may be
+  // another account's.
+  test('a temporary one waits too, and is stored nowhere', () async {
+    final asked = owui.chats.admissionAsked = Completer<void>();
+    final sent = turns.send(
+      const SendTurn(text: 'Herons?', model: 'gpt-5', temporary: true),
+    );
+    sent.ignore();
+    await pumpEventQueue();
+    cleared.complete();
+    await sent;
+    await asked.future.timeout(const Duration(seconds: 8));
+    expect(owui.chats.stored, isEmpty);
+  });
+
+  test('one that names no model goes nowhere once another is picked', () async {
+    expect(app.read(appDatabaseProvider), isNull);
+    final sent = turns.send(const SendTurn(text: 'Herons?', openChat: true));
+    sent.ignore();
+    await pumpEventQueue();
+    app
+        .read(selectedModelProvider.notifier)
+        .set(const Model(id: 'gpt-6', name: 'gpt-6'));
+    cleared.complete();
+
+    await expectLater(sent, throwsA(isA<RpcError>()));
+    expect(owui.chats.completions, isEmpty);
+  });
+
   test('a message goes nowhere once another account has signed in', () async {
     final sent = send();
+    await pumpEventQueue();
     await auth.loginWithPassword(
       const PasswordLogin(username: 'bo@example.com', password: 'pw-bo'),
     );
     cleared.complete();
 
-    await expectLater(sent, throwsA(isA<RpcError>()));
+    await expectLater(
+      sent,
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
+            .having((e) => e.args['reason'], 'reason', 'account'),
+      ),
+    );
     expect(owui.chats.stored, isEmpty);
     expect(owui.chats.completions, isEmpty);
   });
