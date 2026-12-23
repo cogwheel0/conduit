@@ -133,8 +133,9 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
   });
 
   // The LibreChat account in charge changing (to another LibreChat account,
-  // to Open WebUI, or signed out) ends what it owned on screen: its open
-  // chat, a chat still loading for it, and the composer's attachments.
+  // to Open WebUI, or signed out) ends what it owned on screen: a chat still
+  // loading for it and the composer's attachments. Its open chat closes by
+  // itself ([ActiveConversationNotifier.followsAccount]).
   ref.listen<PrimaryAccountRef>(primaryAccountProvider, (previous, next) {
     if (previous == null ||
         previous.kind != PrimaryAccountKind.libreChat ||
@@ -143,10 +144,6 @@ final userScopedProviderCleanupProvider = Provider<void>((ref) {
       return;
     }
     ref.read(conversationSelectionProvider.notifier).cancel();
-    final active = ref.read(activeConversationProvider);
-    if (active != null && isLibreChatConversation(active)) {
-      ref.read(activeConversationProvider.notifier).set(null);
-    }
     ref.read(contextAttachmentsProvider.notifier).clear();
     final attachmentOwnership = ref
         .read(mediaUploadControllerProvider)
