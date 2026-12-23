@@ -132,6 +132,14 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
     );
   }
 
+  // Fleather lays a code style over bold, and its own ones for headings name
+  // light weights: under Bold Text code takes the weight around it.
+  TextStyle headingCodeStyle(TextStyle? source) => inlineCodeStyle(
+    boldText
+        ? fallback.inlineCode.style.copyWith(fontSize: source?.fontSize)
+        : source,
+  );
+
   return fallback.copyWith(
     paragraph: TextBlockTheme(
       style: base,
@@ -188,9 +196,9 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
     ),
     inlineCode: InlineCodeThemeData(
       style: inlineCodeStyle(fallback.inlineCode.style),
-      heading1: heading(inlineCodeStyle(fallback.inlineCode.heading1)),
-      heading2: heading(inlineCodeStyle(fallback.inlineCode.heading2)),
-      heading3: heading(inlineCodeStyle(fallback.inlineCode.heading3)),
+      heading1: headingCodeStyle(fallback.inlineCode.heading1),
+      heading2: headingCodeStyle(fallback.inlineCode.heading2),
+      heading3: headingCodeStyle(fallback.inlineCode.heading3),
       backgroundColor: theme.codeBackground,
       radius: fallback.inlineCode.radius,
     ),

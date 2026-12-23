@@ -430,9 +430,10 @@ public enum TranscriptMarkdown {
   }
 
   extension UIFont {
-    /// This text style's font in another weight, slant and size kept. UIKit
-    /// ignores the weight on a font from `monospacedSystemFont`: make that one
-    /// in the weight instead.
+    /// This text style's font in another weight; slant, design and size stay.
+    /// The old traits are not merged in: a small bold italic then keeps its old
+    /// weight. UIKit ignores the weight on a font from `monospacedSystemFont`:
+    /// make that one in the weight instead.
     func weighted(_ weight: UIFont.Weight) -> UIFont {
       UIFont(
         descriptor: fontDescriptor.addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]]),
