@@ -36,8 +36,9 @@ import '../services/notification_tap_router.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 
 import '../../../platform/native_chat_page.dart'
-    show flutterPageCoveredProvider;
-import '../../../platform/native_screens.dart' show nativeScreenPushedProvider;
+    show NativeChatPage, flutterPageCoveredProvider;
+import '../../../platform/native_screens.dart'
+    show nativeScreenFinishedProvider, nativeScreenPushedProvider;
 import '../services/notification_router.dart';
 import '../services/notification_sound_service.dart';
 
@@ -84,9 +85,13 @@ NotificationRouter notificationRouter(Ref ref) {
           ),
     ),
   );
-  // What isAppForeground goes by. The router asks it before it acts.
-  screenPushed.addListener(router.appInFront);
-  ref.onDispose(() => screenPushed.removeListener(router.appInFront));
+  // What isAppForeground and bannerSeen go by. The router asks them before
+  // it acts. A native screen counts once the chat it opened is on screen.
+  final uncovered = Listenable.merge([
+    ref.read(nativeScreenFinishedProvider),
+    NativeChatPage.instance.covering,
+  ])..addListener(router.appInFront);
+  ref.onDispose(() => uncovered.removeListener(router.appInFront));
   final lifecycle = ref
       .read(appLifecycleProvider)
       .changes

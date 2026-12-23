@@ -187,16 +187,20 @@ class NotificationRouter {
   final Map<String, int> _waitingPushRouting = <String, int>{};
   final Map<String, int> _waitingAlertRouting = <String, int>{};
 
-  /// Those held back by one still routing, by `<scope>|<group>`: they go
-  /// again if it shows nothing, once the app is in front ([appInFront]), and
-  /// are dropped once it shows, their prompt settles, or their scope is
-  /// signed out of.
+  /// Those held back by one still routing, by `<scope>|<group>`. They go
+  /// again whenever a banner would be seen ([appInFront]), and leave only
+  /// once one of them or the other was seen or heard, their prompt settles,
+  /// or their scope is signed out of.
   final Map<String, List<({AppNotification notification, bool claimed})>>
   _waitingHeld = {};
 
   /// Prompts settled so far in each chat: one that settles while a waiting
   /// notification there routes (or is being shown) leaves that one no hold.
   final Map<String, int> _waitingSettles = <String, int>{};
+
+  /// Chats whose prompt settled while the app's alert for it still routes. A
+  /// push that comes now is most likely for that prompt, and isn't held.
+  final Set<String> _waitingSettledRouting = <String>{};
 
   bool _waitingShownByOther(AppNotification notification, bool pushed) {
     final group = _waitingGroupKey(notification);
@@ -221,6 +225,7 @@ class NotificationRouter {
       routing[group] = count;
     } else {
       routing.remove(group);
+      if (!pushed) _waitingSettledRouting.remove(group);
     }
   }
 
@@ -241,19 +246,23 @@ class NotificationRouter {
   void _holdWaiting(AppNotification notification, bool pushed, bool claimed) {
     final group = _waitingGroupKey(notification)!;
     final other = pushed ? _waitingAlertRouting : _waitingPushRouting;
-    if (!other.containsKey(group)) return;
+    if (!other.containsKey(group) ||
+        (claimed && _waitingSettledRouting.contains(group))) {
+      return;
+    }
     (_waitingHeld[group] ??= []).add((
       notification: notification,
       claimed: claimed,
     ));
   }
 
-  /// Routes what chat [group]'s last one to route held back, unless the app
-  /// is not in front: with system notifications off it would be lost there.
+  /// Routes what chat [group]'s last one to route held back, once a banner
+  /// would be seen: with system notifications off it would be lost before.
   void _routeHeld(String group) {
     if (_waitingPushRouting.containsKey(group) ||
         _waitingAlertRouting.containsKey(group) ||
-        !_isAppForeground()) {
+        !_isAppForeground() ||
+        !_bannerSeen()) {
       return;
     }
     for (final held in _waitingHeld.remove(group) ?? const []) {
@@ -276,8 +285,8 @@ class NotificationRouter {
     }
   }
 
-  /// The app may have come to the front: what was held back and had nowhere
-  /// to show goes if it did.
+  /// The app may have come to the front, or its page into view: what was held
+  /// back and had nowhere to show goes if so.
   void appInFront() => _waitingHeld.keys.toList().forEach(_routeHeld);
 
   void _dropHeld(
@@ -293,6 +302,7 @@ class NotificationRouter {
   void waitingSettled(String scope, String group) {
     final key = '$scope|$group';
     _waitingPushShown.remove(key);
+    if (_waitingAlertRouting.containsKey(key)) _waitingSettledRouting.add(key);
     _dropHeld((group, _, claimed) => group == key && claimed);
     _waitingSettles.update(key, (count) => count + 1, ifAbsent: () => 1);
   }
@@ -489,18 +499,23 @@ class NotificationRouter {
     final settles = _waitingSettles[waiting] ?? 0;
     bool holds() =>
         waiting != null && (_waitingSettles[waiting] ?? 0) == settles;
-    // Signed out or answered meanwhile. A push held back was most likely for
-    // the prompt that settled ([waitingSettled]).
-    bool takenBack() =>
+    // Signed out, answered or opened meanwhile. A push names no prompt: it was
+    // most likely for the one that settled ([waitingSettled]); if not, the
+    // app's own alert for the other still comes.
+    bool isOver() =>
         signedOutSince() ||
         _waitingWithdrawn.remove(notification.dedupKey) ||
-        (again && alreadyClaimed && !holds());
+        (alreadyClaimed && waiting != null && !holds()) ||
+        (_isAppForeground() && _readActiveView().isViewing(notification));
+    var reached = false;
     void shown() {
+      reached = true;
       if (!holds()) return;
       _recordWaitingShown(waiting!, notification, pushed);
       _waitingHeld.remove(waiting);
     }
 
+    var keep = false;
     try {
       // 6. Side effects for everything that passed gating. A muted channel
       // still counts the message as unread.
@@ -521,7 +536,7 @@ class NotificationRouter {
       if (sounds) await _sound.play();
       // A waiting prompt answered meanwhile, while the sound played or before
       // this was routed, alerts nowhere.
-      if (takenBack()) {
+      if (isOver()) {
         return NotificationSurface.suppressed;
       }
 
@@ -546,7 +561,7 @@ class NotificationRouter {
         final ready = await _localNotifications.ready();
         // Nothing is awaited from here to the post, so what a sign-out or an
         // answer takes back is either not posted yet, or was posted before.
-        if (takenBack()) {
+        if (isOver()) {
           return NotificationSurface.suppressed;
         }
         if (ready && notification.kind == NotificationKind.chatWaiting) {
@@ -562,16 +577,23 @@ class NotificationRouter {
         // One the platform refused stands in for nothing.
         if (posted) shown();
         if (!alreadyClaimed) await _claim(notification.dedupKey, '$id');
-      } else if (sounds && _isAppForeground()) {
-        // With banners off its sound was all there is: one held back would
-        // only play it again.
+      } else if (sounds && !settings.notificationInAppBanner) {
+        // With banners off, its sound is all the app gives.
         shown();
       }
+      keep = again && !reached && holds();
       return surface;
     } finally {
       if (waiting != null) {
         _routingWaiting(waiting, pushed, -1);
         _routeHeld(waiting);
+        // After that, or it would go again at once.
+        if (keep) {
+          (_waitingHeld[waiting] ??= []).add((
+            notification: notification,
+            claimed: alreadyClaimed,
+          ));
+        }
       }
     }
   }

@@ -11,14 +11,20 @@ import 'local_notification_service.dart';
 /// notifications with it. Push goes first, while the connection's key still
 /// works.
 Future<void> clearRemovedHermesConnection(Ref ref, String connectionId) async {
+  final scope = NotificationScope.hermes(connectionId).value;
+  // One still on its way, or held back, shows nothing either. Again after
+  // push, which takes a moment: another may have started meanwhile.
+  void tellRouter() {
+    if (ref.exists(notificationRouterProvider)) {
+      ref.read(notificationRouterProvider).signedOut(scope);
+    }
+  }
+
+  tellRouter();
   await ref
       .read(pushSignOutHookProvider)
       .beforeHermesConnectionRemoved(connectionId);
-  final scope = NotificationScope.hermes(connectionId).value;
-  // One still on its way, or held back, shows nothing either.
-  if (ref.exists(notificationRouterProvider)) {
-    ref.read(notificationRouterProvider).signedOut(scope);
-  }
+  tellRouter();
   try {
     await ref.read(localNotificationServiceProvider).cancelScope(scope);
   } catch (error, stackTrace) {

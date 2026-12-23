@@ -376,6 +376,61 @@ void main() {
       });
     }
 
+    // With system notifications off, or blocked, nothing shows outside the
+    // app's page: in the background, or with a native page over it.
+    for (final (away, blocked) in [
+      ('leaves the front', false),
+      ('leaves the front, messages blocked,', true),
+      ('is covered', false),
+    ]) {
+      test('one held back that goes again as the app $away shows once its '
+          'page is seen', () async {
+        final first = Completer<void>();
+        final sound = _Sound(first.future);
+        final delivery = _Delivery([])..blocked = blocked;
+        final covered = away == 'is covered';
+        var seen = true;
+        final shown = <String>[];
+        final routed = NotificationRouter(
+          readSettings: () => _settings.copyWith(
+            notificationSystem: blocked,
+            notificationSound: true,
+            notificationSoundAlways: true,
+          ),
+          readActiveView: () => const ActiveView(),
+          isAppForeground: () => covered || seen,
+          bannerSeen: () => !covered || seen,
+          localNotifications: delivery,
+          sound: sound,
+          showInAppBanner: (n) => shown.add(n.dedupKey),
+          onChannelUnread: (_) {},
+          scopeNotificationsEnabled: (_) => true,
+        );
+        final routing = routed.route(alert());
+        await routed.route(pushFor('req-1'), alreadyClaimed: true);
+        seen = false;
+        first.complete();
+        await routing;
+
+        final again = Completer<void>();
+        sound.playing = again.future;
+        seen = true;
+        routed.appInFront();
+        await pumpEventQueue();
+        seen = false;
+        again.complete();
+        await pumpEventQueue();
+        check(shown).isEmpty();
+        seen = true;
+        routed.appInFront();
+        await pumpEventQueue();
+        check(shown).deepEquals([pushFor('req-1').dedupKey]);
+        routed.appInFront();
+        await pumpEventQueue();
+        check(shown).length.equals(1);
+      });
+    }
+
     test('a push held back is not shown when its prompt is answered while it '
         'goes again', () async {
       final first = Completer<void>();
@@ -445,30 +500,109 @@ void main() {
       }
     });
 
-    // The platform is asked whether it shows messages before a post, and the
-    // sign-out has taken back all it found by then.
-    for (final signedOut in [true, false]) {
-      test('an alert ${signedOut ? 'of an account signed out' : 'answered'} '
-          'while the platform gets ready is not posted', () async {
+    test('a push that comes after the answer, while the alert is still on its '
+        'way, is not shown', () async {
+      final playing = Completer<void>();
+      final shown = <String>[];
+      final routed = NotificationRouter(
+        readSettings: () => _settings.copyWith(
+          notificationSound: true,
+          notificationSoundAlways: true,
+        ),
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => true,
+        localNotifications: _Delivery([]),
+        sound: _Sound(playing.future),
+        showInAppBanner: (n) => shown.add(n.dedupKey),
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      final routing = routed.route(alert());
+      await routed.withdrawWaiting(alert().dedupKey);
+      routed.waitingSettled('hermes:conn-1', 'hermes:session-9');
+      await routed.route(pushFor('req-1'), alreadyClaimed: true);
+      playing.complete();
+      check(await routing).equals(NotificationSurface.suppressed);
+      await pumpEventQueue();
+      check(shown).isEmpty();
+
+      // The next question there is held back and shown as any.
+      await routed.route(pushFor('req-2'), alreadyClaimed: true);
+      check(shown).deepEquals([pushFor('req-2').dedupKey]);
+    });
+
+    test('with banners and system notifications off, a sound that ends in the '
+        'background is the only one', () async {
+      final playing = Completer<void>();
+      final sound = _Sound(playing.future);
+      var foreground = true;
+      final routed = NotificationRouter(
+        readSettings: () => _settings.copyWith(
+          notificationInAppBanner: false,
+          notificationSystem: false,
+          notificationSound: true,
+          notificationSoundAlways: true,
+        ),
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => foreground,
+        localNotifications: _Delivery([]),
+        sound: sound,
+        showInAppBanner: (_) {},
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      final routing = routed.route(alert());
+      await routed.route(pushFor('req-1'), alreadyClaimed: true);
+      foreground = false;
+      playing.complete();
+      await routing;
+      foreground = true;
+      routed.appInFront();
+      await pumpEventQueue();
+      check(sound.plays).equals(1);
+    });
+
+    // The platform is asked whether it shows messages before a post; what is
+    // over by then is not posted. A native page covers the app's, so that the
+    // app in front posts too.
+    for (final (over, pushed) in [
+      ('is signed out of', false),
+      ('is answered', false),
+      ('is answered', true),
+      ('is on screen', false),
+    ]) {
+      test('${pushed ? 'a push' : 'an alert'} whose chat $over while the '
+          'platform gets ready is not posted', () async {
         final effects = <String>[];
         final getting = Completer<void>();
         final delivery = _Delivery(effects)..readyHeld = getting.future;
+        var view = const ActiveView();
         final routed = NotificationRouter(
           readSettings: () => _settings,
-          readActiveView: () => const ActiveView(),
-          isAppForeground: () => false,
+          readActiveView: () => view,
+          isAppForeground: () => true,
+          bannerSeen: () => false,
           localNotifications: delivery,
           sound: _Sound(),
           showInAppBanner: (_) {},
           onChannelUnread: (_) {},
           scopeNotificationsEnabled: (_) => true,
         );
-        final routing = routed.route(alert());
+        final routing = pushed
+            ? routed.route(pushFor('req-1'), alreadyClaimed: true)
+            : routed.route(alert());
         await pumpEventQueue();
-        if (signedOut) {
-          routed.signedOut('hermes:conn-1');
-        } else {
-          await routed.withdrawWaiting(alert().dedupKey);
+        switch (over) {
+          case 'is signed out of':
+            routed.signedOut('hermes:conn-1');
+          case 'is answered':
+            await routed.withdrawWaiting(alert().dedupKey);
+            routed.waitingSettled('hermes:conn-1', 'hermes:session-9');
+          case _:
+            view = const ActiveView(
+              hermesConnectionId: 'conn-1',
+              hermesSessionId: 'session-9',
+            );
         }
         getting.complete();
         check(await routing).equals(NotificationSurface.suppressed);
@@ -578,7 +712,7 @@ void main() {
       await pumpEventQueue();
       covered.waitingSettled('hermes:conn-1', 'hermes:session-9');
       playing.complete();
-      check(await routing).equals(NotificationSurface.system);
+      check(await routing).equals(NotificationSurface.suppressed);
       sound = false;
       check(
         await covered.route(appNotificationForWaitingPrompt(_session, 'next')),
@@ -1058,13 +1192,16 @@ final class _Delivery implements NotificationDeliveryPort {
   @override
   int nextNotificationId() => ++_id;
 
+  /// Whether the platform shows none of the app's messages.
+  var blocked = false;
+
   /// While set, the platform is ready to post only once it completes.
   Future<void>? readyHeld;
 
   @override
   Future<bool> ready() async {
     await readyHeld;
-    return true;
+    return !blocked;
   }
 
   @override

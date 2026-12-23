@@ -30,11 +30,15 @@ import 'package:conduit/features/navigation/providers/conversation_selection_pro
 import 'package:conduit/features/notifications/services/removed_connection_notifications.dart';
 import 'package:conduit/platform/native_chat_page.dart' show NativeChatPage;
 import 'package:conduit/platform/native_screens.dart'
-    show nativeScreenPushedProvider;
+    show nativeScreenFinishedProvider, nativeScreenPushedProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, kChatStorageKindMetadataKey;
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/features/push/services/push_coordinator.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart' show SizedBox;
 import 'package:flutter/foundation.dart' show ValueNotifier;
@@ -192,6 +196,19 @@ class _ShownNotifications extends LocalNotificationService {
     shown.add(notification.sourceId);
     return true;
   }
+}
+
+/// Takes a connection's push off its server once [left] completes.
+class _LeavingPush extends PushCoordinator {
+  _LeavingPush(this.left);
+
+  final Completer<void> left;
+
+  @override
+  PushState build() => const PushState();
+
+  @override
+  Future<void> releaseHermesConnection(String connectionId) => left.future;
 }
 
 /// Counts the sounds played, each over once [playing] completes.
@@ -438,9 +455,12 @@ void main() {
       sharesPushDedupKey: false,
     );
 
-    test('a question held back while the screen came up goes as it closes', () async {
+    test('a question held back while the screen came up goes once the screen '
+        'is done, not before the chat it opens shows', () async {
       final screen = ValueNotifier<bool>(false);
       addTearDown(screen.dispose);
+      final finished = ValueNotifier<int>(0);
+      addTearDown(finished.dispose);
       final sounds = _Sounds();
       final container = ProviderContainer(
         overrides: [
@@ -453,6 +473,7 @@ void main() {
           ),
           activeViewProvider.overrideWithValue(const ActiveView()),
           nativeScreenPushedProvider.overrideWithValue(screen),
+          nativeScreenFinishedProvider.overrideWithValue(finished),
           notificationSoundServiceProvider.overrideWithValue(sounds),
         ],
       );
@@ -469,6 +490,9 @@ void main() {
       check(sounds.plays).equals(1);
       screen.value = false;
       await pumpEventQueue();
+      check(sounds.plays).equals(1);
+      finished.value++;
+      await pumpEventQueue();
       check(sounds.plays).equals(2);
     });
 
@@ -478,6 +502,11 @@ void main() {
       addTearDown(screen.dispose);
       final getting = Completer<void>();
       final local = _ShownNotifications()..readyHeld = getting.future;
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore({PreferenceKeys.pushEnabled: true}),
+      );
+      addTearDown(PreferencesStore.debugReset);
+      final leaving = Completer<void>();
       final remove = Provider(
         (ref) =>
             (String id) => clearRemovedHermesConnection(ref, id),
@@ -488,6 +517,7 @@ void main() {
           activeViewProvider.overrideWithValue(const ActiveView()),
           localNotificationServiceProvider.overrideWithValue(local),
           nativeScreenPushedProvider.overrideWithValue(screen),
+          pushCoordinatorProvider.overrideWith(() => _LeavingPush(leaving)),
         ],
       );
       addTearDown(container.dispose);
@@ -495,9 +525,12 @@ void main() {
           .read(notificationRouterProvider)
           .route(waiting('own'));
       await pumpEventQueue();
-      await container.read(remove)('conn-1');
+      // Told at once, not after push has been taken off the server.
+      final removing = container.read(remove)('conn-1');
       getting.complete();
       check(await routing).equals(NotificationSurface.suppressed);
+      leaving.complete();
+      await removing;
       check(local.shown).isEmpty();
     });
 
