@@ -29,6 +29,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -55,6 +56,9 @@ class _Web implements HttpClientAdapter {
   int asked = 0;
   final List<Object?> answersAsked = [];
   Map<String, Object?>? Function(int request) onAsk = (_) => null;
+
+  /// Holds back the server's reply to a request while set.
+  Completer<void>? holdReply;
 
   /// How often the chat was read, by either client, and what a read gives: the server's copy,
   /// unless this throws or gives another.
@@ -113,6 +117,7 @@ class _Web implements HttpClientAdapter {
       case '/api/chat/completions':
         answersAsked.add((options.data as Map)['id']);
         final answer = onAsk(++asked);
+        await holdReply?.future;
         return answer == null ? drop() : json(answer);
       // An older server's send saves its turn itself.
       case '/api/v1/chats/$_chat':
@@ -210,21 +215,23 @@ class _App {
     container.invalidate(openWebUiAuthSessionEpochProvider);
   }
 
+  void open() => container
+      .read(activeConversationProvider.notifier)
+      .set(
+        withChatStorageProvenance(
+          Conversation(
+            id: _chat,
+            title: 'Herons',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+          ),
+          ChatStorageKind.openWebUi,
+        ),
+      );
+
   /// Retry on answer [id], which shows Send Failed.
   Future<void> retry(String id) async {
-    container
-        .read(activeConversationProvider.notifier)
-        .set(
-          withChatStorageProvenance(
-            Conversation(
-              id: _chat,
-              title: 'Herons',
-              createdAt: DateTime(2026),
-              updatedAt: DateTime(2026),
-            ),
-            ChatStorageKind.openWebUi,
-          ),
-        );
+    open();
     final info = container.listen(
       queuedCompletionInfoByMessageProvider.future,
       (_, _) {},
@@ -244,13 +251,14 @@ class _App {
     String? session = 'session-1',
     bool queue = false,
     String question = 'q1',
+    String chat = _chat,
   }) async {
-    await engine.pullChatNow(_chat);
+    await engine.pullChatNow(chat);
     web.reads = 0;
     MessageRowData row(String id, String? parent, Map<String, Object?> rest) =>
         MessageRowData(
           id: id,
-          chatId: _chat,
+          chatId: chat,
           parentId: parent,
           role: rest['role']! as String,
           content: rest['content']! as String,
@@ -260,7 +268,7 @@ class _App {
           payload: {'id': id, 'parentId': parent, 'timestamp': 2, ...rest},
         );
     await db.chatsDao.appendMessagesWithUpdateOp(
-      chatId: _chat,
+      chatId: chat,
       messages: [
         row(question, null, {
           'role': 'user',
@@ -328,16 +336,17 @@ void main() {
   }) => test(
     name,
     () => onFakeTime(() async {
-      final server = FakeOpenWebUiServer()
-        ..seedChat(
-          id: _chat,
-          blob: const {
-            'title': 'Herons',
-            'history': {'messages': <String, dynamic>{}, 'currentId': null},
-          },
-          createdAt: 1,
-          updatedAt: 1,
-        );
+      final server =
+          FakeOpenWebUiServer(nowEpochSeconds: _TestClock().nowEpochSeconds)
+            ..seedChat(
+              id: _chat,
+              blob: const {
+                'title': 'Herons',
+                'history': {'messages': <String, dynamic>{}, 'currentId': null},
+              },
+              createdAt: 1,
+              updatedAt: 1,
+            );
       final db = AppDatabase(NativeDatabase.memory());
       final app = _App(db, _Web(server, version));
       try {
@@ -708,6 +717,186 @@ void main() {
         check(asks()).equals(2);
       });
     }
+  }
+
+  for (final (name, saved) in <(String, Map<String, Object?>)>[
+    ('finished', finished),
+    (
+      'ended in an error',
+      {
+        'done': true,
+        'error': {'content': 'No such model'},
+      },
+    ),
+  ]) {
+    secondTry('a failed request whose answer a pull brings ($name) is settled '
+        'with it, and what waited behind it goes', (app, web) async {
+      await app.send(['a1']);
+      await _park(app);
+      await app.send(['b1'], question: 'q2');
+      check(web.answersAsked).deepEquals(['a1']);
+
+      await Future<void>.delayed(const Duration(minutes: 1));
+      web.write('a1', saved);
+      await app.engine.pullChatNow(_chat);
+      await Future<void>.delayed(const Duration(seconds: 1));
+
+      check(
+        (await app.ops()).map((op) => op.payload),
+      ).not((it) => it.any((op) => op.contains('"assistantMessageId":"a1"')));
+      check(await app.text('a1')).equals('${saved['content'] ?? ''}');
+      check(web.answersAsked).deepEquals(['a1', 'b1']);
+    });
+  }
+
+  secondTry('what waited behind an answer a pull brings goes at once, while a '
+      'long reply runs in another chat', (app, web) async {
+    await app.send(['a1']);
+    await _park(app);
+    await app.send(['b1'], question: 'q2');
+    web.server.seedChat(
+      id: 'chat-owl',
+      blob: const {
+        'title': 'Owls',
+        'history': {'messages': <String, dynamic>{}, 'currentId': null},
+      },
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    final reply = web.holdReply = Completer<void>();
+    unawaited(app.send(['o1'], question: 'q3', chat: 'chat-owl'));
+    await Future<void>.delayed(const Duration(minutes: 1));
+    check(web.answersAsked).deepEquals(['a1', 'o1']);
+    web.holdReply = null;
+
+    web.write('a1', finished);
+    await app.engine.pullChatNow(_chat);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(web.answersAsked).deepEquals(['a1', 'o1', 'b1']);
+    reply.complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
+  });
+
+  secondTry('a finished answer of a comparison is stored though the one before '
+      'it is not finished', (app, web) async {
+    await app.send(['a1', 'a2']);
+    await _park(app);
+    await Future<void>.delayed(const Duration(minutes: 1));
+    web
+      ..write('a1', begun)
+      ..write('a2', {...begun, 'content': 'White'});
+    await app.engine.pullChatNow(_chat);
+    web.write('a2', {'done': true, 'content': 'White ones.'});
+    await app.engine.requestPull(reason: 'test');
+    check(await app.text('a2')).equals('White ones.');
+    check((await app.ops()).map((op) => op.status))
+        .contains(OutboxStatus.failed);
+  });
+
+  secondTry('a comparison of which another answer has started by the last read '
+      'is not made again', (app, web) async {
+    web.onAsk = (_) {
+      web.write('a1', taken);
+      return null;
+    };
+    await app.send(['a1', 'a2']);
+    final before = web.reads;
+    web.onRead = (copy) {
+      if (web.reads != before + 2) return copy;
+      web.write('a2', begun);
+      return web.server.getChatById(_chat);
+    };
+    await app.engine.drainNow();
+    check(web.asked).equals(1);
+  });
+
+  secondTry('Cancel pressed as the answer comes takes nothing away', (
+    app,
+    web,
+  ) async {
+    await app.send(['a1']);
+    await _park(app);
+    app.open();
+    final info = app.container.listen(
+      queuedCompletionInfoByMessageProvider.future,
+      (_, _) {},
+    );
+    final failed = (await info.read())['a1']!;
+    web.write('a1', finished);
+    await app.engine.pullChatNow(_chat);
+
+    await app.container.read(queuedCompletionActionsProvider).cancel(failed);
+    info.close();
+    check(await app.ops()).isEmpty();
+    check(await app.text('a1')).equals('Grey ones.');
+    check(web.messages.keys).contains('a1');
+  });
+
+  secondTry('an answer a pull stores during the last try settles the request, '
+      'though that try then fails', (app, web) async {
+    await app.send(['a1']);
+    final op = (await app.ops()).single;
+    await app.db.update(app.db.outboxOps).replace(op.copyWith(attempts: 4));
+    await app.send(['b1'], question: 'q2');
+
+    // It comes due, and the server's reply to it is held back.
+    final reply = web.holdReply = Completer<void>();
+    await Future<void>.delayed(const Duration(seconds: 20));
+    check(web.answersAsked).deepEquals(['a1', 'a1']);
+    check((await app.ops()).first.status).equals(OutboxStatus.inFlight);
+    web.write('a1', finished);
+    await app.engine.pullChatNow(_chat);
+    web.holdReply = null;
+    reply.complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(await app.text('a1')).equals('Grey ones.');
+    check(web.answersAsked).deepEquals(['a1', 'a1', 'b1']);
+    check((await app.ops()).where((op) => op.status == OutboxStatus.failed))
+        .isEmpty();
+  });
+
+  for (final (name, dirtyChat, edited) in [
+    ('takes it, and ends its request', false, false),
+    ('takes it with another edit waiting', true, false),
+    ('keeps an edit of its own, and the request', true, true),
+  ]) {
+    secondTry('of an answer finished within the second of the last copy, the '
+        'device $name', (app, web) async {
+      await app.send(['a1']);
+      await _park(app);
+      await Future<void>.delayed(const Duration(minutes: 1));
+      web.write('a1', {...taken, 'content': 'Grey'});
+      await app.engine.pullChatNow(_chat);
+      await (app.db.update(app.db.chats)..where((t) => t.id.equals(_chat)))
+          .write(ChatsCompanion(dirty: Value(dirtyChat)));
+      await (app.db.update(app.db.messages)..where((t) => t.id.equals('a1')))
+          .write(MessagesCompanion(dirty: Value(edited)));
+      web.write('a1', finished);
+      // As a sync does, which leaves a chat dated as the last copy alone.
+      await app.engine.requestPull(reason: 'test');
+      check(await app.text('a1')).equals(edited ? 'Grey' : 'Grey ones.');
+      check((await app.ops()).map((op) => op.kind)).which(
+        (it) => edited
+            ? it.contains(OutboxKind.requestCompletion.name)
+            : it.not((it) => it.contains(OutboxKind.requestCompletion.name)),
+      );
+    });
+  }
+
+  for (final (name, version, saved) in [
+    ('still being written', '0.14.3', {...taken, 'content': 'Grey'}),
+    ('with nothing in it yet', '0.8.12', {'content': null}),
+    // Its words may still be growing: Retry asks its tasks first.
+    ('in words with no mark', '0.8.12', {'content': 'Grey'}),
+  ]) {
+    secondTry('an answer $name leaves its failed request', (app, web) async {
+      await app.send(['a1']);
+      await _park(app);
+      await Future<void>.delayed(const Duration(minutes: 1));
+      web.write('a1', saved);
+      await app.engine.pullChatNow(_chat);
+      check((await app.ops()).single.status).equals(OutboxStatus.failed);
+    }, version: version);
   }
 
   secondTry('a copy of the chat older than the device\'s does not tell that a '

@@ -1578,7 +1578,7 @@ void main() {
 
         container.read(activeDbProvider.notifier).set(secondDb);
         container.read(syncEngineProvider);
-        check(engine.hasCachedDrainerForTesting).isFalse();
+        check(engine.drainerForTesting).isNull();
 
         claimGate.releaseClaim.complete();
         await drain;
@@ -1621,12 +1621,12 @@ void main() {
       await waitFor(() => client.createChatStarts.isNotEmpty);
       final firstRemapper = engine.remapperForTesting;
       check(firstRemapper).isNotNull();
-      check(engine.hasCachedDrainerForTesting).isTrue();
+      check(engine.drainerForTesting).isNotNull();
 
       container.read(authProvider.notifier).set(false);
       container.read(syncEngineProvider);
 
-      check(engine.hasCachedDrainerForTesting).isFalse();
+      check(engine.drainerForTesting).isNull();
       check(engine.hasCachedRemapperForTesting).isFalse();
       gate.complete();
       await drain;
@@ -1721,7 +1721,7 @@ void main() {
 
       check(remapEvents).length.equals(1);
       check(remapEvents.single.fromId).equals('local:dispose-remap');
-      check(engine.hasCachedDrainerForTesting).isFalse();
+      check(engine.drainerForTesting).isNull();
       check(engine.hasCachedRemapperForTesting).isFalse();
     });
 
@@ -1748,7 +1748,7 @@ void main() {
 
       container.read(authProvider.notifier).set(false);
       container.read(syncEngineProvider);
-      check(engine.hasCachedDrainerForTesting).isFalse();
+      check(engine.drainerForTesting).isNull();
       check(engine.hasCachedRemapperForTesting).isFalse();
 
       container.dispose();
@@ -1757,7 +1757,7 @@ void main() {
 
       check(remapEvents).length.equals(1);
       check(remapEvents.single.fromId).equals('local:auth-dispose-remap');
-      check(engine.hasCachedDrainerForTesting).isFalse();
+      check(engine.drainerForTesting).isNull();
       check(engine.hasCachedRemapperForTesting).isFalse();
     });
 
@@ -1779,17 +1779,17 @@ void main() {
 
         final pull = engine.requestPull(reason: 'pull-cycle-stale-drainer');
         await waitFor(() => client.createChatStarts.isNotEmpty);
-        check(engine.hasCachedDrainerForTesting).isTrue();
+        check(engine.drainerForTesting).isNotNull();
 
         container.read(clockProvider.notifier).set(const _FixedClock(2));
         container.read(syncEngineProvider);
-        check(engine.hasCachedDrainerForTesting).isTrue();
+        check(engine.drainerForTesting).isNotNull();
 
         gate.complete();
         final result = await pull;
 
         check(result).isNull();
-        check(engine.hasCachedDrainerForTesting).isFalse();
+        check(engine.drainerForTesting).isNull();
         check(client.createChatCalls).equals(1);
       },
     );
