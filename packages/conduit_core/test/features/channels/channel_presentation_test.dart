@@ -26,14 +26,12 @@ void main() {
   );
 
   test('a direct message is titled by its participants', () {
-    check(channelDisplayName(dm, fallback: 'Unknown'))
-        .equals('Robin, Juniper');
+    check(channelDisplayName(dm, fallback: 'Unknown')).equals('Robin, Juniper');
   });
 
   test('a direct message can leave the signed-in user out of its title', () {
-    check(
-      channelDisplayName(dm, fallback: 'Unknown', excludingUserId: 'me'),
-    ).equals('Juniper');
+    check(channelDisplayName(dm, fallback: 'Unknown', excludingUserId: 'me'))
+        .equals('Juniper');
     // A conversation with oneself still names someone.
     const solo = Channel(
       id: 'dm-2',
@@ -43,9 +41,8 @@ void main() {
         {'id': 'me', 'name': 'Robin'},
       ],
     );
-    check(
-      channelDisplayName(solo, fallback: 'Unknown', excludingUserId: 'me'),
-    ).equals('Robin');
+    check(channelDisplayName(solo, fallback: 'Unknown', excludingUserId: 'me'))
+        .equals('Robin');
     // A channel keeps its name.
     const channel = Channel(id: 'c1', name: 'garden-club');
     check(
@@ -54,9 +51,8 @@ void main() {
   });
 
   test('mentions read as @names, and a model speaks under its own id', () {
-    check(
-      stripMentions('Ask <@U:u2|Juniper> and <@M:fake|Kestrel>'),
-    ).equals('Ask @Juniper and @Kestrel');
+    check(stripMentions('Ask <@U:u2|Juniper> and <@M:fake|Kestrel>'))
+        .equals('Ask @Juniper and @Kestrel');
     const model = ChannelMessage(
       id: 'm1',
       userId: 'me',
@@ -112,16 +108,14 @@ void main() {
     ]) {
       final api = server(url);
       check(channelSenderPictureUrl(api, hook)).equals(picture);
-      check(
-        channelSenderPictureUrl(api, from(maker, webhook: id)),
-      ).equals(picture);
+      check(channelSenderPictureUrl(api, from(maker, webhook: id)))
+          .equals(picture);
     }
 
     final person = from(maker);
     check(channelMessageSender(person)).equals('u2');
-    check(
-      channelSenderPictureUrl(server('https://example.com'), person),
-    ).equals('https://elsewhere.test/a.png');
+    check(channelSenderPictureUrl(server('https://example.com'), person))
+        .equals('https://elsewhere.test/a.png');
   });
 
   test('a message from someone else adds one unread', () async {
@@ -138,13 +132,11 @@ void main() {
     list.bumpUnread('c1');
     // A channel the list does not hold is left alone.
     list.bumpUnread('gone');
-    check(
-      container.read(channelsListProvider).value!.single.unreadCount,
-    ).equals(3);
+    check(container.read(channelsListProvider).value!.single.unreadCount)
+        .equals(3);
     list.markRead('c1');
-    check(
-      container.read(channelsListProvider).value!.single.unreadCount,
-    ).equals(0);
+    check(container.read(channelsListProvider).value!.single.unreadCount)
+        .equals(0);
   });
 }
 
