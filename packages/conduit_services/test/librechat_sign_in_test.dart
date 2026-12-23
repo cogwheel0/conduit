@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show libreChatRepliesRunProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart'
     show LibreChatRegistry;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -12,6 +14,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
     show LibreChatAuthService, LibreChatSignedIn;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -120,6 +123,211 @@ void main() {
     expect(
       (await bench.registry()).byId(avery)!.server.tailscaleRouting,
       ServerTailscaleRouting.always,
+    );
+  });
+
+  Future<Map<String, String>> saved() async => {
+    for (final account in (await bench.registry()).accounts)
+      account.id: account.server.tailscaleRouting.name,
+  };
+
+  test('a sign-in that picked a Tailscale routing leaves that of a saved '
+      'server, and its accounts, alone', () async {
+    final avery = await bench.saveLibreChatAccount(
+      routing: ServerTailscaleRouting.always,
+    );
+    await bench.service.probe(
+      LibreChatProbe(url: bench.fake.baseUrl, tailscaleRouting: 'never'),
+    );
+
+    final blake = await bench.service.signIn(
+      LibreChatSignIn(
+        url: bench.fake.baseUrl,
+        email: _blake,
+        password: 'pw-blake',
+        tailscaleRouting: 'never',
+      ),
+    );
+
+    expect(blake.outcome, LibreChatSignInOutcome.signedIn);
+    expect(await saved(), {avery: 'always', blake.accountId: 'always'});
+  });
+
+  test('a code goes to the server as it is saved then, not as it was at the '
+      'password', () async {
+    final avery = await bench.saveLibreChatAccount();
+    bench.fake.addUser(email: _casey, password: 'pw-casey', totpCode: '246810');
+    final flow = await bench.service.signIn(
+      LibreChatSignIn(
+        url: bench.fake.baseUrl,
+        email: _casey,
+        password: 'pw-casey',
+      ),
+    );
+    final account = (await bench.registry()).byId(avery)!;
+    await bench.container
+        .read(libreChatRegistryProvider.notifier)
+        .save(
+          account.copyWith(
+            server: LibreChatServer(
+              baseUrl: account.server.baseUrl,
+              customHeaders: const {'X-Gate': 'open'},
+            ),
+          ),
+        );
+
+    final done = await bench.service.verify(
+      LibreChatVerify(flowId: flow.flowId!, code: '246810'),
+    );
+
+    expect(done.outcome, LibreChatSignInOutcome.signedIn);
+    final sent = bench.fake.requests.lastWhere(
+      (request) => request.path.endsWith('/2fa/verify-temp'),
+    );
+    expect(
+      sent.headers.map((name, value) => MapEntry(name.toLowerCase(), value)),
+      containsPair('x-gate', 'open'),
+    );
+  });
+
+  for (final way in ['password', 'code', 'single sign-on']) {
+    test('a new server signed in to by $way is saved with the routing that '
+        'sign-in picked, not another window\'s', () async {
+      final casey = bench.fake.addUser(
+        email: _casey,
+        password: 'pw-casey',
+        totpCode: '246810',
+      );
+      bench.fake
+        ..refreshTokens['refresh-from-the-browser'] = casey.id
+        ..startupConfig['socialLoginEnabled'] = true
+        ..startupConfig['openidLoginEnabled'] = true;
+      final url = bench.fake.baseUrl;
+      Future<void> probe(String routing) =>
+          bench.service.probe(LibreChatProbe(url: url, tailscaleRouting: routing));
+
+      await probe('never');
+      await probe('auto');
+      final LibreChatSignInResult done;
+      switch (way) {
+        case 'single sign-on':
+          final plan = await bench.service.ssoStart(
+            LibreChatSsoStart(
+              url: url,
+              provider: 'openid',
+              tailscaleRouting: 'never',
+            ),
+          );
+          await probe('auto');
+          done = await bench.service.completeSso(
+            LibreChatSsoCompletion(
+              url: url,
+              cookies: const {'refreshToken': 'refresh-from-the-browser'},
+              startId: plan.startId,
+            ),
+          );
+        default:
+          final code = way == 'code';
+          final first = await bench.service.signIn(
+            LibreChatSignIn(
+              url: url,
+              email: code ? _casey : _avery,
+              password: code ? 'pw-casey' : 'pw-avery',
+              tailscaleRouting: 'never',
+            ),
+          );
+          await probe('auto');
+          done = code
+              ? await bench.service.verify(
+                  LibreChatVerify(flowId: first.flowId!, code: '246810'),
+                )
+              : first;
+      }
+
+      expect(done.outcome, LibreChatSignInOutcome.signedIn);
+      expect(await saved(), {done.accountId: 'never'});
+    });
+  }
+
+  for (final twoStep in [false, true]) {
+    test('Always saved by another window during a sign-in'
+        '${twoStep ? ' waiting for its code' : ''} that picked nothing '
+        'stays', () async {
+      await bench.saveLibreChatAccount(routing: ServerTailscaleRouting.never);
+      bench.fake.addUser(
+        email: _casey,
+        password: 'pw-casey',
+        totpCode: twoStep ? '246810' : null,
+      );
+      Future<void> alwaysElsewhere() => bench.container
+          .read(libreChatRegistryProvider.notifier)
+          .setRouting(bench.fake.baseUrl, ServerTailscaleRouting.always);
+
+      await bench.service.probe(LibreChatProbe(url: bench.fake.baseUrl));
+      if (!twoStep) await alwaysElsewhere();
+      var done = await bench.service.signIn(
+        LibreChatSignIn(
+          url: bench.fake.baseUrl,
+          email: _casey,
+          password: 'pw-casey',
+        ),
+      );
+      if (twoStep) {
+        await alwaysElsewhere();
+        done = await bench.service.verify(
+          LibreChatVerify(flowId: done.flowId!, code: '246810'),
+        );
+      }
+
+      expect(done.outcome, LibreChatSignInOutcome.signedIn);
+      expect(
+        [
+          for (final account in done.accounts!.libreChatAccounts)
+            account.tailscaleRouting,
+        ],
+        ['always', 'always'],
+      );
+    });
+  }
+
+  test('a routing is changed once the server answers, and asks before it '
+      'stops an answer', () async {
+    final avery = await bench.saveLibreChatAccount();
+    Future<LibreChatSetRoutingResult> set(String to, {bool force = false}) =>
+        bench.service.setRouting(
+          LibreChatSetRouting(
+            accountId: avery,
+            tailscaleRouting: to,
+            force: force,
+          ),
+        );
+    String saved(LibreChatSetRoutingResult result) =>
+        result.accounts.libreChatAccounts.single.tailscaleRouting;
+
+    bench.replying = true;
+    final asked = await set('never');
+    expect(asked.outcome, LibreChatSetRoutingOutcome.blockedByActiveReply);
+    expect(saved(asked), 'auto');
+
+    final forced = await set('never', force: true);
+    expect(forced.outcome, LibreChatSetRoutingOutcome.saved);
+    expect(saved(forced), 'never');
+
+    bench.replying = false;
+    bench.fake.beforeAnswer = (_) async => throw const SocketException('away');
+    final away = await set('auto');
+    expect(away.outcome, LibreChatSetRoutingOutcome.unreachable);
+    expect(saved(away), 'never');
+    await expectLater(
+      bench.service.setRouting(
+        const LibreChatSetRouting(
+          accountId: 'librechat:gone',
+          tailscaleRouting: 'auto',
+        ),
+      ),
+      throwsA(
+        isA<RpcError>().having((e) => e.code, 'code', ConduitErrorCodes.notFound),
+      ),
     );
   });
 
@@ -247,6 +455,43 @@ void main() {
         LibreChatSignInOutcome.rejected,
       );
     });
+
+    for (final saved in [true, false]) {
+      test('librechat.ssoStart says why its window stays shut for a server '
+          '${saved ? 'saved as' : 'not saved yet, picked to be'} '
+          'Always', () async {
+        bench.fake.startupConfig
+          ..['socialLoginEnabled'] = true
+          ..['openidLoginEnabled'] = true;
+        final router = bench.container.read(tailscaleRouterProvider);
+        addTearDown(router.reset);
+        router
+          ..updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+          )
+          ..setServerOverrides([
+            if (saved)
+              (
+                url: bench.fake.baseUrl,
+                routing: ServerTailscaleRouting.always,
+              ),
+          ]);
+
+        await expectLater(
+          withTailscaleRefusals(
+            () => bench.service.ssoStart(
+              LibreChatSsoStart(
+                url: bench.fake.baseUrl,
+                provider: 'openid',
+                tailscaleRouting: saved ? null : 'always',
+              ),
+            ),
+          ),
+          saysWhy(),
+        );
+      });
+    }
 
     test('librechat.completeSso says why', () async {
       bench.fake.startupConfig
@@ -647,6 +892,9 @@ final class _Bench {
   int get stops => _stops.value;
   final _Count _stops;
 
+  /// Whether an answer is being written on a LibreChat account.
+  bool replying = false;
+
   /// The preferences store, whose next backend choice can be held.
   final _HeldPreferences preferences;
 
@@ -741,6 +989,7 @@ final class _Bench {
     final switches = <String>[];
     final stops = _Count();
     late _Auth auth;
+    late final _Bench bench;
     final container = ProviderContainer(
       overrides: [
         secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
@@ -753,6 +1002,7 @@ final class _Bench {
         accountChangeReplyGuardProvider.overrideWithValue(() => false),
         accountChangeStopRepliesProvider.overrideWithValue(() => stops.value++),
         libreChatHttpAdapterProvider.overrideWithValue(fake),
+        libreChatRepliesRunProvider.overrideWithValue((_) => bench.replying),
       ],
       retry: (_, _) => null,
     );
@@ -764,7 +1014,7 @@ final class _Bench {
       events: EventBus(),
       accounts: accounts,
     );
-    return _Bench._(
+    return bench = _Bench._(
       tempDir,
       workers,
       fake,

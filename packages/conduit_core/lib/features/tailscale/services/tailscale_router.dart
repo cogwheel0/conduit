@@ -253,7 +253,8 @@ final class TailscaleRouter {
       heldBack: _heldBack,
     )
     .._drafts.addAll(_drafts)
-    .._directDrafts.addAll(_directDrafts);
+    .._directDrafts.addAll(_directDrafts)
+    .._draftAddresses.addAll(_draftAddresses);
 
   /// The saved servers' entries, as [setServerOverrides] last gave them.
   List<({String url, ServerTailscaleRouting routing})> _saved = const [];
@@ -263,9 +264,12 @@ final class TailscaleRouter {
   final Map<Object, String> _drafts = {};
 
   /// The hosts of servers set to Direct only being signed in to before
-  /// they are saved, by their holds: left out only while every other host
-  /// is held back ([heldBackDirectHosts]).
+  /// they are saved, by their holds ([directOnlyHosts]; held back,
+  /// [heldBackDirectHosts]).
   final Map<Object, String> _directDrafts = {};
+
+  /// Those of the drafts' hosts that are addresses, as [_addressHosts].
+  final Set<String> _draftAddresses = {};
 
   /// Whether a server saved at [url] can be routed: it names a host, read
   /// as [setServerOverrides] reads it, which drops one that names none.
@@ -277,17 +281,19 @@ final class TailscaleRouter {
 
   /// Counts [url], a server not saved yet, as saved with [routing] in the
   /// web view rule until the returned function lets it go: a sign-in page
-  /// for it set to Always is refused, or goes through the node. The rule
-  /// covers every web view, so a page's draft may add to what it refuses or
-  /// sends through the node, and takes a host off it only while every host
-  /// is held back ([webViewsHeldBack]): a draft set to Direct only may keep
-  /// its own host alone direct then ([heldBackDirectHosts]), as its own
-  /// requests are. Requests are routed by
+  /// for it set to Always is refused, or goes through the node, and one set
+  /// to Direct only goes direct, as its own requests do. The rule covers
+  /// every web view, so Always wins over any draft, and while every host is
+  /// held back ([webViewsHeldBack]) a Direct only draft keeps its own host
+  /// alone direct ([heldBackDirectHosts]). Requests are routed by
   /// what is saved, never by a draft. Holding tells no change: what applies
   /// the rule asks for it again.
   void Function() holdDraft(String url, ServerTailscaleRouting routing) {
     final uri = _parseServerUri(url);
     if (uri == null || uri.host.isEmpty) return () {};
+    if (tailscaleHostAddressBytes(uri.host) != null) {
+      _draftAddresses.add(tailscaleHostKey(uri.host));
+    }
     final drafts = switch (routing) {
       ServerTailscaleRouting.always => _drafts,
       ServerTailscaleRouting.never => _directDrafts,
@@ -445,6 +451,7 @@ final class TailscaleRouter {
     _saved = const [];
     _drafts.clear();
     _directDrafts.clear();
+    _draftAddresses.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
     _routes.clear();
@@ -745,15 +752,18 @@ final class TailscaleRouter {
     return domains.toList(growable: false);
   }
 
-  /// Hosts of servers saved as [ServerTailscaleRouting.never]. A web view's
-  /// proxy rules work by host, so every port on such a host stays direct.
-  /// A draft held as Always on the host wins, as a saved one does.
-  Set<String> get directOnlyHosts => {
-    for (final entry in _hostOverrides.entries)
-      if (entry.value == ServerTailscaleRouting.never &&
-          !_drafts.containsValue(entry.key))
-        entry.key,
-  };
+  /// Hosts of servers saved as [ServerTailscaleRouting.never], and of drafts
+  /// held so ([holdDraft]). A web view's proxy rules work by host, so every
+  /// port on such a host stays direct. Always on the host wins, saved or a
+  /// draft's.
+  Set<String> get directOnlyHosts {
+    final always = alwaysHosts;
+    return {
+      for (final entry in _hostOverrides.entries)
+        if (entry.value == ServerTailscaleRouting.never) entry.key,
+      ..._directDrafts.values,
+    }.difference(always);
+  }
 
   /// Hosts of servers saved as [ServerTailscaleRouting.always], and of
   /// drafts held as Always ([holdDraft]).
@@ -806,7 +816,10 @@ final class TailscaleRouter {
       if (switchOn)
         ...addressRangesWithout(
           kTailscaleAddressRanges,
-          directOnlyHosts.where(_addressHosts.contains),
+          directOnlyHosts.where(
+            (host) =>
+                _addressHosts.contains(host) || _draftAddresses.contains(host),
+          ),
         ),
     ];
   }

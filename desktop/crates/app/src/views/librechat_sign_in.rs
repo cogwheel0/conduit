@@ -224,7 +224,10 @@ impl LibreChatSignInView {
         let round = self.round;
         let call = self
             .rpc(cx)
-            .call::<methods::LibrechatProbe>(&LibreChatProbe { url: url.clone() });
+            .call::<methods::LibrechatProbe>(&LibreChatProbe {
+                url: url.clone(),
+                tailscale_routing: None,
+            });
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -294,6 +297,7 @@ impl LibreChatSignInView {
                 url: server.base_url,
                 email,
                 password,
+                tailscale_routing: None,
                 force: false,
             });
         self.run(call, window, cx);
@@ -344,6 +348,7 @@ impl LibreChatSignInView {
         let plan = rpc.call::<methods::LibrechatSsoStart>(&LibreChatSsoStart {
             url: server.base_url.clone(),
             provider,
+            tailscale_routing: None,
         });
         let title = l10n.desktop_sso_window_title(&server.title);
         let round = self.round;

@@ -75,6 +75,63 @@ void main() {
           false;
     }
 
+    // #1860: a server set to Always is reached through the node or not at
+    // all, by every web view, whatever a sign-in page beside it is set to.
+    test('a Direct only sign-in page never takes a host from a server set to '
+        'Always, on another port, by another account or under it', () {
+      bool names(String domain, String host) =>
+          TailscaleRouter.webViewDomainNames(domain, host);
+      const page = 'https://nas.tail1234.ts.net';
+      const direct = ServerTailscaleRouting.never;
+      const always = ServerTailscaleRouting.always;
+      for (final ready in [true, false]) {
+        // Whether [host] stays with the node (or refused): iOS, Android.
+        List<bool> kept(TailscaleRouter router, String host) {
+          final rule = webViewRuleDomains(router);
+          return [
+            rule.match.any((it) => names(it, host)) &&
+                !rule.excluded.any((it) => names(it, host)),
+            // Android's rules name a bare host alone.
+            rule.androidProxied!.any(
+              (it) => it.startsWith('*.') ? names(it, host) : it == host,
+            ),
+          ];
+        }
+
+        for (final (name, saved, host) in [
+          (
+            'another port',
+            [(url: '$page:8443', routing: always)],
+            'nas.tail1234.ts.net',
+          ),
+          (
+            'another account, itself Direct only',
+            [(url: page, routing: direct), (url: page, routing: always)],
+            'nas.tail1234.ts.net',
+          ),
+          (
+            'a server under it',
+            [(url: 'https://ai.nas.tail1234.ts.net', routing: always)],
+            'ai.nas.tail1234.ts.net',
+          ),
+        ]) {
+          final router = routerWith(ready: ready, held: false)
+            ..setServerOverrides(saved);
+          final letGo = router.holdDraft(page, direct);
+          expect(kept(router, host), [true, true], reason: '$name, $ready');
+          letGo();
+
+          // Saved while the page is open, too.
+          router
+            ..setServerOverrides(const [])
+            ..holdDraft(page, direct);
+          expect(kept(router, 'nas.tail1234.ts.net'), [false, false]);
+          router.setServerOverrides(saved);
+          expect(kept(router, host), [true, true], reason: '$name, later');
+        }
+      }
+    });
+
     for (final ready in [true, false]) {
       test('held back, node ${ready ? 'ready' : 'not ready'}: every host, '
           'none left out, localhost and link-local included', () {
@@ -377,6 +434,7 @@ void main() {
           (draft, ServerTailscaleRouting.always),
           ('https://nas.tail1234.ts.net', ServerTailscaleRouting.auto),
           ('https://ai.internal.lan', ServerTailscaleRouting.never),
+          ('https://new.tail1234.ts.net', ServerTailscaleRouting.never),
           ('https://chat.example.com', ServerTailscaleRouting.auto),
         ]) {
           final gate = TailscaleWebViewGate(
@@ -394,6 +452,7 @@ void main() {
           draft: false,
           'https://nas.tail1234.ts.net': false,
           'https://ai.internal.lan': false,
+          'https://new.tail1234.ts.net': true,
           'https://chat.example.com': true,
         });
 

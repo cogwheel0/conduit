@@ -21,6 +21,7 @@ import 'package:conduit_core/features/librechat/services/librechat_registry_stor
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -110,7 +111,7 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   }
 
   Future<LibreChatRegistry> _update(
-    LibreChatRegistry Function(LibreChatRegistry current) change,
+    LibreChatRegistry? Function(LibreChatRegistry current) change,
   ) async {
     if (_appDataClearBlocked) {
       throw StateError('LibreChat accounts are being cleared.');
@@ -142,9 +143,32 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   void finishAppDataClear() => resumeAfterAppDataClearAbort();
 
   /// Saves [account], replacing the one with its id, and makes it the
-  /// LibreChat account in use when [activate].
+  /// LibreChat account in use when [activate]. A server with accounts here
+  /// keeps the Tailscale routing they have as this writes ([setRouting]
+  /// changes it); only its first account brings one.
   Future<void> save(LibreChatAccount account, {bool activate = false}) =>
-      _update((current) => current.upsert(account, activate: activate));
+      _update((current) {
+        final server = account.server;
+        final routing =
+            (current.savedServerAt(server.baseUrl) ?? server).tailscaleRouting;
+        return current.upsert(
+          account.copyWith(server: server.withRouting(routing)),
+          activate: activate,
+        );
+      });
+
+  /// Reaches the server at [baseUrl] by [routing] from now on, unless
+  /// [mayWrite], asked just before this writes and given the accounts it
+  /// changes, says no: then nothing is written.
+  Future<void> setRouting(
+    String baseUrl,
+    ServerTailscaleRouting routing, {
+    bool Function(LibreChatRegistry current)? mayWrite,
+  }) => _update(
+    (current) => (mayWrite?.call(current) ?? true)
+        ? current.withRouting(baseUrl, routing)
+        : null,
+  );
 
   /// Makes [accountId] the LibreChat account in use. Taking up another
   /// account counts as using it: a sign-out of the account in charge hands
@@ -523,7 +547,8 @@ final class LibreChatAccounts {
     if (activate || activeNow == account.id) {
       _ref.invalidate(libreChatSessionProvider);
     }
-    return account;
+    return _ref.read(libreChatRegistryProvider).value?.byId(account.id) ??
+        account;
   }
 
   /// Signs [accountId] out: ends its session on the server (best effort),

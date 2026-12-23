@@ -150,6 +150,16 @@ List<Override> chatSessionScopedLibreChatOverrides() => <Override>[
   libreChatRunRegistryProvider.overrideWith(_libreChatRunRegistry),
 ];
 
+/// Whether a reply this session follows still runs on one of the LibreChat
+/// accounts it is given, in any chat.
+final libreChatRepliesRunProvider =
+    Provider<bool Function(Iterable<String> accountIds)>((ref) {
+      final live = ref.read(_libreChatLiveRunsProvider);
+      return (accountIds) => live._runs.any(
+        (run) => !run.isDone && accountIds.contains(run.accountId),
+      );
+    });
+
 /// Stops every LibreChat reply this session follows, in any chat, once the
 /// user has agreed to leave the account anyway: the open chat's Stop does
 /// not reach the others, and the server would go on writing them for the
@@ -158,15 +168,31 @@ List<Override> chatSessionScopedLibreChatOverrides() => <Override>[
 ///
 /// Each chat session scope's registry is visited too: a reply streaming in a
 /// scope runs on the same account.
-final stopAllLibreChatRunsProvider = Provider<void Function()>((ref) {
-  return () {
-    ref.read(libreChatRunRegistryProvider)._stopAll();
-    for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
-      if (scope.isDisposed) continue;
-      scope.container.read(libreChatRunRegistryProvider)._stopAll();
-    }
-  };
-});
+final stopAllLibreChatRunsProvider = Provider<void Function()>(
+  (ref) =>
+      () => _stopLibreChatRuns(ref, (_) => true),
+);
+
+/// [stopAllLibreChatRunsProvider] for the replies on the accounts it is
+/// given only ([libreChatRepliesRunProvider]), those already stopping left to
+/// it.
+final stopLibreChatRunsOnProvider =
+    Provider<void Function(Iterable<String> accountIds)>(
+      (ref) =>
+          (accountIds) => _stopLibreChatRuns(
+            ref,
+            (run) =>
+                !run._stopRequested && accountIds.contains(run.accountId),
+          ),
+    );
+
+void _stopLibreChatRuns(Ref ref, bool Function(LibreChatRun run) which) {
+  ref.read(libreChatRunRegistryProvider)._stopWhere(which);
+  for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
+    if (scope.isDisposed) continue;
+    scope.container.read(libreChatRunRegistryProvider)._stopWhere(which);
+  }
+}
 
 final class LibreChatRunRegistry {
   LibreChatRunRegistry._(this._ref, this._live);
@@ -334,8 +360,8 @@ final class LibreChatRunRegistry {
     fallback.cancel();
   }
 
-  void _stopAll() {
-    for (final run in List<LibreChatRun>.of(_runs)) {
+  void _stopWhere(bool Function(LibreChatRun run) which) {
+    for (final run in _runs.where(which).toList()) {
       unawaited(stop(run));
     }
   }
