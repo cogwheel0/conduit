@@ -4,6 +4,7 @@ import 'answer_presentation.dart';
 import 'blocks.dart';
 import 'hermes.dart';
 import 'shared_links.dart';
+import 'terminal.dart';
 
 part 'chats.freezed.dart';
 part 'chats.g.dart';
@@ -398,25 +399,6 @@ abstract class ChatFileDto with _$ChatFileDto {
 
   factory ChatFileDto.fromJson(Map<String, dynamic> json) =>
       _$ChatFileDtoFromJson(json);
-}
-
-/// Where a terminal's file is ([ChatFileDto.terminal]), for
-/// `terminal.attach` with [serverId], the open chat's id and the answer's
-/// model, then `terminal.read` with [path]. Both are a tool's word: a
-/// [serverId] the account has no terminal for is refused there, and a file
-/// that is not on it now cannot be opened.
-@freezed
-abstract class ChatFileTerminalDto with _$ChatFileTerminalDto {
-  const factory ChatFileTerminalDto({
-    required String serverId,
-    required String path,
-
-    /// For a document, the 1-based page to open at; null for the first.
-    int? page,
-  }) = _ChatFileTerminalDto;
-
-  factory ChatFileTerminalDto.fromJson(Map<String, dynamic> json) =>
-      _$ChatFileTerminalDtoFromJson(json);
 }
 
 /// How an answer was produced, in the figures people read.

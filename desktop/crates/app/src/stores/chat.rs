@@ -287,17 +287,6 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
     }
 }
 
-/// The files of `block` that are drawn: a terminal's is left out while the
-/// window cannot open one.
-pub fn drawn_files(block: &MessageBlockDto) -> Vec<ChatFileDto> {
-    let files = block.files.as_deref().unwrap_or_default();
-    files
-        .iter()
-        .filter(|f| f.terminal.is_none())
-        .cloned()
-        .collect()
-}
-
 /// Whether `blocks` draw anything in the answer's body: a text with more
 /// than white space, a status with a line to show, files, or any other
 /// section. Sources and suggestions are drawn under the answer, not in it.
@@ -314,7 +303,7 @@ pub fn shows(block: &MessageBlockDto) -> bool {
         MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
             false
         }
-        MessageBlockKind::Files => !drawn_files(block).is_empty(),
+        MessageBlockKind::Files => !super::files::drawn_files(block).is_empty(),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
                 || words(
@@ -7787,22 +7776,6 @@ mod tests {
             empty_block(MessageBlockKind::FollowUps),
             empty_block(MessageBlockKind::Status),
             empty_block(MessageBlockKind::Files),
-            MessageBlockDto {
-                files: Some(vec![ChatFileDto {
-                    id: None,
-                    name: "tides.html".into(),
-                    image: false,
-                    content_type: None,
-                    data_url: None,
-                    library_kind: None,
-                    terminal: Some(conduit_protocol::ChatFileTerminalDto {
-                        server_id: "box".into(),
-                        path: "/srv/tides.html".into(),
-                        page: None,
-                    }),
-                }]),
-                ..empty_block(MessageBlockKind::Files)
-            },
             text(""),
         ]));
         let status = MessageBlockDto {

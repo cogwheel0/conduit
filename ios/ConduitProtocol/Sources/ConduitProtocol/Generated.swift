@@ -14115,48 +14115,6 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
   }
 }
 
-/// Where a terminal's file is ([ChatFileDto.terminal]), for
-/// `terminal.attach` with [serverId], the open chat's id and the answer's
-/// model, then `terminal.read` with [path]. Both are a tool's word: a
-/// [serverId] the account has no terminal for is refused there, and a file
-/// that is not on it now cannot be opened.
-public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
-  public var serverId: String
-  public var path: String
-  /// For a document, the 1-based page to open at; null for the first.
-  public var page: Int?
-
-  public init(
-    serverId: String,
-    path: String,
-    page: Int? = nil
-  ) {
-    self.serverId = serverId
-    self.path = path
-    self.page = page
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case serverId
-    case path
-    case page
-  }
-
-  public init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    self.serverId = try container.decode(String.self, forKey: .serverId)
-    self.path = try container.decode(String.self, forKey: .path)
-    self.page = try container.decodeIfPresent(Int.self, forKey: .page)
-  }
-
-  public func encode(to encoder: Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(self.serverId, forKey: .serverId)
-    try container.encode(self.path, forKey: .path)
-    try container.encodeIfPresent(self.page, forKey: .page)
-  }
-}
-
 /// How an answer was produced, in the figures people read.
 ///
 /// Computed by the core's `UsageSummary` from whichever of the four shapes
@@ -44523,6 +44481,48 @@ public struct TerminalChanged: Codable, Equatable, Sendable {
     try container.encode(self.handle, forKey: .handle)
     try container.encode(self.files, forKey: .files)
     try container.encodeIfPresent(self.ports, forKey: .ports)
+  }
+}
+
+/// Where a terminal's file is (`ChatFileDto.terminal`), for
+/// `terminal.attach` with [serverId], the open chat's id and the answer's
+/// model, then `terminal.read` with [path]. Both are a tool's word: a
+/// [serverId] the account has no terminal for is refused there, and a file
+/// that is not on it now cannot be opened.
+public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
+  public var serverId: String
+  public var path: String
+  /// For a document, the 1-based page to open at; null for the first.
+  public var page: Int?
+
+  public init(
+    serverId: String,
+    path: String,
+    page: Int? = nil
+  ) {
+    self.serverId = serverId
+    self.path = path
+    self.page = page
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case serverId
+    case path
+    case page
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.serverId = try container.decode(String.self, forKey: .serverId)
+    self.path = try container.decode(String.self, forKey: .path)
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.serverId, forKey: .serverId)
+    try container.encode(self.path, forKey: .path)
+    try container.encodeIfPresent(self.page, forKey: .page)
   }
 }
 

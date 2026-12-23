@@ -6135,21 +6135,6 @@ pub struct ChatFileDto {
     pub terminal: Option<ChatFileTerminalDto>,
 }
 
-/// Where a terminal's file is (`ChatFileDto.terminal`), for
-/// `terminal.attach` with `serverId`, the open chat's id and the answer's
-/// model, then `terminal.read` with `path`. Both are a tool's word: a
-/// `serverId` the account has no terminal for is refused there, and a file
-/// that is not on it now cannot be opened.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ChatFileTerminalDto {
-    pub server_id: String,
-    pub path: String,
-    /// For a document, the 1-based page to open at; null for the first.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub page: Option<i64>,
-}
-
 /// How an answer was produced, in the figures people read.
 ///
 /// Computed by the core's `UsageSummary` from whichever of the four shapes
@@ -18726,6 +18711,21 @@ pub struct TerminalChanged {
     pub files: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ports: Option<Vec<TerminalPort>>,
+}
+
+/// Where a terminal's file is (`ChatFileDto.terminal`), for
+/// `terminal.attach` with `serverId`, the open chat's id and the answer's
+/// model, then `terminal.read` with `path`. Both are a tool's word: a
+/// `serverId` the account has no terminal for is refused there, and a file
+/// that is not on it now cannot be opened.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatFileTerminalDto {
+    pub server_id: String,
+    pub path: String,
+    /// For a document, the 1-based page to open at; null for the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<i64>,
 }
 
 /// Params for `turns.send`.
