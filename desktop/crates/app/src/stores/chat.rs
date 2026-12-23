@@ -922,6 +922,9 @@ pub struct ChatStore {
     /// What [`Self::queue`] was last asked about (`stored_reply`); `None`
     /// after a read that failed.
     queue_about: Option<Option<(String, bool)>>,
+    /// How often [`Self::queue`] was told: a read that fails takes back
+    /// nothing told since it was asked.
+    queue_told: u64,
     /// The read (its [`Self::generation`]) whose stored copy is shown.
     shown_read: u64,
     /// Answers that finished here, with the read asked for as each ended:
@@ -1069,6 +1072,7 @@ impl ChatStore {
             loading_older: false,
             generation: 0,
             queue_about: None,
+            queue_told: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
             stored_rev: 0,
@@ -1399,7 +1403,11 @@ impl ChatStore {
     }
 
     fn set_queue(&mut self, queue: QueueState, cx: &mut Context<Self>) {
-        if queue.chat_id == self.chat_id && queue != self.queue {
+        if queue.chat_id != self.chat_id {
+            return;
+        }
+        self.queue_told += 1;
+        if queue != self.queue {
             self.queue = queue;
             cx.notify();
         }

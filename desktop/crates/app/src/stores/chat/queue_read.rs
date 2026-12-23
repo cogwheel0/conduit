@@ -17,7 +17,8 @@ fn turn_of(turn: &LiveTurn) -> Turn {
 impl ChatStore {
     /// Asks for the chat's queue as the daemon has it now. The last answer
     /// stands until this one comes. A read that fails leaves nothing known
-    /// of whose reply runs, so that reply keeps its Stop.
+    /// of whose reply runs, so that reply keeps its Stop, unless the daemon
+    /// told of the queue meanwhile.
     pub fn refresh_queue(&mut self, cx: &mut Context<Self>) {
         if self.temporary {
             return;
@@ -31,6 +32,7 @@ impl ChatStore {
             .filter(|l| l.streaming())
             .map(turn_of)
             .collect();
+        let told = self.queue_told;
         self._queue = Some(cx.spawn(async move |this, cx| {
             for _ in 0..TRIES {
                 let call = this.update(cx, |s, _| {
@@ -48,7 +50,9 @@ impl ChatStore {
                     }
                     Err(_) => {
                         s.queue_about = None;
-                        (s.queue.answering, s.queue.stop) = (false, false);
+                        if s.queue_told == told {
+                            (s.queue.answering, s.queue.stop) = (false, false);
+                        }
                         cx.notify();
                     }
                 });
