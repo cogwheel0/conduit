@@ -154,8 +154,34 @@ Future<(_Server, ProviderContainer)> _open(
   );
   addTearDown(container.dispose);
   server.endSession = () => container.read(session.notifier).replace();
+  // Notes beside it, as the app keeps a channel's page out of sight there.
   final router = GoRouter(
-    routes: [GoRoute(path: '/', builder: (_, _) => home)],
+    initialLocation: '/channel/c1',
+    routes: [
+      StatefulShellRoute.indexedStack(
+        builder: (_, _, shell) => shell,
+        branches: [
+          StatefulShellBranch(
+            initialLocation: '/channel/c1',
+            routes: [
+              GoRoute(
+                path: Routes.channel,
+                name: RouteNames.channel,
+                builder: (_, _) => home,
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: Routes.notes,
+                builder: (_, _) => const Scaffold(body: Text('All notes')),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ],
   );
   addTearDown(router.dispose);
   NavigationService.attachRouter(router);
@@ -246,4 +272,18 @@ void main() {
       expect(find.text(_failure), findsNothing);
     });
   }
+
+  testWidgets('a rename on the channel page that fails once another page is '
+      'shown says nothing there', (tester) async {
+    final (home, openForm) = _forms['page']!;
+    final (server, _) = await _open(tester, home);
+    server
+      ..failing = '/c1/update'
+      ..onFailure = () => NavigationService.router.go(Routes.notes);
+
+    await _rename(tester, openForm);
+
+    expect(find.text('All notes'), findsOneWidget);
+    expect(find.text(_failure), findsNothing);
+  });
 }
