@@ -95,6 +95,9 @@ class _Gateway extends Notifier<String?> {
   void set(String id) => state = id;
 }
 
+/// Whether a Hermes turn fails right after its rows are committed.
+bool _failAfterCommit = false;
+
 /// The model the edit is sent with.
 final _model = NotifierProvider<_Picked, Model>(_Picked.new);
 
@@ -218,6 +221,9 @@ void main() {
         syncEngineProvider.overrideWith(_NoDrain.new),
         selectedModelProvider.overrideWith(_Selected.new),
         hermesConfigProvider.overrideWith(_Hermes.new),
+        hermesTurnStartPostCommitHookProvider.overrideWithValue(() {
+          if (_failAfterCommit) throw StateError('failed after the commit');
+        }),
         hermesApiServiceProvider.overrideWith((ref) {
           ref.watch(_gateway);
           return HermesApiService(config: _hermesConfig);
@@ -241,16 +247,28 @@ void main() {
   Iterable<String> page() =>
       container.read(chatMessagesProvider).map((message) => message.content);
 
-  for (final (name, broken) in [
+  for (final (name, broken, model) in [
     (
       'cannot store',
       'CREATE TRIGGER full BEFORE INSERT ON messages '
           "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      null,
     ),
-    ('can neither store nor look for', 'ALTER TABLE messages RENAME TO lost'),
+    (
+      'cannot store for Hermes to answer',
+      'CREATE TRIGGER full BEFORE INSERT ON messages '
+          "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      hermesSyntheticModel(),
+    ),
+    (
+      'can neither store nor look for',
+      'ALTER TABLE messages RENAME TO lost',
+      null,
+    ),
   ]) {
     test('an edit the device $name is not taken, and the chat is shown as it '
         'was', () async {
+      if (model != null) container.read(_model.notifier).pick(model);
       final before = container.read(chatMessagesProvider);
       await db.customStatement(broken);
       var taken = 0;
@@ -370,6 +388,24 @@ void main() {
       check(taken).equals(1);
     });
   }
+
+  test('an edit for Hermes that is stored is taken, though its run never '
+      'starts', () async {
+    container.read(_model.notifier).pick(hermesSyntheticModel());
+    _failAfterCommit = true;
+    addTearDown(() => _failAfterCommit = false);
+    var taken = 0;
+    await check(
+      resendEditedUserMessage(
+        container,
+        messageId: 'm2',
+        newText: 'Rook?',
+        onTaken: () => taken += 1,
+      ),
+    ).throws<StateError>();
+    check(taken).equals(1);
+    check(page().take(3)).deepEquals(['Robin?', 'robin', 'Rook?']);
+  });
 
   test('an edit whose Hermes run never starts is not taken', () async {
     container.read(_model.notifier).pick(hermesSyntheticModel());

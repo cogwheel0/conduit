@@ -15,6 +15,7 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
+import 'support/fake_hermes_gateway.dart';
 import 'support/scripted_openai.dart';
 import 'support/window.dart';
 
@@ -40,6 +41,17 @@ class _Hermes extends HermesConfigController {
     if (asked != 2) return;
     preparing.complete();
     await ready.future;
+  }
+}
+
+/// Hermes as saved, whose secrets are also waited for with [hold].
+class _SavedHermes extends HermesConfigController {
+  static Future<void> Function()? hold;
+
+  @override
+  Future<void> waitForSecretsHydration() async {
+    await super.waitForSecretsHydration();
+    await hold?.call();
   }
 }
 
@@ -142,4 +154,75 @@ void main() {
       },
     );
   }
+
+  test(
+    'Stop while an edit of a Hermes session is prepared sends nothing',
+    () async {
+      final temporary = Directory.systemTemp.createTempSync('hermes-edit-stop');
+      addTearDown(() => temporary.deleteSync(recursive: true));
+      final runtime = await startTestCore(
+        temporary,
+        overrides: [hermesConfigProvider.overrideWith(_SavedHermes.new)],
+      );
+      addTearDown(runtime.dispose);
+      final gateway = await FakeHermesGateway.start();
+      addTearDown(gateway.close);
+      gateway.answers['config.get'] = (_) => {'value': 'medium'};
+      gateway.rest['GET /api/sessions/stored-1/messages'] = (uri, _) => (
+        200,
+        {
+          'messages': uri.queryParameters['offset'] == '0'
+              ? [
+                  {'id': 11, 'role': 'user', 'content': 'wren'},
+                  {'id': 12, 'role': 'assistant', 'content': 'A small bird.'},
+                ]
+              : <Object?>[],
+        },
+      );
+      final events = EventBus();
+      final hermes = HermesService(runtime.container, events: events);
+      final turns = TurnsService(runtime.container, events, hermes: hermes);
+      addTearDown(turns.dispose);
+      await hermes.saveSettings(
+        HermesSettingsEdit(
+          baseUrl: gateway.baseUrl,
+          mode: 'desktop',
+          legacyToken: 'token',
+        ),
+      );
+      const chatId = 'local:hermes_stored-1';
+      final scope = await turns.holdScope(chatId);
+      addTearDown(() => turns.releaseScope(chatId));
+      final shown = await hermes.transcript('stored-1', reload: true);
+      scope.read(chatMessagesProvider.notifier).setMessages(shown);
+
+      // The core asks once more, with the edit admitted.
+      final preparing = Completer<void>();
+      final ready = Completer<void>();
+      _SavedHermes.hold = () async {
+        if (!turns.isRunning(chatId)) return;
+        if (!preparing.isCompleted) preparing.complete();
+        await ready.future;
+      };
+      addTearDown(() => _SavedHermes.hold = null);
+      final refused = expectLater(
+        turns.edit(
+          EditTurn(chatId: chatId, messageId: shown.first.id, text: 'rook'),
+        ),
+        throwsA(
+          isA<RpcError>().having((e) => e.args['reason'], 'reason', 'stopped'),
+        ),
+      );
+      await preparing.future;
+      final stopping = turns.stop(chatId);
+      ready.complete();
+      await stopping;
+      await refused;
+      expect(gateway.calls.where((c) => c.$1 == 'prompt.submit'), isEmpty);
+      expect(scope.read(chatMessagesProvider).map((m) => m.content), <String>[
+        'wren',
+        'A small bird.',
+      ]);
+    },
+  );
 }

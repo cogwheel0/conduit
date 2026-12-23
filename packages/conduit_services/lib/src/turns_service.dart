@@ -524,6 +524,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
     );
   }
 
+  /// Whether Stop drops [pending], not yet started: any send with no answer
+  /// yet, whoever is to answer it, and an Open WebUI one until it starts.
+  /// A direct, Hermes or LibreChat answer that shows has its own run to stop.
+  bool _stopDrops(_ChatSession session, _PendingTurn pending) =>
+      answersThroughAddress(
+        running: false,
+        sending: true,
+        transport: _pendingAnswer(
+          session,
+          pending,
+          session.scope.messages,
+        )?.metadata?['transport'],
+      );
+
   /// The transport the answer to a send in [session]'s chat will name, while
   /// it has none yet: null for Open WebUI's.
   static String? _transportToCome(_ChatSession session) {
@@ -3134,17 +3148,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = _sessionOf(chatId);
     final turn = session?.turn;
     if (session == null || turn == null || turn.finished) {
-      // A send whose answer comes through the address, not yet started:
-      // dropped now, not once the server answers (with no socket, only
-      // when the whole reply is written). An edit too: its answer may show
-      // before the chat has taken it.
+      // A send not yet started: dropped now, not once the server answers
+      // (with no socket, only when the whole reply is written). An edit
+      // too: its answer may show before the chat has taken it.
       final pending = session?.pending;
       if (session != null &&
           pending != null &&
           !pending.started.isCompleted &&
           (pending.continues ||
               pending.startsOnceTaken ||
-              _answersThroughAddress(session))) {
+              _stopDrops(session, pending))) {
         await _dropSend(session, pending);
         return;
       }
