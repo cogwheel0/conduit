@@ -323,59 +323,61 @@ Future<void> regenerateHistoricalMessageById(
   }
   var mutatedState = false;
 
-  try {
-    // The archive marker holds stored copies of the chat off only while the
-    // regeneration prepares; one that gives up leaves the answer to them.
-    await (notifier as ChatMessagesNotifier).whileRegenerationPrepares(
-      () async {
-        if (truncatedMessages.length != originalMessages.length) {
-          notifier.setMessages(truncatedMessages);
-          mutatedState = true;
-        }
-
-        notifier.updateLastMessageWithFunction((ChatMessage message) {
-          final metadata = Map<String, dynamic>.from(
-            message.metadata ?? const {},
-          );
-          metadata['archivedVariant'] = true;
-          return message.copyWith(metadata: metadata, isStreaming: false);
-        });
+  // The archive marker holds stored copies of the chat off only while the
+  // regeneration prepares; one that gives up shows the answer again.
+  await (notifier as ChatMessagesNotifier).whileRegenerationPrepares(() async {
+    try {
+      if (truncatedMessages.length != originalMessages.length) {
+        notifier.setMessages(truncatedMessages);
         mutatedState = true;
-        mutation.capturePostArchivePrefix(
-          ref.read(chatMessagesProvider) as List<ChatMessage>,
-        );
+      }
 
-        await regenerateMessage(
-          ref,
-          targetUser.content,
-          targetUser.attachmentIds,
-          forceImageGeneration: isImageRegeneration,
-          ownsPreparationState: () =>
-              mutation.ownsCurrentState(ref, mutationRegistry),
-          comparisonAnswerId: columnAnswerId,
+      notifier.updateLastMessageWithFunction((ChatMessage message) {
+        final metadata = Map<String, dynamic>.from(
+          message.metadata ?? const {},
         );
-      },
-    );
-  } catch (error, stackTrace) {
-    final ownsMutation =
-        mutatedState && mutation.ownsCurrentState(ref, mutationRegistry);
-    if (ownsMutation) {
-      _cancelPendingHistoricalRegeneration(
-        ref: ref,
-        api: ref.read(apiServiceProvider),
+        metadata['archivedVariant'] = true;
+        return message.copyWith(metadata: metadata, isStreaming: false);
+      });
+      mutatedState = true;
+      mutation.capturePostArchivePrefix(
+        ref.read(chatMessagesProvider) as List<ChatMessage>,
       );
-      notifier.setMessages(originalMessages);
-    } else if (mutatedState) {
-      DebugLogger.log(
-        'historical regeneration recovery skipped after ownership changed',
-        scope: 'chat/regeneration',
-        data: {'assistantMessageId': assistantMessageId},
+
+      await regenerateMessage(
+        ref,
+        targetUser.content,
+        targetUser.attachmentIds,
+        forceImageGeneration: isImageRegeneration,
+        ownsPreparationState: () =>
+            mutation.ownsCurrentState(ref, mutationRegistry),
+        comparisonAnswerId: columnAnswerId,
       );
+      // It gave up without an error: nothing took the answer's place.
+      if (mutation.ownsCurrentState(ref, mutationRegistry)) {
+        notifier.setMessages(originalMessages);
+      }
+    } catch (error, stackTrace) {
+      final ownsMutation =
+          mutatedState && mutation.ownsCurrentState(ref, mutationRegistry);
+      if (ownsMutation) {
+        _cancelPendingHistoricalRegeneration(
+          ref: ref,
+          api: ref.read(apiServiceProvider),
+        );
+        notifier.setMessages(originalMessages);
+      } else if (mutatedState) {
+        DebugLogger.log(
+          'historical regeneration recovery skipped after ownership changed',
+          scope: 'chat/regeneration',
+          data: {'assistantMessageId': assistantMessageId},
+        );
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      mutationRegistry.release(mutation);
     }
-    Error.throwWithStackTrace(error, stackTrace);
-  } finally {
-    mutationRegistry.release(mutation);
-  }
+  });
 }
 
 void _cancelPendingHistoricalRegeneration({

@@ -1220,7 +1220,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "chatId": "chat-7c1f0b2a",
   "messageId": "msg-assistant-1",
   "model": "gpt-4o",
-  "companionIds": []
+  "companionIds": [],
+  "over": []
 }''',
 
   'turnDelta': r'''
@@ -1383,17 +1384,36 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'toolSummary': r'''
 {
-  "id": "weather",
-  "name": "Weather",
-  "description": "Current conditions for a city",
-  "device": false
+  "id": "server:mcp:ferry",
+  "name": "Ferry desk",
+  "description": "Timetables and tickets",
+  "device": false,
+  "needsSignIn": true
+}''',
+
+  'toolSignInStart': r'''
+{
+  "toolId": "server:mcp:ferry"
+}''',
+
+  'toolSignInStarted': r'''
+{
+  "attemptId": "a1",
+  "approvalUrl": "https://login.example/authorize?state=s",
+  "callbackPrefix": "https://chat.example/oauth/clients/mcp:ferry/callback"
+}''',
+
+  'toolSignInCancel': r'''
+{
+  "attemptId": "a1"
 }''',
 
   'toolSummaryDevice': r'''
 {
   "id": "server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools",
   "name": "Studio Mac · Garage tools",
-  "device": true
+  "device": true,
+  "needsSignIn": false
 }''',
 
   'chatFile': r'''
@@ -5808,7 +5828,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       },
       "isActive": true,
       "hasSession": true,
-      "lastUsedMs": 1767225600000
+      "lastUsedMs": 1767225600000,
+      "tailscaleRouting": "auto"
     }
   ],
   "primary": "libreChat",
@@ -5822,7 +5843,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "baseUrl": "https://chat.example.org/chat",
   "title": "chat.example.org",
   "isActive": false,
-  "hasSession": false
+  "hasSession": false,
+  "tailscaleRouting": "auto"
 }''',
 
   'libreChatFeatures': r'''
@@ -5888,6 +5910,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "https://chat.example.org",
   "email": "rowan@example.test",
   "password": "pw",
+  "tailscaleRouting": "always",
   "force": false
 }''',
 
@@ -5902,7 +5925,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'libreChatSsoStart': r'''
 {
   "url": "https://chat.example.org",
-  "provider": "openid"
+  "provider": "openid",
+  "tailscaleRouting": "always"
 }''',
 
   'libreChatSsoPlan': r'''
@@ -5925,6 +5949,25 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "force": false,
   "startId": "sso-start-1"
+}''',
+
+  'libreChatSetRouting': r'''
+{
+  "accountId": "librechat:0f1e",
+  "tailscaleRouting": "always",
+  "force": false
+}''',
+
+  'libreChatSetRoutingResult': r'''
+{
+  "outcome": "blockedByActiveReply",
+  "accounts": {
+    "accounts": [],
+    "addingAccount": false,
+    "libreChatAccounts": [],
+    "primary": "openWebUi",
+    "libreChatSession": "none"
+  }
 }''',
 
   'libreChatSignInResult': r'''
@@ -6479,14 +6522,16 @@ const Map<String, String> protocolGoldens = <String, String>{
     {
       "id": "weather",
       "name": "Weather",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "mcpTools": [
     {
       "id": "local_mcp:mcp-1",
       "name": "Docs",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "filters": [
@@ -6494,7 +6539,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "id": "tidy",
       "name": "Tidy Up",
       "description": "Fix spacing",
-      "device": false
+      "device": false,
+      "needsSignIn": false
     }
   ],
   "filterDefaults": [
@@ -9338,6 +9384,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   "parentGone": false
 }''',
 
+  'queuedCompletionSettingsUnread': r'''
+{
+  "failed": true,
+  "offline": false,
+  "errorType": "settingsUnread",
+  "reasoningEffortRejected": false,
+  "parentGone": false
+}''',
+
   'queuedCompletionAlwaysRefused': r'''
 {
   "failed": false,
@@ -11146,7 +11201,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "model": "fake-model",
   "companionIds": [
     "msg-b1"
-  ]
+  ],
+  "over": []
 }''',
 
   'handoffRequest': r'''

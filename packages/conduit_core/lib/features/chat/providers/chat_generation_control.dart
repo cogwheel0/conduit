@@ -114,7 +114,8 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
     final question = lastUserMessage;
     final notifier = ref.read(chatMessagesProvider.notifier);
     // The marker below holds stored copies of the chat off only while the
-    // regeneration prepares; one that gives up leaves the answer to them.
+    // regeneration prepares; one that gives up shows the answer again.
+    ChatMessage? hidden;
     await notifier.whileRegenerationPrepares(() async {
       // Mark previous assistant as an archived variant so UI can hide it
       if (lastAssistantMessage != null) {
@@ -122,28 +123,40 @@ Future<void> Function() _regenerateLastMessage(Ref ref) {
           final meta = Map<String, dynamic>.from(m.metadata ?? const {});
           meta['archivedVariant'] = true;
           // Keep content/files intact for server persistence
-          return m.copyWith(metadata: meta, isStreaming: false);
+          return hidden = m.copyWith(metadata: meta, isStreaming: false);
         });
       }
 
-      // If previous assistant was image-only or had images, regenerate images instead of text
-      if (lastAssistantHadImages) {
-        // This is a request property, not a user preference. Keeping the force
-        // flag local prevents replay from writing settings or racing a user's
-        // toggle change while provider preflight is in flight.
+      try {
+        // Images again if the previous answer had any, without duplicating
+        // the user message. Forcing them is a request property, not a user
+        // preference. Keeping the flag local prevents replay from writing
+        // settings or racing a user's toggle change while provider preflight
+        // is in flight.
         await regenerateMessage(
           ref,
           question.content,
           question.attachmentIds,
-          forceImageGeneration: true,
+          forceImageGeneration: lastAssistantHadImages,
         );
-        return;
+      } finally {
+        if (hidden != null &&
+            ref.mounted &&
+            ref.read(chatMessagesProvider).lastOrNull == hidden) {
+          notifier.updateLastMessageWithFunction(
+            (_) => lastAssistantMessage!.copyWith(isStreaming: false),
+          );
+        }
       }
-
-      // Text regeneration without duplicating user message
-      await regenerateMessage(ref, question.content, question.attachmentIds);
     });
   };
+}
+
+/// Throws when an edit's send ended without an error and without a message: the
+/// page still shows just [cut], what was left before the edit.
+void requireEditTaken(dynamic ref, List<ChatMessage> cut) {
+  if (!identical(ref.read(chatMessagesProvider), cut)) return;
+  throw StateError('The edit was not sent. Try again.');
 }
 
 /// The newest assistant still streaming among the answers that end [messages].

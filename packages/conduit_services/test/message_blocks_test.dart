@@ -8,7 +8,10 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         kHeldReplyUnresolvedMessage,
+        kMessageNotSentMessage,
+        kSettingsUnreadMessage,
         kTailscaleNotConnectedMessage,
+        kTailscaleNoRouteMessage,
         kTailscaleNotInBuildMessage;
 import 'package:conduit_core/services/structured_output.dart'
     show ShownTerminalFile, parseOpenWebUIStructuredOutput;
@@ -1113,10 +1116,13 @@ void main() {
 
     // #1860: a server set to Always that Tailscale could not reach: the
     // core keeps the words in English; each window says them its way.
-    test('a reply refused for a server set to Always says so', () {
+    test('a turn that went to no server says why', () {
       for (final (text, type) in [
         (kTailscaleNotConnectedMessage, 'tailscaleAlwaysNotConnected'),
         (kTailscaleNotInBuildMessage, 'tailscaleAlwaysNotInBuild'),
+        (kMessageNotSentMessage, 'messageNotSent'),
+        (kSettingsUnreadMessage, 'settingsUnread'),
+        (kTailscaleNoRouteMessage, 'tailscaleAlwaysNoRoute'),
       ]) {
         final dtos = MessageBlocks().forMessage(
           answer(content: '').copyWith(error: ChatMessageError(content: text)),

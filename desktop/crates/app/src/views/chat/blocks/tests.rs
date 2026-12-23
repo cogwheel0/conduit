@@ -99,6 +99,7 @@ fn the_core_shared_error_wording_cases() {
                     l10n.held_reply_still_running(),
                 ),
                 "channelSendError" => (Some("messageNotSent"), l10n.desktop_channel_send_failed()),
+                "settingsUnread" => (Some("settingsUnread"), l10n.settings_unread()),
                 "tetherRelayInterrupted" => {
                     (Some("tetherInterrupted"), l10n.tether_relay_interrupted())
                 }
@@ -113,6 +114,10 @@ fn the_core_shared_error_wording_cases() {
                 "tailscaleAlwaysNotInBuild" => (
                     Some("tailscaleAlwaysNotInBuild"),
                     l10n.tailscale_always_not_in_build(),
+                ),
+                "tailscaleAlwaysNoRoute" => (
+                    Some("tailscaleAlwaysNoRoute"),
+                    l10n.tailscale_always_no_route(),
                 ),
                 // Read back by its English sentence, so that is held here too.
                 // Only one that names no file and no number has a type.

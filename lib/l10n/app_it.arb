@@ -1082,6 +1082,7 @@
   "ldapNotEnabled": "L'autenticazione LDAP non è abilitata su questo server",
   "openWebUiAppSessionsDisabled": "Questo server non consente l’accesso dalle app. Un amministratore può attivarlo con ENABLE_BEARER_SESSIONS=true.",
   "webSignInNotFinished": "L'accesso non è stato completato. Riprova.",
+  "earlierSignInNotCleared": "Conduit non è riuscito a rimuovere un accesso precedente da questo dispositivo. Riprova o riavvia Conduit.",
   "openWebUiPastedTokenRetired": "Questo server non accetta più token incollati. Scegli un altro metodo di accesso.",
   "ssoPlatformNotSupported": "L'autenticazione SSO non è supportata su questa piattaforma. Usa invece le credenziali o l'autenticazione LDAP.",
   "continueWithProvider": "Continua con {provider}",
@@ -3811,6 +3812,7 @@
   "directModelTooManyImages": "Questo modello accetta meno immagini per richiesta di quante ne abbia inviate questa chat. Riduci Immagini per richiesta nelle impostazioni di Connessioni dirette, poi riprova. Se questo messaggio da solo contiene più immagini di quante il modello ne accetti, invialo di nuovo con meno immagini.",
   "directToolLoopNoAnswer": "Il modello ha continuato a usare strumenti senza dare una risposta. Riprova oppure disattiva la ricerca web e gli strumenti.",
   "heldReplyStillRunning": "Il server sta ancora lavorando a questa risposta. Riapri questa chat più tardi per vederla.",
+  "settingsUnread": "Impossibile leggere le tue impostazioni sul server, quindi non è stata richiesta alcuna risposta. Riprova.",
   "directContextLimitOllamaNote": "Per i modelli Ollama sul tuo server, il limite scelto qui è anche la finestra di contesto con cui Ollama carica il modello. Una finestra più grande usa più memoria.",
   "directContextCompactionModelCount": "{count, plural, =1{1 modello} other{{count} modelli}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4528,6 +4530,7 @@
   "accountsSignOutStopsReply": "Se esci, verrà interrotta.",
   "accountsSwitchAnyway": "Cambia comunque",
   "accountsAddressChangeStopsReply": "Se modifichi l'indirizzo in uso, verrà interrotta.",
+  "libreChatConnectionChangeStopsReply": "Se modifichi il modo in cui Conduit si collega a questo server, verrà interrotta.",
   "accountsAddressChangeAnyway": "Modifica comunque",
   "accountsSignOutAnyway": "Esci comunque",
   "accountsServerAddresses": "Indirizzi",
@@ -5654,5 +5657,6 @@
   "commandNoOutput": "Nessun output",
   "tailscaleAlwaysNotConnected": "Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso.",
   "tailscaleAlwaysNotInBuild": "Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build.",
+  "tailscaleAlwaysNoRoute": "Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo.",
   "tailscaleAlwaysNote": "Conduit si collega a questo server solo tramite Tailscale. Finché Tailscale non è connesso, non si collega affatto."
 }

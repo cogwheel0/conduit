@@ -307,6 +307,7 @@ final class AccountsService {
             isActive: account.id == registry.activeId,
             hasSession: sessions[index],
             lastUsedMs: account.lastUsedAt?.millisecondsSinceEpoch,
+            tailscaleRouting: account.server.tailscaleRouting.storageValue,
           );
         }(),
     ];
@@ -863,7 +864,8 @@ final class AccountsService {
       accounts.activeLibreChatAccountId ?? '',
       accounts.libreChatSession.name,
       for (final account in accounts.libreChatAccounts)
-        '${account.id}:${account.hasSession}:${account.user?.name ?? ''}',
+        '${account.id}:${account.hasSession}:${account.user?.name ?? ''}'
+            ':${account.tailscaleRouting}',
     ].join('|');
     if (signature == _lastAnnounced) return;
     _lastAnnounced = signature;

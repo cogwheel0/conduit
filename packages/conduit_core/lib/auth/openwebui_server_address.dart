@@ -215,6 +215,7 @@ ServerAddressFailure classifyServerConnectionError(
         error,
         notConnected: ServerAddressProblem.tailscaleAlwaysNotConnected,
         notInBuild: ServerAddressProblem.tailscaleAlwaysNotInBuild,
+        noRoute: ServerAddressProblem.tailscaleAlwaysNoRoute,
       )
       case final problem?) {
     return ServerAddressProblemFailure(problem);

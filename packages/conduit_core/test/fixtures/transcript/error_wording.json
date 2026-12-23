@@ -37,6 +37,11 @@
       "expected": "channelSendError"
     },
     {
+      "name": "Open WebUI: a turn whose picked tool or terminal needs settings that could not be read",
+      "error": { "content": "Couldn't read your settings on the server, so no answer was requested. Try again." },
+      "expected": "settingsUnread"
+    },
+    {
       "name": "Hermes: files it was not given here",
       "error": { "content": "Hermes can't use these files. Remove them, then attach them again from this device." },
       "expected": "fileRefused"
@@ -134,6 +139,13 @@
         "content": "This server is set to always use Tailscale, which isn't included in this build."
       },
       "expected": "tailscaleAlwaysNotInBuild"
+    },
+    {
+      "name": "Tailscale: a server set to Always the tailnet has no route to",
+      "error": {
+        "content": "This server is set to always use Tailscale, but Tailscale has no route to its address."
+      },
+      "expected": "tailscaleAlwaysNoRoute"
     }
   ],
   "looksLikeError": [

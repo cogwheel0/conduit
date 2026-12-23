@@ -1082,6 +1082,7 @@
   "ldapNotEnabled": "La autenticación LDAP no está habilitada en este servidor",
   "openWebUiAppSessionsDisabled": "Este servidor no permite iniciar sesión desde apps. Un administrador puede activarlo con ENABLE_BEARER_SESSIONS=true.",
   "webSignInNotFinished": "El inicio de sesión no se completó. Inténtalo de nuevo.",
+  "earlierSignInNotCleared": "Conduit no pudo borrar un inicio de sesión anterior de este dispositivo. Inténtalo de nuevo o reinicia Conduit.",
   "openWebUiPastedTokenRetired": "Este servidor ya no acepta tokens pegados. Elige otro método de inicio de sesión.",
   "ssoPlatformNotSupported": "La autenticación SSO no es compatible con esta plataforma. Por favor, use credenciales o autenticación LDAP en su lugar.",
   "continueWithProvider": "Continuar con {provider}",
@@ -3811,6 +3812,7 @@
   "directModelTooManyImages": "Este modelo acepta menos imágenes por solicitud de las que envió este chat. Reduce Imágenes por solicitud en los ajustes de Conexiones directas y vuelve a intentarlo. Si este mensaje por sí solo tiene más imágenes de las que acepta el modelo, envíalo de nuevo con menos.",
   "directToolLoopNoAnswer": "El modelo siguió usando herramientas sin dar una respuesta. Vuelve a intentarlo o desactiva la búsqueda web y las herramientas.",
   "heldReplyStillRunning": "El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla.",
+  "settingsUnread": "No se pudieron leer tus ajustes en el servidor, así que no se solicitó ninguna respuesta. Inténtalo de nuevo.",
   "directContextLimitOllamaNote": "En los modelos de Ollama de tu propio servidor, el límite que elijas aquí también es la ventana de contexto con la que Ollama carga el modelo. Una ventana más grande usa más memoria.",
   "directContextCompactionModelCount": "{count, plural, =1{1 modelo} other{{count} modelos}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4528,6 +4530,7 @@
   "accountsSignOutStopsReply": "Cerrar sesión la detendrá.",
   "accountsSwitchAnyway": "Cambiar de todos modos",
   "accountsAddressChangeStopsReply": "Cambiar la dirección en uso la detendrá.",
+  "libreChatConnectionChangeStopsReply": "Cambiar cómo se conecta Conduit a este servidor la detendrá.",
   "accountsAddressChangeAnyway": "Cambiar de todos modos",
   "accountsSignOutAnyway": "Cerrar sesión de todos modos",
   "accountsServerAddresses": "Direcciones",
@@ -5654,5 +5657,6 @@
   "commandNoOutput": "Sin salida",
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
+  "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
   "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto."
 }

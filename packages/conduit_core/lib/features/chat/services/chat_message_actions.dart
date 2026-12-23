@@ -8,6 +8,8 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show chatSendTakesContext;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -300,6 +302,7 @@ Future<bool> resendEditedUserMessage(
   // chat's connection offer, then the answering backend), so a refusal
   // leaves the transcript as it was.
   bool closed() => isStillCurrent != null && !isStillCurrent();
+  final asked = captureChatSendOwner(ref);
   final prepared = prepareChatTurnBackend(ref);
   if (prepared != null) {
     try {
@@ -325,6 +328,7 @@ Future<bool> resendEditedUserMessage(
   }
 
   ChatSendPlaceholderHandle? pendingSend;
+  List<ChatMessage>? cut;
   try {
     final active = ref.read(activeConversationProvider) as Conversation?;
     if (isNativeHermesConversation(active)) {
@@ -339,6 +343,14 @@ Future<bool> resendEditedUserMessage(
     final selected = ref.read(selectedModelProvider) as Model?;
     if (selected == null) {
       throw StateError('No model is selected to send the edit with.');
+    }
+    // Sent again it takes the composer's notes and pages where a send does:
+    // refused before the transcript is cut. Elsewhere it leaves them be.
+    final takesContext = chatSendTakesContext(
+      chatSendRouteFactsFor(ref, chat: active),
+    );
+    if (takesContext && !chatSendTrayIsCurrent(ref, asked)) {
+      throw ChatSendNotSent('Not sent: what it takes along changed.');
     }
     final resent = isLibreChatConversation(active)
         ? reattachLibreChatFiles(ref, original)
@@ -362,20 +374,39 @@ Future<bool> resendEditedUserMessage(
     );
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);
+    cut = ref.read(chatMessagesProvider) as List<ChatMessage>;
     final toolIds = ref.read(selectedToolIdsProvider) as List<String>;
     await durableSend(
       ref,
       text,
       resent,
       attachmentStates: states,
+      contextAttachments: takesContext ? null : const [],
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
       backendPrepared: true,
+      askedBy: asked,
       mayBeHeld: false,
     );
+    requireEditTaken(ref, cut);
     return true;
   } catch (error) {
     recoverFailedChatSend(ref, error, pendingSend);
+    // Nothing was sent, and nothing else has changed the page since: the
+    // message and what followed it are shown again.
+    if (pendingSend == null && cut != null && !closed()) {
+      final current = ref.read(activeConversationProvider) as Conversation?;
+      if ((isSameStoredConversation(openChat, current) ||
+              isActiveConversationInPlaceRemap(
+                ref,
+                openChat?.id,
+                current?.id,
+              )) &&
+          identical(ref.read(chatMessagesProvider), cut)) {
+        (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+            .setMessages(messages);
+      }
+    }
     rethrow;
   }
 }

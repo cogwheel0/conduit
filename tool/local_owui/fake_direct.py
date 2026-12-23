@@ -436,7 +436,8 @@ def _oauth_mcp(handler, raw):
 
 # ------------------------------------------------- the chat model's turn
 
-FERRY_CALL = re.compile(r'^mcp_[0-9a-f]{8}_' + FERRY_TOOL + r'$')
+# `ferrydesk_` is Open WebUI's name for fake_tool_sign_in.py's tool.
+FERRY_CALL = re.compile(r'^(?:mcp_[0-9a-f]{8}|ferrydesk)_' + FERRY_TOOL + r'$')
 
 
 def ferry_tool(tool_names):

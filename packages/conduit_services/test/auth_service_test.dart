@@ -17,7 +17,10 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show kTailscaleNotConnectedMessage, kTailscaleNotInBuildMessage;
+    show
+        kTailscaleNoRouteMessage,
+        kTailscaleNotConnectedMessage,
+        kTailscaleNotInBuildMessage;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/tailscale_refusal_error.dart';
@@ -435,6 +438,7 @@ void main() {
       kTailscaleNotInBuildMessage,
       {'routing': 'always', 'reason': 'notInBuild'},
     ),
+    (kTailscaleNoRouteMessage, {'routing': 'always', 'reason': 'noRoute'}),
   ]) {
     test('a sign-in refused with "$error" carries $args', () async {
       manager.built = AuthState(status: AuthStatus.error, error: error);

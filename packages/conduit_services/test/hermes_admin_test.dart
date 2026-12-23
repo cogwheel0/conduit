@@ -438,6 +438,14 @@ void main() {
     expect(jobs.savedId, first.jobs.keys.single, reason: 'its id came back');
     expect(jobs.listFailed, isTrue, reason: 'the list was not read again');
     first.jobs.clear();
+
+    // An empty list, kept, leaves a failed poll without rows to answer.
+    await admin.jobs();
+    first.refuseJobList = true;
+    final poll = await admin.jobs();
+    first.refuseJobList = false;
+    expect(poll.listFailed, isTrue);
+    expect(poll.jobs, isEmpty);
   });
 
   // A read that failed is not answered from what failed before: Retry asks
@@ -531,6 +539,7 @@ void main() {
         state: TailscaleConnectionState.connected,
         proxyPort: proxy.port,
         proxyUsername: 'u',
+        proxyTailnetUsername: 'u-tailnet',
         proxyPassword: 'p',
       ),
     );
@@ -563,6 +572,7 @@ void main() {
       state: TailscaleConnectionState.connected,
       proxyPort: proxy.port,
       proxyUsername: 'u',
+      proxyTailnetUsername: 'u-tailnet',
       proxyPassword: 'p',
     );
     final on = (await admin.connections()).connection;

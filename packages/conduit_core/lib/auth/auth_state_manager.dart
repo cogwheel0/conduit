@@ -16,8 +16,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
-        isTailscaleNotConnectedError,
-        isTailscaleNotInBuildError,
+        isTailscaleAlwaysRefusal,
         tailscaleAlwaysRefusalMessage;
 import 'package:conduit_core/services/connectivity_service.dart'
     show answeredWithWebPage;
@@ -4703,8 +4702,7 @@ class AuthStateManager extends _$AuthStateManager {
     if (retry == _connectionRetries) {
       if (refused != null) {
         _update((current) => current.copyWith(error: refused));
-      } else if (isTailscaleNotConnectedError(_current.error) ||
-          isTailscaleNotInBuildError(_current.error)) {
+      } else if (isTailscaleAlwaysRefusal(_current.error)) {
         _update((current) => current.copyWith(clearError: true));
       }
     }
@@ -5691,6 +5689,7 @@ class AuthStateManager extends _$AuthStateManager {
           'Authentication attempt was superseded by a publication listener.',
         );
       }
+      ref.read(failedResetHoldProvider.notifier).set(false);
     } catch (commitError, commitStackTrace) {
       // The callback may have partially updated Riverpod state. If publication
       // itself started a newer auth operation through a synchronous listener,

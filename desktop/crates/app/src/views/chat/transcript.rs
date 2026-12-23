@@ -3082,6 +3082,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -3880,6 +3881,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -4115,6 +4117,7 @@ mod tests {
             s.regenerate("a1", None, cx);
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -4355,6 +4358,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),
@@ -4540,6 +4544,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),
@@ -4744,6 +4749,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(conduit_protocol::TurnStarted {
+                    over: vec![],
                     companion_ids: vec!["a1".into(), "b1".into()],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),

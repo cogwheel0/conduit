@@ -1082,6 +1082,7 @@
   "ldapNotEnabled": "此服务器未启用 LDAP 验证",
   "openWebUiAppSessionsDisabled": "此服务器不允许从应用登录。管理员可以通过 ENABLE_BEARER_SESSIONS=true 开启。",
   "webSignInNotFinished": "登录未完成。请重试。",
+  "earlierSignInNotCleared": "Conduit 无法清除此设备上先前的登录信息。请重试，或重新启动 Conduit。",
   "openWebUiPastedTokenRetired": "此服务器不再接受粘贴的令牌。请选择其他登录方式。",
   "ssoPlatformNotSupported": "此平台不支持 SSO 验证。请改用凭据或 LDAP 验证。",
   "continueWithProvider": "使用 {provider} 继续",
@@ -3811,6 +3812,7 @@
   "directModelTooManyImages": "此模型每次请求接受的图片少于此聊天发送的数量。请在“直接连接”设置中调低“每次请求的图片数”，然后重试。如果这条消息本身包含的图片就超过模型可接受的数量，请减少图片后重新发送。",
   "directToolLoopNoAnswer": "模型一直在使用工具，没有给出回答。请重试，或关闭网页搜索和工具。",
   "heldReplyStillRunning": "服务器仍在处理此回复。请稍后重新打开此对话查看。",
+  "settingsUnread": "无法读取你在服务器上的设置，因此没有请求回答。请重试。",
   "directContextLimitOllamaNote": "对于你自己服务器上的 Ollama 模型，在此选择的上限也是 Ollama 加载模型时使用的上下文窗口。窗口越大，占用的内存越多。",
   "directContextCompactionModelCount": "{count, plural, other{{count} 个模型}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4528,6 +4530,7 @@
   "accountsSignOutStopsReply": "退出登录会停止该回复。",
   "accountsSwitchAnyway": "仍然切换",
   "accountsAddressChangeStopsReply": "更改正在使用的地址会停止该回复。",
+  "libreChatConnectionChangeStopsReply": "更改 Conduit 连接此服务器的方式会停止该回复。",
   "accountsAddressChangeAnyway": "仍然更改",
   "accountsSignOutAnyway": "仍然退出登录",
   "accountsServerAddresses": "地址",
@@ -5654,5 +5657,6 @@
   "commandNoOutput": "无输出",
   "tailscaleAlwaysNotConnected": "此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。",
   "tailscaleAlwaysNotInBuild": "此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。",
+  "tailscaleAlwaysNoRoute": "此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。",
   "tailscaleAlwaysNote": "Conduit 仅通过 Tailscale 连接此服务器。Tailscale 未连接时，完全不会连接。"
 }
