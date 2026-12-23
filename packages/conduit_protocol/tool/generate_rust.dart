@@ -27,16 +27,22 @@ const Map<String, String> _handWritten = <String, String>{
 
 Future<void> main(List<String> args) async {
   try {
-    await _generate(args);
+    await generateRust(
+      Directory.fromUri(Platform.script.resolve('..')),
+      check: args.contains('--check'),
+    );
   } on GeneratorError catch (error) {
     stderr.writeln('generate_rust: $error');
     exitCode = 1;
   }
 }
 
-Future<void> _generate(List<String> args) async {
-  final check = args.contains('--check');
-  final package = Directory.fromUri(Platform.script.resolve('..'));
+/// Writes the Rust of [package], or with [check] says when it is stale.
+Future<void> generateRust(
+  Directory package, {
+  bool check = false,
+  Future<String> Function(String code, Directory desktop) format = _rustfmt,
+}) async {
   final repo = package.parent.parent;
   final desktop = Directory('${repo.path}/desktop');
   final output = File('${desktop.path}/crates/protocol/src/generated.rs');
@@ -48,7 +54,7 @@ Future<void> _generate(List<String> args) async {
   if (!syncDartWireEntries(repo, source, check: check)) {
     exitCode = 1;
   }
-  final rust = await _rustfmt(RustEmitter(source).emit(), desktop);
+  final rust = await format(RustEmitter(source).emit(), desktop);
 
   if (check) {
     if (!output.existsSync() || output.readAsStringSync() != rust) {
