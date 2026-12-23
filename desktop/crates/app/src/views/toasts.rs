@@ -5,8 +5,8 @@
 //! In a chat they dock above the composer, and under any other page of the
 //! main window in a strip of their own: in the layout, so a toast covers no
 //! text and no message box. Two exceptions, where they float over the
-//! bottom edge: a terminal, whose rows must not change, and a page with an
-//! approval card up, above the card. Elsewhere (sign-in, onboarding) they
+//! bottom edge: a terminal's console, whose rows must not change, above its
+//! ports, and a page with an approval card up, above the card. Elsewhere (sign-in, onboarding) they
 //! float centred under the toolbar. A toast is as wide as its message
 //! (at least [`TOAST_MIN_WIDTH`]) and wraps only past [`TOAST_WIDTH`]. An
 //! error whose change can be sent again offers "Try Again", with
@@ -64,8 +64,9 @@ struct Drawn {
 impl Drawn {
     /// Takes in the store's toasts: gone ones stay in their place, leaving,
     /// and new ones join at the end. A new one about the same thing as one
-    /// that is leaving replaced it: it takes its slot, with no fade between.
-    fn sync(&mut self, live: &[Toast]) {
+    /// that is leaving replaced it: it takes its slot, with no fade between,
+    /// unless that one only made room ([`ToastStore::pushed_out`]).
+    fn sync(&mut self, live: &[Toast], pushed_out: u64) {
         for drawn in &mut self.toasts {
             drawn.leaving = !live.iter().any(|t| t.id == drawn.toast.id);
         }
@@ -73,10 +74,12 @@ impl Drawn {
             if self.toasts.iter().any(|d| d.toast.id == toast.id) {
                 continue;
             }
-            let replaced = self
-                .toasts
-                .iter_mut()
-                .find(|d| d.leaving && d.toast.about.is_some() && d.toast.about == toast.about);
+            let replaced = self.toasts.iter_mut().find(|d| {
+                d.leaving
+                    && d.toast.id > pushed_out
+                    && d.toast.about.is_some()
+                    && d.toast.about == toast.about
+            });
             match replaced {
                 Some(drawn) => {
                     drawn.toast = toast.clone();
@@ -108,7 +111,7 @@ pub fn toast_glyph(
 /// Toasts floating centred under the toolbar, for screens without a
 /// composer to dock them over.
 pub fn toast_overlay(store: &Entity<ToastStore>, window: &mut Window, cx: &mut App) -> Option<Div> {
-    let cards = toast_column(store, "toasts-floating", -TRAVEL, window, cx)?;
+    let (cards, _) = toast_column(store, "toasts-floating", -TRAVEL, window, cx)?;
     Some(
         div()
             .absolute()
@@ -125,13 +128,20 @@ pub fn toast_overlay(store: &Entity<ToastStore>, window: &mut Window, cx: &mut A
 }
 
 /// Toasts centred at the bottom of what they are put under: the chat's
-/// column, or another page.
-pub fn toast_dock(store: &Entity<ToastStore>, window: &mut Window, cx: &mut App) -> Option<Div> {
-    let cards = toast_column(store, "toasts-docked", TRAVEL, window, cx)?;
+/// column, or another page, with `above` between it and them. The space
+/// around them opens and closes as they do, so what is above never jumps.
+pub fn toast_dock(
+    store: &Entity<ToastStore>,
+    above: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Div> {
+    let (cards, open) = toast_column(store, "toasts-docked", TRAVEL, window, cx)?;
     Some(
         div()
             .w_full()
-            .pb(px(4.))
+            .pt(px(above * open))
+            .pb(px(4. * open))
             .flex()
             .justify_center()
             .child(cards),
@@ -139,17 +149,21 @@ pub fn toast_dock(store: &Entity<ToastStore>, window: &mut Window, cx: &mut App)
 }
 
 /// The toasts, each in a slot that opens and closes with it; `key` keeps
-/// the floating and the docked stacks' state apart.
+/// the floating and the docked stacks' state apart. With how far the stack
+/// is open (0…1).
 fn toast_column(
     store: &Entity<ToastStore>,
     key: &'static str,
     travel: f32,
     window: &mut Window,
     cx: &mut App,
-) -> Option<Div> {
-    let live = store.read(cx).toasts.clone();
+) -> Option<(Div, f32)> {
+    let (live, pushed_out) = {
+        let store = store.read(cx);
+        (store.toasts.clone(), store.pushed_out)
+    };
     let drawn = window.use_keyed_state(key, cx, |_, _| Drawn::default());
-    drawn.update(cx, |d, _| d.sync(&live));
+    drawn.update(cx, |d, _| d.sync(&live, pushed_out));
     let mut toasts = vec![];
     for drawn in drawn.read(cx).toasts.clone() {
         let shown = motion::appear(
@@ -171,11 +185,16 @@ fn toast_column(
         return None;
     }
     let reduce = cx.reduce_motion();
+    let open = if reduce {
+        1.
+    } else {
+        toasts.iter().fold(0., |o: f32, (_, s)| o.max(s.progress))
+    };
     let t = cx.conduit().clone();
     let r = t.roles;
     let dismiss_label = cx.l10n().desktop_release_dismiss();
     let try_again = cx.l10n().desktop_try_again();
-    Some(
+    Some((
         div()
             .w_full()
             .max_w(px(TOAST_WIDTH + TOAST_ACTION_ROOM))
@@ -300,7 +319,8 @@ fn toast_column(
                     .bleed(48.)
                 },
             )),
-    )
+        open,
+    ))
 }
 
 #[cfg(test)]
@@ -330,20 +350,20 @@ mod tests {
                 .map(|t| (t.slot, t.toast.id, t.leaving))
                 .collect()
         };
-        drawn.sync(&[toast(1, Some("microphone")), toast(2, None)]);
-        drawn.sync(&[toast(2, None), toast(3, Some("microphone"))]);
+        drawn.sync(&[toast(1, Some("microphone")), toast(2, None)], 0);
+        drawn.sync(&[toast(2, None), toast(3, Some("microphone"))], 0);
         assert_eq!(shown(&drawn), [(1, 3, false), (2, 2, false)]);
         // Again, before anything moved.
-        drawn.sync(&[toast(2, None), toast(4, Some("microphone"))]);
+        drawn.sync(&[toast(2, None), toast(4, Some("microphone"))], 0);
         assert_eq!(shown(&drawn), [(1, 4, false), (2, 2, false)]);
         // About nothing, or something else: beside the one that leaves.
-        drawn.sync(&[toast(5, None), toast(6, Some("file"))]);
+        drawn.sync(&[toast(5, None), toast(6, Some("file"))], 0);
         assert_eq!(
             shown(&drawn),
             [(1, 4, true), (2, 2, true), (5, 5, false), (6, 6, false)]
         );
         // Two about one thing at once (two notifications of one chat) are two.
-        drawn.sync(&[toast(6, Some("file")), toast(7, Some("file"))]);
+        drawn.sync(&[toast(6, Some("file")), toast(7, Some("file"))], 0);
         assert!(shown(&drawn).ends_with(&[(6, 6, false), (7, 7, false)]));
     }
 

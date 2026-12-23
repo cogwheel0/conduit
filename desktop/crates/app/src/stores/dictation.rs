@@ -109,6 +109,17 @@ pub fn open_settings_label(l10n: &crate::l10n::L10n) -> String {
 }
 
 impl Notice {
+    /// Whether another choice in Settings › Audio gets past it.
+    pub fn helped_by_audio_settings(&self) -> bool {
+        matches!(
+            self,
+            Self::NotOnThisMac(_)
+                | Self::ServerUnavailable
+                | Self::WhisperNeedsModel
+                | Self::SpeechDenied
+        )
+    }
+
     /// Where the OS's settings show the permission this notice is about.
     pub fn settings_url(&self) -> Option<&'static str> {
         self.settings_url_on(crate::keymap::KeyOs::CURRENT)

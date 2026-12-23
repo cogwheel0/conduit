@@ -3,6 +3,13 @@
 use super::*;
 use crate::stores::dictation::{Notice, open_settings_label};
 use crate::stores::toasts::Retry;
+use crate::views::chat::dictation::notice_text;
+use crate::views::settings::Tab;
+
+/// What the messages about the microphone are about ([`Toast::about`]).
+///
+/// [`Toast::about`]: crate::stores::toasts::Toast::about
+const MICROPHONE: &str = "note-microphone";
 
 impl NotePane {
     pub fn toggle_dictation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -13,6 +20,7 @@ impl NotePane {
             self.dictation.update(cx, |d, cx| d.stop(cx));
             return;
         }
+        self.unsay_microphone(cx);
         let focus = self.editor.read(cx).focus.clone();
         window.focus(&focus, cx);
         let (anchor, _) = self.editor.read(cx).run_anchor();
@@ -77,6 +85,9 @@ impl NotePane {
                     });
                 }
                 self.end_run();
+                if let Some(notice) = self.dictation.read(cx).notice.clone() {
+                    self.say_notice(&notice, cx);
+                }
                 // A note left while dictating goes once the words are in.
                 if self.leaving {
                     self.save_now(cx);
@@ -92,6 +103,7 @@ impl NotePane {
         if !self.editable() || self.recorder.is_some() {
             return;
         }
+        self.unsay_microphone(cx);
         let input = self.record_input.clone();
         let recorder = cx.new(|cx| Recorder::start(input, cx));
         let page = self.page_id.clone();
@@ -100,10 +112,10 @@ impl NotePane {
             let l = this.l(cx);
             match e {
                 RecorderEvent::Saved(path) => this.keep_recording(path.clone(), page.clone(), cx),
-                RecorderEvent::Denied => this.say_microphone_denied(cx),
+                RecorderEvent::Denied => this.say_notice(&Notice::MicrophoneDenied, cx),
                 RecorderEvent::Failed(e) => {
                     log::warn!("recording: {e}");
-                    this.toast(NoticeLevel::Error, l.recording_failed(), cx)
+                    this.say_microphone(l.recording_failed(), None, cx)
                 }
                 RecorderEvent::Cancelled => {}
             }
@@ -119,29 +131,48 @@ impl NotePane {
         cx.notify();
     }
 
-    /// The microphone is refused: says so, with a button to the OS's
-    /// microphone settings where it has a page to open (not Linux).
-    fn say_microphone_denied(&mut self, cx: &mut Context<Self>) {
-        const ABOUT: &str = "note-microphone";
+    /// Why a dictation or a recording stopped, in the words chat dictation
+    /// uses, with the settings that help: the OS's where it has a page for
+    /// it, else Settings › Audio.
+    fn say_notice(&mut self, notice: &Notice, cx: &mut Context<Self>) {
         let l = self.l(cx);
-        let text = l.desktop_microphone_unavailable();
-        let Some(url) = Notice::MicrophoneDenied.settings_url() else {
-            return self.stores.toasts.update(cx, |t, cx| {
-                t.show_about(NoticeLevel::Error, ABOUT, text, cx)
-            });
-        };
-        self.stores.toasts.update(cx, |t, cx| {
-            // Pressing Record again says it again, in the same one place.
-            t.dismiss_about(ABOUT, cx);
-            t.show_with_action(
-                NoticeLevel::Error,
-                text,
+        let action = if let Some(url) = notice.settings_url() {
+            Some((
                 open_settings_label(&l),
                 Retry::new(move |cx| cx.open_url(url)),
-                ABOUT,
-                cx,
-            )
+            ))
+        } else if notice.helped_by_audio_settings() {
+            Some((
+                l.desktop_audio_settings_button(),
+                Retry::new(|cx| crate::open_settings(Some(Tab::Audio), cx)),
+            ))
+        } else {
+            None
+        };
+        self.say_microphone(notice_text(notice, &l), action, cx);
+    }
+
+    /// Dictation and recordings say one thing at a time.
+    fn say_microphone(
+        &mut self,
+        text: String,
+        action: Option<(String, Retry)>,
+        cx: &mut Context<Self>,
+    ) {
+        self.unsay_microphone(cx);
+        self.stores.toasts.update(cx, |t, cx| match action {
+            Some((label, run)) => {
+                t.show_with_action(NoticeLevel::Error, text, label, run, MICROPHONE, cx)
+            }
+            None => t.show_about(NoticeLevel::Error, MICROPHONE, text, cx),
         });
+    }
+
+    /// Another start, or the note left: what was said no longer holds.
+    pub(super) fn unsay_microphone(&mut self, cx: &mut Context<Self>) {
+        self.stores
+            .toasts
+            .update(cx, |t, cx| t.dismiss_about(MICROPHONE, cx));
     }
 
     pub(super) fn keep_recording(
