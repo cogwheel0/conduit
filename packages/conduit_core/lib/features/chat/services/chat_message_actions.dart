@@ -8,6 +8,8 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show chatSendTakesContext;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -300,6 +302,7 @@ Future<bool> resendEditedUserMessage(
   // chat's connection offer, then the answering backend), so a refusal
   // leaves the transcript as it was.
   bool closed() => isStillCurrent != null && !isStillCurrent();
+  final asked = captureChatSendOwner(ref);
   final prepared = prepareChatTurnBackend(ref);
   if (prepared != null) {
     try {
@@ -341,6 +344,14 @@ Future<bool> resendEditedUserMessage(
     if (selected == null) {
       throw StateError('No model is selected to send the edit with.');
     }
+    // Sent again it takes the composer's notes and pages where a send does:
+    // refused before the transcript is cut. Elsewhere it leaves them be.
+    final takesContext = chatSendTakesContext(
+      chatSendRouteFactsFor(ref, chat: active),
+    );
+    if (takesContext && !chatSendTrayIsCurrent(ref, asked)) {
+      throw ChatSendNotSent('Not sent: what it takes along changed.');
+    }
     final resent = isLibreChatConversation(active)
         ? reattachLibreChatFiles(ref, original)
         : editedMessageAttachmentIds(original);
@@ -370,9 +381,11 @@ Future<bool> resendEditedUserMessage(
       text,
       resent,
       attachmentStates: states,
+      contextAttachments: takesContext ? null : const [],
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
       backendPrepared: true,
+      askedBy: asked,
       mayBeHeld: false,
     );
     requireEditTaken(ref, cut);
