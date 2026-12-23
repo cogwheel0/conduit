@@ -90,9 +90,9 @@ void main() {
       reason:
           'lib/src/protocol_version.dart is stale. It is never edited by '
           'hand, and neither side of a merge conflict on it is right: run '
-          '`dart run tool/dump_goldens.dart`, '
-          '`dart run tool/generate_rust.dart` and '
-          '`dart run tool/generate_swift.dart`, which write it.',
+          '`dart tool/dump_goldens.dart`, '
+          '`dart tool/generate_rust.dart` and '
+          '`dart tool/generate_swift.dart`, which write it.',
     );
   });
 

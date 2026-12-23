@@ -12,6 +12,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../../core/utils/model_icon_utils.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/utils/model_picker_subtitles.dart';
 import '../../../shared/widgets/model_avatar.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -99,6 +100,10 @@ class ModelSuggestionOverlay extends ConsumerWidget {
                   const SizedBox(height: Spacing.xxs),
               itemBuilder: (context, index) {
                 final model = filtered[index];
+                final description = modelDescriptionText(
+                  AppLocalizations.of(context),
+                  model,
+                );
                 final bool isSelected = index == activeIndex;
                 final bool isCurrent = currentModel?.id == model.id;
                 final Color highlight = isSelected
@@ -146,14 +151,14 @@ class ModelSuggestionOverlay extends ConsumerWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                if (model.description != null &&
-                                    model.description!.trim().isNotEmpty)
+                                if (description != null &&
+                                    description.trim().isNotEmpty)
                                   Padding(
                                     padding: const EdgeInsets.only(
                                       top: Spacing.xxs,
                                     ),
                                     child: Text(
-                                      model.description!,
+                                      description,
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall

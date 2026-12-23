@@ -77,7 +77,9 @@ env:
 # Caches: Cargo's registry and git checkouts, and the jobs' target folders
 # with the workspace's own crates cleaned out (they rebuild every run
 # anyway). Only pushes to main save them, so pull requests restore main's
-# and never evict each other's. The release workflow uses no cache.
+# and never evict each other's. The packaging jobs download their crates
+# again, a small part of jobs that mostly compile. The release workflow uses
+# no Cargo cache.
 jobs:
   # What a pull request needs from the two macOS jobs. Pushes to main, and
   # runs started by hand, run both.
@@ -100,6 +102,7 @@ jobs:
       workspace: ${{ steps.diff.outputs.workspace }}
       bundle: ${{ steps.diff.outputs.bundle }}
       packages: ${{ steps.diff.outputs.packages }}
+      disk-images: ${{ steps.diff.outputs.disk-images }}
     steps:
       # The checked-out ref is the merge commit, so its first parent is the
       # base branch and the diff between them is the pull request's.
@@ -150,12 +153,20 @@ jobs:
           fi
           bundle=$packages
           [ "$macos" = true ] || bundle=false
+          # Whether release_test.sh mounts a real disk image, which a
+          # hosted runner can refuse for minutes (#2071).
+          disk_images=$FULL
+          if git diff --name-only HEAD^1 HEAD -- \
+              desktop/packaging .github/workflows/desktop.yml | grep -q .; then
+            disk_images=true
+          fi
           {
             echo "macos=$macos"
             echo "protocol=$protocol"
             echo "workspace=$workspace"
             echo "bundle=$bundle"
             echo "packages=$packages"
+            echo "disk-images=$disk_images"
           } >> "$GITHUB_OUTPUT"
 
   # desktop/crates/protocol/src/generated.rs and the Swift types in
@@ -179,7 +190,7 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
@@ -190,14 +201,14 @@ jobs:
       - name: Fail if generated.rs drifted from the Dart source
         run: |
           git diff --exit-code -- desktop/crates/protocol/src/generated.rs || {
-            echo "::error::generated.rs is stale: run 'dart run tool/generate_rust.dart' in packages/conduit_protocol and commit it."
+            echo "::error::generated.rs is stale: run 'dart tool/generate_rust.dart' in packages/conduit_protocol and commit it."
             exit 1
           }
       - name: Fail if the Swift protocol types drifted from the Dart source
         working-directory: packages/conduit_protocol
         run: |
           dart run tool/generate_swift.dart --check || {
-            echo "::error::Generated.swift is stale: run 'dart run tool/generate_swift.dart' in packages/conduit_protocol and commit it."
+            echo "::error::Generated.swift is stale: run 'dart tool/generate_swift.dart' in packages/conduit_protocol and commit it."
             exit 1
           }
 
@@ -439,9 +450,11 @@ jobs:
             cargo clean -p gpui-pre
           fi
       # The release scripts' safeguards, against synthetic feeds and stubs:
-      # independent of Cargo, so run it beside clippy and tests.
+      # independent of Cargo, so run it beside clippy and tests. A pull
+      # request that leaves those scripts alone mounts no real disk image;
+      # main, a run by hand and the release workflow always do.
       - name: Release script checks
-        run: packaging/macos/release_test.sh
+        run: packaging/macos/release_test.sh ${{ needs.changes.outputs.disk-images == 'false' && '--without-disk-images' || '' }}
         background: true
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -522,24 +535,11 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
           - name: Make sure the Metal compiler is installed
             run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
-          # Cargo's downloads only: the release target (line tables, for the
-          # dSYMs) would crowd the cache out.
-          - name: Restore the Cargo registry
-            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-            with:
-              path: |
-                ~/.cargo/registry/index
-                ~/.cargo/registry/cache
-                ~/.cargo/git/db
-              key: desktop-registry-${{ hashFiles('desktop/Cargo.lock') }}
-              restore-keys: desktop-registry-
           # bundle.sh builds whisper.cpp with CMake after the Rust build; a
           # missing one would only show half an hour in.
           - name: Make sure CMake is installed
@@ -595,15 +595,6 @@ jobs:
       - name: Disk left
         if: always()
         run: df -h / | tail -1 && du -sh desktop/target 2>/dev/null || true
-      - name: Save the Cargo registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ hashFiles('desktop/Cargo.lock') }}
       - name: Keep the DMG and the dSYMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -644,19 +635,10 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
-          - name: Restore the Cargo registry
-            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-            with:
-              path: |
-                ~/.cargo/registry/index
-                ~/.cargo/registry/cache
-                ~/.cargo/git/db
-              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-              restore-keys: desktop-registry-${{ runner.os }}-
       - name: Restore cargo-about
         id: cargo-about-cache
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -784,19 +766,10 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
-          - name: Restore the Cargo registry
-            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-            with:
-              path: |
-                ~/.cargo/registry/index
-                ~/.cargo/registry/cache
-                ~/.cargo/git/db
-              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-              restore-keys: desktop-registry-${{ runner.os }}-
           - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
             with:
               name: conduit-desktop-notices-${{ github.sha }}
@@ -854,15 +827,6 @@ jobs:
       - name: Disk left
         if: always()
         run: df -h / | tail -1 && du -sh desktop/target 2>/dev/null || true
-      - name: Save the Cargo registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
       - name: Keep the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -959,20 +923,9 @@ jobs:
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Install the pinned Rust toolchain
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
-          - name: Restore the Cargo registry
-            uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-            with:
-              path: |
-                ~/.cargo/registry/index
-                ~/.cargo/registry/cache
-                ~/.cargo/git/db
-              key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
-              restore-keys: desktop-registry-${{ runner.os }}-
           - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
             with:
               name: conduit-desktop-notices-${{ github.sha }}
@@ -1029,15 +982,6 @@ jobs:
         if: always()
         shell: bash
         run: df -h . | tail -1 && du -sh desktop/target 2>/dev/null || true
-      - name: Save the Cargo registry
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-          key: desktop-registry-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
       - name: Keep the installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
