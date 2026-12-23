@@ -1600,7 +1600,10 @@ final class ChatsService {
         failed.add(id);
       }
     }
-    return BulkChatsResult(list: await _refresh(), failed: failed);
+    account.require('the last chat was changed');
+    final list = await _refresh();
+    account.require('the list was read');
+    return BulkChatsResult(list: list, failed: failed);
   }
 
   /// Every message on every branch, for the overview, from the

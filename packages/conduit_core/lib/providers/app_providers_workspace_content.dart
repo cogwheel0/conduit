@@ -643,6 +643,9 @@ class Folders extends _$Folders {
     if (account.isCurrent) _showWithoutFolders(subtree);
     final locks = ref.read(chatLocksProvider);
     await account.store((db) async {
+      // Before the first write: a late copy of a chat or of the folder list
+      // can land between any two.
+      db.foldersDao.noteDeletedHere(subtree);
       for (final folderId in subtree) {
         if (!account.mayStore) return;
         await db.foldersDao.hardDelete(folderId);
