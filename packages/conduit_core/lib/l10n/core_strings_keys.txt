@@ -208,6 +208,7 @@ chatDataControlsForbidden
 # answer's stored error and a queue's refusal (services/file_refusal.dart).
 attachmentLabel
 fileRefusalImagesNotTaken
+fileRefusalModelReadsNoImages
 fileRefusalPdfNotTaken
 fileRefusalTooManyImages
 fileRefusalTooManyFiles
@@ -221,5 +222,6 @@ fileRefusalUnpacksTooLarge
 fileRefusalNotUtf8
 fileRefusalFileLocked
 fileRefusalTooMuchText
+fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
 fileRefusalNotRegenerated

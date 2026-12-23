@@ -10,14 +10,15 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     required int maxImages,
     required UploadAttempt inflight,
   }) async {
+    final shownName = directShownFileName(fileName);
     if (!isImage) {
       final isOpenRouterPdf =
           selectedModelSupportsOpenRouterPdf &&
           isDirectOpenRouterPdfFileNameSupported(fileName);
       if (!isOpenRouterPdf &&
           !isDirectLocalDocumentFileNameSupported(fileName)) {
-        throw const DirectChatInputException(
-          'Direct chats support local UTF-8 text and DOCX documents.',
+        throw DirectFileRefusedException(
+          FileRefusal(FileRefusalReason.fileUnsupported, name: shownName),
         );
       }
       final attachments = _ref.read(attachedFilesProvider);
@@ -29,16 +30,23 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
         filePath,
       };
       if (documentPaths.length > kDirectMaxLocalDocuments) {
-        throw const DirectChatInputException(
-          'Direct chats support up to 4 local documents per message.',
+        throw const DirectFileRefusedException(
+          FileRefusal(
+            FileRefusalReason.tooManyFiles,
+            limit: kDirectMaxLocalDocuments,
+          ),
         );
       }
       final file = File(filePath);
       final stat = await file.stat();
       _throwIfOperationNotActive(filePath, inflight);
       if (stat.size > kDirectMaxLocalDocumentBytes) {
-        throw const DirectChatInputException(
-          'This document exceeds the Direct local-document size limit.',
+        throw DirectFileRefusedException(
+          FileRefusal.over(
+            FileRefusalReason.fileTooLarge,
+            kDirectMaxLocalDocumentBytes,
+            name: shownName,
+          ),
         );
       }
       if (isOpenRouterPdf) {
@@ -55,8 +63,11 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
           aggregatePdfBytes += bytes;
           _throwIfOperationNotActive(filePath, inflight);
           if (aggregatePdfBytes > _kDirectMaxAggregatePdfBytes) {
-            throw const DirectChatInputException(
-              'The attached PDFs exceed the Direct attachment size limit.',
+            throw DirectFileRefusedException(
+              FileRefusal.over(
+                FileRefusalReason.tooLargeTogether,
+                _kDirectMaxAggregatePdfBytes,
+              ),
             );
           }
         }
@@ -75,8 +86,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     }
 
     if (!selectedModelSupportsImages) {
-      throw const DirectChatInputException(
-        'This direct model does not support image attachments.',
+      throw const DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.modelReadsNoImages),
       );
     }
 
@@ -89,9 +100,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     };
     final imagePaths = <String>{...imagesByPath.keys, filePath};
     if (imagePaths.length > maxImages) {
-      throw DirectChatInputException(
-        'Direct chats support up to $maxImages '
-        '${maxImages == 1 ? 'image' : 'images'} per message.',
+      throw DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.tooManyImages, limit: maxImages),
       );
     }
 
@@ -106,10 +116,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
               ? attachment!.fileId
               : null);
       final bytes = preparedDataUrl != null
-          ? decodedImageByteLength(
-              preparedDataUrl,
-              maxDecodedBytes: kDirectMaxDecodedImageBytes - settledImageBytes,
-            )
+          ? decodedImageByteLength(preparedDataUrl)
           : await File(path).length();
       _throwIfOperationNotActive(filePath, inflight);
       if (preparedDataUrl == null &&
@@ -120,9 +127,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       }
       settledImageBytes += bytes;
       if (settledImageBytes > kDirectMaxDecodedImageBytes) {
-        throw const DirectChatInputException(
-          'Direct chat images must be 20 MB or less in total.',
-        );
+        throw _directImagesTooLarge(imagePaths.length == 1 ? shownName : null);
       }
     }
     final inline = await _inlineImageSource(
@@ -132,12 +137,9 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       settledBytes: settledImageBytes,
       shrinkable: shrinkable,
       inflight: inflight,
+      tooLarge: (byItself) =>
+          _directImagesTooLarge(byItself ? shownName : null),
     );
-    if (inline == null) {
-      throw const DirectChatInputException(
-        'Direct chat images must be 20 MB or less in total.',
-      );
-    }
     final (path: source, otherBytes: otherImageBytes) = inline;
 
     final String? dataUrl;
@@ -148,8 +150,8 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     }
     _throwIfOperationNotActive(filePath, inflight);
     if (dataUrl == null) {
-      throw const DirectChatInputException(
-        'The selected image could not be prepared for this direct model.',
+      throw DirectFileRefusedException(
+        FileRefusal(FileRefusalReason.fileUnreadable, name: shownName),
       );
     }
     final decodedBytes = validatePreparedDirectImageDataUrl(
@@ -478,12 +480,10 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
       settledBytes: settledImageBytes,
       shrinkable: shrinkable,
       inflight: inflight,
-    );
-    if (inline == null) {
-      throw desktop || imagePaths.length == 1
+      tooLarge: (byItself) => byItself
           ? hermesImagesTooLarge(maxEach, name: fileName)
-          : hermesImagesTooLarge(maxTotal);
-    }
+          : hermesImagesTooLarge(maxTotal),
+    );
     final (path: source, otherBytes: otherImageBytes) = inline;
 
     final String? dataUrl;
@@ -558,10 +558,10 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
   }
 
   /// The file the image at [filePath], named [fileName], goes inline from,
-  /// and what the message's other images count beside it; null when it does
-  /// not fit in [limit]. Hermes and Direct measure an image before encoding
-  /// it, and a PNG is kept as picked, so a large screenshot meets their limit
-  /// here.
+  /// and what the message's other images count beside it. Throws [tooLarge]
+  /// when it does not fit in [limit], told whether it is over by itself.
+  /// Hermes and Direct measure an image before encoding it, and a PNG is kept
+  /// as picked, so a large screenshot meets their limit here.
   ///
   /// The others count [settledBytes], and each of [shrinkable], not
   /// prepared yet, its file. The image goes as it is when it fits beside
@@ -570,13 +570,14 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
   /// its file and a JPEG of it, which its own preparation will choose in
   /// turn, and this image goes as the smaller of its own two if that fits.
   /// The caller removes a JPEG made here once it is encoded.
-  Future<({String path, int otherBytes})?> _inlineImageSource(
+  Future<({String path, int otherBytes})> _inlineImageSource(
     String filePath, {
     required String fileName,
     required int limit,
     required int settledBytes,
     required List<({String path, int bytes})> shrinkable,
     required UploadAttempt inflight,
+    required Exception Function(bool byItself) tooLarge,
     int? perImage,
   }) async {
     int room(int otherBytes) => math.min(limit - otherBytes, perImage ?? limit);
@@ -610,7 +611,7 @@ extension _AttachmentPreparation on MediaUploadCoordinator {
     if (bytes > room(otherBytes) || !_isOperationActive(filePath, inflight)) {
       if (converted != null) await cleanupTerminalAttachmentFile(converted);
       _throwIfOperationNotActive(filePath, inflight);
-      return null;
+      throw tooLarge(bytes > room(0));
     }
     if (!useConversion && converted != null) {
       await cleanupTerminalAttachmentFile(converted);

@@ -87,6 +87,17 @@ ComposerAttachmentKinds composerAttachmentKinds(
   );
 }
 
+/// [ComposerAttachmentKinds.image] for a [model] not selected yet, once a
+/// Hermes server has said what it takes.
+Future<bool> modelTakesPictures(
+  ComposerAvailabilityRead read,
+  Model model,
+) async {
+  if (isLibreChatModel(model)) return true;
+  if (!isHermesModel(model)) return modelTakesImages(read, model);
+  return (await read(hermesCapabilitiesProvider.future)).inputImages;
+}
+
 /// Whether the Hermes connection in use takes files that a host holds
 /// itself (the desktop's, which never go to Open WebUI): a Desktop Gateway
 /// that stages uploads, once it has said so, and while it is asked again

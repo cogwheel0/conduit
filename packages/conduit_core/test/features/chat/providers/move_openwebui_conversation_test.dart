@@ -197,6 +197,16 @@ void main() {
     expect(await stored(), 'folder-sky');
   });
 
+  test('a chat moved into a folder deleted here before the answer came is '
+      'stored in none', () async {
+    await store('folder-sea');
+    api.moved = () => db.foldersDao.noteDeletedHere({'folder-sky'});
+
+    await moveOpenWebUiConversation(container, id, 'folder-sky');
+
+    expect(await stored(), isNull);
+  });
+
   test('a folder the server chose is no move made here: a pull under way '
       'stores the one it read', () async {
     await store('folder-sea');

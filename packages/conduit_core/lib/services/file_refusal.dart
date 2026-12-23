@@ -8,6 +8,9 @@ enum FileRefusalReason {
   /// The Hermes server reads no images.
   imagesNotTaken,
 
+  /// The Direct model reads no images.
+  modelReadsNoImages,
+
   /// The Hermes server reads no PDFs.
   pdfNotTaken,
 
@@ -46,6 +49,10 @@ enum FileRefusalReason {
 
   /// They hold more text than a message takes.
   tooMuchText,
+
+  /// The chat's earlier messages have more PDFs, or more text in them, than
+  /// goes along.
+  tooMuchChatPdfText,
 
   /// Files Hermes was not given here: on another server, or attached for
   /// another connection.
@@ -100,14 +107,16 @@ FileRefusal? fileRefusalOf(Object error) =>
 
 /// [refusal] in English, for what has room for text alone: an answer's stored
 /// error, which Open WebUI's own pages show too, and a queue told over the
-/// protocol beside its
-/// code. A UI words a refusal itself, in the app's language.
+/// protocol, beside its code. A UI words a refusal itself, in the app's
+/// language.
 String fileRefusalStoredText(FileRefusal refusal) {
   final words = CoreStrings.of('en');
   final name = refusal.name ?? words.attachmentLabel;
   final limit = refusal.limit ?? 0;
   return switch (refusal.reason) {
     FileRefusalReason.imagesNotTaken => words.fileRefusalImagesNotTaken,
+    FileRefusalReason.modelReadsNoImages =>
+      words.fileRefusalModelReadsNoImages,
     FileRefusalReason.pdfNotTaken => words.fileRefusalPdfNotTaken,
     FileRefusalReason.tooManyImages => words.fileRefusalTooManyImages(limit),
     FileRefusalReason.tooManyFiles => words.fileRefusalTooManyFiles(limit),
@@ -132,20 +141,67 @@ String fileRefusalStoredText(FileRefusal refusal) {
     FileRefusalReason.notUtf8 => words.fileRefusalNotUtf8(name),
     FileRefusalReason.fileLocked => words.fileRefusalFileLocked(name),
     FileRefusalReason.tooMuchText => words.fileRefusalTooMuchText,
+    FileRefusalReason.tooMuchChatPdfText => words.fileRefusalTooMuchChatPdfText,
     FileRefusalReason.attachedElsewhere => words.fileRefusalAttachedElsewhere,
     FileRefusalReason.notRegenerated => words.fileRefusalNotRegenerated,
   };
 }
 
-/// The reason a stored error is [fileRefusalStoredText] of, for the two an
-/// answer can end with; null for any other text.
-FileRefusalReason? fileRefusalOfStoredText(String? text) {
-  final stored = text?.trim();
-  for (final reason in const [
-    FileRefusalReason.attachedElsewhere,
-    FileRefusalReason.notRegenerated,
-  ]) {
-    if (stored == fileRefusalStoredText(FileRefusal(reason))) return reason;
+/// The refusal a stored error is [fileRefusalStoredText] of, with the values
+/// its sentence names; null for any other text.
+FileRefusal? fileRefusalOfStoredText(String? text) {
+  final stored = text?.trim() ?? '';
+  if (stored.isEmpty) return null;
+  for (final (refusal, pattern) in _storedPatterns) {
+    final match = pattern.firstMatch(stored);
+    if (match == null) continue;
+    return FileRefusal(
+      refusal.reason,
+      name: refusal.name == null ? null : _namedIn(match),
+      limit: refusal.limit == null
+          ? null
+          : match.groupNames.contains('limit')
+          ? int.parse(match.namedGroup('limit')!)
+          : 1,
+    );
   }
   return null;
 }
+
+/// The file's name in a sentence; null for the word that stands for none.
+String? _namedIn(RegExpMatch match) {
+  final name = match.namedGroup('name');
+  return name == CoreStrings.of('en').attachmentLabel ? null : name;
+}
+
+/// Each sentence [fileRefusalStoredText] makes, as the pattern of it. The text
+/// matched may be a server's, so a number no limit has is no match.
+final List<(FileRefusal, RegExp)> _storedPatterns = () {
+  const name = '\u0001';
+  const limit = 987654;
+  return [
+    for (final reason in FileRefusalReason.values)
+      for (final number in [
+        limit,
+        // One of something is worded apart, with no number to read.
+        if (reason == FileRefusalReason.tooManyImages ||
+            reason == FileRefusalReason.tooManyFiles)
+          1,
+      ])
+        () {
+          final sentence = fileRefusalStoredText(
+            FileRefusal(reason, name: name, limit: number),
+          );
+          return (
+            FileRefusal(
+              reason,
+              name: sentence.contains(name) ? name : null,
+              limit: sentence.contains('$number') ? number : null,
+            ),
+            RegExp(
+              '^${RegExp.escape(sentence).replaceFirst(name, '(?<name>.+)').replaceFirst('$limit', r'(?<limit>\d{1,9})')}\$',
+            ),
+          );
+        }(),
+  ];
+}();
