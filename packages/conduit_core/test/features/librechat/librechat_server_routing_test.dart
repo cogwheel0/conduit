@@ -430,6 +430,85 @@ void main() {
     check(route(container)).isA<TailscaleDirectRoute>();
   });
 
+  test('a change keeps the accounts it could not read as they are stored, '
+      'and one on the server follows it', () async {
+    const tide = 'http://tide.internal.lan';
+    Map<String, Object?> unread(String id, String url, String routing) => {
+      'id': 'librechat:$id',
+      'server': {'baseUrl': url, 'tailscaleRouting': routing},
+      'fromAnotherVersion': true,
+    };
+    final secure = InMemorySecureKeyValueStore();
+    final container = await run(
+      [_account('wren')],
+      secure: secure,
+      unreadable: [
+        unread('finch', _reef, 'always'),
+        unread('tern', tide, 'always'),
+      ],
+    );
+
+    check(await save(container, ServerTailscaleRouting.auto))
+        .equals(LibreChatRoutingOutcome.saved);
+
+    final raw = await secure.read(key: LibreChatRegistryStore.key);
+    check((jsonDecode(raw!) as Map)['accounts'] as List).deepEquals([
+      _account('wren', routing: ServerTailscaleRouting.auto).toJson(),
+      unread('finch', _reef, 'auto'),
+      unread('tern', tide, 'always'),
+    ]);
+    check(route(container)).isA<TailscaleDirectRoute>();
+    check(TailscaleRouter.instance.decide(Uri.parse(tide)))
+        .isA<TailscaleRefusedRoute>();
+  });
+
+  for (final (name, from, to, sibling, always, asks) in const [
+    ('to Always', 'auto', 'always', 'auto', false, true),
+    ('to Automatic beside one set to Always', 'never', 'auto', 'never', true,
+      true),
+    ('to Automatic beside one set to Always, of one that is on Tailscale',
+      'never', 'auto', 'auto', true, false),
+    ('to Direct only', 'auto', 'never', 'auto', false, false),
+  ]) {
+    test('changing one server $name ${asks ? 'asks about' : 'leaves alone'} '
+        'a reply of another at its host and port', () async {
+      ServerTailscaleRouting at(String value) =>
+          ServerTailscaleRouting.fromStorage(value);
+      final finch = _account('finch', url: '$_reef/b', routing: at(sibling));
+      final stopped = <Set<String>>[];
+      final container = await run(
+        [
+          _account('wren', url: '$_reef/a', routing: at(from)),
+          finch,
+          if (always) _account('tern', url: '$_reef/c'),
+        ],
+        replyingOn: finch.id,
+        onStop: (ids) => stopped.add(ids.toSet()),
+      );
+      TailscaleRouter.instance.updateState(
+        config: const TailscaleConfig(enabled: true),
+        status: TailscaleStatus(
+          state: TailscaleConnectionState.connected,
+          proxyPort: dials.server.port,
+          proxyUsername: 'user',
+          proxyPassword: 'secret',
+          proxyTailnetUsername: 'tailnet',
+        ),
+      );
+      container.read(tailscaleServerOverridesSyncProvider);
+
+      check(await save(container, at(to))).equals(
+        asks
+            ? LibreChatRoutingOutcome.replyRunning
+            : LibreChatRoutingOutcome.saved,
+      );
+      if (!asks) return;
+      check(await save(container, at(to), stopReplies: true))
+          .equals(LibreChatRoutingOutcome.saved);
+      check(stopped.expand((it) => it).toSet()).deepEquals({wren, finch.id});
+    });
+  }
+
   for (final (name, begins, stopReplies, outcome) in [
     ('the editor is left', false, false, LibreChatRoutingOutcome.left),
     ('the editor is left', false, true, LibreChatRoutingOutcome.left),

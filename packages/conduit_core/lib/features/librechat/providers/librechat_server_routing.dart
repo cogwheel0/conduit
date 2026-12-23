@@ -8,8 +8,12 @@ import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart'
     show routerOnceLibreChatSaved;
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleRouterProvider;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show alwaysRefusalIn;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
 
 /// What changing how a LibreChat server is reached came to.
 enum LibreChatRoutingOutcome {
@@ -39,11 +43,12 @@ enum LibreChatRoutingOutcome {
 /// The check goes the way the server is reached once saved; everything else
 /// keeps the saved routing until then. A server set to Always that Tailscale
 /// cannot reach now fails with its refusal. The session is made anew over
-/// the new route, ending a reply still arriving: with [stopReplies], once the
-/// user has agreed to that, every reply there as this writes is stopped, one
-/// begun since too; without, none is and nothing is saved
-/// ([LibreChatRoutingOutcome.replyRunning]). An editor left before the write
-/// begins saves nothing ([stillWanted]).
+/// the new route, ending a reply still arriving, and one of another server
+/// at its host and port when the router ends that connection too: with
+/// [stopReplies], once the user has agreed to that, each such reply as this
+/// writes is stopped, one begun since too; without, none is and nothing is
+/// saved ([LibreChatRoutingOutcome.replyRunning]). An editor left before the
+/// write begins saves nothing ([stillWanted]).
 Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   ProviderContainer container, {
   required String accountId,
@@ -61,14 +66,15 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
     return LibreChatRoutingOutcome.saved;
   }
   final server = saved.withRouting(routing);
+  TailscaleRouter onceSaved() => routerOnceLibreChatSaved(
+    container.read,
+    baseUrl: server.baseUrl,
+    routing: routing,
+  );
   switch (await probeLibreChatServer(
     server,
     adapter: container.read(libreChatHttpAdapterProvider),
-    routerFor: () => routerOnceLibreChatSaved(
-      container.read,
-      baseUrl: server.baseUrl,
-      routing: routing,
-    ),
+    routerFor: onceSaved,
   )) {
     case LibreChatProbeFound():
       break;
@@ -81,9 +87,19 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   final now = container.read(libreChatRegistryProvider).value ?? registry;
   var outcome = LibreChatRoutingOutcome.saved;
   bool mayWrite(LibreChatRegistry current) {
+    final router = container.read(tailscaleRouterProvider);
+    final next = onceSaved();
+    // Another server at this host and port loses its connection too when the
+    // router ends every direct one there.
     final affected = [
       for (final account in current.accounts)
-        if (account.server.baseUrl == server.baseUrl) account.id,
+        if (account.server.baseUrl == server.baseUrl ||
+            router.endsConnectionsOf(
+              Uri.parse(account.server.baseUrl),
+              account.server.tailscaleRouting,
+              next: next,
+            ))
+          account.id,
     ];
     if (current.byId(accountId)?.server.baseUrl != server.baseUrl) {
       outcome = LibreChatRoutingOutcome.accountGone;

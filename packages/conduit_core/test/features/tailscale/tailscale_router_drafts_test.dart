@@ -181,6 +181,22 @@ void main() {
     }
   });
 
+  // `100.64.1.2..` is a name, whose key reads as the address.
+  test('an address let go of no longer counts as one for a name with its '
+      'key', () {
+    List<String> refused(TailscaleRouter router) {
+      router.setServerOverrides(const [
+        (url: 'https://100.64.1.2..', routing: ServerTailscaleRouting.never),
+      ]);
+      return router.webViewRefusedProxiedDomains();
+    }
+
+    final router = notReady();
+    router.holdDraft('https://100.64.1.2', ServerTailscaleRouting.never)();
+    router.holdDraft('https://100.64.1.2', ServerTailscaleRouting.auto);
+    check(refused(router)).deepEquals(refused(notReady()));
+  });
+
   group('waiting for the saved servers', () {
     test('ends at once when they are read', () {
       fakeAsync((time) {

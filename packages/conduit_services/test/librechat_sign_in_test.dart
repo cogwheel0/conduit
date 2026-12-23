@@ -410,6 +410,37 @@ void main() {
       );
     });
 
+    test('librechat.probe goes by the routing picked for a new server',
+        () async {
+      // No fake in between: the real client asks the router.
+      final real = ProviderContainer(
+        parent: bench.container,
+        overrides: [libreChatHttpAdapterProvider.overrideWithValue(null)],
+      );
+      addTearDown(real.dispose);
+      final service = LibreChatService(
+        real,
+        events: EventBus(),
+        accounts: bench.accounts,
+      );
+      addTearDown(real.read(tailscaleRouterProvider).reset);
+      real.read(tailscaleRouterProvider).updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      );
+      // Nothing listens there, should it be asked.
+      const url = 'http://127.0.0.1:1';
+      Future<LibreChatProbeResult> probe(String routing) =>
+          withTailscaleRefusals(
+            () => service.probe(
+              LibreChatProbe(url: url, tailscaleRouting: routing),
+            ),
+          );
+
+      await expectLater(probe('always'), saysWhy());
+      expect((await probe('auto')).outcome, LibreChatProbeOutcome.unreachable);
+    });
+
     test('librechat.signIn says why', () async {
       final signIn = LibreChatSignIn(
         url: bench.fake.baseUrl,

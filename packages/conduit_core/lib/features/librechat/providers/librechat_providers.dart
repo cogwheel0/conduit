@@ -111,12 +111,13 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   }
 
   Future<LibreChatRegistry> _update(
-    LibreChatRegistry? Function(LibreChatRegistry current) change,
-  ) async {
+    LibreChatRegistry? Function(LibreChatRegistry current) change, {
+    Object? Function(Object? stored)? keepUnread,
+  }) async {
     if (_appDataClearBlocked) {
       throw StateError('LibreChat accounts are being cleared.');
     }
-    final next = await _store.update(change);
+    final next = await _store.update(change, keepUnread: keepUnread);
     if (!_appDataClearBlocked) state = AsyncData(next);
     return next;
   }
@@ -159,7 +160,8 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
 
   /// Reaches the server at [baseUrl] by [routing] from now on, unless
   /// [mayWrite], asked just before this writes and given the accounts it
-  /// changes, says no: then nothing is written.
+  /// changes, says no: then nothing is written. An account that could not be
+  /// read stays stored as it is, and follows when it is on that server.
   Future<void> setRouting(
     String baseUrl,
     ServerTailscaleRouting routing, {
@@ -168,6 +170,15 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
     (current) => (mayWrite?.call(current) ?? true)
         ? current.withRouting(baseUrl, routing)
         : null,
+    keepUnread: (stored) => switch (stored) {
+      {'server': final Map<Object?, Object?> server}
+          when server['baseUrl'] == baseUrl =>
+        {
+          ...stored,
+          'server': {...server, 'tailscaleRouting': routing.storageValue},
+        },
+      _ => stored,
+    },
   );
 
   /// Makes [accountId] the LibreChat account in use. Taking up another

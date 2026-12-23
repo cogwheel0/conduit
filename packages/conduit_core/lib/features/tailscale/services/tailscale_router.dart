@@ -254,7 +254,7 @@ final class TailscaleRouter {
     )
     .._drafts.addAll(_drafts)
     .._directDrafts.addAll(_directDrafts)
-    .._draftAddresses.addAll(_draftAddresses);
+    .._directDraftAddresses.addAll(_directDraftAddresses);
 
   /// The saved servers' entries, as [setServerOverrides] last gave them.
   List<({String url, ServerTailscaleRouting routing})> _saved = const [];
@@ -268,8 +268,8 @@ final class TailscaleRouter {
   /// [heldBackDirectHosts]).
   final Map<Object, String> _directDrafts = {};
 
-  /// Those of the drafts' hosts that are addresses, as [_addressHosts].
-  final Set<String> _draftAddresses = {};
+  /// Those of [_directDrafts] whose host is an address, as [_addressHosts].
+  final Map<Object, String> _directDraftAddresses = {};
 
   /// Whether a server saved at [url] can be routed: it names a host, read
   /// as [setServerOverrides] reads it, which drops one that names none.
@@ -291,9 +291,6 @@ final class TailscaleRouter {
   void Function() holdDraft(String url, ServerTailscaleRouting routing) {
     final uri = _parseServerUri(url);
     if (uri == null || uri.host.isEmpty) return () {};
-    if (tailscaleHostAddressBytes(uri.host) != null) {
-      _draftAddresses.add(tailscaleHostKey(uri.host));
-    }
     final drafts = switch (routing) {
       ServerTailscaleRouting.always => _drafts,
       ServerTailscaleRouting.never => _directDrafts,
@@ -301,10 +298,16 @@ final class TailscaleRouter {
     };
     if (drafts == null) return () {};
     final hold = Object();
-    drafts[hold] = tailscaleHostKey(uri.host);
+    final host = tailscaleHostKey(uri.host);
+    drafts[hold] = host;
+    if (routing == ServerTailscaleRouting.never &&
+        tailscaleHostAddressBytes(uri.host) != null) {
+      _directDraftAddresses[hold] = host;
+    }
     _tellHosts();
     return () {
       drafts.remove(hold);
+      _directDraftAddresses.remove(hold);
       _tellHosts();
     };
   }
@@ -427,14 +430,29 @@ final class TailscaleRouter {
     // Always, or when one there may not go direct any more: another server's
     // starts again, and none goes on that must not.
     for (final (connection, :wasAlways, :ways) in direct) {
-      if (_isAlways(connection.uri) &&
-          (!wasAlways || _directWays(connection.uri) < ways)) {
+      if (_endsDirect(connection.uri, wasAlways: wasAlways, ways: ways)) {
         connection.end();
       }
     }
     _tellHosts();
     _changes.add(null);
   }
+
+  /// Whether the direct connections to [uri]'s address end now that this is
+  /// what is saved, given what it was before.
+  bool _endsDirect(Uri uri, {required bool wasAlways, required int ways}) =>
+      _isAlways(uri) && (!wasAlways || _directWays(uri) < ways);
+
+  /// Whether saving what [next] counts as saved ([withSaved]) ends the
+  /// connections of a server at [uri] set to [routing] now: every direct one
+  /// at its address may go with another server's there.
+  bool endsConnectionsOf(
+    Uri uri,
+    ServerTailscaleRouting routing, {
+    required TailscaleRouter next,
+  }) =>
+      (routing == ServerTailscaleRouting.never || !_isAlways(uri)) &&
+      next._endsDirect(uri, wasAlways: _isAlways(uri), ways: _directWays(uri));
 
   /// Clears runtime state and overrides (for tests and sign-out).
   void reset() {
@@ -451,7 +469,7 @@ final class TailscaleRouter {
     _saved = const [];
     _drafts.clear();
     _directDrafts.clear();
-    _draftAddresses.clear();
+    _directDraftAddresses.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
     _routes.clear();
@@ -818,7 +836,8 @@ final class TailscaleRouter {
           kTailscaleAddressRanges,
           directOnlyHosts.where(
             (host) =>
-                _addressHosts.contains(host) || _draftAddresses.contains(host),
+                _addressHosts.contains(host) ||
+                _directDraftAddresses.containsValue(host),
           ),
         ),
     ];
