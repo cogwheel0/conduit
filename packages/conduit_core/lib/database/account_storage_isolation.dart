@@ -230,7 +230,13 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     }
 
     void look() {
-      if (ref.read(appDatabaseProvider) != null) {
+      final bool open;
+      try {
+        open = ref.read(appDatabaseProvider) != null;
+      } catch (_) {
+        return decide(false);
+      }
+      if (open) {
         decide(true);
       } else if (ref.read(openWebUiDatabaseAccessProvider) ==
           OpenWebUiDatabaseAccessPhase.closed) {
@@ -239,7 +245,11 @@ class OpenWebUiAccountStorageIsolation extends Notifier<void> {
     }
 
     final watched = [
-      ref.listen(appDatabaseProvider, (_, _) => look()),
+      ref.listen(
+        appDatabaseProvider,
+        (_, _) => look(),
+        onError: (_, _) => decide(false),
+      ),
       ref.listen(openWebUiDatabaseAccessProvider, (_, _) => look()),
       ref.listen(openWebUiAuthSessionEpochProvider, (_, _) => decide(null)),
     ];

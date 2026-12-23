@@ -9,6 +9,8 @@ import 'package:conduit_core/database/database_provider.dart'
         appDatabaseProvider,
         databaseManagerProvider,
         openWebUiDatabasePurgeProvider;
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/sync_triggers.dart';
@@ -162,6 +164,37 @@ void main() {
     cleared.complete();
 
     await expectLater(sent, throwsA(isA<RpcError>()));
+    expect(owui.chats.completions, isEmpty);
+  });
+
+  // `closed`, as wherever the app has another chat open: what sent it lets go
+  // of the message's row with the chat.
+  test('a message goes nowhere once the app opens another chat', () async {
+    final sent = send();
+    await pumpEventQueue();
+    app
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(
+            Conversation(
+              id: 'local:chat-egret',
+              title: 'Egrets',
+              createdAt: DateTime(2026),
+              updatedAt: DateTime(2026),
+            ),
+            ChatStorageKind.directLocal,
+          ),
+        );
+    cleared.complete();
+
+    await expectLater(
+      sent,
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+            .having((e) => e.args['reason'], 'reason', 'closed'),
+      ),
+    );
     expect(owui.chats.completions, isEmpty);
   });
 

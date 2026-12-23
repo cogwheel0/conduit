@@ -56,9 +56,16 @@ final _storeProvider = NotifierProvider<_Store, AppDatabase?>(_Store.new);
 
 final class _Store extends Notifier<AppDatabase?> {
   @override
-  AppDatabase? build() => null;
+  AppDatabase? build() => _failed ? throw StateError('not a database') : null;
+
+  bool _failed = false;
 
   void open(AppDatabase store) => state = store;
+
+  void fail() {
+    _failed = true;
+    ref.invalidateSelf();
+  }
 }
 
 /// The client for the account's address, a new one for another address.
@@ -629,6 +636,8 @@ void main() {
       container
         ..read(openWebUiAuthSessionEpochProvider)
         ..read(openWebUiAccountStorageIsolationProvider)
+        // As the composer does: unheard, the switch falls back.
+        ..listen(temporaryChatEnabledProvider, (_, _) {})
         ..listen(chatMessagesProvider, (_, _) {});
       await pumpEventQueue();
       return container;
@@ -665,6 +674,10 @@ void main() {
             .set(const Model(id: 'other-model', name: 'Other model')),
       ),
       (
+        'Temporary is switched',
+        (c) => c.read(temporaryChatEnabledProvider.notifier).set(true),
+      ),
+      (
         'a folder is opened',
         (c) => c.read(pendingFolderIdProvider.notifier).set('folder-1'),
       ),
@@ -684,6 +697,37 @@ void main() {
         opens(container);
         await refused;
         check(await store.select(store.outboxOps).get()).isEmpty();
+      });
+    }
+
+    test(
+      'asked for as a temporary one is not kept once Temporary is off',
+      () async {
+        final container = await signingIn();
+        container.read(temporaryChatEnabledProvider.notifier).set(true);
+        final refused = check(durableSend(container, 'Any herons?', null))
+            .throws<ChatSendNotSent>();
+        await pumpEventQueue();
+        container.read(temporaryChatEnabledProvider.notifier).set(false);
+        opens(container);
+        await refused;
+        check(await store.select(store.chats).get()).isEmpty();
+        check(await store.select(store.outboxOps).get()).isEmpty();
+      },
+    );
+
+    for (final during in [false, true]) {
+      test('is refused when opening it throws'
+          '${during ? ' during the wait' : ''}', () async {
+        final container = await signingIn();
+        void fail() => container.read(_storeProvider.notifier).fail();
+        if (!during) fail();
+        final refused = check(durableSend(container, 'Any herons?', null))
+            .throws<ChatBackendNotReadyException>();
+        await pumpEventQueue();
+        if (during) fail();
+        await refused;
+        check(container.read(chatMessagesProvider)).isEmpty();
       });
     }
 
@@ -736,8 +780,14 @@ void main() {
               .read(openWebUiCertifiedDatabaseServerProvider.notifier)
               .set('server');
         }
-        return accountStoreForTurn(container, model, temporary: temporary) !=
-            null;
+        final wait = accountStoreForTurn(
+          container,
+          model,
+          temporary: temporary,
+        );
+        opens(container);
+        await wait;
+        return wait != null;
       }
 
       const chat = _openWebUiModel;

@@ -213,8 +213,9 @@ const Duration kAccountStoreOpening = Duration(seconds: 10);
 /// ([_belongsToAccount]) or the account is ready, so that it goes on at once.
 ///
 /// Afterwards the turn is still what was asked for: the same account at the
-/// same address, for one in the app's [openChat] that chat and its folder too,
-/// and for one on the model the app [shows] that as well. Throws
+/// same address, for one in the app's [openChat] that chat, its folder and
+/// whether it is temporary too, and for one on the model the app [shows] that
+/// as well. Throws
 /// [ChatSendNotSent] otherwise, and when the store takes too long; and
 /// [ChatBackendNotReadyException] when it could not be opened. A new Direct
 /// chat is kept on this device then.
@@ -244,6 +245,7 @@ Future<void>? accountStoreForTurn(
     if (openChat) ...[
       (ref.read(activeConversationProvider) as Conversation?)?.id,
       ref.read(pendingFolderIdProvider),
+      _isTemporary(ref, conversation, temporary),
     ],
     if (shows) (ref.read(selectedModelProvider) as Model?)?.id,
   ];

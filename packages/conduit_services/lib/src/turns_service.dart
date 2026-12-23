@@ -5391,13 +5391,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // A send for the app's open chat takes it only while it is the chat the
     // send was asked for: the app may have opened another during the
     // request's waits, whatever still answers in the one it left.
-    if (openChat && chatId != _appChatId()) {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: <String, String>{'reason': 'closed'},
-        debugMessage: 'the app has another chat open',
-      );
-    }
+    if (openChat) _requireAppChat(chatId);
     // A scope still busy in the chat (a send on its way, an answer told)
     // keeps the chat's requests until it is done, whether or not the app has
     // since opened the chat: one chat, one turn at a time.
@@ -6253,6 +6247,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
+  /// Refuses a send for the app's open chat once that is not [chatId].
+  void _requireAppChat(String? chatId) {
+    if (chatId == _appChatId()) return;
+    throw const RpcError(
+      code: ConduitErrorCodes.conflict,
+      args: <String, String>{'reason': 'closed'},
+      debugMessage: 'the app has another chat open',
+    );
+  }
+
   /// Waits for the account's store before a session takes [request]'s new chat
   /// on [model] ([accountStoreForTurn]): made without it, the chat would change
   /// its id under the session.
@@ -6274,6 +6278,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       throw _openWebUiSignedOut;
     } on ChatSendNotSent {
       account.require('its store was open');
+      if (request.openChat) _requireAppChat(request.chatId);
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{'reason': 'changed'},
