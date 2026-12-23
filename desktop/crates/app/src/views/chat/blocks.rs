@@ -290,10 +290,7 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
             }
             super::hermes_blocks::changed_files_title(files.len(), l10n)
         }
-        MessageBlockKind::Files => block
-            .files
-            .as_deref()
-            .unwrap_or_default()
+        MessageBlockKind::Files => crate::stores::chat::drawn_files(block)
             .iter()
             .map(|f| f.name.trim().to_string())
             .filter(|n| !n.is_empty())
@@ -1576,7 +1573,7 @@ impl AssistantRow {
                     .into_any_element()
             }
             MessageBlockKind::Files => {
-                let files = block.files.clone().unwrap_or_default();
+                let files = crate::stores::chat::drawn_files(block);
                 if files.is_empty() {
                     return None;
                 }

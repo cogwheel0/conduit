@@ -145,19 +145,22 @@ final class TerminalsService {
   });
 
   /// The servers usable in [scopeId]: a chat, or the page with none. One
-  /// made per model is used for the chat's model (the page's: New Chat's).
-  Future<List<TerminalServerInfo>> _available(String scopeId) async {
+  /// made per model is used for [modelId], else for the chat's model (the
+  /// page's: New Chat's).
+  Future<List<TerminalServerInfo>> _available(
+    String scopeId, {
+    String? modelId,
+  }) async {
     final scope = _scope(scopeId);
     return [
-      for (final server in await _forModel(await _chatServers(), scope))
+      for (final server in await withTerminalModel(
+        await _chatServers(),
+        modelId == null ? _modelFor : (_) async => modelId,
+        scope,
+      ))
         if (server.isAvailableForChatScope(scope)) server,
     ];
   }
-
-  Future<List<TerminalServerInfo>> _forModel(
-    List<TerminalServerInfo> servers,
-    String scope,
-  ) => withTerminalModel(servers, _modelFor, scope);
 
   /// Every server the account's chats may use, for the window's page and
   /// composer. One made per model goes with New Chat's model; while New Chat
@@ -239,9 +242,10 @@ final class TerminalsService {
   Future<TerminalAttached> attach(TerminalAttach request) async {
     final session = _session();
     final scope = _scope(request.scopeId);
-    final server = (await _available(request.scopeId))
-        .where((s) => s.selectionId == request.serverId)
-        .firstOrNull;
+    final server = (await _available(
+      request.scopeId,
+      modelId: request.modelId,
+    )).where((s) => s.selectionId == request.serverId).firstOrNull;
     _requireSession(session);
     if (server == null) {
       throw RpcError(

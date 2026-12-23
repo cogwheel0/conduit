@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-da4d7dd37220"
+public let protocolVersion = "wire-ba466f56c68d"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14064,6 +14064,10 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
   /// `collection`, the core's `LibraryAttachmentKind`) rather than a
   /// file: its [name] alone, with no [id] and nothing to open.
   public var libraryKind: String?
+  /// A terminal's file the model showed: nothing is loaded for it until
+  /// it is opened, a picture included. Such an entry has no [id], as no
+  /// `/files` route holds it.
+  public var terminal: ChatFileTerminalDto?
 
   public init(
     id: String? = nil,
@@ -14071,7 +14075,8 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     image: Bool = false,
     contentType: String? = nil,
     dataUrl: String? = nil,
-    libraryKind: String? = nil
+    libraryKind: String? = nil,
+    terminal: ChatFileTerminalDto? = nil
   ) {
     self.id = id
     self.name = name
@@ -14079,6 +14084,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.contentType = contentType
     self.dataUrl = dataUrl
     self.libraryKind = libraryKind
+    self.terminal = terminal
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14088,6 +14094,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     case contentType
     case dataUrl
     case libraryKind
+    case terminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -14098,6 +14105,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.contentType = try container.decodeIfPresent(String.self, forKey: .contentType)
     self.dataUrl = try container.decodeIfPresent(String.self, forKey: .dataUrl)
     self.libraryKind = try container.decodeIfPresent(String.self, forKey: .libraryKind)
+    self.terminal = try container.decodeIfPresent(ChatFileTerminalDto.self, forKey: .terminal)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14108,6 +14116,49 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.contentType, forKey: .contentType)
     try container.encodeIfPresent(self.dataUrl, forKey: .dataUrl)
     try container.encodeIfPresent(self.libraryKind, forKey: .libraryKind)
+    try container.encodeIfPresent(self.terminal, forKey: .terminal)
+  }
+}
+
+/// Where a terminal's file is ([ChatFileDto.terminal]), for
+/// `terminal.attach` with [serverId], the open chat's id and the answer's
+/// model, then `terminal.read` with [path]. Both are a tool's word: a
+/// [serverId] the account has no terminal for is refused there, and a file
+/// that is not on it now cannot be opened.
+public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
+  public var serverId: String
+  public var path: String
+  /// For a document, the 1-based page to open at; null for the first.
+  public var page: Int?
+
+  public init(
+    serverId: String,
+    path: String,
+    page: Int? = nil
+  ) {
+    self.serverId = serverId
+    self.path = path
+    self.page = page
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case serverId
+    case path
+    case page
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.serverId = try container.decode(String.self, forKey: .serverId)
+    self.path = try container.decode(String.self, forKey: .path)
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.serverId, forKey: .serverId)
+    try container.encode(self.path, forKey: .path)
+    try container.encodeIfPresent(self.page, forKey: .page)
   }
 }
 
@@ -43568,30 +43619,38 @@ public struct TerminalSelect: Codable, Equatable, Sendable {
 public struct TerminalAttach: Codable, Equatable, Sendable {
   public var serverId: String
   public var scopeId: String
+  /// The model a terminal made per model is opened for, as when a reply of
+  /// another model than the chat's shows a file. Null for the scope's own.
+  public var modelId: String?
 
   public init(
     serverId: String,
-    scopeId: String = ""
+    scopeId: String = "",
+    modelId: String? = nil
   ) {
     self.serverId = serverId
     self.scopeId = scopeId
+    self.modelId = modelId
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case scopeId
+    case modelId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.scopeId = try container.decodeIfPresent(String.self, forKey: .scopeId) ?? ""
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.serverId, forKey: .serverId)
     try container.encode(self.scopeId, forKey: .scopeId)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
   }
 }
 
@@ -55798,6 +55857,7 @@ public enum Conformance {
     "ChatElicitationValueDto",
     "ChatExportFile",
     "ChatFileDto",
+    "ChatFileTerminalDto",
     "ChatForked",
     "ChatList",
     "ChatMenuAbilities",
@@ -56646,6 +56706,7 @@ public enum Conformance {
     case "ChatElicitationValueDto": return try json.roundTrip(ChatElicitationValueDto.self)
     case "ChatExportFile": return try json.roundTrip(ChatExportFile.self)
     case "ChatFileDto": return try json.roundTrip(ChatFileDto.self)
+    case "ChatFileTerminalDto": return try json.roundTrip(ChatFileTerminalDto.self)
     case "ChatForked": return try json.roundTrip(ChatForked.self)
     case "ChatList": return try json.roundTrip(ChatList.self)
     case "ChatMenuAbilities": return try json.roundTrip(ChatMenuAbilities.self)

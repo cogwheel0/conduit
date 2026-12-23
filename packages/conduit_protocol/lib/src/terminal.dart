@@ -74,6 +74,10 @@ abstract class TerminalAttach with _$TerminalAttach {
   const factory TerminalAttach({
     required String serverId,
     @Default('') String scopeId,
+
+    /// The model a terminal made per model is opened for, as when a reply of
+    /// another model than the chat's shows a file. Null for the scope's own.
+    String? modelId,
   }) = _TerminalAttach;
 
   factory TerminalAttach.fromJson(Map<String, dynamic> json) =>

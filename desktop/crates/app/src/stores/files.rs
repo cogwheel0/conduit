@@ -51,6 +51,7 @@ pub fn channel_file(f: &conduit_protocol::ChannelFileDto) -> conduit_protocol::C
         content_type: f.content_type.clone(),
         data_url: None,
         library_kind: None,
+        terminal: None,
     }
 }
 

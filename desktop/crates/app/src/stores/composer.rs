@@ -4186,6 +4186,7 @@ impl ComposerStore {
                     content_type: a.content_type.clone(),
                     data_url: None,
                     library_kind: None,
+                    terminal: None,
                 }),
                 _ => None,
             })

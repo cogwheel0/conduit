@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-da4d7dd37220";
+pub const PROTOCOL_VERSION: &str = "wire-ba466f56c68d";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6133,6 +6133,26 @@ pub struct ChatFileDto {
     /// file: its `name` alone, with no `id` and nothing to open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub library_kind: Option<String>,
+    /// A terminal's file the model showed: nothing is loaded for it until
+    /// it is opened, a picture included. Such an entry has no `id`, as no
+    /// `/files` route holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<ChatFileTerminalDto>,
+}
+
+/// Where a terminal's file is (`ChatFileDto.terminal`), for
+/// `terminal.attach` with `serverId`, the open chat's id and the answer's
+/// model, then `terminal.read` with `path`. Both are a tool's word: a
+/// `serverId` the account has no terminal for is refused there, and a file
+/// that is not on it now cannot be opened.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatFileTerminalDto {
+    pub server_id: String,
+    pub path: String,
+    /// For a document, the 1-based page to open at; null for the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<i64>,
 }
 
 /// How an answer was produced, in the figures people read.
@@ -18387,6 +18407,10 @@ pub struct TerminalAttach {
     pub server_id: String,
     #[serde(default)]
     pub scope_id: String,
+    /// The model a terminal made per model is opened for, as when a reply of
+    /// another model than the chat's shows a file. Null for the scope's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// What a terminal's listening port opens in.
@@ -31092,6 +31116,7 @@ pub mod conformance {
         "ChatElicitationValueDto",
         "ChatExportFile",
         "ChatFileDto",
+        "ChatFileTerminalDto",
         "ChatForked",
         "ChatList",
         "ChatMenuAbilities",
@@ -31954,6 +31979,7 @@ pub mod conformance {
             "ChatElicitationValueDto" => roundtrip::<super::ChatElicitationValueDto>(json),
             "ChatExportFile" => roundtrip::<super::ChatExportFile>(json),
             "ChatFileDto" => roundtrip::<super::ChatFileDto>(json),
+            "ChatFileTerminalDto" => roundtrip::<super::ChatFileTerminalDto>(json),
             "ChatForked" => roundtrip::<super::ChatForked>(json),
             "ChatList" => roundtrip::<super::ChatList>(json),
             "ChatMenuAbilities" => roundtrip::<super::ChatMenuAbilities>(json),
