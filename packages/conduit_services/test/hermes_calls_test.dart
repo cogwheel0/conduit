@@ -147,9 +147,12 @@ void main() {
     expect(ended.chatId, chatId);
 
     // The same words typed ask the same, but for the turns before them.
-    final typed = Completer<void>();
+    final runs = hermesServer.runRequests.length;
+    final typed = Completer<TurnFinished>();
     events.attach('typed', (envelope) {
-      if (envelope.event == ConduitEvents.turnFinished) typed.complete();
+      if (envelope.event == ConduitEvents.turnFinished) {
+        typed.complete(TurnFinished.fromJson(envelope.payload));
+      }
     });
     addTearDown(() => events.detach('typed'));
     await turns.send(
@@ -159,7 +162,8 @@ void main() {
         model: agent.id,
       ),
     );
-    await typed.future;
+    expect((await typed.future).ok, isTrue);
+    expect(hermesServer.runRequests, hasLength(runs + 1));
     Map<String, dynamic> alone(Map<String, dynamic> run) =>
         {...run}..remove('conversation_history');
     expect(alone(hermesServer.runRequests.last), alone(asked));

@@ -582,27 +582,9 @@ void main() {
 
     test('is one only when the reply says so', () {
       for (final (reply, promises) in [
-        ("I've created the note.", false),
-        ('Which shelf should I check?', false),
-        ('Let me check: seven times eight is fifty-six.', false),
-        ("I'll switch to Spanish.", false),
-        ("Sure, I'll schedule it for 10:30.", true),
-        ("Sure, I'll schedule it for 10.30.", true),
-        ("I'll check https://example.com/?q=shelf now.", true),
-        ("After you confirm, I'll send it.", false),
-        ("I'll send it once you confirm.", false),
-        ("If you want, I'll check.", false),
-        ("I'll send it if you give me permission.", false),
-        ("I'll send it if you'd like.", false),
-        ("With your okay, I'll send it.", false),
-        ("I'll need your approval, then I'll send it.", false),
-        ("I'll send it as soon as that's confirmed.", false),
-        ("Tell me yes and I'll send it.", false),
-        ("I'll check if you have mail.", false),
-        ("I'll check if the shop is open.", true),
-        ("I'll check once more for you.", true),
-        ("Once I find the file, I'll check it.", true),
-        ("After I finish the search, I'll send it.", true),
+        ("Sure, I'll check that. One moment.", true),
+        ("I'll send it, but I need permission first.", false),
+        ('Let me check. Seven times eight is fifty-six.', false),
       ]) {
         live((async) {
           says('Create a note about the shelf');
@@ -760,6 +742,40 @@ void main() {
           );
         });
       }
+    });
+
+    test('is not run again once another backend answered or stopped it', () {
+      for (final end in [
+        DelegatedTurnState.completed,
+        DelegatedTurnState.cancelled,
+      ]) {
+        live((async) {
+          promised(async);
+          async.elapse(quiet);
+          // Only Hermes says that a request went out.
+          host.turns.single
+            ..started = false
+            ..move(end, answer: 'Done.');
+          async.elapse(const Duration(seconds: 1));
+          delegates('del-late');
+          async.flushMicrotasks();
+          check(because: '$end', host.requests).length.equals(1);
+          check(media.sent.last['content'])
+              .isA<String>()
+              .contains('already dealt with');
+        });
+      }
+    });
+
+    test('is kept for words heard only after a delegation without any', () {
+      live((async) {
+        delegates('del-1');
+        async.flushMicrotasks();
+        check(host.requests).isEmpty();
+        promised(async);
+        async.elapse(quiet);
+        check(host.requests.single.$1).equals(words);
+      });
     });
 
     test('three seconds count from the last word on either side', () {

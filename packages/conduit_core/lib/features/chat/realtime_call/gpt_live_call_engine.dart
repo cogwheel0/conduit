@@ -414,8 +414,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   /// any the voice has not answered, for as long as a request reaches back.
   bool _goesOn(_UserTurn turn, DateTime now) {
     final at = turn.at;
-    if (at == null) return true;
     if (turn.request != null) return false;
+    if (at == null) return true;
     final pause = now.difference(at);
     return pause < _wordsSettle ||
         turn.reply.trim().isEmpty &&
@@ -465,7 +465,13 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
       }
       // Nothing was said since: however late, it is the same request. Once it
       // went out it may have done something, even if it failed.
-      if (same && (running.turn?.started ?? false)) {
+      final turn = running.turn;
+      final ran =
+          turn != null &&
+          (turn.started ||
+              turn.state == DelegatedTurnState.completed ||
+              turn.state == DelegatedTurnState.cancelled);
+      if (same && ran) {
         _tell(
           _Delegation(id),
           'session.thinking.append',
