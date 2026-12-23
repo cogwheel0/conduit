@@ -41,6 +41,13 @@ final class _Server implements HttpClientAdapter {
   ResponseBody Function()? callback;
   bool listFails = false;
 
+  /// The tool lists asked for, answered when a test says, once set.
+  List<Completer<ResponseBody>>? lists;
+
+  static ResponseBody list({required bool signedIn}) => json(200, [
+    {'id': _ferry, 'name': 'Ferry desk', 'authenticated': signedIn},
+  ]);
+
   static String signIn({
     String site = 'https://login.example/authorize',
     String callback = _callback,
@@ -95,10 +102,13 @@ final class _Server implements HttpClientAdapter {
       signedIn = true;
       return redirect('https://public.example/', cookies: const []);
     }
+    if (lists case final lists?) {
+      final asked = Completer<ResponseBody>();
+      lists.add(asked);
+      return asked.future;
+    }
     if (listFails) throw SocketException('unreachable');
-    return json(200, [
-      {'id': _ferry, 'name': 'Ferry desk', 'authenticated': signedIn},
-    ]);
+    return list(signedIn: signedIn);
   }
 
   @override
@@ -337,15 +347,78 @@ void main() {
       check(await failure(signIns().complete(answer()))).isNull();
     });
 
-    test('is left as it was listed when a read nobody asked for fails', () async {
-      final tools = container.read(toolsListProvider.notifier);
-      server.listFails = true;
-      await tools.refresh(keepOnFailure: true);
-      final kept = container.read(toolsListProvider);
-      check(kept.hasError).isFalse();
-      check(kept.value).isNotNull().length.equals(1);
-      await tools.refresh();
-      check(container.read(toolsListProvider).hasError).isTrue();
+    for (final (startsFirst, endsFirst, otherFails, ownFails) in [
+      for (final startsFirst in [true, false])
+        for (final endsFirst in [true, false])
+          for (final otherFails in [true, false])
+            for (final ownFails in [true, false])
+              (startsFirst, endsFirst, otherFails, ownFails),
+    ]) {
+      test('goes by its own reading of the tools, which '
+          '${ownFails ? 'fails' : 'works'}, whatever another does that starts '
+          '${startsFirst ? 'before' : 'after'} it, ends '
+          '${endsFirst ? 'before' : 'after'} it and '
+          '${otherFails ? 'fails' : 'works'}', () async {
+        final tools = container.read(toolsListProvider.notifier);
+        final asked = server.lists = <Completer<ResponseBody>>[];
+        await signIns().begin(_ferry);
+        late Future<void> other;
+        if (startsFirst) {
+          other = tools.refresh();
+          await pumpEventQueue();
+        }
+        final signedIn = signIns().complete(answer());
+        final outcome = signedIn.then<Object?>((t) => t, onError: (e, _) => e);
+        await pumpEventQueue();
+        if (!startsFirst) {
+          other = tools.refresh();
+          await pumpEventQueue();
+        }
+        final [first, second] = asked;
+        final (theirs, own) = startsFirst ? (first, second) : (second, first);
+        void endOther() => otherFails
+            ? theirs.completeError(const SocketException('unreachable'))
+            // One that asked before the sign-in lists it as wanting one.
+            : theirs.complete(_Server.list(signedIn: !startsFirst));
+
+        if (endsFirst) {
+          endOther();
+          await other;
+        }
+        ownFails
+            ? own.completeError(const SocketException('unreachable'))
+            : own.complete(_Server.list(signedIn: true));
+        // Not held up by the other.
+        final result = await outcome;
+        if (ownFails) {
+          check(result).isA<ApiError>();
+        } else {
+          check(result).isA<Tool>().has((t) => t.needsSignIn, 'needs').isFalse();
+        }
+        if (!endsFirst) {
+          endOther();
+          await other;
+        }
+
+        final listed = container.read(toolsListProvider);
+        check(listed.hasError).isFalse();
+        check(listed.value).isNotNull().single
+            .has((t) => t.needsSignIn, 'needs')
+            .equals(ownFails && (otherFails || startsFirst));
+      });
+    }
+
+    test('is not taken for unfinished when the answer is no list of tools', () async {
+      final asked = server.lists = <Completer<ResponseBody>>[];
+      await signIns().begin(_ferry);
+      final signedIn = failure(signIns().complete(answer()));
+      final refused = check(signedIn).throws<Object>(
+        (it) => it.not((it) => it.isA<ToolSignInException>()),
+      );
+      await pumpEventQueue();
+      asked.single.complete(_Server.json(200, {'detail': 'Please sign in'}));
+      await refused;
+      check(container.read(toolsListProvider).value).isNotNull().length.equals(1);
     });
 
     test('is given up ten minutes later', () async {

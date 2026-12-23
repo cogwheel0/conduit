@@ -165,9 +165,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // Not while this provider is being built.
       scheduleMicrotask(() {
         if (!ref.mounted) return;
-        unawaited(
-          ref.read(toolsListProvider.notifier).refresh(keepOnFailure: true),
-        );
+        unawaited(ref.read(toolsListProvider.notifier).refresh());
       });
     });
     if (!_initialized) {

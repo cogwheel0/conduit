@@ -5,6 +5,8 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
   Future<List<Map<String, dynamic>>> getTools() async {
     _traceApi('Fetching tools');
     final response = await _dio.get('/api/v1/tools/');
+    // Not Open WebUI's answer: no list, rather than one without tools.
+    if (response.data is! List) throw const FormatException('tools: no list');
     return workspaceJsonList(response.data);
   }
 

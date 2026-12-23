@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show authTokenProvider3, isAuthenticatedProvider2;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show DirectModelId;
@@ -35,6 +37,7 @@ import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
@@ -108,6 +111,39 @@ void main() {
     (container.read(toolsListProvider.notifier) as _Tools).read(needed: false);
     await pumpEventQueue();
     expect(heard, 1);
+  });
+
+  test('the tools kept on this computer are offered when the server is out of '
+      'reach', () async {
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'tide',
+        name: 'Tide server',
+        url: 'https://tide.invalid',
+      ),
+      workerManager: WorkerManager(),
+    );
+    // Nothing leaves the test: every request to it is answered as not found.
+    api.dio.interceptors.clear();
+    api.dio.httpClientAdapter = _NotFound();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        activeServerProvider.overrideWith((ref) async => null),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        authTokenProvider3.overrideWithValue('token'),
+        optimizedStorageServiceProvider.overrideWithValue(_KeptTools()),
+      ],
+    );
+    addTearDown(container.dispose);
+    final composer = ComposerService(container);
+    for (var asked = 0; asked < 2; asked++) {
+      final offered = (await composer.options()).tools;
+      expect(offered.map((tool) => tool.name), contains('Ferry desk'));
+      await pumpEventQueue();
+    }
+    expect(container.read(toolsListProvider).hasError, isFalse);
   });
 
   test("a tool's sign-in is begun, finished and ended over the protocol, and "
@@ -993,6 +1029,19 @@ final class _ToolSignIns extends ToolSignIns {
 
   @override
   bool cancel(String attempt) => attempt == 'attempt-1';
+}
+
+final class _KeptTools implements OptimizedStorageService {
+  @override
+  Future<List<Tool>> getLocalTools() async => const [
+    Tool(id: 'ferry', name: 'Ferry desk'),
+  ];
+
+  @override
+  Future<bool> getReviewerMode() async => false;
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final class _Tools extends ToolsList {

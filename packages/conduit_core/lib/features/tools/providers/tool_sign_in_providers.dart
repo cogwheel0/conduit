@@ -144,18 +144,19 @@ class ToolSignIns extends Notifier<String?> {
     if (!ref.mounted || !openWebUiCacheOwnershipIsCurrent(ref, owner)) {
       throw const ToolSignInException(ToolSignInFailure.superseded);
     }
-    await ref.read(toolsListProvider.notifier).refresh();
-    if (!ref.mounted || !openWebUiCacheOwnershipIsCurrent(ref, owner)) {
+    final List<Tool>? tools;
+    try {
+      tools = await ref.read(toolsListProvider.notifier).readFromServer();
+    } catch (_) {
+      if (ref.mounted && openWebUiCacheOwnershipIsCurrent(ref, owner)) rethrow;
       throw const ToolSignInException(ToolSignInFailure.superseded);
     }
-    final list = ref.read(toolsListProvider);
-    // Not known, then: a list that failed still holds the one before it.
-    if (list.hasError) {
-      Error.throwWithStackTrace(list.error!, list.stackTrace!);
+    if (tools == null ||
+        !ref.mounted ||
+        !openWebUiCacheOwnershipIsCurrent(ref, owner)) {
+      throw const ToolSignInException(ToolSignInFailure.superseded);
     }
-    final tool = list.value
-        ?.where((tool) => tool.id == request.toolId)
-        .firstOrNull;
+    final tool = tools.where((tool) => tool.id == request.toolId).firstOrNull;
     if (tool == null || tool.needsSignIn) {
       throw const ToolSignInException(ToolSignInFailure.notFinished);
     }
