@@ -93,6 +93,8 @@ mixin _ChannelsApi on _ApiServiceBase {
     return response.data as Map<String, dynamic>;
   }
 
+  /// Replaces what the server stores of a channel: a field left out is stored
+  /// empty. An edit goes through `editChannel`, which keeps the others.
   Future<Map<String, dynamic>> updateChannel(
     String channelId, {
     String? name,
@@ -100,7 +102,8 @@ mixin _ChannelsApi on _ApiServiceBase {
     bool? isPrivate,
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
-    List<Map<String, dynamic>>? accessGrants,
+    Map<String, dynamic>? accessControl,
+    ApiAuthSnapshot? authSnapshot,
   }) async {
     _traceApi('Updating channel: $channelId');
     final response = await _dio.post(
@@ -111,8 +114,9 @@ mixin _ChannelsApi on _ApiServiceBase {
         'is_private': ?isPrivate,
         'data': ?data,
         'meta': ?meta,
-        'access_grants': ?accessGrants,
+        'access_control': ?accessControl,
       },
+      options: _withAuthSnapshot(Options(), authSnapshot),
     );
     return response.data as Map<String, dynamic>;
   }

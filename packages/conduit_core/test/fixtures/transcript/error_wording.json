@@ -37,6 +37,11 @@
       "expected": "channelSendError"
     },
     {
+      "name": "Open WebUI: a turn whose picked tool or terminal needs settings that could not be read",
+      "error": { "content": "Couldn't read your settings on the server, so no answer was requested. Try again." },
+      "expected": "settingsUnread"
+    },
+    {
       "name": "Hermes: files it was not given here",
       "error": { "content": "Hermes can't use these files. Remove them, then attach them again from this device." },
       "expected": "fileRefused"

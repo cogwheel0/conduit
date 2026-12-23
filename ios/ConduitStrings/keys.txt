@@ -166,6 +166,7 @@ more
 readOnly
 temporaryChat
 nativeChatPageStepAside
+chatBackendModelUnavailable
 nativeChatPageSelectText
 nativeChatPageFormula
 nativeChatPageDiagram
@@ -277,6 +278,7 @@ chatHeldMessageWaiting
 directModelToolsUnsupported
 heldReplyStillRunning
 channelSendError
+settingsUnread
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
 tailscaleAlwaysNoRoute

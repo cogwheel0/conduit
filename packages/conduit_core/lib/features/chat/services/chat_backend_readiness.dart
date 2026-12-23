@@ -42,6 +42,10 @@ enum ChatBackendNotReady {
   /// no longer offered: the core would refuse it only after an edit has cut
   /// the transcript.
   modelUnavailable,
+
+  /// The list of the chat's models could not be read, so nobody can say
+  /// whether its model is gone: trying again may do.
+  modelsUnread,
 }
 
 /// A turn refused by [requireChatBackendReady] before anything was written.

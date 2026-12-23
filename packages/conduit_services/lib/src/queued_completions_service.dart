@@ -286,7 +286,8 @@ QueuedCompletionDto queuedCompletionDto(
   // Stripped before trimming: a refusal with no words ends in a prefix's
   // own space.
   final error =
-      raw == 'offline' ||
+      display.settingsUnread ||
+          raw == 'offline' ||
           raw == kTimedDeferral ||
           (raw?.startsWith(kUntimedDeferral) ?? false) ||
           isTailscaleHeld(raw)
@@ -296,6 +297,7 @@ QueuedCompletionDto queuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
     error: error == null || error.isEmpty ? null : error,
+    errorType: display.settingsUnread ? 'settingsUnread' : null,
     reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,
     alwaysRefused: display.showsFailed ? null : alwaysRefused,

@@ -842,6 +842,30 @@ void main() {
     await peer.close();
   });
 
+  for (final fails in [false, true]) {
+    test('a call ended while its model is looked up does not start, though '
+        'the lookup then ${fails ? 'fails' : 'finds one'}', () async {
+      final asked = Completer<void>();
+      final lookup = Completer<String?>();
+      final starting = calls.start(
+        const CallStart(),
+        modelNow: () {
+          asked.complete();
+          return lookup.future;
+        },
+      );
+      await asked.future;
+      expect(calls.get().phase, CallPhase.starting);
+      expect((await calls.end()).phase, CallPhase.ended);
+      fails
+          ? lookup.completeError(StateError('no list'))
+          : lookup.complete(model);
+      expect((await starting).phase, CallPhase.ended);
+      expect(calls.get().phase, CallPhase.ended);
+      expect(window.listens, isEmpty);
+    });
+  }
+
   test('a second call is refused while one is on', () async {
     await calls.start(CallStart(model: model));
     await window.until(() => window.listens.isNotEmpty);
