@@ -29,6 +29,8 @@ const TOKEN: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
 /// What the fake server does with one request.
 enum Reply {
     Result(Value),
+    /// These frames, then the result.
+    After(Vec<Value>, Value),
     Error(Value),
     /// Never answer.
     Silent,
@@ -107,6 +109,12 @@ impl FakeDaemon {
                                 let id = req["id"].clone();
                                 let frame = match handler(conn, &req) {
                                     Reply::Result(r) => json!({"jsonrpc":"2.0","id":id,"result":r}),
+                                    Reply::After(first, r) => {
+                                        for v in first {
+                                            let _ = sink.send(Message::text(v.to_string())).await;
+                                        }
+                                        json!({"jsonrpc":"2.0","id":id,"result":r})
+                                    }
                                     Reply::Error(e) => json!({"jsonrpc":"2.0","id":id,"error":e}),
                                     Reply::Silent => continue,
                                     Reply::Close => {
@@ -521,6 +529,38 @@ async fn daemon_unavailable_gives_up_after_its_budget() {
     // How many retries fit depends on when the first answer lands; the test
     // above checks the retries themselves.
     assert_eq!(code(e), codes::DAEMON_UNAVAILABLE);
+    client.shutdown();
+}
+
+#[tokio::test]
+async fn a_gap_before_the_handshake_is_caught_up_too() {
+    let event = |seq: u64| {
+        json!({"jsonrpc":"2.0","method":"event","params":{
+            "event": "auth.changed", "seq": seq, "payload": {}
+        }})
+    };
+    let standard = standard(|_, _| Reply::Result(json!({})));
+    // The second connection: by then the client surely has its subscription.
+    let handler: Arc<Handler> = Arc::new(move |conn, req| match standard(conn, req) {
+        Reply::Result(_) if req["method"] == "events.subscribe" && conn == 0 => Reply::Close,
+        Reply::Result(r) if req["method"] == "system.handshake" && conn == 1 => {
+            Reply::After(vec![event(1), event(3)], r)
+        }
+        other => other,
+    });
+    let fake = FakeDaemon::start("conduit.v1", handler).await;
+    let (client, mut rx) = RpcClient::start(fast_config(), &tokio::runtime::Handle::current());
+    client.subscribe(&["auth.changed"], &[]);
+    client.set_endpoint(Some(fake.port));
+    let mut gap = false;
+    loop {
+        match next_event(&mut rx).await.expect("never caught up") {
+            ClientEvent::Gap { .. } => gap = true,
+            ClientEvent::CaughtUp => break,
+            _ => {}
+        }
+    }
+    assert!(gap);
     client.shutdown();
 }
 

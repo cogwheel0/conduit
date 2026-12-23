@@ -750,7 +750,13 @@ impl Connection {
         self.set_state(ConnectionState::Connected(handshake));
         let mut last_seq = 0i64;
         for v in early {
-            self.on_message(v, &mut inflight, &mut last_seq, &mut None);
+            if let Some(reply) = self.on_message(v, &mut inflight, &mut last_seq, &mut None)
+                && bounded(self.config.ping_timeout, sink.send(reply))
+                    .await
+                    .is_err()
+            {
+                return self.lost(inflight, "closed".into());
+            }
         }
 
         // Everything that waited for a session goes now.
