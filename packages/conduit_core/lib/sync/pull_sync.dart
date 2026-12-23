@@ -1070,12 +1070,16 @@ class PullSync {
     final updatedAt = _asEpochSeconds(resp['updated_at']) ?? 0;
     final stored = await _db.chatsDao.getChat(id);
     final envelopesAtFetch = _envelopeClocksAtFetch[resp];
-    if (stored == null && envelopesAtFetch != null) {
+    if (stored == null) {
+      // Deleted here since: dropped before anything below can store it, the
+      // crash-heal included. It is not asked for again, as Open WebUI answers
+      // 401 for a chat it does not have.
+      if (_db.chatsDao.deletedAfterRead(id, _readsAt[resp])) {
+        return (mustPush: false, staleRead: false, deletedHere: true);
+      }
       // Changed here with no row to take it: only the server has the change.
-      // One deleted here is not asked for again, as Open WebUI answers 401
-      // for a chat it does not have: the merge drops it.
-      if (_db.chatsDao.envelopeChangedSince(id, envelopesAtFetch) &&
-          !_db.chatsDao.deletedAfterRead(id, _readsAt[resp])) {
+      if (envelopesAtFetch != null &&
+          _db.chatsDao.envelopeChangedSince(id, envelopesAtFetch)) {
         return (mustPush: false, staleRead: true, deletedHere: false);
       }
     }

@@ -426,7 +426,10 @@ final class ChatBranchService {
       throw const ChatBranchException(ChatBranchFailure.messageNotFound);
     }
 
-    return _storeCopyOf(chatId, () => request(chatId, messageId));
+    return _storeCopyOf(
+      chatId,
+      await _askForCopy(() => request(chatId, messageId)),
+    );
   }
 
   /// Copies the whole of [chatId] on the server (Open WebUI's Clone) and
@@ -443,29 +446,17 @@ final class ChatBranchService {
     _requireOwner();
     // Under the chat's lock from the check through the server's answer, so
     // no edit here lands between them; the copy is stored under its own.
-    // The generation is read once admitted: an account-wide change waited
-    // for here ends before, and none starts while the lock is held.
-    late final int readGeneration;
-    final envelope = await locks.runExclusive(chatId, () async {
-      readGeneration = locks.generation;
+    // It is asked for once admitted: an account-wide change waited for here
+    // ends before, and none starts while the lock is held.
+    final copy = await locks.runExclusive(chatId, () async {
       _requireOwner();
       if (await database.outboxDao.hasUnconfirmedUpdate(chatId)) {
         throw const ChatBranchException(ChatBranchFailure.offline);
       }
       _requireOwner();
-      try {
-        return await request(chatId);
-      } on ChatBranchException {
-        rethrow;
-      } catch (error) {
-        throw ChatBranchException(chatBranchFailureForForkError(error));
-      }
+      return _askForCopy(() => request(chatId));
     });
-    return _storeCopyOf(
-      chatId,
-      () async => envelope,
-      readGeneration: readGeneration,
-    );
+    return _storeCopyOf(chatId, copy);
   }
 
   /// Copies a shared chat into the account's own chats on the server (Open
@@ -475,40 +466,46 @@ final class ChatBranchService {
   Future<ChatForkOutcome> cloneShared({
     required String shareId,
     required ChatCloneRequest request,
-  }) {
+  }) async {
     _requireOwner();
-    return _storeCopyOf(shareId, () => request(shareId));
+    return _storeCopyOf(shareId, await _askForCopy(() => request(shareId)));
   }
 
-  /// [readGeneration] is the lock generation from before the request was
-  /// sent, when the caller sent it; else it is taken now.
-  Future<ChatForkOutcome> _storeCopyOf(
-    String chatId,
-    Future<Map<String, dynamic>> Function() request, {
-    int? readGeneration,
-  }) async {
-    readGeneration ??= locks.generation;
+  /// Sends [request], and says with its answer when it was sent: what an
+  /// answer is stored by ([_storeEnvelope]) is always from before it.
+  Future<_ServerRead<T>> _ask<T>(Future<T> Function() request) async {
+    final generation = locks.generation;
     final readAt = database.chatsDao.beginServerRead();
-    final Map<String, dynamic> envelope;
+    return (answer: await request(), generation: generation, readAt: readAt);
+  }
+
+  Future<_ServerRead<Map<String, dynamic>>> _askForCopy(
+    Future<Map<String, dynamic>> Function() request,
+  ) async {
     try {
-      envelope = await request();
+      return await _ask(request);
     } on ChatBranchException {
       rethrow;
     } catch (error) {
       throw ChatBranchException(chatBranchFailureForForkError(error));
     }
+  }
+
+  Future<ChatForkOutcome> _storeCopyOf(
+    String chatId,
+    _ServerRead<Map<String, dynamic>> copy,
+  ) async {
     _requireOwner();
 
-    final forkId = envelope['id'];
+    final forkId = copy.answer['id'];
     if (forkId is! String || forkId.isEmpty || forkId == chatId) {
       throw const ChatBranchException(ChatBranchFailure.forkFailed);
     }
     try {
       await _storeEnvelope(
         forkId,
-        envelope,
-        readGeneration: readGeneration,
-        readAt: readAt,
+        copy.answer,
+        read: copy,
         staleFailure: ChatBranchFailure.forkFailed,
       );
     } on ChatBranchException {
@@ -670,33 +667,26 @@ final class ChatBranchService {
     if (loader == null) {
       throw const ChatBranchException(ChatBranchFailure.unavailable);
     }
-    final readGeneration = locks.generation;
-    final readAt = database.chatsDao.beginServerRead();
-    final envelope = await loader(chatId);
+    final read = await _ask(() => loader(chatId));
+    final envelope = read.answer;
     _requireOwner();
     if (envelope == null || envelope['id'] != chatId) {
       throw const ChatBranchException(ChatBranchFailure.unavailable);
     }
-    await _storeEnvelope(
-      chatId,
-      envelope,
-      readGeneration: readGeneration,
-      readAt: readAt,
-    );
+    await _storeEnvelope(chatId, envelope, read: read);
   }
 
   /// Stores a server envelope through the database's three-way merge, under the
   /// chat's lock, so a local edit already queued for this chat is kept.
   ///
-  /// [readGeneration] is the lock generation from before the envelope was
-  /// requested. An account-wide change that ended since may have deleted the
-  /// chat, so a stale read is dropped with [staleFailure] instead of bringing it
-  /// back. So is one of a chat deleted here since [readAt].
+  /// [read] says when the envelope was asked for. An account-wide change that
+  /// ended since may have deleted the chat, so a stale read is dropped with
+  /// [staleFailure] instead of bringing it back. So is one of a chat deleted
+  /// here since.
   Future<void> _storeEnvelope(
     String chatId,
     Map<String, dynamic> envelope, {
-    int? readGeneration,
-    int? readAt,
+    required _ServerRead<Object?> read,
     ChatBranchFailure staleFailure = ChatBranchFailure.unavailable,
   }) async {
     final chat = envelope['chat'];
@@ -723,12 +713,12 @@ final class ChatBranchService {
     final shareId = envelope['share_id'];
     await locks.runExclusive(chatId, () async {
       _requireOwner();
-      if (readGeneration != null && readGeneration != locks.generation) {
+      if (read.generation != locks.generation) {
         throw ChatBranchException(staleFailure);
       }
       final write = await database.chatsDao.mergeServerChat(
         server: rows,
-        readAt: readAt,
+        readAt: read.readAt,
         shareId: shareId is String ? shareId : null,
         userId: envelope['user_id']?.toString(),
         meta: meta,
@@ -737,6 +727,10 @@ final class ChatBranchService {
     });
   }
 }
+
+/// A server's answer, with the lock generation and the read
+/// (`ChatsDao.beginServerRead`) from before it was asked for.
+typedef _ServerRead<T> = ({T answer, int generation, int readAt});
 
 /// Classifies a failed fork request. The route answers 403 without
 /// `chat.import`, 401 for a chat the account does not own, 404 for an unknown

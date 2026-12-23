@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
@@ -218,6 +220,42 @@ void main() {
 
     check(await db.chatsDao.getChat('chat-kite')).isNull();
     check(result.watermarkAdvanced).isTrue();
+  });
+
+  test('a chat this device created, read before it was deleted here, does '
+      "not take its waiting copy's place", () async {
+    // The create reached the server, and the app ended before it stored the
+    // chat's new id: the copy still waits to be sent.
+    seed();
+    const waiting = 'local:kite';
+    final copy = server.getChatById('chat-kite')!;
+    final rows = ChatBlobMapper.blobToRows(
+      chatId: waiting,
+      blob: copy['chat'] as Map<String, dynamic>,
+      title: 'Kite festival',
+      createdAt: 100,
+      updatedAt: 100,
+    );
+    await db.chatsDao.insertLocalChatWithCreateOp(
+      chat: rows.chat,
+      messages: rows.messages,
+      blobRows: rows,
+      contentHash: createChatContentHash(rows),
+    );
+    final remapper = IdRemapper(db);
+    addTearDown(remapper.dispose);
+    pull = PullSync(client: client, db: db, locks: locks, remapper: remapper);
+    final held = client.holdChat();
+
+    final pulling = pull.run();
+    await held.taken;
+    await deleteHere();
+    held.release();
+    await pulling;
+
+    check(await db.chatsDao.getChat('chat-kite')).isNull();
+    check(await db.chatsDao.getChat(waiting)).isNotNull();
+    check(await db.outboxDao.pendingForChat(waiting)).isNotEmpty();
   });
 
   test('an archived list read before a chat on it was deleted here does not '

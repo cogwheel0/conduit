@@ -1190,24 +1190,49 @@ void main() {
       check(stored.pinned).isTrue();
     });
 
-    test('a fork a pull stored first and deleted since is not stored '
-        'again', () async {
-      await seed(_branchedBlob());
+    for (final (what, copy)
+        in <
+          (
+            String,
+            Future<Object?> Function(
+              Future<Map<String, dynamic>> Function() answer,
+            ),
+          )
+        >[
+          (
+            'fork',
+            (answer) => service().forkAt(
+              chatId: 'c1',
+              messageId: 'a2',
+              request: (_, _) => answer(),
+            ),
+          ),
+          (
+            'clone',
+            (answer) =>
+                service().cloneWhole(chatId: 'c1', request: (_) => answer()),
+          ),
+          (
+            "shared chat's clone",
+            (answer) =>
+                service().cloneShared(shareId: 's1', request: (_) => answer()),
+          ),
+        ]) {
+      test('a $what a pull stored first and deleted since is not stored '
+          'again', () async {
+        await seed(_branchedBlob());
 
-      await expectLater(
-        service().forkAt(
-          chatId: 'c1',
-          messageId: 'a2',
-          request: (_, _) async {
-            await seed(_branchedBlob(), id: 'fork-1');
-            await db.chatsDao.hardDelete('fork-1');
-            return _envelope(_branchedBlob(), id: 'fork-1');
-          },
-        ),
-        fails(ChatBranchFailure.forkFailed),
-      );
-      check(await db.chatsDao.getChat('fork-1')).isNull();
-    });
+        await expectLater(
+          copy(() async {
+            await seed(_branchedBlob(), id: 'copy-1');
+            await db.chatsDao.hardDelete('copy-1');
+            return _envelope(_branchedBlob(), id: 'copy-1');
+          }),
+          fails(ChatBranchFailure.forkFailed),
+        );
+        check(await db.chatsDao.getChat('copy-1')).isNull();
+      });
+    }
   });
 
   group('an account-wide delete that ends while a read is in flight', () {
