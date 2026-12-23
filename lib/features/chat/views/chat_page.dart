@@ -2020,7 +2020,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           .read(directModelRegistryProvider)
           .resolve(selectedModel);
       final ChatSendRouteFacts routeFacts = (
-        temporaryChat: isTemporaryChat(activeChat?.id),
+        temporaryChat: isUnstoredChat(activeChat),
         temporaryChatEnabled: ref.read(temporaryChatEnabledProvider),
         hasDatabase: ref.read(appDatabaseProvider) != null,
         reviewerMode: ref.read(reviewerModeProvider),

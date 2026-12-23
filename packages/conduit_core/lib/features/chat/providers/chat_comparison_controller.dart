@@ -508,11 +508,9 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         updatedAt: now,
       );
       final contentHash = createChatContentHash(rows);
-      final localConversation = Conversation(
+      final localConversation = _newStoredConversation(
         id: localId,
         title: title,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
         model: primaryModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,

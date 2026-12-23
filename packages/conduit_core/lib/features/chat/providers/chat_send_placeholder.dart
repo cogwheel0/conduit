@@ -259,7 +259,8 @@ final class ChatSendAdmissionReceipt {
   /// The owner captured before the first asynchronous step of the send.
   final ChatMutationOwnerToken owner;
 
-  /// The chat the rows were committed under: a local id for a new chat.
+  /// The chat the rows were committed under: a local id for a chat the server
+  /// has not made yet.
   final String chatId;
   final String userMessageId;
   final String assistantMessageId;
@@ -289,7 +290,7 @@ ChatSendRouteFacts chatSendRouteFactsFor(
 }) {
   model ??= ref.read(selectedModelProvider) as Model?;
   return (
-    temporaryChat: isTemporaryChat(chat?.id),
+    temporaryChat: isUnstoredChat(chat),
     temporaryChatEnabled: ref.read(temporaryChatEnabledProvider) as bool,
     hasDatabase: _readAppDatabaseOrNull(ref) != null,
     reviewerMode: ref.read(reviewerModeProvider) as bool,
@@ -526,7 +527,7 @@ Future<void> durableSend(
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
 
   // The first rule of [chatSendRoute], taken before anything below is read.
-  final temporaryChat = isTemporaryChat(activeAtSendStart?.id);
+  final temporaryChat = isUnstoredChat(activeAtSendStart);
   if (temporaryChat) {
     await inlineSend();
     return;
@@ -741,6 +742,8 @@ Future<void> durableSend(
 
     var activeConversation = activeAtSendStart;
     var presentingDraft = false;
+    // The id the turn is stored under.
+    final String storedChatId;
     // A new chat the voice's own reply starts runs no completion to title it.
     ({String id, String title})? voiceCreatedChat;
 
@@ -776,11 +779,9 @@ Future<void> durableSend(
 
       // Set the active conversation to the local id BEFORE persisting so the
       // runner / remap consumer see a stable id.
-      final localConversation = Conversation(
+      final localConversation = _newStoredConversation(
         id: localId,
         title: title,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
         model: selectedModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,
@@ -818,6 +819,7 @@ Future<void> durableSend(
               : completionFor(draftChatParams, legacyChatSystem: null),
         );
       });
+      storedChatId = localId;
     } else {
       // ---- EXISTING chat ----
       final chatId = activeConversation.id;
@@ -861,32 +863,40 @@ Future<void> durableSend(
         ),
       );
 
-      await chatLocks.runExclusive(chatId, () async {
-        // Read under the chat lock, the same lock a settings edit holds, so an
-        // edit is either wholly before or wholly after this admission.
-        final storedChatParams =
-            await db.chatsDao.getChatParams(chatId) ??
-            activeConversation!.chatParams;
-        await db.chatsDao.appendMessagesWithUpdateOp(
-          chatId: chatId,
-          messages: [userRow, asstRow],
-          currentMessageId: assistantMessageId,
-          updatedAt: now,
-          enqueueCompletion: voiceReply == null,
-          completion: voiceReply != null
-              ? null
-              : completionFor(
-                  storedChatParams,
-                  legacyChatSystem: activeConversation!.systemPrompt,
-                  // A reply may be running here, which Open WebUI 0.13.5
-                  // holds a message under only when asked.
-                  queue:
-                      mayBeHeld &&
-                      parentId != null &&
-                      (admissionApi?.queuesHeldMessages ?? false),
-                ),
-        );
-      });
+      // The server may make a chat still waiting for it at any moment: the
+      // turn goes under the id the chat has once its lock is held.
+      storedChatId = await persistWithResolvedDirectConversationOwner(
+        locks: chatLocks,
+        recordedChatId: chatId,
+        resolveCurrentId: (id) async =>
+            isTemporaryChat(id) ? await _resolveDurableChatOwner(db, id) : id,
+        persist: (chatId) async {
+          // Read under the chat lock, the same lock a settings edit holds, so an
+          // edit is either wholly before or wholly after this admission.
+          final storedChatParams =
+              await db.chatsDao.getChatParams(chatId) ??
+              activeConversation!.chatParams;
+          await db.chatsDao.appendMessagesWithUpdateOp(
+            chatId: chatId,
+            messages: [userRow, asstRow],
+            currentMessageId: assistantMessageId,
+            updatedAt: now,
+            enqueueCompletion: voiceReply == null,
+            completion: voiceReply != null
+                ? null
+                : completionFor(
+                    storedChatParams,
+                    legacyChatSystem: activeConversation!.systemPrompt,
+                    // A reply may be running here, which Open WebUI 0.13.5
+                    // holds a message under only when asked.
+                    queue:
+                        mayBeHeld &&
+                        parentId != null &&
+                        (admissionApi?.queuesHeldMessages ?? false),
+                  ),
+          );
+        },
+      );
     }
 
     // The rows and the outbox operation are committed: the send is admitted,
@@ -895,7 +905,7 @@ Future<void> durableSend(
       onAdmissionCommitted(
         ChatSendAdmissionReceipt._(
           owner: sendMutationOwner,
-          chatId: activeConversation.id,
+          chatId: storedChatId,
           userMessageId: userMessageId,
           assistantMessageId: assistantMessageId,
         ),
@@ -954,6 +964,29 @@ Future<void> durableSend(
     await databaseLease?.release();
   }
 });
+
+/// A chat a send makes and stores here, before its server has it: marked with
+/// its store from the start, since its id reads as a temporary chat's.
+Conversation _newStoredConversation({
+  required String id,
+  required String title,
+  required String model,
+  required List<ChatMessage> messages,
+  required String? folderId,
+  required Map<String, dynamic> chatParams,
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: title,
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+    model: model,
+    messages: messages,
+    folderId: folderId,
+    chatParams: chatParams,
+  ),
+  ChatStorageKind.openWebUi,
+);
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

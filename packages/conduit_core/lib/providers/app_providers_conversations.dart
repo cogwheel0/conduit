@@ -1362,5 +1362,7 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
   void startNewChat() => state = _newChatValue;
 }
 
-/// Returns true if the given conversation ID represents a temporary chat.
+/// Whether [id] is one no server gave: a temporary chat's, or a stored chat's
+/// its server has not made yet. For a chat at hand, [isUnstoredChat] tells the
+/// two apart.
 bool isTemporaryChat(String? id) => id != null && id.startsWith('local:');
