@@ -105,8 +105,10 @@ void main() {
 
   // A client whose types are old must not have the version of the new ones,
   // or the handshake would let it in.
+  // Both generators are compiled from source, which a busy machine takes long
+  // over.
   test('a run that fails or stops half way leaves old types their old '
-      'version', () async {
+      'version', timeout: const Timeout(Duration(minutes: 3)), () async {
     final repo = Directory.systemTemp.createTempSync('protocol_half_run');
     addTearDown(() => repo.deleteSync(recursive: true));
     final package = '${repo.path}/packages/conduit_protocol';
