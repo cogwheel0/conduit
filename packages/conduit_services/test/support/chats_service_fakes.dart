@@ -116,14 +116,19 @@ final class NotingOwuiApi extends ApiService {
     toggles.add('pin $id');
   }
 
+  /// Runs while the server reads tags.
+  void Function()? whileReadingTags;
+
   @override
   Future<List<Map<String, dynamic>>> getAllChatTags() async {
+    whileReadingTags?.call();
     toggles.add('read all tags');
     return const [];
   }
 
   @override
   Future<List<Map<String, dynamic>>> getChatTags(String chatId) async {
+    whileReadingTags?.call();
     toggles.add('read tags $chatId');
     return const [];
   }

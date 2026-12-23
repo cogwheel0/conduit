@@ -12,7 +12,8 @@ part of 'chat_providers.dart';
 ///
 /// With an Open WebUI account in charge it is that account's alone: it waits
 /// for a client on its way ([OpenWebUiAccountHold]), and fails, with nothing
-/// marked, when none comes.
+/// marked, when none comes. It keeps its place among the account's changes of
+/// read state from the press ([_inReadStateOrder]).
 Future<void> markAllConversationsRead(dynamic ref) async {
   final accountId = _readProvider(ref, settledActiveAccountIdProvider);
   if (_libreChatInCharge(ref)) {
@@ -22,17 +23,36 @@ Future<void> markAllConversationsRead(dynamic ref) async {
     return;
   }
   if (openWebUiAccountGone(ref)) return _markOnDeviceRead(ref, accountId);
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final parked = _openWebUiParked;
   try {
-    await OpenWebUiAccountHold.during(
+    await _inReadStateOrder(
       ref,
-      (account) => _markAccountRead(ref, account, accountId),
+      (turn) => OpenWebUiAccountHold.during(
+        ref,
+        (account) => _markAccountRead(ref, account, accountId, turn),
+      ),
     );
   } on OpenWebUiAccountChangedException {
-    // Pressed before it was known that there is no account.
-    if (accountId != null || !openWebUiAccountGone(ref)) rethrow;
+    // Pressed before it was known that there is no account. One that was
+    // signed out of or made way for another meanwhile is not that: a switch to
+    // LibreChat parks Open WebUI before it puts LibreChat in charge.
+    if (accountId != null ||
+        !openWebUiAccountGone(ref) ||
+        _libreChatInCharge(ref) ||
+        parked != _openWebUiParked ||
+        !identical(
+          session,
+          _readProvider(ref, openWebUiAuthSessionEpochProvider),
+        )) {
+      rethrow;
+    }
     await _markOnDeviceRead(ref, accountId);
   }
 }
+
+bool get _openWebUiParked =>
+    PreferencesStore.getBool(PreferenceKeys.openWebUiParked) ?? false;
 
 Future<void> _markOnDeviceRead(dynamic ref, String? accountId) async {
   final db = _readProvider(ref, directLocalDatabaseProvider);
@@ -45,6 +65,7 @@ Future<void> _markAccountRead(
   dynamic ref,
   OpenWebUiAccountHold account,
   String? accountId,
+  Future<void> turn,
 ) async {
   final db = account.database;
   if (db == null) throw StateError('No chat database for this account.');
@@ -55,10 +76,8 @@ Future<void> _markAccountRead(
     throw StateError('No signed-in user for this account yet.');
   }
   final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
-  await _inReadStateOrder(
-    db,
-    () => account.send((api) => api.markAllConversationsRead()),
-  );
+  await turn;
+  await account.send((api) => api.markAllConversationsRead());
   if (!account.mayStore) return;
   final read = await db.chatsDao.markAllRead(boundary);
   _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId);

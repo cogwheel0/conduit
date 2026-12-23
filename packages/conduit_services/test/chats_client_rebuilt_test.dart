@@ -281,6 +281,27 @@ void main() {
     expect(rebuilt.toggles, ['read all tags']);
   });
 
+  for (final (name, read) in <(String, Future<void> Function())>[
+    ('a chat\'s tags', () => chats.chatTags('srv-chat')),
+    ('the account\'s tags', () => chats.allTags()),
+  ]) {
+    test('$name read from a server whose address changes meanwhile are not '
+        'shown', () async {
+      asked.whileReadingTags = rebuild;
+
+      await expectLater(
+        read(),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+    });
+  }
+
   for (final (name, change) in <(String, Future<void> Function())>[
     ('pin', () => chats.setPinned('srv-chat', value: true)),
     ('archive', () => chats.setArchived('srv-chat', value: true)),

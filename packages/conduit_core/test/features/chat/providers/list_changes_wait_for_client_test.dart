@@ -14,7 +14,11 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -54,6 +58,14 @@ final class _Api extends ApiService {
 
   @override
   Future<void> markAllConversationsRead() async => sent.add('mark all read');
+
+  @override
+  Future<void> markConversationUnread(String id) async {
+    sent.add('unread $id');
+    await unreadHeld?.future;
+  }
+
+  Completer<void>? unreadHeld;
 
   @override
   Future<void> pinConversation(String id, bool pinned) async =>
@@ -159,6 +171,7 @@ void main() {
   late _Api rebuilt;
   late _Api? client;
   late Object session;
+  late PrimaryAccountKind kind;
   late User? user;
   late AppDatabase onDevice;
   late Completer<ServerConfig?> configRead;
@@ -174,6 +187,7 @@ void main() {
     addTearDown(rebuilt.dispose);
     client = asked;
     session = Object();
+    kind = PrimaryAccountKind.openWebUi;
     user = null;
     onDevice = AppDatabase(NativeDatabase.memory());
     addTearDown(onDevice.close);
@@ -199,6 +213,7 @@ void main() {
         apiServiceProvider.overrideWith((ref) => client),
         activeServerProvider.overrideWith((ref) => configRead.future),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
+        primaryAccountKindProvider.overrideWith((ref) => kind),
         isAuthenticatedProvider2.overrideWithValue(true),
         currentUserProvider2.overrideWith((ref) => user),
         directLocalDatabaseProvider.overrideWithValue(onDevice),
@@ -703,5 +718,79 @@ void main() {
         check((await read(db), await read(onDevice))).equals((false, true));
       });
     }
+
+    for (final (state, then) in [
+      // A switch puts Open WebUI's account away first, and only then says
+      // that LibreChat is in charge.
+      (
+        'is being put away for LibreChat',
+        () => PreferencesStore.put(PreferenceKeys.openWebUiParked, true),
+      ),
+      (
+        'made way for LibreChat',
+        () async {
+          kind = PrimaryAccountKind.libreChat;
+          container.invalidate(primaryAccountKindProvider);
+        },
+      ),
+      ('was signed out of', () async => changeAccount()),
+    ]) {
+      test('pressed before its account is known, which then $state, marks '
+          'nothing', () async {
+        PreferencesStore.debugOverride(InMemoryKeyValueStore());
+        addTearDown(PreferencesStore.debugReset);
+        configRead = Completer()..complete(null);
+        container.invalidate(activeServerProvider);
+        await container.read(activeServerProvider.future);
+        loseClient();
+        check(container.read(settledActiveAccountIdProvider)).isNull();
+
+        final marking = check(markAllConversationsRead(container))
+            .throws<OpenWebUiAccountChangedException>();
+        await pumpEventQueue();
+        await then();
+        configRead.complete(null);
+        await marking;
+
+        check([...asked.sent, ...rebuilt.sent]).isEmpty();
+        check((await read(db), await read(onDevice))).equals((false, false));
+      });
+    }
+
+    test('keeps its place before a Mark as Unread pressed on the connection '
+        'made again', () async {
+      loseClient();
+
+      final marking = markAllConversationsRead(container);
+      await pumpEventQueue();
+      setClient(rebuilt);
+      final unread = markConversationUnread(container, 'chat');
+      await pumpEventQueue();
+      check(rebuilt.sent).isEmpty();
+      configRead.complete(_server);
+      await marking;
+      await unread;
+
+      check(rebuilt.sent).deepEquals(['mark all read', 'unread chat']);
+      check((await db.chatsDao.getChat('chat'))!.lastReadAt).equals(0);
+    });
+
+    test('that fails before its turn does not let a later Mark as Unread past '
+        'an earlier one', () async {
+      final held = asked.unreadHeld = Completer<void>();
+      final earlier = markConversationUnread(container, 'chat');
+      await pumpEventQueue();
+      user = null;
+      container.invalidate(currentUserProvider2);
+      await check(markAllConversationsRead(container)).throws<StateError>();
+
+      final later = markConversationUnread(container, 'chat');
+      await pumpEventQueue();
+      check(asked.sent).deepEquals(['unread chat']);
+      held.complete();
+      await earlier;
+      await later;
+      check(asked.sent).deepEquals(['unread chat', 'unread chat']);
+    });
   });
 }
