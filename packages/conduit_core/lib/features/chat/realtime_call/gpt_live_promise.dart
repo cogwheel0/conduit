@@ -43,16 +43,31 @@ const _notInName =
     'is|are|was|were|be|been|being|am|has|have|had|do|does|did|can|could|will|'
     'would|should|shall|must|may|might|needs?|wants?|gets?|got|says?|said|'
     'means?|meant|equals?|'
-    'ok|okay|yes|approvals?|approved?|approves|permission|permit|consent|'
+    'ok|okay|yes|agree(?:s|d|ment)?|approvals?|approved?|approves|permission|permit|consent|'
     'confirm|confirms|confirmed|confirmation|go-ahead|green|clearance|'
     'authorization|sign-off|say-so|signal)';
 
-/// One word of a name. An address or a time may hold a colon or a question
-/// mark, but not end in one.
+const _letters = r'[\p{L}\p{N}]+';
+
+/// No more of a word follows.
+const _wordEnds = r'(?![\p{L}\p{N}])';
+
+/// One word of a name: letters and digits, with an apostrophe ("Anna's") or a
+/// hyphen ("follow-up") inside, or an address. Any other sign ends it, so that
+/// nothing hides behind a dash or a bracket.
 const _word =
-    '(?!$_notInName'
-    r"(?!\w))(?!(?:today|tomorrow|tonight|now|again|please)(?![\w']))(?!\w+n't)(?!\d+(?:[.,:]\d+)*(?!\w))"
-    r"\w(?:[^\s,;]*[^\s,.;:!?])?";
+    '(?:'
+    r'https?://(?:[\p{L}\p{N}_.~:/?#@&=%+]|-(?!-))*[\p{L}\p{N}/]|'
+    'to-do|'
+    '$_letters(?:[._-]$_letters)*@$_letters(?:[.-]$_letters)+|'
+    '(?!$_notInName$_wordEnds)'
+    "(?!(?:today|tomorrow|tonight|now|again|please)(?!'|[\\p{L}\\p{N}]))"
+    '(?!\\d+$_wordEnds)'
+    '$_letters'
+    "(?:'(?!(?:t|ll|re|ve|d|m)$_wordEnds)$_letters|"
+    '-(?:(?:up|in|out|down|over|back)$_wordEnds|'
+    '(?!$_notInName$_wordEnds)$_letters))*'
+    ')';
 const _name = '$_word(?: $_word){0,3}';
 
 /// "the shelf", "three eggs", "Obsidian".
@@ -70,11 +85,13 @@ const _tail =
     'shortly|again|once more|once again|today|tonight|tomorrow|too|as well|'
     'please|for you|to you|'
     '(?:this|next) (?:morning|afternoon|evening|week|month)|'
-    '(?:on )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|'
+    '(?:on |for )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|'
     '(?:at|for|by) $_clock|'
     'on the (?:web|internet)|on your (?:calendar|list)|'
     'for (?:today|tonight|tomorrow)|'
-    '(?:to|in|into|from|about|for|of) (?:$_thing|$_them))){0,4}';
+    // What it is for or in can be a condition ("in the event Anna agrees").
+    'for $_them|(?:in|into) (?:your $_name|$_word)|'
+    '(?:to|from|about|of) (?:$_thing|$_them))){0,4}';
 
 const _object = '(?:(?:you )?$_thing|$_them(?: up| down| out| over)?)';
 
@@ -85,11 +102,13 @@ const _work =
     '(?:check|look|search|take a look)$_tail|'
     '(?:look|take a look) (?:at|into|for|through|over|up) $_object$_tail|'
     '(?:search for|check on) $_object$_tail|'
-    '(?:check|look up|find out) (?:if|whether) $_thing '
-    '(?:is|are|was|were|has|have) $_thing$_tail|'
+    '(?:check|look up|find out) (?:if|whether) '
+    "(?:$_thing (?:is|are|was|were|has|have)|it(?:'s| is)|there(?:'s| is| are))"
+    ' $_thing$_tail|'
+    '(?:look up|find out) when $_thing$_tail|'
     '(?:check|find|search|pull|pull up|grab|fetch|dig up|compare|add|save|send|'
     'schedule|book|write|draft|create|set up|run) $_object$_tail|'
-    '(?:look|set) $_them up$_tail|'
+    '(?:look|pull|set) (?:$_thing|$_them) up$_tail|'
     r'get (?!(?:this|that|it) (?:straight|right)\b)'
     '(?:(?:you )?$_determiner $_name|$_them)$_tail'
     ')';
@@ -97,8 +116,8 @@ const _work =
 /// The only conditions let through: what the voice does itself before.
 const _afterOwnWork =
     "(?:once|when|after|as soon as) i(?:'ve)? "
-    '(?:find|found|finish|finished|look up|looked up|check|checked|open|opened|'
-    'read) $_object';
+    '(?:find|found|finish|finished|look up|looked up|check|checked) '
+    '(?!your )$_object';
 
 const _promise =
     '(?:'
@@ -115,6 +134,7 @@ const _promise =
 final _onlyPromises = RegExp(
   '^$_lead$_promise(?:[,.!]+ $_promise)*[.!]*\$',
   caseSensitive: false,
+  unicode: true,
 );
 
 bool gptLivePromisesWork(String reply) {
@@ -122,6 +142,6 @@ bool gptLivePromisesWork(String reply) {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim()
       .replaceAll(RegExp('[’‘]'), "'")
-      .replaceAll('…', '.');
+      .replaceAll(RegExp(r'…(?=\s|$)'), '.');
   return text.split(' ').length <= _maxWords && _onlyPromises.hasMatch(text);
 }

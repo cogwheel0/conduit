@@ -928,6 +928,25 @@ void main() {
       });
     });
 
+    test('is not read out of an answer written with markup', () {
+      live((async) {
+        says('Plan my day');
+        delegates('del-1');
+        async.flushMicrotasks();
+        host.turns.single.move(
+          DelegatedTurnState.completed,
+          answer: '## Today\n\n- Gym at 7.\n- I’ll check **the weather**.',
+        );
+        async.flushMicrotasks();
+        voiceSays('Gym at 7.');
+        says('Okay');
+        async.elapse(const Duration(seconds: 2));
+        voiceSays("I'll check the weather.");
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).length.equals(1);
+      });
+    });
+
     test('is not read out of an answer the voice was handed', () {
       live((async) {
         says('Plan my day');

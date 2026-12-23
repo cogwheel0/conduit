@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart'
+    show readAloudTextOf;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'bridge_call_host.dart';
@@ -78,14 +80,15 @@ final class _UserTurn {
   /// What the voice said since the latest words.
   var reply = '';
 
-  /// What of an answer from the chat the voice may still read out, for as
-  /// long as it says nothing of its own: talked over, it may go on reading.
+  /// What of an answer from the chat, without its markup, the voice may still
+  /// read out, for as long as it says nothing of its own: talked over, it may
+  /// go on reading.
   String unread;
   var _answered = false;
   var _readFrom = 0;
 
   void answered(String answer) {
-    unread = _plain(answer);
+    unread = _spoken(readAloudTextOf(answer));
     _answered = true;
     _readFrom = reply.length;
   }
@@ -117,7 +120,10 @@ final class _UserTurn {
     reply,
   ).where((sentence) => !unread.contains(sentence)).join(' ');
 
-  static Iterable<String> _sentences(String text) => _plain(
+  static String _spoken(String text) =>
+      _plain(text).replaceAll(RegExp('[’‘]'), "'");
+
+  static Iterable<String> _sentences(String text) => _spoken(
     text,
   ).split(RegExp(r'(?<=[.!?])\s+')).where((sentence) => sentence.isNotEmpty);
 }

@@ -2,39 +2,62 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/realtime_call/gpt_live_promise.dart';
 import 'package:test/test.dart';
 
+const _promises = [
+  'On it.',
+  'On it. One moment.',
+  'One moment, please',
+  'Hang on a second.',
+  "Sure, I'll check that.",
+  'Okay. Let me look that up for you.',
+  'Got it, I’ll add it to your notes…',
+  'Checking that now.',
+  'Looking it up',
+  "Of course! I'm going to create a new note about the shelf.",
+  "Sure, I'll schedule it for 10:30.",
+  "Sure, I'll schedule it for 10.30.",
+  "I'll book a table at seven tomorrow.",
+  "I'll check https://example.com/?q=shelf now.",
+  "I'll add three eggs to your list.",
+  "I'll send you the draft.",
+  "I'll send it to you.",
+  "I'll set it up.",
+  "I'll set up a reminder for tomorrow.",
+  "I'm going to search the web for that.",
+  "I'll check on that.",
+  "Let me check your calendar for Friday. One moment.",
+  "I'll take a look at the draft.",
+  "I'll check once more for you.",
+  "I'll check if the shop is open.",
+  "Once I find the file, I'll check it.",
+  "After I finish the search, I'll send it.",
+  "I'll send it once I've found the address.",
+  "I'll draft a follow-up about Zoë's café.",
+  "I'll check if it's raining.",
+  "I'll look up when the shop opens.",
+  "I'll look the address up.",
+  "I'll add it to your to-do list.",
+  "I'll send it to zoe@example.com.",
+];
+
 void main() {
   test('a reply of nothing but promises is one', () {
-    for (final reply in [
-      'On it.',
-      'On it. One moment.',
-      'One moment, please',
-      'Hang on a second.',
-      "Sure, I'll check that.",
-      'Okay. Let me look that up for you.',
-      'Got it, I’ll add it to your notes…',
-      'Checking that now.',
-      'Looking it up',
-      "Of course! I'm going to create a new note about the shelf.",
-      "Sure, I'll schedule it for 10:30.",
-      "Sure, I'll schedule it for 10.30.",
-      "I'll book a table at seven tomorrow.",
-      "I'll check https://example.com/?q=shelf now.",
-      "I'll add three eggs to your list.",
-      "I'll send you the draft.",
-      "I'll send it to you.",
-      "I'll set it up.",
-      "I'll set up a reminder for tomorrow.",
-      "I'm going to search the web for that.",
-      "I'll check on that.",
-      "Let me check your calendar for Friday. One moment.",
-      "I'll take a look at the draft.",
-      "I'll check once more for you.",
-      "I'll check if the shop is open.",
-      "Once I find the file, I'll check it.",
-      "After I finish the search, I'll send it.",
-      "I'll send it once I've found the address.",
-    ]) {
+    for (final reply in _promises) {
       check(because: reply, gptLivePromisesWork(reply)).isTrue();
+    }
+  });
+
+  test('a sign between two words of a promise ends it', () {
+    for (final reply in _promises) {
+      for (final space in RegExp(r'(?<![,.!]) ').allMatches(reply)) {
+        for (final sign in ['—', '–', '--', '(', '/', '…']) {
+          for (final written in [sign, ' $sign', '$sign ', ' $sign ']) {
+            final joined = reply.replaceRange(space.start, space.end, written);
+            // A slash after the address is part of it.
+            if (joined.contains('q=shelf/')) continue;
+            check(because: joined, gptLivePromisesWork(joined)).isFalse();
+          }
+        }
+      }
     }
   });
 
@@ -73,6 +96,23 @@ void main() {
       "I'll send the draft pending approval.",
       "I'll send the draft upon confirmation.",
       "I'll send the draft in case Anna agrees.",
+      "Once I read your next message, I'll send it.",
+      "Once I find your answer, I'll send it.",
+      "I'll send it for the go ahead.",
+      "I'll send it for your agreement.",
+      "I'll send it in the event Anna agrees.",
+      "I'll send it in the event of rain.",
+      "I'll check when Anna agrees.",
+      "I'll send the draft—if requested.",
+      "I'll send the draft – if requested.",
+      "I'll send the draft--if requested.",
+      "I'll send the draft-if requested.",
+      "I'll send the draft (if requested).",
+      "I'll send the draft(if requested).",
+      "I'll send the draft/if requested.",
+      "I'll send the draft…if requested.",
+      "I'll send the draft.If requested.",
+      "I'll send the draft:if requested.",
       "I'll send the draft before noon if Anna agrees.",
       "Tell me yes and I'll send it.",
       "I'll check if you have mail.",
