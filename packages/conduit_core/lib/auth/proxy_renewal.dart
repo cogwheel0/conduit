@@ -1,7 +1,10 @@
+import 'package:collection/collection.dart' show MapEquality;
 import 'package:dio/dio.dart' show DioException;
 import 'package:meta/meta.dart';
 import 'package:riverpod/riverpod.dart' show AsyncValue;
 
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
@@ -74,6 +77,9 @@ Map<String, String> _sessionHeaders(Map<String, String> headers) => {
     if (isCapturedSessionHeader(entry.key)) entry.key: entry.value,
 };
 
+bool _same(Map<String, String> a, Map<String, String> b) =>
+    const MapEquality<String, String>().equals(a, b);
+
 /// The route [routeId] of [accountId]'s server in [registry], if saved.
 OpenWebUiEndpoint? _routeOf(
   OpenWebUiRegistry registry,
@@ -135,11 +141,11 @@ class ProxyRenewalWrongUser implements Exception {
 /// kept for as long as the session takes to renew through them, and the
 /// renewed token is asked the same; failing, the earlier cookies go back.
 ///
-/// Then the fresh cookies replace the old ones on the route renewed -- the
-/// same server identity, so storage keeps the account's session -- and the
-/// route resolver forgets the refusals of the session just
-/// replaced. A captured session is adopted as a first-time proxy sign-in
-/// is; otherwise the kept session is checked again and shown signed in only
+/// Then the fresh cookies replace all the old ones on the route renewed
+/// ([withCapturedProxyCookies]) -- the same server identity, so storage keeps
+/// the account's session -- and the route resolver forgets the refusals of the
+/// session just replaced. A captured session is adopted as a first-time proxy
+/// sign-in is; otherwise the kept session is checked again and shown signed in only
 /// once the server takes it. On a server that said Open WebUI 0.14.2 or
 /// later, a captured token is the window's own browser session, which this
 /// app cannot renew: only the cookies are taken.
@@ -157,7 +163,9 @@ class ProxyRenewalWrongUser implements Exception {
 /// (or the captured session adopted with them), and that route's refusals
 /// forgotten. False, nothing of it is kept or reported.
 ///
-/// [ref] is a `Ref`, a `WidgetRef` or a `ProviderContainer`.
+/// [ref] is a `ProviderContainer`, or a `Ref` that outlives the renewal.
+/// Never a page's `WidgetRef`: a session shown signed in part-way takes the
+/// page away, and the renewal could then neither finish nor be undone.
 Future<bool> renewProxySessionInPlace(
   dynamic ref, {
   required ServerConfig activeServer,
@@ -169,9 +177,9 @@ Future<bool> renewProxySessionInPlace(
   final sessions = OpenWebUiServerVersions.withSessions(activeServer.url);
   final taken = sessions ? ProxyAuthCapture(cookies: capture.cookies) : capture;
   final updatedServer = activeServer.copyWith(
-    customHeaders: mergeCapturedProxyCookiesIntoHeaders(
-      headers: activeServer.customHeaders,
-      capturedCookies: taken.cookies,
+    customHeaders: withCapturedProxyCookies(
+      activeServer.customHeaders,
+      taken.cookies,
     ),
   );
   // Who the account is signed in as, read before anything is awaited.
@@ -254,50 +262,92 @@ Future<bool> renewProxySessionInPlace(
   // [canCommit] with nothing awaited between them.
   if (!mayCommit()) return false;
   if (!await swap(before, installed)) return false;
-  if (taken.isFullyAuthenticated) {
-    // The proxy's web view completed Open WebUI SSO too (before 0.14.2):
-    // that session, its user shown above to be the account's, is adopted as
-    // the first-time connect flow adopts one. Its commit writes the same
-    // cookies again in its own transaction, guarded there by the route
-    // carrying them and by newer sign-ins; [canCommit] is asked as it
-    // begins.
-    final AuthActions actions = ref.read(authActionsProvider);
-    final committed = await actions.commitPrevalidatedProxySession(
-      serverConfig: updatedServer,
-      token: taken.token!,
-      user: user!,
-      mayBegin: canCommit,
-    );
-    if (!committed) {
-      await swap(installed, before);
+
+  // Whether the account still reaches its server where this renewal wrote,
+  // through cookies this renewal left there. Another route in use, or a newer
+  // sign-in's cookies, is not this renewal's to report on.
+  Future<bool> stillThroughThis() async {
+    final now = (await storage.getServerConfigsStrict())
+        .where((config) => config.id == activeServer.id)
+        .firstOrNull;
+    if (now == null ||
+        !route.sameSessionOwner(
+          OpenWebUiEndpoint(
+            id: route.id,
+            url: now.url,
+            mtlsCertificateChainPem: now.mtlsCertificateChainPem,
+            mtlsPrivateKeyPem: now.mtlsPrivateKeyPem,
+            mtlsPrivateKeyPassword: now.mtlsPrivateKeyPassword,
+          ),
+        )) {
       return false;
     }
-  } else if (user == null) {
-    // Installed for now, to renew through: the account's own session renews
-    // through them, and its renewed token must then be the account's user
-    // through them as well (behind a proxy that signs in by its header,
-    // Open WebUI refuses another person's). Either failing, the earlier
-    // cookies go back: a proxy session not shown to be the account's never
-    // stays on it.
-    Object? failure;
-    String? renewed;
-    var confirmed = false;
+    final cookies = _sessionHeaders(now.customHeaders);
+    return _same(cookies, before) || _same(cookies, installed);
+  }
+
+  // Nothing of a renewal that stops here on stays: the earlier cookies go
+  // back, and a session shown signed in through the new ones shows the
+  // connection issue, also when the cookies could not be put back or read.
+  // Its renewed token stays: the server takes no earlier one.
+  Future<void> undo() async {
+    var unproved = true;
     try {
-      renewed = await authManager.renewOpenWebUiSession(kept!.token!);
-      confirmed =
-          renewed != null &&
-          await _isUser(ref, updatedServer, renewed, keptUser.id);
-    } catch (error) {
-      failure = error;
-    }
-    if (!confirmed) {
       await swap(installed, before);
-      if (failure != null) throw failure;
-      if (renewed == null) throw StateError('the session did not renew');
-      throw const ProxyRenewalWrongUser();
+      unproved = await stillThroughThis();
+    } catch (error) {
+      // What stopped the renewal is what its caller hears.
+      DebugLogger.error(
+        'proxy-renewal-undo-failed',
+        scope: 'auth/connection',
+        data: {'errorType': error.runtimeType.toString()},
+      );
     }
-    // Shown to be the account's: still this renewal's to report?
-    if (!await swap(installed, installed)) return false;
+    final AsyncValue<AuthState> state = ref.read(authStateManagerProvider);
+    final now = state.value;
+    if (unproved &&
+        now != null &&
+        now.isAuthenticated &&
+        sameOpenWebUiSession(now.token, kept?.token)) {
+      authManager.onAuthIssue(AuthFailureKind.proxySessionExpired);
+    }
+  }
+
+  var renewed = false;
+  try {
+    if (taken.isFullyAuthenticated) {
+      // The proxy's web view completed Open WebUI SSO too (before 0.14.2):
+      // that session, its user shown above to be the account's, is adopted as
+      // the first-time connect flow adopts one. Its commit writes the same
+      // cookies again in its own transaction, guarded there by the route
+      // carrying them and by newer sign-ins; [canCommit] is asked as it
+      // begins.
+      final AuthActions actions = ref.read(authActionsProvider);
+      if (!await actions.commitPrevalidatedProxySession(
+        serverConfig: updatedServer,
+        token: taken.token!,
+        user: user!,
+        mayBegin: canCommit,
+      )) {
+        return false;
+      }
+    } else if (user == null) {
+      // Installed for now, to renew through: the account's own session renews
+      // through them, and its renewed token must then be the account's user
+      // through them as well (behind a proxy that signs in by its header,
+      // Open WebUI refuses another person's). A proxy session not shown to
+      // be the account's never stays on it.
+      final token = await authManager.renewOpenWebUiSession(kept!.token!);
+      if (token == null) throw StateError('the session did not renew');
+      if (!await _isUser(ref, updatedServer, token, keptUser.id)) {
+        throw const ProxyRenewalWrongUser();
+      }
+      // Shown to be the account's: still this renewal's to report?
+      if (!await swap(installed, installed)) return false;
+    }
+    renewed = true;
+  } finally {
+    if (!renewed) await undo();
   }
   // Its refusals were of the session just replaced.
   ref
