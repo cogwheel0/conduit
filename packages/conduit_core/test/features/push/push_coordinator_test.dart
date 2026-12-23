@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart' show clock;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
-import 'package:conduit_core/features/hermes/models/hermes_job.dart'
-    show kMaxHermesJobDeliverCharacters;
+import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
@@ -28,7 +28,10 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
-import 'package:test/test.dart';
+import 'package:test/test.dart' hide test;
+import 'package:test/test.dart' as real show test;
+
+import '../../support/on_fake_time.dart';
 
 part 'support/push_coordinator_harness.dart';
 part 'support/push_coordinator_watch_tests.dart';
@@ -134,13 +137,12 @@ void main() {
             nonce: nonce,
           ),
         );
-      final started = DateTime.now();
+      final started = clock.now();
       await h.coordinator.setEnabled(true);
       check(h.target(_hermes.scope).failure).equals(
         const PushFailure(PushFailureReason.deliveryFailed, detail: 'gone'),
       );
-      check(DateTime.now().difference(started))
-          .isLessThan(_Harness.timings.testTimeout);
+      check(clock.now()).equals(started); // Not even one look for the push.
     });
   });
 
@@ -862,12 +864,12 @@ void main() {
       final sid = h.record(_owui.scope).sid!;
       h.server(_owui).unsubscribeHangs = true;
 
-      final started = DateTime.now();
+      final started = clock.now();
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(DateTime.now().difference(started))
-          .isLessThan(const Duration(seconds: 2));
+      check(clock.now().difference(started))
+          .equals(_Harness.timings.unsubscribeTimeout);
       // The keys are gone anyway; the server copy is retried later.
       check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
       check(h.settingsStore.tombstones().map((t) => t.sid)).deepEquals([sid]);
@@ -1352,12 +1354,11 @@ void main() {
       final setup = h.coordinator.setEnabled(true);
       final sid = await waitForSubscribe(h.server(_owui));
 
-      final started = DateTime.now();
+      final started = clock.now();
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(DateTime.now().difference(started))
-          .isLessThan(const Duration(seconds: 1));
+      check(clock.now()).equals(started);
       // The unsubscribe got the sign-out's time.
       check(h.server(_owui).unsubscribes).contains(sid);
       check(h.platform.subscriptions.keys).not((it) => it.contains(sid));

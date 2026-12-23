@@ -1,8 +1,8 @@
 // Writes desktop/crates/protocol/src/generated.rs: the protocol's DTOs,
 // enums, error codes and method and event tables, as Rust.
 //
-//   dart run tool/generate_rust.dart           # write it
-//   dart run tool/generate_rust.dart --check   # exit 1 when it is stale
+//   dart tool/generate_rust.dart           # write it
+//   dart tool/generate_rust.dart --check   # exit 1 when it is stale
 //
 // Reads this package's own source with package:analyzer -- the freezed
 // declarations as written, not build_runner's output, so it needs no
@@ -53,7 +53,7 @@ Future<void> _generate(List<String> args) async {
   if (check) {
     if (!output.existsSync() || output.readAsStringSync() != rust) {
       stderr.writeln(
-        '${output.path} is stale: run `dart run tool/generate_rust.dart` '
+        '${output.path} is stale: run `dart tool/generate_rust.dart` '
         'in packages/conduit_protocol.',
       );
       exitCode = 1;
@@ -115,7 +115,7 @@ final class RustEmitter {
         '// packages/conduit_protocol/lib/src. Do not edit by hand: change the '
         'Dart',
       )
-      ..writeln('// source and run `dart run tool/generate_rust.dart` there.')
+      ..writeln('// source and run `dart tool/generate_rust.dart` there.')
       ..writeln()
       ..writeln('use serde::{Deserialize, Serialize};')
       ..writeln(_usesBTreeMap ? 'use std::collections::BTreeMap;' : '')

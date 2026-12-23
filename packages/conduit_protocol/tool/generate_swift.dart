@@ -1,8 +1,8 @@
 // Writes ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift: the
 // protocol's DTOs, enums, error codes and method and event tables, as Swift.
 //
-//   dart run tool/generate_swift.dart           # write it
-//   dart run tool/generate_swift.dart --check   # exit 1 when it is stale
+//   dart tool/generate_swift.dart           # write it
+//   dart tool/generate_swift.dart --check   # exit 1 when it is stale
 //
 // It reads the Dart source as generate_rust.dart does
 // (tool/src/protocol_source.dart) and writes code that needs no formatter,
@@ -40,7 +40,7 @@ void main(List<String> args) {
   if (check) {
     if (!output.existsSync() || output.readAsStringSync() != swift) {
       stderr.writeln(
-        '${output.path} is stale: run `dart run tool/generate_swift.dart` '
+        '${output.path} is stale: run `dart tool/generate_swift.dart` '
         'in packages/conduit_protocol.',
       );
       exitCode = 1;
@@ -134,7 +134,7 @@ final class SwiftEmitter {
         '// packages/conduit_protocol/lib/src. Do not edit by hand: change the '
         'Dart',
       )
-      ..writeln('// source and run `dart run tool/generate_swift.dart` there.')
+      ..writeln('// source and run `dart tool/generate_swift.dart` there.')
       ..writeln('//')
       ..writeln(
         '// A field with a Dart default reads a JSON null as that default, as '

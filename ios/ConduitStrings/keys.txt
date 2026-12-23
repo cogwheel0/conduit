@@ -1,5 +1,5 @@
 # The app_en.arb keys native iPhone screens use. After changing this list or
-# a listed string, run `dart run tool/generate_ios_strings.dart` and commit
+# a listed string, run `dart tool/generate_ios_strings.dart` and commit
 # what it writes. Renaming or removing a listed key in the ARB files fails
 # that run, and CI.
 
