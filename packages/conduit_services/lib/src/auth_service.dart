@@ -758,9 +758,15 @@ final class AuthService {
       );
     }
 
+    // An earlier sign-out still unfinished (the window's begin could not
+    // finish it) holds every proxy cookie back: the server is asked without
+    // any, and a sign-in that needs one is refused.
+    final held = _manager.signOutUnfinished;
+    final server = held ? _withoutProxyCookies(active) : active;
+    final cookies = held ? const <String, String>{} : params.cookies;
     final outcome = await prevalidateProxySession(
-      serverConfig: active,
-      capture: ProxyAuthCapture(cookies: params.cookies, token: params.token),
+      serverConfig: server,
+      capture: ProxyAuthCapture(cookies: cookies, token: params.token),
       workerManager: _container.read(workerManagerProvider),
     );
     if (outcome is! ProxySessionRejected &&
@@ -794,6 +800,9 @@ final class AuthService {
         // pass the proxy too -- so the cookie the window captured stays on
         // the account, as the phone's sign-in page carries it on.
         await _keepProxyCookie(serverConfig, unchanged);
+      case ProxySessionRejected(:final failure)
+          when held && failure == ProxySessionFailure.notOpenWebUi:
+        throw _webSignInError(OpenWebUiWebSignInFailure.signOutUnfinished);
       case ProxySessionRejected(:final failure):
         throw RpcError(
           code: switch (failure) {
@@ -892,6 +901,7 @@ final class AuthService {
           OpenWebUiWebSignInFailure.unexpectedAnswer ||
           OpenWebUiWebSignInFailure.unsupported ||
           OpenWebUiWebSignInFailure.proxySignInRequired ||
+          OpenWebUiWebSignInFailure.signOutUnfinished ||
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
         args: <String, String>{
@@ -900,6 +910,14 @@ final class AuthService {
           'reason': failure == OpenWebUiWebSignInFailure.proxySignInRequired
               ? OpenWebUiWebSignInFailure.refused.name
               : failure.name,
+        },
+      );
+
+  static ServerConfig _withoutProxyCookies(ServerConfig config) =>
+      config.copyWith(
+        customHeaders: {
+          for (final header in config.customHeaders.entries)
+            if (!isCapturedSessionHeader(header.key)) header.key: header.value,
         },
       );
 

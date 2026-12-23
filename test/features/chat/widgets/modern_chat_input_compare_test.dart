@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_menu.dart';
@@ -38,6 +37,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_database.dart';
+import '../../../support/temporary_folder.dart';
 
 /// The composer's "Compare models" command, from the overflow menu through the
 /// setup sheet to the host's answer about whether the turn was admitted. What
@@ -60,20 +60,7 @@ void main() {
   late _SignInEpoch signIn;
   ProviderContainer? open;
 
-  setUpAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          (_) async => Directory.systemTemp.path,
-        );
-  });
-  tearDownAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          null,
-        );
-  });
+  setUpAll(useTemporaryFolder);
 
   setUp(() {
     db = AppDatabase(NativeDatabase.memory());

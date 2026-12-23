@@ -34,7 +34,8 @@ final shownTemporaryChatsProvider =
     NotifierProvider<ShownOnScreen, Map<String, String>>(ShownOnScreen.new);
 
 /// The Open WebUI channel each view shows on screen, by view: the channel
-/// page's, while it is visible with the app in front and nothing over it.
+/// page's, while it is visible with the app in front and nothing over it, or
+/// the one a window has in front (`channels.focus`).
 final shownChannelsProvider =
     NotifierProvider<ShownOnScreen, Map<String, String>>(ShownOnScreen.new);
 
