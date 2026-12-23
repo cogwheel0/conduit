@@ -15,7 +15,7 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Container, Dict, Iterator, List, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Container, Dict, Iterator, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -94,15 +94,17 @@ def reply_payload(kind: str, session_id: str, turn_id: str, title: str, body: st
     )
 
 
-def waiting_payload(session_id: str, request_id: str, title: str) -> Dict[str, Any]:
+def waiting_payload(session_id: str, request_id: str, title: str, opened_at: float) -> Dict[str, Any]:
     """A ``waiting`` push: the chat's title only. The prompt's text never leaves this server; the
-    device writes its own line (PROTOCOL.md section 2)."""
+    device writes its own line (PROTOCOL.md section 2). It is dated when the prompt opened, however
+    late it is sent: a device goes by that to show an old one quietly."""
     return cp.build(
         "waiting", SOURCE,
         ids={"session": session_id},
         title=title, body="",
         dedup_key=f"hermes:{session_id}:waiting:{request_id}",
         group=f"hermes:{session_id}",
+        ts=int(opened_at),
         clean=False,
     )
 
@@ -193,18 +195,21 @@ def deliver(
 
 def attempt(
     home: Path, push: Dict[str, Any], *, only: Optional[Container[str]] = None, now: Optional[float] = None,
+    still: Callable[[], bool] = lambda: True,
 ) -> List[Attempt]:
-    """Sends ``push`` once to every subscription that wants its kind, or to those of ``only`` still
-    there, and deletes the ones whose endpoint answered 404/410, by ``(sid, endpoint)``."""
+    """Sends ``push`` once to every subscription that wants its kind, or to those of ``only`` that
+    still do, and deletes the ones whose endpoint answered 404/410, by ``(sid, endpoint)``.
+    ``still`` is asked before each one, since any may take its whole timeout: once it says no, the rest
+    are left out."""
     store = Store(home)
     now = time.time() if now is None else now
     kind = push.get("k", "")
     subs = store.subscriptions(now)
-    if only is not None:
-        targets = [s for s in subs if s.get("sid") in only]
-    else:
-        targets = [s for s in subs if wants(s, kind)]
-    answers = [(s, post(s, push)) for s in targets]
+    # A test push goes to the device it names, whatever kinds that one wants. Any other is asked for each
+    # time: a device may have turned the kind off since the last try.
+    named = only is not None and kind == "test"
+    targets = [s for s in subs if (only is None or s.get("sid") in only) and (named or wants(s, kind))]
+    answers = [(s, post(s, push)) for s in targets if still()]
     dead = [(s.get("sid"), s.get("endpoint")) for s, answer in answers if answer.status in DEAD_STATUSES]
     pruned = 0
     if dead:

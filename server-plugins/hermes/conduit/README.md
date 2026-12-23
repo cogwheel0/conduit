@@ -150,7 +150,9 @@ of the plugin answer `{"ok": false, "error": "unknown_op"}`.
 
 From version 1.2.2, a waiting prompt whose push fails in passing (no answer, a
 429 or a server error) is sent again to that device until it is accepted, the
-prompt is answered or over, or 15 minutes have gone by since it opened. What is
+prompt is answered or over, or 15 minutes have gone by since it opened. Each new
+try asks again whether the session is watched (or can't be read) and the device
+still wants this kind, so an `unwatch` between two tries does end them. What is
 left to send is kept in memory only. Replies and cron deliveries are sent once.
 
 The watch is what makes a session notify, not proof that Conduit started it.

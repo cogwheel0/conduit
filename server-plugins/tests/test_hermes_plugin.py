@@ -1094,6 +1094,89 @@ def test_only_the_device_that_did_not_accept_is_sent_a_waiting_push_again(env, l
     assert (later.pending, env.hooks._prompts) == ({}, {})
 
 
+def test_a_device_that_turned_waiting_off_between_tries_is_not_sent_it_again(env, later):
+    # The app registers again under the same sid, with the kinds it wants now.
+    off, on = Device("off", events=["reply", "waiting"]), Device("on", events=["waiting"])
+    env.subscribe(off)
+    env.subscribe(on)
+    env.relay.status = 503
+    _ask(env)
+    later.run_due(env)
+    off.events = ["reply"]
+    env.subscribe(off)
+    later.run_due(env)
+    assert (len(env.pushes_for(off)), len(env.pushes_for(on))) == (1, 2)
+    # A test push still goes to the device it names, whatever kinds it wants.
+    env.relay.status = 201
+    assert env.op({"op": "test", "sid": off.sid, "nonce": "n"}) == {"ok": True, "push_status": 201}
+
+
+def test_a_try_that_waited_past_the_prompts_news_is_not_sent(env, later, caplog):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.status = 503
+    _ask(env)
+    later.run_due(env)
+    # The next try comes due in time, and then waits behind slow sends.
+    [(delay, fn, args)] = later.calls
+    later.pending.clear()
+    later.now += 900.0
+    fn(*args)
+    env.hooks.waiting_again_dispatcher.join()
+    assert len(env.pushes_for(device)) == 1
+    assert (later.pending, env.hooks._prompts) == ({}, {})
+    assert "kind=waiting gave_up=late" in caplog.text
+
+
+def test_a_waiting_push_is_dated_when_its_prompt_opened(env, later, monkeypatch):
+    # A device shows one more than 15 minutes old quietly: a late try must not look new.
+    clock = types.SimpleNamespace(now=1_800_000_000.0)
+    monkeypatch.setattr(env.hooks.time, "time", lambda: clock.now)
+    monkeypatch.setattr(env.sender.time, "time", lambda: clock.now)
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.status = 503
+    _ask(env)
+    for _ in range(3):
+        clock.now += 60.0
+        later.run_due(env)
+    assert [device.open(r)["ts"] for r in env.pushes_for(device)] == [1_800_000_000] * 3
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_an_answer_stops_a_push_that_is_still_going_round_the_devices(env, later, again):
+    devices = [Device(name, events=["waiting"]) for name in ("one", "two")]
+    for device in devices:
+        env.subscribe(device)
+    env.relay.status = 503
+    _ask(env)
+    if again:
+        later.run_due(env)
+        env.relay.requests.clear()
+    for device in devices:
+        env.relay.meanwhile[device.endpoint] = lambda: _answer(env)
+    later.run_due(env)
+    assert len(env.relay.requests) == 1
+    assert later.pending == {}
+
+
+def test_tries_end_with_the_watch_but_not_because_it_cannot_be_read(env, later, unreadable):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    env.relay.status = 503
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 3600})["ok"]
+    _ask(env, platform="api_server", session="api-1")
+    later.run_due(env)
+    unreadable.add("watches.json")
+    later.run_due(env)
+    assert len(env.pushes_for(device)) == 2
+    unreadable.clear()
+    assert env.op({"op": "unwatch", "session_id": "api-1"})["ended"] == 1
+    later.run_due(env)
+    assert len(env.pushes_for(device)) == 2
+    assert (later.pending, env.hooks._prompts) == ({}, {})
+
+
 @pytest.mark.parametrize("status", [400, 404, 410, 413])
 def test_a_waiting_push_refused_for_good_is_not_sent_again(env, later, status):
     device = Device("wants", events=["waiting"])

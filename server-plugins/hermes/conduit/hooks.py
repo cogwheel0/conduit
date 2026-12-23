@@ -35,7 +35,8 @@ Sending happens on daemon threads behind bounded queues, so a slow relay never h
 nothing here can raise into Hermes. A reply is sent once. A prompt is worth more, since the run stands
 still until it is answered: it is kept until it settles or every device that wants it has accepted its
 push, and a push that failed in passing is sent again, with the same dedup key, for up to
-``PROMPT_NEWS_SECONDS`` after the prompt opened.
+``PROMPT_NEWS_SECONDS`` after the prompt opened. Each new try asks again whether the chat is watched
+and the device wants the kind.
 """
 
 from __future__ import annotations
@@ -183,6 +184,7 @@ class _Prompt(NamedTuple):
     home: Path
     first: bool = False
     opened: float = 0.0
+    opened_at: float = 0.0  # on the wall clock, for the devices
 
 
 class _Again(NamedTuple):
@@ -519,6 +521,26 @@ def _forget(request_id: str) -> None:
         _prompts.pop(request_id, None)
 
 
+def _is_news(request_id: str, prompt: _Prompt) -> bool:
+    """Whether the prompt is still open, and not so old that its push would only be listed."""
+    with _prompts_lock:
+        if request_id not in _prompts:
+            return False
+    return time.monotonic() <= prompt.opened + PROMPT_NEWS_SECONDS
+
+
+def _watch_ended(prompt: _Prompt) -> bool:
+    """Whether Conduit no longer watches the prompt's chat: only when that is certain, since what
+    can't be read now must not cost the person the alert."""
+    if prompt.platform in ALWAYS_PUSH:
+        return False
+    try:
+        watched = frozenset(Store(prompt.home).watched(time.time(), strict=True))
+        return watched_session(prompt.home, prompt.session_id, watched) is None
+    except Exception:
+        return False
+
+
 def _queue_waiting(request_id: str, session_id: str, again: Optional[Dict[str, _Again]] = None) -> None:
     """Puts a prompt's push on its lane, its first try or the devices of ``again``. A full lane is
     asked again shortly, for as long as the prompt is open and news."""
@@ -541,11 +563,21 @@ def _send_waiting(request_id: str, session_id: str, again: Optional[Dict[str, _A
         prompt = _prompts.get(request_id)
     if prompt is None:
         return  # answered while this push waited for a send thread: nothing to say
+    if not _is_news(request_id, prompt):
+        logger.warning("conduit push: kind=waiting gave_up=late")
+        _forget(request_id)
+        return
+    if again is not None and _watch_ended(prompt):
+        _log_unwatched("waiting")
+        _forget(request_id)
+        return
     now = time.monotonic()
     due = None if again is None else {sid for sid, wait in again.items() if wait.at <= now}
     left = {} if again is None else {sid: wait for sid, wait in again.items() if wait.at > now}
-    push = sender.waiting_payload(session_id, request_id, session_title(prompt.home, session_id))
-    answers = sender.attempt(prompt.home, push, only=due, now=time.time())
+    title = session_title(prompt.home, session_id)
+    push = sender.waiting_payload(session_id, request_id, title, prompt.opened_at)
+    answers = sender.attempt(
+        prompt.home, push, only=due, now=time.time(), still=lambda: _is_news(request_id, prompt))
     now, given_up = time.monotonic(), 0
     for answer in answers:
         if answer.again is None:
@@ -632,7 +664,7 @@ def on_human_input_request(
                 del _prompts[oldest]
                 scheduler.cancel(oldest)
             opened = time.monotonic()
-            _prompts[key] = _Prompt(str(platform), str(session_id), home, first, opened)
+            _prompts[key] = _Prompt(str(platform), str(session_id), home, first, opened, now)
         deadline = opened + WAITING_GRACE_SECONDS + RECHECK_WINDOW
         scheduler.call_later(key, WAITING_GRACE_SECONDS, _prompt_due, key, deadline)
     except Exception as error:
