@@ -1,6 +1,4 @@
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
-import 'package:conduit_core/utils/profile_avatar.dart'
-    show extractAvatarInitials;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme_extensions.dart';
@@ -104,14 +102,14 @@ class BrandService {
     return iconWidget;
   }
 
-  /// Creates a branded avatar: the initials of [fallbackText], which may be a
-  /// whole name or initials already, or the hub icon without one.
+  /// Creates a branded avatar: [initials] as they are, or the hub icon
+  /// without any.
   static Widget createBrandAvatar({
     double size = 40,
     Color? backgroundColor,
     Color? iconColor,
     bool useGradient = true,
-    String? fallbackText,
+    String? initials,
     BuildContext? context,
   }) {
     final bgColor = backgroundColor ?? primaryBrandColor(context: context);
@@ -144,10 +142,10 @@ class BrandService {
           ),
         ],
       ),
-      child: fallbackText != null && fallbackText.isNotEmpty
+      child: initials != null && initials.isNotEmpty
           ? Center(
               child: Text(
-                extractAvatarInitials(fallbackText),
+                initials,
                 maxLines: 1,
                 softWrap: false,
                 // The circle does not grow with the text size.
