@@ -166,6 +166,7 @@ more
 readOnly
 temporaryChat
 nativeChatPageStepAside
+chatBackendModelUnavailable
 nativeChatPageSelectText
 nativeChatPageFormula
 nativeChatPageDiagram

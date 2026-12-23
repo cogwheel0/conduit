@@ -19,7 +19,13 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show selectedTerminalIdProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -832,6 +838,113 @@ void main() {
     );
     check(model?.id).equals(named('configured').id);
   });
+
+  test('a turn asked for in a chat the app then leaves takes another model of '
+      'the same connection, never the new open chat\'s', () async {
+    final app = await start(signedIn: false);
+    final cloud = mint(app, 'cloud');
+    final local = mint(app, 'local');
+    app.discovery.list([cloud, local]);
+    (app.container.read(appSettingsProvider.notifier) as _Settings).change(
+      cloud.id,
+    );
+    await pumpEventQueue();
+    final chat = _chat(DirectModelId.encode('cloud', 'retired'));
+    open(app, chat);
+    await pumpEventQueue();
+    final model = chatModelOnceLeft(app.container, chat);
+    open(app, _chat(localId, id: 'other'));
+    await pumpEventQueue();
+    check(selected(app)?.id).equals(localId);
+    check((await model())?.id).equals(cloud.id);
+    check(selected(app)?.id).equals(localId);
+  });
+
+  for (final loading in [false, true]) {
+    test('a turn asked for in a chat whose coding agent was left does not go '
+        'back to the agent once the app leaves the chat'
+        '${loading ? ', though the default is being restored' : ''}', () async {
+      const agent = 'agent:north:codex:gpt';
+      final restored = Completer<Model?>();
+      var reads = 0;
+      final app = await start(
+        signedIn: true,
+        overrides: [
+          defaultModelProvider.overrideWith(
+            (ref) => reads++ == 0
+                ? Future.value(_accountDefault)
+                : restored.future,
+          ),
+        ],
+      );
+      app.discovery.list(const []);
+      await pumpEventQueue();
+      final chat = _chat(agent);
+      open(app, chat);
+      agentTerminalLeft(app.container.read);
+      await pumpEventQueue();
+      if (loading) {
+        unawaited(restoreDefaultModel(app.container));
+        check(app.container.read(defaultModelProvider).isLoading).isTrue();
+      }
+      final model = chatModelOnceLeft(app.container, chat);
+      open(app, _chat(null, id: 'other'));
+      // Its terminal selected again, for the other chat, brings nothing back.
+      app.container.read(selectedTerminalIdProvider.notifier).set('north');
+      await pumpEventQueue();
+      final answer = Future.sync(model);
+      restored.complete(_accountDefault);
+      check((await answer)?.id).equals(_accountDefault.id);
+    });
+  }
+
+  for (final signedIn in [true, false]) {
+    test('a LibreChat chat whose model list could not be read is not told '
+        'that its model is gone${signedIn ? '' : ', but to sign in'}', () async {
+      final session = LibreChatSessionHandle(
+        session: const LibreChatSession(
+          accessToken: 'synthetic-access',
+          user: LibreChatUser(id: 'lc-user'),
+        ),
+        store: InMemoryLibreChatSessionStore(),
+        renew: (current) async => current,
+      );
+      addTearDown(session.dispose);
+      final app = await start(
+        signedIn: false,
+        primary: PreferredBackend.libreChat,
+        overrides: [
+          libreChatSessionHandleProvider.overrideWithValue(
+            signedIn ? session : null,
+          ),
+          libreChatModelCatalogProvider.overrideWith(
+            (ref) async => throw StateError('the server is away'),
+          ),
+        ],
+      );
+      app.discovery.list(const []);
+      await pumpEventQueue();
+      open(
+        app,
+        withChatStorageProvenance(
+          _chat('librechat:Sample:kept'),
+          ChatStorageKind.libreChat,
+        ),
+      );
+      await pumpEventQueue();
+      await check(
+        Future<void>.sync(() => prepareChatTurnBackend(app.container)),
+      ).throws<ChatBackendNotReadyException>(
+        (it) => it
+            .has((error) => error.reason, 'reason')
+            .equals(
+              signedIn
+                  ? ChatBackendNotReady.modelsUnread
+                  : ChatBackendNotReady.libreChatSignedOut,
+            ),
+      );
+    });
+  }
 
   test(
     'a server\'s model of the same id does not take a Direct chat\'s place',
