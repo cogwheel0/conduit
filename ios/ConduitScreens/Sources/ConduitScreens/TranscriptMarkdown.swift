@@ -60,7 +60,7 @@ public enum TranscriptMarkdown {
         let boldText = UIAccessibility.isBoldTextEnabled
         func bold(_ style: UIFont.TextStyle) -> UIFont {
           let font = UIFont.preferredFont(forTextStyle: style)
-          if boldText { return font.weighted(BoldText.emphasis) }
+          if boldText { return font.weighted(BoldText.heading) }
           return UIFont(
             descriptor: font.fontDescriptor.withSymbolicTraits(.traitBold) ?? font.fontDescriptor,
             size: 0)
@@ -383,8 +383,8 @@ public enum TranscriptMarkdown {
         guard let descriptor = base.fontDescriptor.withSymbolicTraits(traits) else { return base }
         let font = UIFont(descriptor: descriptor, size: 0)
         guard style.boldText else { return font }
-        let emphasized = heading || inline.contains(.stronglyEmphasized)
-        return font.weighted(emphasized ? BoldText.emphasis : BoldText.regular)
+        if inline.contains(.stronglyEmphasized) { return font.weighted(BoldText.emphasis) }
+        return font.weighted(heading ? BoldText.heading : BoldText.regular)
       #else
         var traits = base.fontDescriptor.symbolicTraits
         if inline.contains(.stronglyEmphasized) { traits.insert(.bold) }
@@ -421,10 +421,12 @@ public enum TranscriptMarkdown {
 #if canImport(UIKit)
   /// The weights text takes under the system's Bold Text where its font does
   /// not follow the setting by itself: `regular` is the weight the system
-  /// gives a text style, `emphasis` a step above it.
+  /// gives a text style, `heading` the one it gives its headline, and
+  /// `emphasis` a step above, so that bold words stand out in a heading too.
   enum BoldText {
     static let regular = UIFont.Weight.semibold
-    static let emphasis = UIFont.Weight.heavy
+    static let heading = UIFont.Weight.heavy
+    static let emphasis = UIFont.Weight.black
   }
 
   extension UIFont {

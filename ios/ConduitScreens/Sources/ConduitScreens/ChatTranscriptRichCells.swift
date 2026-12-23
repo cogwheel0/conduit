@@ -20,7 +20,6 @@
       super.init(frame: frame)
       axis = .vertical
       alignment = .fill
-      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
       totals.adjustsFontForContentSizeCategory = true
       totals.setContentHuggingPriority(.required, for: .horizontal)
       totals.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -43,6 +42,7 @@
       _ files: [ChangedFileDto], workingDirectory: String?, strings: ConduitStrings, open: @escaping (Int) -> Void
     ) {
       let sum = ChangedFiles.totals(files)
+      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
       title.text = strings.hermesChangedFiles(count: files.count)
       totals.attributedText = LineCounts.text(added: sum.added, removed: sum.removed)
       header.accessibilityLabel =
@@ -328,7 +328,6 @@
       super.init(frame: frame)
       axis = .vertical
       alignment = .leading
-      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
       words.axis = .vertical
       words.spacing = 2
       words.isLayoutMarginsRelativeArrangement = true
@@ -364,6 +363,7 @@
     func show(_ embed: EmbedDto, tool: Bool, strings: ConduitStrings, open action: @escaping () -> Void) {
       tap = action
       isAddress = embed.kind == .url
+      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
       title.text = tool ? strings.toolCallEmbeddedOutput : strings.embedPreviewTitle
       detail.text =
         isAddress
@@ -380,7 +380,7 @@
     func styled(_ traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
       let font = fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? self
       guard UIAccessibility.isBoldTextEnabled else { return font }
-      return font.weighted(traits.contains(.traitBold) ? BoldText.emphasis : BoldText.regular)
+      return font.weighted(traits.contains(.traitBold) ? BoldText.heading : BoldText.regular)
     }
 
     /// This text style's font, monospaced, following the text size.
