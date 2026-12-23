@@ -47,6 +47,7 @@ pub mod hermes_model;
 pub mod hermes_tasks;
 pub mod interface;
 pub mod librechat_memories;
+pub mod librechat_server;
 pub mod notifications;
 pub mod personalization;
 pub mod profile;
@@ -1073,7 +1074,12 @@ impl SettingsView {
     pub fn open_server(&mut self, server_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = Tab::Accounts;
         cx.notify();
-        server_sheet::open(&self.stores, server_id, window, cx);
+        // A LibreChat server is known by an account on it.
+        if self.stores.accounts.read(cx).is_libre_chat(server_id) {
+            librechat_server::open(&self.stores, server_id, window, cx);
+        } else {
+            server_sheet::open(&self.stores, server_id, window, cx);
+        }
     }
 
     fn close_add_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2042,47 +2048,21 @@ impl SettingsView {
         let more = {
             let stores = self.stores.clone();
             Rc::new(move |id: &str, window: &mut Window, cx: &mut App| {
-                // An Open WebUI account, or a LibreChat one.
-                let name = {
-                    let store = stores.accounts.read(cx);
-                    store
-                        .accounts()
-                        .iter()
-                        .find(|a| a.id == id)
-                        .map(crate::stores::accounts::display_name)
-                        .or_else(|| {
-                            store
-                                .libre_chat_accounts()
-                                .iter()
-                                .find(|a| a.id == id)
-                                .map(crate::stores::accounts::libre_chat_display_name)
-                        })
-                };
-                let Some(name) = name else {
+                // Its server has a sheet of its own.
+                let Some((name, server)) = stores.accounts.read(cx).named(id) else {
                     return;
                 };
-                // An Open WebUI account's server has a sheet of its own.
-                let server = stores
-                    .accounts
-                    .read(cx)
-                    .accounts()
-                    .iter()
-                    .find(|a| a.id == id)
-                    .map(|a| a.server_id.clone());
                 let l10n = cx.l10n().clone();
                 let name = privacy::name(&name, cx);
-                let mut menu = NativeMenu::new();
-                if let Some(server_id) = server {
-                    menu = menu
-                        .menu(
-                            l10n.desktop_server_settings_ellipsis(),
-                            Box::new(SettingsChoice {
-                                menu: SERVER_SETTINGS_MENU.into(),
-                                value: server_id,
-                            }),
-                        )
-                        .separator();
-                }
+                let menu = NativeMenu::new()
+                    .menu(
+                        l10n.desktop_server_settings_ellipsis(),
+                        Box::new(SettingsChoice {
+                            menu: SERVER_SETTINGS_MENU.into(),
+                            value: server,
+                        }),
+                    )
+                    .separator();
                 menu.menu(
                     l10n.desktop_sign_out_of(&name),
                     Box::new(RemoveAccount {

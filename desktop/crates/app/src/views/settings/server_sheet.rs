@@ -895,7 +895,7 @@ fn ask_and_remove<V: 'static>(
 
 /// The sheet asking before the address in use changes while a reply
 /// arrives through it.
-fn reply_spec(l10n: &L10n) -> SheetSpec {
+pub(super) fn reply_spec(l10n: &L10n) -> SheetSpec {
     SheetSpec::new(
         l10n.accounts_reply_in_progress_title(),
         l10n.accounts_address_change_stops_reply(),

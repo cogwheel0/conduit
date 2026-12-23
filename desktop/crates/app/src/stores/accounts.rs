@@ -319,6 +319,21 @@ impl AccountsStore {
             .map_or(&[], |l| l.libre_chat_accounts.as_slice())
     }
 
+    /// Whether `id` is a saved LibreChat account's.
+    pub fn is_libre_chat(&self, id: &str) -> bool {
+        self.libre_chat_accounts().iter().any(|a| a.id == id)
+    }
+
+    /// Account `id`'s display name, and what Server Settings opens for it:
+    /// its Open WebUI server's id, or a LibreChat account's own.
+    pub fn named(&self, id: &str) -> Option<(String, String)> {
+        let open_web_ui = self.accounts().iter().find(|a| a.id == id);
+        let libre_chat = self.libre_chat_accounts().iter().find(|a| a.id == id);
+        open_web_ui
+            .map(|a| (display_name(a), a.server_id.clone()))
+            .or_else(|| libre_chat.map(|a| (libre_chat_display_name(a), a.id.clone())))
+    }
+
     /// Whether a LibreChat account owns the chats.
     pub fn libre_chat_in_charge(&self) -> bool {
         self.list

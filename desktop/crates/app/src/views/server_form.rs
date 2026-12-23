@@ -174,6 +174,43 @@ pub fn choose_pem<V: HasAdvanced>(key: bool, window: &mut Window, cx: &mut Conte
     .detach();
 }
 
+/// The row that opens and closes a server form's advanced settings.
+pub fn advanced_toggle(
+    open: bool,
+    on_click: conduit_components::views::kit::ClickHandler,
+    cx: &App,
+) -> AnyElement {
+    let l10n = cx.l10n().clone();
+    let t = cx.conduit().clone();
+    div()
+        .id("advanced")
+        .role(Role::Button)
+        .aria_label(l10n.desktop_advanced_settings())
+        .aria_expanded(open)
+        // As wide as its label, so its focus ring is too.
+        .self_start()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .cursor_pointer()
+        .text_size(px(t.metrics.control))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(t.roles.text)
+        .keyboard_outline(4., cx)
+        .child(conduit_components::assets::icon(
+            if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            },
+            13.,
+            t.roles.text_subtle,
+        ))
+        .child(l10n.desktop_advanced_settings())
+        .on_click(move |e, window, cx| on_click(e, window, cx))
+        .into_any_element()
+}
+
 /// The Advanced settings' rows, in a group.
 pub fn advanced_section<V: HasAdvanced>(
     view: &V,
@@ -795,34 +832,7 @@ impl Render for ServerForm {
                 window,
                 cx,
             ))
-            .child(
-                div()
-                    .id("advanced")
-                    .role(Role::Button)
-                    .aria_label(l10n.desktop_advanced_settings())
-                    .aria_expanded(self.advanced)
-                    // As wide as its label, so its focus ring is too.
-                    .self_start()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .cursor_pointer()
-                    .text_size(px(t.metrics.control))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(t.roles.text)
-                    .keyboard_outline(4., cx)
-                    .child(conduit_components::assets::icon(
-                        if self.advanced {
-                            IconName::ChevronDown
-                        } else {
-                            IconName::ChevronRight
-                        },
-                        13.,
-                        t.roles.text_subtle,
-                    ))
-                    .child(l10n.desktop_advanced_settings())
-                    .on_click(toggle_advanced),
-            )
+            .child(advanced_toggle(self.advanced, Rc::new(toggle_advanced), cx))
             .children(advanced)
             .when_some(self.error.clone(), |d, e| {
                 d.child(form_error("server-error", e, cx))
