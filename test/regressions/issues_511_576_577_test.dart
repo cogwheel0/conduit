@@ -82,7 +82,7 @@ After''';
 
       check(shouldGenerate).isTrue();
       final backgroundTasks = buildOpenWebUiBackgroundTasksForTest(
-        userSettings: null,
+        userSettings: const {},
         shouldGenerateTitle: shouldGenerate,
       );
       check(backgroundTasks['title_generation']).equals(true);
