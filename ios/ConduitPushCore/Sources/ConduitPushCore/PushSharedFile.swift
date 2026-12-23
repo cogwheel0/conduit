@@ -67,12 +67,16 @@ final class PushLockedJSONFile<Value: Codable> {
   func update<Result>(
     waitingAtMost wait: TimeInterval? = nil, _ body: (inout Value) throws -> Result
   ) throws -> Result {
-    try withLock(waitingAtMost: wait) {
-      var value = read()
-      let result = try body(&value)
-      try write(value)
-      return result
-    }
+    try withLock(waitingAtMost: wait) { try updateLocked(body) }
+  }
+
+  /// [update] for a caller that holds the lock: taking it twice would wait
+  /// for itself.
+  func updateLocked<Result>(_ body: (inout Value) throws -> Result) throws -> Result {
+    var value = read()
+    let result = try body(&value)
+    try write(value)
+    return result
   }
 
   /// Runs `body` holding the lock, without reading or writing the value.

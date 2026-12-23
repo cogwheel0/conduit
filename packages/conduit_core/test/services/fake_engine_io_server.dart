@@ -51,6 +51,7 @@ final class FakeEngineIoServer {
     required this.pingTimeoutMs,
     required this.maxPayload,
     required this.stallHandshakeBody,
+    required this.basePath,
   }) {
     _server.listen(_handle);
   }
@@ -64,6 +65,7 @@ final class FakeEngineIoServer {
     int pingTimeoutMs = 20000,
     int maxPayload = 1000000,
     bool stallHandshakeBody = false,
+    String basePath = '',
   }) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     return FakeEngineIoServer._(
@@ -76,6 +78,7 @@ final class FakeEngineIoServer {
       pingTimeoutMs: pingTimeoutMs,
       maxPayload: maxPayload,
       stallHandshakeBody: stallHandshakeBody,
+      basePath: basePath,
     );
   }
 
@@ -104,6 +107,9 @@ final class FakeEngineIoServer {
   /// Whether the handshake sends its headers and part of its body, then
   /// nothing more.
   final bool stallHandshakeBody;
+
+  /// The path the server is served under, such as `/webui`.
+  final String basePath;
 
   /// Every request, in the order it arrived.
   final List<FakeEngineIoRequest> requests = [];
@@ -148,7 +154,8 @@ final class FakeEngineIoServer {
   bool _sessionClosed = false;
   final List<WebSocket> _webSockets = [];
 
-  String get url => 'http://${_server.address.address}:${_server.port}';
+  String get url =>
+      'http://${_server.address.address}:${_server.port}$basePath';
 
   /// The Engine.IO session id of the current polling session.
   String? get sid => _sid;
@@ -191,7 +198,7 @@ final class FakeEngineIoServer {
 
   Future<void> _handle(HttpRequest request) async {
     requests.add(FakeEngineIoRequest(request));
-    if (!request.uri.path.startsWith('/ws/socket.io')) {
+    if (!request.uri.path.startsWith('$basePath/ws/socket.io')) {
       return _reply(request, HttpStatus.notFound, 'not found');
     }
     final redirect = redirectTo;
