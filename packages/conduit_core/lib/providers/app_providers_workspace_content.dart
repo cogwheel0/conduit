@@ -465,9 +465,8 @@ class Folders extends _$Folders {
           : _transformItemById(current, id, shown, idOf: (f) => f.id);
       if (update != null) _replaceState(update.items);
     }
-    final locks = ref.read(folderLocksProvider);
     await account.store(
-      (db) => locks.runExclusive(id, () async {
+      (db) => folderLocksOf(db).runExclusive(id, () async {
         if (!account.mayStore) return;
         await db.foldersDao.recordServerNameOrParent(
           id,
@@ -641,8 +640,8 @@ class Folders extends _$Folders {
     Set<String> subtree,
   ) async {
     if (account.isCurrent) _showWithoutFolders(subtree);
-    final locks = ref.read(chatLocksProvider);
     await account.store((db) async {
+      final locks = chatLocksOf(db);
       // Before the first write: a late copy of a chat or of the folder list
       // can land between any two.
       db.foldersDao.noteDeletedHere(subtree);

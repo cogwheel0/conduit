@@ -20,6 +20,7 @@ import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/primary_sync_provider.dart';
 import 'package:conduit_core/sync/pull_sync.dart' show PullResult;
 import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -81,6 +82,7 @@ final class _Api extends ApiService {
     Map<String, dynamic>? meta,
   }) async {
     sent.add('rename folder $id');
+    whileChangingFolder?.call();
     return null;
   }
 
@@ -98,8 +100,11 @@ final class _Api extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     sent.add('delete folder $id');
+    whileChangingFolder?.call();
     return true;
   }
+
+  void Function()? whileChangingFolder;
 }
 
 final class _Sync implements PrimarySync {
@@ -425,6 +430,67 @@ void main() {
         check(shown).isFalse();
       },
     );
+  }
+
+  for (final (sent, change, locksOf, locked)
+      in <
+        (
+          String,
+          Future<Object?> Function(),
+          ChatLocks Function(AppDatabase),
+          String,
+        )
+      >[
+        (
+          'rename folder work',
+          () => folders().renameFolder('work', 'Beds'),
+          folderLocksOf,
+          'work',
+        ),
+        (
+          'delete folder work',
+          () => folders().deleteFolder('work'),
+          chatLocksOf,
+          'chat',
+        ),
+      ]) {
+    test('$sent, answered after the account changed, is stored under the locks '
+        'of its own account', () async {
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'chat',
+        title: 'Chat',
+        createdAt: 1,
+        updatedAt: 1,
+        folderId: const Value('work'),
+      );
+      final other = AppDatabase(NativeDatabase.memory());
+      addTearDown(other.close);
+      asked.whileChangingFolder = () {
+        openDatabase = () => other;
+        container.invalidate(appDatabaseProvider);
+        changeAccount();
+      };
+      Future<(String?, String?)> stored() async => (
+        (await db.foldersDao.getFolder('work'))?.name,
+        (await db.chatsDao.getChat('chat'))?.folderId,
+      );
+      final busy = Completer<void>();
+      final writing = locksOf(db).runExclusive(locked, () => busy.future);
+
+      final changing = change();
+      await pumpEventQueue();
+      check(asked.sent).deepEquals([sent]);
+      final (nameWhileBusy, folderWhileBusy) = await stored();
+      check(folderWhileBusy).equals('work');
+      if (locked == 'work') check(nameWhileBusy).equals('work');
+
+      busy.complete();
+      await writing;
+      await changing;
+      check(await stored()).equals(
+        locked == 'work' ? ('Beds', 'work') : (null, null),
+      );
+    });
   }
 
   test(

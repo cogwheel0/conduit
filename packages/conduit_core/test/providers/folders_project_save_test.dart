@@ -124,25 +124,6 @@ class _DetailApi extends ApiService {
   }
 }
 
-/// Chat locks that say when a chat's lock has been asked for.
-final class _ObservedLocks extends ConversationLocks {
-  final _asks = <String, int>{};
-  final _waiters = <(String, int), Completer<void>>{};
-
-  /// Completes once [chatId]'s lock has been asked for [times] times.
-  Future<void> askedFor(String chatId, int times) {
-    if ((_asks[chatId] ?? 0) >= times) return Future<void>.value();
-    return (_waiters[(chatId, times)] ??= Completer<void>()).future;
-  }
-
-  @override
-  Future<T> runExclusive<T>(String chatId, Future<T> Function() action) {
-    final times = _asks[chatId] = (_asks[chatId] ?? 0) + 1;
-    _waiters.remove((chatId, times))?.complete();
-    return super.runExclusive(chatId, action);
-  }
-}
-
 final class _LoadedConversations extends Conversations {
   _LoadedConversations(this.loaded);
 
@@ -1015,14 +996,12 @@ void main() {
     test('a chat moved elsewhere while the cleanup waits for it stays where '
         'it was moved', () async {
       await seedTree();
-      final locks = _ObservedLocks();
       final chat = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWith((ref) => db),
           apiServiceProvider.overrideWithValue(api),
           isAuthenticatedProvider2.overrideWithValue(true),
           syncEngineProvider.overrideWith(() => engine),
-          chatLocksProvider.overrideWithValue(locks),
         ],
       );
       addTearDown(chat.dispose);
@@ -1030,13 +1009,16 @@ void main() {
       final moved = Completer<void>();
       // The person moves y into another folder; its write waits for y's
       // lock, which the cleanup asks for meanwhile.
-      final moving = locks.runExclusive('y', () async {
+      final moving = chatLocksOf(db).runExclusive('y', () async {
         await moved.future;
         await db.chatsDao.updateEnvelope('y', folderId: const Value('shared'));
       });
 
       final deleting = deleteP(chat.read(foldersProvider.notifier));
-      await locks.askedFor('y', 2);
+      while (await db.foldersDao.getFolder('p') != null) {
+        await pumpEventQueue();
+      }
+      await pumpEventQueue();
       moved.complete();
       await moving;
       await deleting;
