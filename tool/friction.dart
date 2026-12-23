@@ -1,8 +1,8 @@
 // A local log of what wasted an agent's time, so the paper-cuts that recur
 // stand out. The tool writes one local file and makes no network call.
 //
-//   dart run tool/friction.dart note "ios build: <what went wrong>"
-//   dart run tool/friction.dart [summary] [--days N]
+//   dart tool/friction.dart note "ios build: <what went wrong>"
+//   dart tool/friction.dart [summary] [--days N]
 //
 // See [usage] for what a note may hold.
 import 'dart:convert';
@@ -10,8 +10,8 @@ import 'dart:io';
 
 const String usage = '''
 Usage:
-  dart run tool/friction.dart note "<one sentence>"
-  dart run tool/friction.dart [summary] [--days N]   (default: 14 days)
+  dart tool/friction.dart note "<one sentence>"
+  dart tool/friction.dart [summary] [--days N]   (default: 14 days)
 
 A note records a tool, build step, simulator quirk or doc that cost you time.
 Lead with a topic and a colon, as in "ios build: ...", so repeats group.
