@@ -40,6 +40,11 @@
 #                                          server, whose session can be expired
 #                                          (fake_proxy.py; --proxy-port N, the
 #                                          proxy's sign-in page on N+1)
+#   tool/local_owui/owui.sh tool-sign-in start|revoke|expire|stop
+#                                          two tools that need a sign-in of the
+#                                          user's own (fake_tool_sign_in.py);
+#                                          revoke ends the sign-ins at their
+#                                          service, expire on the server too
 #
 # Options, also read from the environment:
 #   --dir DIR        the instance: data, logs, pids, secrets
@@ -56,6 +61,8 @@
 #                    offers it as the "Build box" terminal
 #   --proxy-port N   the fake sign-in proxy's port (CONDUIT_OWUI_PROXY_PORT,
 #                    default the server's + 5); its sign-in page takes N+1
+#   --tool-port N    the port of the tools that need a sign-in
+#                    (CONDUIT_OWUI_TOOL_PORT, default the server's + 7)
 #
 #   CONDUIT_DEV_CACHE    the cache root (~/Library/Caches/conduit-dev on
 #                        macOS, ${XDG_CACHE_HOME:-~/.cache}/conduit-dev elsewhere)
@@ -85,6 +92,7 @@ MODEL_PORT=${CONDUIT_OWUI_MODEL_PORT:-}
 HERMES_PORT=${CONDUIT_OWUI_HERMES_PORT:-}
 TERMINAL_PORT=${CONDUIT_OWUI_TERMINAL_PORT:-}
 PROXY_PORT=${CONDUIT_OWUI_PROXY_PORT:-}
+TOOL_PORT=${CONDUIT_OWUI_TOOL_PORT:-}
 
 command=${1:-}
 [ $# -gt 0 ] && shift
@@ -102,6 +110,12 @@ if [ "$command" = proxy ] && [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
   PROXY_ACTION=$1
   shift
 fi
+# `tool-sign-in` takes one argument: start, revoke, expire or stop.
+TOOL_ACTION=
+if [ "$command" = tool-sign-in ] && [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+  TOOL_ACTION=$1
+  shift
+fi
 while [ $# -gt 0 ]; do
   case $1 in
     --dir) DIR=$2; shift 2 ;;
@@ -110,6 +124,7 @@ while [ $# -gt 0 ]; do
     --hermes-port) HERMES_PORT=$2; shift 2 ;;
     --terminal-port) TERMINAL_PORT=$2; shift 2 ;;
     --proxy-port) PROXY_PORT=$2; shift 2 ;;
+    --tool-port) TOOL_PORT=$2; shift 2 ;;
     -*) echo "unknown option: $1" >&2; exit 64 ;;
     *)
       if { [ "$command" != chat ] && [ "$command" != showcase ] && [ "$command" != media ] && [ "$command" != tool-permissions ]; } || [ -n "$ARG2" ]; then
@@ -137,6 +152,8 @@ if [ -z "$TERMINAL_PORT" ] && [ -f "$STATE/terminal_port" ]; then TERMINAL_PORT=
 TERMINAL_PORT=${TERMINAL_PORT:-$((PORT + 3))}
 if [ -z "$PROXY_PORT" ] && [ -f "$STATE/proxy_port" ]; then PROXY_PORT=$(cat "$STATE/proxy_port"); fi
 PROXY_PORT=${PROXY_PORT:-$((PORT + 5))}
+if [ -z "$TOOL_PORT" ] && [ -f "$STATE/tool_port" ]; then TOOL_PORT=$(cat "$STATE/tool_port"); fi
+TOOL_PORT=${TOOL_PORT:-$((PORT + 7))}
 URL=http://127.0.0.1:$PORT
 
 # Each service needs a port of its own: two on one port would both pass the
@@ -149,17 +166,17 @@ fi
 # Pid files and the identity of what they name: tool/local_owui/pids.sh.
 . "$TOOL_DIR/pids.sh"
 
-# Whether NAME (server, fake_model, fake_hermes, fake_terminal or fake_proxy)
-# is running: the process its pid file names, and no other one that took its
+# Whether NAME (server, fake_model, fake_hermes, fake_terminal, fake_proxy or
+# fake_tool_sign_in) is running: the process its pid file names, and no other one that took its
 # pid since.
 alive() { pid_alive "$STATE/$1.pid"; }
 
 # A running instance keeps the ports it was started on: a different --port,
-# --model-port, --hermes-port or --terminal-port (or --proxy-port while the
-# proxy runs) would point seed and chat at whatever listens there instead.
+# --model-port, --hermes-port or --terminal-port (or --proxy-port or
+# --tool-port while what it names runs) would point seed and chat at whatever listens there instead.
 # Only stopping (reset stops first) may change them.
 if alive server; then
-  for kind in port model_port hermes_port terminal_port proxy_port; do
+  for kind in port model_port hermes_port terminal_port proxy_port tool_port; do
     case $kind in
       port) wanted=$PORT ;;
       model_port) wanted=$MODEL_PORT ;;
@@ -168,6 +185,10 @@ if alive server; then
       proxy_port)
         alive fake_proxy || continue
         wanted=$PROXY_PORT
+        ;;
+      tool_port)
+        alive fake_tool_sign_in || continue
+        wanted=$TOOL_PORT
         ;;
     esac
     [ -f "$STATE/$kind" ] || continue
@@ -471,7 +492,7 @@ seed() {
 }
 
 stop() {
-  for name in server fake_model fake_hermes fake_terminal fake_proxy; do
+  for name in server fake_model fake_hermes fake_terminal fake_proxy fake_tool_sign_in; do
     case $(pid_stop "$STATE/$name.pid") in
       stopped) echo "stopped $name" ;;
       killed) echo "stopped $name (killed)" ;;
@@ -638,6 +659,59 @@ proxy() {
   esac
 }
 
+tool_sign_in() {
+  "$VENV/bin/python" -I "$TOOL_DIR/tool_sign_in.py" --env-file "$ENV_FILE" --data "$DATA" \
+    --origin "http://localhost:$TOOL_PORT" "$1"
+}
+
+tool_sign_in_command() {
+  need_venv
+  case $TOOL_ACTION in
+    start | revoke | expire | stop) ;;
+    *)
+      echo "usage: $0 tool-sign-in start|revoke|expire|stop" >&2
+      exit 64
+      ;;
+  esac
+  if [ "$TOOL_ACTION" != stop ] && { ! alive server || [ ! -f "$ENV_FILE" ]; }; then
+    echo "not running or not seeded: run '$0 up' first" >&2
+    exit 1
+  fi
+  case $TOOL_ACTION in
+    start)
+      if ! alive fake_tool_sign_in; then
+        need_free_port 'tools that need a sign-in' "$TOOL_PORT"
+        echo "$TOOL_PORT" > "$STATE/tool_port"
+        nohup "$VENV/bin/python" -I "$TOOL_DIR/fake_tool_sign_in.py" \
+          --port "$TOOL_PORT" --log "$STATE/tool_sign_in_requests.jsonl" \
+          > "$STATE/fake_tool_sign_in.log" 2>&1 &
+        pid_record "$STATE/fake_tool_sign_in.pid" $!
+        wait_listening 'tools that need a sign-in' "$TOOL_PORT" || exit 1
+        pid_refresh "$STATE/fake_tool_sign_in.pid"
+      fi
+      # Again after a restart of the server, which forgets its connectors.
+      tool_sign_in on
+      echo "their sign-in page is at http://localhost:$TOOL_PORT"
+      ;;
+    revoke | expire)
+      if ! alive fake_tool_sign_in; then
+        echo "not running: run '$0 tool-sign-in start' first" >&2
+        exit 1
+      fi
+      curl -sf --noproxy '*' -X POST "http://127.0.0.1:$TOOL_PORT/__tools/revoke" > /dev/null
+      if [ "$TOOL_ACTION" = expire ]; then tool_sign_in expire; else echo 'tool sign-ins revoked at their service'; fi
+      ;;
+    stop)
+      if alive server && [ -f "$ENV_FILE" ]; then tool_sign_in off; fi
+      case $(pid_stop "$STATE/fake_tool_sign_in.pid") in
+        stopped) echo "stopped fake_tool_sign_in" ;;
+        killed) echo "stopped fake_tool_sign_in (killed)" ;;
+      esac
+      rm -f "$STATE/fake_tool_sign_in.pid"
+      ;;
+  esac
+}
+
 set_aside() {
   [ -d "$DATA" ] || [ -d "$STATE" ] || return 0
   stamp=$(date +%Y%m%d-%H%M%S)
@@ -652,7 +726,7 @@ set_aside() {
 }
 
 status() {
-  for name in server fake_model fake_hermes fake_terminal fake_proxy; do
+  for name in server fake_model fake_hermes fake_terminal fake_proxy fake_tool_sign_in; do
     if alive "$name"; then
       echo "$name: running (pid $(pid_of "$STATE/$name.pid"))"
     else
@@ -684,8 +758,9 @@ case $command in
   tool-permissions) tool_permissions ;;
   two-step) two_step ;;
   proxy) proxy ;;
+  tool-sign-in) tool_sign_in_command ;;
   *)
-    sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'
     exit 64
     ;;
 esac
