@@ -367,7 +367,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   late final List<ProviderSubscription<Object?>> _accountWatches;
   StreamSubscription<Object?>? _remaps;
-  final List<_ChatSession> _sessions = <_ChatSession>[];
+
+  /// Replaced, never changed in place: reading the app's open chat can close it
+  /// (its account went), and with it its session, under a walk of this list.
+  List<_ChatSession> _sessions = const <_ChatSession>[];
 
   /// The answers this daemon announced (`turn.started` or `turn.finished`),
   /// newest last: the windows notify for those themselves, so the server's
@@ -978,7 +981,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       root: true,
     );
     _appChat = session;
-    _sessions.insert(0, session);
+    _sessions = <_ChatSession>[session, ..._sessions];
     session.subscriptions.addAll(<ProviderSubscription<Object?>>[
       _container.listen<List<ChatMessage>>(
         chatMessagesProvider,
@@ -5494,7 +5497,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     );
     session = _ChatSession(scope, requestedChatId: chatId)..holds = 1;
     _followAccountTerminal(scope.container);
-    _sessions.add(session);
+    _sessions = <_ChatSession>[..._sessions, session];
     session.subscriptions.addAll(<ProviderSubscription<Object?>>[
       scope.container.listen<List<ChatMessage>>(
         chatMessagesProvider,
@@ -5767,8 +5770,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } else {
       session.scope.dispose();
     }
-    _sessions.remove(session);
+    _drop(session);
   }
+
+  void _drop(_ChatSession session) => _sessions = <_ChatSession>[
+    for (final open in _sessions)
+      if (!identical(open, session)) open,
+  ];
 
   /// Who owns [session]'s chat ([chatOwnerOf]).
   ChatOwner _ownerOf(_ChatSession session) {
@@ -5817,6 +5825,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   void _closeEndedBy(AccountChange change, {required String reason}) {
     // Another account's prompts are not this one's to answer.
     _chatPrompts?.clear();
+    // The app's open chat closes first if its account went ([_onAppChat]).
+    _appChatId();
     final ending = <_ChatSession>[
       for (final session in _sessions)
         if (_endedBy(change, session)) session,
@@ -5855,7 +5865,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (turn != null && !turn.finished && turn.clientOwned) {
         turn.expiring = true;
         // No other turn takes the chat while this one settles.
-        _sessions.remove(session);
+        _drop(session);
         final closing = _closeAfterStop(session, turn);
         _closing.add(closing);
         unawaited(closing.whenComplete(() => _closing.remove(closing)));
