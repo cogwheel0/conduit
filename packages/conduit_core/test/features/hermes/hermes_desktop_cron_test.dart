@@ -991,7 +991,7 @@ void main() {
             .read(),
       ),
     ]) {
-      test('$what that cannot be read say so at once, asked for once', () {
+      test('$what that cannot be read say so at once, with one request', () {
         fakeAsync((async) {
           final adapter = _RoutesAdapter({route: (503, <String, Object?>{})});
           final container = containerFor(_service(adapter));
@@ -1005,7 +1005,8 @@ void main() {
           final asked = adapter.requests.length;
           check(asked).isGreaterThan(0);
 
-          async.elapse(const Duration(minutes: 1));
+          // Riverpod's own retries would be done by now.
+          async.elapse(const Duration(seconds: 14));
           check(adapter.requests).length.equals(asked);
         });
       });

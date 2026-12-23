@@ -14,24 +14,76 @@ const Duration kHermesStopListWait = Duration(seconds: 5);
 /// compare (a Run Now no list has shown yet), sends it all the same: a Stop
 /// that does nothing while the agent works is worse than one that reaches a
 /// run just started.
+///
+/// Not so [again], for a run a Stop was already taken for: Hermes may have
+/// ended it and started the next since. That one is sent only when a list just
+/// read shows [run] still live; [HermesJobStopUncheckedException] says that
+/// none could be read.
 Future<HermesJobStopResult> stopShownHermesJobRun(
   HermesDesktopApiService service,
   String id, {
   required String? run,
   required Future<List<HermesJob>?> Function() readJobs,
+  bool again = false,
 }) async {
+  List<HermesJob>? jobs;
   if (run != null) {
     try {
-      final jobs = await readJobs().timeout(kHermesStopListWait);
-      final job = jobs?.where((job) => job.id == id).firstOrNull;
-      // Hermes lists a job without any run when its run ledger fails it.
-      final told = job?.latestExecution != null || job?.liveExecution != null;
-      if (told && job?.liveRunId != run) {
-        return const HermesJobStopResult(cancelled: false, endedBefore: true);
-      }
+      jobs = await readJobs().timeout(kHermesStopListWait);
     } catch (_) {
-      // Not known: sent.
+      // Not known.
     }
   }
+  final job = jobs?.where((job) => job.id == id).firstOrNull;
+  // Hermes lists a job without any run when its run ledger fails it.
+  final told = job?.latestExecution != null || job?.liveExecution != null;
+  if (again && (run == null || jobs == null || (job != null && !told))) {
+    throw const HermesJobStopUncheckedException();
+  }
+  if ((again || told) && run != null && job?.liveRunId != run) {
+    // The Stop taken before did it: that is what the next list says too.
+    return again &&
+            hermesJobStopOutcome(job, run) == HermesJobStopOutcome.cancelled
+        ? HermesJobStopResult(cancelled: true, executionId: run)
+        : const HermesJobStopResult(cancelled: false, endedBefore: true);
+  }
   return service.stopJobRun(id);
+}
+
+/// A second Stop for a run was not sent: no list could be read that shows the
+/// run is still the live one.
+final class HermesJobStopUncheckedException implements Exception {
+  const HermesJobStopUncheckedException();
+}
+
+/// The Stops Hermes took, so that pressing Stop again for the same run cannot
+/// reach the one after it.
+final class HermesJobStops {
+  /// Each job's last one, to the run it was for (null when neither the page
+  /// nor Hermes named it).
+  final _taken = <String, String?>{};
+
+  /// [stopShownHermesJobRun], which knows a second Stop for one run.
+  Future<HermesJobStopResult> stop(
+    HermesDesktopApiService service,
+    String id, {
+    required String? run,
+    required Future<List<HermesJob>?> Function() readJobs,
+  }) async {
+    final again = _taken.containsKey(id) && (run == null || run == _taken[id]);
+    final target = run ?? (again ? _taken[id] : null);
+    final result = await stopShownHermesJobRun(
+      service,
+      id,
+      run: target,
+      readJobs: readJobs,
+      again: again,
+    );
+    if (result.cancelled) _taken[id] = result.executionId ?? target;
+    return result;
+  }
+
+  /// Job [id] is run anew: a Stop pressed before a list names that run is its
+  /// first.
+  void started(String id) => _taken.remove(id);
 }

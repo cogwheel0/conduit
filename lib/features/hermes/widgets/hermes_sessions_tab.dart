@@ -440,7 +440,8 @@ class _ScheduledAgentsTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final summary = hermesSchedulesSummary(
       jobs,
-      loading: jobsAsync.isLoading,
+      // One that could not be read keeps saying so while it is asked again.
+      loading: jobsAsync.isLoading && !jobsAsync.hasError,
       failed: jobsAsync.hasError,
     );
     final subtitle = switch (summary.kind) {

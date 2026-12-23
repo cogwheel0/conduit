@@ -306,6 +306,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       guard onScreen != oldValue else { return }
       if onScreen {
         activate()
+        if jobsFailed { readSchedules() }
         readRooms()
       } else {
         unfollowRooms()
@@ -319,6 +320,9 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   /// How long typing must pause before Hermes is asked, as the Flutter
   /// sidebar's Hermes tab waits.
   static let searchDelay = Duration.milliseconds(300)
+  /// How long until schedules that could not be read are asked for again, as
+  /// Flutter's list is (`kHermesFailedListWait`).
+  static let failedSchedulesWait = Duration.seconds(15)
   /// The most hits asked for (`kHermesSessionSearchLimit`).
   static let searchLimit = 50
 
@@ -369,6 +373,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   private var scheduling: Task<Void, Never>?
   private var readJobsAgain = false
   private var askStatusAgain = false
+  private var schedulesAgain: Task<Void, Never>?
 
   /// Bots: the roster last read for the connection in use (nil: none yet),
   /// whether the section is open (`AppPreferences.hermesShowBots`, which
@@ -592,6 +597,19 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     }
     jobsLoading = false
     republish()
+    if jobsFailed { readSchedulesAgainSoon() }
+  }
+
+  /// Schedules that could not be read are asked for again while the history
+  /// is on screen, or as it is next; nothing else would tell of their return.
+  private func readSchedulesAgainSoon() {
+    guard schedulesAgain == nil else { return }
+    schedulesAgain = Task { [weak self, wait] in
+      await wait(Self.failedSchedulesWait)
+      guard let self else { return }
+      schedulesAgain = nil
+      if jobsFailed, onScreen { readSchedules() }
+    }
   }
 
   // MARK: Bots

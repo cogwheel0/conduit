@@ -745,6 +745,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
   final Map<String, HermesJobDraft> _drafts = {};
   final Map<String, List<HermesSessionSummary>?> _runs = {};
   final Set<String> _runsFailed = {};
+  final Set<String> _runsReading = {};
 
   /// Counts the connections put in use. A request's outcome counts only
   /// while the one it was sent on is still in use: switching away and back
@@ -789,7 +790,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
     _listening = true;
     _ref.listen<AsyncValue<List<HermesJob>>>(hermesJobsProvider, (_, next) {
       final jobs = next.value;
-      jobs != null ? _onJobs(jobs) : _syncPolling();
+      if (jobs != null) _onJobs(jobs, kept: next.hasError || next.isLoading);
       if (_listShown || _shownJobs.isNotEmpty) unawaited(_applyShown());
     });
     // What the server lets this account change: the pages shown offer no
@@ -835,10 +836,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
   Future<void> hydrate(String detailId, AppLocalizations l10n) async {
     _l10n = l10n;
     _listen();
-    final read = _ref.read(hermesJobsProvider);
-    if (read.hasError && !read.hasValue && !read.isLoading) {
-      _ref.invalidate(hermesJobsProvider);
-    }
+    _ref.read(hermesJobsProvider.notifier).opened();
     if (detailId == hermesJobsPageId) {
       _listShown = true;
       await _apply(l10n, hermesJobsPageId);
@@ -990,7 +988,9 @@ class HermesJobSettingsPages extends SettingsPageModule {
     }
   }
 
-  void _onJobs(List<HermesJob> jobs) {
+  /// The list as it was read or, with [kept], as it stays while it is read
+  /// again or could not be.
+  void _onJobs(List<HermesJob> jobs, {bool kept = false}) {
     final live = {
       for (final job in jobs)
         if (job.runInFlight) job.id,
@@ -1005,7 +1005,15 @@ class HermesJobSettingsPages extends SettingsPageModule {
       if (seen != null && seen != lastRun) ranSince.add(job.id);
       _lastRunSeen[job.id] = lastRun;
     }
-    for (final jobId in {..._liveJobIds.difference(live), ...ranSince}) {
+    // One that could not be read is read with the list: the gateway is there.
+    final again = kept
+        ? const <String>{}
+        : _runsFailed.intersection(_shownJobs).difference(_runsReading);
+    for (final jobId in {
+      ..._liveJobIds.difference(live),
+      ...ranSince,
+      ...again,
+    }) {
       _ref.invalidate(hermesJobRunsProvider(jobId));
       final l10n = _l10n;
       if (l10n != null && _shownJobs.contains(jobId)) {
@@ -1038,17 +1046,15 @@ class HermesJobSettingsPages extends SettingsPageModule {
   /// shown: quickly while there is a run to watch, slowly otherwise.
   void _syncPolling([List<HermesJob>? jobs]) {
     final shown = _listShown || _shownJobs.isNotEmpty;
-    final read = _ref.read(hermesJobsProvider);
-    final current = jobs ?? read.value;
-    // One that could not be read is asked for again as an idle one is.
-    if (!shown || !_desktop || (current == null && !read.hasError)) {
+    final current = jobs ?? _ref.read(hermesJobsProvider).value;
+    if (!shown || !_desktop || current == null) {
       _stopPolling();
       return;
     }
     final watching =
         _stopping.isNotEmpty ||
         _runPending.isNotEmpty ||
-        (current?.any((job) => job.runInFlight) ?? false);
+        current.any((job) => job.runInFlight);
     final interval = watching ? _liveRunPollInterval : _idlePollInterval;
     if (_pollTimer != null && _pollInterval == interval) return;
     _pollTimer?.cancel();
@@ -1128,6 +1134,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
     final provider = hermesJobRunsProvider(jobId);
     final listening = _ref.listen(provider, (_, _) {});
     final visit = _connectionVisit;
+    _runsReading.add(jobId);
     try {
       final runs = await _ref
           .read(provider.future)
@@ -1141,6 +1148,7 @@ class HermesJobSettingsPages extends SettingsPageModule {
       _runsFailed.add(jobId);
     } finally {
       listening.close();
+      _runsReading.remove(jobId);
     }
     if (_shownJobs.contains(jobId)) {
       await _apply(l10n, hermesJobPageId(jobId));

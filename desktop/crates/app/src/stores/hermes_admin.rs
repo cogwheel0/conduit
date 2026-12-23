@@ -249,6 +249,10 @@ impl Order {
         true
     }
 
+    fn waiting(&self) -> bool {
+        self.asked > self.taken
+    }
+
     /// Nothing asked so far is taken any more.
     fn forget(&mut self) {
         self.taken = self.asked;
@@ -1622,22 +1626,18 @@ impl HermesAdminStore {
             .jobs
             .as_ref()
             .and_then(Loaded::ready)
-            .map(|j| {
-                j.jobs
-                    .iter()
-                    .filter(|j| j.running)
-                    .map(|j| j.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let ended: Vec<String> = jobs
+            .into_iter()
+            .flat_map(|j| j.jobs.iter().filter(|j| j.running))
+            .map(|j| j.id.clone())
+            .collect();
+        let again: Vec<String> = jobs
             .jobs
             .iter()
-            .filter(|j| !j.running && was_running.contains(&j.id))
+            .filter(|j| !j.running && was_running.contains(&j.id) || self.runs_unread(&j.id))
             .map(|j| j.id.clone())
             .collect();
         self.jobs = Some(Loaded::Ready(jobs));
-        for id in ended {
+        for id in again {
             if self.runs_open.contains(&id) {
                 self.load_runs(&id, cx);
             } else {
@@ -1646,6 +1646,14 @@ impl HermesAdminStore {
         }
         self.changed(cx);
         self.sync_poll(cx);
+    }
+
+    /// Whether job `id`'s open history could not be read, and is not being
+    /// read: read again with the list, which says the gateway is there.
+    fn runs_unread(&self, id: &str) -> bool {
+        self.runs_open.contains(id)
+            && matches!(self.runs.get(id), Some(Loaded::Failed(_)))
+            && !self.runs_order.get(id).is_some_and(Order::waiting)
     }
 
     /// The notices the window has not said yet.
@@ -1994,6 +2002,9 @@ pub fn activate(stores: &Stores, id: &str, cx: &mut App) {
         cx,
     );
 }
+
+#[cfg(test)]
+mod runs_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2495,47 +2506,6 @@ mod tests {
                 enabled,
                 Some(false),
                 "the older read turned the server back on"
-            );
-        });
-    }
-
-    /// A job's history read answered after a newer one (the run ended
-    /// while the first was out) does not put its older history back.
-    #[gpui_kit::test]
-    fn an_older_history_read_does_not_replace_a_newer_one(cx: &mut TestAppContext) {
-        let daemon = FakeDaemon::new();
-        let n = Arc::new(AtomicUsize::new(0));
-        let count = n.clone();
-        daemon.on::<methods::HermesJobsRuns>(move |_| {
-            let older = count.fetch_add(1, Ordering::SeqCst) == 0;
-            let sessions: Vec<_> = if older {
-                vec![]
-            } else {
-                vec![json!({"id": "run-2", "chatId": "local:hermes_run-2", "title": "Watered at dusk"})]
-            };
-            Ok(json!({ "sessions": sessions }))
-        });
-        let older = daemon.hold_one::<methods::HermesJobsRuns>(0);
-        let store = cx.new(|_| HermesAdminStore::new(daemon.rpc()));
-        store.update(cx, |s, cx| {
-            s.adopt_connections(list("a"), cx);
-            s.load_runs("j1", cx);
-            s.load_runs("j1", cx);
-        });
-        cx.run_until_parked();
-        drop(older);
-        cx.run_until_parked();
-        store.read_with(cx, |s, _| {
-            let titles: Vec<String> = s
-                .runs
-                .get("j1")
-                .and_then(Loaded::ready)
-                .map(|r| r.iter().map(|r| r.title.clone()).collect())
-                .unwrap_or_default();
-            assert_eq!(
-                titles,
-                vec!["Watered at dusk".to_string()],
-                "the older history came back"
             );
         });
     }

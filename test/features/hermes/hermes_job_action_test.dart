@@ -140,6 +140,45 @@ void main() {
     check(surface.bottom).equals(874);
   });
 
+  testWidgets('a sheet opened after its list failed reads it again', (
+    tester,
+  ) async {
+    final jobs = _UnreadJobsController();
+    final container = ProviderContainer(
+      overrides: [
+        hermesJobsProvider.overrideWith(() => jobs),
+        hermesCapabilitiesProvider.overrideWith(
+          (ref) async => const HermesCapabilities(),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    late BuildContext context;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Builder(
+            builder: (built) {
+              context = built;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    // As the sidebar's tile holds it.
+    final tile = container.listen(hermesJobsProvider, (_, _) {});
+    await tester.pump();
+    check(container.read(hermesJobsProvider).hasError).isTrue();
+
+    jobs.unread = false;
+    unawaited(showHermesJobsSheet(context));
+    await tester.pumpAndSettle();
+    expect(find.text('Daily summary'), findsOneWidget);
+    tile.close();
+  });
+
   testWidgets('jobs sheet failure logs never include a raw job id', (
     tester,
   ) async {
@@ -217,6 +256,24 @@ class _PendingJobsController extends HermesJobsController {
   Future<void> setEnabled(String id, bool enabled) async {
     toggleCalls.add((id, enabled));
   }
+}
+
+class _UnreadJobsController extends HermesJobsController {
+  bool unread = true;
+
+  @override
+  Future<List<HermesJob>> build() => reading(
+    () async => unread
+        ? throw Exception('unread')
+        : const [
+            HermesJob(
+              id: 'job-1',
+              name: 'Daily summary',
+              prompt: 'Summarize updates',
+              schedule: '0 9 * * *',
+            ),
+          ],
+  );
 }
 
 class _ManyJobsController extends HermesJobsController {

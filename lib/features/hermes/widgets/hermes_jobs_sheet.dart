@@ -32,6 +32,11 @@ enum _HermesJobsSheetAction { manage }
 /// Opens the compact scheduled-agents surface. iOS uses the native sheet
 /// bridge; other platforms use the matching Flutter bottom sheet.
 Future<void> showHermesJobsSheet(BuildContext context) async {
+  // The native sheet reads the list once.
+  ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(hermesJobsProvider.notifier).opened();
   if (Platform.isIOS) {
     try {
       final usedNative = await _showNativeHermesJobsSheet(context);
