@@ -136,6 +136,9 @@ final class SignOutDevice {
   /// When set, the next full clear throws once it has cleared.
   var clearAllThrows = false;
 
+  /// Run once as the next conditional clear waits for storage's lock.
+  Future<void> Function()? beforeNextClear;
+
   /// While set, there is no live client: the server reloading.
   var clientless = false;
 
@@ -607,6 +610,14 @@ final class _Storage extends OptimizedStorageService {
   }
 
   @override
+  Future<bool> clearAuthDataIf({required bool Function() canClear}) async {
+    final before = _device.beforeNextClear;
+    _device.beforeNextClear = null;
+    await before?.call();
+    return super.clearAuthDataIf(canClear: canClear);
+  }
+
+  @override
   Future<bool> commitServerConfigCandidateSession({
     required ServerConfig candidate,
     required int transactionId,
@@ -772,6 +783,9 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
   /// Refused every time, until cleared.
   String? alwaysRefusedDeleteKey;
 
+  /// Its delete never answers, while set.
+  String? stalledDeleteKey;
+
   /// Written as failing while set.
   String? unwritableKey;
   String? _gatedKey;
@@ -802,6 +816,7 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
 
   @override
   Future<void> delete({required String key}) {
+    if (key == stalledDeleteKey) return Completer<void>().future;
     if (key == alwaysRefusedDeleteKey) {
       throw StateError('keychain refused $key');
     }
@@ -825,6 +840,14 @@ final class FakeWebView implements CookieJarPort {
   /// While set, a full purge does not answer until it completes.
   Completer<void>? holdPurges;
 
+  /// While set, finishing an earlier purge does not answer until it
+  /// completes; then with [pendingAnswer], when set.
+  Completer<void>? holdPending;
+  bool? pendingAnswer;
+
+  /// Completes when finishing an earlier purge is asked for.
+  final pendingAsked = Completer<void>();
+
   /// Completes when a full purge is asked for.
   final purgeAsked = Completer<void>();
 
@@ -843,7 +866,11 @@ final class FakeWebView implements CookieJarPort {
   @override
   Future<bool> completePendingClear() async {
     pendingPurgesFinished++;
-    return purgeSucceeds;
+    if (holdPending case final hold?) {
+      if (!pendingAsked.isCompleted) pendingAsked.complete();
+      await hold.future;
+    }
+    return pendingAnswer ?? purgeSucceeds;
   }
 
   @override

@@ -5689,6 +5689,7 @@ class AuthStateManager extends _$AuthStateManager {
           'Authentication attempt was superseded by a publication listener.',
         );
       }
+      ref.read(failedResetHoldProvider.notifier).set(false);
     } catch (commitError, commitStackTrace) {
       // The callback may have partially updated Riverpod state. If publication
       // itself started a newer auth operation through a synchronous listener,
