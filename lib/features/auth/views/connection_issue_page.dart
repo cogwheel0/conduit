@@ -62,6 +62,7 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
           l10n.tailscaleAlwaysNotConnected,
         SignInFailure.tailscaleAlwaysNotInBuild =>
           l10n.tailscaleAlwaysNotInBuild,
+        SignInFailure.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
         _ => null,
       },
       _ => null,

@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-da4d7dd37220"
+public let protocolVersion = "wire-b744b3c9bb10"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14714,8 +14714,8 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   /// again, so only Remove is offered.
   public var parentGone: Bool
   /// Why it waits, when that is its server being set to always use
-  /// Tailscale while Tailscale is not connected: the refusal's `reason`
-  /// (`off`, `needsLogin`, `notInBuild`, …), as an `RpcError` of
+  /// Tailscale while Tailscale can't reach it: the refusal's `reason`
+  /// (`off`, `needsLogin`, `notInBuild`, `noRoute`, …), as an `RpcError` of
   /// `net.tailscaleNotConnected` names it. A screen then says that instead
   /// of waiting for the server to be reachable. Null otherwise, and while
   /// the refusal is still pending (the node starting).
@@ -38362,6 +38362,9 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
   /// Not tried: the server is set to Always use Tailscale, which this build
   /// lacks.
   case tailscaleAlwaysNotInBuild
+  /// Not tried: the server is set to Always use Tailscale, which has no route
+  /// to its address.
+  case tailscaleAlwaysNoRoute
   case notOpenWebUi
   case serverUnavailable
   case serverError
@@ -38403,6 +38406,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case "unreachable": self = .unreachable
     case "tailscaleAlwaysNotConnected": self = .tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": self = .tailscaleAlwaysNotInBuild
+    case "tailscaleAlwaysNoRoute": self = .tailscaleAlwaysNoRoute
     case "notOpenWebUi": self = .notOpenWebUi
     case "serverUnavailable": self = .serverUnavailable
     case "serverError": self = .serverError
@@ -38443,6 +38447,7 @@ public enum ServerAddressProblemCode: Codable, Hashable, Sendable {
     case .unreachable: return "unreachable"
     case .tailscaleAlwaysNotConnected: return "tailscaleAlwaysNotConnected"
     case .tailscaleAlwaysNotInBuild: return "tailscaleAlwaysNotInBuild"
+    case .tailscaleAlwaysNoRoute: return "tailscaleAlwaysNoRoute"
     case .notOpenWebUi: return "notOpenWebUi"
     case .serverUnavailable: return "serverUnavailable"
     case .serverError: return "serverError"
@@ -49293,8 +49298,9 @@ public enum ErrorCode: Codable, Hashable, Sendable, CustomStringConvertible {
   case serverRedirect
   /// The server must go through inbuilt Tailscale (set to Always, or a
   /// tailnet address while inbuilt Tailscale is on) and the node is not
-  /// ready, so the request was not sent. `args.reason` says why: starting,
-  /// needsLogin, error, off or notInBuild.
+  /// ready, or has no route to a server set to Always, so the request was not
+  /// sent. `args.reason` says why: starting, needsLogin, error, off,
+  /// notInBuild or noRoute.
   ///
   /// `net.tailscaleNotConnected`
   case tailscaleNotConnected

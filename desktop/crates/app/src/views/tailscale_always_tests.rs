@@ -109,6 +109,8 @@ fn a_queued_answer_waiting_for_an_always_server_says_why() {
     let (title, message) = queued_words(Q::of(&waiting(false, "notInBuild")), &l10n);
     assert_eq!(title, l10n.chat_queued_pending_title());
     assert_eq!(message, l10n.tailscale_always_not_in_build());
+    let (_, message) = queued_words(Q::of(&waiting(false, "noRoute")), &l10n);
+    assert_eq!(message, l10n.tailscale_always_no_route());
     let failed = conduit_protocol::QueuedCompletionDto {
         failed: true,
         ..waiting(false, "off")
