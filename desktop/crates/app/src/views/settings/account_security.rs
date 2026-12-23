@@ -28,7 +28,7 @@
 //!
 //! | State | Set by | Freed by | Blocks |
 //! |---|---|---|---|
-//! | `key_busy` | a key read, a key change, the pane's own read | that call's own end (a change: its read-back) | the key's buttons |
+//! | `key_busy()` | `key_checking` (the pane's own read), `key_reading` (Show, Copy) or `key_change_out` (a change) | each its own call's end; a check, the newest one's | the key's buttons |
 //! | `two_step_busy` | the row's Try Again | its own answer or failure | that Try Again |
 //! | `regen_busy` | Generate Recovery Codes | its own answer or failure | Generate, Manage/Cancel, the recovery toggle, Sign In Again |
 //! | `sign_in_busy` | Sign In Again | its own answer or failure | Sign In Again, Generate |
@@ -95,16 +95,21 @@ pub struct AccountSecurityPane {
     /// What the last key action came to, told in the key's section (Settings
     /// draws no toasts) until the next one.
     pub key_note: Option<KeyNote>,
-    /// The newest read of the key's status: only its answer frees the key's
-    /// controls, and an older one of the key alone is dropped.
+    /// How many key actions came to a `key_note`: each is heard, in the same
+    /// words too.
+    key_actions: u64,
+    /// The newest read of the key's status: only its answer ends the check,
+    /// and an older one of the key alone is dropped.
     key_read: u64,
     /// The API key's value, or its hint, only while it is shown.
     pub key: Option<String>,
     /// What `key` holds.
     pub key_is: Shown,
-    /// An API key action is out, or its change is being read back.
-    pub key_busy: bool,
-    /// An API key change is out: only its own read-back frees the buttons.
+    /// The key's status is being read ([`Self::key_busy`]).
+    key_checking: bool,
+    /// Show or Copy is reading the key's value.
+    key_reading: bool,
+    /// An API key change is out.
     key_change_out: bool,
     /// A change whose outcome is not known; the key is read again.
     pub unknown: bool,
@@ -269,7 +274,7 @@ impl AccountSecurityPane {
                         // shown, and no control acts, until this one's read.
                         this.security = None;
                         this.load_failed = false;
-                        this.key_busy = true;
+                        this.key_checking = true;
                         this.refresh(cx);
                     }
                 },
@@ -340,10 +345,12 @@ impl AccountSecurityPane {
             load_failed: false,
             key_unread: false,
             key_note: None,
+            key_actions: 0,
             key_read: 0,
             key: None,
             key_is: Shown::Key,
-            key_busy: false,
+            key_checking: false,
+            key_reading: false,
             key_change_out: false,
             unknown: false,
             two_step_busy: false,
@@ -409,7 +416,8 @@ impl AccountSecurityPane {
         self.key_round += 1;
         self.reveal_round += 1;
         self.key = None;
-        self.key_busy = false;
+        self.key_checking = false;
+        self.key_reading = false;
         self.key_change_out = false;
         self.unknown = false;
         self.key_unread = false;
@@ -882,7 +890,7 @@ impl AccountSecurityPane {
     /// it would drop, nor while the key's status is read, which may find that
     /// there is nothing to sign in again for.
     fn can_sign_in_again(&self) -> bool {
-        !self.sign_in_busy && !self.regen_busy && !self.replacing && !self.key_busy
+        !self.sign_in_busy && !self.regen_busy && !self.replacing && !self.key_busy()
     }
 
     /// Sign In Again: ends this account's session, keeping its data, so it
@@ -991,8 +999,8 @@ impl AccountSecurityPane {
                         cx.notify();
                         return;
                     }
-                    if newest && !s.key_change_out {
-                        s.key_busy = false;
+                    if newest {
+                        s.key_checking = false;
                     }
                     match result {
                         Ok(security) => s.adopt(security, part, cx),
@@ -1028,14 +1036,25 @@ impl AccountSecurityPane {
     pub fn retry(&mut self, cx: &mut Context<Self>) {
         // The failure stays shown until this read lands: nothing earlier
         // comes back meanwhile.
-        self.key_busy = true;
+        self.key_checking = true;
         cx.notify();
         self.refresh(cx);
     }
 
+    /// Whether a call of the key's own is out. Each marks only itself, so the
+    /// end of one frees nothing another holds.
+    pub fn key_busy(&self) -> bool {
+        self.key_checking || self.key_reading || self.key_change_out
+    }
+
+    fn tell_key(&mut self, note: KeyNote) {
+        self.key_note = Some(note);
+        self.key_actions += 1;
+    }
+
     /// Reads the key's status again; the two-step section stays as it is.
     pub fn read_key_status(&mut self, cx: &mut Context<Self>) {
-        self.key_busy = true;
+        self.key_checking = true;
         cx.notify();
         self.read(Part::Key, cx);
     }
@@ -1154,17 +1173,17 @@ impl AccountSecurityPane {
 
     fn write_key(&mut self, key: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(key));
-        self.key_note = Some(KeyNote::Copied);
+        self.tell_key(KeyNote::Copied);
         cx.notify();
     }
 
     /// The key from the server, to show it or (`copy`) to copy it: only if
     /// the window stayed in front and on screen while it was read.
     fn read_key(&mut self, copy: bool, cx: &mut Context<Self>) {
-        if self.key_busy {
+        if self.key_busy() {
             return;
         }
-        self.key_busy = true;
+        self.key_reading = true;
         cx.notify();
         let call = self.rpc(cx).call::<methods::ProfileApiKeyGet>(&NoParams);
         let asked = self.key_asked(cx);
@@ -1176,7 +1195,7 @@ impl AccountSecurityPane {
                     if !s.key_current(&asked, cx) {
                         return;
                     }
-                    s.key_busy = false;
+                    s.key_reading = false;
                     let in_front = s.reveal_round == reveal;
                     match result {
                         Ok(value) if !in_front => drop(value),
@@ -1191,7 +1210,7 @@ impl AccountSecurityPane {
                         }
                         Err(e) => {
                             log::warn!("profile.apiKey.get: {}", e.code.as_str());
-                            s.key_note = Some(KeyNote::Failed);
+                            s.tell_key(KeyNote::Failed);
                             s.read_key_status(cx);
                         }
                     }
@@ -1209,7 +1228,7 @@ impl AccountSecurityPane {
         let Some(account_id) = self.account_id(cx) else {
             return;
         };
-        if self.key_busy {
+        if self.key_busy() {
             return;
         }
         let call = self
@@ -1230,7 +1249,6 @@ impl AccountSecurityPane {
         + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.key_busy = true;
         self.key_change_out = true;
         self.unknown = false;
         self.key_note = None;
@@ -1250,7 +1268,7 @@ impl AccountSecurityPane {
                     s.key_sign_in_failed = false;
                     match result {
                         Ok(made) => {
-                            s.key_note = Some(if made.is_some() {
+                            s.tell_key(if made.is_some() {
                                 KeyNote::Created
                             } else {
                                 KeyNote::Deleted
@@ -1268,17 +1286,17 @@ impl AccountSecurityPane {
                                 };
                                 s.key = Some(key);
                             }
-                            s.read(Part::Key, cx);
+                            s.read_key_status(cx);
                         }
                         Err(e) if Self::outcome_unknown(&e) => s.changed_unknown(cx),
                         Err(e) if e.code.as_str() == "auth.signInTooOld" => {
                             s.key_sign_in_first = true;
-                            s.read(Part::Key, cx);
+                            s.read_key_status(cx);
                         }
                         Err(e) => {
                             log::warn!("profile.apiKey: {}", e.code.as_str());
-                            s.key_note = Some(KeyNote::Failed);
-                            s.read(Part::Key, cx);
+                            s.tell_key(KeyNote::Failed);
+                            s.read_key_status(cx);
                         }
                     }
                     cx.notify();
@@ -1291,7 +1309,7 @@ impl AccountSecurityPane {
     /// Delete…: asked first, for the account in charge, then deleted for
     /// that account only and read back.
     pub fn delete_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.key_busy {
+        if self.key_busy() {
             return;
         }
         let Some(account_id) = self.account_id(cx) else {
@@ -1315,7 +1333,7 @@ impl AccountSecurityPane {
                 }
                 let _ = this.update(cx, |s, cx| {
                     // Checked again as it is sent: the pane may have moved on.
-                    if !s.key_current(&asked, cx) || s.key_busy {
+                    if !s.key_current(&asked, cx) || s.key_busy() {
                         return;
                     }
                     let call =
@@ -1650,7 +1668,7 @@ impl Render for AccountSecurityPane {
                 .child(div().flex_1().child(forms::form_note(text, false, cx)))
                 .child(
                     Button::new("account-security-retry", l10n.desktop_try_again())
-                        .disabled(self.key_busy)
+                        .disabled(self.key_busy())
                         .on_click(Rc::new(
                             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                                 let _ = view.update(cx, |v, cx| v.retry(cx));

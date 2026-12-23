@@ -159,7 +159,7 @@ fn back_from_the_browser_an_older_read_is_not_the_last_word(cx: &mut TestAppCont
         shown(vcx, "api-key-held"),
         "the older read took the key away"
     );
-    assert!(!view.read_with(vcx, |v, _| v.key_busy));
+    assert!(!view.read_with(vcx, |v, _| v.key_busy()));
 }
 
 /// A create whose answer was lost, on a server that then offers no keys: the
@@ -273,4 +273,104 @@ fn a_key_action_is_told_here_and_its_failed_read_takes_only_the_key(cx: &mut Tes
     vcx.run_until_parked();
     assert!(shown(vcx, "api-key-held") && !shown(vcx, "api-key-unread"));
     assert_eq!(vcx.read(|cx| stores.toasts.read(cx).toasts.len()), 0);
+}
+
+/// Show under way as the window goes away and comes back: its end leaves the
+/// status check begun meanwhile running, and what waits for that locked.
+#[gpui_kit::test]
+fn the_end_of_show_does_not_free_what_a_status_check_holds(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ProfileSecurity>(security(true));
+    daemon.on::<methods::ProfileApiKeyCreate>(|_| {
+        Err(conduit_daemon::protocol::error("auth.signInTooOld", "old"))
+    });
+    daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
+        key: "demo-key-avery".into(),
+        hint: false,
+    });
+    daemon.returns::<methods::ProfileSignInAgain>(conduit_protocol::OkResult { ok: true });
+    let (_stores, view, vcx) = pane(&daemon, cx);
+    vcx.update(|window, _| window.activate_window());
+    view.update(vcx, |v, cx| v.create_key(cx));
+    vcx.run_until_parked();
+
+    let show = daemon.hold::<methods::ProfileApiKeyGet>();
+    view.update(vcx, |v, cx| v.toggle_key(cx));
+    vcx.deactivate_window();
+    vcx.run_until_parked();
+    let check = daemon.hold_one::<methods::ProfileSecurity>(0);
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+    show.release();
+    vcx.run_until_parked();
+    let creates = || daemon.calls::<methods::ProfileApiKeyCreate>().len();
+    let again = || daemon.calls::<methods::ProfileSignInAgain>().len();
+    view.update(vcx, |v, cx| {
+        v.sign_in_again(cx);
+        v.create_key(cx);
+    });
+    vcx.run_until_parked();
+    assert_eq!((again(), creates()), (0, 1), "freed while the check runs");
+
+    check.release();
+    vcx.run_until_parked();
+    view.update(vcx, |v, cx| v.sign_in_again(cx));
+    vcx.run_until_parked();
+    assert_eq!(again(), 1);
+}
+
+/// Each copy of a key that is shown is heard, and a redraw is not.
+#[gpui_kit::test]
+fn each_copy_is_heard(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ProfileSecurity>(security(true));
+    daemon.returns::<methods::ProfileApiKeyGet>(conduit_protocol::ApiKeyValue {
+        key: "demo-key-avery".into(),
+        hint: false,
+    });
+    let (_stores, view, vcx) = pane(&daemon, cx);
+    vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::install(cx));
+    view.update(vcx, |v, cx| v.toggle_key(cx));
+    vcx.run_until_parked();
+    for copies in 1..=3 {
+        view.update(vcx, |v, cx| v.copy_key(cx));
+        for _ in 0..2 {
+            vcx.run_until_parked();
+            vcx.update(|window, _| window.refresh());
+        }
+        vcx.run_until_parked();
+        let heard = vcx.update(|_, cx| {
+            let copied = cx.l10n().desktop_copied();
+            conduit_components::announce::AnnouncementLog::texts(cx)
+                .iter()
+                .filter(|t| **t == *copied)
+                .count()
+        });
+        assert_eq!(heard, copies);
+    }
+}
+
+/// Once the check after an unknown outcome has answered, Show leaves the
+/// section where it is while it reads the key.
+#[gpui_kit::test]
+fn show_after_an_unknown_outcome_keeps_the_section(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ProfileSecurity>(security(true));
+    daemon.once::<methods::ProfileApiKeyCreate>(Err(conduit_daemon::protocol::error(
+        "rpc.timeout",
+        "lost",
+    )));
+    let (_stores, view, vcx) = pane(&daemon, cx);
+    let check = daemon.hold_one::<methods::ProfileSecurity>(0);
+    view.update(vcx, |v, cx| v.create_key(cx));
+    vcx.run_until_parked();
+    assert!(!shown(vcx, "api-key-row"), "the old state shown as current");
+    check.release();
+    vcx.run_until_parked();
+    assert!(shown(vcx, "api-key-row"));
+
+    let _show = daemon.hold::<methods::ProfileApiKeyGet>();
+    view.update(vcx, |v, cx| v.toggle_key(cx));
+    vcx.run_until_parked();
+    assert!(shown(vcx, "api-key-row"), "Show hid the section");
 }

@@ -80,7 +80,7 @@ fn a_failed_two_step_read_retries_its_row_alone(cx: &mut TestAppContext) {
                 s.has_api_key,
                 s.two_step_unread,
                 s.two_step.is_some(),
-                v.key_busy,
+                v.key_busy(),
             )
         })
     };
@@ -94,7 +94,7 @@ fn a_failed_two_step_read_retries_its_row_alone(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert!(view.read_with(vcx, |v, _| v.two_step_busy));
     assert!(
-        !view.read_with(vcx, |v, _| v.key_busy),
+        !view.read_with(vcx, |v, _| v.key_busy()),
         "the row's Try Again locked the key"
     );
     daemon.returns::<methods::ProfileSecurity>(with_two_step(true, unread()));
@@ -147,12 +147,12 @@ fn a_failed_two_step_read_retries_its_row_alone(cx: &mut TestAppContext) {
     retry.release();
     vcx.run_until_parked();
     assert!(
-        view.read_with(vcx, |v, _| v.key_busy),
+        view.read_with(vcx, |v, _| v.key_busy()),
         "the row freed a key read still out"
     );
     reading.release();
     vcx.run_until_parked();
-    assert!(view.read_with(vcx, |v, _| !v.key_busy && v.key.is_some()));
+    assert!(view.read_with(vcx, |v, _| !v.key_busy() && v.key.is_some()));
 
     // The pane's own read landing while the row's Try Again is out takes
     // what it read, but neither frees the row nor lets a second one go.
@@ -1087,7 +1087,7 @@ fn a_reveal_asked_before_the_window_went_to_the_back_shows_nothing(cx: &mut Test
     vcx.run_until_parked();
     assert_eq!(shown_key(&view, vcx), None, "the key came back on return");
     assert!(
-        !view.read_with(vcx, |v, _| v.key_busy),
+        !view.read_with(vcx, |v, _| v.key_busy()),
         "the buttons stayed off"
     );
 }
@@ -1104,12 +1104,12 @@ fn a_made_key_is_read_back_before_its_buttons_come_back(cx: &mut TestAppContext)
     view.update(vcx, |v, cx| v.create_key(cx));
     vcx.run_until_parked();
     assert!(
-        view.read_with(vcx, |v, _| v.key_busy),
+        view.read_with(vcx, |v, _| v.key_busy()),
         "Create came back before the read"
     );
     held.release();
     vcx.run_until_parked();
-    assert!(!view.read_with(vcx, |v, _| v.key_busy));
+    assert!(!view.read_with(vcx, |v, _| v.key_busy()));
     assert_eq!(daemon.calls::<methods::ProfileApiKeyCreate>().len(), 1);
 }
 
@@ -1202,7 +1202,7 @@ fn a_key_shown_once_stays_when_the_read_after_it_fails(cx: &mut TestAppContext) 
     view.read_with(vcx, |v, _| {
         assert!(!v.load_failed && !v.key_unread, "the key was taken away");
         assert_eq!(v.key.as_deref(), Some("demo-key-made"));
-        assert!(v.can_copy() && !v.key_busy);
+        assert!(v.can_copy() && !v.key_busy());
         assert!(v.security.as_ref().is_some_and(|s| s.has_api_key));
     });
 }
@@ -1254,7 +1254,7 @@ fn a_hint_is_shown_as_a_hint_and_never_copied(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(clipboard(vcx), None, "a hint was copied as the key");
     assert_eq!(daemon.calls::<methods::ProfileSecurity>().len(), reads + 1);
-    assert!(!view.read_with(vcx, |v, _| v.can_copy() || v.key_busy));
+    assert!(!view.read_with(vcx, |v, _| v.can_copy() || v.key_busy()));
 }
 
 /// A change whose reply this window lost (the daemon dropped) is not
@@ -1384,12 +1384,12 @@ fn another_account_shows_nothing_until_its_own_read(cx: &mut TestAppContext) {
     blake_takes_charge(&stores, vcx);
     view.read_with(vcx, |v, _| {
         assert!(v.security.is_none(), "A's state shown under B");
-        assert!(v.key_busy, "controls acting before B's read");
+        assert!(v.key_busy(), "controls acting before B's read");
     });
     assert!(!two_step_shown(vcx), "A's two-step status shown under B");
     held.release();
     vcx.run_until_parked();
-    view.read_with(vcx, |v, _| assert!(v.security.is_some() && !v.key_busy));
+    view.read_with(vcx, |v, _| assert!(v.security.is_some() && !v.key_busy()));
 }
 
 /// A status read that lands while a key change is still out never frees
@@ -1407,12 +1407,12 @@ fn a_status_read_never_frees_a_key_change_still_out(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
     assert!(
-        view.read_with(vcx, |v, _| v.key_busy),
+        view.read_with(vcx, |v, _| v.key_busy()),
         "freed while Create was out"
     );
     held.release();
     vcx.run_until_parked();
-    assert!(!view.read_with(vcx, |v, _| v.key_busy));
+    assert!(!view.read_with(vcx, |v, _| v.key_busy()));
 }
 
 /// While a change's outcome is not known and its read is out, and after

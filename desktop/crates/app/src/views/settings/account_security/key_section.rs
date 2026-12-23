@@ -11,11 +11,11 @@ impl AccountSecurityPane {
         let security = self.security.as_ref()?;
         let unknown = (self.unknown).then(|| l10n.desktop_account_change_outcome_unknown());
         let outcome: Vec<AnyElement> = [
-            ("api-key-note-unknown", unknown),
-            ("api-key-note-told", self.key_told(l10n)),
+            ("api-key-note-unknown", 0, unknown),
+            ("api-key-note-told", self.key_actions, self.key_told(l10n)),
         ]
         .into_iter()
-        .filter_map(|(id, text)| Some(note_row(id, text?, cx)))
+        .filter_map(|(id, attempt, text)| Some(note_row(id, text?, attempt, cx)))
         .collect();
         if !security.api_key_offered {
             // What the last action came to stays, without controls.
@@ -30,7 +30,7 @@ impl AccountSecurityPane {
         }
         // A change whose outcome is not known: nothing is shown as current
         // until the read after it lands.
-        if self.unknown && self.key_busy {
+        if self.unknown && self.key_checking {
             return None;
         }
         let view = cx.entity().downgrade();
@@ -41,7 +41,7 @@ impl AccountSecurityPane {
             })
         };
         let t = cx.conduit().clone();
-        let busy = self.key_busy;
+        let busy = self.key_busy();
         let mut note = None;
         let control = if security.has_api_key {
             let shown = self.key.clone();
@@ -136,7 +136,7 @@ impl AccountSecurityPane {
             .on_click(on(|s, _, cx| s.create_key(cx)))
             .into_any_element()
         };
-        let note = note.map(|text| note_row("api-key-note-shown", text, cx));
+        let note = note.map(|text| note_row("api-key-note-shown", text, 0, cx));
         let row = settings_row(
             Some(IconName::KeyRound),
             l10n.api_key(),
@@ -191,6 +191,7 @@ impl AccountSecurityPane {
                 .child(note_row(
                     "api-key-note-sign-in",
                     l10n.desktop_action_failed(),
+                    0,
                     cx,
                 ))
                 .into_any_element()
@@ -213,7 +214,7 @@ impl AccountSecurityPane {
     fn key_unread_section(&self, l10n: &L10n, cx: &mut Context<Self>) -> AnyElement {
         let view = cx.entity().downgrade();
         let retry = Button::new("account-api-key-retry", l10n.desktop_try_again())
-            .disabled(self.key_busy)
+            .disabled(self.key_busy())
             .on_click(Rc::new(
                 move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                     let _ = view.update(cx, |v, cx| v.read_key_status(cx));
@@ -228,7 +229,7 @@ impl AccountSecurityPane {
         let told = (self.key_note != Some(KeyNote::Failed))
             .then(|| self.key_told(l10n))
             .flatten()
-            .map(|text| note_row("api-key-note-told", text, cx));
+            .map(|text| note_row("api-key-note-told", text, self.key_actions, cx));
         let row = settings_row(None, text, None, retry.into_any_element(), cx)
             .debug_selector(|| "api-key-unread".into())
             .into_any_element();
@@ -241,12 +242,13 @@ impl AccountSecurityPane {
     }
 }
 
-/// `id` is the note's own: VoiceOver hears each again only when it changes.
-fn note_row(id: &'static str, text: String, cx: &App) -> AnyElement {
+/// `id` is the note's own: VoiceOver hears each again only when it changes,
+/// or answers another `attempt`.
+fn note_row(id: &'static str, text: String, attempt: u64, cx: &App) -> AnyElement {
     div()
         .id(id)
         .px(px(12.))
         .py(px(10.))
-        .child(forms::form_note(text, false, cx))
+        .child(forms::form_note_answered(text, false, attempt, cx))
         .into_any_element()
 }
