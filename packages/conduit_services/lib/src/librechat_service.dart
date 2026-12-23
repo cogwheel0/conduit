@@ -14,6 +14,7 @@ import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_memories_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart'
     show LibreChatApiService;
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
@@ -32,8 +33,11 @@ import 'package:conduit_core/features/librechat/services/librechat_probe.dart'
         LibreChatProbeUnreachable,
         probeLibreChatServer;
 import 'package:conduit_core/features/librechat/services/librechat_sso.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show alwaysRefusalIn;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRouter;
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -132,9 +136,16 @@ final class LibreChatService {
       _container,
       libreChatRegistryProvider.future,
     );
+    final saved = registry.serverAt(baseUrl);
+    final server = request.tailscaleRouting == null
+        ? saved
+        : saved.withRouting(
+            ServerTailscaleRouting.fromStorage(request.tailscaleRouting),
+          );
     final result = await probeLibreChatServer(
-      registry.serverAt(baseUrl),
+      server,
       adapter: _container.read(libreChatHttpAdapterProvider),
+      routerFor: _routerFor(server),
     );
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
@@ -168,6 +179,47 @@ final class LibreChatService {
           outcome: LibreChatProbeOutcome.unreachable,
         );
     }
+  }
+
+  /// What routes a check of [server] or a sign-in to it, before it is saved.
+  TailscaleRouter Function()? _routerFor(LibreChatServer server) =>
+      switch (_container.read(libreChatRegistryProvider).value) {
+        final registry? => libreChatCheckRouter(_container, registry, server),
+        null => null,
+      };
+
+  /// Changes how a saved account's server is reached
+  /// ([saveLibreChatRouting]). Called again with `force` once the user has
+  /// agreed to stop a reply.
+  Future<LibreChatSetRoutingResult> setRouting(
+    LibreChatSetRouting request,
+  ) async {
+    final outcome = await saveLibreChatRouting(
+      _container,
+      accountId: request.accountId,
+      routing: ServerTailscaleRouting.fromStorage(request.tailscaleRouting),
+      confirmStoppingReply: () async => request.force,
+    );
+    final wire = switch (outcome) {
+      LibreChatRoutingOutcome.saved => LibreChatSetRoutingOutcome.saved,
+      LibreChatRoutingOutcome.declined =>
+        LibreChatSetRoutingOutcome.blockedByActiveReply,
+      LibreChatRoutingOutcome.unreachable =>
+        LibreChatSetRoutingOutcome.unreachable,
+      LibreChatRoutingOutcome.notLibreChat =>
+        LibreChatSetRoutingOutcome.notLibreChat,
+      LibreChatRoutingOutcome.accountGone => throw RpcError(
+        code: ConduitErrorCodes.notFound,
+        args: <String, String>{'accountId': request.accountId},
+        debugMessage: 'no saved LibreChat account with that id',
+      ),
+    };
+    // What was probed before goes by the routing before.
+    if (wire == LibreChatSetRoutingOutcome.saved) _probed.clear();
+    return LibreChatSetRoutingResult(
+      outcome: wire,
+      accounts: await _accounts.list(),
+    );
   }
 
   /// The server at [url] with what its probe read, probing it again when
@@ -438,6 +490,7 @@ final class LibreChatService {
   LibreChatAuthService _auth(LibreChatServer server) => LibreChatAuthService(
     server,
     adapter: _container.read(libreChatHttpAdapterProvider),
+    routerFor: _routerFor(server),
   );
 
   /// A step that failed: the server's refusal in its own words, as the

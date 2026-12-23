@@ -224,7 +224,10 @@ impl LibreChatSignInView {
         let round = self.round;
         let call = self
             .rpc(cx)
-            .call::<methods::LibrechatProbe>(&LibreChatProbe { url: url.clone() });
+            .call::<methods::LibrechatProbe>(&LibreChatProbe {
+                url: url.clone(),
+                tailscale_routing: None,
+            });
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {

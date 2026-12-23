@@ -2762,7 +2762,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       LibreChatSsoProviderDto(kind: 'github'),
     ],
   ),
-  'libreChatProbe': const LibreChatProbe(url: 'chat.example.org'),
+  'libreChatProbe': const LibreChatProbe(
+    url: 'chat.example.org',
+    tailscaleRouting: 'never',
+  ),
   'libreChatProbeResult': const LibreChatProbeResult(
     outcome: LibreChatProbeOutcome.found,
     server: LibreChatServerDto(
@@ -2796,6 +2799,15 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     url: 'https://chat.example.org',
     cookies: <String, String>{'refreshToken': 'r1', 'token_provider': 'openid'},
     startId: 'sso-start-1',
+  ),
+  'libreChatSetRouting': const LibreChatSetRouting(
+    accountId: 'librechat:0f1e',
+    tailscaleRouting: 'always',
+    force: true,
+  ),
+  'libreChatSetRoutingResult': const LibreChatSetRoutingResult(
+    outcome: LibreChatSetRoutingOutcome.blockedByActiveReply,
+    accounts: AccountList(),
   ),
   'libreChatSignInResult': const LibreChatSignInResult(
     outcome: LibreChatSignInOutcome.twoFactorRequired,

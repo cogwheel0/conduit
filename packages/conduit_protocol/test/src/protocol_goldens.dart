@@ -5781,7 +5781,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       },
       "isActive": true,
       "hasSession": true,
-      "lastUsedMs": 1767225600000
+      "lastUsedMs": 1767225600000,
+      "tailscaleRouting": "auto"
     }
   ],
   "primary": "libreChat",
@@ -5795,7 +5796,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "baseUrl": "https://chat.example.org/chat",
   "title": "chat.example.org",
   "isActive": false,
-  "hasSession": false
+  "hasSession": false,
+  "tailscaleRouting": "auto"
 }''',
 
   'libreChatFeatures': r'''
@@ -5840,7 +5842,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'libreChatProbe': r'''
 {
-  "url": "chat.example.org"
+  "url": "chat.example.org",
+  "tailscaleRouting": "never"
 }''',
 
   'libreChatProbeResult': r'''
@@ -5898,6 +5901,25 @@ const Map<String, String> protocolGoldens = <String, String>{
   },
   "force": false,
   "startId": "sso-start-1"
+}''',
+
+  'libreChatSetRouting': r'''
+{
+  "accountId": "librechat:0f1e",
+  "tailscaleRouting": "always",
+  "force": true
+}''',
+
+  'libreChatSetRoutingResult': r'''
+{
+  "outcome": "blockedByActiveReply",
+  "accounts": {
+    "accounts": [],
+    "addingAccount": false,
+    "libreChatAccounts": [],
+    "primary": "openWebUi",
+    "libreChatSession": "none"
+  }
 }''',
 
   'libreChatSignInResult': r'''

@@ -110,6 +110,7 @@ typedef _Read = T Function<T>(ProviderListenable<T> provider);
 List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
   _Read read, {
   bool Function(SavedAddress address)? leaveOut,
+  String? leaveOutLibreChatAt,
 }) {
   final known = read(openWebUiSavedAddressesProvider);
   final libreChat = read(libreChatRegistryProvider).value;
@@ -124,10 +125,11 @@ List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
         (url: account.url, routing: account.tailscaleRouting),
     if (libreChat != null) ...[
       for (final account in libreChat.accounts)
-        (
-          url: account.server.baseUrl,
-          routing: account.server.tailscaleRouting,
-        ),
+        if (account.server.baseUrl != leaveOutLibreChatAt)
+          (
+            url: account.server.baseUrl,
+            routing: account.server.tailscaleRouting,
+          ),
       // Read in part: what it could not decode, named set to Always.
       for (final url
           in SavedServersAlwaysMarker.alwaysUrlsReadInPart(libreChat) ??
@@ -161,6 +163,17 @@ TailscaleRouter routerOnceSaved(
         address.serverId == serverId && address.endpointId == endpointId,
   ),
   (url: url, routing: routing),
+]);
+
+/// [routerOnceSaved] for the LibreChat server at [baseUrl], which its
+/// accounts here reach by [routing] once that is saved.
+TailscaleRouter routerOnceLibreChatSaved(
+  T Function<T>(ProviderListenable<T> provider) read, {
+  required String baseUrl,
+  required ServerTailscaleRouting routing,
+}) => read(tailscaleRouterProvider).withSaved([
+  ..._savedRoutes(read, leaveOutLibreChatAt: baseUrl),
+  (url: baseUrl, routing: routing),
 ]);
 
 final _savedListRetriesProvider = Provider<_SavedListRetries>((ref) {

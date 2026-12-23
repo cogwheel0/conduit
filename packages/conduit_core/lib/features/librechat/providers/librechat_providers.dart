@@ -21,6 +21,7 @@ import 'package:conduit_core/features/librechat/services/librechat_registry_stor
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_stream_client.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -142,9 +143,21 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   void finishAppDataClear() => resumeAfterAppDataClearAbort();
 
   /// Saves [account], replacing the one with its id, and makes it the
-  /// LibreChat account in use when [activate].
+  /// LibreChat account in use when [activate]. The other accounts on its
+  /// server follow its Tailscale routing.
   Future<void> save(LibreChatAccount account, {bool activate = false}) =>
-      _update((current) => current.upsert(account, activate: activate));
+      _update(
+        (current) => current
+            .upsert(account, activate: activate)
+            .withRouting(
+              account.server.baseUrl,
+              account.server.tailscaleRouting,
+            ),
+      );
+
+  /// Reaches the server at [baseUrl] by [routing] from now on.
+  Future<void> setRouting(String baseUrl, ServerTailscaleRouting routing) =>
+      _update((current) => current.withRouting(baseUrl, routing));
 
   /// Makes [accountId] the LibreChat account in use. Taking up another
   /// account counts as using it: a sign-out of the account in charge hands

@@ -150,6 +150,16 @@ List<Override> chatSessionScopedLibreChatOverrides() => <Override>[
   libreChatRunRegistryProvider.overrideWith(_libreChatRunRegistry),
 ];
 
+/// Whether a reply this session follows still runs on one of the LibreChat
+/// accounts it is given, in any chat.
+final libreChatRepliesRunProvider =
+    Provider<bool Function(Iterable<String> accountIds)>((ref) {
+      final live = ref.read(_libreChatLiveRunsProvider);
+      return (accountIds) => live._runs.any(
+        (run) => !run.isDone && accountIds.contains(run.accountId),
+      );
+    });
+
 /// Stops every LibreChat reply this session follows, in any chat, once the
 /// user has agreed to leave the account anyway: the open chat's Stop does
 /// not reach the others, and the server would go on writing them for the

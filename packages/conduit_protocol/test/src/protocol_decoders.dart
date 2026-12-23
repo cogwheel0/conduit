@@ -469,6 +469,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'libreChatSsoPlan': LibreChatSsoPlan.fromJson,
       'libreChatSsoCompletion': LibreChatSsoCompletion.fromJson,
       'libreChatSignInResult': LibreChatSignInResult.fromJson,
+      'libreChatSetRouting': LibreChatSetRouting.fromJson,
+      'libreChatSetRoutingResult': LibreChatSetRoutingResult.fromJson,
       'libreChatComposerTarget': LibreChatComposerTarget.fromJson,
       'libreChatMcpServerDto': LibreChatMcpServerDto.fromJson,
       'libreChatComposer': LibreChatComposer.fromJson,

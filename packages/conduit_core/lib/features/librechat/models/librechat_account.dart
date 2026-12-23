@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 /// One LibreChat user on one server, saved on this device.
 ///
@@ -221,6 +222,22 @@ final class LibreChatRegistry {
       activeId: activate ? account.id : activeId,
     );
   }
+
+  /// With every account on the server at [baseUrl] reaching it by [routing].
+  /// The accounts of one server share it: one left at Always would keep the
+  /// others from leaving Tailscale.
+  LibreChatRegistry withRouting(
+    String baseUrl,
+    ServerTailscaleRouting routing,
+  ) => LibreChatRegistry(
+    accounts: List.unmodifiable([
+      for (final account in accounts)
+        account.server.baseUrl == baseUrl
+            ? account.copyWith(server: account.server.withRouting(routing))
+            : account,
+    ]),
+    activeId: activeId,
+  );
 
   /// Without account [id]. Its being active passes to no account.
   LibreChatRegistry remove(String id) => LibreChatRegistry(

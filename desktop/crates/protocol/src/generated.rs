@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-fda2ee08353e";
+pub const PROTOCOL_VERSION: &str = "wire-7b805d8001bd";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -277,6 +277,14 @@ pub struct LibreChatAccountSummary {
     /// UTC milliseconds of the last switch to it or sign-in on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_used_ms: Option<i64>,
+    /// Inbuilt Tailscale routing for its server: `auto`, `always`, or
+    /// `never`, the same for every account on the server.
+    #[serde(default = "default_libre_chat_account_summary_tailscale_routing")]
+    pub tailscale_routing: String,
+}
+
+fn default_libre_chat_account_summary_tailscale_routing() -> String {
+    "auto".to_owned()
 }
 
 /// Reply to `accounts.list`, and part of every account change's reply.
@@ -12893,6 +12901,11 @@ fn default_libre_chat_server_dto_password_sign_in() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct LibreChatProbe {
     pub url: String,
+    /// Inbuilt Tailscale routing for the server: `auto`, `always`, or
+    /// `never`. The check, the sign-in and the account saved go by it. Null
+    /// keeps what the server's accounts here have, else `auto`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
 }
 
 /// Reply to `librechat.probe`.
@@ -12986,6 +12999,49 @@ pub struct LibreChatSsoCompletion {
     /// `LibreChatSignInOutcome.expired`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_id: Option<String>,
+}
+
+/// Params for `librechat.setRouting`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibreChatSetRouting {
+    /// An account on the server; every account on it follows.
+    pub account_id: String,
+    /// `auto`, `always`, or `never`.
+    pub tailscale_routing: String,
+    /// Save it even while an answer is being written through the server,
+    /// stopping it.
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// What `librechat.setRouting` came to. A server set to Always that
+/// Tailscale cannot reach fails the call instead, as `librechat.probe` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LibreChatSetRoutingOutcome {
+    #[serde(rename = "saved")]
+    Saved,
+    /// Not saved: an answer is still being written. Ask, then `force`.
+    #[serde(rename = "blockedByActiveReply")]
+    BlockedByActiveReply,
+    /// Not saved: nothing answered that way.
+    #[serde(rename = "unreachable")]
+    Unreachable,
+    /// Not saved: something other than LibreChat answered.
+    #[serde(rename = "notLibreChat")]
+    NotLibreChat,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// Reply to `librechat.setRouting`: the accounts after it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibreChatSetRoutingResult {
+    pub outcome: LibreChatSetRoutingOutcome,
+    pub accounts: AccountList,
 }
 
 /// How a sign-in step went.
@@ -27138,6 +27194,19 @@ pub mod methods {
         type Result = super::LibreChatSignInResult;
     }
 
+    /// Changes whether a saved account's server is reached through inbuilt
+    /// Tailscale, once it has answered that way.
+    ///
+    /// `librechat.setRouting`: LibreChatSetRouting -> LibreChatSetRoutingResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct LibrechatSetRouting;
+
+    impl RpcMethod for LibrechatSetRouting {
+        const NAME: &'static str = "librechat.setRouting";
+        type Params = super::LibreChatSetRouting;
+        type Result = super::LibreChatSetRoutingResult;
+    }
+
     /// The tools the composer may offer a LibreChat turn.
     ///
     /// `librechat.composer`: LibreChatComposerTarget -> LibreChatComposer.
@@ -29837,6 +29906,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("LibreChatSignInResult"),
     },
     MethodSpec {
+        name: "librechat.setRouting",
+        params: Some("LibreChatSetRouting"),
+        result: Some("LibreChatSetRoutingResult"),
+    },
+    MethodSpec {
         name: "librechat.composer",
         params: Some("LibreChatComposerTarget"),
         result: Some("LibreChatComposer"),
@@ -31371,6 +31445,8 @@ pub mod conformance {
         "LibreChatProbe",
         "LibreChatProbeResult",
         "LibreChatServerDto",
+        "LibreChatSetRouting",
+        "LibreChatSetRoutingResult",
         "LibreChatSignIn",
         "LibreChatSignInResult",
         "LibreChatSsoCompletion",
@@ -32236,6 +32312,8 @@ pub mod conformance {
             "LibreChatProbe" => roundtrip::<super::LibreChatProbe>(json),
             "LibreChatProbeResult" => roundtrip::<super::LibreChatProbeResult>(json),
             "LibreChatServerDto" => roundtrip::<super::LibreChatServerDto>(json),
+            "LibreChatSetRouting" => roundtrip::<super::LibreChatSetRouting>(json),
+            "LibreChatSetRoutingResult" => roundtrip::<super::LibreChatSetRoutingResult>(json),
             "LibreChatSignIn" => roundtrip::<super::LibreChatSignIn>(json),
             "LibreChatSignInResult" => roundtrip::<super::LibreChatSignInResult>(json),
             "LibreChatSsoCompletion" => roundtrip::<super::LibreChatSsoCompletion>(json),

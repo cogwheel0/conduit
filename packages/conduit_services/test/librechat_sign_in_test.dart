@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show libreChatRepliesRunProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart'
     show LibreChatRegistry;
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -120,6 +122,75 @@ void main() {
     expect(
       (await bench.registry()).byId(avery)!.server.tailscaleRouting,
       ServerTailscaleRouting.always,
+    );
+  });
+
+  test('a sign-in with another Tailscale routing saves it for every account '
+      'on the server', () async {
+    final avery = await bench.saveLibreChatAccount(
+      routing: ServerTailscaleRouting.always,
+    );
+    final found = await bench.service.probe(
+      LibreChatProbe(url: bench.fake.baseUrl, tailscaleRouting: 'never'),
+    );
+    expect(found.outcome, LibreChatProbeOutcome.found);
+
+    final blake = await bench.service.signIn(
+      LibreChatSignIn(
+        url: bench.fake.baseUrl,
+        email: _blake,
+        password: 'pw-blake',
+      ),
+    );
+
+    expect(blake.outcome, LibreChatSignInOutcome.signedIn);
+    expect(
+      {
+        for (final account in blake.accounts!.libreChatAccounts)
+          account.id: account.tailscaleRouting,
+      },
+      {avery: 'never', blake.accountId: 'never'},
+    );
+  });
+
+  test('a routing is changed once the server answers, and asks before it '
+      'stops an answer', () async {
+    final avery = await bench.saveLibreChatAccount();
+    Future<LibreChatSetRoutingResult> set(String to, {bool force = false}) =>
+        bench.service.setRouting(
+          LibreChatSetRouting(
+            accountId: avery,
+            tailscaleRouting: to,
+            force: force,
+          ),
+        );
+    String saved(LibreChatSetRoutingResult result) =>
+        result.accounts.libreChatAccounts.single.tailscaleRouting;
+
+    bench.replying = true;
+    final asked = await set('never');
+    expect(asked.outcome, LibreChatSetRoutingOutcome.blockedByActiveReply);
+    expect(saved(asked), 'auto');
+
+    final forced = await set('never', force: true);
+    expect(forced.outcome, LibreChatSetRoutingOutcome.saved);
+    expect(saved(forced), 'never');
+
+    bench.replying = false;
+    bench.fake.beforeAnswer = (_) async => throw const SocketException('away');
+    final away = await set('auto');
+    expect(away.outcome, LibreChatSetRoutingOutcome.unreachable);
+    expect(saved(away), 'never');
+    await expectLater(
+      bench.service.setRouting(
+        const LibreChatSetRouting(
+          accountId: 'librechat:gone',
+          tailscaleRouting: 'auto',
+        ),
+      ),
+      throwsA(
+        isA<RpcError>().having((e) => e.code, 'code', ConduitErrorCodes.notFound),
+      ),
     );
   });
 
@@ -647,6 +718,9 @@ final class _Bench {
   int get stops => _stops.value;
   final _Count _stops;
 
+  /// Whether an answer is being written on a LibreChat account.
+  bool replying = false;
+
   /// The preferences store, whose next backend choice can be held.
   final _HeldPreferences preferences;
 
@@ -741,6 +815,7 @@ final class _Bench {
     final switches = <String>[];
     final stops = _Count();
     late _Auth auth;
+    late final _Bench bench;
     final container = ProviderContainer(
       overrides: [
         secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
@@ -753,6 +828,7 @@ final class _Bench {
         accountChangeReplyGuardProvider.overrideWithValue(() => false),
         accountChangeStopRepliesProvider.overrideWithValue(() => stops.value++),
         libreChatHttpAdapterProvider.overrideWithValue(fake),
+        libreChatRepliesRunProvider.overrideWithValue((_) => bench.replying),
       ],
       retry: (_, _) => null,
     );
@@ -764,7 +840,7 @@ final class _Bench {
       events: EventBus(),
       accounts: accounts,
     );
-    return _Bench._(
+    return bench = _Bench._(
       tempDir,
       workers,
       fake,
