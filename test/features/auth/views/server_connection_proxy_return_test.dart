@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit/features/auth/views/server_connection_page.dart';
 import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
@@ -263,6 +264,61 @@ void main() {
         clears ? findsNothing : findsOneWidget,
       );
       expect(proxy.asked.contains('proxy_session=signed'), clears);
+      await harness.unmount(tester);
+    });
+  }
+
+  // Storage holds its lock: the page is told only when it gives up waiting.
+  for (final leaves in [false, true]) {
+    testWidgets('the clean-up of an earlier sign-out waits for storage as '
+        'Connect is pressed: ${leaves ? 'leaving the page, still animating '
+        'away, calls it off' : 'the page says why it stops'}, and no server is '
+        'asked', (tester) async {
+      final proxy = _SignInProxy();
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = proxy;
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+      final harness = AdaptiveAuthHarness(server: server);
+      addTearDown(harness.dispose);
+      final answers = Completer<void>();
+      harness.signOutUnfinished(clears: true, answers: answers.future);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.serverConnection),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('server-url-field')),
+          matching: find.byType(EditableText),
+        ),
+        server.url,
+      );
+      await tester.pump();
+      final connect = find.byType(ConduitButton).last;
+      await tester.ensureVisible(connect);
+      await tester.tap(connect);
+      await tester.pump();
+      if (leaves) {
+        await tester.tap(
+          find.byKey(const ValueKey<String>('server-connection-back-button')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          find.byType(ServerConnectionPage, skipOffstage: false),
+          findsOneWidget,
+        );
+        answers.complete();
+        await tester.pump();
+        expect(harness.cleared, isFalse);
+      } else {
+        await tester.pump(const Duration(seconds: 11));
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        expect(find.text(l10n.earlierSignInNotCleared), findsOneWidget);
+        answers.complete();
+      }
+      await settle(tester);
+      expect(proxy.asked, isEmpty);
       await harness.unmount(tester);
     });
   }

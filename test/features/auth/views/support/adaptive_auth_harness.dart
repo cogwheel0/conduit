@@ -216,16 +216,21 @@ class AdaptiveAuthHarness {
   bool _disposed = false;
 
 
+  /// Whether what [signOutUnfinished] left was cleared since.
+  bool cleared = false;
+
   /// An earlier sign-out is unfinished on the device, and the start could
-  /// not finish it; whether it [clears] when asked again.
-  void signOutUnfinished({required bool clears}) {
+  /// not finish it; whether it [clears] when asked again, once [answers].
+  void signOutUnfinished({required bool clears, Future<void>? answers}) {
     var asked = 0;
     registerFallbackValue(() => true);
     when(
       () => _storage.clearAuthDataIf(canClear: any(named: 'canClear')),
     ).thenAnswer((call) async {
-      if (asked++ == 0 || !clears) throw StateError('refused');
-      return (call.namedArguments[#canClear] as bool Function())();
+      final first = asked++ == 0;
+      if (!first) await answers;
+      if (first || !clears) throw StateError('refused');
+      return cleared = (call.namedArguments[#canClear] as bool Function())();
     });
     PreferencesStore.debugOverride(
       InMemoryKeyValueStore({PreferenceKeys.incompleteLogoutFence: true}),

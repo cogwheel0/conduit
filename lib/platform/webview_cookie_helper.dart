@@ -162,8 +162,11 @@ class WebViewCookieHelper {
 
   /// Establishes a successful full-data boundary before a new auth WebView is
   /// created. Ordinary proxy navigation preserves cookies; only a prior failed
-  /// or incomplete logout causes this method to purge them.
+  /// or incomplete logout causes this method to purge them. [wanted] says, as
+  /// its turn comes, whether whoever asked still wants it: if not, nothing is
+  /// purged, what is owed stays owed, and the answer is false.
   static Future<bool> ensurePendingLogoutDataCleared({
+    bool Function()? wanted,
     @visibleForTesting Future<bool> Function()? clearAllDataForTesting,
   }) {
     if (clearAllDataForTesting == null && !isWebViewSupported) {
@@ -177,6 +180,7 @@ class WebViewCookieHelper {
     return _serializeDataOperation(() async {
       await SignInStoreMark.read();
       if (!requiresSuccessfulFullClear) return true;
+      if (wanted != null && !wanted()) return false;
       clearGeneration ??= _claimFullClearRequirement();
       final success =
           await (clearAllDataForTesting ?? _clearAllWebViewDataUnlocked)();

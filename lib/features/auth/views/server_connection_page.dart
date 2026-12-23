@@ -16,6 +16,8 @@ export '../services/server_address_service.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
+    show OpenWebUiWebSignInException;
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
@@ -56,6 +58,7 @@ import 'proxy_auth_page.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/utility_components.dart';
+import '../utils/sign_in_attempts.dart';
 import '../widgets/auth_grouped_form.dart';
 import '../services/server_address_service.dart';
 import '../services/server_address_wording.dart';
@@ -161,6 +164,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   String? _mtlsPrivateKeyPem;
   String? _mtlsPrivateKeyLabel;
   bool _isConnecting = false;
+  final _attempts = SignInAttempts();
   bool _showAdvancedSettings = false;
   bool _allowSelfSignedCertificates = false;
   ServerTailscaleRouting _tailscaleRouting = ServerTailscaleRouting.auto;
@@ -499,6 +503,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
 
   @override
   void dispose() {
+    _attempts.leave();
     final endAccountAddition = _endAccountAddition;
     if (endAccountAddition != null) {
       // Not while the tree is unmounting: Riverpod forbids changing provider
@@ -582,8 +587,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     ApiService? connectionApi;
     var checkHeaders = const <String, String>{};
     try {
-      await _finishEarlierSignOut();
-      if (!mounted) return;
+      if (!await _finishEarlierSignOut() || !mounted) return;
       final container = ProviderScope.containerOf(context, listen: false);
       final url = await resolveServerAddressInput(
         _urlController.text.trim(),
@@ -723,6 +727,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
           context.pushNamed(RouteNames.authentication, extra: authFlowConfig);
         }
       }
+    } on OpenWebUiWebSignInException {
+      if (!mounted) return;
+      setState(() => _connectionError = l10n.earlierSignInNotCleared);
     } catch (e) {
       DebugLogger.error(
         'server-connection-error',
@@ -1238,7 +1245,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     return PopScope(
       canPop: !widget.addingAccount,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _goBack();
+        if (didPop) return _attempts.leave();
+        _goBack();
       },
       child: UtilityPageScaffold.auth(
         title: !_editingRoutes
@@ -1334,6 +1342,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       }
     }
     if (!mounted) return;
+    _attempts.leave();
     if ((widget.addingAccount || _editingRoutes) && context.canPop()) {
       context.pop();
       return;

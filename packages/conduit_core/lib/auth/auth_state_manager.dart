@@ -2683,7 +2683,7 @@ class AuthStateManager extends _$AuthStateManager {
     }
 
     final storage = ref.read(optimizedStorageServiceProvider);
-    final needsCookie = config.customHeaders.keys.any(isCapturedSessionHeader);
+    final needsCookie = carriesCapturedSession(config.customHeaders);
     var refused = false;
     try {
       await finishUnfinishedSignOut(wanted: () => !superseded());

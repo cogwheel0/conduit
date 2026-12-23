@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/views/openwebui_web_sign_in_page.dart';
 import 'package:conduit/features/auth/views/proxy_auth_result.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
@@ -206,6 +207,31 @@ void main() {
     account.complete(server.id);
     await wait(tester);
     check(rig.clientCookies).isEmpty();
+  });
+
+  testWidgets('left while it still asks what the store owes, it clears '
+      'nothing for a sign-in nobody wants', (tester) async {
+    final storeBusy = Completer<void>();
+    final (rig, _) = await open(
+      tester,
+      given: (rig) {
+        rig.oweClear();
+        unawaited(
+          WebViewCookieHelper.runSerializedDataOperation(
+            () => storeBusy.future,
+          ),
+        );
+      },
+    );
+    await wait(tester);
+    GoRouter.of(tester.element(find.byType(OpenWebUiWebSignInPage))).go(
+      Routes.proxyAuth,
+      extra: const ProxyAuthConfig(serverConfig: server),
+    );
+    await wait(tester);
+    storeBusy.complete();
+    await wait(tester);
+    check(rig.markOnDisk).equals('full');
   });
 
   for (final owed in [true, false]) {

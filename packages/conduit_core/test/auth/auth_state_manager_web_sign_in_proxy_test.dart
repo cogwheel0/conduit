@@ -399,11 +399,16 @@ void main() {
       check((await cookies()).keys).deepEquals(['a', 'b']);
       check(device.markerSet).isTrue();
 
-      check(
-        await process.auth.selectUnauthenticatedServerConfig(
-          added.copyWith(customHeaders: const {}),
-        ),
-      ).isTrue();
+      for (final headers in [
+        const <String, String>{'Cookie': ' '},
+        const <String, String>{},
+      ]) {
+        check(
+          await process.auth.selectUnauthenticatedServerConfig(
+            added.copyWith(customHeaders: headers),
+          ),
+        ).isTrue();
+      }
       await pumpEventQueue();
       check(device.markerSet).isTrue();
       await process.container.read(activeServerProvider.future);
