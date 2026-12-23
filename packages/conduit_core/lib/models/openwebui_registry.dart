@@ -681,6 +681,30 @@ final class OpenWebUiRegistry {
     );
   }
 
+  /// [config], an account's connection moved to where it goes now, with the
+  /// session headers the account has stored there and no others. There is the
+  /// route [mergeServerConfigs] files it under, unless the move changes that
+  /// route's own address.
+  ServerConfig withSessionHeadersStoredAt(
+    ServerConfig config,
+    Map<String, String> selectedEndpoints,
+  ) {
+    final connection = OpenWebUiEndpoint.fromConfig(config);
+    final account = this.account(config.id);
+    final server = account == null ? null : this.server(account.serverId);
+    final route = server?.routeForConnection(
+      config,
+      selectedEndpointId: selectedEndpoints[server.id],
+    );
+    return config.copyWith(
+      customHeaders: {
+        ...connection.customHeaders,
+        if (route != null && route.sameSessionOwner(connection))
+          ...?account?.capturedHeaders[route.id],
+      },
+    );
+  }
+
   /// [account] without the cookies captured elsewhere than where [draft] puts
   /// their endpoint: those of [filed] at the address the account's config
   /// named, any other at the address stored before.

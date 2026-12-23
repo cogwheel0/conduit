@@ -1505,7 +1505,8 @@ class OptimizedStorageService {
   /// longer saved.
   ///
   /// An edit signs in nowhere, so one that moves the connection takes no
-  /// captured session header along.
+  /// captured session header along. Moved to another saved address of its
+  /// server, the account keeps the ones it captured there.
   Future<ServerConfig?> editServerConfig(
     String id,
     ServerConfig Function(ServerConfig stored) edit,
@@ -1520,9 +1521,8 @@ class OptimizedStorageService {
           final stored = configs[index];
           var edited = edit(stored);
           if (!_hasSameServerSessionOwnershipIdentity(stored, edited)) {
-            edited = edited.copyWith(
-              customHeaders: OpenWebUiEndpoint.fromConfig(edited).customHeaders,
-            );
+            edited = (await _registryForWriteUnlocked())
+                .withSessionHeadersStoredAt(edited, _endpointSelection());
           }
           await _saveServerConfigsLocked(
             [...configs]..[index] = edited,

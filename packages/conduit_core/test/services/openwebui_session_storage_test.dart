@@ -562,6 +562,15 @@ void main() {
           ],
         ),
       );
+      // a has signed in at the other address as well.
+      final [a, b] = await storage.getServerConfigs();
+      await storage.saveServerConfigs([
+        a.copyWith(
+          url: 'http://10.0.0.2:3000',
+          customHeaders: {'Cookie': 'proxy=a-lan'},
+        ),
+        b,
+      ]);
 
       final answered = await storage.editServerConfig(
         'a',
@@ -572,6 +581,7 @@ void main() {
       for (final id in ['a', 'b']) {
         check(because: id, registry.account(id)!.capturedHeaders).deepEquals({
           if (stay) saved.endpoints.single.id: {'Cookie': 'proxy=$id'},
+          if (id == 'a') 'lan': {'Cookie': 'proxy=a-lan'},
         });
       }
       check(answered).equals(
