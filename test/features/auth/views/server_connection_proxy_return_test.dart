@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -58,7 +60,16 @@ void main() {
         );
         await tester.pump();
         final connect = find.byType(ConduitButton).last;
+        final answers = Completer<void>();
+        proxy.held = answers.future;
         await tester.tap(connect);
+        await settle(tester);
+        // What is checked is what is saved: the form takes no input meanwhile.
+        final l10n = lookupAppLocalizations(const Locale('en'));
+        await tester.tap(find.text(l10n.advancedSettings), warnIfMissed: false);
+        await settle(tester);
+        expect(find.byType(TailscaleServerRoutingSelector), findsNothing);
+        answers.complete();
         await settle(tester);
         // The address check lets go of the proxy's answer through Dio's own
         // stream, whose cancel completes on the root zone's microtask queue:
@@ -102,6 +113,9 @@ final class _SignInProxy extends HttpOverrides {
   /// The `Cookie` header of each request.
   final asked = <String?>[];
 
+  /// Completes when answers may go out.
+  Future<void> held = Future<void>.value();
+
   @override
   HttpClient createHttpClient(SecurityContext? context) => _Client(this);
 }
@@ -133,6 +147,7 @@ final class _Request implements HttpClientRequest {
   @override
   Future<HttpClientResponse> close() async {
     proxy.asked.add(headers.value(HttpHeaders.cookieHeader));
+    await proxy.held;
     return _Response();
   }
 

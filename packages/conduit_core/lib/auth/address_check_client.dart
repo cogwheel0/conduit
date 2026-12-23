@@ -6,9 +6,10 @@ import 'package:riverpod/riverpod.dart';
 
 import '../features/tailscale/models/tailscale_models.dart';
 import '../features/tailscale/providers/tailscale_overrides_sync.dart'
-    show readOpenWebUiSavedAddresses, routerOnceSaved;
+    show routerOnceSaved;
 import '../features/tailscale/providers/tailscale_providers.dart'
     show tailscaleRouterProvider;
+import '../features/tailscale/services/tailscale_host_key.dart';
 import '../features/tailscale/services/tailscale_route_refused.dart'
     show TailscaleRouteRefused;
 import '../features/tailscale/services/tailscale_router.dart'
@@ -18,7 +19,6 @@ import '../models/server_config.dart';
 import '../network/conduit_user_agent.dart';
 import '../providers/openwebui_route_resolver.dart'
     show logoutFenceSuppressesCookies;
-import '../providers/storage_providers.dart';
 import '../services/api_service.dart';
 import '../services/worker_manager.dart';
 import '../utils/debug_logger.dart';
@@ -47,7 +47,7 @@ BaseOptions buildSchemeLessPlaintextHealthProbeOptions(String baseUrl) {
 /// accounts keep there. An incomplete logout keeps that cookie off every
 /// other client, and a check can outlast the editor into one.
 ///
-/// It goes out by [route] ([addressCheckRoutes]).
+/// It goes out by [route] ([addressCheckRoute]).
 ApiService buildAddressCheckApi(
   ProviderContainer container,
   ServerConfig config, {
@@ -70,58 +70,60 @@ typedef AddressCheckRoute = ({
   TailscaleRouter Function()? routerFor,
 });
 
-/// How the check of an address of [serverId] about to be saved with
-/// [routing], in place of [endpointId] or as a new one, goes out, by the URL
-/// it is checked at: by the app's router as if it were saved already
-/// ([routerOnceSaved]). The app's own follows an Automatic address as it is
-/// saved now. An edit that leaves the routing of [editedFrom], the address it
-/// began from, goes by the one stored now, which its save keeps too
-/// ([editedAddress]). Without a [serverId] a new server is being signed in
-/// to, by the app's own router. Throws when the saved addresses cannot be
-/// read.
-Future<AddressCheckRoute Function(String url)> addressCheckRoutes(
-  ProviderContainer container, {
+/// How the check at [url] of an address of [serverId] goes out, edited from
+/// [editedFrom] (none when added), to be saved with [routing].
+///
+/// An edit that changes neither the routing nor where the address is goes by
+/// the app's own router, which knows what is saved at each request, whoever
+/// saved it. Only an address the edit began from as Always is named so still:
+/// its headers never go direct, even once another edit moved it away. Any
+/// other edit names its routing, by a router that has this address saved so
+/// ([routerOnceSaved]). Without a [serverId] a new server is being signed in
+/// to, by the app's own router.
+AddressCheckRoute addressCheckRoute(
+  ProviderContainer container,
+  String url, {
   required String? serverId,
   required String? endpointId,
   required OpenWebUiEndpoint? editedFrom,
   required ServerTailscaleRouting routing,
-}) async {
-  if (serverId == null) return (_) => (routing: routing, routerFor: null);
-  // Not the provider's future: with nothing listening, it may never answer.
-  final addresses = await readOpenWebUiSavedAddresses(
-    container.read(optimizedStorageServiceProvider),
-  );
-  final stored = addresses
-      .where((it) => it.serverId == serverId && it.endpointId == endpointId)
-      .firstOrNull;
-  return (url) {
-    final keepsStored =
-        stored != null &&
-        editedFrom != null &&
-        routing == editedFrom.tailscaleRouting &&
-        openWebUiServerIdentityUrl(url) ==
-            openWebUiServerIdentityUrl(editedFrom.url);
-    final saving = keepsStored ? stored.routing : routing;
+}) {
+  if (serverId == null) return (routing: routing, routerFor: null);
+  if (editedFrom != null &&
+      routing == editedFrom.tailscaleRouting &&
+      openWebUiServerIdentityUrl(url) ==
+          openWebUiServerIdentityUrl(editedFrom.url)) {
     return (
-      routing: saving,
-      routerFor: () => routerOnceSaved(
-        container.read,
-        serverId: serverId,
-        endpointId: endpointId,
-        url: url,
-        routing: saving,
-        addresses: addresses,
-      ),
+      routing: routing == ServerTailscaleRouting.always
+          ? routing
+          : ServerTailscaleRouting.auto,
+      routerFor: null,
     );
-  };
+  }
+  return (
+    routing: routing,
+    routerFor: () => routerOnceSaved(
+      container.read,
+      serverId: serverId,
+      endpointId: endpointId,
+      url: url,
+      routing: routing,
+    ),
+  );
 }
 
 /// Throws the refusal that keeps a proxy's sign-in page at [url] shut: a web
-/// view follows what is saved, never the edit being checked, so an address
-/// saved as Always opens none until Tailscale is connected.
+/// view follows what is saved, never the edit being checked, and by host, so
+/// beside any address saved as Always it opens only once Tailscale is
+/// connected.
 void refuseSignInPageOfAlways(ProviderContainer container, String url) {
   final uri = Uri.parse(url);
-  final reason = container.read(tailscaleRouterProvider).alwaysRefusalFor(uri);
+  final router = container.read(tailscaleRouterProvider);
+  if (!router.alwaysHosts.contains(tailscaleHostKey(uri.host))) return;
+  final reason = router.alwaysRefusalFor(
+    uri,
+    routing: ServerTailscaleRouting.always,
+  );
   if (reason != null) {
     throw TailscaleRouteRefused(reason, always: true, uri: uri);
   }
@@ -130,7 +132,7 @@ void refuseSignInPageOfAlways(ProviderContainer container, String url) {
 /// [url], typed without a scheme and so tried over http first, as the https
 /// address its server redirects to on the same host; else [url] itself. The
 /// probe carries no custom header, which may hold credentials. [routerFor] is
-/// the check's own ([addressCheckRoutes]).
+/// the check's own ([addressCheckRoute]).
 Future<String> upgradeSchemeLessServerUrl(
   String url, {
   ServerTailscaleRouting routing = ServerTailscaleRouting.auto,

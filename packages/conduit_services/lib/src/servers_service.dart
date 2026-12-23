@@ -336,8 +336,9 @@ final class ServersService {
     if (formatted != null && !core.hasExplicitHttpScheme(form.url)) {
       formatted = await core.resolveServerAddressInput(
         form.url,
-        routeAt: await core.addressCheckRoutes(
+        routeAt: (url) => core.addressCheckRoute(
           _container,
+          url,
           serverId: server.id,
           endpointId: endpointId,
           editedFrom: saved,
@@ -626,13 +627,14 @@ final class ServersService {
       capturedCookies: proxy.cookies,
     );
     final config = checked.config.copyWith(customHeaders: headers);
-    final route = (await core.addressCheckRoutes(
+    final route = core.addressCheckRoute(
       _container,
+      config.url,
       serverId: checked.serverId,
       endpointId: checked.endpointId,
       editedFrom: checked.saved,
       routing: config.tailscaleRouting,
-    ))(config.url);
+    );
     final api = ApiService(
       serverConfig: config.copyWith(tailscaleRouting: route.routing),
       workerManager: _container.read(workerManagerProvider),

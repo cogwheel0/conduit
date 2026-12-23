@@ -67,6 +67,8 @@ void main() {
   late InMemorySecureKeyValueStore secure;
   late OptimizedStorageService storage;
   late _Dials dials;
+  late List<String> asked;
+  Future<void> Function()? onHealth;
 
   setUp(() async {
     folder = await Directory.systemTemp.createTemp('check-follows-save');
@@ -96,7 +98,11 @@ void main() {
       ),
     ]);
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    server.listen((request) {
+    asked = [];
+    onHealth = null;
+    server.listen((request) async {
+      asked.add(request.uri.path);
+      if (request.uri.path == '/health') await onHealth?.call();
       request.response
         ..headers.contentType = ContentType.json
         ..write(
@@ -301,18 +307,17 @@ void main() {
     ], heldBack: true);
 
     final server = await lab();
-    final routeAt = await addressCheckRoutes(
+    final route = addressCheckRoute(
       container,
+      _lab,
       serverId: server.id,
       endpointId: server.endpoints.first.id,
       editedFrom: server.endpoints.first,
       routing: ServerTailscaleRouting.auto,
     );
 
-    check(
-      routeAt(_lab).routerFor!()
-          .decide(Uri.parse('$_lab/health'), waited: true),
-    ).isA<TailscaleRefusedRoute>();
+    check(route.routerFor!().decide(Uri.parse('$_lab/health'), waited: true))
+        .isA<TailscaleRefusedRoute>();
   });
 
   // Its save keeps the Always another editor stored meanwhile.
@@ -380,11 +385,81 @@ void main() {
       check(saved).isA<ServerAddressNotSaved>();
       check(dials.dialed).isEmpty();
 
-      // Moved to another host it takes the edit's own.
-      check(await checkAt('http://tide.internal.lan'))
+      // Moved to another port it takes the edit's own.
+      check(await checkAt('http://ai.internal.lan:4000'))
           .isA<ServerAddressAnswered>();
       dials.dialed.clear();
     }
+  });
+
+  /// Another editor saves the lab's address as [routing], at [url].
+  Future<void> savedElsewhere(
+    ProviderContainer container,
+    ServerTailscaleRouting routing, {
+    String url = _lab,
+  }) async {
+    final server = await lab();
+    await storage.editServerEndpoints(
+      server.id,
+      (saved) => [
+        for (final address in saved)
+          OpenWebUiEndpoint(
+            id: address.id,
+            url: url,
+            tailscaleRouting: routing,
+          ),
+      ],
+    );
+    container.invalidate(openWebUiSavedAddressesProvider);
+    await container.read(openWebUiSavedAddressesProvider.future);
+    container.read(tailscaleServerOverridesSyncProvider);
+  }
+
+  test('a check under way goes no further once another editor saves the '
+      'address as Always', () async {
+    final container = await run();
+    await savedElsewhere(container, ServerTailscaleRouting.auto);
+    final server = await lab();
+    onHealth = () => savedElsewhere(container, ServerTailscaleRouting.always);
+
+    final found = await _dialing(
+      dials,
+      () => checkServerAddressDraft(
+        container,
+        serverId: server.id,
+        endpointId: server.endpoints.first.id,
+        draft: ServerAddressDraft.of(server.endpoints.first)
+          ..headers['X-Lab'] = 'one',
+      ),
+    );
+
+    check(asked).deepEquals(['/health']);
+    dials.dialed.clear();
+    refused(found);
+  });
+
+  test('an address opened as Always is not asked directly once another editor '
+      'has moved it away', () async {
+    final container = await run();
+    final server = await lab();
+    final from = server.endpoints.first;
+    await savedElsewhere(
+      container,
+      ServerTailscaleRouting.never,
+      url: 'http://tide.internal.lan',
+    );
+
+    refused(
+      await _dialing(
+        dials,
+        () => checkServerAddressDraft(
+          container,
+          serverId: server.id,
+          endpointId: from.id,
+          draft: ServerAddressDraft.of(from)..label = 'Lab again',
+        ),
+      ),
+    );
   });
 
   test('an address not in use follows its new setting once saved', () async {

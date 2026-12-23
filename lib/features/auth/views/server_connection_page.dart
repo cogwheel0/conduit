@@ -205,10 +205,9 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   bool get _awaitingSavedAddress =>
       _editingRoutes && widget.endpointId != null && _editedFrom == null;
 
-  /// The route form takes no input while its address is checked, or before
-  /// the saved address it edits is read.
-  bool get _formLocked =>
-      _editingRoutes && (_isConnecting || _awaitingSavedAddress);
+  /// The form takes no input while its address is checked, or before the
+  /// saved address it edits is read.
+  bool get _formLocked => _isConnecting || _awaitingSavedAddress;
 
   bool get _embedded => widget.onChecked != null;
 
@@ -595,7 +594,10 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     var checkHeaders = const <String, String>{};
     try {
       final container = ProviderScope.containerOf(context, listen: false);
-      final (url, route) = await _addressToCheck(container);
+      final url = await resolveServerAddressInput(
+        _urlController.text.trim(),
+        routeAt: (url) => _checkRoute(url, _tailscaleRouting),
+      );
       if (!mounted) return;
 
       final tempConfig = ServerConfig(
@@ -620,7 +622,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       if (!mounted) return;
       checkHeaders = checkConfig.customHeaders;
       final workerManager = ref.read(workerManagerProvider);
-      final api = buildAddressCheckApi(container, checkConfig, route: route);
+      final api = buildAddressCheckApi(
+        container,
+        checkConfig,
+        route: _checkRoute(url, _tailscaleRouting),
+      );
       connectionApi = api;
 
       // First check connectivity with proxy detection
@@ -834,7 +840,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     // Create new API service with updated config
-    final apiWithCookies = await _apiWithProxySession(
+    final apiWithCookies = _apiWithProxySession(
       configWithCookies,
       workerManager,
       // If we have a JWT token, use it as auth token
@@ -1264,7 +1270,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
                 _buildReviewerModeSection(),
                 const SizedBox(height: Spacing.xl),
               ],
-              // An address is saved as it was checked, and the editor then
+              // An address is saved as it was checked, and the form then
               // closes: an edit made during the check would be lost. Nor
               // does the form take input before the saved address is read:
               // its save is told apart from that address, field by field.

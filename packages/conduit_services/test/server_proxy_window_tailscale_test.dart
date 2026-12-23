@@ -136,6 +136,27 @@ void main() {
       );
       expect(saved.problem, ServerAddressProblemCode.tailscaleAlwaysNotInBuild);
       expect(proxied.requests, hasLength(asked));
+
+      // A window's rule goes by host: an address set to Always on another port
+      // keeps this one's shut too, so its check says why.
+      await routingAt('gate', ServerTailscaleRouting.auto);
+      await storage.editServerEndpoints(
+        serverId,
+        (saved) => [
+          ...saved,
+          OpenWebUiEndpoint(
+            id: 'beside',
+            url: 'http://127.0.0.1:9',
+            tailscaleRouting: ServerTailscaleRouting.always,
+          ),
+        ],
+      );
+      await addressesRead();
+      expect(await refused(), contains('127.0.0.1'));
+      expect(
+        (await check('auto')).problem,
+        ServerAddressProblemCode.tailscaleAlwaysNotInBuild,
+      );
     },
   );
 }

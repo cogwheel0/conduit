@@ -19,7 +19,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/storage_providers.dart'
     show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/optimized_storage_service.dart'
-    show OptimizedStorageRereads, OptimizedStorageService;
+    show OptimizedStorageRereads;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show serverConfigsProvider;
@@ -32,24 +32,18 @@ final openWebUiSavedAddressesProvider = FutureProvider<List<SavedAddress>>((
   ref,
 ) async {
   ref.watch(serverConfigsProvider);
-  return readOpenWebUiSavedAddresses(
-    ref.watch(optimizedStorageServiceProvider),
-  );
+  final storage = ref.watch(optimizedStorageServiceProvider);
+  return [
+    for (final server in (await storage.getOpenWebUiRegistryStrict()).servers)
+      for (final endpoint in server.endpoints)
+        (
+          serverId: server.id,
+          endpointId: endpoint.id,
+          url: endpoint.url,
+          routing: endpoint.tailscaleRouting,
+        ),
+  ];
 });
-
-/// [openWebUiSavedAddressesProvider]'s list, read from [storage] now.
-Future<List<SavedAddress>> readOpenWebUiSavedAddresses(
-  OptimizedStorageService storage,
-) async => [
-  for (final server in (await storage.getOpenWebUiRegistryStrict()).servers)
-    for (final endpoint in server.endpoints)
-      (
-        serverId: server.id,
-        endpointId: endpoint.id,
-        url: endpoint.url,
-        routing: endpoint.tailscaleRouting,
-      ),
-];
 
 typedef SavedAddress = ({
   String serverId,
@@ -112,25 +106,19 @@ typedef _Read = T Function<T>(ProviderListenable<T> provider);
 
 /// Every saved server's route, Automatic ones too: a saved origin keeps its
 /// own setting beside a server set to Always on its host. [leaveOut] says
-/// which Open WebUI address to leave out. [addresses] are the addresses just
-/// read from storage, which count while the provider reads them again or
-/// could not.
+/// which Open WebUI address to leave out.
 List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
   _Read read, {
-  List<SavedAddress>? addresses,
   bool Function(SavedAddress address)? leaveOut,
 }) {
   final known = read(openWebUiSavedAddressesProvider);
-  final listed = known.isLoading || known.hasError
-      ? addresses ?? known.value
-      : known.value ?? addresses;
   final libreChat = read(libreChatRegistryProvider).value;
   return [
-    for (final address in listed ?? const <SavedAddress>[])
+    for (final address in known.value ?? const <SavedAddress>[])
       if (!(leaveOut?.call(address) ?? false))
         (url: address.url, routing: address.routing),
     // Until the addresses are read, those the accounts use.
-    if (listed == null || (known.hasError && addresses == null))
+    if (known.value == null || known.hasError)
       for (final account
           in read(serverConfigsProvider).value ?? const <ServerConfig>[])
         (url: account.url, routing: account.tailscaleRouting),
@@ -160,18 +148,15 @@ List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
 /// [endpointId] or as a new one: every other connection as saved now
 /// ([TailscaleRouter.withSaved]). For checking that address; nothing else is
 /// routed by it, no web view either.
-/// [addresses] as in [_savedRoutes].
 TailscaleRouter routerOnceSaved(
   T Function<T>(ProviderListenable<T> provider) read, {
   required String serverId,
   required String? endpointId,
   required String url,
   required ServerTailscaleRouting routing,
-  List<SavedAddress>? addresses,
 }) => read(tailscaleRouterProvider).withSaved([
   ..._savedRoutes(
     read,
-    addresses: addresses,
     leaveOut: (address) =>
         address.serverId == serverId && address.endpointId == endpointId,
   ),

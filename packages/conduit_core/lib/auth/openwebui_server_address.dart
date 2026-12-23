@@ -1030,8 +1030,9 @@ Future<ServerAddressCheck> checkServerAddressDraft(
   var sensitive = <String>[...draft.headers.values];
   ApiService? api;
   try {
-    final routeAt = await addressCheckRoutes(
+    AddressCheckRoute routeAt(String url) => addressCheckRoute(
       container,
+      url,
       serverId: serverId,
       endpointId: endpointId,
       editedFrom: draft.from,
@@ -1218,20 +1219,19 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     onlyAccountId: sessionAccount,
     confirmSendingSession: confirmSendingSession,
     userAt: (accountId, token) async {
-      // Read now, not before the question about sending the session.
-      final routeAt = await addressCheckRoutes(
-        container,
-        serverId: serverId,
-        endpointId: endpointId,
-        editedFrom: editedFrom,
-        routing: verified.tailscaleRouting,
-      );
       // Each account's token travels with its own proxy cookie only.
       final probe = buildAddressCheckApi(
         container,
         keptCookie([accountId]),
         authToken: token,
-        route: routeAt(verified.url),
+        route: addressCheckRoute(
+          container,
+          verified.url,
+          serverId: serverId,
+          endpointId: endpointId,
+          editedFrom: editedFrom,
+          routing: verified.tailscaleRouting,
+        ),
       );
       try {
         final user = await probe.getCurrentUser(
