@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"tailscale.com/client/local"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/net/tsaddr"
 	"tailscale.com/tsnet"
 )
 
@@ -38,21 +41,27 @@ type peerSnapshot struct {
 }
 
 type statusEvent struct {
-	Type           string         `json:"type"`
-	State          string         `json:"state"`
-	BackendState   string         `json:"backendState"`
-	SelfIP         string         `json:"selfIp,omitempty"`
-	SelfIPs        []string       `json:"selfIps"`
-	SelfDNSName    string         `json:"selfDnsName,omitempty"`
-	SelfHostName   string         `json:"selfHostName,omitempty"`
-	TailnetName    string         `json:"tailnetName,omitempty"`
-	MagicDNSSuffix string         `json:"magicDnsSuffix,omitempty"`
-	AuthURL        string         `json:"authUrl,omitempty"`
-	ProxyPort      int            `json:"proxyPort"`
-	ProxyUsername  string         `json:"proxyUsername,omitempty"`
-	ProxyPassword  string         `json:"proxyPassword,omitempty"`
-	Peers          []peerSnapshot `json:"peers"`
-	ErrorMessage   string         `json:"errorMessage,omitempty"`
+	Type           string   `json:"type"`
+	State          string   `json:"state"`
+	BackendState   string   `json:"backendState"`
+	SelfIP         string   `json:"selfIp,omitempty"`
+	SelfIPs        []string `json:"selfIps"`
+	SelfDNSName    string   `json:"selfDnsName,omitempty"`
+	SelfHostName   string   `json:"selfHostName,omitempty"`
+	TailnetName    string   `json:"tailnetName,omitempty"`
+	MagicDNSSuffix string   `json:"magicDnsSuffix,omitempty"`
+	AuthURL        string   `json:"authUrl,omitempty"`
+	ProxyPort      int      `json:"proxyPort"`
+	ProxyUsername  string   `json:"proxyUsername,omitempty"`
+	ProxyPassword  string   `json:"proxyPassword,omitempty"`
+	// ProxyTailnetUsername, with the same password, is for requests that must
+	// stay on the tailnet.
+	ProxyTailnetUsername string `json:"proxyTailnetUsername,omitempty"`
+	// SubnetRoutes are the addresses beyond the peers' own the tailnet
+	// reaches: a change to them can give a server its route.
+	SubnetRoutes []string       `json:"subnetRoutes"`
+	Peers        []peerSnapshot `json:"peers"`
+	ErrorMessage string         `json:"errorMessage,omitempty"`
 }
 
 type conduitNode struct {
@@ -61,6 +70,8 @@ type conduitNode struct {
 	proxy  *localTailscaleProxy
 	local  *local.Client
 	emit   func(jsonPayload string)
+	// tailnet is nil only in tests that start no server.
+	tailnet *tailnetDialer
 
 	ctx       context.Context
 	cancel    context.CancelFunc
@@ -123,7 +134,15 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 		UserLogf: func(string, ...any) {},
 	}
 
-	proxy, err := newLocalTailscaleProxy(srv.Dial)
+	// Set once the server has started; nothing is told the proxy's port
+	// before.
+	var tailnet *tailnetDialer
+	proxy, err := newLocalTailscaleProxy(srv.Dial, func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if tailnet == nil {
+			return nil, errNodeNotRunning
+		}
+		return tailnet.dial(ctx, network, addr)
+	})
 	if err != nil {
 		if tempDir != "" {
 			_ = os.RemoveAll(tempDir)
@@ -150,7 +169,25 @@ func startConduitNode(cfg startConfig, emit func(jsonPayload string)) (*conduitN
 		return nil, fmt.Errorf("tsnet local client: %w", err)
 	}
 
-	return runConduitNode(srv, memStore, proxy, lc, emit, tempDir), nil
+	// The library accepts subnet routes by default on phones only. A server
+	// set to Always behind a subnet router would have no route on the Mac.
+	prefsCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_, err = lc.EditPrefs(prefsCtx, &ipn.MaskedPrefs{
+		Prefs:       ipn.Prefs{RouteAll: true},
+		RouteAllSet: true,
+	})
+	cancel()
+	if err != nil {
+		_ = proxy.Close()
+		_ = srv.Close()
+		if tempDir != "" {
+			_ = os.RemoveAll(tempDir)
+		}
+		return nil, fmt.Errorf("accept subnet routes: %w", err)
+	}
+
+	tailnet = newTailnetDialer(srv)
+	return runConduitNode(srv, memStore, proxy, tailnet, lc, emit, tempDir), nil
 }
 
 // runConduitNode emits the starting status and starts watching the IPN bus.
@@ -158,6 +195,7 @@ func runConduitNode(
 	srv *tsnet.Server,
 	store *memoryStateStore,
 	proxy *localTailscaleProxy,
+	tailnet *tailnetDialer,
 	lc *local.Client,
 	emit func(jsonPayload string),
 	tempDir string,
@@ -167,6 +205,7 @@ func runConduitNode(
 		server:    srv,
 		store:     store,
 		proxy:     proxy,
+		tailnet:   tailnet,
 		local:     lc,
 		emit:      emit,
 		ctx:       ctx,
@@ -181,7 +220,10 @@ func runConduitNode(
 			ProxyPort:     proxy.port,
 			ProxyUsername: proxy.username,
 			ProxyPassword: proxy.password,
+			SubnetRoutes:  []string{},
 			Peers:         []peerSnapshot{},
+
+			ProxyTailnetUsername: proxy.tailnetUsername,
 		},
 	}
 
@@ -277,6 +319,9 @@ func (n *conduitNode) refreshStatus() (statusEvent, bool) {
 		n.lastStatus.ErrorMessage = err.Error()
 	} else {
 		n.lastStatus = n.buildStatusEventLocked(st)
+		if n.tailnet != nil {
+			n.tailnet.running.Store(st.BackendState == ipn.Running.String())
+		}
 	}
 	return n.lastStatus, true
 }
@@ -345,10 +390,18 @@ func (n *conduitNode) buildStatusEventLocked(st *ipnstate.Status) statusEvent {
 		magicSuffix = strings.TrimSuffix(st.MagicDNSSuffix, ".")
 	}
 
+	subnetRoutes := []string{}
 	peers := make([]peerSnapshot, 0, len(st.Peer))
 	for _, peer := range st.Peer {
 		if peer == nil {
 			continue
+		}
+		if peer.AllowedIPs != nil {
+			for _, route := range peer.AllowedIPs.All() {
+				if !route.IsSingleIP() || !tsaddr.IsTailscaleIP(route.Addr()) {
+					subnetRoutes = append(subnetRoutes, route.String())
+				}
+			}
 		}
 		ips := make([]string, 0, len(peer.TailscaleIPs))
 		for _, ip := range peer.TailscaleIPs {
@@ -374,6 +427,7 @@ func (n *conduitNode) buildStatusEventLocked(st *ipnstate.Status) statusEvent {
 			Tags:         tags,
 		})
 	}
+	slices.Sort(subnetRoutes)
 	sort.Slice(peers, func(i, j int) bool {
 		if peers[i].Online != peers[j].Online {
 			return peers[i].Online
@@ -400,8 +454,11 @@ func (n *conduitNode) buildStatusEventLocked(st *ipnstate.Status) statusEvent {
 		ProxyPort:      n.proxy.port,
 		ProxyUsername:  n.proxy.username,
 		ProxyPassword:  n.proxy.password,
+		SubnetRoutes:   slices.Compact(subnetRoutes),
 		Peers:          peers,
-		ErrorMessage:   errMsg,
+
+		ProxyTailnetUsername: n.proxy.tailnetUsername,
+		ErrorMessage:         errMsg,
 	}
 }
 
@@ -444,6 +501,27 @@ func (n *conduitNode) emitLatestStatus() {
 		return
 	}
 	n.emit(string(raw))
+}
+
+// checkRoute emits whether the tailnet reaches addr (host:port), as the
+// answer to question id: "tailnet", "none", or "unknown" when it cannot be
+// told now.
+func (n *conduitNode) checkRoute(id int64, addr string) {
+	route := "unknown"
+	if n.tailnet != nil {
+		ctx, cancel := context.WithTimeout(n.ctx, 5*time.Second)
+		defer cancel()
+		switch _, err := n.tailnet.routes(ctx, addr); {
+		case err == nil:
+			route = "tailnet"
+		case errors.Is(err, errNoTailnetRoute):
+			route = "none"
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"type": "route", "id": id, "route": route})
+	if err == nil && n.emit != nil {
+		n.emit(string(raw))
+	}
 }
 
 func (n *conduitNode) statusJSON() string {
@@ -491,6 +569,7 @@ func (n *conduitNode) close() {
 		n.lastStatus.ProxyPort = 0
 		n.lastStatus.ProxyUsername = ""
 		n.lastStatus.ProxyPassword = ""
+		n.lastStatus.ProxyTailnetUsername = ""
 		n.lastStatus.AuthURL = ""
 		n.mu.Unlock()
 
