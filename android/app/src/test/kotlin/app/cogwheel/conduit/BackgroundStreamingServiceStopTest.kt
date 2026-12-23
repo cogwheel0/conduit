@@ -1,5 +1,8 @@
 package app.cogwheel.conduit
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import io.flutter.plugin.common.BinaryMessenger
 import java.nio.ByteBuffer
@@ -17,6 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * Android kills the app when stopService() reaches a service that was asked for
@@ -46,21 +50,25 @@ class BackgroundStreamingServiceStopTest {
         Robolectric.buildActivity(MainActivity::class.java).get(),
     ).apply { setup(SilentMessenger) }
 
-    /** Asks for the service and returns the start Android has yet to deliver. */
-    private fun startCall(): Intent {
-        val lease = PlatformBackgroundStreamLease(
-            id = "call",
-            kind = PlatformBackgroundStreamKind.VOICE,
-            requiresMicrophone = true,
-            startedAtMillis = 0L,
-        )
+    private fun requestStart(vararg ids: String) =
         handler.startBackgroundExecution(
             PlatformBackgroundStartRequest(
-                streamIds = listOf("call"),
+                streamIds = ids.toList(),
                 requiresMicrophone = true,
-                leases = listOf(lease),
+                leases = ids.map {
+                    PlatformBackgroundStreamLease(
+                        id = it,
+                        kind = PlatformBackgroundStreamKind.VOICE,
+                        requiresMicrophone = true,
+                        startedAtMillis = 0L,
+                    )
+                },
             ),
         )
+
+    /** Asks for the service and returns the start Android has yet to deliver. */
+    private fun startCall(vararg ids: String = arrayOf("call")): Intent {
+        requestStart(*ids)
         return app.nextStartedService
     }
 
@@ -125,6 +133,78 @@ class BackgroundStreamingServiceStopTest {
 
         endCall()
         assertNotNull(app.nextStoppedService)
+        service.destroy()
+    }
+
+    @Test
+    fun aStartAndroidRefusesCountsAsNone() {
+        val first = startCall()
+        endCall()
+
+        // Refused without an exception, as with the battery use restricted.
+        val context = ReflectionHelpers.getField<Context>(handler, "context")
+        ReflectionHelpers.setField(
+            handler,
+            "context",
+            object : ContextWrapper(context) {
+                override fun startForegroundService(service: Intent): ComponentName? = null
+            },
+        )
+        runCatching { requestStart("call") }
+        ReflectionHelpers.setField(handler, "context", context)
+
+        // The stop from before still holds for the start that does arrive.
+        val service = createService()
+        service.deliver(first, 1)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+
+        // And nothing is on its way any more, so a stop need not wait.
+        endCall()
+        assertNotNull(app.nextStoppedService)
+    }
+
+    @Test
+    fun aWaitingStopTriesTheForegroundAgainFirst() {
+        for (refusedAgain in listOf(false, true)) {
+            val start = startCall()
+            endCall()
+            val service = Robolectric.buildService(BackgroundStreamingService::class.java)
+            val shadow = shadowOf(service.get())
+            shadow.setThrowInStartForeground(IllegalStateException("refused"))
+            service.create()
+            assertNull(shadow.lastForegroundNotification)
+
+            if (!refusedAgain) shadow.setThrowInStartForeground(null)
+            service.deliver(start, 1)
+
+            // The foreground is left only if this second attempt entered it.
+            assertEquals(!refusedAgain, shadow.isForegroundStopped)
+            assertTrue(shadow.isStoppedBySelf)
+            service.destroy()
+        }
+    }
+
+    @Test
+    fun aKeepAliveLeavesAWaitingStopAlone() {
+        val service = createService()
+        service.deliver(startCall("call", "note"), 1)
+        ReflectionHelpers.setField(handler, "isActivityForeground", false)
+
+        // Both places that send one: a lease ending, and the regular keep-alive.
+        handler.stopBackgroundExecution(PlatformBackgroundStopRequest(listOf("note")))
+        handler.keepAlive(PlatformBackgroundKeepAliveRequest(streamCount = 1, leases = emptyList()))
+        val keepAlives = listOf(app.nextStartedService, app.nextStartedService)
+        val second = startCall()
+        endCall()
+
+        for (keepAlive in keepAlives) {
+            assertEquals("KEEP_ALIVE", keepAlive.action)
+            service.deliver(keepAlive, 2)
+            assertFalse(shadowOf(service.get()).isStoppedBySelf)
+        }
+        service.deliver(second, 3)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        assertNull(app.nextStoppedService)
         service.destroy()
     }
 }

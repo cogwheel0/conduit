@@ -98,11 +98,22 @@ class BackgroundStreamingService : Service() {
         private var arrivedStart = 0
         private var stopIsWaiting = false
 
-        /** Starts the service with [intent], which takes back a waiting stop. */
+        /**
+         * Starts the service with [intent], which takes back a waiting stop.
+         *
+         * Throws when Android refuses. It does not always throw by itself: with
+         * the app's battery use restricted, a start from the background only
+         * returns null, which ContextCompat drops, and never arrives.
+         */
         fun start(context: Context, intent: Intent) {
             val number = lastStart + 1
             intent.putExtra(EXTRA_START_NUMBER, number)
-            ContextCompat.startForegroundService(context, intent)
+            val started = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+            checkNotNull(started) { "Android refused to start the service" }
             lastStart = number
             stopIsWaiting = false
         }
@@ -190,6 +201,10 @@ class BackgroundStreamingService : Service() {
             arrivedStart = lastStart
             if (stopIsWaiting) {
                 stopIsWaiting = false
+                // onCreate may have failed to enter the foreground. Android
+                // drops its demand once startForeground() reaches it, even if
+                // it then refuses, so stopping is safe after this attempt.
+                if (!isForeground) retryForeground()
                 stopStreaming()
                 return START_NOT_STICKY
             }
@@ -305,6 +320,19 @@ class BackgroundStreamingService : Service() {
         }
     }
     
+    private fun retryForeground() {
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
+        }
+        try {
+            startForegroundInternal(createMinimalNotification(), type)
+        } catch (e: Exception) {
+            println("BackgroundStreamingService: No notification to stop with: ${e.message}")
+        }
+    }
+
     private fun sendFailureNotification(e: Exception) {
         // Send broadcast intent to notify MainActivity
         val intent = Intent("app.cogwheel.conduit.FOREGROUND_SERVICE_FAILED")
