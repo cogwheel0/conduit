@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
+    show OpenWebUiAccountChangedException;
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -42,17 +44,14 @@ class CreateFolderDialog {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) return null;
     try {
-      final api = ref.read(apiServiceProvider);
-      if (api == null) throw Exception('No API service');
-      final created = await api.createFolder(
-        name: trimmedName,
-        parentId: parentId,
-      );
-      final folder = Folder.fromJson(Map<String, dynamic>.from(created));
+      final folder = await ref
+          .read(foldersProvider.notifier)
+          .createFolder(trimmedName, parentId: parentId);
       ConduitHaptics.lightImpact();
-      ref.read(foldersProvider.notifier).upsertFolderFromRemote(folder);
-      refreshConversationsCache(ref, includeFolders: true);
       return folder;
+    } on OpenWebUiAccountChangedException {
+      // Not the account in charge now, which has nothing to hear of it.
+      return null;
     } catch (e, stackTrace) {
       DebugLogger.error(
         'create-folder-failed',
