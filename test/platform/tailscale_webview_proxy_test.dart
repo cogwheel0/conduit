@@ -502,6 +502,48 @@ void main() {
       });
     });
 
+    test('a page closed while the saved servers are read leaves its draft out '
+        'of the rule, and one closed beside it leaves its draft in', () {
+      fakeAsync((time) {
+        const saved = 'https://ai.internal.lan';
+        const always = [(url: saved, routing: ServerTailscaleRouting.always)];
+        final router = loading();
+        var refused = false;
+        final sync = WebViewProxySync<TailscaleRouter>((router, _) async {
+          refused = webViewRuleDomains(router).match
+              .contains('ai.internal.lan');
+          return true;
+        });
+        TailscaleWebViewGate open({bool draft = true}) => TailscaleWebViewGate(
+          saved,
+          ServerTailscaleRouting.never,
+          routerOnceSaved: draft
+              ? () => router.withSaved([
+                  (url: saved, routing: ServerTailscaleRouting.never),
+                ])
+              : null,
+          router: router,
+          sync: sync,
+        );
+        final closed = open()..ready();
+        time.flushMicrotasks();
+        closed.dispose();
+        router.setServerOverrides(always);
+        time.flushMicrotasks();
+        expect(refused, isTrue);
+
+        final page = open()..ready();
+        final beside = open(draft: false)..ready();
+        time.flushMicrotasks();
+        beside.dispose();
+        time.flushMicrotasks();
+        expect(refused, isFalse);
+        page.dispose();
+        time.flushMicrotasks();
+        expect(refused, isTrue);
+      });
+    });
+
     test('stops waiting for a rule the platform never acknowledges', () {
       fakeAsync((time) {
         final router = loading()..setServerOverrides(const []);

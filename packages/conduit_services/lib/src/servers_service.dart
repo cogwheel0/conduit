@@ -509,16 +509,16 @@ final class ServersService {
               checked.config.tailscaleRouting == routing,
         )
         .lastOrNull;
-    return checked == null
-        ? null
-        : routes.routerOnceSaved(
-            _container.read,
-            serverId: checked.serverId,
-            endpointId: checked.endpointId,
-            url: checked.config.url,
-            routing: routing,
-          );
+    return checked == null ? null : _onceSaved(checked);
   }
+
+  TailscaleRouter _onceSaved(_CheckedAddress checked) => routes.routerOnceSaved(
+    _container.read,
+    serverId: checked.serverId,
+    endpointId: checked.endpointId,
+    url: checked.config.url,
+    routing: checked.config.tailscaleRouting,
+  );
 
   /// Saves a checked address ([core.saveVerifiedServerAddress]). What the
   /// core asks the user -- a session sent to a new host, the address in use
@@ -661,6 +661,7 @@ final class ServersService {
       serverConfig: config,
       workerManager: _container.read(workerManagerProvider),
       authToken: proxy.token,
+      routerFor: () => _onceSaved(checked),
     );
     try {
       final answered = await refusingAlways(api.verifyAndGetConfig);

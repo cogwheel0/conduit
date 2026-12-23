@@ -850,6 +850,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       workerManager: workerManager,
       // If we have a JWT token, use it as auth token
       authToken: result.jwtToken,
+      routerFor: await _routerOnceSaved(tempConfig),
     );
 
     try {

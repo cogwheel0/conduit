@@ -65,8 +65,13 @@ typedef SavedAddress = ({
 final tailscaleServerOverridesSyncProvider =
     Provider<List<({String url, ServerTailscaleRouting routing})>>((ref) {
       final router = ref.watch(tailscaleRouterProvider);
-      final openWebUiSaved = ref.watch(serverConfigsProvider);
+      final accounts = ref.watch(serverConfigsProvider);
       final addresses = ref.watch(openWebUiSavedAddressesProvider);
+      // Read once its addresses are, those not in use included.
+      final openWebUiSaved =
+          accounts.hasValue && !accounts.isLoading && !accounts.hasError
+          ? addresses
+          : accounts;
       final libreChatSaved = ref.watch(libreChatRegistryProvider);
       final directSaved = ref.watch(directConnectionProfilesProvider);
       final entries = _savedRoutes(ref.watch);
@@ -95,12 +100,9 @@ final tailscaleServerOverridesSyncProvider =
       ref.onDispose(markers.cancel);
       router.setServerOverrides(
         entries,
-        // The addresses count while they are read again: an edit may just
-        // have set one to Always.
-        complete: ![
-          ...lists.values,
-          if (addresses.hasValue) addresses,
-        ].any((saved) => saved.isLoading && !saved.retrying),
+        complete: !lists.values.any(
+          (saved) => saved.isLoading && !saved.retrying,
+        ),
         heldBack: heldBack,
       );
       return entries;

@@ -22,6 +22,17 @@ extension _ProxySignIn on _ServerConnectionPageState {
     return (url, routerAt(url));
   }
 
+  /// What routes the check of [draft] through its proxy's session, as
+  /// [_addressToCheck] did the one before it.
+  Future<TailscaleRouter Function()?> _routerOnceSaved(
+    ServerConfig draft,
+  ) async => (await addressCheckRouters(
+    ProviderScope.containerOf(context, listen: false),
+    serverId: widget.routesOfServerId,
+    endpointId: widget.endpointId,
+    routing: draft.tailscaleRouting,
+  ))(draft.url);
+
   /// [draft] with the proxy cookie kept on the address being edited, the
   /// active account's when it is on the server, else another account's.
   /// Unchanged while adding an address, or once [draft] reaches somewhere

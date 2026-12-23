@@ -35,6 +35,12 @@ void main() {
       proxyCookie: '_lab_proxy=let-in',
     );
     addTearDown(proxied.close);
+    // The app-wide client, as a host installs it at start.
+    final before = HttpOverrides.current;
+    HttpOverrides.global = TailscaleHttpOverrides(
+      router: TailscaleRouter.instance,
+    );
+    addTearDown(() => HttpOverrides.global = before);
     final events = EventBus();
     final accounts = AccountsService(runtime.container, events: events);
     addTearDown(accounts.dispose);
@@ -103,6 +109,25 @@ void main() {
 
     expect(found.outcome, ServerAddressCheckOutcome.behindProxy);
     expect(await refused(), isNot(contains('127.0.0.1')));
+    // What the sign-in captured is then checked the same way: the server is
+    // asked, though it is saved as Always still.
+    final toAutomatic = await servers.check(
+      ServerAddressCheckRequest(
+        serverId: serverId,
+        endpointId: 'gate',
+        form: ServerAddressForm(url: proxied.url),
+      ),
+    );
+    final saved = await servers.save(
+      ServerAddressSaveRequest(
+        checkId: toAutomatic.checkId!,
+        proxy: ExternalAuthCompletion(
+          origin: proxied.url,
+          cookies: const {'_lab_proxy': 'let-in'},
+        ),
+      ),
+    );
+    expect(saved.problem, ServerAddressProblemCode.needsSignIn);
     // Another connection there set to Always keeps it refused.
     await alwaysAt('other', '${proxied.url}/other');
     await addressesRead();
