@@ -64,6 +64,20 @@ void main() {
       check((event['data'] as Map)['type']).equals('chat:completion');
     });
 
+    test('is reached under the path it is served under', () async {
+      final under = await FakeEngineIoServer.start(basePath: '/webui');
+      addTearDown(under.close);
+      final service = SocketService(
+        serverConfig: _config(under),
+        authToken: 'token-1',
+        allowWebsocketUpgrade: false,
+      );
+      addTearDown(service.dispose);
+      check(await service.ensureConnected(timeout: const Duration(seconds: 5)))
+          .isTrue();
+      check(service.sessionId).equals(under.socketIoSid);
+    });
+
     test('a session the server forgets is replaced by a new one, signed in '
         'with the token renewed meanwhile', () async {
       final opened = sessionToken(user: 'user-1', session: 'session-a', exp: 1);

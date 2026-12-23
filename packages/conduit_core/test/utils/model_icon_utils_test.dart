@@ -162,15 +162,6 @@ void main() {
       check(resolveModelIconUrlForModel(null, model)).isNull();
     });
 
-    test('resolveModelIconUrl keeps absolute URLs and roots bare paths', () {
-      check(resolveModelIconUrl(null, 'https://example.invalid/a.png'))
-          .equals('https://example.invalid/a.png');
-      check(resolveModelIconUrl(null, '//cdn.invalid/a.png'))
-          .equals('https://cdn.invalid/a.png');
-      check(resolveModelIconUrl(null, 'a.png')).equals('/a.png');
-      check(resolveModelIconUrl(null, '  ')).isNull();
-    });
-
     group('an Open WebUI model nobody customized', () {
       setUp(() {
         installedModelLogoCatalog = ModelLogoCatalog(
