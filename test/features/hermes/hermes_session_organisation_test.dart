@@ -10,6 +10,7 @@ import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
+import 'package:conduit/shared/widgets/on_screen_scope.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -51,13 +52,17 @@ class _FlagsService extends HermesApiService {
 
   final List<Map<String, dynamic>> sessions;
   final Map<String, Map<String, dynamic>> rows;
+
+  /// While set, no list can be read.
+  bool gone = false;
+
   /// `id key=value ...` per edit, in the order the flags were given.
   final edits = <String>[];
 
   @override
   Future<List<Map<String, dynamic>>> listSessions({
     bool excludeScheduledRuns = false,
-  }) async => sessions;
+  }) async => gone ? throw Exception('gone') : sessions;
 
   @override
   Future<Map<String, dynamic>> getCapabilities() async => const {};
@@ -110,6 +115,18 @@ ProviderContainer _container(_FlagsService service) {
   return container;
 }
 
+/// The connection in use, switched by a test.
+final class _InUse extends Notifier<_FlagsService> {
+  _InUse(this.first);
+
+  final _FlagsService first;
+
+  @override
+  _FlagsService build() => first;
+
+  void use(_FlagsService service) => state = service;
+}
+
 ConduitContextMenu _menu(WidgetTester tester, String title) =>
     tester.widget<ConduitContextMenu>(
       find
@@ -133,6 +150,69 @@ Future<void> _select(WidgetTester tester, String title, String label) async {
 }
 
 void main() {
+  testWidgets('conversations that could not be read come back by themselves; '
+      'when they fail later the rows of this connection stay', (tester) async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    final service = _FlagsService(
+      sessions: const [
+        {'id': 'chat-1', 'title': 'Tide tables'},
+      ],
+    )..gone = true;
+    final inUse = NotifierProvider<_InUse, _FlagsService>(() => _InUse(service));
+    final container = ProviderContainer(
+      overrides: [
+        hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_host(container, const HermesSessionsTab()));
+    await tester.pump(const Duration(milliseconds: 100));
+    final failed = find.text(_l10n.hermesConversationsLoadError);
+    final row = find.text('Tide tables');
+    expect(failed, findsOneWidget);
+
+    // Behind a closed drawer nobody looks.
+    Widget drawer(bool open) => _host(
+      container,
+      OnScreenScope(onScreen: open, child: const HermesSessionsTab()),
+    );
+    await tester.pumpWidget(drawer(false));
+    await tester.pump();
+    service.gone = false;
+    await tester.pump(const Duration(minutes: 1));
+    expect(failed, findsOneWidget);
+    // Opened, it is read at once; then by itself.
+    service.gone = true;
+    await tester.pumpWidget(drawer(true));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(failed, findsOneWidget);
+    service.gone = false;
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(failed, findsNothing);
+    expect(row, findsOneWidget);
+
+    service.gone = true;
+    container.invalidate(hermesSessionsProvider);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(failed, findsOneWidget);
+    expect(row, findsOneWidget);
+    // Nor while it is asked again.
+    await tester.pump(const Duration(seconds: 15));
+    expect(failed, findsOneWidget);
+    expect(row, findsOneWidget);
+
+    // Another connection's rows are not this one's.
+    container.read(inUse.notifier).use(_FlagsService()..gone = true);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(failed, findsOneWidget);
+    expect(row, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    container.dispose();
+  });
+
   setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
   tearDown(PreferencesStore.debugReset);
 

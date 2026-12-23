@@ -272,9 +272,13 @@ impl MainWindow {
                 cx.defer(move |cx| crate::menus::set_full_screen(full_screen, cx));
             }),
             // Keyboard Navigation may have been switched in System Settings.
-            cx.observe_window_activation(window, |_, window, cx| {
-                if window.is_window_active() {
-                    crate::sync_keyboard_access(cx);
+            cx.observe_window_activation(window, {
+                let areas = stores.areas.clone();
+                move |_, window, cx| {
+                    if window.is_window_active() {
+                        crate::sync_keyboard_access(cx);
+                        areas.update(cx, |a, cx| a.look_at_hermes(cx));
+                    }
                 }
             }),
             cx.observe_window_appearance(window, {

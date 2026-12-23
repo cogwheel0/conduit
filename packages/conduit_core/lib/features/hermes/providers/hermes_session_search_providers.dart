@@ -120,7 +120,7 @@ final _hermesGatewaySessionSearchProvider = FutureProvider.autoDispose
 /// The rows [list] holds when [service], the connection in use, listed
 /// them. A list that reloads for a new connection, or fails to, still holds
 /// the last connection's; a refresh that fails keeps this one's.
-List<HermesSessionSummary> _rowsOf(
+List<HermesSessionSummary> hermesSessionRowsOf(
   HermesBackendService? service,
   AsyncValue<List<HermesSessionSummary>> list,
 ) {
@@ -145,8 +145,11 @@ final hermesSessionSearchProvider = Provider.autoDispose
         appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
       );
       final listed = [
-        ..._rowsOf(service, ref.watch(hermesSessionsProvider)),
-        ..._rowsOf(service, ref.watch(hermesArchivedSessionsProvider)),
+        ...hermesSessionRowsOf(service, ref.watch(hermesSessionsProvider)),
+        ...hermesSessionRowsOf(
+          service,
+          ref.watch(hermesArchivedSessionsProvider),
+        ),
       ];
       final answer = ref.watch(
         _hermesGatewaySessionSearchProvider(query.trim()),

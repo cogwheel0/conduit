@@ -62,7 +62,10 @@ Future<void> showHermesJobsSheet(BuildContext context) async {
       maxHeight: MediaQuery.sizeOf(context).height * 0.78,
     ),
     padding: EdgeInsets.zero,
-    builder: (_) => const HermesJobsLook(child: HermesJobsSheet()),
+    builder: (_) => HermesListLook(
+      list: hermesJobsProvider.notifier,
+      child: const HermesJobsSheet(),
+    ),
   );
   if (action == _HermesJobsSheetAction.manage && context.mounted) {
     context.pushNamed(RouteNames.hermesJobs);

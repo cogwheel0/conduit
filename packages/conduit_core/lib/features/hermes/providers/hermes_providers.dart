@@ -3070,24 +3070,23 @@ List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
 ///
 /// Archived and hidden sessions are left out: Hermes lists a pinned one
 /// however it is flagged, and archived ones have their own row.
-class HermesSessionsController
-    extends AsyncNotifier<List<HermesSessionSummary>> {
+class HermesSessionsController extends AsyncNotifier<List<HermesSessionSummary>>
+    with HermesListReads<List<HermesSessionSummary>> {
   @override
   Future<List<HermesSessionSummary>> build() async {
+    // A read that a newer one replaced (after a rename, or a title Hermes
+    // announced) may end last, with the title from before it.
+    final ref = this.ref;
     final service = ref.watch(hermesApiServiceProvider);
     if (service == null) return const [];
     final showScheduled = ref.watch(
       appSettingsProvider.select((s) => s.hermesShowScheduledSessions),
     );
-    // A read that a newer one replaced (after a rename, or a title Hermes
-    // announced) may end last, with the title from before it.
-    var replaced = false;
-    ref.onDispose(() => replaced = true);
-    final raw = await service.listSessions(
-      excludeScheduledRuns: !showScheduled,
+    final raw = await noting(
+      () => service.listSessions(excludeScheduledRuns: !showScheduled),
     );
     final sessions = _hermesSessionSummaries(raw);
-    if (!replaced) {
+    if (ref.mounted) {
       for (final session in sessions) {
         _noteHermesSessionTitle(service, session.id, session.title);
       }
@@ -3994,7 +3993,8 @@ final hermesArchivedSessionsProvider =
     FutureProvider<List<HermesSessionSummary>>((ref) async {
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
-      return hermesArchivedSessionsListedBy(service);
+      final chats = ref.read(hermesSessionsProvider.notifier);
+      return chats.beside(ref, () => hermesArchivedSessionsListedBy(service));
     }, retry: doNotRetryHermesListRead);
 
 /// Hermes sessions hidden from this device that are still hidden, newest

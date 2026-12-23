@@ -356,6 +356,65 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertEqual(asked(), 4, "read: left alone")
   }
 
+  /// Conversations that could not be read come back on their own while the
+  /// history is on screen, with the schedules on one timer; the rows of a
+  /// list that fails later stay.
+  func testConversationsThatCouldNotBeReadComeBackWhileLookedAt() async {
+    host.answer(
+      Methods.HermesStatus.self,
+      HermesStatus(configured: true, reachable: true, capabilities: HermesCapabilitiesDto(jobs: true)))
+    host.fail(Methods.HermesSessions.self, .connectionFailed)
+    host.fail(Methods.HermesJobs.self, .connectionFailed)
+    let model = HermesSessionsModel(client: host, wait: { [clock] in await clock!.wait($0) })
+    model.onScreen = true
+    await model.settled()
+    XCTAssertEqual(ids(model), ["scheduledAgents", "sessionsFailed"])
+    await settle()
+    XCTAssertEqual(clock.asked, [HermesSessionsModel.failedListWait], "one timer for both")
+
+    // Off screen nobody looks.
+    model.onScreen = false
+    clock.advance()
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesSessions.self), 1)
+
+    // The next look asks at once, and it fails still.
+    model.onScreen = true
+    await settle()
+    XCTAssertEqual(host.count(Methods.HermesSessions.self), 2)
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")], archivedFailed: true))
+    host.answer(Methods.HermesJobs.self, HermesJobs())
+    clock.advance()
+    await settle()
+    XCTAssertEqual(ids(model).suffix(3), ["session:a", "header:archived", "archivedFailed"])
+
+    // The archived ones follow, and a later failure keeps the rows.
+    host.answer(Methods.HermesSessions.self, HermesSessions(sessions: [session("a")]))
+    clock.advance()
+    await settle()
+    XCTAssertEqual(ids(model).last, "session:a")
+    host.fail(Methods.HermesSessions.self, .connectionFailed)
+    await model.refresh()
+    XCTAssertEqual(ids(model).last, "session:a")
+  }
+
+  func testARefusedSignInIsNotAskedForAgainByItself() async {
+    host.answer(
+      Methods.HermesStatus.self,
+      HermesStatus(configured: true, reachable: true, capabilities: HermesCapabilitiesDto(jobs: true)))
+    host.fail(Methods.HermesSessions.self, .unauthorized)
+    host.fail(Methods.HermesJobs.self, .unauthorized)
+    let model = HermesSessionsModel(client: host, wait: { [clock] in await clock!.wait($0) })
+    model.onScreen = true
+    await model.settled()
+    for _ in 0..<3 {
+      clock.advance()
+      await settle()
+    }
+    XCTAssertEqual(host.count(Methods.HermesSessions.self), 1)
+    XCTAssertEqual(host.count(Methods.HermesJobs.self), 1)
+  }
+
   func testTheListLoadsAnewForTheNewConnection() async {
     let model = await opened("a")
     XCTAssertEqual(ids(model), ["header:conversations", "session:a"])

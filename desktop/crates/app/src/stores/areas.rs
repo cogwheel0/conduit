@@ -22,11 +22,14 @@
 //! daemon's `local:hermes_*` ids, which are not stored), so listing them
 //! here lists them once.
 
+mod hermes_again;
+
 use std::collections::{BTreeSet, HashMap};
 
 use conduit_protocol::{
-    Capabilities, ChannelSummary, Event, HermesMarkedAllRead, HermesSessionDto, HermesSessions,
-    NoParams, NoteQuery, NoteSummary, RpcError, TerminalScope, TerminalServerDto, events, methods,
+    Capabilities, ChannelSummary, ErrorCode, Event, HermesMarkedAllRead, HermesSessionDto,
+    HermesSessions, NoParams, NoteQuery, NoteSummary, RpcError, TerminalScope, TerminalServerDto,
+    events, methods,
 };
 use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
 
@@ -132,6 +135,8 @@ pub struct AreasStore {
     hidden_out: bool,
     /// A `hermes.sessions` read is out.
     hermes_out: bool,
+    /// Asks for Hermes's list again while it stands failed.
+    hermes_again: hermes_again::Again,
 }
 
 impl AreasStore {
@@ -358,6 +363,7 @@ impl AreasStore {
             Area::Hermes => {
                 self.hermes = None;
                 self.hermes_out = false;
+                self.hermes_again.stop();
                 self.hermes_hidden = None;
                 self.hermes_hidden_known.clear();
                 self.hermes_unread_here.clear();
@@ -400,7 +406,7 @@ impl AreasStore {
             failed.insert(Area::Hermes);
         }
         for area in failed {
-            self.read_list(area, cx);
+            self.read_list(area, false, cx);
         }
         if matches!(self.hermes_hidden, Some(Err(_))) && !self.hidden_out {
             self.refresh_hermes_hidden(cx);
@@ -413,17 +419,19 @@ impl AreasStore {
         if area == Area::Hermes && self.wanted.contains(&area) && self.hermes_hidden.is_some() {
             self.refresh_hermes_hidden(cx);
         }
-        self.read_list(area, cx);
+        self.read_list(area, false, cx);
     }
 
-    fn read_list(&mut self, area: Area, cx: &mut Context<Self>) {
+    /// Lists `area`. Read `quietly`, one that failed goes on saying so
+    /// until it is read, instead of loading again and again.
+    fn read_list(&mut self, area: Area, quietly: bool, cx: &mut Context<Self>) {
         if !self.wanted.contains(&area) {
             return;
         }
         let Some(rpc) = self.rpc.clone() else {
             return;
         };
-        if self.failed.remove(&area) {
+        if !quietly && self.failed.remove(&area) {
             self.changed(cx);
         }
         let generation = self.generation;
@@ -483,12 +491,16 @@ impl AreasStore {
                                 Ok(mut sessions) => {
                                     s.hold_marking(&mut sessions);
                                     s.hermes = Some(sessions);
+                                    s.failed.remove(&Area::Hermes);
+                                    s.hermes_again.refused = false;
                                 }
                                 Err(e) => {
                                     log::warn!("hermes.sessions: {e}");
                                     s.failed.insert(Area::Hermes);
+                                    s.hermes_again.refused = e.code == ErrorCode::Unauthorized;
                                 }
                             }
+                            s.ask_hermes_again_soon(cx);
                             s.changed(cx);
                         }
                     })
@@ -548,6 +560,7 @@ impl AreasStore {
 
 /// Follows the daemon's events and the session for `stores.areas`.
 pub fn wire(stores: &Stores, cx: &mut App) {
+    hermes_again::wire(stores, cx);
     stores.connection.update(cx, |c, _| {
         c.subscribe(
             "areas",

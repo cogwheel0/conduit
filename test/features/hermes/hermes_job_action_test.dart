@@ -198,7 +198,8 @@ void main() {
         child: MaterialApp(
           home: ResponsiveDrawerLayout(
             key: drawer,
-            drawer: HermesJobsLook(
+            drawer: HermesListLook(
+              list: hermesJobsProvider.notifier,
               child: Consumer(
                 builder: (_, ref, _) {
                   ref.watch(hermesJobsProvider);

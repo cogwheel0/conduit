@@ -136,8 +136,11 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           ..._botSlivers(context, ref.watch(hermesBotsProvider).asData?.value),
           const HermesRoomsSection(),
           if (showJobs)
-            const SliverToBoxAdapter(
-              child: HermesJobsLook(child: _ScheduledAgentsTile()),
+            SliverToBoxAdapter(
+              child: HermesListLook(
+                list: hermesJobsProvider.notifier,
+                child: const _ScheduledAgentsTile(),
+              ),
             ),
           ..._sessionSlivers(context, sessionsAsync),
         ],
@@ -172,11 +175,14 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     );
     return Material(
       type: MaterialType.transparency,
-      child: SidebarTabScrollbar(
-        builder: (child) => context.usesCupertinoChrome
-            ? CupertinoScrollbar(controller: _scrollController, child: child)
-            : Scrollbar(controller: _scrollController, child: child),
-        child: primary,
+      child: HermesListLook(
+        list: hermesSessionsProvider.notifier,
+        child: SidebarTabScrollbar(
+          builder: (child) => context.usesCupertinoChrome
+              ? CupertinoScrollbar(controller: _scrollController, child: child)
+              : Scrollbar(controller: _scrollController, child: child),
+          child: primary,
+        ),
       ),
     );
   }
@@ -229,95 +235,118 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
     // having no archived chats.
     final archivedFailed = archivedAsync.hasError;
     final archivedLoading = archivedAsync.isLoading && !archivedAsync.hasValue;
-    return sessionsAsync.when(
-      data: (listed) {
-        final sessions = hermesListedSessions(
-          listed,
-          showScheduled: showScheduled,
-        );
-        // Runs left out here rather than by the server, which cannot on
-        // every backend: they may be most of what it listed, so the list
-        // says so instead of reading as empty.
-        final hiddenRuns =
-            listed.length -
-            sessions.length +
-            archivedListed.length -
-            archived.length;
-        if (sessions.isEmpty &&
-            archived.isEmpty &&
-            !archivedFailed &&
-            hiddenRuns == 0) {
-          if (archivedLoading) return _loadingSlivers;
-          return [
-            SliverToBoxAdapter(
-              child: _message(
-                theme,
-                Icons.smart_toy_outlined,
-                l10n.hermesNoConversationsMessage,
-                theme.textSecondary,
-              ),
-            ),
-          ];
-        }
-        final pinned = [
-          for (final session in sessions)
-            if (session.pinned) session,
-        ];
-        final recent = [
-          for (final session in sessions)
-            if (!session.pinned) session,
-        ];
+    List<Widget> rows(List<HermesSessionSummary> listed) {
+      final sessions = hermesListedSessions(
+        listed,
+        showScheduled: showScheduled,
+      );
+      // Runs left out here rather than by the server, which cannot on
+      // every backend: they may be most of what it listed, so the list
+      // says so instead of reading as empty.
+      final hiddenRuns =
+          listed.length -
+          sessions.length +
+          archivedListed.length -
+          archived.length;
+      if (sessions.isEmpty &&
+          archived.isEmpty &&
+          !archivedFailed &&
+          hiddenRuns == 0) {
+        if (archivedLoading) return _loadingSlivers;
         return [
-          if (pinned.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _SectionHeader(title: l10n.pinned, count: pinned.length),
+          SliverToBoxAdapter(
+            child: _message(
+              theme,
+              Icons.smart_toy_outlined,
+              l10n.hermesNoConversationsMessage,
+              theme.textSecondary,
             ),
-            _sessionList(pinned),
-          ],
-          if (recent.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _SectionHeader(
-                title: l10n.hermesConversationsTitle,
-                count: recent.length,
-              ),
-            ),
-            _sessionList(recent),
-          ],
-          if (hiddenRuns > 0)
-            SliverToBoxAdapter(
-              child: _HiddenScheduledRuns(
-                count: hiddenRuns,
-                onShow: () => ref
-                    .read(appSettingsProvider.notifier)
-                    .setHermesShowScheduledSessions(true),
-              ),
-            ),
-          if (archived.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _SectionHeader(
-                key: const ValueKey<String>('hermes-archived-sessions'),
-                title: l10n.archived,
-                count: archived.length,
-                expanded: _showArchived,
-                onToggle: () {
-                  ConduitHaptics.selectionClick();
-                  setState(() => _showArchived = !_showArchived);
-                },
-              ),
-            ),
-            if (_showArchived) _sessionList(archived),
-          ],
-          if (archivedFailed) ...[
-            if (archived.isEmpty)
-              SliverToBoxAdapter(child: _SectionHeader(title: l10n.archived)),
-            SliverToBoxAdapter(
-              child: _ArchivedLoadError(
-                onRetry: () => ref.invalidate(hermesArchivedSessionsProvider),
-              ),
-            ),
-          ],
+          ),
         ];
-      },
+      }
+      final pinned = [
+        for (final session in sessions)
+          if (session.pinned) session,
+      ];
+      final recent = [
+        for (final session in sessions)
+          if (!session.pinned) session,
+      ];
+      return [
+        if (pinned.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _SectionHeader(title: l10n.pinned, count: pinned.length),
+          ),
+          _sessionList(pinned),
+        ],
+        if (recent.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _SectionHeader(
+              title: l10n.hermesConversationsTitle,
+              count: recent.length,
+            ),
+          ),
+          _sessionList(recent),
+        ],
+        if (hiddenRuns > 0)
+          SliverToBoxAdapter(
+            child: _HiddenScheduledRuns(
+              count: hiddenRuns,
+              onShow: () => ref
+                  .read(appSettingsProvider.notifier)
+                  .setHermesShowScheduledSessions(true),
+            ),
+          ),
+        if (archived.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: _SectionHeader(
+              key: const ValueKey<String>('hermes-archived-sessions'),
+              title: l10n.archived,
+              count: archived.length,
+              expanded: _showArchived,
+              onToggle: () {
+                ConduitHaptics.selectionClick();
+                setState(() => _showArchived = !_showArchived);
+              },
+            ),
+          ),
+          if (_showArchived) _sessionList(archived),
+        ],
+        if (archivedFailed) ...[
+          if (archived.isEmpty)
+            SliverToBoxAdapter(child: _SectionHeader(title: l10n.archived)),
+          SliverToBoxAdapter(
+            child: _ListLoadError(
+              key: const ValueKey<String>('hermes-archived-sessions-error'),
+              message: l10n.hermesArchivedLoadError,
+              onRetry: () => ref.invalidate(hermesArchivedSessionsProvider),
+            ),
+          ),
+        ],
+      ];
+    }
+
+    // A list that fails to reload keeps the chats of the connection in use.
+    final kept = sessionsAsync.hasError
+        ? hermesSessionRowsOf(
+            ref.watch(hermesApiServiceProvider),
+            sessionsAsync,
+          )
+        : const <HermesSessionSummary>[];
+    if (kept.isNotEmpty) {
+      return [
+        SliverToBoxAdapter(
+          child: _ListLoadError(
+            key: const ValueKey<String>('hermes-sessions-error'),
+            message: l10n.hermesConversationsLoadError,
+            onRetry: () => ref.invalidate(hermesSessionsProvider),
+          ),
+        ),
+        ...rows(kept),
+      ];
+    }
+    return sessionsAsync.when(
+      data: rows,
       loading: () => _loadingSlivers,
       error: (_, _) => [
         SliverToBoxAdapter(
@@ -588,9 +617,14 @@ class _HiddenScheduledRuns extends StatelessWidget {
 
 /// Section header with an optional count badge.
 /// The archived row when its list failed to load: says so, with a retry.
-class _ArchivedLoadError extends StatelessWidget {
-  const _ArchivedLoadError({required this.onRetry});
+class _ListLoadError extends StatelessWidget {
+  const _ListLoadError({
+    super.key,
+    required this.message,
+    required this.onRetry,
+  });
 
+  final String message;
   final VoidCallback onRetry;
 
   @override
@@ -598,7 +632,6 @@ class _ArchivedLoadError extends StatelessWidget {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
     return Padding(
-      key: const ValueKey<String>('hermes-archived-sessions-error'),
       padding: const EdgeInsets.symmetric(
         horizontal: Spacing.md,
         vertical: Spacing.xs,
@@ -607,7 +640,7 @@ class _ArchivedLoadError extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              l10n.hermesArchivedLoadError,
+              message,
               style: AppTypography.bodySmallStyle.copyWith(color: theme.error),
             ),
           ),
