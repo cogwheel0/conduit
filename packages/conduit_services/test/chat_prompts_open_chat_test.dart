@@ -61,6 +61,11 @@ void main() {
     events = EventBus();
     events.attach('window', (envelope) {
       heard.add(envelope);
+      // One of these tests timed out in CI and was never reproduced (#1794).
+      printOnFailure(
+        'heard ${envelope.event} ${envelope.scope} '
+        '${envelope.payload['messageId'] ?? ''}',
+      );
       waiting.removeWhere((waiter) {
         final (test, done) = waiter;
         if (!test(envelope)) return false;

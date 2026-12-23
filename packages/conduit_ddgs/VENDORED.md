@@ -39,7 +39,7 @@ as-is:
 
 ## Maintaining the scrapers
 
-`dart run tool/live_smoke.dart [query]` queries every engine for real and
+`dart tool/live_smoke.dart [query]` queries every engine for real and
 reports results, blocks (`~`) and empty answers (`∅`). Engines block
 aggressively, so a single run from a busy address proves little; a parser is
 broken when an engine keeps answering with results pages that parse to
