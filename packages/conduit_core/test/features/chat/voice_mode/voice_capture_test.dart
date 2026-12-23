@@ -49,8 +49,12 @@ class _Speech extends Fake implements NativeSpeechPort {
     if (startError case final error?) throw error;
     return events.stream;
   }
+  int stops = 0;
+  Completer<void>? detachGate;
   @override
-  Future<void> stopListening() async {}
+  Future<void> stopListening() async => stops++;
+  @override
+  Future<void> detachListeningEvents() async => detachGate?.future;
 }
 
 class _ServerSpeech extends Fake implements ServerSpeechProvider {
@@ -95,7 +99,7 @@ class _Capture extends VoiceCapture {
   Future<bool>? permission;
 
   @override
-  PhoneVoiceHost get host => PhoneVoiceHost.android;
+  PhoneVoiceHost host = PhoneVoiceHost.android;
   @override
   bool get isSimulator => false;
   @override
@@ -203,6 +207,35 @@ void main() {
       expect(ownership.use, isNull);
     },
   );
+
+  for (final (moment, detaching) in [
+    ('as it begins', false),
+    ('while events detach', true),
+  ]) {
+    test('a stop during the hand-over to the wait for a reply, $moment, stops '
+        "the iPhone's recognizer", () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final capture = container.read(Provider(_Capture.new))
+        ..host = PhoneVoiceHost.ios;
+      addTearDown(capture.dispose);
+      await capture.beginListeningEvents();
+      expect(capture.isUsingNativeLocalStt, isTrue);
+      final gate = capture.speech.detachGate = Completer<void>();
+
+      final handing = capture.prepareResponseWaitHandoff();
+      if (detaching) await pumpEventQueue();
+      expect(capture.speech.stops, 0);
+      await capture.stopListening();
+      expect(capture.speech.stops, 1);
+
+      gate.complete();
+      expect(await handing, isFalse);
+      await capture.stopListening();
+      expect(capture.speech.stops, 1);
+      expect(container.read(recorderOwnershipProvider).use, isNull);
+    });
+  }
 
   test('a recognizer refused as it starts says so to whoever listens to what '
       'it returned, and leaves nothing running', () async {

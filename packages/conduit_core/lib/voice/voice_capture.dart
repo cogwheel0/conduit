@@ -861,6 +861,9 @@ abstract class VoiceCapture implements VoiceModeInput {
       _intensityDecayTimer?.cancel();
       _intensityDecayTimer = null;
       _isListening = false;
+      // With no wait in between: a stop during the ones below must still find
+      // a recognizer to stop.
+      _nativeCaptureDetachedForResponseWait = true;
       _localSttActive = false;
       _usingNativeLocalStt = false;
       _completedTranscriptIsSendable =
@@ -870,8 +873,9 @@ abstract class VoiceCapture implements VoiceModeInput {
       final nativeSubscription = _nativeSttSub;
       _nativeSttSub = null;
       await nativeSubscription?.cancel();
-      await _nativeStt.detachListeningEvents();
-      _nativeCaptureDetachedForResponseWait = true;
+      if (_nativeCaptureDetachedForResponseWait) {
+        await _nativeStt.detachListeningEvents();
+      }
       await _closeControllers();
       return false;
     }

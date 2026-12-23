@@ -3983,6 +3983,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   bool throwOnStop = false;
   Completer<void>? firstStopStreamingGate;
   Completer<void>? resumeGate;
+  Completer<void>? startStreamingGate;
   bool _didStart = false;
 
   @override
@@ -4016,6 +4017,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
 
   @override
   Future<void> startStreamingTts() async {
+    await startStreamingGate?.future;
     startedStreaming = true;
     _didStart = false;
   }
@@ -4200,11 +4202,14 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   int defaultRouteCalls = 0;
   bool throwOnDeactivate = false;
   bool throwOnResponseWaitBegin = false;
+  bool throwOnResponseWaitEnd = false;
   bool defaultsToSpeakerphone = false;
   final speakerphoneCalls = <bool>[];
   final registeredCallIds = <String>[];
   final responseWaitCallIds = <String?>[];
   int responseWaitEndCalls = 0;
+  Completer<void>? nextResponseWaitGate;
+  int _responseWaitRequest = 0;
   bool speakerphoneRouteApplies = true;
   final routeChanges = StreamController<bool>.broadcast();
   final responseCaptureFailureEvents = StreamController<Object>.broadcast();
@@ -4268,11 +4273,21 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     if (throwOnResponseWaitBegin) {
       throw StateError('response-wait capture failed');
     }
+    final request = ++_responseWaitRequest;
+    final gate = nextResponseWaitGate;
+    nextResponseWaitGate = null;
+    await gate?.future;
+    // As the iPhone: an end or a later begin fails one still under way.
+    if (request != _responseWaitRequest) {
+      throw StateError('response-wait capture was replaced');
+    }
   }
 
   @override
   Future<void> endResponseWaitCapture() async {
     responseWaitEndCalls += 1;
+    ++_responseWaitRequest;
+    if (throwOnResponseWaitEnd) throw TimeoutException('still capturing');
   }
 
   @override
@@ -4379,6 +4394,7 @@ ProviderContainer _callContainer(
   VoiceCallKitPort? callKit,
   VoiceModeSpeech? speech,
   ChatVoiceSend? send,
+  AppSettings settings = const AppSettings(),
 ]) => ProviderContainer(
   overrides: [
     if (send != null) chatVoiceSendProvider.overrideWithValue(send),
@@ -4388,7 +4404,7 @@ ProviderContainer _callContainer(
     ),
     reviewerModeProvider.overrideWithValue(true),
     selectedModelProvider.overrideWithValue(_model),
-    appSettingsProvider.overrideWithValue(const AppSettings()),
+    appSettingsProvider.overrideWithValue(settings),
     voiceModeInputProvider.overrideWithValue(input),
     voiceModeSpeechProvider.overrideWithValue(
       speech ?? _FakeTextToSpeechService(),
