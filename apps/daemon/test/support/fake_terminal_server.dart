@@ -23,6 +23,7 @@ import 'fake_desktop_frame.dart';
 ///   page), which Open WebUI turns into a `terminal:display_file` event;
 /// * `/home/demo/tides.pdf` is a three-page PDF: `/files/view` has its pages,
 ///   `/files/read` its text alone;
+/// * `/srv/harbour` holds `tides.html` and `day-1.html` to `day-20.html`;
 /// * a dev server answers on port 5173 behind `/proxy/5173/`, and its page
 ///   opens a live-reload socket (`/proxy/5173/__hmr`) whose first message
 ///   sends the page to `/reloaded`, as a dev server's reload does;
@@ -102,6 +103,12 @@ final class FakeTerminalServer {
       'Tide tables arrive on Thursday.\nRepaint the north railing.\n',
     ),
     '/home/demo/tides.pdf': tidesPdf,
+    '/srv/harbour/tides.html': utf8.encode(
+      '<!doctype html>\n<title>Harbour tides</title>\n'
+      '<h1>North pier</h1>\n<p>High water 06:12</p>\n',
+    ),
+    for (var day = 1; day <= 20; day++)
+      '/srv/harbour/day-$day.html': utf8.encode('<h1>Day $day</h1>\n'),
   };
 
   /// A three-page PDF, one line of invented tide times on each page.

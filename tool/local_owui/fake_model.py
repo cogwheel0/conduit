@@ -22,7 +22,9 @@ offers three models:
   - "display" with a terminal selected: a call to the terminal's
     `display_file` for `/home/demo/notes.txt` (which Open WebUI turns into
     a `terminal:display_file` event), then a short answer; "tide table"
-    asks for `/home/demo/tides.pdf` at page 2 instead;
+    asks for `/home/demo/tides.pdf` at page 2 instead, "display page" for
+    `/srv/harbour/tides.html`, "display inline" for that page inline (no
+    event then), and "display many" for twenty pages at once;
   - "ask me": a call to Open WebUI's `ask_user` with two questions, then,
     answered, "You chose X and Y.";
   - "berth", offered the MCP server's `book_berth` (`harbour_book_berth`
@@ -1248,9 +1250,22 @@ class Handler(BaseHTTPRequestHandler):
             call = tool_call('display_file', server_fields(
                 tools, 'display_file', {'path': '/home/demo/tides.pdf', 'page': 2}))
             text = ''
+        elif 'display many' in lower and 'display_file' in tool_names:
+            call = [
+                tool_call('display_file', server_fields(
+                    tools, 'display_file', {'path': f'/srv/harbour/day-{day}.html', 'inline': True}))
+                for day in range(1, 21)
+            ]
+            for index, one in enumerate(call):
+                one.update(index=index, id=f'{one["id"]}_{index}')
+            text = ''
         elif 'display' in lower and 'display_file' in tool_names:
-            call = tool_call('display_file', server_fields(
-                tools, 'display_file', {'path': '/home/demo/notes.txt'}))
+            shown = {'path': '/home/demo/notes.txt'}
+            if 'display page' in lower or 'display inline' in lower:
+                shown = {'path': '/srv/harbour/tides.html'}
+                if 'inline' in lower:
+                    shown['inline'] = True
+            call = tool_call('display_file', server_fields(tools, 'display_file', shown))
             text = ''
         elif 'alerts' in lower:
             text = ALERTS
@@ -1280,10 +1295,11 @@ class Handler(BaseHTTPRequestHandler):
         if model.endswith(SECOND_MODEL) and text and task is None:
             text = 'B: ' + text
 
+        calls = call if isinstance(call, list) else [call]
         if not stream:
             message = {'role': 'assistant', 'content': text or None}
             if call:
-                message['tool_calls'] = [{k: v for k, v in call.items() if k != 'index'}]
+                message['tool_calls'] = [{k: v for k, v in one.items() if k != 'index'} for one in calls]
             self._json(200, {
                 'id': 'chatcmpl-fake', 'object': 'chat.completion', 'created': int(time.time()),
                 'model': model,
@@ -1306,7 +1322,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             send(chunk(model, {'role': 'assistant', 'content': ''}))
             if call:
-                send(chunk(model, {'tool_calls': [call]}))
+                send(chunk(model, {'tool_calls': calls}))
                 send(chunk(model, {}, 'tool_calls'))
             else:
                 if reasoning:

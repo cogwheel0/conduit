@@ -114,6 +114,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
+import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
 
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -1532,6 +1533,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   ],
                 ],
 
+                ShownTerminalFiles(
+                  message: widget.message,
+                  versionIndex: _activeVersionIndex,
+                ),
                 if (activeEmbeds != null && activeEmbeds.isNotEmpty) ...[
                   _buildEmbedsFromArray(activeEmbeds),
                   const SizedBox(height: Spacing.md),
