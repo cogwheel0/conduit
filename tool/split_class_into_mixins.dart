@@ -1,7 +1,7 @@
 // Moves members of one oversized class into `part` files, wrapping each group
 // in its own declaration.
 //
-//   dart run tool/split_class_into_mixins.dart <library.dart> <plan.tsv>
+//   dart tool/split_class_into_mixins.dart <library.dart> <plan.tsv>
 //
 // The plan is tab-separated, one line per member range:
 //   startLine <TAB> endLine <TAB> outputFile <TAB> wrapperDeclaration

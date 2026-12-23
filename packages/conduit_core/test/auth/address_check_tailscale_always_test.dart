@@ -149,6 +149,7 @@ void main() {
         state: TailscaleConnectionState.connected,
         proxyPort: node.port,
         proxyUsername: 'u',
+        proxyTailnetUsername: 'u-tailnet',
         proxyPassword: 'p',
       ),
     );

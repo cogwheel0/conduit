@@ -277,6 +277,10 @@ abstract class TurnStarted with _$TurnStarted {
     /// time under their own ids (their `turn.delta` and `turn.blocks` name
     /// them). Empty for an ordinary turn.
     @Default(<String>[]) List<String> companionIds,
+
+    /// The answers of these already over, told to a window that comes while
+    /// the others are still written: it did not wait for them.
+    @Default(<String>[]) List<String> over,
   }) = _TurnStarted;
 
   factory TurnStarted.fromJson(Map<String, dynamic> json) =>
@@ -423,7 +427,9 @@ abstract class TurnFinished with _$TurnFinished {
       _$TurnFinishedFromJson(json);
 }
 
-/// Payload of `turn.completed`.
+/// Payload of `turn.completed`: one answer ended. Each answer of a Compare
+/// Models turn has its own, or its `turn.failed`, as it ends, the first one
+/// too; the turn runs on until `turn.finished`.
 @freezed
 abstract class TurnCompleted with _$TurnCompleted {
   const factory TurnCompleted({
@@ -440,7 +446,7 @@ abstract class TurnCompleted with _$TurnCompleted {
       _$TurnCompletedFromJson(json);
 }
 
-/// Payload of `turn.failed`.
+/// Payload of `turn.failed`: one answer failed, as [TurnCompleted].
 @freezed
 abstract class TurnFailed with _$TurnFailed {
   const factory TurnFailed({

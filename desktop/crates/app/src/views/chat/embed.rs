@@ -406,8 +406,10 @@ impl EmbedView {
                 .is_some_and(|rule| tailscale_proxy::refuses(rule, target))
         {
             self.stop_app(cx);
-            self.state =
-                State::Failed(crate::views::words::tailscale_always_said(false, cx.l10n()));
+            self.state = State::Failed(crate::views::words::tailscale_always_said(
+                crate::views::words::AlwaysReason::NotConnected,
+                cx.l10n(),
+            ));
             cx.notify();
             return;
         }
@@ -945,7 +947,10 @@ mod tests {
                 url_embed,
                 Ok(refusing),
                 page,
-                crate::views::words::tailscale_always_said(false, &l10n),
+                crate::views::words::tailscale_always_said(
+                    crate::views::words::AlwaysReason::NotConnected,
+                    &l10n,
+                ),
                 0,
             ),
             (

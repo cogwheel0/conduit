@@ -76,6 +76,9 @@ void main() {
         foldersProvider.overrideWith(NoFolders.new),
         modelsProvider.overrideWith(NoModels.new),
         currentUserProvider2.overrideWithValue(null),
+        foldersAvailableProvider.overrideWith(
+          (ref) => ref.watch(apiServiceProvider) != null,
+        ),
         selectedModelProvider.overrideWithValue(
           const Model(id: 'picked', name: 'Picked'),
         ),
@@ -202,6 +205,10 @@ void main() {
     ('pin', (id) => chats.setPinned(id, value: true)),
     ('archive', (id) => chats.setArchived(id, value: true)),
     ('generated title', (id) => chats.generateTitle(id)),
+    ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
+    ('untag', (id) => chats.removeTag(ChatTagEdit(chatId: id, name: 'garden'))),
+    ('delete', (id) => chats.delete(id)),
+    ('read tags', (id) => chats.chatTags(id)),
   ]) {
     for (final (label, id) in [
       ('', 'srv-chat'),
@@ -237,12 +244,62 @@ void main() {
           // A generated title goes to the server as a rename.
           final sent = name == 'generated title' ? 'rename' : name;
           expect(rebuilt.toggles, ['$sent srv-chat']);
-          // A pin and an archive fetch nothing after.
-          final fetched = name != 'pin' && name != 'archive';
+          // These fetch nothing after.
+          final fetched = !['pin', 'archive', 'delete', 'read tags'].contains(name);
           expect(told, [if (fetched) 'srv-chat']);
         },
       );
     }
+  }
+
+  test('a new folder asked for while a route change reads the configuration '
+      'is made through the client it brings', () async {
+    loseClient();
+
+    final making = chats.createFolder(const CreateFolder(name: 'Beds'));
+    await pumpEventQueue();
+    rebuild();
+    configRead.complete(null);
+    final made = await making;
+
+    expect(asked.toggles, isEmpty);
+    expect(rebuilt.toggles, ['new folder Beds']);
+    expect(made.folder.name, 'Beds');
+  });
+
+  test('the account\'s tags asked for while a route change reads the '
+      'configuration are read through the client it brings', () async {
+    loseClient();
+
+    final reading = chats.allTags();
+    await pumpEventQueue();
+    rebuild();
+    configRead.complete(null);
+    await reading;
+
+    expect(asked.toggles, isEmpty);
+    expect(rebuilt.toggles, ['read all tags']);
+  });
+
+  for (final (name, read) in <(String, Future<void> Function())>[
+    ('a chat\'s tags', () => chats.chatTags('srv-chat')),
+    ('the account\'s tags', () => chats.allTags()),
+  ]) {
+    test('$name read from a server whose address changes meanwhile are not '
+        'shown', () async {
+      asked.whileReadingTags = rebuild;
+
+      await expectLater(
+        read(),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+    });
   }
 
   for (final (name, change) in <(String, Future<void> Function())>[
@@ -394,8 +451,8 @@ void main() {
     }
   }
 
-  test('a pin the server took is stored though the session changed as it '
-      'did', () async {
+  test('a pin the server took is not stored for another session on the same '
+      'database', () async {
     await stored('srv-chat');
     asked.whileWriting = (_) {
       session = Object();
@@ -404,7 +461,7 @@ void main() {
 
     await chats.setPinned('srv-chat', value: true);
 
-    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
   });
 
   test('a pull that began before a pin whose answer was lost writes nothing '
@@ -440,7 +497,8 @@ void main() {
     expect(db.chatsDao.envelopeChangedSince('srv-chat', since), isTrue);
   });
 
-  /// Every change of an Open WebUI chat made on its server.
+  /// Every change of an Open WebUI chat made on its server, and the reads
+  /// its Tags sheet opens with.
   final changes = <(String, Future<void> Function(String id))>[
     ('rename', (id) => chats.rename(id, 'Seed swap')),
     (
@@ -452,7 +510,29 @@ void main() {
     ('generated title', (id) => chats.generateTitle(id)),
     ('tag', (id) => chats.addTag(ChatTagEdit(chatId: id, name: 'garden'))),
     ('delete', (id) => chats.delete(id)),
+    ('tags of a chat', (id) => chats.chatTags(id)),
+    ('tags', (_) => chats.allTags()),
+    ('new folder', (_) => chats.createFolder(const CreateFolder(name: 'Beds'))),
   ];
+
+  test('a tag of a chat kept on this device never reaches the server chat of '
+      'its id', () async {
+    for (final change in [chats.addTag, chats.removeTag]) {
+      await expectLater(
+        change(
+          const ChatTagEdit(chatId: 'direct-local:srv-chat', name: 'garden'),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (error) => error.code,
+            'code',
+            ConduitErrorCodes.unsupported,
+          ),
+        ),
+      );
+    }
+    expect(asked.toggles, isEmpty);
+  });
 
   // Without a client the account may be out of reach or signed out of.
   for (final (state, before, after, code)
@@ -495,6 +575,48 @@ void main() {
         expect(asked.toggles, isEmpty);
       });
     }
+  }
+
+  test('a Mark All as Read whose connection does not come back is refused, to '
+      'be tried again', () async {
+    loseClient();
+    final refused = expectLater(
+      chats.markAllRead(),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.connectionFailed)
+            .having((e) => e.retryable, 'retryable', isTrue),
+      ),
+    );
+    await pumpEventQueue();
+    configRead.complete(asked.serverConfig);
+    await refused;
+
+    expect(asked.toggles, isEmpty);
+  });
+
+  for (final (name, change) in changes) {
+    test('the $name waiting for a client is not sent as an account that takes '
+        'over meanwhile', () async {
+      loseClient();
+      final refused = expectLater(
+        change('srv-chat'),
+        throwsA(
+          isA<RpcError>()
+              .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
+              .having((e) => e.args, 'args', {'reason': 'account'}),
+        ),
+      );
+      await pumpEventQueue();
+      session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+      rebuild();
+      configRead.complete(null);
+      await refused;
+
+      expect(asked.toggles, isEmpty);
+      expect(rebuilt.toggles, isEmpty);
+    });
   }
 
   for (final chatIds in [

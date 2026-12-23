@@ -68,6 +68,7 @@ class ChatMergeWriteResult {
     required this.outcome,
     required this.mustPush,
     this.staleRead = false,
+    this.deletedHere = false,
   });
 
   final MergeOutcome outcome;
@@ -79,6 +80,12 @@ class ChatMergeWriteResult {
   /// the server without moving its `updated_at`. The chat wants reading
   /// again.
   final bool staleRead;
+
+  /// The chat was deleted on this device after the copy was read, so none of
+  /// it was stored, and there is nothing to read again.
+  final bool deletedHere;
+
+  bool get stored => !staleRead && !deletedHere;
 }
 
 /// Three-way merge of [server] against [local] given merge base [base]

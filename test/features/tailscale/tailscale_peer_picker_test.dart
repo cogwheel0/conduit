@@ -57,6 +57,13 @@ final class _FakeTailscaleRuntime implements TailscaleRuntimePort {
   Future<TailscaleStatus?> refreshStatus() async => refreshed;
 
   @override
+  Future<TailscaleRouteAnswer> routeTo(String host, int port) async =>
+      TailscaleRouteAnswer.tailnet;
+
+  @override
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
+
+  @override
   Future<void> logout() async {}
 
   @override
@@ -118,6 +125,7 @@ TailscaleStatus _connected(List<TailscalePeer> peers) => TailscaleStatus(
   tailnetName: 'demo.ts.net',
   proxyPort: 54321,
   proxyUsername: 'u',
+  proxyTailnetUsername: 'u-tailnet',
   proxyPassword: 'p',
   peers: peers,
 );

@@ -20,6 +20,11 @@ const _hermes = HermesPushTarget(
 // Harness
 // ---------------------------------------------------------------------------
 
+/// Every test here runs on fake time: the coordinator's waits, and
+/// [_Harness.until], pass at once and never depend on how busy the machine is.
+void test(String name, FutureOr<void> Function() body) =>
+    real.test(name, () => onFakeTime(() async => body()));
+
 /// A subscription's reply events, which every target lists by default.
 const _replies = ['reply', 'reply_failed'];
 
@@ -75,6 +80,25 @@ final class _Lifecycle implements AppLifecyclePort {
   }
 }
 
+/// Runs [body] on fake time, for the push clock to follow ([_clockOf]).
+void _onFakeClock(
+  void Function(FakeAsync async, T Function<T>(Future<T>) run) body,
+) {
+  fakeAsync((async) {
+    T run<T>(Future<T> future) {
+      T? result;
+      future.then((value) => result = value);
+      async.elapse(const Duration(seconds: 1));
+      return result as T;
+    }
+
+    body(async, run);
+  });
+}
+
+DateTime Function() _clockOf(FakeAsync async) =>
+    () => async.getClock(DateTime(2026, 12, 22)).now();
+
 final class _Harness {
   _Harness._(this.container, this.log, this.platform, this.factory, this.relay);
 
@@ -108,6 +132,7 @@ final class _Harness {
     bool keepPreferences = false,
     bool startCoordinator = true,
     _Platform? platform,
+    Map<String, _Server> servers = const {},
     PushTimings timings = timings,
     DateTime Function()? clock,
   }) async {
@@ -124,7 +149,8 @@ final class _Harness {
       ];
       if (unifiedPush) fake.distributors = ['org.unifiedpush.distributor.ntfy'];
     }
-    final factory = _Factory(log, fake, realHermes: realHermes);
+    final factory = _Factory(log, fake, realHermes: realHermes)
+      ..servers.addAll(servers);
     for (final target in targets) {
       factory.addServer(target);
     }
@@ -197,9 +223,9 @@ final class _Harness {
     bool Function() condition, {
     Duration timeout = const Duration(seconds: 5),
   }) async {
-    final deadline = DateTime.now().add(timeout);
+    final deadline = clock.now().add(timeout);
     while (!condition()) {
-      if (DateTime.now().isAfter(deadline)) {
+      if (clock.now().isAfter(deadline)) {
         throw TimeoutException('condition not met; log: $log');
       }
       await Future<void>.delayed(const Duration(milliseconds: 5));

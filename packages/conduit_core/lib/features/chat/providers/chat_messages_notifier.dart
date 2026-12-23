@@ -262,15 +262,24 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           // While resuming a reopened, server-active chat the progressive poll
           // owns content; don't let a same-id server snapshot (isStreaming:false)
           // clobber the streaming state and end it prematurely.
-          if (!_isResumeStreamingActive &&
-              _shouldAdoptServerMessages(serverMessages)) {
-            _adoptServerMessages(
-              serverMessages,
-              source: 'active conversation update',
-            );
-          } else {
-            _recheckEarlierAnswers();
+          // A change beside the messages (its read date, title or tasks)
+          // carries the same list on, which may be older than what the page
+          // took from the store since: equal only when it is that very list.
+          // One held off when it came is offered again.
+          final offered =
+              previous?.messages != serverMessages ||
+              _heldOffMessages == serverMessages;
+          if (offered && _shouldAdoptServerMessages(serverMessages)) {
+            _heldOffMessages = serverMessages;
+            if (!_isResumeStreamingActive) {
+              _adoptServerMessages(
+                serverMessages,
+                source: 'active conversation update',
+              );
+              return;
+            }
           }
+          _recheckEarlierAnswers();
           return;
         }
 
@@ -604,6 +613,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         );
   }
 
+  /// The open chat's list the page last held off, while an answer was being
+  /// written or replaced here. Null once the page takes any newer copy.
+  List<ChatMessage>? _heldOffMessages;
+
   /// The answer Continue Response is marking to go on, until its stream
   /// attaches ([holdContinuation]).
   String? _continuationPending;
@@ -671,16 +684,24 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   int _regenerationsPreparing = 0;
 
+  /// Whether one of them is for the chat on the page: only that page holds
+  /// the answer it marked.
+  bool get _regenerationPreparesHere =>
+      _regenerationsPreparing > 0 &&
+      _messages.any((m) => m.metadata?['archivedVariant'] == true);
+
   /// Runs [prepare], a regeneration that has marked the answer it replaces
   /// as an archived variant, while stored copies of the chat leave that
   /// local marker alone. Once [prepare] ends, by succeeding or giving up,
-  /// stored copies are taken as before.
+  /// stored copies are taken as before, and answers found finished meanwhile
+  /// show it: [prepare] puts back what it took off the page before it ends.
   Future<T> whileRegenerationPrepares<T>(Future<T> Function() prepare) async {
     _regenerationsPreparing += 1;
     try {
       return await prepare();
     } finally {
       _regenerationsPreparing -= 1;
+      if (!_disposed && !_regenerationPreparesHere) _showAnswersFinishedHere();
     }
   }
 

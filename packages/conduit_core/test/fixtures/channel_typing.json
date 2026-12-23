@@ -1,0 +1,10 @@
+{
+  "about": "Who is typing in a channel, in the order they began, and the line above its composer in English; null shows none. Three or more are not named.",
+  "cases": [
+    {"name": "nobody", "typing": [], "expected": null},
+    {"name": "one person", "typing": ["Wren"], "expected": "Wren is typing…"},
+    {"name": "two people", "typing": ["Wren", "Ada"], "expected": "Wren and Ada are typing…"},
+    {"name": "three people", "typing": ["Wren", "Ada", "Kit"], "expected": "Several people are typing…"},
+    {"name": "four people", "typing": ["Wren", "Ada", "Kit", "Juniper"], "expected": "Several people are typing…"}
+  ]
+}

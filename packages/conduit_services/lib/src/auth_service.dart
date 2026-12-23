@@ -505,7 +505,8 @@ final class AuthService {
     // The refusal this call met, which says its reason as any refused call
     // does; the core's words name only whether the build lacks Tailscale.
     if (failure == SignInFailure.tailscaleAlwaysNotConnected ||
-        failure == SignInFailure.tailscaleAlwaysNotInBuild) {
+        failure == SignInFailure.tailscaleAlwaysNotInBuild ||
+        failure == SignInFailure.tailscaleAlwaysNoRoute) {
       if (witnessedRefusal() case final refusal? when refusal.always) {
         return tailscaleRefusalRpcError(refusal)!;
       }
@@ -529,6 +530,10 @@ final class AuthService {
           'routing': 'always',
           'reason': 'notInBuild',
         },
+        SignInFailure.tailscaleAlwaysNoRoute => const <String, String>{
+          'routing': 'always',
+          'reason': 'noRoute',
+        },
         _ => null,
       };
 
@@ -550,7 +555,8 @@ final class AuthService {
     SignInFailure.invalidCredentials => ConduitErrorCodes.invalidCredentials,
     SignInFailure.serverRedirect => ConduitErrorCodes.serverRedirect,
     SignInFailure.tailscaleAlwaysNotConnected ||
-    SignInFailure.tailscaleAlwaysNotInBuild =>
+    SignInFailure.tailscaleAlwaysNotInBuild ||
+    SignInFailure.tailscaleAlwaysNoRoute =>
       ConduitErrorCodes.tailscaleNotConnected,
     SignInFailure.unreachable => ConduitErrorCodes.connectionFailed,
     SignInFailure.timedOut => ConduitErrorCodes.timeout,
@@ -885,9 +891,16 @@ final class AuthService {
           OpenWebUiWebSignInFailure.expired ||
           OpenWebUiWebSignInFailure.unexpectedAnswer ||
           OpenWebUiWebSignInFailure.unsupported ||
+          OpenWebUiWebSignInFailure.proxySignInRequired ||
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
-        args: <String, String>{'reason': failure.name},
+        args: <String, String>{
+          // `refused` until the window signs in at the proxy first, as the
+          // phone's page does (docs/parity/desktop.md).
+          'reason': failure == OpenWebUiWebSignInFailure.proxySignInRequired
+              ? OpenWebUiWebSignInFailure.refused.name
+              : failure.name,
+        },
       );
 
   /// A capture that can no longer be kept as it was made: the window signs

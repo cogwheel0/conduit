@@ -6,6 +6,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/adaptive_glass.dart';
 import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/sheet_handle.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:checks/checks.dart';
@@ -463,6 +464,53 @@ void main() {
     expect(tester.getSize(surface).width, 402);
     expect(tester.getTopLeft(surface).dx, 0);
   });
+
+  for (final (name, rows, height) in [
+    ('a short sheet with a handle is as tall as its content', 2, 100.0),
+    ('a long list in a sheet with a handle scrolls', 40, null),
+  ]) {
+    testWidgets(name, (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(402, 874);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => ThemedSheets.showSurface<void>(
+                  context: context,
+                  constraints: const BoxConstraints(maxHeight: 500),
+                  padding: EdgeInsets.zero,
+                  builder: (_) => ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (var row = 1; row <= rows; row++)
+                        SizedBox(height: 50, child: Text('Row $row')),
+                    ],
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      const handle = Spacing.sm + 4 + Spacing.md;
+      expect(tester.takeException(), isNull);
+      final surface = tester.getRect(find.byType(ConduitModalSheetSurface));
+      expect(surface.height, height == null ? 500 : height + handle);
+      expect(surface.bottom, 874);
+      expect(tester.getTopLeft(find.byType(SheetHandle)).dy, surface.top);
+      await tester.scrollUntilVisible(find.text('Row $rows'), 200);
+      expect(find.text('Row $rows').hitTestable(), findsOneWidget);
+    });
+  }
 
   testWidgets('draggable custom sheets remain edge-to-edge', (tester) async {
     tester.view.devicePixelRatio = 1;

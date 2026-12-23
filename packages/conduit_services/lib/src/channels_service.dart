@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
+import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 // The core's notifiers share the protocol's names for these lists.
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
@@ -228,34 +229,16 @@ final class ChannelsService {
       channels.addChannel(channel);
     } else {
       // Mobile's Edit Channel changes the name and the description only.
-      final json = await api.updateChannel(
+      final json = await editChannel(
+        api,
         edit.id!,
+        shown: _listed(edit.id!),
         name: name,
-        description: description,
+        // The Mac leaves out a description it cleared.
+        description: description ?? '',
       );
       _sameAccount(session);
-      final updated = Channel.fromJson(json);
-      final listed = _listed(updated.id);
-      channels.updateChannel(
-        listed == null
-            ? updated
-            : listed.copyWith(
-                name: updated.name,
-                description: updated.description,
-                updatedAt: updated.updatedAt,
-              ),
-      );
-      final active = _container.read(activeChannelProvider);
-      if (active?.id == updated.id) {
-        _container
-            .read(activeChannelProvider.notifier)
-            .set(
-              active!.copyWith(
-                name: updated.name,
-                description: updated.description,
-              ),
-            );
-      }
+      channels.applyEditResponse(Channel.fromJson(json));
     }
     return list();
   }
@@ -391,31 +374,26 @@ final class ChannelsService {
       );
     }
     final session = _session();
-    final json = await _api().postChannelMessage(
+    _api();
+    var message = await _container.read(channelPostsProvider)!.post(
       post.channelId,
       content: content,
-      tempId: DateTime.now().microsecondsSinceEpoch.toString(),
       parentId: post.parentId,
       replyToId: post.parentId == null ? post.replyToId : null,
-      data: post.files.isEmpty
-          ? null
-          : <String, dynamic>{
-              'files': <Map<String, dynamic>>[
-                for (final file in post.files)
-                  <String, dynamic>{
-                    'type': file.image ? 'image' : 'file',
-                    'id': file.id,
-                    'url': file.id,
-                    'name': file.name,
-                    'size': ?file.size,
-                    'status': 'uploaded',
-                    'content_type': ?file.contentType,
-                  },
-              ],
-            },
+      files: <Map<String, dynamic>>[
+        for (final file in post.files)
+          <String, dynamic>{
+            'type': file.image ? 'image' : 'file',
+            'id': file.id,
+            'url': file.id,
+            'name': file.name,
+            'size': ?file.size,
+            'status': 'uploaded',
+            'content_type': ?file.contentType,
+          },
+      ],
     );
     _sameAccount(session);
-    var message = ChannelMessage.fromJson(json);
     // The post endpoint answers with a bare row that names only the
     // sender's id.
     final me = _container.read(currentUserProvider2);
