@@ -237,6 +237,7 @@ class NotificationSocketListener extends _$NotificationSocketListener {
       _chatSub?.dispose();
       _channelSub?.dispose();
       _reconnectSub?.cancel();
+      _boundSocket?.roomsJoinedHandler = null;
     });
 
     _bindSocket(ref.read(socketServiceProvider));
@@ -247,6 +248,7 @@ class NotificationSocketListener extends _$NotificationSocketListener {
 
   void _bindSocket(SocketService? socket) {
     if (identical(socket, _boundSocket)) return;
+    _boundSocket?.roomsJoinedHandler = null;
     _boundSocket = socket;
     _chatSub?.dispose();
     _chatSub = null;
@@ -266,9 +268,12 @@ class NotificationSocketListener extends _$NotificationSocketListener {
       handler: (event, _) => _onChannelEvent(event),
     );
 
+    socket.roomsJoinedHandler = () =>
+        ref.read(channelsListProvider.notifier).onRoomsJoined();
+
     // Unread counts can drift while disconnected; reconcile from the server.
     _reconnectSub = socket.onReconnect.listen((_) {
-      unawaited(ref.read(channelsListProvider.notifier).refresh());
+      unawaited(ref.read(channelsListProvider.notifier).refresh(quiet: true));
       // Socket.IO does not replay channel history. Drop every keepAlive family
       // instance so an open thread and a channel reopened later both fetch an
       // authoritative page instead of retaining the pre-disconnect snapshot.
