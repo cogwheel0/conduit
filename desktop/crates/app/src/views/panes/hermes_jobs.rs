@@ -336,6 +336,19 @@ enum Tone {
     Danger,
 }
 
+/// Whether the schedule shows as written beside its words, as the core's
+/// `hermesScheduleNeedsRawDisplay` has it. The core gives a cadence only for
+/// what it could read: a cron expression, or an interval (`every 120m`), whose
+/// words say as much.
+fn needs_raw(job: &HermesJobDto) -> bool {
+    let interval = job
+        .schedule
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("every"));
+    job.cadence.is_some() && !job.schedule.trim().is_empty() && !interval
+}
+
 fn card(
     stores: &Stores,
     job: &HermesJobDto,
@@ -356,9 +369,8 @@ fn card(
         .and_then(|c| cadence_text(c, l))
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| job.schedule.clone());
-    // Cron beside its words; an interval (`every 120m`) says no more than they.
-    let cron = !job.schedule.trim_start().starts_with("every ");
-    let raw = (cron && schedule != job.schedule).then(|| job.schedule.clone());
+    // Without words for its cadence, the schedule is the text already.
+    let raw = (needs_raw(job) && schedule != job.schedule).then(|| job.schedule.clone());
     let toggle = {
         let stores = stores.clone();
         let id = id.clone();
@@ -888,6 +900,30 @@ mod tests {
             .hermes_admin
             .update(vcx, |a, cx| a.adopt_connections(list, cx));
         vcx.run_until_parked();
+    }
+
+    /// The cases of the core's test "the raw expression shows beside words
+    /// only" (`hermes_schedule_format_test.dart`), with whether it reads each.
+    #[test]
+    fn the_raw_expression_shows_beside_words_only() {
+        for (schedule, read, raw) in [
+            ("0 9 * * 1-5", true, true),
+            ("", true, false),
+            ("every 120m", true, false),
+            ("Every  2 hours", true, false),
+            ("every\t2h", true, false),
+            (" EVERY 1d ", true, false),
+            ("every soon", false, false),
+            ("5,35 * * * *", false, false),
+            ("  5,35   * * * *  ", false, false),
+        ] {
+            let job: HermesJobDto = serde_json::from_value(json!({
+                "id": "j1", "prompt": "Water", "schedule": schedule,
+                "cadence": read.then(|| json!({"kind": "daily"})),
+            }))
+            .unwrap();
+            assert_eq!(needs_raw(&job), raw, "{schedule:?}");
+        }
     }
 
     /// A Run Now answered after a newer poll does not put back its older

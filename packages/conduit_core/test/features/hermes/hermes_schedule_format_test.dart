@@ -79,11 +79,16 @@ void main() {
       }
     });
 
+    // The Mac runs these too (`needs_raw` in `panes/hermes_jobs.rs`).
     test('the raw expression shows beside words only', () {
       const cases = <String, bool>{
         '0 9 * * 1-5': true,
         '': false,
         'every 120m': false,
+        'Every  2 hours': false,
+        'every\t2h': false,
+        ' EVERY 1d ': false,
+        'every soon': false,
         '5,35 * * * *': false,
         '  5,35   * * * *  ': false,
       };
