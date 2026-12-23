@@ -18,6 +18,9 @@ final class TemporaryChats {
   final Map<String, List<ChatMessage>> _transcripts =
       <String, List<ChatMessage>>{};
 
+  /// The folder each was started in, which its requests name.
+  final Map<String, String> _folders = <String, String>{};
+
   /// Ids deleted in this process. An answer still running, or a chat scope
   /// still lingering, would otherwise write a deleted chat back.
   final Set<String> _deleted = <String>{};
@@ -44,6 +47,8 @@ final class TemporaryChats {
   /// Whether [chatId] was deleted: it is not written or answered again.
   bool isDeleted(String chatId) => _deleted.contains(chatId);
 
+  String? folderOf(String chatId) => _folders[chatId];
+
   void start(String chatId) {
     if (isDeleted(chatId)) return;
     _transcripts.putIfAbsent(chatId, () => []);
@@ -55,23 +60,31 @@ final class TemporaryChats {
   }
 
   /// Replaces the transcript with [messages]: the chat's scope held the
-  /// conversation while it answered, and this is what remains of it after.
-  void replace(String chatId, List<ChatMessage> messages) {
+  /// conversation while it answered, and this is what remains of it after,
+  /// with the folder it was started in.
+  void replace(String chatId, List<ChatMessage> messages, {String? folderId}) {
     if (isDeleted(chatId)) return;
+    if (folderId != null) _folders[chatId] = folderId;
     _transcripts[chatId] = <ChatMessage>[
       for (final message in messages) message.copyWith(isStreaming: false),
     ];
   }
 
-  void forget(String chatId) => _transcripts.remove(chatId);
+  void forget(String chatId) {
+    _transcripts.remove(chatId);
+    _folders.remove(chatId);
+  }
 
   /// Forgets [chatId] for good: the user deleted it.
   void delete(String chatId) {
-    _transcripts.remove(chatId);
+    forget(chatId);
     _deleted.add(chatId);
   }
 
   /// Forgets them all: the account they were had under is no longer the
   /// one in use, and the next must not read or continue them.
-  void clear() => _transcripts.clear();
+  void clear() {
+    _transcripts.clear();
+    _folders.clear();
+  }
 }

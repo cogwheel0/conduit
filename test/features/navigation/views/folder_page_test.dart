@@ -99,6 +99,7 @@ import '../../../support/temporary_folder.dart';
 
 part 'folder_page_hermes_files.dart';
 part 'folder_page_project_api.dart';
+part 'folder_page_temporary_chat.dart';
 
 void main() {
   test('pasted attachments acknowledge before terminal uploads', () async {
@@ -858,6 +859,7 @@ void main() {
   });
 
   hermesFileTests();
+  temporaryChatTests();
 
   // With no model picked, the send waits for the default model. Another
   // account signing in meanwhile must not get the new chat.
@@ -872,6 +874,11 @@ void main() {
           .read(contextAttachmentsProvider.notifier)
           .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: ''),
     ),
+    (
+      'Temporary Chat is switched on',
+      (container) =>
+          container.read(temporaryChatEnabledProvider.notifier).set(true),
+    ),
   ]) {
     testWidgets('a composer send waiting for a model starts nothing once '
         '$what', (tester) async {
@@ -882,8 +889,13 @@ void main() {
         ErrorWidget.builder = originalErrorWidgetBuilder;
         FlutterError.onError = originalFlutterErrorOnError;
       });
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = AppDatabase(
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
+      );
+      addTearDown(() => pumpDatabaseOperation(tester, db.close));
       final defaultModel = Completer<Model?>();
       final container = _createContainer(
         folders: const [Folder(id: 'work', name: 'Work')],
@@ -905,17 +917,13 @@ void main() {
       final composer = tester.widget<ModernChatInput>(
         find.byType(ModernChatInput),
       );
-      var ended = false;
       final sending = composer.onSendMessage('Folder draft') as Future<Object?>;
-      unawaited(sending.whenComplete(() => ended = true));
       change(container);
       defaultModel.complete(const Model(id: 'model-1', name: 'Model 1'));
-      for (var i = 0; i < 50 && (!ended || i < 8); i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      }
+      await tester.pump(const Duration(seconds: 1));
+      await sending;
+      await tester.pumpAndSettle();
 
-      expect(ended, isTrue);
       expect(container.read(chatMessagesProvider), isEmpty);
       expect(find.byType(FolderPage), findsOneWidget);
     });
@@ -1110,13 +1118,10 @@ void main() {
           .captureSentAttachments();
       container.read(temporaryChatEnabledProvider.notifier).set(true);
       await tester.enterText(find.byType(TextField), 'Folder rejected draft');
-      ChatSendPlaceholderHandle? committed;
-      var ended = false;
-      unawaited(
-        composer
-            .onSendDraft!('Folder rejected draft', sentFiles, (_) {})
-            .then((handle) => committed = handle)
-            .whenComplete(() => ended = true),
+      final sending = composer.onSendDraft!(
+        'Folder rejected draft',
+        sentFiles,
+        (_) {},
       );
       await tester.pump();
       if (loaded != null) {
@@ -1125,11 +1130,8 @@ void main() {
             .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
         loaded.complete();
       }
-      for (var i = 0; i < 50 && !ended; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      }
-      expect(ended, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      final committed = await sending;
       await tester.pumpAndSettle();
 
       expect(adapter.asked.isCompleted, isFalse);

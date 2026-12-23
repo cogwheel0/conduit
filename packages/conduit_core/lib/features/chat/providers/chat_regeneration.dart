@@ -1667,6 +1667,7 @@ Future<void> regenerateMessage(
           messages: requestMessages,
           model: serverModelId,
           conversationId: regenerationOwner.chatId,
+          folderId: _temporaryChatFolderId(activeConversation),
           terminalId: terminalIdForApi,
           toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
           filterIds: selectedFilterIds.isNotEmpty ? selectedFilterIds : null,

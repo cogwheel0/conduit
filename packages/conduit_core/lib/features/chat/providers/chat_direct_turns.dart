@@ -16,11 +16,13 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   required Object? openWebUiAuthSessionEpoch,
   required SyncEngine? openWebUiSyncEngine,
   String? pendingFolderId,
+  bool startsTemporary = false,
   List<String> attachmentNames = const [],
 }) async {
   final active = expectedConversation;
   final storedActive = active != null && chatStorageKindOf(active) != null;
   final isTemporary =
+      startsTemporary ||
       ref.read(temporaryChatEnabledProvider) ||
       (active != null && isTemporaryChat(active.id) && !storedActive);
   final now = ref.read(syncClockProvider).nowEpochSeconds();
@@ -44,6 +46,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
                   title: title,
                   createdAt: DateTime.now(),
                   updatedAt: DateTime.now(),
+                  folderId: pendingFolderId,
                 ))
             .copyWith(
               model: route.model.id,
@@ -66,6 +69,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
     if (!bindOwner(owner)) return null;
     if (_isDirectSendConversationOwnerActive(ref, expectedConversationId)) {
       ref.read(activeConversationProvider.notifier).set(conversation);
+      ref.read(pendingFolderIdProvider.notifier).clear();
     }
     return owner;
   }

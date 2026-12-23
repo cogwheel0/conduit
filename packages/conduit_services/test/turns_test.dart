@@ -823,6 +823,25 @@ void main() {
     await until(() => ended('linger', next.assistantMessageId));
   });
 
+  test('a temporary chat stays in the folder it was started in once its scope '
+      'has gone', () async {
+    open('foldered');
+    final chat = await turns.send(
+      SendTurn(
+        model: model,
+        text: 'brief',
+        temporary: true,
+        folderId: 'folder-1',
+      ),
+    );
+    subscribeWindow(events, turns, 'foldered', <String>[chat.chatId]);
+    await until(() => ended('foldered', chat.assistantMessageId));
+    await until(
+      () => runtime.container.read(chatSessionRegistryProvider).scopes.isEmpty,
+    );
+    expect((await turns.readChat(chat.chatId)).folderId, 'folder-1');
+  });
+
   test('a temporary chat being saved takes no second save and no turn',
       () async {
     open('saving');

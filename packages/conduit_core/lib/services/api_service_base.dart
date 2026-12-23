@@ -1701,6 +1701,7 @@ abstract class _ApiServiceBase {
     required String messageId,
     String? sessionId,
     String? conversationId,
+    String? folderId,
     String? terminalId,
     List<String>? toolIds,
     List<String>? filterIds,
@@ -2029,6 +2030,7 @@ abstract class _ApiServiceBase {
         data['parent_id'] = parentId;
         data['user_message'] = userMessage ?? <String, dynamic>{};
         if (queue) data['queue'] = true;
+        if (folderId != null) data['folder_id'] = folderId;
       case _ChatRequestMetadataFormat.legacyPreV09:
         // OpenWebUI <0.9 expects the full message under `parent_message`,
         // while `parent_id` points at the current user message id.

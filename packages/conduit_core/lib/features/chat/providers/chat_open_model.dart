@@ -370,6 +370,11 @@ void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
   );
 }
 
+/// The folder [chat]'s requests name: a temporary one's own. The server reads
+/// a stored chat's from the chat, and has none for a temporary one.
+String? _temporaryChatFolderId(Conversation? chat) =>
+    isTemporaryChat(chat?.id) ? chat?.folderId : null;
+
 /// The model [chat] sends with, asked until it is known: a model, or null as
 /// for [UsesModel]. What sends asks here with the chat it is for, last before
 /// it reads the selection, and again after each wait of its own. Throws

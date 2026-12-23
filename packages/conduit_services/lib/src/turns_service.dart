@@ -4810,7 +4810,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
             !session.scope.isDisposed &&
             _isTemporaryConversation(session.scope.conversation))) {
       if (!session.scope.isDisposed) {
-        temporary.replace(chatId, session.scope.messages);
+        temporary.replace(
+          chatId,
+          session.scope.messages,
+          folderId: session.scope.conversation?.folderId,
+        );
       }
       _announce(chatId);
     } else if (hermesSessionOf(chatId) case final sessionId?) {
@@ -5609,6 +5613,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         createdAt: now,
         updatedAt: now,
         messages: messages,
+        folderId: temporary.folderOf(chatId),
       );
     }
     if (hermesSessionOf(chatId) case final sessionId?) {
@@ -5782,7 +5787,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         if (session.forgetsTemporary) {
           temporary.forget(conversation.id);
         } else {
-          temporary.replace(conversation.id, session.scope.messages);
+          temporary.replace(
+            conversation.id,
+            session.scope.messages,
+            folderId: conversation.folderId,
+          );
         }
       }
     }

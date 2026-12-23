@@ -91,6 +91,11 @@ Future<void> _sendMessageInternal(
               as Map<String, dynamic>,
         )
       : const <String, dynamic>{};
+  // Read once, here: New Chat puts the switch back to its default while this
+  // send still waits, and a chat begun as a temporary one is never stored.
+  final startsTemporary =
+      conversationAtSendStart == null &&
+      ref.read(temporaryChatEnabledProvider) == true;
   final reviewerMode = ref.read(reviewerModeProvider);
   final api = ref.read(apiServiceProvider);
   final Object? directSourceApi = sendMutationOwner.usesOpenWebUiContext
@@ -436,6 +441,7 @@ Future<void> _sendMessageInternal(
           openWebUiSyncEngine: directOpenWebUiSyncEngine,
           pendingFolderId:
               pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider),
+          startsTemporary: startsTemporary,
           attachmentNames: directAttachmentNames,
         );
       } finally {
@@ -741,6 +747,7 @@ Future<void> _sendMessageInternal(
         openWebUiSyncEngine: directOpenWebUiSyncEngine,
         pendingFolderId:
             pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider),
+        startsTemporary: startsTemporary,
         attachmentNames: directAttachmentNames,
       );
       final runOwner = owner;
@@ -1085,6 +1092,8 @@ Future<void> _sendMessageInternal(
     }
   }
 
+  if (startsTemporary) _requireChatStillOpen(ref, sendMutationOwner);
+
   // Check if we need to create a new conversation first
   var activeConversation = ref.read(activeConversationProvider);
   // A temporary chat named in this send: the server has never seen it.
@@ -1093,7 +1102,8 @@ Future<void> _sendMessageInternal(
   if (activeConversation == null) {
     final pendingFolderId =
         pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider);
-    final isTemporary = ref.read(temporaryChatEnabledProvider);
+    final isTemporary =
+        startsTemporary || ref.read(temporaryChatEnabledProvider);
 
     if (isTemporary) {
       // Temporary chat: use local ID, skip server creation entirely. The id
@@ -1119,6 +1129,9 @@ Future<void> _sendMessageInternal(
         updatedAt: DateTime.now(),
         model: selectedModel.id,
         messages: [userMessage, assistantPlaceholder],
+        // Not listed there: this chat is in no list. Its requests name the
+        // folder, and Save Chat files it there, as in Open WebUI.
+        folderId: pendingFolderId,
         chatParams: draftChatParamsAtSendStart,
       );
 
@@ -1563,6 +1576,7 @@ Future<void> _sendMessageInternal(
           messages: requestMessages,
           model: serverModelId,
           conversationId: submittedOwner?.chatId,
+          folderId: _temporaryChatFolderId(activeConversation),
           terminalId: terminalIdForApi,
           toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
           filterIds: filterIdsForApi,
