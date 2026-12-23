@@ -78,6 +78,7 @@ final class TailscaleRouter {
   late final TailscaleRoutes _routes = TailscaleRoutes(
     onChanged: () => _changes.add(null),
     isWanted: (host) => alwaysHosts.contains(host),
+    canAnswer: () => _status.hasProxyReady,
   );
 
   /// Tells the node's proxy the hosts it reaches over the tailnet or not at

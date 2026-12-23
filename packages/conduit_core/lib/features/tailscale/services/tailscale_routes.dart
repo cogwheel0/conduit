@@ -22,12 +22,20 @@ enum TailscaleRouteAnswer {
 /// to resolve elsewhere, so while a host is kept the node is asked again;
 /// one no longer [isWanted], or only tried once, is let go then.
 final class TailscaleRoutes {
-  TailscaleRoutes({required this.onChanged, required this.isWanted});
+  TailscaleRoutes({
+    required this.onChanged,
+    required this.isWanted,
+    required this.canAnswer,
+  });
 
   final void Function() onChanged;
 
   /// Whether a server on this host (a [tailscaleHostKey]) is set to Always.
   final bool Function(String host) isWanted;
+
+  /// Whether the node could tell now. While it can't, the asking rests; its
+  /// owner starts it with [askAgain] once it can.
+  final bool Function() canAnswer;
 
   /// Asks the node about `host` and `port`; null without a node.
   Future<TailscaleRouteAnswer> Function(String host, int port)? askNode;
@@ -71,7 +79,7 @@ final class TailscaleRoutes {
     } else {
       _asksAgain ??= Timer(_askAgainAfter, () {
         _asksAgain = null;
-        unawaited(askAgain());
+        if (canAnswer()) unawaited(askAgain());
       });
     }
     if (_without.containsKey(key) != known) onChanged();

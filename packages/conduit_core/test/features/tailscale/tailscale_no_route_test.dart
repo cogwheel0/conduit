@@ -352,6 +352,29 @@ void main() {
     check(router.hostsWithoutRoute).isEmpty();
   });
 
+  test('nothing is asked while Tailscale is off; what was known stays, and is '
+      'asked about once it is back', () {
+    fakeAsync((time) {
+      router.askForRoute(Uri.parse('$always/api'));
+      time.flushMicrotasks();
+      check(asked).length.equals(1);
+      router.updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      );
+      time.elapse(const Duration(minutes: 5));
+      check(asked).length.equals(1);
+      check(time.pendingTimers).isEmpty();
+      check(router.hostsWithoutRoute).deepEquals({'always.example'});
+
+      connected();
+      time.flushMicrotasks();
+      check(asked).length.equals(2);
+      time.elapse(const Duration(seconds: 10));
+      check(asked).length.equals(3);
+    });
+  });
+
   test('a route that appears lets go what waits for it', () async {
     final container = ProviderContainer(
       overrides: [tailscaleRouterProvider.overrideWithValue(router)],
