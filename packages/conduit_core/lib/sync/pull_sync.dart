@@ -452,11 +452,16 @@ class PullSync {
   /// the merge can tell a copy read before this device wrote the title.
   final _titleClocksAtFetch = Expando<int>();
 
+  /// [ChatsDao.localEnvelopeClock] when each raw response was requested, so
+  /// the merge can tell a copy read before this device changed a chat it
+  /// holds no row of.
+  final _envelopeClocksAtFetch = Expando<int>();
+
   /// [ChatsDao.beginServerRead] as each raw response was requested.
   final _readsAt = Expando<int>();
 
   /// How many times a pull reads a chat whose copy comes back older than a
-  /// push of it, or a turn stored here, which stores none of it
+  /// push of it or a turn stored here, which stores none of it
   /// (`ChatMergeWriteResult.staleRead`). Past that the chat waits for the
   /// next cycle, and the cycle holds the watermark: a turn stored here doesn't
   /// stamp the server's copy as a push does, so a newer chat could otherwise
@@ -560,6 +565,7 @@ class PullSync {
     var archivedListFailed = false;
     // A chat renamed here while the list is read keeps its new title.
     final titleSince = _db.chatsDao.localTitleClock;
+    final envelopeSince = _db.chatsDao.localEnvelopeClock;
     final archivedChanged = <_ChangedItem>[];
     final archivedChangedIds = <String>{};
     try {
@@ -613,11 +619,17 @@ class PullSync {
           changed.putIfAbsent(item.id, () => item);
           foldedArchivedCount++;
         } else {
-          await _locks.runExclusive(item.id, () {
+          await _locks.runExclusive(item.id, () async {
             if (_locks.generation != cycleGeneration) {
               throw const StaleServerReadException();
             }
-            return _db.chatsDao.upsertEnvelopeStub(
+            // Deleted or unarchived here since the list was read, say: the
+            // next cycle reads the list again.
+            if (_db.chatsDao.envelopeChangedSince(item.id, envelopeSince)) {
+              staleFetches++;
+              return;
+            }
+            await _db.chatsDao.upsertEnvelopeStub(
               id: item.id,
               title: item.title ?? '',
               createdAt: item.createdAt ?? item.updatedAt,
@@ -818,6 +830,7 @@ class PullSync {
     final pushVersion = _db.chatsDao.pushVersion(id);
     final localTurnVersion = _db.chatsDao.localTurnVersion(id);
     final titleClock = _db.chatsDao.localTitleClock;
+    final envelopeClock = _db.chatsDao.localEnvelopeClock;
     final readAt = _db.chatsDao.beginServerRead();
     final generation = _locks.generation;
     final response = await _client.getChatRaw(id);
@@ -827,6 +840,7 @@ class PullSync {
       _pushVersionsAtFetch[response] = pushVersion;
       _localTurnVersionsAtFetch[response] = localTurnVersion;
       _titleClocksAtFetch[response] = titleClock;
+      _envelopeClocksAtFetch[response] = envelopeClock;
       _readsAt[response] = readAt;
       _generationsAtFetch[response] = generation;
     }
@@ -978,6 +992,7 @@ class PullSync {
         readStateSince: readStateSince,
         hasPendingCreateHashes: hasPendingCreateHashes,
       );
+      if (merged.deletedHere) return _ChatFetch.gone;
       if (!merged.staleRead) return _ChatFetch.stored;
       DebugLogger.log(
         'read-before-push',
@@ -990,7 +1005,7 @@ class PullSync {
 
   /// Lock + one-transaction merge of a raw `ChatResponse` map (REQ 1/3).
   /// Returns the upsert's result (see [_upsertServerChatUnlocked]).
-  Future<({bool mustPush, bool staleRead})> _mergeChatResponse(
+  Future<_ChatMerge> _mergeChatResponse(
     Map<String, dynamic> resp, {
     required int? listLastReadAt,
     int? readStateSince,
@@ -1015,8 +1030,9 @@ class PullSync {
   /// the merge owed a push (REQ 4) — used by the [ChatAdapter] seam's
   /// `mergeServer` — and whether the copy predated a push of the chat, so
   /// nothing of it was stored (`ChatMergeWriteResult.staleRead`): the pull
-  /// paths read the chat again then.
-  Future<({bool mustPush, bool staleRead})> _upsertServerChatUnlocked(
+  /// paths read the chat again then -- or whether the chat was deleted here
+  /// since the copy was read, so there is nothing to store or read.
+  Future<_ChatMerge> _upsertServerChatUnlocked(
     Map<String, dynamic> resp, {
     required int? listLastReadAt,
     int? readStateSince,
@@ -1053,6 +1069,20 @@ class PullSync {
     final createdAt = _asEpochSeconds(resp['created_at']) ?? 0;
     final updatedAt = _asEpochSeconds(resp['updated_at']) ?? 0;
     final stored = await _db.chatsDao.getChat(id);
+    final envelopesAtFetch = _envelopeClocksAtFetch[resp];
+    if (stored == null) {
+      // Deleted here since: dropped before anything below can store it, the
+      // crash-heal included. It is not asked for again, as Open WebUI answers
+      // 401 for a chat it does not have.
+      if (_db.chatsDao.deletedAfterRead(id, _readsAt[resp])) {
+        return (mustPush: false, staleRead: false, deletedHere: true);
+      }
+      // Changed here with no row to take it: only the server has the change.
+      if (envelopesAtFetch != null &&
+          _db.chatsDao.envelopeChangedSince(id, envelopesAtFetch)) {
+        return (mustPush: false, staleRead: true, deletedHere: false);
+      }
+    }
     Map<String, dynamic> previous = const {};
     if (stored != null) {
       try {
@@ -1107,7 +1137,7 @@ class PullSync {
         shareId: shareId,
       );
       _db.chatsDao.clearPendingServerTasks(id);
-      return (mustPush: false, staleRead: false);
+      return (mustPush: false, staleRead: false, deletedHere: false);
     }
 
     // §7.4 three-way merge runs inside ONE drift transaction in the DAO
@@ -1137,7 +1167,7 @@ class PullSync {
       );
       // The answer and the end of its request show together.
       final settled =
-          !write.staleRead &&
+          write.stored &&
           answers != null &&
           await _db.outboxDao.settleAnswered(
             id,
@@ -1155,7 +1185,11 @@ class PullSync {
     // REQ 4: a merge that retained local-dirty content diverges from the
     // server, so it must be pushed. ChatsDao reasserts the updateChat op inside
     // the merge transaction so dirty rows and outbox state stay atomic.
-    return (mustPush: write.mustPush, staleRead: write.staleRead);
+    return (
+      mustPush: write.mustPush,
+      staleRead: write.staleRead,
+      deletedHere: write.deletedHere,
+    );
   }
 
   /// Whether the server's copy of chat [chatId], just merged, has answer
@@ -1302,12 +1336,15 @@ class PullSync {
   }
 }
 
+/// What the merge of one read copy came to.
+typedef _ChatMerge = ({bool mustPush, bool staleRead, bool deletedHere});
+
 /// What a pull's read of one chat came to.
 enum _ChatFetch {
   /// A copy was stored.
   stored,
 
-  /// The server no longer has the chat.
+  /// The server no longer has the chat, or it was deleted here meanwhile.
   gone,
 
   /// Every copy read predated a push of the chat or a turn stored here.

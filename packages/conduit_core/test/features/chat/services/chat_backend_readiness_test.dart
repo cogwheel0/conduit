@@ -84,6 +84,19 @@ final class _Isolation extends OpenWebUiAccountStorageIsolation {
 }
 
 final class _Hermes extends HermesConfigController {
+  /// Its connection is being changed: nothing new is admitted on it.
+  bool changing = false;
+
+  /// Runs as a turn finds its connection being changed.
+  void Function()? onRefused;
+
+  @override
+  int? captureSessionActionAdmission() {
+    if (!changing) return super.captureSessionActionAdmission();
+    onRefused?.call();
+    return null;
+  }
+
   _Hermes(this.config, {this.hydration});
 
   final HermesConfig config;
@@ -960,6 +973,104 @@ void main() {
       await regenerating;
       check(container.read(chatMessagesProvider)).deepEquals(other);
     });
+
+    test('a regenerate that gives up, as the Hermes connection changes, shows '
+        'the chat as it was', () async {
+      final (:container, :hydration) = loading();
+      final later = ChatMessage(
+        id: 'q2',
+        role: 'user',
+        content: 'And the month?',
+        timestamp: DateTime.utc(2026, 11, 2),
+      );
+      container.read(chatMessagesProvider.notifier).setMessages([
+        question,
+        answer,
+        later,
+      ]);
+      (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
+          true;
+      hydration.complete();
+
+      await regenerateHistoricalMessageById(container, 'a1');
+      check(container.read(chatMessagesProvider))
+          .deepEquals([question, answer, later]);
+    });
+
+    test('an edit of a Hermes chat that gives up as well shows the chat as it '
+        'was, and says so', () async {
+      final (:container, :hydration) = loading();
+      container
+          .read(activeConversationProvider.notifier)
+          .set(_nativeHermesChat());
+      container.read(chatMessagesProvider.notifier).setMessages([
+        question,
+        answer,
+      ]);
+      (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
+          true;
+      hydration.complete();
+
+      await check(
+        resendEditedUserMessage(
+          container,
+          messageId: 'q1',
+          newText: 'Plan the month',
+        ),
+      ).throws<StateError>();
+      check(container.read(chatMessagesProvider))
+          .deepEquals([question, answer]);
+    });
+
+    // Its send ends without an error, as the replays above do.
+    for (final (name, id) in [
+      ('', 'chat-mixed'),
+      (', also when the chat gets its server id meanwhile', 'local:mixed'),
+    ]) {
+      test('an edit in a chat Hermes only answers in, that gives up as well, '
+          'shows the chat as it was, and says so$name', () async {
+        final (:container, :hydration) = loading();
+        final open = container.read(activeConversationProvider.notifier);
+        open.set(
+          withChatStorageProvenance(
+            Conversation(
+              id: id,
+              title: 'Week',
+              createdAt: DateTime.utc(2026, 11, 2),
+              updatedAt: DateTime.utc(2026, 11, 2),
+              messages: [question, answer],
+            ),
+            ChatStorageKind.openWebUi,
+          ),
+        );
+        container.read(chatMessagesProvider.notifier).setMessages([
+          question,
+          answer,
+        ]);
+        final atRefusal = <List<ChatMessage>>[];
+        container.read(hermesConfigProvider.notifier) as _Hermes
+          ..changing = true
+          ..onRefused = () {
+            atRefusal.add(container.read(chatMessagesProvider));
+            open.remapIdInPlace(fromId: 'local:mixed', toId: 'chat-mixed');
+          };
+        hydration.complete();
+
+        await check(
+          resendEditedUserMessage(
+            container,
+            messageId: 'q1',
+            newText: 'Plan the month',
+          ),
+        ).throws<StateError>();
+        // The id changed once the edit had cut the chat.
+        check(atRefusal.single).isEmpty();
+        check(container.read(activeConversationProvider)?.id)
+            .equals('chat-mixed');
+        check(container.read(chatMessagesProvider))
+            .deepEquals([question, answer]);
+      });
+    }
 
     test('an edit leaves the other chat alone', () async {
       final (:container, :hydration) = loading();
