@@ -1018,6 +1018,10 @@ Future<void> _sendMessageInternal(
       first: () => api.getUserSettings(),
       api: api,
       toolIds: toolIds ?? const <String>[],
+      terminalId: terminalIdForModelRequest(
+        selectedModel,
+        selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+      ),
     );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
@@ -1426,21 +1430,22 @@ Future<void> _sendMessageInternal(
       requireOpenWebUiPreflightOwner();
     }
 
+    final terminalIdForApi = terminalIdForModelRequest(
+      selectedModel,
+      selectedTerminalId: selectedTerminalId,
+    );
     final admittedToolServers = <PersonalToolAdmission>[];
     final toolServers = await _resolveToolServersForRequest(
       ref: ref,
       api: api,
       userSettings: userSettingsData,
       selectedToolIds: selectedToolIds,
+      terminalId: terminalIdForApi,
       onUnresolvedSelections: (ids) =>
           _clearUnresolvedPersonalToolSelections(ref, ids),
       admitted: admittedToolServers,
     );
     requireOpenWebUiPreflightOwner();
-    final terminalIdForApi = terminalIdForModelRequest(
-      selectedModel,
-      selectedTerminalId: selectedTerminalId,
-    );
     final codeInterpreterEnabled =
         codeInterpreterAtSendStart && terminalIdForApi == null;
 

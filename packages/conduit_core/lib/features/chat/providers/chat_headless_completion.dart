@@ -70,6 +70,7 @@ Future<void> runQueuedCompletion(
     api: api,
     admitted: chatSettings?.baseline != null,
     toolIds: toolIds,
+    terminalId: terminalId,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = turnUserSettings.systemPrompt;
@@ -175,6 +176,7 @@ Future<void> runQueuedCompletion(
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: toolIds,
+    terminalId: terminalId,
     admitted: admittedToolServers,
   );
   requireActiveOwner();
@@ -485,6 +487,7 @@ Future<void> runHeadlessCompletion(
     api: api,
     admitted: chatSettings?.baseline != null,
     toolIds: toolIds,
+    terminalId: terminalId,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = turnUserSettings.systemPrompt;
@@ -554,6 +557,7 @@ Future<void> runHeadlessCompletion(
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: toolIds,
+    terminalId: terminalId,
     admitted: admittedToolServers,
   );
   requireCurrentOwner();

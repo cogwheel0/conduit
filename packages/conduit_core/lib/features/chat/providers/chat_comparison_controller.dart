@@ -785,6 +785,7 @@ Future<void> runComparisonCompletion(
     api: api,
     admitted: chatSettings?.baseline != null,
     toolIds: toolIds,
+    terminalId: terminalId,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = turnUserSettings.systemPrompt;
@@ -892,6 +893,7 @@ Future<void> runComparisonCompletion(
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: toolIds,
+    terminalId: terminalId,
     admitted: admittedToolServers,
   );
   requireOwner();

@@ -187,8 +187,8 @@ final class _TurnUserSettings {
   /// seen through [api], or [admitted] with the turn) the turn waits for
   /// [first] no longer than [_kAdmissionSettingsTimeout] and goes out with
   /// that copy. Without one it waits for [first] to end, but not for the
-  /// second read; [settled] does. Only a turn whose [toolIds] name a personal
-  /// tool server waits for both: the settings hold it.
+  /// second read; [settled] does. Only a turn whose [toolIds] or [terminalId]
+  /// name a personal connection waits for both: the settings hold it.
   static Future<_TurnUserSettings> read(
     dynamic ref, {
     required Object session,
@@ -196,14 +196,16 @@ final class _TurnUserSettings {
     Object? api,
     bool admitted = false,
     Iterable<String> toolIds = const <String>[],
+    String? terminalId,
   }) async {
-    final needsPersonalTools =
-        _namesPersonalToolServer(toolIds) && _personalConnectionsAvailable(ref);
+    final needsPersonalConnection =
+        _namesPersonalConnection(toolIds, terminalId) &&
+        _personalConnectionsAvailable(ref);
     final ownerKey = openWebUiSettingsOwnerKey(ref, api);
     final turn = _TurnUserSettings._(_lastSeenOpenWebUiSettings(ref, ownerKey));
     final reading = Future.sync(first);
     turn.settled = turn._follow(ref, session, reading, ownerKey);
-    if (needsPersonalTools) {
+    if (needsPersonalConnection) {
       await turn.settled;
     } else {
       final ended = reading.then<void>((_) {}, onError: (Object _) {});
@@ -589,8 +591,11 @@ bool _isDirectServerToolSelection(String id) {
       id.startsWith(kDirectMcpToolIdPrefix);
 }
 
-bool _namesPersonalToolServer(Iterable<String> toolIds) =>
-    toolIds.any((id) => id.startsWith(kDirectServerSelectionPrefix));
+/// Whether a turn picked a tool server or a terminal of the account's own. A
+/// terminal of theirs is picked by its address, the server's by an id.
+bool _namesPersonalConnection(Iterable<String> toolIds, String? terminalId) =>
+    toolIds.any((id) => id.startsWith(kDirectServerSelectionPrefix)) ||
+    (terminalId?.contains('://') ?? false);
 
 List<String> _extractToolIdsForApi(Iterable<String> selectedToolIds) {
   return selectedToolIds
@@ -694,7 +699,7 @@ bool _personalConnectionsAvailable(dynamic ref) =>
 /// The personal tool servers and terminals a request carries; null for none,
 /// and when they could not be put together.
 ///
-/// Throws [ChatSettingsUnread] when [selectedToolIds] name a personal tool server
+/// Throws [ChatSettingsUnread] when [selectedToolIds] or [terminalId] name one
 /// and [userSettings] could not be read: nothing says it was removed, and the
 /// answer would come without it.
 Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest({
@@ -702,6 +707,7 @@ Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest({
   required dynamic api,
   required Map<String, dynamic>? userSettings,
   required List<String> selectedToolIds,
+  required String? terminalId,
   void Function(List<String> unresolvedIds)? onUnresolvedSelections,
   List<PersonalToolAdmission>? admitted,
 }) async {
@@ -710,7 +716,7 @@ Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest({
     // hold the request up.
     if (!_personalConnectionsAvailable(ref)) return null;
     if (userSettings == null) {
-      if (!_namesPersonalToolServer(selectedToolIds)) return null;
+      if (!_namesPersonalConnection(selectedToolIds, terminalId)) return null;
       throw ChatSettingsUnread();
     }
     final configuredToolServers = _extractConfiguredToolServers(userSettings);

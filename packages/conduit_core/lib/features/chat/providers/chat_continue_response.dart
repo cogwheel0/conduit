@@ -127,6 +127,10 @@ Future<void> continueOpenWebUiAnswer(
     first: () => api.getUserSettings(),
     api: api,
     toolIds: ref.read(selectedToolIdsProvider) as List<String>,
+    terminalId: terminalIdForModelRequest(
+      model,
+      selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+    ),
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = turnUserSettings.systemPrompt;
@@ -172,6 +176,7 @@ Future<void> continueOpenWebUiAnswer(
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: selectedToolIds,
+    terminalId: terminalIdForApi,
     admitted: admittedToolServers,
   );
   requireOwner();

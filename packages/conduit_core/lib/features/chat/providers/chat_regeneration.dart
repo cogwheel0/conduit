@@ -1307,6 +1307,7 @@ Future<void> regenerateMessage(
       first: () => api!.getUserSettings(),
       api: api,
       toolIds: ref.read(selectedToolIdsProvider) as List<String>,
+      terminalId: ref.read(selectedTerminalIdProvider) as String?,
     );
     final userSettingsData = turnUserSettings.values;
     final userSystemPrompt = turnUserSettings.systemPrompt;
@@ -1326,8 +1327,10 @@ Future<void> regenerateMessage(
     // Include selected tool ids so provider-native tool calling is triggered
     final selectedToolIds = ref.read(selectedToolIdsProvider);
     final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
-    final selectedTerminalId = ref.read(selectedTerminalIdProvider);
-    // Include selected filter ids (toggle filters enabled by user)
+    final terminalIdForApi = terminalIdForModelRequest(
+      selectedModel,
+      selectedTerminalId: ref.read(selectedTerminalIdProvider),
+    );
     final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
     // Get conversation history for context, skipping archived variants that are
     // kept locally only for the version switcher.
@@ -1535,6 +1538,7 @@ Future<void> regenerateMessage(
       api: api,
       userSettings: userSettingsData,
       selectedToolIds: selectedToolIds,
+      terminalId: terminalIdForApi,
       onUnresolvedSelections: (ids) =>
           _clearUnresolvedPersonalToolSelections(ref, ids),
       admitted: admittedToolServers,
@@ -1546,10 +1550,6 @@ Future<void> regenerateMessage(
       );
       return;
     }
-    final terminalIdForApi = terminalIdForModelRequest(
-      selectedModel,
-      selectedTerminalId: selectedTerminalId,
-    );
     final codeInterpreterEnabled =
         codeInterpreterAtRegenerationStart && terminalIdForApi == null;
 

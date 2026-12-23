@@ -199,7 +199,11 @@ final _turns =
       ({
         String name,
         List<ChatMessage> messages,
-        Future<void> Function(ProviderContainer container, List<String> tools)
+        Future<void> Function(
+          ProviderContainer container,
+          List<String> tools, {
+          String? terminal,
+        })
         run,
         Map<String, bool> tasks,
         // Whether a refusal is said on the answer, not only to the caller.
@@ -209,12 +213,13 @@ final _turns =
       (
         name: 'a queued answer',
         messages: _waiting,
-        run: (container, tools) => runQueuedCompletion(
+        run: (container, tools, {terminal}) => runQueuedCompletion(
           container,
           chatId: _chatId,
           assistantMessageId: _answerId,
           model: 'model-1',
           toolIds: tools,
+          terminalId: terminal,
         ),
         tasks: _allOn,
         onAnswer: false,
@@ -222,7 +227,7 @@ final _turns =
       (
         name: 'an answer in a chat that is not open',
         messages: _waiting,
-        run: (container, tools) => runHeadlessCompletion(
+        run: (container, tools, {terminal}) => runHeadlessCompletion(
           container,
           chatId: _chatId,
           assistantMessageId: _answerId,
@@ -230,6 +235,7 @@ final _turns =
           conversation: _chat(_waiting),
           model: 'model-1',
           toolIds: tools,
+          terminalId: terminal,
         ),
         tasks: _allOn,
         onAnswer: false,
@@ -237,7 +243,7 @@ final _turns =
       (
         name: 'a comparison',
         messages: _waiting,
-        run: (container, tools) => runComparisonCompletion(
+        run: (container, tools, {terminal}) => runComparisonCompletion(
           container,
           chatId: _chatId,
           group: const ComparisonGroupSnapshot(
@@ -259,6 +265,7 @@ final _turns =
           conversation: _chat(_waiting),
           live: false,
           toolIds: tools,
+          terminalId: terminal,
           recoveryAttempts: 1,
           recoveryDelay: Duration.zero,
         ),
@@ -268,7 +275,7 @@ final _turns =
       (
         name: 'Regenerate',
         messages: _finished,
-        run: (container, tools) =>
+        run: (container, tools, {terminal}) =>
             container.read(regenerateLastMessageProvider)(),
         tasks: _allOn,
         onAnswer: true,
@@ -276,7 +283,7 @@ final _turns =
       (
         name: 'Continue',
         messages: _finished,
-        run: (container, tools) =>
+        run: (container, tools, {terminal}) =>
             continueOpenWebUiAnswer(container, _answerId),
         tasks: const {'follow_up_generation': true},
         onAnswer: false,
@@ -284,7 +291,7 @@ final _turns =
       (
         name: 'a message sent in the open chat',
         messages: _finished,
-        run: (container, tools) =>
+        run: (container, tools, {terminal}) =>
             sendMessageWithContainer(container, 'And?', null, tools),
         tasks: const {'follow_up_generation': true},
         onAnswer: true,
@@ -293,6 +300,9 @@ final _turns =
 
 /// A tool server of the account's own, picked in the composer.
 const _picked = ['direct_server:weather'];
+
+/// A terminal of the account's own, picked by its address.
+const _terminal = 'https://terminal.example';
 final _withTool = {
   'ui': {
     'toolServers': [
@@ -336,8 +346,9 @@ void main() {
   /// The app with [messages] open, on [server].
   Future<ProviderContainer> open(
     List<ChatMessage> messages,
-    _Server server,
-  ) async {
+    _Server server, {
+    String? terminal,
+  }) async {
     final api = ApiService(
       serverConfig: _server,
       workerManager: WorkerManager(),
@@ -369,7 +380,7 @@ void main() {
         socketServiceProvider.overrideWithValue(_Socket()),
         locationServiceProvider.overrideWithValue(_Location()),
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
-        selectedTerminalIdProvider.overrideWithValue(null),
+        selectedTerminalIdProvider.overrideWithValue(terminal),
         syncEngineProvider.overrideWith(_Quiet.new),
       ],
     );
@@ -386,7 +397,11 @@ void main() {
     ({
       String name,
       List<ChatMessage> messages,
-      Future<void> Function(ProviderContainer container, List<String> tools)
+      Future<void> Function(
+        ProviderContainer container,
+        List<String> tools, {
+        String? terminal,
+      })
       run,
       Map<String, bool> tasks,
       bool onAnswer,
@@ -451,28 +466,37 @@ void main() {
         check(tasks).isA<Map<String, dynamic>>().deepEquals(turn.tasks);
       });
 
-      test('keeps a personal tool and does not go out without it', () async {
-        final server = _Server([_unreachable, _unreachable]);
-        final container = await open(turn.messages, server);
-        container.read(selectedToolIdsProvider.notifier).set(_picked);
+      for (final (what, tools, terminal) in [
+        ('tool', _picked, null),
+        ('terminal', const <String>[], _terminal),
+      ]) {
+        test('keeps a personal $what and does not go out without it', () async {
+          final server = _Server([_unreachable, _unreachable]);
+          final container = await open(
+            turn.messages,
+            server,
+            terminal: terminal,
+          );
+          container.read(selectedToolIdsProvider.notifier).set(tools);
 
-        Object? refusal;
-        try {
-          await turn.run(container, _picked);
-        } catch (error) {
-          refusal = error;
-        }
+          Object? refusal;
+          try {
+            await turn.run(container, tools, terminal: terminal);
+          } catch (error) {
+            refusal = error;
+          }
 
-        check(container.read(selectedToolIdsProvider)).deepEquals(_picked);
-        check(container.read(personalSelectionNoticeProvider)).isEmpty();
-        check(server.completions).isEmpty();
-        check(container.read(chatMessagesProvider).last.error?.content)
-            .equals(turn.onAnswer ? kSettingsUnreadMessage : null);
-        if (refusal != null || !turn.onAnswer) {
-          check(chatErrorContentForException(refusal!))
-              .equals(kSettingsUnreadMessage);
-        }
-      });
+          check(container.read(selectedToolIdsProvider)).deepEquals(tools);
+          check(container.read(personalSelectionNoticeProvider)).isEmpty();
+          check(server.completions).isEmpty();
+          check(container.read(chatMessagesProvider).last.error?.content)
+              .equals(turn.onAnswer ? kSettingsUnreadMessage : null);
+          if (refusal != null || !turn.onAnswer) {
+            check(chatErrorContentForException(refusal!))
+                .equals(kSettingsUnreadMessage);
+          }
+        });
+      }
 
       test('waits for the second read with a personal tool', () async {
         final read = Completer<Object?>();
@@ -542,9 +566,10 @@ void main() {
     });
   }
 
-  for (final (what, copy, tools) in [
-    ('nothing seen of them yet', false, const <String>[]),
-    ('a personal tool', true, _picked),
+  for (final (what, copy, tools, terminal) in [
+    ('nothing seen of them yet', false, const <String>[], null),
+    ('a personal tool', true, _picked, null),
+    ('a personal terminal', true, const <String>[], _terminal),
   ]) {
     test('a turn with $what waits for the settings', () {
       onFakeTime(() async {
@@ -553,7 +578,7 @@ void main() {
         final container = await open(_turns.first.messages, server);
         if (copy) seen(container);
 
-        _turns.first.run(container, tools).ignore();
+        _turns.first.run(container, tools, terminal: terminal).ignore();
         await seconds(20);
         check(server.completions).isEmpty();
 
@@ -586,6 +611,17 @@ void main() {
           .isA<Map<String, dynamic>>()['content']
           .equals('As admitted.');
     });
+  });
+
+  test("a terminal of the server's own does not need the settings", () async {
+    final server = _Server([_unreachable, _unreachable]);
+    final container = await open(_waiting, server, terminal: 'terminal-1');
+
+    await Future.any([
+      server.asked.future,
+      _turns.first.run(container, const [], terminal: 'terminal-1'),
+    ]);
+    check(server.completions).length.equals(1);
   });
 
   // One reader decides these for every turn.
