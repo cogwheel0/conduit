@@ -9,11 +9,16 @@ part of 'turns_service.dart';
 /// chat, that chat and the model it used then. It may go on in that chat
 /// though the app leaves it, never under another account.
 final class TurnAsked {
-  TurnAsked._(this.account, this._chat, this._modelOnceLeft);
+  TurnAsked._(this.account, this._chat, this._modelOnceLeft, this._wanted);
 
   final AccountScope account;
+  final bool Function()? _wanted;
   final Conversation? _chat;
   final FutureOr<Model?> Function()? _modelOnceLeft;
+
+  /// Whether it still is: a call may end while its model is looked up, and
+  /// then changes nothing in the chat.
+  bool get isWanted => _wanted?.call() ?? true;
 
   /// Whether it is for the app's open chat, whose model the app decides.
   bool get inAppChat => _chat != null;
@@ -72,13 +77,15 @@ extension OpenChatSend on TurnsService {
     return _container.read(activeConversationProvider);
   }
 
-  /// What a turn or a call in [chatId] (null: a new chat) is asked for with.
-  TurnAsked ask(String? chatId) {
+  /// What a turn or a call in [chatId] (null: a new chat) is asked for with,
+  /// and whether it is still [wanted].
+  TurnAsked ask(String? chatId, {bool Function()? wanted}) {
     final chat = _openIfNamed(chatId);
     return TurnAsked._(
       AccountScope.capture(_container),
       chat,
       chat == null ? null : chatModelOnceLeft(_container, chat),
+      wanted,
     );
   }
 
@@ -92,12 +99,20 @@ extension OpenChatSend on TurnsService {
   }) async {
     try {
       try {
-        return await chatTurnModel(_container, chat);
+        return await chatTurnModel(
+          _container,
+          chat,
+          wanted: () => asked.isWanted,
+        );
       } on ChatBackendNotReadyException {
         // The Hermes connection the chat's session is on may still offer it:
         // the switch to it is offered before the turn is refused.
         await prepareChatTurnBackend(_container);
-        return await chatTurnModel(_container, chat);
+        return await chatTurnModel(
+          _container,
+          chat,
+          wanted: () => asked.isWanted,
+        );
       }
     } on ChatBackendNotReadyException catch (error) {
       throw backendRefusal(error.reason, model: chat.model ?? '');

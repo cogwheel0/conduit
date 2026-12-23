@@ -1225,9 +1225,7 @@ impl ComposerStore {
             || (self.list_answered()
                 && (self.mention.is_some()
                     || self.selected_model().is_some()
-                    || (self.keeps_own_model()
-                        && self.compare_with.is_empty()
-                        && self.models.as_ref().is_some_and(|l| !l.models.is_empty()))))
+                    || (self.keeps_own_model() && self.compare_with.is_empty())))
     }
 
     /// Whether the list shown is the open chat's own, from this daemon
@@ -7174,9 +7172,8 @@ mod tests {
         });
     }
 
-    /// The composer sends only once the open chat's own list answered with
-    /// a model to name: not while it is out, not after it failed (until a
-    /// later read answers), and not when it names none.
+    /// The composer sends only once the open chat's own list answered: not
+    /// while it is out, not after it failed (until a later read answers).
     #[gpui_kit::test]
     fn no_send_without_a_model_shown(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
@@ -7235,11 +7232,15 @@ mod tests {
         store2.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
         store2.read_with(cx, |s, _| assert!(s.can_name_model()));
-        // A list that names no model.
+        // A list that names no model: the chat sends naming none, and the
+        // daemon says why it cannot go.
         daemon2.returns::<methods::ModelsList>(ModelList::default());
         store2.update(cx, |s, cx| s.refresh_models(cx));
         cx.run_until_parked();
-        store2.read_with(cx, |s, _| assert!(!s.can_name_model()));
+        store2.read_with(cx, |s, _| {
+            assert_eq!(s.selected_model(), None);
+            assert!(s.can_name_model())
+        });
     }
 
     /// A pick in chat A whose answer is held while the models are read again

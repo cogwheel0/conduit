@@ -3,39 +3,30 @@ import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 /// Why a turn has no model to run with, or its backend cannot take it, as the
-/// windows and pages are told. A `model` with no reason beside it says that
-/// [model] is gone.
-RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) =>
-    switch (reason) {
-      ChatBackendNotReady.hermesNotConfigured ||
-      ChatBackendNotReady.hermesTurnedOff => const RpcError(
-        code: ConduitErrorCodes.unauthenticated,
-        args: <String, String>{'backend': 'hermes'},
-        debugMessage: 'Hermes is not configured',
-      ),
-      ChatBackendNotReady.hermesAwaitsSignIn => const RpcError(
-        code: ConduitErrorCodes.unauthenticated,
-        args: <String, String>{'backend': 'hermes'},
-        debugMessage: 'sign in to Hermes first',
-      ),
-      ChatBackendNotReady.libreChatSignedOut => const RpcError(
-        code: ConduitErrorCodes.unauthenticated,
-        args: <String, String>{'backend': 'libreChat'},
-        debugMessage: 'sign in to LibreChat first',
-      ),
-      ChatBackendNotReady.openWebUiSignedOut => const RpcError(
-        code: ConduitErrorCodes.unauthenticated,
-        debugMessage: 'sign in before sending a turn',
-      ),
-      ChatBackendNotReady.modelUnavailable => RpcError(
-        code: ConduitErrorCodes.notFound,
-        args: <String, String>{'model': model},
-        debugMessage: 'that model is not available',
-      ),
-      ChatBackendNotReady.modelsUnread => const RpcError(
-        code: ConduitErrorCodes.serverError,
-        retryable: true,
-        args: <String, String>{'reason': 'modelsUnread'},
-        debugMessage: 'the models of this chat could not be read',
-      ),
-    };
+/// windows and pages are told: by [reason]'s name. A `model` with no reason
+/// beside it says that [model] is gone.
+RpcError backendRefusal(ChatBackendNotReady reason, {required String model}) {
+  RpcError notReady(String backend) => RpcError(
+    code: ConduitErrorCodes.unauthenticated,
+    args: <String, String>{'backend': backend, 'reason': reason.name},
+    debugMessage: 'the backend cannot take a turn: ${reason.name}',
+  );
+  return switch (reason) {
+    ChatBackendNotReady.hermesNotConfigured ||
+    ChatBackendNotReady.hermesTurnedOff ||
+    ChatBackendNotReady.hermesAwaitsSignIn => notReady('hermes'),
+    ChatBackendNotReady.libreChatSignedOut => notReady('libreChat'),
+    ChatBackendNotReady.openWebUiSignedOut => notReady('openWebUi'),
+    ChatBackendNotReady.modelUnavailable => RpcError(
+      code: ConduitErrorCodes.notFound,
+      args: <String, String>{'model': model},
+      debugMessage: 'that model is not available',
+    ),
+    ChatBackendNotReady.modelsUnread => RpcError(
+      code: ConduitErrorCodes.serverError,
+      retryable: true,
+      args: <String, String>{'reason': reason.name},
+      debugMessage: 'the models of this chat could not be read',
+    ),
+  };
+}

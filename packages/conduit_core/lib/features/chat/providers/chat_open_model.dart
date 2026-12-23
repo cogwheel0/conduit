@@ -377,10 +377,13 @@ void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
 /// [ChatBackendNotReadyException] when it may not send, or its model could
 /// not be found out. A future only when there was something to wait for.
 /// [askedAs] is who asked, where that was before a wait of the caller's own.
+/// Once it is no longer [wanted] it throws as for a chat that was left, and
+/// the selection stays as it is.
 FutureOr<Model?> chatTurnModel(
   dynamic ref,
   Conversation? chat, {
   ChatMutationOwnerToken? askedAs,
+  bool Function()? wanted,
 }) {
   final owner = askedAs ?? captureChatMutationOwner(ref, chat);
   final ChatModelRead read = ref.read;
@@ -389,6 +392,9 @@ FutureOr<Model?> chatTurnModel(
     chat,
     () {
       _requireChatStillOpen(ref, owner);
+      if (!(wanted?.call() ?? true)) {
+        throw ChatSendNotSent('No longer wanted.');
+      }
       return chatModelNow(read, chat);
     },
     (model) {

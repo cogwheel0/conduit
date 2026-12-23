@@ -427,7 +427,7 @@ void main() {
       false,
       true,
       ConduitErrorCodes.unauthenticated,
-      {'backend': 'libreChat'},
+      {'backend': 'libreChat', 'reason': 'libreChatSignedOut'},
     ),
   ]) {
     test('a LibreChat chat whose model is not listed, with no default to '
@@ -596,7 +596,11 @@ void main() {
                 : ConduitErrorCodes.unauthenticated,
           )
           ..has((e) => e.args, 'args')
-              .deepEquals({if (signedIn) 'model': 'retired'}),
+              .deepEquals(
+                signedIn
+                    ? {'model': 'retired'}
+                    : {'backend': 'openWebUi', 'reason': 'openWebUiSignedOut'},
+              ),
       );
     });
   }
@@ -722,7 +726,10 @@ void main() {
     await check(models.modelFor('chat')).throws<RpcError>(
       (it) => it
         ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unauthenticated)
-        ..has((e) => e.args, 'args').deepEquals({'backend': 'hermes'}),
+        ..has((e) => e.args, 'args').deepEquals({
+          'backend': 'hermes',
+          'reason': 'hermesTurnedOff',
+        }),
     );
   });
 

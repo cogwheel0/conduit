@@ -103,7 +103,9 @@ final class CallsService {
       );
     }
     // Whose call it is, and in which chat, before the first wait.
-    final asked = _turns.ask(request.chatId);
+    late final int call;
+    bool wanted() => _call == call && _state.phase == CallPhase.starting;
+    final asked = _turns.ask(request.chatId, wanted: wanted);
     // The call owns the speaker: a reading stops.
     try {
       await _speech?.stop();
@@ -114,7 +116,7 @@ final class CallsService {
         data: {'error': error.toString()},
       );
     }
-    final call = ++_call;
+    call = ++_call;
     _publish(
       CallState(
         phase: CallPhase.starting,
@@ -123,7 +125,6 @@ final class CallsService {
         startedAtMs: DateTime.now().millisecondsSinceEpoch,
       ),
     );
-    bool wanted() => _call == call && _state.phase == CallPhase.starting;
     final CallScopeHold hold;
     try {
       asked.account.require('the call\'s model is looked up');
@@ -134,7 +135,6 @@ final class CallsService {
         chatId: request.chatId,
         model: model,
         asked: asked,
-        wanted: wanted,
         folderId: request.folderId,
         temporary: request.temporary,
       );

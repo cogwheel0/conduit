@@ -323,3 +323,70 @@ fn a_turn_refused_for_a_gone_model_says_so(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(said(vcx), vec![l10n.chat_backend_model_unavailable()]);
 }
+
+/// A backend that cannot take the turn is named with what to do, for a send
+/// and for a Regenerate.
+#[gpui_kit::test]
+fn a_turn_refused_for_its_backend_says_what_to_do(cx: &mut TestAppContext) {
+    let l10n = crate::l10n::L10n::new("en");
+    let (daemon, stores, pane, vcx) = bench(cx);
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    let said = |vcx: &mut gpui_kit::VisualTestContext| {
+        stores.toasts.update(vcx, |t, _| {
+            t.toasts.drain(..).map(|t| t.message).collect::<Vec<_>>()
+        })
+    };
+    for (reason, words) in [
+        (
+            "openWebUiSignedOut",
+            l10n.chat_backend_sign_in_required("Open WebUI"),
+        ),
+        (
+            "libreChatSignedOut",
+            l10n.chat_backend_sign_in_required("LibreChat"),
+        ),
+        (
+            "hermesAwaitsSignIn",
+            l10n.chat_backend_sign_in_required("Hermes"),
+        ),
+        ("hermesNotConfigured", l10n.chat_backend_hermes_not_set_up()),
+        ("hermesTurnedOff", l10n.chat_backend_hermes_turned_off()),
+    ] {
+        let refused = move || refusal("auth.unauthenticated", &[("reason", reason)]);
+        daemon.on::<methods::TurnsSend>(move |_| Err(refused()));
+        said(vcx);
+        pane.update_in(vcx, |p, window, cx| {
+            p.send_text("Compare the routes".into(), vec![], window, cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(said(vcx), vec![words.clone()], "{reason}");
+        let chat = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+        chat.update(vcx, |s, cx| {
+            s.failed(crate::stores::chat::ChatAction::Regenerate, &refused(), cx)
+        });
+        vcx.run_until_parked();
+        assert_eq!(said(vcx), vec![words], "{reason}");
+    }
+}
+
+/// With no model left at all, a chat still sends naming none, and the refusal
+/// is said: the composer never stays silent.
+#[gpui_kit::test]
+fn a_chat_with_no_models_left_says_that_its_model_is_gone(cx: &mut TestAppContext) {
+    let l10n = crate::l10n::L10n::new("en");
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ModelsList>(conduit_protocol::ModelList::default());
+    daemon.on::<methods::TurnsSend>(|_| Err(refusal("resource.notFound", &[("model", "retired")])));
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    stores.toasts.update(vcx, |t, _| t.toasts.clear());
+    pane.update_in(vcx, |p, window, cx| {
+        p.send_text("Compare the routes".into(), vec![], window, cx)
+    });
+    vcx.run_until_parked();
+    let said = stores.toasts.update(vcx, |t, _| {
+        t.toasts.drain(..).map(|t| t.message).collect::<Vec<_>>()
+    });
+    assert_eq!(said, vec![l10n.chat_backend_model_unavailable()]);
+}

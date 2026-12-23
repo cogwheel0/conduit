@@ -863,14 +863,18 @@ void main() {
   for (final loading in [false, true]) {
     test('a turn asked for in a chat whose coding agent was left does not go '
         'back to the agent once the app leaves the chat'
-        '${loading ? ', though the default was still loading' : ''}', () async {
+        '${loading ? ', though the default is being restored' : ''}', () async {
       const agent = 'agent:north:codex:gpt';
-      final fallback = Completer<Model?>();
-      if (!loading) fallback.complete(_accountDefault);
+      final restored = Completer<Model?>();
+      var reads = 0;
       final app = await start(
         signedIn: true,
         overrides: [
-          defaultModelProvider.overrideWith((ref) => fallback.future),
+          defaultModelProvider.overrideWith(
+            (ref) => reads++ == 0
+                ? Future.value(_accountDefault)
+                : restored.future,
+          ),
         ],
       );
       app.discovery.list(const []);
@@ -879,13 +883,17 @@ void main() {
       open(app, chat);
       agentTerminalLeft(app.container.read);
       await pumpEventQueue();
+      if (loading) {
+        unawaited(restoreDefaultModel(app.container));
+        check(app.container.read(defaultModelProvider).isLoading).isTrue();
+      }
       final model = chatModelOnceLeft(app.container, chat);
       open(app, _chat(null, id: 'other'));
       // Its terminal selected again, for the other chat, brings nothing back.
       app.container.read(selectedTerminalIdProvider.notifier).set('north');
       await pumpEventQueue();
       final answer = Future.sync(model);
-      if (loading) fallback.complete(_accountDefault);
+      restored.complete(_accountDefault);
       check((await answer)?.id).equals(_accountDefault.id);
     });
   }

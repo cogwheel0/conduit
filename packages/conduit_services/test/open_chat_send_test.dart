@@ -544,34 +544,39 @@ void main() {
     });
   }
 
-  test('a call ended while its model is looked up leaves the chat\'s model '
-      'as it is', () async {
-    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
-    final app = runtime.container;
-    final models = await readSettled(app, modelsProvider.future);
-    app
-        .read(selectedModelProvider.notifier)
-        .set(models.firstWhere((m) => m.id == 'harbor-model'));
-    final calls = CallsService(
-      app,
-      events: events,
-      turns: turns,
-      ports: runtime.calls,
-    );
-    addTearDown(calls.dispose);
-    // A model past the list is asked of the server, which holds its answer.
-    final list = owui.holdModels = Completer<void>();
-    owui.modelsAsked = Completer<void>();
-    final starting = calls.start(
-      CallStart(chatId: chatId, model: 'hidden-model'),
-    );
-    await owui.modelsAsked.future;
-    expect(calls.get().phase, CallPhase.starting);
-    await calls.end();
-    list.complete();
-    expect((await starting).phase, CallPhase.ended);
-    expect(app.read(selectedModelProvider)?.id, 'harbor-model');
-  });
+  for (final named in [true, false]) {
+    test('a call ended while its model is looked up leaves the chat\'s model '
+        'as it is, ${named ? 'one it named' : 'the chat\'s own'}', () async {
+      final chatId = await glazeChatOpenInApp(
+        savedModels: [named ? 'harbor-model' : 'hidden-model'],
+      );
+      final app = runtime.container;
+      final models = await readSettled(app, modelsProvider.future);
+      app
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'harbor-model'));
+      final calls = CallsService(
+        app,
+        events: events,
+        turns: turns,
+        ports: runtime.calls,
+      );
+      addTearDown(calls.dispose);
+      // A model past the list is asked of the server, which holds its answer.
+      final list = owui.holdModels = Completer<void>();
+      owui.modelsAsked = Completer<void>();
+      owui.models = const ['harbor-model', 'kiln-model', 'hidden-model'];
+      final starting = calls.start(
+        CallStart(chatId: chatId, model: named ? 'hidden-model' : null),
+      );
+      await owui.modelsAsked.future;
+      expect(calls.get().phase, CallPhase.starting);
+      await calls.end();
+      list.complete();
+      expect((await starting).phase, CallPhase.ended);
+      expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+    });
+  }
 
   test('a comparison in a window\'s chat whose own model is gone runs on the '
       'models chosen for it', () async {

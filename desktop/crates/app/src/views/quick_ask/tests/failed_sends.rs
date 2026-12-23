@@ -154,23 +154,3 @@ fn a_send_refused_for_a_file_marks_its_chip(cx: &mut TestAppContext) {
         });
     }
 }
-
-/// The chat's model is gone: the footer says so in the phone's words.
-#[gpui_kit::test]
-fn a_send_refused_for_a_gone_model_says_so(cx: &mut TestAppContext) {
-    let (daemon, _stores, view, vcx, _temp) = bench(cx);
-    daemon.on::<methods::TurnsSend>(|_| {
-        let mut e = conduit_daemon::RpcError::new(conduit_protocol::ErrorCode::NotFound);
-        e.args.insert("model".into(), "retired".into());
-        Err(e)
-    });
-    view.update_in(vcx, |v, window, cx| {
-        v.send_text("Count the herons".into(), vec![], window, cx)
-    });
-    vcx.run_until_parked();
-    view.read_with(vcx, |v, cx| {
-        let words = crate::l10n::L10n::new("en").chat_backend_model_unavailable();
-        assert_eq!(v.notice, Some(words));
-        assert_eq!(v.composer.read(cx).text(cx), "Count the herons");
-    });
-}
