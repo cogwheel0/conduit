@@ -177,10 +177,10 @@ jobs:
   # On main the packaging jobs (the bundle, the installers, their notices,
   # feeds and install smokes) run every two hours instead of at every merge:
   # together they hold machines for two hours, and the next merge cancelled
-  # most of them half done. They run only when something that goes into a
-  # package changed since the last rehearsal that passed, which leaves an
-  # artifact (`rehearsal`). One that failed leaves none, so the next one
-  # covers its commits again, and main stays red until one passes.
+  # most of them half done. They run only when something the packages can
+  # depend on changed since the last rehearsal that passed, which leaves an
+  # artifact for a week (`rehearsal`). One that failed leaves none, so the
+  # next one covers its commits again, and main stays red until one passes.
   rehearsal-due:
     name: Rehearsal due
     runs-on: ubuntu-latest
@@ -206,25 +206,21 @@ jobs:
         shell: bash
         run: |
           # Only main's own runs count: a pull request can upload any name.
-          since="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=desktop-rehearsal-passed&per_page=100" --jq '
-            [.artifacts[] | select(.expired | not) | select(
-              .workflow_run.head_branch == "main" and
-              .workflow_run.head_repository_id == .workflow_run.repository_id
-            )] | sort_by(.created_at) | last | .workflow_run.head_sha // empty')"
-          # What the packages are built from, and what builds them.
+          # One page holds a week of them, which is how long they are kept.
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=desktop-rehearsal-passed&per_page=100" --jq '
+            .artifacts[] | select(.expired | not) | .workflow_run |
+            select(.head_branch == "main" and .head_repository_id == .repository_id) | .head_sha')"
+          # The passed commit nearest to this one, whichever run ended last.
+          since="$(git log --format=%H | grep -m1 -Fxf <(echo "$passed") || true)"
+          # Everything counts but what no package, script or smoke test reads,
+          # so a new file is never forgotten.
           paths=(
-            desktop lib/l10n assets/model_logos assets/computer
-            assets/chartjs.min.js apps/daemon native/tailscale packages
-            third_party .gitmodules pubspec.yaml pubspec.lock LICENSE
-            .github/workflows/desktop.yml .github/workflows/release-desktop.yml
-            .github/actions
-            ':(exclude,glob)packages/*/test/**' ':(exclude)apps/daemon/test'
+            . ':(exclude,glob)*.md'
+            ':(exclude)'{android,docs,ios,push,relay,server-plugins,test}
+            ':(exclude)'lib/{core,features,platform,shared,main.dart}
           )
-          if [ -n "$since" ] && git merge-base --is-ancestor "$since" HEAD; then
+          [ -z "$since" ] ||
             commits="$(git log --first-parent --no-renames --format='- %h %s' "$since..HEAD" -- "${paths[@]}")"
-          else
-            since=""
-          fi
           due=true
           if [ -z "$since" ]; then
             echo "No earlier rehearsal to compare with: it runs." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -581,7 +577,7 @@ jobs:
   bundle:
     name: Release bundle (rehearsal, ad hoc) + smoke
     needs: [changes, rehearsal-due]
-    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.bundle != 'false') && needs.rehearsal-due.outputs.due != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.bundle != 'false') && (github.event_name != 'schedule' || needs.rehearsal-due.outputs.due == 'true') }}
     runs-on: ${{ vars.DESKTOP_MACOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 120
     steps:
@@ -694,7 +690,7 @@ jobs:
   notices:
     name: Third-party notices (Windows, Linux)
     needs: [changes, rehearsal-due]
-    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false') && needs.rehearsal-due.outputs.due != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false') && (github.event_name != 'schedule' || needs.rehearsal-due.outputs.due == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -759,7 +755,7 @@ jobs:
   update-feeds:
     name: Update feeds (rehearsal)
     needs: [changes, rehearsal-due]
-    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false') && needs.rehearsal-due.outputs.due != 'false' }}
+    if: ${{ !cancelled() && github.event_name != 'push' && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false') && (github.event_name != 'schedule' || needs.rehearsal-due.outputs.due == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -1109,7 +1105,7 @@ jobs:
   rehearsal:
     name: Rehearsal result
     needs: [rehearsal-due, bundle, notices, update-feeds, package-linux, install-linux, package-windows, install-windows]
-    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.rehearsal-due.outputs.due != 'false' }}
+    if: ${{ !cancelled() && needs.rehearsal-due.outputs.due == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -1119,10 +1115,11 @@ jobs:
           SINCE: ${{ needs.rehearsal-due.outputs.since }}
         shell: bash
         run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           if [ -n "$SINCE" ]; then
-            range="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$SINCE...$GITHUB_SHA"
+            range="$repo/compare/$SINCE...$GITHUB_SHA"
           else
-            range="everything up to $GITHUB_SHA"
+            range="$repo/commits/$GITHUB_SHA (no earlier pass is known)"
           fi
           failed="$(jq -r 'to_entries | map(select(.value.result != "success") | "\(.key) (\(.value.result))") | join(", ")' <<<"$RESULTS")"
           if [ -z "$failed" ]; then
@@ -1130,7 +1127,7 @@ jobs:
             echo "$GITHUB_SHA" >passed.txt
             exit 0
           fi
-          printf 'Failed: %s\n\nThe commit is in %s ("Rehearsal due" lists them). To try one: push it as a branch, then Run workflow on that branch.\n' "$failed" "$range" >>"$GITHUB_STEP_SUMMARY"
+          printf 'Failed: %s\n\nThe commit is in %s. To try one: push it as a branch, then Run workflow on that branch.\n' "$failed" "$range" >>"$GITHUB_STEP_SUMMARY"
           echo "::error title=Desktop packaging rehearsal failed::$failed. Covers $range"
           exit 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1139,4 +1136,4 @@ jobs:
           path: passed.txt
           if-no-files-found: error
           overwrite: true
-          retention-days: 90
+          retention-days: 7

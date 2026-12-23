@@ -244,9 +244,10 @@ limits hold before a real tag. `desktop.yml`'s bundle job runs the Mac's
 rehearsal every two hours on `main` when the packages changed, and on a
 pull request into `main` that changes the packaging (see
 [BUILDING-DESKTOP.md](BUILDING-DESKTOP.md) for which); a stacked pull
-request skips it unless it has the `full-ci` label. Its Windows and Linux
-package and install-smoke jobs run with it, on a pull request whatever the
-base. A release uses nothing those runs made: it builds every file itself.
+request skips it unless it has the `full-ci` label. The Windows and Linux
+package and install-smoke jobs run with it, and on such a stacked pull
+request without it. A release uses nothing those runs made: it builds every
+file itself.
 
 ## Secrets and variables
 

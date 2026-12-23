@@ -199,8 +199,8 @@ the codegen check, the notices check and the release bundle
 
 Every push to `main` that touches the desktop runs the tests. The packaging
 (the release bundle, the Windows installer, the Linux packages, their
-notices and install smokes) runs on `main` every two hours, if something
-that goes into a package changed since it last passed; a failed one is a
+notices and install smokes) runs on `main` every two hours, if anything the
+packages can depend on changed since it last passed; a failed one is a
 red Desktop run on `main` that names the commits it covers, and is repeated
 until one passes. macOS runners are few, so pull requests run less:
 
@@ -388,11 +388,12 @@ Mac that built it, and Gatekeeper (`spctl`) rejects it anywhere else.
 
 Windows gets a per-user installer (Inno Setup) and Linux a `.deb` and an
 `.rpm` (nfpm), all x64 and unsigned for now. CI builds them as a rehearsal
-when it builds the Mac bundle (`Windows installer (rehearsal)`,
-`Linux packages (rehearsal)`), keeps them as workflow artifacts (never a
-release), and installs them on fresh runners (`Windows install smoke`,
-`Linux install smoke`). Given an update key, Windows updates itself through
-WinSparkle and Linux shows when a newer version exists (see
+when it builds the Mac bundle, and on a stacked pull request that changes
+the packaging, where the Mac bundle is skipped (`Windows installer
+(rehearsal)`, `Linux packages (rehearsal)`), keeps them as workflow
+artifacts (never a release), and installs them on fresh runners (`Windows
+install smoke`, `Linux install smoke`). Given an update key, Windows updates
+itself through WinSparkle and Linux shows when a newer version exists (see
 [Updates on Windows and Linux](#updates-on-windows-and-linux)).
 
 ```powershell
