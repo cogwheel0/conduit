@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 /// The reads of one list the server gives (its models, tools or terminals),
 /// numbered as they start.
@@ -11,11 +12,16 @@ import 'dart:async';
 /// Cache writes run one at a time, in the order they were asked for, and
 /// each only if its read is still the newest when its turn comes.
 ///
+/// A list that keeps what it has when a read fails goes by results instead
+/// ([ListLoad.gotResult]): there a read is superseded only by a later one
+/// that has one.
+///
 /// Riverpod retires a provider build without stopping it. A read made for a
 /// build passes `current`, whether that build is still the provider's own,
 /// and counts as superseded once it is not.
 final class ListLoads {
   int _newest = 0;
+  int _withResult = 0;
   Completer<void> _newestDone = Completer<void>()..complete();
   Completer<void> _nextStart = Completer<void>();
   Future<void> _writes = Future<void>.value();
@@ -64,16 +70,30 @@ final class ListLoad {
 
   /// No read started after this one, and the build it was made for, if
   /// any, is still current.
-  bool get isNewest => _loads._newest == _number && (_current?.call() ?? true);
+  bool get isNewest => _loads._newest == _number && _isCurrent;
+
+  bool get _isCurrent => _current?.call() ?? true;
+
+  /// This read has a result, which supersedes the reads before it.
+  void gotResult() =>
+      _loads._withResult = math.max(_loads._withResult, _number);
+
+  /// A read started after this one has a result, or the build this one was
+  /// made for is no longer current.
+  bool get isSuperseded => _loads._withResult > _number || !_isCurrent;
 
   /// Runs [save] after every cache write asked for before it, if this read
-  /// is still the newest by then.
-  Future<void> write(Future<void> Function() save) {
+  /// is still the newest by then, or, with [unlessSuperseded], if none that
+  /// started later has a result.
+  Future<void> write(
+    Future<void> Function() save, {
+    bool unlessSuperseded = false,
+  }) {
     final loads = _loads;
     loads._pendingWrites++;
     final queued = loads._writes.then<void>((_) async {
       try {
-        if (isNewest) await save();
+        if (unlessSuperseded ? !isSuperseded : isNewest) await save();
       } finally {
         loads._pendingWrites--;
       }

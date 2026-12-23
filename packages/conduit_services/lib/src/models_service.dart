@@ -73,6 +73,7 @@ import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'model_refusals.dart';
 import 'settled.dart';
+import 'tool_sign_in_watch.dart';
 
 part 'models_service_current.dart';
 part 'models_service_summary.dart';
@@ -371,6 +372,7 @@ final class ModelsService {
       }),
       // A Tether device changed what it offers, its models read again.
       _container.listen<int>(tetherDevicesProvider, (_, _) => _announce()),
+      watchToolSignIns(_container, _announce),
     ]);
     List<(String, String)>? last;
     var images = false;

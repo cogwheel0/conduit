@@ -88,6 +88,15 @@ final class _Discovery extends DirectModelDiscoveryController {
   Future<void> refresh() async {}
 }
 
+final _epoch = NotifierProvider<_Epoch, Object>(_Epoch.new);
+
+/// Which account is signed in: another one each time it changes.
+final class _Epoch extends Notifier<Object> {
+  @override
+  Object build() => Object();
+  void change() => state = Object();
+}
+
 /// Answers held until a test gives them, in the order they were asked for.
 final class _Answers<T> {
   final asked = <Completer<T>>[];
@@ -620,5 +629,238 @@ void main() {
           ..every((it) => it.isFalse());
       },
     );
+  });
+
+  group("the tools' read that has a result outlives a later one that fails", () {
+    late _Storage storage;
+    late _HeldToolsService tools;
+    late ProviderContainer container;
+    ToolsList list() => container.read(toolsListProvider.notifier);
+    AsyncValue<List<Tool>> shown() => container.read(toolsListProvider);
+
+    Future<void> open({bool holdCache = false}) async {
+      final workerManager = WorkerManager();
+      addTearDown(workerManager.dispose);
+      tools = _HeldToolsService(_HeldModelsApi(workerManager));
+      storage = _Storage();
+      if (holdCache) storage.toolCacheReads = _Answers<List<Tool>>();
+      container = ProviderContainer(
+        overrides: [
+          isAuthenticatedProvider2.overrideWithValue(true),
+          authTokenProvider3.overrideWithValue('token-1'),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_epoch),
+          ),
+          activeServerProvider.overrideWith((ref) async => _server),
+          apiServiceProvider.overrideWithValue(tools.apiService),
+          optimizedStorageServiceProvider.overrideWithValue(storage),
+          toolsServiceProvider.overrideWithValue(tools),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(activeServerProvider.future);
+      container.listen(toolsListProvider, (_, _) {});
+    }
+
+    void fail(int read) =>
+        tools.reads.asked[read].completeError(StateError('unreachable'));
+    void answer(int read, List<Tool> with_) =>
+        tools.reads.asked[read].complete(with_);
+
+    for (final failsFirst in [true, false]) {
+      final order = failsFirst ? 'after' : 'before';
+
+      // An answer that names a tool, in a chat opened as the app starts.
+      test('the cache, $order the failure', () async {
+        await open(holdCache: true);
+        await storage.toolCacheReads!.askedFor(1);
+        final later = list().refresh();
+        await tools.reads.askedFor(1);
+
+        void readCache() => storage.toolCacheReads!.asked[0].complete(const [
+          _offeredTool,
+        ]);
+        if (failsFirst) {
+          fail(0);
+          await later;
+          readCache();
+        } else {
+          readCache();
+          await pumpEventQueue();
+          // Shown at once: the server may take long to be found missing.
+          check(shown().value).isNotNull().deepEquals([_offeredTool]);
+          fail(0);
+          await later;
+        }
+        await pumpEventQueue();
+
+        check(shown().hasError).isFalse();
+        check(shown().value).isNotNull().deepEquals([_offeredTool]);
+      });
+
+      test('the first read of the server, $order the failure', () async {
+        await open();
+        await tools.reads.askedFor(1);
+        final later = list().refresh();
+        await tools.reads.askedFor(2);
+        if (failsFirst) fail(1);
+        await pumpEventQueue();
+        answer(0, const [_offeredTool]);
+        await pumpEventQueue();
+        if (!failsFirst) fail(1);
+        await later;
+        await pumpEventQueue();
+
+        check(shown().value).isNotNull().deepEquals([_offeredTool]);
+        check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
+      });
+
+      test('a refresh, $order the failure of another', () async {
+        await open();
+        await tools.reads.askedFor(1);
+        answer(0, const []);
+        await container.read(toolsListProvider.future);
+
+        final earlier = list().refresh();
+        await tools.reads.askedFor(2);
+        final later = list().refresh();
+        await tools.reads.askedFor(3);
+        if (failsFirst) fail(2);
+        await pumpEventQueue();
+        answer(1, const [_offeredTool]);
+        await pumpEventQueue();
+        if (!failsFirst) fail(2);
+
+        // Whoever waited for it, as a sign-in does, finds its result.
+        await earlier;
+        check(shown().hasError).isFalse();
+        check(shown().value).isNotNull().deepEquals([_offeredTool]);
+        check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
+        await later;
+      });
+    }
+
+    test('and a failure is not shown over a later read under way', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const [_offeredTool]);
+      await container.read(toolsListProvider.future);
+
+      final earlier = list().refresh();
+      await tools.reads.askedFor(2);
+      final later = list().refresh();
+      await tools.reads.askedFor(3);
+      fail(1);
+      await pumpEventQueue();
+      check(shown().hasError).isFalse();
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+
+      answer(2, const []);
+      await Future.wait([earlier, later]);
+      check(shown().value).isNotNull().isEmpty();
+    });
+
+    for (final (order, own) in [
+      ('before that account is read', null),
+      ('before that account\'s own read fails', 'after'),
+      ('after that account\'s own read failed', 'before'),
+    ]) {
+      test('and a failure says nothing of the account switched to, $order',
+          () async {
+        await open(holdCache: true);
+        final cache = storage.toolCacheReads!;
+        await cache.askedFor(1);
+        cache.asked[0].complete(const []);
+        await tools.reads.askedFor(1);
+        answer(0, const []);
+        await container.read(toolsListProvider.future);
+
+        final before = list().refresh();
+        await tools.reads.askedFor(2);
+        container.read(_epoch.notifier).change();
+        container.read(toolsListProvider);
+        await cache.askedFor(2);
+        if (own == null) {
+          fail(1);
+          await pumpEventQueue();
+          check(shown().hasError).isFalse();
+        }
+        cache.asked[1].complete(const [_offeredTool]);
+        await tools.reads.askedFor(3);
+        if (own == 'before') fail(2);
+        await pumpEventQueue();
+        if (own != null) fail(1);
+        await pumpEventQueue();
+        if (own == 'after') {
+          check(shown().hasError).isFalse();
+          fail(2);
+          await pumpEventQueue();
+        }
+        check(shown().value).isNotNull().deepEquals([_offeredTool]);
+        check(shown().hasError).isFalse();
+
+        if (own == null) answer(2, const [_offeredTool]);
+        await before;
+      });
+    }
+
+    // The app opened offline: its own first read of the server fails.
+    test('the cache, shown before the app reads the server itself', () async {
+      await open(holdCache: true);
+      await storage.toolCacheReads!.askedFor(1);
+      storage.toolCacheReads!.asked[0].complete(const [_offeredTool]);
+      await tools.reads.askedFor(1);
+      fail(0);
+      await pumpEventQueue();
+
+      check(shown().hasError).isFalse();
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+      check(await container.read(toolsListProvider.future))
+          .deepEquals([_offeredTool]);
+
+      // Back online.
+      final again = list().refresh();
+      await tools.reads.askedFor(2);
+      answer(1, const []);
+      await again;
+      check(shown().value).isNotNull().isEmpty();
+    });
+
+    test('but with nothing to show, a list that fails says so', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      final later = list().refresh();
+      await tools.reads.askedFor(2);
+      fail(0);
+      fail(1);
+      await later;
+      await pumpEventQueue();
+
+      check(shown().hasError).isTrue();
+    });
+
+    test('but not a later one that has a result', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const []);
+      await container.read(toolsListProvider.future);
+
+      final first = list().refresh();
+      await tools.reads.askedFor(2);
+      final second = list().refresh();
+      await tools.reads.askedFor(3);
+      final third = list().refresh();
+      await tools.reads.askedFor(4);
+      answer(1, const []);
+      fail(3);
+      await pumpEventQueue();
+      answer(2, const [_offeredTool]);
+
+      await second;
+      await pumpEventQueue();
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+      check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
+      await Future.wait([first, third]);
+    });
   });
 }
