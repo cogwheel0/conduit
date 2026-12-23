@@ -352,7 +352,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   if (hasImage) {
     final blind = [
       for (final model in models)
-        if (!model.isMultimodal) model.id,
+        if (!modelTakesImages(ref.read, model)) model.id,
     ];
     if (blind.isNotEmpty) {
       throw ComparisonAdmissionException(

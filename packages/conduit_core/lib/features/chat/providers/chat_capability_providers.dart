@@ -508,6 +508,16 @@ bool modelTakesImages(
   return _explicitModelCapability(model, 'vision') != false;
 }
 
+/// Whether a picker marks [model] as one that takes images: what its Open
+/// WebUI admin set, else what its provider says. Where neither says, an image
+/// may still be sent ([modelTakesImages]), but nothing is claimed.
+bool modelIsMarkedMultimodal(Model model) {
+  if (isLocallyMintedDirectModel(model) || hasReservedDirectIdentity(model)) {
+    return model.isMultimodal;
+  }
+  return _explicitModelCapability(model, 'vision') ?? model.isMultimodal;
+}
+
 class FileUploadCapableModelsNotifier extends Notifier<List<String>> {
   @override
   List<String> build() {
