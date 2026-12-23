@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -532,6 +533,77 @@ void main() {
       check(given(result)).deepEquals([('b', 'https://b.example', tokenB)]);
     });
   });
+
+  // What each address keeps for a, whether b keeps its cookie, and [typed]:
+  // the headers the edit replaces a's with, if it does.
+  const lan = 'http://10.0.0.2:3000';
+  const typed = {'Cookie': 'proxy=typed'};
+  for (final (edit, url, headers, home, other, bStays) in [
+    ('respells an address', 'https://chat.example.com/', null, 'a', 'a-lan', true),
+    ('names the server\'s other address', lan, null, 'a', 'a-lan', true),
+    ('clears the headers there', lan, <String, String>{}, 'a', null, true),
+    ('gives another cookie there', lan, typed, 'a', 'typed', true),
+    ('moves an address', 'https://chat.example.org', null, null, 'a-lan', false),
+    ('moves it with a cookie', 'https://chat.example.org', typed, 'typed', 'a-lan', false),
+  ]) {
+    test('an edit that $edit leaves each address the cookies captured or '
+        'given there, and answers what was saved', () async {
+      await storage.saveServerConfigs([
+        for (final id in ['a', 'b'])
+          ServerConfig(
+            id: id,
+            name: 'Chat',
+            url: 'https://chat.example.com',
+            customHeaders: {'Cookie': 'proxy=$id'},
+          ),
+      ]);
+      final saved =
+          (await storage.getOpenWebUiRegistryStrict()).servers.single;
+      await storage.saveServer(
+        OpenWebUiServer(
+          id: saved.id,
+          name: saved.name,
+          endpoints: [
+            ...saved.endpoints,
+            OpenWebUiEndpoint(id: 'lan', url: 'http://10.0.0.2:3000'),
+          ],
+        ),
+      );
+      // a has signed in at the other address as well.
+      final [a, b] = await storage.getServerConfigs();
+      await storage.saveServerConfigs([
+        a.copyWith(
+          url: 'http://10.0.0.2:3000',
+          customHeaders: {'Cookie': 'proxy=a-lan'},
+        ),
+        b,
+      ]);
+
+      final answered = await storage.editServerConfig(
+        'a',
+        (stored) => stored.copyWith(
+          url: url,
+          customHeaders: headers ?? stored.customHeaders,
+        ),
+        replacesHeaders: headers != null,
+      );
+
+      final registry = await storage.getOpenWebUiRegistryStrict();
+      final homeId = saved.endpoints.single.id;
+      check(registry.account('a')!.capturedHeaders).deepEquals({
+        if (home != null) homeId: {'Cookie': 'proxy=$home'},
+        if (other != null) 'lan': {'Cookie': 'proxy=$other'},
+      });
+      check(registry.account('b')!.capturedHeaders).deepEquals({
+        if (bStays) homeId: {'Cookie': 'proxy=b'},
+      });
+      final cookie = url == lan ? other : home;
+      check(answered!.url).equals(url);
+      check(answered.customHeaders).deepEquals({
+        if (cookie != null) 'Cookie': 'proxy=$cookie',
+      });
+    });
+  }
 
   test('a duplicate account merges when its token was renewed since the '
       'merge was decided; another session there declines it', () async {

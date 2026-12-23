@@ -211,6 +211,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
 
   bool get _embedded => widget.onChecked != null;
 
+  /// The connection the form was filled in from, when it was. The form shows
+  /// none of the proxy cookie it may carry, which goes only where it was
+  /// captured ([withSessionHeadersOf]).
+  ServerConfig? _filledFrom;
+
   /// The saved server the form was filled in from, when it was.
   OpenWebUiServer? _savedServer;
 
@@ -487,25 +492,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   }
 
   void _applyConfig(ServerConfig config) {
-    setState(() {
-      _urlController.text = config.url;
-      _customHeaders
-        ..clear()
-        ..addAll(config.customHeaders);
-      _showAdvancedSettings =
-          config.allowSelfSignedCertificates ||
-          config.customHeaders.isNotEmpty ||
-          (!kIsWeb && config.hasMutualTlsCredentials);
-      _allowSelfSignedCertificates = config.allowSelfSignedCertificates;
-      _tailscaleRouting = config.tailscaleRouting;
-      _mtlsCertificateChainPem = kIsWeb ? null : config.mtlsCertificateChainPem;
-      _mtlsCertificateLabel = kIsWeb ? null : config.mtlsCertificateLabel;
-      _mtlsPrivateKeyPem = kIsWeb ? null : config.mtlsPrivateKeyPem;
-      _mtlsPrivateKeyLabel = kIsWeb ? null : config.mtlsPrivateKeyLabel;
-      _mtlsPrivateKeyPasswordController.text = kIsWeb
-          ? ''
-          : (config.mtlsPrivateKeyPassword ?? '');
-    });
+    _filledFrom = config;
+    _applyEndpoint(OpenWebUiEndpoint.fromConfig(config));
   }
 
   @override
@@ -600,19 +588,22 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       );
       if (!mounted) return;
 
-      final tempConfig = ServerConfig(
-        id: const Uuid().v4(),
-        name: _serverNameFor(url),
-        url: url,
-        customHeaders: Map<String, String>.from(_customHeaders),
-        isActive: true,
-        allowSelfSignedCertificates: _allowSelfSignedCertificates,
-        tailscaleRouting: _tailscaleRouting,
-        mtlsCertificateChainPem: _mtlsCertificateChainPem,
-        mtlsCertificateLabel: _mtlsCertificateLabel,
-        mtlsPrivateKeyPem: _mtlsPrivateKeyPem,
-        mtlsPrivateKeyLabel: _mtlsPrivateKeyLabel,
-        mtlsPrivateKeyPassword: _normalizedMtlsPrivateKeyPassword,
+      final tempConfig = withSessionHeadersOf(
+        _filledFrom,
+        ServerConfig(
+          id: const Uuid().v4(),
+          name: _serverNameFor(url),
+          url: url,
+          customHeaders: Map<String, String>.from(_customHeaders),
+          isActive: true,
+          allowSelfSignedCertificates: _allowSelfSignedCertificates,
+          tailscaleRouting: _tailscaleRouting,
+          mtlsCertificateChainPem: _mtlsCertificateChainPem,
+          mtlsCertificateLabel: _mtlsCertificateLabel,
+          mtlsPrivateKeyPem: _mtlsPrivateKeyPem,
+          mtlsPrivateKeyLabel: _mtlsPrivateKeyLabel,
+          mtlsPrivateKeyPassword: _normalizedMtlsPrivateKeyPassword,
+        ),
       );
 
       // An edit that still reaches the address as stored passes its proxy
