@@ -508,7 +508,7 @@ extension _SignOut on AuthStateManager {
     if (ending.newest == null) {
       try {
         final saved = await storage.savedSessionFor(accountId);
-        config = saved.config;
+        config = saved.config ?? config;
         ending.observe(saved.token);
       } catch (error) {
         _logAuthenticationFailure('removal-session-read-failed', error);

@@ -549,52 +549,65 @@ void main() {
     });
   });
 
-  test('an account not in use removed while a renewal of its session waits '
-      'for its answer: the renewal ends the session, on its own server', () {
-    onFakeTime(() async {
-      // Made on fake time: its completers' listeners run there.
-      server = FakeOpenWebUiSessions()
-        ..users[email] = (id: 'user-a', password: password);
-      final process = await signedIn();
-      final session = jwtClaims(process.current.token!)!['sid'] as String;
-      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
-      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
-      check(await process.auth.selectUnauthenticatedServerConfig(other))
-          .isTrue();
-      await process.container.read(activeServerProvider.future);
-      check(
-        await process.auth.login(
-          'b@example.test',
-          'invented-b',
-          rememberCredentials: true,
-        ),
-      ).isTrue();
-      final inUse = jwtClaims(process.current.token!)!['sid'] as String;
-      final ref = process.container.read(Provider<Ref>((ref) => ref));
-      final vaulted = (await device.secure.readAll())[
-          'auth_token_server_v1:${account.id}']!;
+  for (final (removed, late) in [
+    ('while a renewal of its session waits for its answer', true),
+    ('after a renewal of its session that could not be saved', false),
+  ]) {
+    test('an account not in use removed $removed: the session ends with the '
+        'renewed token, on its own server', () {
+      onFakeTime(() async {
+        // Made on fake time: its completers' listeners run there.
+        server = FakeOpenWebUiSessions()
+          ..users[email] = (id: 'user-a', password: password);
+        final process = await signedIn();
+        final session = jwtClaims(process.current.token!)!['sid'] as String;
+        const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+        server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+        check(await process.auth.selectUnauthenticatedServerConfig(other))
+            .isTrue();
+        await process.container.read(activeServerProvider.future);
+        check(
+          await process.auth.login(
+            'b@example.test',
+            'invented-b',
+            rememberCredentials: true,
+          ),
+        ).isTrue();
+        final inUse = jwtClaims(process.current.token!)!['sid'] as String;
+        final ref = process.container.read(Provider<Ref>((ref) => ref));
+        final tokenKey = 'auth_token_server_v1:${account.id}';
+        final vaulted = (await device.secure.readAll())[tokenKey]!;
 
-      server
-        ..expireAccessTokens()
-        ..holdRefresh = Completer<void>();
-      final renewing = renewVaultedOpenWebUiSession(
-        ref,
-        account.id,
-        config: account,
-        staleToken: vaulted,
-      );
-      await server.refreshAsked.future;
-      check(await process.auth.signOutAccount(account.id)).isTrue();
-      check(server.sessionLive(session)).isTrue();
-
-      server.holdRefresh!.complete();
-      check(await renewing).isNull();
-      await pumpEventQueue();
-      check(server.sessionLive(session)).isFalse();
-      check(server.signOuts.last.host).equals(Uri.parse(account.url).host);
-      check(server.sessionLive(inUse)).isTrue();
+        server
+          ..expireAccessTokens()
+          ..holdRefresh = Completer<void>();
+        final renewing = renewVaultedOpenWebUiSession(
+          ref,
+          account.id,
+          config: account,
+          staleToken: vaulted,
+        ).catchError((Object _) => null);
+        await server.refreshAsked.future;
+        if (late) {
+          check(await process.auth.signOutAccount(account.id)).isTrue();
+          check(server.sessionLive(session)).isTrue();
+          server.holdRefresh!.complete();
+          check(await renewing).isNull();
+        } else {
+          device.secure.unreadableKey = tokenKey;
+          server.holdRefresh!.complete();
+          check(await renewing).isNull();
+          device.secure.unreadableKey = null;
+          check((await device.secure.readAll())[tokenKey]).equals(vaulted);
+          check(await process.auth.signOutAccount(account.id)).isTrue();
+        }
+        await pumpEventQueue();
+        check(server.sessionLive(session)).isFalse();
+        check(server.signOuts.last.host).equals(Uri.parse(account.url).host);
+        check(server.sessionLive(inUse)).isTrue();
+      });
     });
-  });
+  }
 
   test('the connection issue a sign-in proxy\'s page shows: neither the '
       'timer nor a return to the app renews, and a refusal does', () {
