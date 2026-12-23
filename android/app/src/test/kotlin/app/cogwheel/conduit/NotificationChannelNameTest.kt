@@ -24,7 +24,13 @@ class NotificationChannelNameTest {
                 .apply { description = "Old" }
         )
 
-        manager.renameChannel("work", "Hintergrunddienst", "Neu")
+        ConduitApplication().createChannelIfNeeded(
+            manager,
+            "work",
+            "Hintergrunddienst",
+            "Neu",
+            NotificationManager.IMPORTANCE_LOW,
+        )
 
         val channel = manager.getNotificationChannel("work")
         assertEquals("Hintergrunddienst", channel.name)

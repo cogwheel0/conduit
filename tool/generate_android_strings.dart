@@ -38,8 +38,8 @@ const Map<String, String> androidStrings = {
   'assistant_ask_about_page': 'assistantAskAboutPage',
   'assistant_voice': 'voiceShortcut',
 
-  // Notifications and their channels. Dart renames the message and the voice
-  // call channel to Conduit's own language when it runs.
+  // Notifications and their channels. Dart renames the message channel to
+  // Conduit's own language when it runs.
   'background_service_active': 'backgroundServiceActive',
   'background_channel_name': 'backgroundServiceChannelName',
   'background_channel_description': 'backgroundServiceChannelDescription',

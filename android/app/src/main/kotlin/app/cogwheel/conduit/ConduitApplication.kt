@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import androidx.annotation.RequiresApi
 import app.cogwheel.conduit.push.FcmTransport
@@ -30,6 +31,12 @@ class ConduitApplication : Application() {
             PushNotifier.ensureChannel(appContext)
             FcmTransport.initializeIfOptedIn(appContext)
         }
+    }
+
+    /** The phone's language may have changed while Conduit was running. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        startupExecutor.execute { createNotificationChannels() }
     }
 
     companion object {
@@ -58,16 +65,10 @@ class ConduitApplication : Application() {
                     importance = NotificationManager.IMPORTANCE_LOW,
                     recreateIfImportanceChanged = true,
                 )
-                notificationManager.renameChannel(
-                    BackgroundStreamingService.CHANNEL_ID,
-                    getString(R.string.background_channel_name),
-                    getString(R.string.background_channel_description),
-                )
             }
         }
 
-        // Voice call notification channel (used by VoiceCallNotificationService,
-        // which renames it to Conduit's own language)
+        // Voice call notification channel
         createChannelIfNeeded(
             notificationManager,
             channelId = "voice_call_channel",
@@ -77,7 +78,8 @@ class ConduitApplication : Application() {
         )
     }
 
-    private fun createChannelIfNeeded(
+    /** Makes the channel, or gives the one already there the current texts. */
+    internal fun createChannelIfNeeded(
         manager: NotificationManager,
         channelId: String,
         channelName: String,
@@ -86,6 +88,7 @@ class ConduitApplication : Application() {
         recreateIfImportanceChanged: Boolean = false,
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        manager.renameChannel(channelId, channelName, description)
         val existingChannel = manager.getNotificationChannel(channelId)
         if (existingChannel != null) {
             if (existingChannel.importance == importance) {
