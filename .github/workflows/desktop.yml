@@ -266,7 +266,7 @@ jobs:
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
       - run: flutter pub get
-      # Both check the protocol version's entries too, in all three languages.
+      # Each checks its language's entries of the protocol version, and Dart's.
       - name: Fail if the Rust protocol types drifted from the Dart source
         working-directory: packages/conduit_protocol
         run: |

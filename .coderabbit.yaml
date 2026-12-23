@@ -25,8 +25,6 @@ reviews:
     - "!ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift"
     # What the protocol version adds up, written by all three.
     - "!packages/conduit_protocol/lib/src/generated/**"
-    - "!desktop/crates/protocol/src/wire_entries.rs"
-    - "!ios/ConduitProtocol/Sources/ConduitProtocol/WireEntries.swift"
     - "!**/pubspec.lock"
     - "!**/Cargo.lock"
   path_instructions:

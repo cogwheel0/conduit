@@ -30,8 +30,6 @@ void main() {
       'ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift',
       'ios/ConduitStrings/Sources/ConduitStrings/ConduitStrings.generated.swift',
       'desktop/crates/protocol/src/generated.rs',
-      'desktop/crates/protocol/src/wire_entries.rs',
-      'ios/ConduitProtocol/Sources/ConduitProtocol/WireEntries.swift',
       'packages/conduit_protocol/lib/src/generated/wire_entries.dart',
       'packages/conduit_core/lib/l10n/core_strings.dart',
       'packages/conduit_protocol/test/src/protocol_goldens.dart',

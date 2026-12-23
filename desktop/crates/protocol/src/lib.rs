@@ -47,7 +47,6 @@ mod generated;
 mod rpc;
 mod transport;
 mod version;
-mod wire_entries;
 
 pub use error::RpcError;
 pub use generated::*;

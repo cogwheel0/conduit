@@ -32,7 +32,7 @@ void main(List<String> args) {
     Directory('${package.path}/lib/src'),
     handWritten: _handWritten,
   );
-  if (!syncWireEntries(repo, source, check: check)) {
+  if (!syncDartWireEntries(repo, source, check: check)) {
     exitCode = 1;
   }
   final swift = SwiftEmitter(source).emit();
@@ -40,8 +40,7 @@ void main(List<String> args) {
   if (check) {
     if (!output.existsSync() || output.readAsStringSync() != swift) {
       stderr.writeln(
-        '${output.path} is stale: run `dart tool/generate_swift.dart` '
-        'in packages/conduit_protocol.',
+        '${output.path} is stale: run $regenerateCommands.',
       );
       exitCode = 1;
     }
@@ -123,6 +122,9 @@ final class SwiftEmitter {
     _emitMethods();
     _emitEvents();
     _emitConformance();
+    _out
+      ..writeln()
+      ..write(swiftWireEntries(wireEntriesOf(source)));
 
     final header = StringBuffer()
       ..writeln(

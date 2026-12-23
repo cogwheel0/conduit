@@ -31,12 +31,7 @@ const _generatedSuffixes = [
   '.g.kt',
   '.generated.swift',
 ];
-const _generatedNames = {
-  'Generated.swift',
-  'generated.rs',
-  'WireEntries.swift',
-  'wire_entries.rs',
-};
+const _generatedNames = {'Generated.swift', 'generated.rs'};
 const _generatedPaths = {
   'packages/conduit_core/lib/l10n/core_strings.dart',
   'packages/conduit_protocol/lib/src/generated/wire_entries.dart',

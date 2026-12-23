@@ -1,11 +1,11 @@
 // The wire entries `kConduitProtocolVersion` adds up, worked out from the
-// wire schema, and the three tables of them: Dart's, Rust's and Swift's.
+// wire schema, and the tables of them in Dart, Rust and Swift.
 //
 // They are read from the source (tool/src/protocol_source.dart) rather than
 // from the goldens: the goldens show only the shapes a fixture happens to
 // exercise, and they are one tool's output, so the other two tools would
 // depend on it having run first. Every tool here reads the same source, so
-// each one writes the same tables, in any order.
+// each one writes the same entries, in any order.
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
@@ -144,59 +144,56 @@ const String regenerateCommands =
     '`dart tool/generate_rust.dart`, `dart tool/generate_swift.dart` and '
     '`dart tool/dump_goldens.dart` in packages/conduit_protocol';
 
-const String _header =
+const String _dartTable =
+    'packages/conduit_protocol/lib/src/generated/wire_entries.dart';
+
+String _hex(int entry) => '0x${entry.toRadixString(16).padLeft(12, '0')}';
+
+String dartWireEntries(Map<String, int> entries) =>
     '// Written by the tools of packages/conduit_protocol from its lib/src: '
-    'never edit it, run them.\n';
+    'never edit it, run them.\n'
+    '\n'
+    '/// What `kConduitProtocolVersion` adds up.\n'
+    'const Map<String, int> wireEntries = <String, int>{\n'
+    '${<String>[for (final MapEntry(key: name, value: entry) in entries.entries) "  '$name': ${_hex(entry)},\n"].join()}'
+    '};\n';
 
-/// The three tables of [entries], by path in the repository.
-Map<String, String> wireEntryTables(Map<String, int> entries) {
-  String hex(int entry) => '0x${entry.toRadixString(16).padLeft(12, '0')}';
-  String numbers(String indent) => <String>[
-    for (final MapEntry(key: name, value: entry) in entries.entries)
-      '$indent${hex(entry)}, // $name\n',
-  ].join();
-  return <String, String>{
-    'packages/conduit_protocol/lib/src/generated/wire_entries.dart':
-        '$_header\n'
-        '/// What `kConduitProtocolVersion` adds up.\n'
-        'const Map<String, int> wireEntries = <String, int>{\n'
-        '${<String>[for (final MapEntry(key: name, value: entry) in entries.entries) "  '$name': ${hex(entry)},\n"].join()}'
-        '};\n',
-    'desktop/crates/protocol/src/wire_entries.rs':
-        '$_header\n'
-        '/// What `PROTOCOL_VERSION` adds up.\n'
-        'pub(crate) const WIRE_ENTRIES: &[u64] = &[\n'
-        '${numbers('    ')}'
-        '];\n',
-    'ios/ConduitProtocol/Sources/ConduitProtocol/WireEntries.swift':
-        '$_header\n'
-        '/// What `protocolVersion` adds up.\n'
-        'let wireEntries: [UInt64] = [\n'
-        '${numbers('  ')}'
-        ']\n',
-  };
-}
+/// Rust's table and Swift's, each for the file its types are in: written with
+/// them or not at all, so new entries never vouch for old types.
+String rustWireEntries(Map<String, int> entries) =>
+    '/// What `PROTOCOL_VERSION` adds up.\n'
+    'pub(crate) const WIRE_ENTRIES: &[u64] = &[\n'
+    '${_numbers(entries, '    ')}'
+    '];\n';
 
-/// Makes the three tables under [repo] say what [source] gives. With [check]
-/// it writes nothing. Whether they say it afterwards.
-bool syncWireEntries(
+String swiftWireEntries(Map<String, int> entries) =>
+    '/// What `protocolVersion` adds up.\n'
+    'let wireEntries: [UInt64] = [\n'
+    '${_numbers(entries, '  ')}'
+    ']\n';
+
+String _numbers(Map<String, int> entries, String indent) => <String>[
+  for (final MapEntry(key: name, value: entry) in entries.entries)
+    '$indent${_hex(entry)}, // $name\n',
+].join();
+
+/// Makes Dart's table under [repo] say what [source] gives. Every tool does,
+/// first: Dart's types are [source] itself. With [check] it writes nothing.
+/// Whether the table says it afterwards.
+bool syncDartWireEntries(
   Directory repo,
   ProtocolSource source, {
   required bool check,
 }) {
-  var current = true;
-  for (final MapEntry(key: path, value: table)
-      in wireEntryTables(wireEntriesOf(source)).entries) {
-    final file = File('${repo.path}/$path');
-    if (file.existsSync() && file.readAsStringSync() == table) continue;
-    if (check) {
-      stderr.writeln('$path is stale: run $regenerateCommands.');
-      current = false;
-      continue;
-    }
-    file.parent.createSync();
-    file.writeAsStringSync(table);
-    stdout.writeln('Wrote $path');
+  final file = File('${repo.path}/$_dartTable');
+  final table = dartWireEntries(wireEntriesOf(source));
+  if (file.existsSync() && file.readAsStringSync() == table) return true;
+  if (check) {
+    stderr.writeln('$_dartTable is stale: run $regenerateCommands.');
+    return false;
   }
-  return current;
+  file.parent.createSync();
+  file.writeAsStringSync(table);
+  stdout.writeln('Wrote $_dartTable');
+  return true;
 }

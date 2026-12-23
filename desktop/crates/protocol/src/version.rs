@@ -1,4 +1,4 @@
-use crate::wire_entries::WIRE_ENTRIES;
+use crate::generated::WIRE_ENTRIES;
 
 const VERSION: [u8; 17] = version_of(WIRE_ENTRIES);
 

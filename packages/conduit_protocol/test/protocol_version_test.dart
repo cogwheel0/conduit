@@ -83,17 +83,74 @@ abstract final class ConduitEventSpecs {
 ''';
 
 void main() {
+  const dartTable = 'lib/src/generated/wire_entries.dart';
+  const rustTypes = 'desktop/crates/protocol/src/generated.rs';
+  const swiftTypes =
+      'ios/ConduitProtocol/Sources/ConduitProtocol/Generated.swift';
+
   test('the wire entries are what the wire schema gives, in every language', () {
-    final tables = wireEntryTables(
-      wireEntriesOf(ProtocolSource.read(Directory('lib/src'))),
-    );
-    for (final MapEntry(key: path, value: table) in tables.entries) {
+    final entries = wireEntriesOf(ProtocolSource.read(Directory('lib/src')));
+    for (final (path, table) in [
+      (dartTable, dartWireEntries(entries)),
+      ('../../$rustTypes', rustWireEntries(entries)),
+      ('../../$swiftTypes', swiftWireEntries(entries)),
+    ]) {
       expect(
-        File('../../$path').readAsStringSync() == table,
+        File(path).readAsStringSync().contains(table),
         isTrue,
         reason: '$path is stale: run $regenerateCommands.',
       );
     }
+  });
+
+  // A client whose types are old must not have the version of the new ones,
+  // or the handshake would let it in.
+  test('a run that fails or stops half way leaves old types their old '
+      'version', () async {
+    final repo = Directory.systemTemp.createTempSync('protocol_half_run');
+    addTearDown(() => repo.deleteSync(recursive: true));
+    final package = '${repo.path}/packages/conduit_protocol';
+    for (final folder in ['tool', 'tool/src', 'lib/src']) {
+      Directory('$package/$folder').createSync(recursive: true);
+      for (final file in Directory(folder).listSync().whereType<File>()) {
+        file.copySync('$package/${file.path}');
+      }
+    }
+    for (final path in [rustTypes, swiftTypes]) {
+      File('${repo.path}/$path').parent.createSync(recursive: true);
+      File('../../$path').copySync('${repo.path}/$path');
+    }
+    final added = File('$package/lib/src/half_run.dart')
+      ..writeAsStringSync(
+        '@freezed\nabstract class HalfRun with _\$HalfRun {\n'
+        '  const factory HalfRun({required String id}) = _HalfRun;\n}\n',
+      );
+    final entries = wireEntriesOf(ProtocolSource.read(added.parent));
+    Future<int> run(String tool) async {
+      // No PATH, so no rustfmt.
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        ['--packages=../../.dart_tool/package_config.json', '$package/$tool'],
+        environment: {'PATH': ''},
+      );
+      return result.exitCode;
+    }
+
+    String of(String path) => File('${repo.path}/$path').readAsStringSync();
+
+    expect(await run('tool/generate_rust.dart'), isNot(0));
+    expect(
+      of('packages/conduit_protocol/$dartTable') == dartWireEntries(entries),
+      isTrue,
+    );
+    for (final path in [rustTypes, swiftTypes]) {
+      expect(of(path) == File('../../$path').readAsStringSync(), isTrue);
+    }
+
+    expect(await run('tool/generate_swift.dart'), 0);
+    expect(of(swiftTypes), contains('struct HalfRun'));
+    expect(of(swiftTypes).contains(swiftWireEntries(entries)), isTrue);
+    expect(of(rustTypes).contains(rustWireEntries(entries)), isFalse);
   });
 
   // The same sums as in Rust's version.rs and Swift's ProtocolVersionTests.

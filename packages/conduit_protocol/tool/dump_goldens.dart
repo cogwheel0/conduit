@@ -8,7 +8,7 @@
 //
 //   dart tool/dump_goldens.dart
 //
-// It also writes the wire entries `kConduitProtocolVersion` adds up
+// It also writes Dart's wire entries, which `kConduitProtocolVersion` adds up
 // (tool/src/wire_entries.dart).
 //
 // Review the diff before committing. An unexplained change here means the wire
@@ -21,7 +21,7 @@ import 'src/protocol_source.dart';
 import 'src/wire_entries.dart';
 
 void main() {
-  syncWireEntries(
+  syncDartWireEntries(
     Directory.current.parent.parent,
     ProtocolSource.read(Directory('lib/src')),
     check: false,

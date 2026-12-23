@@ -45,7 +45,7 @@ Future<void> _generate(List<String> args) async {
     Directory('${package.path}/lib/src'),
     handWritten: _handWritten.keys.toSet(),
   );
-  if (!syncWireEntries(repo, source, check: check)) {
+  if (!syncDartWireEntries(repo, source, check: check)) {
     exitCode = 1;
   }
   final rust = await _rustfmt(RustEmitter(source).emit(), desktop);
@@ -53,8 +53,7 @@ Future<void> _generate(List<String> args) async {
   if (check) {
     if (!output.existsSync() || output.readAsStringSync() != rust) {
       stderr.writeln(
-        '${output.path} is stale: run `dart tool/generate_rust.dart` '
-        'in packages/conduit_protocol.',
+        '${output.path} is stale: run $regenerateCommands.',
       );
       exitCode = 1;
     }
@@ -104,6 +103,9 @@ final class RustEmitter {
     _emitMethods();
     _emitEvents();
     _emitConformance();
+    _out
+      ..writeln()
+      ..write(rustWireEntries(wireEntriesOf(source)));
 
     final header = StringBuffer()
       ..writeln(

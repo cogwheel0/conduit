@@ -119,9 +119,9 @@ tool writes one local file and makes no network call, and
    protocol's goldens, the Mac app's Rust types and the Swift types in
    `ios/ConduitProtocol`: when a DTO in `packages/conduit_protocol` changes,
    run its `tool/generate_rust.dart`, `tool/generate_swift.dart` and
-   `tool/dump_goldens.dart` and commit what they write. Each also writes
-   the three `wire_entries` tables that `kConduitProtocolVersion` adds up:
-   never edit those by hand. Run all three again after merging another
+   `tool/dump_goldens.dart` and commit what they write. What they write
+   includes the wire entries that `kConduitProtocolVersion` adds up: never
+   edit those by hand. Run all three again after merging another
    protocol change, even when git merged it cleanly; on a conflict in what
    they write, take either side first. When a palette in
    `packages/conduit_theme` changes, run its `bin/export_theme_json.dart` and
