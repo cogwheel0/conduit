@@ -79,12 +79,21 @@ fn origin_of(url: &url::Url) -> (String, String, Option<u16>) {
     )
 }
 
+/// The path `server` is served under (`/webui`), or nothing.
+fn path_prefix(server: &url::Url) -> &str {
+    server.path().trim_end_matches('/')
+}
+
 /// An Open WebUI file id in a path: `/api/v1/files/{id}` or
 /// `/api/v1/files/{id}/content` (the daemon's own rule for message files).
 pub fn file_id(path: &str) -> Option<String> {
     let rest = path.strip_prefix("/api/v1/files/")?;
     let id = rest.strip_suffix("/content").unwrap_or(rest);
-    (!id.is_empty() && !id.contains('/')).then(|| id.to_string())
+    let named = (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    named.then(|| id.to_string())
 }
 
 /// `s` with its `%XX` escapes decoded, for a file name shown or matched
@@ -126,7 +135,9 @@ pub fn percent_decode(s: &str) -> String {
 /// origin of the address `raw` resolves to, and nothing else. A path
 /// (`/api/v1/files/…`, as Open WebUI stores an image a tool returned) is
 /// resolved against the server first, so one that resolves elsewhere
-/// (`/\\host/…`: a backslash reads as a slash) is that other site.
+/// (`/\\host/…`: a backslash reads as a slash) is that other site. One on
+/// the server is then under the path the server is served under, which the
+/// server doesn't know and never writes (the core's `joinServerAddress`).
 pub fn classify(raw: &str, server: Option<&ServerOrigin>) -> LinkTarget {
     let raw = raw.trim();
     if raw.starts_with("data:") {
@@ -137,7 +148,12 @@ pub fn classify(raw: &str, server: Option<&ServerOrigin>) -> LinkTarget {
         let Some(base) = &base else {
             return LinkTarget::Unsupported;
         };
-        base.join(raw)
+        base.join(raw).map(|mut url| {
+            if origin_of(&url) == origin_of(base) {
+                url.set_path(&format!("{}{}", path_prefix(base), url.path()));
+            }
+            url
+        })
     } else {
         url::Url::parse(raw)
     };
@@ -153,7 +169,8 @@ pub fn classify(raw: &str, server: Option<&ServerOrigin>) -> LinkTarget {
     if let (Some(server), Some(base)) = (server, &base)
         && origin_of(&url) == origin_of(base)
     {
-        if let Some(id) = file_id(url.path()) {
+        // Outside the path the server is under, it is something else there.
+        if let Some(id) = url.path().strip_prefix(path_prefix(base)).and_then(file_id) {
             return LinkTarget::ServerFile(FileRef {
                 server_id: server.id.clone(),
                 file_id: id,
@@ -834,17 +851,72 @@ pub(crate) mod tests {
     /// (a backslash reads as a slash) never passes as the server's own.
     #[test]
     fn a_path_that_resolves_to_another_site_is_that_site() {
-        let s = server();
-        for raw in ["/\\pictures.example/a.png", "/\\/pictures.example/a.png"] {
-            assert_eq!(
-                classify(raw, Some(&s)),
-                LinkTarget::Remote {
-                    url: "https://pictures.example/a.png".into(),
-                    host: "pictures.example".into(),
-                },
-                "{raw}"
-            );
+        let under = ServerOrigin {
+            url: "https://owui.example.test:8443/webui".into(),
+            ..server()
+        };
+        for s in [server(), under] {
+            for raw in ["/\\pictures.example/a.png", "/\\/pictures.example/a.png"] {
+                assert_eq!(
+                    classify(raw, Some(&s)),
+                    LinkTarget::Remote {
+                        url: "https://pictures.example/a.png".into(),
+                        host: "pictures.example".into(),
+                    },
+                    "{raw}"
+                );
+            }
         }
+    }
+
+    /// The core's shared cases for a server's own path, in full
+    /// (`joinServerAddress`).
+    #[test]
+    fn the_core_shared_server_address_cases() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+
+        let results = cases("server_address.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["server", "path", "url"]);
+                let server = ServerOrigin {
+                    id: "acct-1".into(),
+                    url: str_at(f, "server").unwrap().into(),
+                };
+                let got = classify(str_at(f, "path").unwrap(), Some(&server));
+                let want = LinkTarget::Server(str_at(f, "url").unwrap().into());
+                (case.name.clone(), same(got, want))
+            })
+            .collect();
+        verdict("server_address.json", results, &[]);
+    }
+
+    /// The core's shared cases for a link to a file on the account's server
+    /// (`openWebUiLinkedFileId`), which the phone opens links by.
+    #[test]
+    fn the_core_shared_file_link_cases() {
+        use crate::shared_cases::{cases, same, str_at, strings_at, verdict};
+
+        let results = cases("openwebui_file_link.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["link", "servers", "id"]);
+                let link = str_at(f, "link").unwrap();
+                let got = strings_at(f, "servers").into_iter().find_map(|url| {
+                    let server = ServerOrigin {
+                        id: "acct-1".into(),
+                        url,
+                    };
+                    match classify(link, Some(&server)) {
+                        LinkTarget::ServerFile(file) => Some(file.file_id),
+                        _ => None,
+                    }
+                });
+                let want = str_at(f, "id").map(str::to_string);
+                (case.name.clone(), same(got, want))
+            })
+            .collect();
+        verdict("openwebui_file_link.json", results, &[]);
     }
 
     #[test]

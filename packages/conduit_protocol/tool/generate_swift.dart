@@ -13,7 +13,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
 import 'src/protocol_source.dart';
-import 'src/protocol_version.dart';
+import 'src/wire_entries.dart';
 
 /// Written by hand in the package (`RpcError.swift`), which the generated
 /// code refers to by the same name.
@@ -32,7 +32,7 @@ void main(List<String> args) {
     Directory('${package.path}/lib/src'),
     handWritten: _handWritten,
   );
-  if (!syncProtocolVersion(package, protocolVersionOf(source), check: check)) {
+  if (!syncDartWireEntries(repo, source, check: check)) {
     exitCode = 1;
   }
   final swift = SwiftEmitter(source).emit();
@@ -40,8 +40,7 @@ void main(List<String> args) {
   if (check) {
     if (!output.existsSync() || output.readAsStringSync() != swift) {
       stderr.writeln(
-        '${output.path} is stale: run `dart tool/generate_swift.dart` '
-        'in packages/conduit_protocol.',
+        '${output.path} is stale: run $regenerateCommands.',
       );
       exitCode = 1;
     }
@@ -111,7 +110,6 @@ final class SwiftEmitter {
         throw GeneratorError('${def.name}: a name the Swift code relies on');
       }
     }
-    _emitVersion();
     for (final item in source.declarations) {
       switch (item) {
         case EnumDef():
@@ -124,6 +122,9 @@ final class SwiftEmitter {
     _emitMethods();
     _emitEvents();
     _emitConformance();
+    _out
+      ..writeln()
+      ..write(swiftWireEntries(wireEntriesOf(source)));
 
     final header = StringBuffer()
       ..writeln(
@@ -159,14 +160,6 @@ final class SwiftEmitter {
     for (final line in lines.sublist(start, end)) {
       _out.writeln(line.isEmpty ? '$indent///' : '$indent/// $line');
     }
-  }
-
-  void _emitVersion() {
-    final version = protocolVersionOf(source);
-    _docs(source.topDocs['kConduitProtocolVersion']!);
-    _out
-      ..writeln('public let protocolVersion = ${_str(version)}')
-      ..writeln();
   }
 
   // Enums ------------------------------------------------------------------
