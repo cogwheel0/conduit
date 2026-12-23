@@ -7,6 +7,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
@@ -76,6 +77,19 @@ final class _TestTailscaleRuntime implements TailscaleRuntimePort {
   void dispose() => unawaited(_events.close());
 }
 
+/// The accounts' addresses, read once the accounts are: none is unused.
+final _addressesOfAccounts = openWebUiSavedAddressesProvider.overrideWith(
+  (ref) async => [
+    for (final account in await ref.watch(serverConfigsProvider.future))
+      (
+        serverId: account.id,
+        endpointId: account.id,
+        url: account.url,
+        routing: account.tailscaleRouting,
+      ),
+  ],
+);
+
 void main() {
   // The marker keeps what this process last read of each list: a file run
   // before this one in the same isolate must not decide these tests.
@@ -97,6 +111,7 @@ void main() {
         tailscaleRuntimePortProvider.overrideWithValue(runtime),
         // The saved servers, read as a host reads them.
         serverConfigsProvider.overrideWith((ref) async => const []),
+        _addressesOfAccounts,
         libreChatRegistryProvider.overrideWith(_Registry.new),
         directConnectionProfilesProvider.overrideWith(_Profiles.new),
         hermesConnectionsProvider.overrideWithValue(const []),
@@ -368,6 +383,7 @@ void main() {
           tailscaleRuntimePortProvider.overrideWithValue(runtime),
           tailscaleRouterProvider.overrideWithValue(TailscaleRouter()),
           serverConfigsProvider.overrideWith((ref) => saved.future),
+          _addressesOfAccounts,
           libreChatRegistryProvider.overrideWith(_Registry.new),
           directConnectionProfilesProvider.overrideWith(_Profiles.new),
           hermesConnectionsProvider.overrideWithValue(const []),

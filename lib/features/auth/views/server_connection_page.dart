@@ -205,12 +205,16 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   bool get _awaitingSavedAddress =>
       _editingRoutes && widget.endpointId != null && _editedFrom == null;
 
-  /// The route form takes no input while its address is checked, or before
-  /// the saved address it edits is read.
-  bool get _formLocked =>
-      _editingRoutes && (_isConnecting || _awaitingSavedAddress);
+  /// The form takes no input while its address is checked, or before the
+  /// saved address it edits is read.
+  bool get _formLocked => _isConnecting || _awaitingSavedAddress;
 
   bool get _embedded => widget.onChecked != null;
+
+  /// The connection the form was filled in from, when it was. The form shows
+  /// none of the proxy cookie it may carry, which goes only where it was
+  /// captured ([withSessionHeadersOf]).
+  ServerConfig? _filledFrom;
 
   /// The saved server the form was filled in from, when it was.
   OpenWebUiServer? _savedServer;
@@ -488,25 +492,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   }
 
   void _applyConfig(ServerConfig config) {
-    setState(() {
-      _urlController.text = config.url;
-      _customHeaders
-        ..clear()
-        ..addAll(config.customHeaders);
-      _showAdvancedSettings =
-          config.allowSelfSignedCertificates ||
-          config.customHeaders.isNotEmpty ||
-          (!kIsWeb && config.hasMutualTlsCredentials);
-      _allowSelfSignedCertificates = config.allowSelfSignedCertificates;
-      _tailscaleRouting = config.tailscaleRouting;
-      _mtlsCertificateChainPem = kIsWeb ? null : config.mtlsCertificateChainPem;
-      _mtlsCertificateLabel = kIsWeb ? null : config.mtlsCertificateLabel;
-      _mtlsPrivateKeyPem = kIsWeb ? null : config.mtlsPrivateKeyPem;
-      _mtlsPrivateKeyLabel = kIsWeb ? null : config.mtlsPrivateKeyLabel;
-      _mtlsPrivateKeyPasswordController.text = kIsWeb
-          ? ''
-          : (config.mtlsPrivateKeyPassword ?? '');
-    });
+    _filledFrom = config;
+    _applyEndpoint(OpenWebUiEndpoint.fromConfig(config));
   }
 
   @override
@@ -594,26 +581,29 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     ApiService? connectionApi;
     var checkHeaders = const <String, String>{};
     try {
-      final rawUrl = _urlController.text.trim();
-      String url = _validateAndFormatUrl(rawUrl);
-      if (!_hasExplicitHttpScheme(rawUrl)) {
-        url = await _canonicalizeSchemeLessServerUrl(url);
-        if (!mounted) return;
-      }
+      final container = ProviderScope.containerOf(context, listen: false);
+      final url = await resolveServerAddressInput(
+        _urlController.text.trim(),
+        routeAt: (url) => _checkRoute(url, _tailscaleRouting),
+      );
+      if (!mounted) return;
 
-      final tempConfig = ServerConfig(
-        id: const Uuid().v4(),
-        name: _serverNameFor(url),
-        url: url,
-        customHeaders: Map<String, String>.from(_customHeaders),
-        isActive: true,
-        allowSelfSignedCertificates: _allowSelfSignedCertificates,
-        tailscaleRouting: _tailscaleRouting,
-        mtlsCertificateChainPem: _mtlsCertificateChainPem,
-        mtlsCertificateLabel: _mtlsCertificateLabel,
-        mtlsPrivateKeyPem: _mtlsPrivateKeyPem,
-        mtlsPrivateKeyLabel: _mtlsPrivateKeyLabel,
-        mtlsPrivateKeyPassword: _normalizedMtlsPrivateKeyPassword,
+      final tempConfig = withSessionHeadersOf(
+        _filledFrom,
+        ServerConfig(
+          id: const Uuid().v4(),
+          name: _serverNameFor(url),
+          url: url,
+          customHeaders: Map<String, String>.from(_customHeaders),
+          isActive: true,
+          allowSelfSignedCertificates: _allowSelfSignedCertificates,
+          tailscaleRouting: _tailscaleRouting,
+          mtlsCertificateChainPem: _mtlsCertificateChainPem,
+          mtlsCertificateLabel: _mtlsCertificateLabel,
+          mtlsPrivateKeyPem: _mtlsPrivateKeyPem,
+          mtlsPrivateKeyLabel: _mtlsPrivateKeyLabel,
+          mtlsPrivateKeyPassword: _normalizedMtlsPrivateKeyPassword,
+        ),
       );
 
       // An edit that still reaches the address as stored passes its proxy
@@ -622,11 +612,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       final checkConfig = await _withKeptAddressCookie(tempConfig);
       if (!mounted) return;
       checkHeaders = checkConfig.customHeaders;
-
       final workerManager = ref.read(workerManagerProvider);
       final api = buildAddressCheckApi(
-        ProviderScope.containerOf(context, listen: false),
+        container,
         checkConfig,
+        route: _checkRoute(url, _tailscaleRouting),
       );
       connectionApi = api;
 
@@ -833,11 +823,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     // Create new API service with updated config
-    final apiWithCookies = ApiService(
-      serverConfig: configWithCookies,
-      workerManager: workerManager,
+    final apiWithCookies = _apiWithProxySession(
+      configWithCookies,
+      workerManager,
       // If we have a JWT token, use it as auth token
-      authToken: result.jwtToken,
+      result.jwtToken,
     );
 
     try {
@@ -1057,13 +1047,6 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     }
   }
 
-  String _validateAndFormatUrl(String input) => formatServerAddressInput(input);
-
-  bool _hasExplicitHttpScheme(String input) => hasExplicitHttpScheme(input);
-
-  Future<String> _canonicalizeSchemeLessServerUrl(String url) =>
-      upgradeSchemeLessServerUrl(url, routing: _tailscaleRouting);
-
   /// The saved server's own name while the form still reaches it: saving an
   /// added account's connection renames the server it joins after it, for
   /// every account on that server. Otherwise the address's host.
@@ -1270,7 +1253,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
                 _buildReviewerModeSection(),
                 const SizedBox(height: Spacing.xl),
               ],
-              // An address is saved as it was checked, and the editor then
+              // An address is saved as it was checked, and the form then
               // closes: an edit made during the check would be lost. Nor
               // does the form take input before the saved address is read:
               // its save is told apart from that address, field by field.

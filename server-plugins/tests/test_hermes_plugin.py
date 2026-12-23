@@ -264,7 +264,7 @@ def run(coro):
 # -- ops -----------------------------------------------------------------------
 
 def test_hello(env):
-    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.2.0", "proto": 1}
+    assert env.op({"op": "hello"}) == {"ok": True, "plugin": "conduit", "version": "1.2.1", "proto": 1}
 
 
 def test_unknown_and_malformed_requests(env):
@@ -713,11 +713,12 @@ def test_api_server_reply_in_a_compression_child_pushes_as_the_watched_chat(env)
     assert payload["t"] == "Title of api-0"
 
 
-def test_api_server_reply_in_a_child_of_an_unwatched_chat_pushes_nothing_and_logs(env, caplog):
+def test_api_server_reply_in_a_child_of_an_unwatched_chat_pushes_nothing_and_logs(env, later, caplog):
     env.subscribe(Device("a"))
     _make_lineage_db(env.home, _compressed_chain(2))
     caplog.set_level(logging.INFO)
     _turn(env, platform="api_server", session="api-1")
+    later.run_out(env)
     assert env.relay.requests == []
     assert "conduit push: kind=reply skipped=unwatched" in caplog.text
     assert "api-1" not in caplog.text
@@ -868,7 +869,7 @@ def test_lineage_lookup_does_not_take_a_delegate_for_the_chat_that_delegated_it(
     assert env.relay.requests == []
 
 
-def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
+def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, later):
     # The lookup runs on the two send threads every profile shares: a reply
     # nobody watches must not hold one while Hermes writes `state.db`.
     env.subscribe(Device("a"))
@@ -876,7 +877,6 @@ def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
     assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
     writer = sqlite3.connect(env.home / "state.db")
     writer.execute("BEGIN EXCLUSIVE")
-    caplog.set_level(logging.INFO)
     try:
         started = time.monotonic()
         _turn(env, platform="api_server", session="api-2")
@@ -885,8 +885,9 @@ def test_lineage_lookup_never_waits_long_on_a_busy_state_db(env, caplog):
         writer.rollback()
         writer.close()
     assert env.relay.requests == []
-    assert "conduit push: kind=reply skipped=unwatched" in caplog.text
     assert waited < env.hooks.LINEAGE_BUSY_TIMEOUT + env.hooks.LINEAGE_BUDGET
+    later.run_due(env)  # the store is free again
+    assert len(env.relay.requests) == 1
 
 
 @pytest.mark.parametrize("model_config, pushed", [
@@ -946,10 +947,11 @@ def test_lineage_lookup_stops_on_a_cycle(env):
 # -- waiting prompts ------------------------------------------------------------
 
 class _Later:
-    """Stands in for the grace scheduler: runs what is due only when a test says so."""
+    """Stands in for the grace scheduler and its clock: runs what waits only when a test says so."""
 
     def __init__(self) -> None:
-        self.pending: Dict[str, Any] = {}
+        self.pending: Dict[Any, Any] = {}
+        self.now = 1000.0
 
     @property
     def calls(self) -> list:
@@ -963,18 +965,26 @@ class _Later:
 
     def fire(self) -> None:
         due, self.pending = self.pending, {}
+        self.now += max((delay for delay, _, _ in due.values()), default=0.0)
         for _, fn, args in due.values():
             fn(*args)
 
     def run_due(self, env) -> None:
         self.fire()
+        env.hooks.dispatcher.join()
         env.hooks.waiting_dispatcher.join()
+
+    def run_out(self, env) -> None:
+        for _ in range(20):
+            self.run_due(env)
+        assert self.pending == {}
 
 
 @pytest.fixture
 def later(env, monkeypatch):
     timer = _Later()
     monkeypatch.setattr(env.hooks, "scheduler", timer)
+    monkeypatch.setattr(env.hooks, "time", types.SimpleNamespace(time=time.time, monotonic=lambda: timer.now))
     return timer
 
 
@@ -1101,7 +1111,7 @@ def test_a_waiting_prompt_follows_the_watch_rule(env, later, caplog):
     caplog.set_level(logging.INFO)
     _ask(env, platform="api_server", session="api-1")
     _ask(env, platform="telegram", session="tg-1", request="req-2")
-    later.run_due(env)
+    later.run_out(env)
     assert env.relay.requests == []
     assert "conduit push: kind=waiting skipped=unwatched" in caplog.text
     # A watched chat Hermes compressed into the prompt's session pushes as itself.
@@ -1126,6 +1136,88 @@ def test_a_prompt_before_the_first_watch_pushes_once_the_watch_lands(env, later,
     assert device.open(request)["ids"]["session"] == "desk-1"
 
 
+def test_a_prompt_in_a_continuation_pushes_once_the_first_watch_lands_on_its_chat(env, later):
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(3))
+    _ask(env, platform="local", session="api-2")
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    later.run_due(env)
+    [request] = env.pushes_for(device)
+    assert device.open(request)["ids"]["session"] == "api-0"
+
+
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside-another"])
+@pytest.mark.parametrize("gap", ["expired", "unreadable"])
+def test_a_watched_prompt_due_in_a_gap_pushes_once_its_watch_is_back(env, later, unreadable, gap, beside):
+    # Its watch ran out during the grace and a turn renews it, or the file can't be read. Another chat's
+    # watch says nothing about it.
+    device = Device("wants", events=["waiting"])
+    env.subscribe(device)
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    if beside:
+        assert env.op({"op": "watch", "session_id": "another-session", "ttl": 600})["ok"]
+    _ask(env, platform="local", session="desk-1")
+    if gap == "expired":
+        env.store.Store(env.home).unwatch(["desk-1"])
+    else:
+        unreadable.add("watches.json")
+    later.run_due(env)
+    assert env.relay.requests == []
+    unreadable.clear()
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    later.run_out(env)
+    assert len(env.pushes_for(device)) == 1
+
+
+def test_a_watched_prompt_answered_or_never_renewed_pushes_nothing(env, later):
+    env.subscribe(Device("wants", events=["waiting"]))
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    _ask(env, platform="local", session="desk-1", request="answered")
+    _ask(env, platform="local", session="desk-1", request="open")
+    env.store.Store(env.home).unwatch(["desk-1"])
+    later.run_due(env)
+    _answer(env, session="desk-1", request="answered")
+    assert list(later.pending) == ["open"]
+    later.run_out(env)
+    assert env.hooks._prompts == {}
+    assert env.relay.requests == []
+
+
+# What Hermes stores, as (source, created_source): a chat Conduit made as `gui` is the second.
+@pytest.mark.parametrize("source, created_source, accepted", [
+    ("api_server", "api_server", True), ("local", "desktop", True), ("local", "mobile", True),
+    ("mobile", "mobile", True), ("gui", None, True), ("desktop", "desktop", True), ("local", None, True),
+    ("telegram", "telegram", False), ("cli", "cli", False), ("local", "cli", False), ("local", "tui", False),
+    ("cron", "cron", False), ("bot_room", None, False),
+])
+def test_only_sessions_of_the_kinds_conduit_uses_can_be_watched(env, later, source, created_source, accepted):
+    device = Device("a", events=["reply", "waiting"])
+    env.subscribe(device)
+    # Watched before Hermes stored the session, which nothing can refuse yet.
+    assert env.op({"op": "watch", "session_id": "chat-1", "ttl": 600})["ok"]
+    _make_lineage_db(env.home, [("chat-1", None, None, None, {"created_source": created_source})])
+    with sqlite3.connect(env.home / "state.db") as conn:
+        conn.execute("UPDATE sessions SET source = ?", (source,))
+    conn.close()
+    _end_turn(env, "chat-1", platform="local")
+    _ask(env, platform="local", session="chat-1")
+    later.run_out(env)
+    assert [device.open(r)["k"] for r in env.pushes_for(device)] == (["reply", "waiting"] if accepted else [])
+    answer = env.op({"op": "watch", "session_id": "chat-1", "ttl": 600})
+    assert answer["ok"] if accepted else answer == {"ok": False, "error": "invalid_session_id"}
+    assert env.op({"op": "unwatch", "session_id": "chat-1"}) == {"ok": True, "ended": 1}
+
+
+def test_a_store_from_before_created_source_still_tells_a_messaging_chat(env):
+    _make_lineage_db(env.home, _compressed_chain(2), created_source=False)
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    with sqlite3.connect(env.home / "state.db") as conn:
+        conn.execute("UPDATE sessions SET source = 'telegram' WHERE id = 'api-1'")
+    conn.close()
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 600}) == {"ok": False, "error": "invalid_session_id"}
+
+
 def test_prompts_on_a_profile_nobody_watches_hold_few_places(env, later, monkeypatch):
     monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
     env.subscribe(Device("replies", events=["reply"]))
@@ -1139,6 +1231,18 @@ def test_prompts_on_a_profile_nobody_watches_hold_few_places(env, later, monkeyp
     assert list(later.pending) == ["m-1", "o-2", "o-3"]
 
 
+@pytest.mark.parametrize("state", ["another-watched", "unreadable"])
+def test_prompts_in_chats_not_known_to_be_watched_hold_few_places(env, later, unreadable, monkeypatch, state):
+    monkeypatch.setattr(env.hooks, "_FIRST_TURNS_MAX", 2)
+    env.subscribe(Device("wants", events=["waiting"]))
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    if state == "unreadable":
+        unreadable.add("watches.json")
+    for index in range(4):
+        _ask(env, platform="cli", session=f"other-{index}", request=f"o-{index}")
+    assert list(env.hooks._prompts) == ["o-2", "o-3"]
+
+
 def test_prompts_nobody_watched_never_take_a_place_on_the_waiting_lane(env, later, monkeypatch):
     # The lane's one worker is busy: a full queue would drop a prompt that
     # comes due next.
@@ -1148,9 +1252,9 @@ def test_prompts_nobody_watched_never_take_a_place_on_the_waiting_lane(env, late
     env.subscribe(device)
     for index in range(8):
         _ask(env, platform="local", session=f"other-{index}", request=f"o-{index}")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
     later.fire()
     assert lane._queue.qsize() == 0
-    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
     _ask(env, platform="local", session="desk-1", request="w-1")
     later.fire()
     fn, args = lane._queue.get_nowait()
@@ -1235,6 +1339,95 @@ def test_a_first_watch_landing_while_the_turn_ends_still_pushes_its_reply(env):
     env.hooks.dispatcher.join()
     [request] = env.pushes_for(device)
     assert device.open(request)["ids"]["session"] == "desk-1"
+
+
+def _end_turn(env, session: str, *, turn: str = "t1", platform: str = "api_server", **ending: Any) -> None:
+    _turn(env, platform=platform, session=session, turn=f"{session}:{turn}", **ending)
+
+
+def test_a_watch_after_the_turn_ended_pushes_nothing_of_it(env, later):
+    # A spoken reply's chat is watched again for the typed turn after it.
+    env.subscribe(Device("a"))
+    assert env.op({"op": "watch", "session_id": "another-session", "ttl": 600})["ok"]
+    _end_turn(env, "desk-1")
+    assert env.op({"op": "watch", "session_id": "desk-1", "ttl": 600})["ok"]
+    later.run_out(env)
+    assert env.relay.requests == []
+
+
+@pytest.fixture
+def unreadable(env, monkeypatch):
+    """Names of state files that can't be read now."""
+    names: set = set()
+    read_text = Path.read_text
+
+    def read(path, *args: Any, **kwargs: Any) -> str:
+        if path.name in names:
+            raise OSError("too many open files")
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    return names
+
+
+@pytest.fixture
+def busy_db(env):
+    """Makes ``state.db`` unreadable while it is held."""
+    writers: list = []
+
+    def hold(held: bool) -> None:
+        if held:
+            writers.append(sqlite3.connect(env.home / "state.db"))
+            writers[-1].execute("BEGIN EXCLUSIVE")
+        else:
+            writer = writers.pop()
+            writer.rollback()
+            writer.close()
+
+    yield hold
+    while writers:
+        hold(False)
+
+
+@pytest.mark.parametrize("source, pushed", [("api_server", True), ("telegram", False)])
+def test_a_failed_lookup_approves_nothing_and_is_tried_again(env, later, busy_db, source, pushed):
+    device = Device("a", events=["reply", "waiting"])
+    env.subscribe(device)
+    _make_lineage_db(env.home, _compressed_chain(2))
+    # Watched before Hermes was known to say what it is.
+    env.store.Store(env.home).watch("api-0", 600)
+    with sqlite3.connect(env.home / "state.db") as conn:
+        conn.execute("UPDATE sessions SET source = ?", (source,))
+    conn.close()
+    for act in (lambda: _end_turn(env, "api-0"), lambda: _ask(env, platform="local", session="api-0")):
+        sent = len(env.relay.requests)
+        busy_db(True)
+        act()
+        env.hooks.dispatcher.join()
+        later.run_due(env)
+        assert len(env.relay.requests) == sent
+        busy_db(False)
+        later.run_out(env)
+    assert [device.open(r)["k"] for r in env.pushes_for(device)] == (["reply", "waiting"] if pushed else [])
+
+
+def test_a_lookup_that_keeps_failing_ends_with_its_deadline(env, later, busy_db):
+    env.subscribe(Device("a", events=["reply", "waiting"]))
+    _make_lineage_db(env.home, _compressed_chain(2))
+    assert env.op({"op": "watch", "session_id": "api-0", "ttl": 600})["ok"]
+    busy_db(True)
+    started = later.now
+    _end_turn(env, "api-0")
+    env.hooks.dispatcher.join()
+    while later.pending:
+        later.run_due(env)
+    assert later.now - started <= env.hooks.RECHECK_WINDOW
+    _ask(env, platform="local", session="api-0")
+    later.run_out(env)
+    assert env.hooks._prompts == {}
+    busy_db(False)
+    later.run_out(env)
+    assert env.relay.requests == []
 
 
 def test_turns_on_a_profile_nobody_watches_hold_few_replies(env, monkeypatch):
@@ -1655,7 +1848,7 @@ def test_dashboard_routes(dashboard):
     assert set(api.router.routes) == {("GET", "/v1/hello"), ("POST", "/v1/events")}
     assert run(api.router.routes[("GET", "/v1/hello")]())["plugin"] == "conduit"
     status, body = api.handle_events(b'{"op": "hello"}', None)
-    assert (status, body["version"]) == (200, "1.2.0")
+    assert (status, body["version"]) == (200, "1.2.1")
     device = Device("a")
     status, body = api.handle_events(json.dumps({"op": "subscribe", "sub": device.sub()}).encode(), "current")
     assert (status, body) == (200, {"ok": True})
