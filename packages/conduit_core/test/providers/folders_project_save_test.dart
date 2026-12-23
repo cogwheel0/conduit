@@ -89,6 +89,9 @@ class _DetailApi extends ApiService {
   Completer<void>? deleteGate;
   final deletedFolders = <String>[];
 
+  /// Completes when a folder's deletion has been sent.
+  final deleteSent = Completer<void>();
+
   @override
   Future<bool> deleteFolderRaw(
     String id, {
@@ -96,6 +99,7 @@ class _DetailApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     deletedFolders.add('$id, contents $deleteContents');
+    if (!deleteSent.isCompleted) deleteSent.complete();
     await deleteGate?.future;
     return true;
   }
@@ -982,6 +986,7 @@ void main() {
       final gate = api.deleteGate = Completer<void>();
 
       final deleting = deleteP(folders);
+      await api.deleteSent.future;
       // A pull lands while the request is out: the server lists neither.
       folders
         ..removeFolderFromRemote('child')
@@ -1015,9 +1020,9 @@ void main() {
       });
 
       final deleting = deleteP(chat.read(foldersProvider.notifier));
-      while (await db.foldersDao.getFolder('p') != null) {
-        await pumpEventQueue();
-      }
+      await db.foldersDao.watchFolders().firstWhere(
+        (folders) => folders.every((folder) => folder.id != 'p'),
+      );
       await pumpEventQueue();
       moved.complete();
       await moving;
