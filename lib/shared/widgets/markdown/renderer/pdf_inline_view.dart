@@ -413,7 +413,7 @@ _PdfCacheManagerResources _buildPdfCacheManager(
   String cacheKey, {
   required ServerConfig? server,
 }) {
-  final fileService = _PdfHttpFileService(ServerPictureClient(server: server));
+  final fileService = PdfHttpFileService(server);
   return _PdfCacheManagerResources(
     cacheKey,
     CacheManager(_pdfCacheConfig(cacheKey, fileService: fileService)),
@@ -430,7 +430,7 @@ class _PdfCacheManagerResources {
 
   final String cacheKey;
   final BaseCacheManager manager;
-  final _PdfHttpFileService? fileService;
+  final PdfHttpFileService? fileService;
 
   Future<void> dispose({required bool clearFiles}) async {
     try {
@@ -451,11 +451,11 @@ class _PdfCacheManagerResources {
 }
 
 @visibleForTesting
-HttpFileService debugPdfFileService(ServerConfig? server) =>
-    _PdfHttpFileService(ServerPictureClient(server: server));
+class PdfHttpFileService extends HttpFileService {
+  PdfHttpFileService(ServerConfig? server)
+    : this._(ServerPictureClient(server: server));
 
-class _PdfHttpFileService extends HttpFileService {
-  _PdfHttpFileService(this._client) : super(httpClient: _client);
+  PdfHttpFileService._(this._client) : super(httpClient: _client);
 
   final ServerPictureClient _client;
 

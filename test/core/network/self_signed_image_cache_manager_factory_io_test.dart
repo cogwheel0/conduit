@@ -151,11 +151,11 @@ void main() {
     final overrides = HttpOverrides.current;
     HttpOverrides.global = null;
     addTearDown(() => HttpOverrides.global = overrides);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          (_) async => tempDir.path,
-        );
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(paths, (_) async => tempDir.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
     final defaultManager = CachedNetworkImageProvider.defaultCacheManager;
     installDefaultImageCacheManager();
     addTearDown(() async {
@@ -197,6 +197,8 @@ void main() {
       cacheDirectoryProvider: () async => tempDir,
     )!;
     addTearDown(own.dispose);
+    final pdf = PdfHttpFileService(server);
+    addTearDown(pdf.close);
     Future<void> cached(BaseCacheManager manager, String url, Headers headers) =>
         manager
             .getFileStream(url, headers: headers)
@@ -213,8 +215,7 @@ void main() {
       'an SVG': (url, headers) async =>
           await JovialSvgImage.network(url, headers: headers).loader(),
       'a PDF': (url, headers) async {
-        final file = await debugPdfFileService(server)
-            .get(url, headers: headers);
+        final file = await pdf.get(url, headers: headers);
         await file.content.drain<void>();
       },
     };

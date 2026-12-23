@@ -18,6 +18,8 @@ const _credentials = {
   'Authorization': 'Bearer synthetic',
   'User-Agent': 'Conduit',
 };
+const _validator = {'If-None-Match': '"a1"'};
+const _all = {..._credentials, ..._validator};
 const _start = 'http://home.example/api/v1/users/u1/profile/image';
 
 void main() {
@@ -40,9 +42,9 @@ void main() {
       asked.add([
         url,
         {
-          for (final name in _credentials.keys)
+          for (final name in _all.keys)
             if (request.headers.value(name) case final value?
-                when value == _credentials[name])
+                when value == _all[name])
               name: value,
         },
       ]);
@@ -67,7 +69,7 @@ void main() {
   Future<http.Response> load(String url, {ServerConfig? server}) async {
     final client = ServerPictureClient(server: server);
     try {
-      return await client.get(Uri.parse(url), headers: _credentials);
+      return await client.get(Uri.parse(url), headers: _all);
     } finally {
       client.close();
     }
@@ -85,38 +87,45 @@ void main() {
         check((await load(_start)).bodyBytes).deepEquals([1, 2, 3]);
       });
       check(because: elsewhere, requests).deepEquals([
-        [_start, _credentials],
-        [elsewhere, <String, String>{}],
+        [_start, _all],
+        [elsewhere, _validator],
       ]);
     }
   });
 
-  test('on the server, and from its http to its https, a picture is asked '
-      'for with all of it', () async {
+  test('on the server, a picture is asked for with all of it', () async {
     const moved = 'http://home.example/moved';
-    const secure = 'https://home.example/moved';
-    final requests = await asked({_start: '/moved', moved: secure}, () async {
+    final requests = await asked({_start: '/moved'}, () async {
       check((await load(_start)).statusCode).equals(200);
     });
     check(requests).deepEquals([
-      [_start, _credentials],
-      [moved, _credentials],
-      [secure, _credentials],
+      [_start, _all],
+      [moved, _all],
     ]);
   });
 
-  test('a way back to the server, or from its https to its http, carries '
-      'nothing', () async {
+  test('a way back to the server, or between its http and its https, '
+      'carries nothing for it', () async {
     const away = 'http://pictures.example/back';
     const back = 'http://home.example/any';
     check(
       await asked({_start: away, away: back}, () => load(_start)),
-    ).deepEquals([[_start, _credentials], [away, <String, String>{}], [back, <String, String>{}]]);
+    ).deepEquals([
+      [_start, _all],
+      [away, _validator],
+      [back, _validator],
+    ]);
 
     const secure = 'https://home.example/a';
-    check(
-      await asked({secure: back}, () => load(secure)),
-    ).deepEquals([[secure, _credentials], [back, <String, String>{}]]);
+    for (final (from, to) in [(secure, back), (_start, secure)]) {
+      check(
+        because: '$from to $to',
+        await asked({from: to}, () => load(from)),
+      ).deepEquals([
+        [from, _all],
+        [to, _validator],
+      ]);
+    }
   });
 
   test('five redirects are followed, a sixth is not', () async {
@@ -144,30 +153,47 @@ void main() {
     }
   });
 
-  test("a redirect's address goes by its own Tailscale rule, not by the "
-      "server's", () async {
+  test("a redirect's address goes by its own Tailscale rule, whatever the "
+      "server's own is", () async {
+    const vault = 'http://vault.example/a.png';
+    const secure = 'https://home.example/a.png';
     final router = TailscaleRouter()
       ..updateState(
         config: const TailscaleConfig(),
         status: const TailscaleStatus(),
       )
       ..setServerOverrides(const [
-        (url: 'http://vault.example', routing: ServerTailscaleRouting.always),
+        (url: 'http://home.example', routing: ServerTailscaleRouting.never),
+        (url: vault, routing: ServerTailscaleRouting.always),
+        (url: secure, routing: ServerTailscaleRouting.always),
       ]);
     HttpOverrides routed(HttpOverrides standIn) =>
         TailscaleHttpOverrides(router: router, previous: standIn);
+    // Direct only: a client of its own, which would go past the rule.
+    const home = ServerConfig(
+      id: 'home',
+      name: 'Home',
+      url: 'http://home.example',
+      tailscaleRouting: ServerTailscaleRouting.never,
+    );
 
     // Tailscale is off, so an Always address is refused, not asked.
-    const vault = 'http://vault.example/a.png';
-    final requests = await asked({_start: vault}, () async {
-      final error = await load(_start).then<Object?>(
-        (_) => null,
-        onError: (Object error) => error,
-      );
-      check(error).isNotNull();
-      check(tailscaleRefusalIn(error!)?.always).equals(true);
-    }, overrides: routed);
-    check(requests).deepEquals([[_start, _credentials]]);
+    for (final server in [null, home]) {
+      for (final to in [vault, secure]) {
+        final requests = await asked({_start: to}, () async {
+          final error = await load(_start, server: server).then<Object?>(
+            (_) => null,
+            onError: (Object error) => error,
+          );
+          check(because: '$to, ${server?.id}', error).isNotNull();
+          check(
+            because: '$to, ${server?.id}',
+            tailscaleRefusalIn(error!)?.always,
+          ).equals(true);
+        }, overrides: routed);
+        check(because: '$to, ${server?.id}', requests).length.equals(1);
+      }
+    }
   });
 }
 
