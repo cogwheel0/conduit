@@ -98,9 +98,8 @@ void main() {
   // Sign in's Change fills the page in from the account in use, whose
   // connection carries the cookie its proxy sign-in captured.
   for (final (address, keepsCookie) in [
-    ('https://open-webui.example/', true),
+    ('https://open-webui.example', true),
     ('https://elsewhere.example', false),
-    ('https://open-webui.example:8443', false),
   ]) {
     testWidgets('connecting to $address '
         '${keepsCookie ? 'keeps' : 'leaves behind'} the cookie captured for '

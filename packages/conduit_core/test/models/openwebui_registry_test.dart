@@ -146,52 +146,64 @@ void main() {
       check(edited.servers).length.equals(1);
     });
 
-    test('a moved address leaves every account\'s captured cookie behind', () {
-      final shared = OpenWebUiRegistry.empty.mergeServerConfigs([
-        for (final id in ['a', 'b'])
+    test('a captured cookie stays only on the address it was captured at', () {
+      const home = 'https://chat.example.com';
+      ServerConfig signedIn(String id, {String url = home, String? cookie}) =>
           config(
             id,
-            url: 'https://chat.example.com',
-            headers: {'X-Tenant': 't', 'Cookie': 'proxy=$id'},
-          ),
+            url: url,
+            headers: {'X-Tenant': 't', 'Cookie': cookie ?? 'proxy=$id'},
+          );
+      final shared = OpenWebUiRegistry.empty.mergeServerConfigs([
+        signedIn('a'),
+        signedIn('b'),
       ]);
       final [a, b] = shared.projectAll();
 
-      for (final (:edit, :kept) in [
-        (edit: a.copyWith(url: 'https://chat.example.org'), kept: false),
-        (edit: a.copyWith(url: 'http://chat.example.com'), kept: false),
+      for (final (because, saved, cookies) in [
+        // A proxy may issue the same cookie again, on another port for one.
         (
-          edit: a.copyWith(
-            mtlsCertificateChainPem: 'chain',
-            mtlsPrivateKeyPem: 'key',
-          ),
-          kept: false,
+          'a signed in at another port, given the same cookie',
+          [a.copyWith(url: '$home:8443'), b],
+          ['proxy=a', null],
         ),
-        // The same address, spelled or reached otherwise.
-        (edit: a.copyWith(url: 'https://chat.example.com/'), kept: true),
-        (edit: a.copyWith(allowSelfSignedCertificates: true), kept: true),
+        (
+          'a signed in with a client certificate',
+          [
+            a.copyWith(
+              mtlsCertificateChainPem: 'chain',
+              mtlsPrivateKeyPem: 'key',
+            ),
+            b,
+          ],
+          ['proxy=a', null],
+        ),
+        (
+          'both moved the address, b last',
+          [
+            signedIn('a', url: 'https://one.example.org', cookie: 'proxy=new'),
+            signedIn('b', url: 'https://two.example.org'),
+          ],
+          [null, 'proxy=b'],
+        ),
+        (
+          'the same address, spelled otherwise',
+          [a.copyWith(url: '$home/'), b],
+          ['proxy=a', 'proxy=b'],
+        ),
+        (
+          'the same address, reached otherwise',
+          [a.copyWith(allowSelfSignedCertificates: true), b],
+          ['proxy=a', 'proxy=b'],
+        ),
       ]) {
-        final edited = shared.mergeServerConfigs([edit, b]);
-        for (final id in ['a', 'b']) {
-          check(because: '$id after ${edit.url}', edited.project(id)!).has(
-            (config) => config.customHeaders,
-            'customHeaders',
-          ).deepEquals({'X-Tenant': 't', if (kept) 'Cookie': 'proxy=$id'});
-        }
+        final merged = shared.mergeServerConfigs(saved);
+        check(because: because, [
+          for (final id in ['a', 'b']) merged.project(id)!.customHeaders,
+        ]).deepEquals([
+          for (final cookie in cookies) {'X-Tenant': 't', 'Cookie': ?cookie},
+        ]);
       }
-
-      // One captured at the new address comes with the edit.
-      final signedIn = shared.mergeServerConfigs([
-        a.copyWith(
-          url: 'https://chat.example.org',
-          customHeaders: const {'X-Tenant': 't', 'Cookie': 'proxy=new'},
-        ),
-        b,
-      ]);
-      check(signedIn.project('a')!.customHeaders)
-          .deepEquals({'X-Tenant': 't', 'Cookie': 'proxy=new'});
-      check(signedIn.project('b')!.customHeaders)
-          .deepEquals({'X-Tenant': 't'});
     });
 
     test('of two different edits to a shared endpoint, the later wins', () {

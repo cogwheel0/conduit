@@ -570,6 +570,11 @@ final class OpenWebUiRegistry {
   /// two accounts on one server are saved together and only one was edited,
   /// the other's unchanged copy must not undo that edit. When both carry
   /// different edits, the one later in [configs] wins.
+  ///
+  /// A config's captured headers count as captured at the config's own
+  /// address, so a caller that moves a connection takes the old ones off
+  /// first. An endpoint that ends at another address keeps none of them,
+  /// whichever account moved it.
   OpenWebUiRegistry mergeServerConfigs(
     Iterable<ServerConfig> configs, {
     Map<String, String> selectedEndpoints = const <String, String>{},
@@ -593,6 +598,8 @@ final class OpenWebUiRegistry {
     }
 
     final nextAccounts = <OpenWebUiAccount>[];
+    final filed =
+        <String, ({String endpointId, OpenWebUiEndpoint connection})>{};
     final seenAccountIds = <String>{};
     for (final config in configs) {
       if (!seenAccountIds.add(config.id)) continue;
@@ -636,6 +643,7 @@ final class OpenWebUiRegistry {
         }
       }
       draft.referenced = true;
+      filed[config.id] = (endpointId: endpointId, connection: connection);
 
       final keepsServer = existing != null && existing.serverId == draft.id;
       nextAccounts.add(
@@ -664,26 +672,37 @@ final class OpenWebUiRegistry {
       ],
       accounts: [
         for (final account in nextAccounts)
-          _withoutMovedCookies(account, drafts[account.serverId]!),
+          _withCookiesOfTheirAddress(
+            account,
+            drafts[account.serverId]!,
+            filed[account.id]!,
+          ),
       ],
     );
   }
 
-  /// [account] without the cookies it had on the addresses [draft] moves:
-  /// they were issued to the old host, whichever account moved it. One that
-  /// came with the move was captured at the new address, and stays.
-  OpenWebUiAccount _withoutMovedCookies(
+  /// [account] without the cookies captured elsewhere than where [draft] puts
+  /// their endpoint: those of [filed] at the address the account's config
+  /// named, any other at the address stored before.
+  OpenWebUiAccount _withCookiesOfTheirAddress(
     OpenWebUiAccount account,
     _ServerDraft draft,
+    ({String endpointId, OpenWebUiEndpoint connection}) filed,
   ) {
-    final before = this.account(account.id)?.capturedHeaders;
-    bool left(String endpointId, Map<String, String> captured) =>
-        draft.moves(endpointId) &&
-        _stringMapEquality.equals(captured, before?[endpointId]);
+    bool stays(String endpointId) {
+      final now = draft.endpoint(endpointId);
+      final capturedAt = endpointId == filed.endpointId
+          ? filed.connection
+          : draft.original.endpoint(endpointId);
+      return now == null ||
+          capturedAt == null ||
+          capturedAt.sameSessionOwner(now);
+    }
+
     return account.copyWith(
       capturedHeaders: {
         for (final entry in account.capturedHeaders.entries)
-          if (!left(entry.key, entry.value)) entry.key: entry.value,
+          if (stays(entry.key)) entry.key: entry.value,
       },
     );
   }
@@ -884,13 +903,8 @@ final class _ServerDraft {
     _edits[endpointId] = stored.withConnectionOf(connection);
   }
 
-  /// Whether the edits take [endpointId] to another origin or client
-  /// identity, where no session issued to it may follow.
-  bool moves(String endpointId) {
-    final edited = _edits[endpointId];
-    return edited != null &&
-        !original.endpoint(endpointId)!.sameSessionOwner(edited);
-  }
+  OpenWebUiEndpoint? endpoint(String endpointId) =>
+      _edits[endpointId] ?? original.endpoint(endpointId);
 
   void rename(String name) {
     if (name != original.name) _name = name;

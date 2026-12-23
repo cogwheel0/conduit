@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
+import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -532,6 +533,52 @@ void main() {
       check(given(result)).deepEquals([('b', 'https://b.example', tokenB)]);
     });
   });
+
+  for (final (edit, url, stay) in [
+    ('respells an address', 'https://chat.example.com/', true),
+    ('names the server\'s other address', 'http://10.0.0.2:3000', true),
+    ('moves an address', 'https://chat.example.org', false),
+  ]) {
+    test('an edit that $edit ${stay ? 'keeps' : 'drops'} the cookies captured '
+        'there, takes none along, and answers what was saved', () async {
+      await storage.saveServerConfigs([
+        for (final id in ['a', 'b'])
+          ServerConfig(
+            id: id,
+            name: 'Chat',
+            url: 'https://chat.example.com',
+            customHeaders: {'Cookie': 'proxy=$id'},
+          ),
+      ]);
+      final saved =
+          (await storage.getOpenWebUiRegistryStrict()).servers.single;
+      await storage.saveServer(
+        OpenWebUiServer(
+          id: saved.id,
+          name: saved.name,
+          endpoints: [
+            ...saved.endpoints,
+            OpenWebUiEndpoint(id: 'lan', url: 'http://10.0.0.2:3000'),
+          ],
+        ),
+      );
+
+      final answered = await storage.editServerConfig(
+        'a',
+        (stored) => stored.copyWith(url: url),
+      );
+
+      final registry = await storage.getOpenWebUiRegistryStrict();
+      for (final id in ['a', 'b']) {
+        check(because: id, registry.account(id)!.capturedHeaders).deepEquals({
+          if (stay) saved.endpoints.single.id: {'Cookie': 'proxy=$id'},
+        });
+      }
+      check(answered).equals(
+        (await storage.getServerConfigs()).firstWhere((it) => it.id == 'a'),
+      );
+    });
+  }
 
   test('a duplicate account merges when its token was renewed since the '
       'merge was decided; another session there declines it', () async {
