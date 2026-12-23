@@ -1525,7 +1525,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   void _listening() {
     _currentTranscript = '';
     _heardWords = false;
-    _heardFiller = false;
+    // One that goes on has heard what it heard.
+    if (!(_microphone?.isListening ?? false)) _heardFiller = false;
     // Under a reply, that stays shown.
     if (!_replying) {
       _doing = ChatVoiceModePhase.listening;

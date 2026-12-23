@@ -11,6 +11,14 @@ Stream<T> _cancelledInZone<T>(Stream<T> source) => Stream.multi((listener) {
   listener.onCancel = () async => unawaited(subscription.cancel());
 });
 
+/// Ends the call, which waits for every stream it listened to. One that never
+/// finished would hold it up until a timeout.
+Future<void> _stopsAtOnce(ChatVoiceModeController controller) async {
+  final from = clock.now();
+  await controller.stop();
+  check(clock.now()).equals(from);
+}
+
 void _fillerSoundTests() {
   for (final isFinal in [true, false]) {
     test('a call goes on listening through coughs written as '
@@ -49,7 +57,7 @@ void _fillerSoundTests() {
 
       await hear('', isFinal: false);
       check(state().errorKind).equals(ChatVoiceModeError.noSpeech);
-      await controller.stop();
+      await _stopsAtOnce(controller);
     }));
   }
 
@@ -100,6 +108,26 @@ void _fillerSoundTests() {
     await call.input.completeCurrent('Um, stop there', close: false);
     await _until(() => call.userMessages.length == 2);
     check(call.userMessages.last).equals('Um, stop there');
-    await call.controller.stop();
+    await _stopsAtOnce(call.controller);
+  }));
+
+  test('a cough under the reply is no silence either when its listen ends only '
+      'after the reply', () => onFakeTime(() async {
+    final call = await _startBargeInCall();
+    await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
+    await call.input.completeCurrent('Ah.', close: false);
+    call.tts.emitCompleted();
+    await _until(() => call.state.phase == ChatVoiceModePhase.listening);
+    call.input.completedTranscriptSendable = false;
+    await call.input.closeCurrent();
+    await Future<void>.delayed(const Duration(seconds: 3));
+
+    for (var i = 1; i <= 4; i++) {
+      await call.input.completeCurrent('', finalResult: false);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      check(because: 'silence $i', call.state.phase)
+          .equals(ChatVoiceModePhase.listening);
+    }
+    await _stopsAtOnce(call.controller);
   }));
 }
