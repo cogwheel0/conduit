@@ -5563,6 +5563,18 @@
   },
   "memoryServerOff": "Les mémoires sont désactivées sur ce serveur.",
   "ttsVoiceRequiresNetwork": "Nécessite le réseau",
+  "onDeviceSpeechNotWorking": "La reconnaissance vocale sur l’appareil ne fonctionne pas sur cet appareil.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "La reconnaissance vocale sur l’appareil ne fonctionne pas sur cet appareil. Passez Voix vers texte sur Serveur dans Réglages → Voix.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Le mode d’économie d’énergie bloque peut-être la reconnaissance vocale sur l’appareil. Désactivez l’économie d’énergie.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Le mode d’économie d’énergie bloque peut-être la reconnaissance vocale sur l’appareil. Désactivez l’économie d’énergie ou passez la reconnaissance vocale sur Serveur.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Se connecter à des serveurs privés via votre tailnet",

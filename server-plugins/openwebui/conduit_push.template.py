@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.5.2
+version: 1.5.3
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -103,10 +103,20 @@ MAX_PENDING_TASK_JOBS = MAX_PENDING_JOBS // 2
 MAX_PENDING_SAVE_JOBS = MAX_PENDING_JOBS * 2
 # When a push is given up: its turns, requests and pauses together, from its
 # first turn, or for a test from the save that asked for it. Conduit waits 20
-# seconds for a test, and then reads its status.
+# seconds for a test, and then reads its status: what is left is for storing it.
 GIVE_UP_AFTER_S = 60
-TEST_GIVE_UP_AFTER_S = 15
+TEST_GIVE_UP_AFTER_S = 10
 MAX_BACKOFF_S = 8
+# The pauses before a calendar push that failed in passing is sent again: Open
+# WebUI alerts an event's start once, and a phone that doesn't know the event
+# has nothing else to remind it.
+CALENDAR_AGAIN_AFTER_S = (10, 30, 60, 120, 240)
+# How many may be at that at once, waiting or being sent, so other
+# notifications keep their places.
+MAX_SENDING_AGAIN = MAX_PENDING_JOBS // 2
+# "blocked" is here for a host that doesn't resolve, which is what a server
+# without a network sees; each try checks the address again.
+_IN_PASSING = ("server_error", "timeout", "network", "blocked")
 NONCE_MEMORY = 4096
 # Warn-once keys for a failed status write: one per kind of failure, cleared
 # when a write succeeds.
@@ -132,13 +142,17 @@ class _Subscription(object):
 
     __slots__ = (
         "sid", "did", "endpoint", "host", "p256dh", "auth", "auth_bytes",
-        "events", "origin", "seen", "nonce", "test_at", "claim", "give_up", "elsewhere",
+        "events", "origin", "seen", "nonce", "test_at", "claim", "give_up", "elsewhere", "until",
     )
 
     def __init__(self, **fields):
         self.claim = None  # What _claim_nonce gave for its test, if one is being sent.
         self.give_up = None  # The loop time its test is given up at.
         self.elsewhere = False  # The reply it is sent was not asked for from Conduit.
+        # The loop time its calendar push may be tried until: its event's start,
+        # or GIVE_UP_AFTER_S from its first try, whichever is later. One set for
+        # the start itself always leaves just after it.
+        self.until = None
         for key, value in fields.items():
             setattr(self, key, value)
 
@@ -361,30 +375,57 @@ def _merge_commit(
     404 or 410, forgets the status of devices that are gone, and records the
     new statuses. What a test ended with, which Conduit reads to say why it
     failed, is replaced by another push only after an hour, or once the device
-    is gone. Returns whether anything changed.
+    is gone, and is kept that long when it is what removed the device. Of tests
+    that overlap, only the one the device asked for last is recorded. Returns
+    whether anything changed.
+
+    A push still out when a test removed its device says nothing new about it.
+    "invalid" is no push's result but a malformed registration's: it stands
+    over a test before it, and without that one's nonce, which isn't the one
+    asked for. A test of a device registered well since is newer than it.
     """
+
+    def tested(entry: Any) -> bool:
+        return _attr(entry, "test") is True and abs(now - _int(_attr(entry, "at"))) <= TEST_MAX_AGE_S
+
     raw_list = _parse_list(stored.get("subscriptions"))
     status = _parse_dict(stored.get("status"))
     changed = False
     registered: Set[str] = set()
+    before: Set[str] = set()  # Who was registered as this began.
+    asked: Dict[str, _Subscription] = {}
     if raw_list is not None:
-        _, keep, _ = _select(raw_list, now, cap, parse)
+        subs, keep, _ = _select(raw_list, now, cap, parse)
+        asked = {sub.sid: sub for sub in subs if sub.nonce}
+        before = {sub.sid for sub in subs}
         kept = [raw for index, raw in enumerate(raw_list) if index in keep and _send_key(raw) not in dead]
         if len(kept) != len(raw_list):
             stored["subscriptions"] = _dumps(kept)
             changed = True
         registered = {sid for sid in (_attr(raw, "sid") for raw in kept) if isinstance(sid, str)}
         live = registered | set(statuses)
+        live |= {sid for sid, entry in status.items() if _attr(entry, "err") == "gone" and tested(entry)}
         for sid in [sid for sid in status if sid not in live]:
             del status[sid]
             changed = True
     for sid, entry in statuses.items():
         previous = status.get(sid) if isinstance(status.get(sid), dict) else {}
-        tested = previous.get("test") is True and abs(now - _int(previous.get("at"))) <= TEST_MAX_AGE_S
-        if tested and sid in registered and "nonce" not in entry:
-            continue
+        if tested(previous):
+            if sid in registered and "nonce" not in entry:
+                continue
+            stands = entry.get("err") == "invalid" and _int(entry.get("at")) >= _int(previous.get("at"))
+            if sid not in before and previous.get("err") == "gone" and not stands:
+                continue
         entry = dict(entry)
-        if "nonce" not in entry and isinstance(previous.get("nonce"), str):
+        last = asked.get(sid)
+        if entry.get("test") and last is not None and last.nonce != entry["nonce"]:
+            if (sid, last.endpoint) not in dead:
+                continue
+            # It removes the device, and with it the test asked for last,
+            # which is then held back: this is why.
+            entry["nonce"] = last.nonce
+        malformed = entry.get("err") == "invalid" and sid not in registered
+        if "nonce" not in entry and isinstance(previous.get("nonce"), str) and not malformed:
             entry["nonce"] = previous["nonce"]
         if not previous or _status_key(previous) != _status_key(entry):
             status[sid] = entry
@@ -494,25 +535,30 @@ def _literal_address(host: Any) -> Any:
         return None
 
 
-def _check_public_endpoint(url: str) -> bool:
+def _check_public_endpoint(url: str) -> Optional[bool]:
     """Whether an endpoint passes Open WebUI's URL check (which also applies its
-    filter list) and every address its host resolves to is public.
+    filter list) and every address its host resolves to is public, or None when
+    its host can't be resolved now.
 
-    It resolves DNS, so it runs in a worker thread. A host that doesn't resolve
-    is blocked.
+    It resolves DNS, so it runs in a worker thread, and before Open WebUI's
+    check, which refuses a host it can't resolve like one it doesn't allow.
     """
     try:
         from open_webui.retrieval.web.utils import validate_url
     except Exception:
         validate_url = None
     try:
-        if validate_url is not None and not validate_url(url):
-            return False
         host = urllib.parse.urlsplit(url).hostname
         literal = _literal_address(host)
         if literal is not None:
-            return _is_public_address(literal)
-        addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)}
+            addresses = {literal}
+        else:
+            try:
+                addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)}
+            except socket.gaierror:
+                return None
+        if validate_url is not None and not validate_url(url):
+            return False
         return bool(addresses) and all(_is_public_address(a) for a in addresses)
     except Exception:
         return False
@@ -586,7 +632,8 @@ def _retry_after(response: Any) -> float:
     0 when it asks for nothing that can be read."""
     value = _text((getattr(response, "headers", None) or {}).get("Retry-After")).strip()
     if value.isascii() and value.isdigit():
-        return int(value) if len(value) < 10 else math.inf
+        digits = value.lstrip("0") or "0"
+        return int(digits) if len(digits) < 10 else math.inf
     try:
         # A date with no zone reads as UTC, as every HTTP date is.
         date = email.utils.mktime_tz(email.utils.parsedate_tz(value))
@@ -766,6 +813,7 @@ class Event:
         self._loop: Any = None
         self._semaphore: Any = None
         self._test_semaphore: Any = None
+        self._sending_again = 0
         self._locks: Any = weakref.WeakValueDictionary()
         self._nonces: "OrderedDict[str, object]" = OrderedDict()
         self._ssrf_cache: "OrderedDict[str, Tuple[bool, float]]" = OrderedDict()
@@ -965,7 +1013,12 @@ class Event:
             group="calendar:" + event_id,
             clean=False,
         )
-        await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
+        begins = asyncio.get_running_loop().time() + start / 1e9 - time.time()
+        for sub in targets:
+            sub.until = begins
+        # Each on its own: one sent again for minutes must not hold back what
+        # is recorded for the others.
+        await asyncio.gather(*(self._deliver(function_id, {user_id: [(sub, note)]}, valves) for sub in targets))
 
     async def _on_channel(
         self, function_id: str, data: Dict[str, Any], actor: Dict[str, Any], message_id: str, valves: Any
@@ -1171,6 +1224,8 @@ class Event:
         if cached is not None and cached[1] > now:
             return cached[0]
         allowed = await asyncio.to_thread(_check_public_endpoint, url)
+        if allowed is None:
+            return False  # Not an answer about the endpoint, so not remembered.
         self._ssrf_cache[url] = (allowed, now + (SSRF_OK_TTL_S if allowed else SSRF_BLOCKED_TTL_S))
         self._ssrf_cache.move_to_end(url)
         while len(self._ssrf_cache) > SSRF_CACHE_SIZE:
@@ -1241,8 +1296,47 @@ class Event:
     ) -> Tuple[Optional[int], Optional[str]]:
         """Sends one notification. Returns (HTTP status, error category).
 
-        One answered 429 is tried again until it is given up: after the time
-        the endpoint asked for, or longer each time, counted from its refusal.
+        A calendar push that failed in passing, or ran out of time, is sent
+        again a few times (CALENDAR_AGAIN_AFTER_S), until its time is up
+        (`until`), unless too many are at that already. Each time is a push
+        of its own (_send_in_time), and it waits outside every queue.
+        """
+        now = asyncio.get_running_loop().time
+        give_up = sub.give_up
+        pauses = iter(() if sub.until is None else CALENDAR_AGAIN_AFTER_S)
+        again = False
+        try:
+            while True:
+                result = await self._send_in_time(sessions, function_id, user_id, sub, note, valves, give_up)
+                pause = next(pauses, None) if result[1] in _IN_PASSING else None
+                if pause is None or now() + pause >= sub.until:
+                    return result
+                if not again:
+                    if self._sending_again >= MAX_SENDING_AGAIN:
+                        return result
+                    again = True
+                    self._sending_again += 1
+                await asyncio.sleep(pause)
+                give_up = min(now() + GIVE_UP_AFTER_S, sub.until)
+        finally:
+            if again:
+                self._sending_again -= 1
+
+    async def _send_in_time(
+        self,
+        sessions: _Sessions,
+        function_id: str,
+        user_id: str,
+        sub: _Subscription,
+        note: Dict[str, Any],
+        valves: Any,
+        give_up: Optional[float],
+    ) -> Tuple[Optional[int], Optional[str]]:
+        """Sends one notification until it is given up: at `give_up`, or
+        GIVE_UP_AFTER_S from its first turn.
+
+        One answered 429 is tried again until then: after the time the
+        endpoint asked for, or longer each time, counted from its refusal.
         The waiting ones go one at a time per endpoint, in the order they were
         refused; a test doesn't queue behind them.
         """
@@ -1255,13 +1349,16 @@ class Event:
             nonlocal result
             async with self._test_semaphore if test else self._semaphore:
                 if deadline.when() is None:
-                    deadline.reschedule(now() + GIVE_UP_AFTER_S)
+                    minute = now() + GIVE_UP_AFTER_S
+                    deadline.reschedule(minute)
+                    if sub.until is not None:
+                        sub.until = max(sub.until, minute)
                 code, err, wait = await self._attempt(sessions, function_id, user_id, sub, note, valves)
             result = code, err
             return now(), wait
 
         try:
-            async with asyncio.timeout_at(sub.give_up) as deadline:
+            async with asyncio.timeout_at(give_up) as deadline:
                 answered, wait = await attempt()
                 if result[1] != "rate_limited":
                     return result
@@ -1304,11 +1401,12 @@ class Event:
         """
         try:
             trusted = self._trusted(sub, valves)
-            if not trusted and not await self._endpoint_is_public(sub.endpoint):
-                return None, "blocked", 0
+            public = trusted or await self._endpoint_is_public(sub.endpoint)
             current = await self._as_it_is_now(function_id, user_id, sub, note["k"], valves)
             if current is None:
                 return None, "held", 0
+            if not public:
+                return None, "blocked", 0
             try:
                 body = cp.seal(note, {"p256dh": current.p256dh, "auth": current.auth})
             except Exception:

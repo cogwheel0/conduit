@@ -28,9 +28,16 @@ class VoiceTranscriptEvent {
 /// Thrown when Android's on-device speech recognizer fails while Power saving
 /// mode is active, so the voice-call UI can explain the likely cause.
 final class VoiceInputPowerSaveException implements Exception {
-  const VoiceInputPowerSaveException(this.message);
+  const VoiceInputPowerSaveException(
+    this.message, {
+    this.serverTakesSpeech = false,
+  });
 
   final String message;
+
+  /// Whether the chat's server could take the speech instead, and is not
+  /// chosen already.
+  final bool serverTakesSpeech;
 
   @override
   String toString() => message;
@@ -42,6 +49,23 @@ final class VoiceInputMicrophoneRefusedException implements Exception {
 
   @override
   String toString() => 'Microphone permission denied.';
+}
+
+/// Thrown when this device's recognizer fails before it heard any words.
+final class VoiceInputDeviceFailedException implements Exception {
+  const VoiceInputDeviceFailedException(
+    this.message, {
+    this.serverTakesSpeech = false,
+  });
+
+  final String message;
+
+  /// Whether the chat's server could take the speech instead, and is not
+  /// chosen already.
+  final bool serverTakesSpeech;
+
+  @override
+  String toString() => message;
 }
 
 /// Thrown when the system refused this device's recognizer speech
