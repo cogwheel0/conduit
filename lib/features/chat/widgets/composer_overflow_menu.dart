@@ -564,7 +564,10 @@ class _ComposerAttachmentKeyboardState
                     );
                 }
 
-                return Column(children: children);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                );
               },
             ),
           );
