@@ -208,6 +208,35 @@ void main() {
       check(result!.body).equals('Done.');
     });
 
+    test('the preview is the reply the output carries', () {
+      // Current servers finish a reply with its output items and no content.
+      final result = classifier.classifyChatEvent(
+        chatEvent(
+          inner: const {
+            'done': true,
+            'title': '',
+            'output': [
+              {
+                'type': 'reasoning',
+                'content': [
+                  {'type': 'output_text', 'text': 'plan'},
+                ],
+              },
+              {
+                'type': 'message',
+                'content': [
+                  {'type': 'output_text', 'text': '**High tide** at six.'},
+                ],
+              },
+            ],
+          },
+        ),
+        currentUserId: currentUserId,
+        scope: scope,
+      );
+      check(result!.body).equals('High tide at six.');
+    });
+
     test('dedupKey is stable for identical terminal frames', () {
       final a = classifier.classifyChatEvent(
         chatEvent(),

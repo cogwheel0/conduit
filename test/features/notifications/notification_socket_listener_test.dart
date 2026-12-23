@@ -581,6 +581,21 @@ void main() {
     check(routed.single.dedupKey).equals('owui:acct-1|chat:chat-1:msg-1');
   });
 
+  test('a finished reply in a temporary chat left behind is not told', () async {
+    final socket = _MockSocketService();
+    addTearDown(socket.disposeController);
+    final container = makeContainer(socket);
+    container.read(notificationSocketListenerProvider);
+
+    socket.chat.single.handler(
+      _chatCompletion(chatId: 'local:s1:harbour'),
+      null,
+    );
+    await pumpEventQueue();
+
+    check(routed).isEmpty();
+  });
+
   test('routes nothing before an account settles', () async {
     final socket = _MockSocketService();
     addTearDown(socket.disposeController);

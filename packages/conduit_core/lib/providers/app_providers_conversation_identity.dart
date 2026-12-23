@@ -191,24 +191,55 @@ FutureOr<String> currentChatId(dynamic ref, String chatId) {
     return raw;
   }
   if (location == null) return raw;
-  // Read under a lease, as the account's other reads are: an account change
-  // closes the database only once the read is over. One already closing is
-  // another account's turn, and nothing of it is read.
-  DatabaseLifetimeLease? lease;
-  try {
-    final DatabaseManager databases = ref.read(databaseManagerProvider);
-    lease = databases.tryAcquireLease(location.database);
-    if (lease == null &&
-        databases.serverIdForDatabase(location.database) != null) {
-      return Future<String>.value(raw);
-    }
-  } on Object {
-    // An unmanaged database (a test's) has no lifetime to hold.
-  }
+  final held = _holdForRead(ref, location.database);
+  if (held.closing) return Future<String>.value(raw);
   return repository
       .resolveCommittedChatRemapTarget(location, recordedChatId: raw)
       .then((moved) => moved ?? raw)
-      .whenComplete(() => lease?.release());
+      .whenComplete(() => held.lease?.release());
+}
+
+/// Read under a lease, as the account's other reads are: an account change
+/// closes the database only once the read is over. One already [closing] is
+/// another account's turn, and nothing of it is read.
+({DatabaseLifetimeLease? lease, bool closing}) _holdForRead(
+  dynamic ref,
+  AppDatabase database,
+) {
+  try {
+    final DatabaseManager databases = ref.read(databaseManagerProvider);
+    final lease = databases.tryAcquireLease(database);
+    return (
+      lease: lease,
+      closing: lease == null && databases.serverIdForDatabase(database) != null,
+    );
+  } on Object {
+    // An unmanaged database (a test's) has no lifetime to hold.
+    return (lease: null, closing: false);
+  }
+}
+
+/// The id to open Open WebUI chat [chatId] under now ([currentChatId]), or
+/// null when there is nothing to open: a temporary chat that is not the open
+/// chat any more. Its id looks like that of a stored chat its server has not
+/// made yet ([isTemporaryChat]), so the account's store decides.
+Future<String?> openableChatId(dynamic ref, String chatId) async {
+  final id = await currentChatId(ref, chatId);
+  if (!isTemporaryChat(id)) return id;
+  final open = ref.read(activeConversationProvider) as Conversation?;
+  if (open?.id == id) return id;
+  final repository =
+      ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
+  final location = repository.openWebUiLocation;
+  if (location == null) return null;
+  final held = _holdForRead(ref, location.database);
+  if (held.closing) return null;
+  try {
+    final row = await location.database.chatsDao.getChat(id);
+    return row == null || row.deleted ? null : id;
+  } finally {
+    held.lease?.release();
+  }
 }
 
 ChatStorageKind? chatStorageKindOf(Conversation? conversation) {

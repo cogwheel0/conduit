@@ -611,6 +611,20 @@ String notificationDisplayTitle(
   _ => l10n.notificationDefaultTitle,
 };
 
+/// The line the in-app banner shows: the title and the text, whichever of
+/// them there is. A reply can have neither, such as one that is only an image
+/// in a chat without a title yet.
+String notificationBannerText(
+  AppNotification notification,
+  AppLocalizations l10n,
+) {
+  final line = [
+    notification.title,
+    notificationDisplayBody(notification, l10n),
+  ].where((part) => part.isNotEmpty).join(': ');
+  return line.isEmpty ? notificationDisplayTitle(notification, l10n) : line;
+}
+
 /// The text a notification is shown with: its body, or for a failed reply
 /// without one, that the reply failed; for a waiting chat, always the
 /// device's own line. The system notification and the in-app banner both

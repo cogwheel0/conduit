@@ -11,9 +11,27 @@ import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// The open chat, an unstored one, or none.
+final class _OpenChat extends ActiveConversationNotifier {
+  _OpenChat(this.chatId);
+
+  final String? chatId;
+
+  @override
+  Conversation? build() => chatId == null
+      ? null
+      : Conversation(
+          id: chatId!,
+          title: 'New Chat',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        );
+}
 
 /// Records the chat a tap asked to open and answers with [result].
 final class _RecordingSelection extends ConversationSelection {
@@ -69,10 +87,14 @@ void main() {
   group('openOpenWebUiChat', () {
     late List<Conversation> selected;
 
-    ProviderContainer containerAnswering(ConversationSelectionResult result) {
+    ProviderContainer containerAnswering(
+      ConversationSelectionResult result, {
+      String? open,
+    }) {
       selected = [];
       final container = ProviderContainer(
         overrides: [
+          activeConversationProvider.overrideWith(() => _OpenChat(open)),
           conversationSelectionProvider.overrideWith(
             () => _RecordingSelection(result, selected),
           ),
@@ -96,6 +118,19 @@ void main() {
       check(
         selected.single.metadata[kChatStorageKindMetadataKey],
       ).equals(ChatStorageKind.openWebUi.name);
+    });
+
+    test('a temporary chat still open is gone back to, not loaded', () async {
+      final container = containerAnswering(
+        const ConversationSelectionResult.canceled(),
+        open: 'local:s1:harbour',
+      );
+
+      await container
+          .read(_navigatorProvider)
+          .openOpenWebUiChat('local:s1:harbour');
+
+      check(selected).isEmpty();
     });
 
     test('a chat that fails to load does not throw', () async {

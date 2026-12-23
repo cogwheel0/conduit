@@ -86,6 +86,14 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
 
   @override
   Future<void> openOpenWebUiChat(String chatId) async {
+    final active = _ref.read(activeConversationProvider);
+    if (active?.id == chatId &&
+        isTemporaryChat(chatId) &&
+        chatStorageKindOf(active) == null) {
+      // A temporary chat only lives while it is open: nothing to load.
+      await NavigationService.navigateToChat();
+      return;
+    }
     // The chat list's selection flow: it waits for the account's storage,
     // which a switch may still be settling, loads the chat (from the server
     // when there is no copy here) and makes it the active conversation,

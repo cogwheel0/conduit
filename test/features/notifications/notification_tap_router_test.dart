@@ -6,6 +6,9 @@ import 'package:conduit/features/notifications/services/notification_tap_router.
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
@@ -14,6 +17,7 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -178,6 +182,11 @@ class _ThrowingAccounts extends Fake implements OpenWebUiAccountsController {
   }) async => throw StateError('storage');
 }
 
+class _NoOpenChat extends ActiveConversationNotifier {
+  @override
+  Conversation? build() => null;
+}
+
 /// Records what the router asked the screen to do.
 class _RecordingNavigator implements NotificationTapNavigator {
   final List<String> calls = [];
@@ -322,6 +331,7 @@ void main() {
     List<PrimarySwitchResult> libreChatResults = const [],
     Set<String> signedOut = const {},
     AuthStatus authStatus = AuthStatus.authenticated,
+    AppDatabase? chats,
   }) {
     navigator = _RecordingNavigator();
     settled = _SettledAccount(activeAccountId);
@@ -354,6 +364,14 @@ void main() {
     container = ProviderContainer(
       overrides: [
         settledActiveAccountIdProvider.overrideWith(() => settled),
+        activeConversationProvider.overrideWith(_NoOpenChat.new),
+        if (chats != null)
+          chatDatabaseRepositoryProvider.overrideWithValue(
+            ChatDatabaseRepository(
+              openWebUiDatabase: chats,
+              directLocalDatabase: chats,
+            ),
+          ),
         openWebUiAccountsProvider.overrideWith(
           (ref) async => [
             for (final id in ['acct-1', 'acct-2'])
@@ -432,6 +450,45 @@ void main() {
         tap(NotificationKind.chatCompletion, 'c1', scope: 'owui:acct-1'),
       );
       check(navigator.calls).deepEquals(['chat:c1']);
+    });
+
+    // The chat list never holds a temporary chat, and no server is asked for
+    // one that was left.
+    test('a chat with a local id opens under the id it goes by now, or is '
+        'said to be gone', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.chatsDao.upsertServerChat(
+        rows: const ChatRows(
+          chat: ChatRowData(
+            id: 'kiln-log',
+            title: 'Kiln log',
+            currentMessageId: null,
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+          messages: [],
+          blobHadTitle: true,
+          blobTitleValue: 'Kiln log',
+          blobHadHistory: true,
+          historyHadMessages: true,
+          historyHadCurrentId: true,
+        ),
+      );
+      await db.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
+      Future<List<String>> opened(String chatId) async {
+        final router = build(
+          results: [OpenWebUiAccountChangeResult.alreadyActive],
+          chats: db,
+        );
+        await router.openTap(
+          tap(NotificationKind.chatCompletion, chatId, scope: 'owui:acct-1'),
+        );
+        return navigator.calls;
+      }
+
+      check(await opened('local:kiln')).deepEquals(['chat:kiln-log']);
+      check(await opened('local:s1:harbour')).deepEquals(['unavailable']);
     });
 
     test('another account is switched to, then the chat opens', () async {

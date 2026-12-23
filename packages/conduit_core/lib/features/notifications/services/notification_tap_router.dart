@@ -2,6 +2,8 @@ import 'package:clock/clock.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart' show AuthStatus;
+import 'package:conduit_core/database/database_provider.dart'
+    show chatDatabaseRepositoryProvider;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/calendar/calendar_reminders.dart'
@@ -290,7 +292,18 @@ class NotificationTapRouter {
             accountId: accountId,
           );
         case NotificationDestination.chat:
-          await _navigator.openOpenWebUiChat(sourceId);
+          final chatId = await _openableChat(sourceId);
+          if (!_ref.mounted) return;
+          if (target.scope case OpenWebUiNotificationScope(
+            :final accountId,
+          ) when !_accountInUse(accountId)) {
+            return;
+          }
+          if (chatId == null) {
+            _navigator.showTargetUnavailable();
+            return;
+          }
+          await _navigator.openOpenWebUiChat(chatId);
         case NotificationDestination.jobs:
           // The jobs page reads whichever connection is in use: another may
           // have taken over while this one was being switched to.
@@ -321,6 +334,21 @@ class NotificationTapRouter {
         scope: 'notifications/center',
       );
     }
+  }
+
+  /// [chatId] as it opens now ([openableChatId]). One with a `local:` id is
+  /// looked up in the account's store, which a switch or a cold launch may
+  /// still be opening.
+  Future<String?> _openableChat(String chatId) async {
+    if (!isTemporaryChat(chatId)) return chatId;
+    final deadline = clock.now().add(_settleTimeout);
+    while (_ref.read(activeConversationProvider)?.id != chatId &&
+        _ref.read(chatDatabaseRepositoryProvider).openWebUiLocation == null &&
+        clock.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (!_ref.mounted) return null;
+    }
+    return openableChatId(_ref, chatId);
   }
 
   bool _accountInUse(String accountId) =>
