@@ -22,6 +22,8 @@ func newTestTailnetDialer(connected *[]string) *tailnetDialer {
 		"both.example":     {"203.0.113.9", "10.77.0.6"},
 		"public.example":   {"203.0.113.9", "2001:db8::9"},
 		"localhost":        {"::1", "127.0.0.1"},
+		"twin.internal":    {"10.77.0.5", "10.77.0.7"},
+		"mixed.internal":   {"10.77.0.5", "203.0.113.9", "10.77.0.7"},
 		"elsewhere.ts.net": {"203.0.113.10"},
 	}
 	routed := func(ip netip.Addr) bool {
@@ -95,6 +97,64 @@ func TestTailnetDialerReachesOnlyWhatTheTailnetRoutes(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: got %q, want %q (err %v)", addr, got, want, err)
 		}
+	}
+}
+
+// As tsnet's own dialer does, a name with several addresses is reached at one
+// that answers.
+func TestTailnetDialerTriesEveryRoutedAddress(t *testing.T) {
+	for addr, want := range map[string]string{
+		"twin.internal:443":  "10.77.0.7:443",
+		"mixed.internal:443": "10.77.0.7:443",
+	} {
+		connected := []string{}
+		d := newTestTailnetDialer(&connected)
+		connect := d.connect
+		d.connect = func(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
+			if dst.Addr() == netip.MustParseAddr("10.77.0.5") {
+				return nil, errors.New("connection refused")
+			}
+			return connect(ctx, dst)
+		}
+		if _, err := d.dial(context.Background(), "tcp", addr); err != nil {
+			t.Errorf("%s: %v", addr, err)
+		}
+		if got := strings.Join(connected, " "); got != want {
+			t.Errorf("%s: got %q, want %q", addr, got, want)
+		}
+	}
+}
+
+// The other addresses are a bonus: a routed first one is enough.
+func TestTailnetDialerNeedsNoSecondLookup(t *testing.T) {
+	for _, addr := range []string{"nas:443", "files.internal:443"} {
+		connected := []string{}
+		d := newTestTailnetDialer(&connected)
+		d.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
+			if addr == "nas:443" {
+				t.Errorf("%s: a device has one address, and was looked up again", addr)
+			}
+			return nil, errors.New("server misbehaving")
+		}
+		if _, err := d.dial(context.Background(), "tcp", addr); err != nil || len(connected) != 1 {
+			t.Errorf("%s: err %v, connected %v", addr, err, connected)
+		}
+	}
+}
+
+// Only an answer about every address says there is no route.
+func TestTailnetDialerCannotTellWhenAnAddressIsNotAnswered(t *testing.T) {
+	connected := []string{}
+	d := newTestTailnetDialer(&connected)
+	plan := d.plan
+	d.plan = func(ctx context.Context, network, addr string) (netip.AddrPort, bool, error) {
+		if addr == "10.77.0.6:443" {
+			return netip.AddrPort{}, false, context.DeadlineExceeded
+		}
+		return plan(ctx, network, addr)
+	}
+	if _, err := d.routes(context.Background(), "both.example:443"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want the deadline", err)
 	}
 }
 

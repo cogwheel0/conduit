@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -375,5 +376,78 @@ func keepFirst(ch chan<- string, v string) {
 	select {
 	case ch <- v:
 	default:
+	}
+}
+
+// A web view keeps its tunnels: one that left over the ordinary network ends
+// once its server is set to Always, or is as good as reached there.
+func TestProxyEndsOrdinaryTunnelsToAHostSetToAlways(t *testing.T) {
+	dial := func(context.Context, string, string) (net.Conn, error) {
+		near, far := net.Pipe()
+		go func() {
+			defer far.Close()
+			request, err := http.ReadRequest(bufio.NewReader(far))
+			if err == nil && isWebSocketUpgrade(request.Header) {
+				_, _ = io.WriteString(far, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+			}
+			_, _ = io.Copy(io.Discard, far)
+		}()
+		return near, nil
+	}
+	proxy, err := newLocalTailscaleProxy(dial, dial)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxy.Close()
+	proxy.setTailnetOnly([]string{})
+
+	open := func(username, format string) net.Conn {
+		t.Helper()
+		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", proxy.port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		creds := base64.StdEncoding.EncodeToString([]byte(username + ":" + proxy.password))
+		_, _ = fmt.Fprintf(conn, format, creds)
+		reader := bufio.NewReader(conn)
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			if line == "\r\n" {
+				return conn
+			}
+		}
+	}
+	connect := func(host string) string {
+		return "CONNECT " + host + ":443 HTTP/1.1\r\nHost: " + host + ":443\r\nProxy-Authorization: Basic %s\r\n\r\n"
+	}
+	socket := "GET http://chat.example/ws HTTP/1.1\r\nHost: chat.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nProxy-Authorization: Basic %s\r\n\r\n"
+
+	ended := map[string]net.Conn{
+		"tunnel": open(proxy.username, connect("Chat.example")),
+		"socket": open(proxy.username, socket),
+	}
+	kept := map[string]net.Conn{
+		"another host's tunnel":   open(proxy.username, connect("other.example")),
+		"a tunnel on the tailnet": open(proxy.tailnetUsername, connect("chat.example")),
+	}
+
+	// Not yet known which servers are set to Always: nothing is ended for it.
+	proxy.setTailnetOnly(nil)
+	proxy.setTailnetOnly([]string{"chat.example"})
+	for name, conn := range ended {
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err := conn.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%s: stayed open (%v)", name, err)
+		}
+	}
+	for name, conn := range kept {
+		_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+		if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%s: ended (%v)", name, err)
+		}
 	}
 }

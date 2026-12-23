@@ -418,7 +418,14 @@ final class _TailscaleNativeBindings {
       ),
       freeString = lib.lookupFunction<_FreeStringNative, _FreeStringDart>(
         'conduit_ts_free_string',
-      );
+      ),
+      _checkRoute = lib.lookupFunction<_CheckRouteNative, _CheckRouteDart>(
+        'conduit_ts_check_route',
+      ),
+      _setTailnetOnly = lib
+          .lookupFunction<_SetTailnetOnlyNative, _SetTailnetOnlyDart>(
+            'conduit_ts_set_tailnet_only',
+          );
 
   final DynamicLibrary _lib;
   final _NativeAddresses addresses;
@@ -428,14 +435,10 @@ final class _TailscaleNativeBindings {
         'conduit_ts_set_networks',
       );
 
-  late final _checkRoute = _lib
-      .lookupFunction<_CheckRouteNative, _CheckRouteDart>(
-        'conduit_ts_check_route',
-      );
-  late final _setTailnetOnly = _lib
-      .lookupFunction<_SetTailnetOnlyNative, _SetTailnetOnlyDart>(
-        'conduit_ts_set_tailnet_only',
-      );
+  // Looked up at once: an older library, whose proxy may reach a server set
+  // to Always over the ordinary network, is no library at all.
+  final _CheckRouteDart _checkRoute;
+  final _SetTailnetOnlyDart _setTailnetOnly;
 
   /// Runs on the caller's isolate: the answer comes as an event. False when
   /// there is no such node.

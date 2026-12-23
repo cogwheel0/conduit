@@ -245,6 +245,18 @@ void main() {
         );
     final added = await draft('https://draft.internal.lan/', 'always');
     check(added.matchDomains).contains('draft.internal.lan');
+    // Also once a check of it has found no route: left out, the window would
+    // reach it over the ordinary network.
+    TailscaleRouter.instance.attachNode(
+      askNode: (_, _) async => TailscaleRouteAnswer.none,
+      tellTailnetOnly: (_) {},
+    );
+    await TailscaleRouter.instance.askForRoute(
+      Uri.parse('https://draft.internal.lan/'),
+    );
+    final unreachable = await draft('https://draft.internal.lan/', 'always');
+    check(unreachable.matchDomains).contains('draft.internal.lan');
+    check(unreachable.username).equals(added.username);
     // Over the tailnet or not at all.
     check(added.username).equals('u-tailnet');
     final draftHere = await draft('http://localhost:3000/', 'always');

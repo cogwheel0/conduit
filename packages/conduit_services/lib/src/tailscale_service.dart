@@ -249,13 +249,18 @@ final class TailscaleService {
     }
     matchDomains.addAll(router.alwaysHosts);
     // Named as the web view, and the Mac's sign-in guard, read the address.
-    if (targetProxied) matchDomains.add(tailscaleHostKey(targetUri.host));
+    // One set to Always is named whatever is known of it: left out, the
+    // window would reach it over the ordinary network.
+    if (draftAlways || targetProxied) {
+      matchDomains.add(tailscaleHostKey(targetUri!.host));
+    }
 
     return TailscaleWebViewProxyDto(
       enabled: true,
       host: '127.0.0.1',
       port: status.proxyPort,
-      // The node knows the saved servers set to Always by host, not this one.
+      // The node knows the saved servers set to Always by host, not this one,
+      // so what this window sends it stays on the tailnet or is refused.
       username:
           (draftAlways ? status.proxyTailnetUsername : status.proxyUsername) ??
           '',

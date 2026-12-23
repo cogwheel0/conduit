@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -199,8 +200,135 @@ void main() {
         .isA<TailscaleProxyRoute>()
         .has((it) => it.username, 'username')
         .equals('tailnet');
+    // A list still loading that holds none is no reason to: an Automatic
+    // server's request may leave over the ordinary network meanwhile.
+    router.setServerOverrides([
+      (url: always, routing: ServerTailscaleRouting.always),
+    ], complete: false);
+    check(told).isNotNull().deepEquals({'always.example'});
     router.setServerOverrides(const []);
     check(told).isNotNull().isEmpty();
+  });
+
+  test('a redirect to a host that had no route goes by what the node says '
+      'now', () async {
+    without = {'other.example'};
+    final own = TailscaleHttpOverrides(router: router).createHttpClient(null);
+    addTearDown(() => own.close(force: true));
+    applyTailscaleProxyToHttpClient(
+      own,
+      router: router,
+      explicitOverride: ServerTailscaleRouting.always,
+    );
+    await refusalOf(own.getUrl(Uri.parse('$other/file')));
+    without = {};
+    final request = await own.getUrl(Uri.parse('$always/moved'));
+    await (await request.close()).drain<void>();
+    check(reached)
+        .deepEquals(['tailnet always.example', 'tailnet other.example']);
+  });
+
+  test('says so too once the wait for the saved servers has run out', () {
+    fakeAsync((time) {
+      router.setServerOverrides([
+        (url: always, routing: ServerTailscaleRouting.always),
+      ], complete: false);
+      TailscaleRouteRefused? refusal;
+      refusalOf(get('$always/api')).then((it) => refusal = it).ignore();
+      time.elapse(kTailscaleNodeWait);
+      check(refusal)
+          .isNotNull()
+          .has((it) => it.reason, 'reason')
+          .equals(TailscaleRefusalReason.noRoute);
+      router.reset();
+    });
+  });
+
+  test('a client closed while the node is asked lets go of its request', () async {
+    final answer = Completer<TailscaleRouteAnswer>();
+    final isAsked = Completer<void>();
+    router.attachNode(
+      askNode: (_, _) {
+        isAsked.complete();
+        return answer.future;
+      },
+      tellTailnetOnly: (_) {},
+    );
+    Object? failure;
+    final request = client.getUrl(Uri.parse('$always/api')).then<void>(
+      (_) {},
+      onError: (Object error) => failure = error,
+    );
+    await isAsked.future;
+    client.close(force: true);
+    await pumpEventQueue();
+    check(failure).isA<StateError>();
+    answer.complete(TailscaleRouteAnswer.tailnet);
+    await request;
+    check(reached).isEmpty();
+  });
+
+  test('the node is asked again about a host without a route while nothing '
+      'else asks, and what waits is let go', () {
+    fakeAsync((time) {
+      var changes = 0;
+      router.changes.listen((_) => changes++);
+      router.askForRoute(Uri.parse('$always/api'));
+      time.flushMicrotasks();
+      check(router.hostsWithoutRoute).deepEquals({'always.example'});
+      changes = 0;
+      time.elapse(const Duration(seconds: 10));
+      check(asked).length.equals(2);
+      check(changes).equals(0);
+      without = {};
+      time.elapse(const Duration(seconds: 10));
+      check(router.hostsWithoutRoute).isEmpty();
+      check(changes).equals(1);
+      // Nothing left to ask about.
+      time.elapse(const Duration(minutes: 5));
+      check(asked).length.equals(3);
+      check(time.pendingTimers).isEmpty();
+
+      // Nor about a host that is no longer set to Always, or was only tried.
+      without = {'always.example', 'tried.example'};
+      router
+        ..askForRoute(Uri.parse('$always/api'))
+        ..askForRoute(Uri.parse('http://tried.example/'));
+      time.flushMicrotasks();
+      time.elapse(const Duration(seconds: 10));
+      check(asked).length.equals(6);
+      check(asked.last).equals('always.example:80');
+      router.setServerOverrides(const []);
+      time.elapse(const Duration(minutes: 5));
+      check(asked).length.equals(6);
+      check(time.pendingTimers).isEmpty();
+    });
+  });
+
+  test('an older answer changes nothing once a newer question is answered',
+      () async {
+    final answers = <Completer<TailscaleRouteAnswer>>[];
+    router.attachNode(
+      askNode: (_, _) {
+        answers.add(Completer());
+        return answers.last.future;
+      },
+      tellTailnetOnly: (_) {},
+    );
+    final uri = Uri.parse('$always/api');
+    final first = router.askForRoute(uri);
+    final second = router.askForRoute(uri);
+    answers[1].complete(TailscaleRouteAnswer.tailnet);
+    await second;
+    answers[0].complete(TailscaleRouteAnswer.none);
+    check(await first).equals(TailscaleRouteAnswer.none);
+    check(router.hostsWithoutRoute).isEmpty();
+    // Nor once the router has let go of everything.
+    final late = router.askForRoute(uri);
+    router.reset();
+    answers[2].complete(TailscaleRouteAnswer.none);
+    await late;
+    check(router.hostsWithoutRoute).isEmpty();
   });
 
   test('a route that appears lets go what waits for it', () async {
@@ -224,6 +352,25 @@ void main() {
     await pumpEventQueue();
     check(container.read(tailscaleReleasesProvider)).equals(1);
     check(router.alwaysRefusalFor(Uri.parse('$always/api'))).isNull();
+  });
+
+  test('a check of an address about to be saved takes no news from what '
+      'waits', () async {
+    final container = ProviderContainer(
+      overrides: [tailscaleRouterProvider.overrideWithValue(router)],
+    );
+    addTearDown(container.dispose);
+    container.listen(tailscaleReleasesProvider, (_, _) {});
+    attach();
+    await refusalOf(get('$always/api'));
+    without = {};
+    router.withSaved(const []);
+    await pumpEventQueue();
+    // Nobody would have heard of it.
+    check(router.hostsWithoutRoute).deepEquals({'always.example'});
+    connected(subnetRoutes: ['10.77.0.0/24']);
+    await pumpEventQueue();
+    check(container.read(tailscaleReleasesProvider)).equals(1);
   });
 
   test('the check of an address about to be saved says so too', () async {

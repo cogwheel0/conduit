@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 
 /// Whether the tailnet reaches an address: only the node can say (#1864).
@@ -12,43 +14,79 @@ enum TailscaleRouteAnswer {
 }
 
 /// The hosts the node last said it has no route to, among those that must be
-/// reached over the tailnet. No request is refused by an old answer: each one
-/// asks again ([ask]), and what is kept words what waits without asking.
+/// reached over the tailnet: what a screen says, and what waits for them.
+/// A request is refused only by the answer it was just given ([ask]), never
+/// by one kept here, which can be old.
+///
+/// The app's router owns the one that asks. Nothing tells when a name comes
+/// to resolve elsewhere, so while a host is kept the node is asked again;
+/// one no longer [isWanted], or only tried once, is let go then.
 final class TailscaleRoutes {
+  TailscaleRoutes({required this.onChanged, required this.isWanted});
+
+  final void Function() onChanged;
+
+  /// Whether a server on this host (a [tailscaleHostKey]) is set to Always.
+  final bool Function(String host) isWanted;
+
   /// Asks the node about `host` and `port`; null without a node.
   Future<TailscaleRouteAnswer> Function(String host, int port)? askNode;
 
+  static const _askAgainAfter = Duration(seconds: 10);
+  Timer? _asksAgain;
+
   final Map<String, ({String host, int port})> _without = {};
+
+  /// The newest question about each host still unanswered: an answer to an
+  /// older one changes nothing kept here.
+  final Map<String, Object> _newest = {};
 
   /// The hosts without a route, as [tailscaleHostKey] writes them.
   Set<String> get without => _without.keys.toSet();
 
   bool lacks(String host) => _without.containsKey(tailscaleHostKey(host));
 
-  /// Asks the node again; answers whether what is known changed.
-  Future<bool> ask(String host, int port) async {
-    final answer = await askNode?.call(host, port);
+  Future<TailscaleRouteAnswer> ask(String host, int port) async {
     final key = tailscaleHostKey(host);
+    final question = _newest[key] = Object();
+    final answer =
+        await askNode?.call(host, port) ?? TailscaleRouteAnswer.unknown;
+    if (!identical(_newest[key], question)) return answer;
+    _newest.remove(key);
+    final known = _without.containsKey(key);
     switch (answer) {
       case TailscaleRouteAnswer.none:
-        final known = _without.containsKey(key);
         _without[key] = (host: host, port: port);
-        return !known;
       case TailscaleRouteAnswer.tailnet:
-        return _without.remove(key) != null;
-      case TailscaleRouteAnswer.unknown || null:
-        return false;
+        _without.remove(key);
+      case TailscaleRouteAnswer.unknown:
+        break;
     }
+    if (_without.isEmpty) {
+      _asksAgain?.cancel();
+      _asksAgain = null;
+    } else {
+      _asksAgain ??= Timer(_askAgainAfter, () {
+        _asksAgain = null;
+        unawaited(askAgain());
+      });
+    }
+    if (_without.containsKey(key) != known) onChanged();
+    return answer;
   }
 
-  /// Asks again about every host without a route; answers whether one has
-  /// one now.
-  Future<bool> askAgain() async {
-    final answers = await Future.wait([
+  /// Asks again about every host without a route.
+  Future<void> askAgain() async {
+    _without.removeWhere((host, _) => !isWanted(host));
+    await Future.wait([
       for (final (:host, :port) in _without.values.toList()) ask(host, port),
     ]);
-    return answers.contains(true);
   }
 
-  void clear() => _without.clear();
+  void clear() {
+    _asksAgain?.cancel();
+    _asksAgain = null;
+    _newest.clear();
+    _without.clear();
+  }
 }

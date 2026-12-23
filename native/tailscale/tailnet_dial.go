@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"tailscale.com/net/netx"
+	"tailscale.com/net/tsaddr"
 	"tailscale.com/tsnet"
 )
 
@@ -24,7 +25,7 @@ type tailnetDialer struct {
 	// running says whether the routes are known: before, no address has one.
 	running atomic.Bool
 	// plan resolves addr as the node does and says whether it is reached
-	// over the tailnet. It answers for one address of a name.
+	// over the tailnet. It answers for the first address of a name.
 	plan    func(ctx context.Context, network, addr string) (netip.AddrPort, bool, error)
 	lookup  func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	connect func(ctx context.Context, dst netip.AddrPort) (net.Conn, error)
@@ -51,32 +52,56 @@ func (d *tailnetDialer) routes(ctx context.Context, addr string) ([]netip.AddrPo
 	if err != nil {
 		return nil, noRouteIfNotFound(err)
 	}
-	if viaTailnet {
-		return []netip.AddrPort{dst}, nil
-	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := netip.ParseAddr(host); err == nil {
-		return nil, errNoTailnetRoute
+	var routed []netip.AddrPort
+	if viaTailnet {
+		routed = append(routed, dst)
 	}
-	// Another address of the name may have a route.
+	_, err = netip.ParseAddr(host)
+	if literal := err == nil; literal || viaTailnet && tsaddr.IsTailscaleIP(dst.Addr()) {
+		// An address, or a device's name, which has one.
+		if len(routed) == 0 {
+			return nil, errNoTailnetRoute
+		}
+		return routed, nil
+	}
+	// Another address of the name may have a route, or answer when the first
+	// doesn't. With a first one at hand, they are not waited for long.
+	if viaTailnet {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+	}
 	ips, err := d.lookup(ctx, "ip", host)
 	if err != nil {
+		if viaTailnet {
+			return routed, nil
+		}
 		return nil, noRouteIfNotFound(err)
 	}
-	var routed []netip.AddrPort
+	var unplanned error
 	for _, ip := range ips {
-		dst := netip.AddrPortFrom(ip, dst.Port())
-		if _, viaTailnet, err := d.plan(ctx, "tcp", dst.String()); err == nil && viaTailnet {
-			routed = append(routed, dst)
+		other := netip.AddrPortFrom(ip.Unmap(), dst.Port())
+		if other == dst {
+			continue
+		}
+		_, viaTailnet, err := d.plan(ctx, "tcp", other.String())
+		if err != nil {
+			unplanned = err
+		} else if viaTailnet {
+			routed = append(routed, other)
 		}
 	}
-	if len(routed) == 0 {
-		return nil, errNoTailnetRoute
+	if len(routed) > 0 {
+		return routed, nil
 	}
-	return routed, nil
+	if unplanned != nil {
+		return nil, unplanned
+	}
+	return nil, errNoTailnetRoute
 }
 
 // dial connects to an address routes checked, never to the name again: it

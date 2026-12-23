@@ -108,9 +108,11 @@ final class TailscaleRefusedReads extends ProviderObserver {
   bool _goes(TailscaleRouteRefused refusal) {
     final uri = refusal.uri;
     if (uri == null) return true;
-    bool lets(ServerTailscaleRouting? routing) =>
-        _router.decide(uri, explicitOverride: routing, waited: !refusal.pending)
-            is! TailscaleRefusedRoute;
+    bool lets(ServerTailscaleRouting? routing) => _router.decideByLastAnswer(
+      uri,
+      explicitOverride: routing,
+      waited: !refusal.pending,
+    ) is! TailscaleRefusedRoute;
     final saved = _router.savedRoutings(uri);
     return saved.isEmpty ? lets(refusal.routing) : saved.any(lets);
   }
