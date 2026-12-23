@@ -127,7 +127,8 @@ void main() {
     ('cleared', null, ''),
   ]) {
     test(
-      'a rename with the description $sent keeps the rest of the channel',
+      'a rename with the description $sent keeps the rest of the channel, '
+      "and lists the server's answer",
       () async {
         final server = _EditedChannel();
         final api = ApiService(
@@ -150,7 +151,7 @@ void main() {
           AsyncData([Channel.fromJson(_EditedChannel.stored)]),
         );
 
-        await channels.save(
+        final list = await channels.save(
           ChannelEdit(id: 'c1', name: 'seed-swap', description: description),
         );
 
@@ -163,6 +164,11 @@ void main() {
             'meta': {'colour': 'teal'},
           },
         ]);
+        final listed = list.channels.single;
+        expect(listed.name, 'seed-swap-2');
+        expect(listed.description ?? '', kept);
+        // What the answer leaves out stays.
+        expect(listed.unread, 3);
       },
     );
   }
@@ -457,7 +463,8 @@ const _server = ServerConfig(
   url: 'https://home.invalid',
 );
 
-/// A server with one private group, which keeps each edit's body.
+/// A server with one private group, which keeps each edit's body, and
+/// answers it with the stored row alone, under the name it gave the channel.
 final class _EditedChannel implements HttpClientAdapter {
   static const stored = <String, dynamic>{
     'id': 'c1',
@@ -468,6 +475,7 @@ final class _EditedChannel implements HttpClientAdapter {
     'is_private': true,
     'data': {'season': 'spring'},
     'meta': {'colour': 'teal'},
+    'unread_count': 3,
   };
 
   final edits = <Object?>[];
@@ -478,9 +486,15 @@ final class _EditedChannel implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    if (options.method == 'POST') edits.add(options.data);
+    Map<String, dynamic> answer = stored;
+    if (options.method == 'POST') {
+      final edit = options.data as Map<String, dynamic>;
+      edits.add(edit);
+      answer = {...stored, ...edit, 'name': 'seed-swap-2'}
+        ..remove('unread_count');
+    }
     return ResponseBody.fromString(
-      jsonEncode(stored),
+      jsonEncode(answer),
       200,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
