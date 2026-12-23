@@ -200,10 +200,22 @@ final class OpenWebUiUserSettingsCache {
   final Map<String, OpenWebUiGlobalSettings> _entries =
       <String, OpenWebUiGlobalSettings>{};
 
-  OpenWebUiGlobalSettings? recall(String ownerKey) => _entries[ownerKey];
+  /// Prompts saved for accounts with no copy.
+  final Map<String, String> _promptsAlone = <String, String>{};
+
+  OpenWebUiGlobalSettings? recall(String ownerKey) =>
+      _entries[ownerKey] ??
+      switch (_promptsAlone[ownerKey]) {
+        final prompt? => (
+          params: const <String, dynamic>{},
+          systemPrompt: prompt,
+        ),
+        null => null,
+      };
 
   void remember(String ownerKey, Map<String, dynamic>? settings) {
     if (settings == null) return;
+    _promptsAlone.remove(ownerKey);
     _entries[ownerKey] = (
       params: Map<String, dynamic>.unmodifiable(
         openWebUiGlobalParamsFromSettings(settings) ??
@@ -213,16 +225,25 @@ final class OpenWebUiUserSettingsCache {
     );
   }
 
-  /// Applies a saved system prompt to [ownerKey]'s copy. [own] is what the
-  /// save stored for the account: without the server's defaults, so it stands
-  /// for the rest only while there is no copy yet.
-  void rememberPromptEdit(String ownerKey, Map<String, dynamic> own) {
+  /// Applies a system prompt just saved, [prompt] in place of [before], to
+  /// [ownerKey]'s copy: what the save proves, until the settings are read
+  /// again. With no copy the parameters stay unknown. With the prompt taken
+  /// away nobody knows whether the server has one of its own; it is the one
+  /// in effect already when the account had none.
+  void rememberPromptEdit(
+    String ownerKey, {
+    required String? before,
+    required String? prompt,
+  }) {
+    if (prompt == null && before == null) return;
     final last = _entries[ownerKey];
-    if (last == null) return remember(ownerKey, own);
-    _entries[ownerKey] = (
-      params: last.params,
-      systemPrompt: _extractSystemPromptFromSettings(own),
-    );
+    if (last != null) {
+      _entries[ownerKey] = (params: last.params, systemPrompt: prompt);
+    } else if (prompt != null) {
+      _promptsAlone[ownerKey] = prompt;
+    } else {
+      _promptsAlone.remove(ownerKey);
+    }
   }
 
   /// Applies a saved edit of the default parameters to [ownerKey]'s copy:

@@ -161,14 +161,13 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     final updated =
         await api.updateUserSystemPrompt(
           systemPrompt,
-          onSaved: ({required own, required inEffect}) {
+          // A turn that can't read the settings goes by these.
+          onStored: ({required before, required prompt}) {
             if (ownerKey == null) return;
-            // A turn that can't read the settings goes by these.
-            if (inEffect == null) {
-              kept.rememberPromptEdit(ownerKey, own);
-            } else {
-              kept.remember(ownerKey, inEffect);
-            }
+            kept.rememberPromptEdit(ownerKey, before: before, prompt: prompt);
+          },
+          onReadBack: (settings) {
+            if (ownerKey != null) kept.remember(ownerKey, settings);
           },
         ) ??
         (_currentSettingsForServer(serverId) ?? const ServerUserSettings())

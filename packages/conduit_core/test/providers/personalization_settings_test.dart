@@ -4,7 +4,10 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show openWebUiSettingsOwnerKey, openWebUiUserSettingsCacheProvider;
+    show
+        OpenWebUiGlobalSettings,
+        openWebUiSettingsOwnerKey,
+        openWebUiUserSettingsCacheProvider;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -52,71 +55,139 @@ void main() {
     check(container.read(effectivePinnedModelIdsProvider)).deepEquals(['oak']);
   });
 
-  // What a message sent offline, or while the server is slow, is sent with.
-  for (final (:readBack, :kept) in const [
-    (readBack: true, kept: true),
-    (readBack: true, kept: false),
-    (readBack: false, kept: true),
-    (readBack: false, kept: false),
+  // What a message sent offline, or while the server is slow, is sent with:
+  // [kept] before the save, [atOnce] when it is stored, [readBack] once the
+  // settings in effect are read again, or [atOnce] still if that fails.
+  const prompt = 'Answer briefly.';
+  const house = 'Reply in one paragraph.';
+  const cool = {'temperature': 0.3};
+  const none = <String, dynamic>{};
+  for (final (what, :own, :kept, :saved, :atOnce, :readBack) in [
+    (
+      'a new prompt',
+      own: prompt,
+      kept: (params: cool, systemPrompt: prompt),
+      saved: ' Answer at length. ',
+      atOnce: (params: cool, systemPrompt: 'Answer at length.'),
+      readBack: (params: cool, systemPrompt: 'Answer at length.'),
+    ),
+    // Of the parameters nothing is known: they are not made up from the
+    // account's own, which the server's may outrank.
+    (
+      'a new prompt, with nothing kept',
+      own: prompt,
+      kept: null,
+      saved: 'Answer at length.',
+      atOnce: (params: none, systemPrompt: 'Answer at length.'),
+      readBack: (params: cool, systemPrompt: 'Answer at length.'),
+    ),
+    // Whether the server has one of its own shows once it is read.
+    (
+      'a prompt taken away',
+      own: prompt,
+      kept: (params: cool, systemPrompt: prompt),
+      saved: null,
+      atOnce: (params: cool, systemPrompt: null),
+      readBack: (params: cool, systemPrompt: house),
+    ),
+    (
+      'a prompt taken away, with nothing kept',
+      own: prompt,
+      kept: null,
+      saved: null,
+      atOnce: null,
+      readBack: (params: cool, systemPrompt: house),
+    ),
+    (
+      "no prompt where the server's was in effect",
+      own: null,
+      kept: (params: cool, systemPrompt: house),
+      saved: '',
+      atOnce: (params: cool, systemPrompt: house),
+      readBack: (params: cool, systemPrompt: house),
+    ),
   ]) {
-    test('a new system prompt is in the settings kept for later messages'
-        '${kept ? '' : ', with none kept yet'}'
-        '${readBack ? '' : ', though it could not be read back'}', () async {
-      PreferencesStore.debugOverride(
-        InMemoryKeyValueStore({
-          PreferenceKeys.activeServerId: _serverConfig.id,
-        }),
-      );
-      addTearDown(PreferencesStore.debugReset);
-      final before = <String, dynamic>{
-        'ui': <String, dynamic>{
-          'system': 'Answer briefly.',
-          'params': <String, dynamic>{'temperature': 0.3},
-        },
-      };
-      final server = FakeUserSettingsServer(before);
-      final api = ApiService(
-        serverConfig: _serverConfig,
-        workerManager: WorkerManager(),
-        authToken: 'account-a',
-      )..dio.httpClientAdapter = server;
-      addTearDown(api.dispose);
-      final container = ProviderContainer(
-        overrides: [
-          ..._overrides(
-            api: api,
-            appSettings: const AppSettings(),
-            activeServer: _serverConfig,
-          ),
-          currentUserProvider2.overrideWithValue(
-            const User(
-              id: 'ada',
-              username: 'ada',
-              email: 'ada@example.com',
-              role: 'user',
+    for (final fails in [false, true]) {
+      test('$what is what later messages go by'
+          '${fails ? ', though it could not be read back' : ''}', () async {
+        PreferencesStore.debugOverride(
+          InMemoryKeyValueStore({
+            PreferenceKeys.activeServerId: _serverConfig.id,
+          }),
+        );
+        addTearDown(PreferencesStore.debugReset);
+        final server =
+            FakeUserSettingsServer({
+                'ui': {'system': ?own, 'params': cool},
+                // Older, and outranked by those in `ui`.
+                'params': {'temperature': 0.9},
+              })
+              ..interfaceDefaults = const {'system': house}
+              ..failGetsAfterPost = fails;
+        final api = ApiService(
+          serverConfig: _serverConfig,
+          workerManager: WorkerManager(),
+          authToken: 'account-a',
+        )..dio.httpClientAdapter = server;
+        addTearDown(api.dispose);
+        final container = ProviderContainer(
+          overrides: [
+            ..._overrides(
+              api: api,
+              appSettings: const AppSettings(),
+              activeServer: _serverConfig,
             ),
+            currentUserProvider2.overrideWithValue(
+              const User(
+                id: 'ada',
+                username: 'ada',
+                email: 'ada@example.com',
+                role: 'user',
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(personalizationSettingsProvider.future);
+        final cache = container.read(openWebUiUserSettingsCacheProvider);
+        final owner = openWebUiSettingsOwnerKey(container, api)!;
+        if (kept != null) {
+          cache.remember(owner, {
+            'ui': {'params': kept.params, 'system': kept.systemPrompt},
+          });
+        }
+        void goesBy(
+          OpenWebUiGlobalSettings? now,
+          OpenWebUiGlobalSettings? expected,
+        ) {
+          check(now?.systemPrompt).equals(expected?.systemPrompt);
+          if (expected == null) {
+            check(now).isNull();
+          } else {
+            check(now?.params).isNotNull().deepEquals(expected.params);
+          }
+        }
+
+        // A message can be sent while the settings are read back.
+        var stored = false;
+        OpenWebUiGlobalSettings? meanwhile;
+        api.dio.interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              if (stored) meanwhile = cache.recall(owner);
+              if (request.method == 'POST') stored = true;
+              handler.next(request);
+            },
           ),
-        ],
-      );
-      addTearDown(container.dispose);
-      await container.read(personalizationSettingsProvider.future);
-      final notifier = container.read(personalizationSettingsProvider.notifier);
-      final cache = container.read(openWebUiUserSettingsCacheProvider);
-      final owner = openWebUiSettingsOwnerKey(container, api)!;
-      if (kept) cache.remember(owner, before);
-      server.failGetsAfterPost = !readBack;
-
-      await notifier.setSystemPrompt(' Answer at length. ');
-      check(cache.recall(owner)).isNotNull()
-        ..has((c) => c.systemPrompt, 'prompt').equals('Answer at length.')
-        ..has((c) => c.params, 'params').deepEquals({'temperature': 0.3});
-
-      server.failGetsAfterPost = false;
-      await notifier.setSystemPrompt(null);
-      check(cache.recall(owner)).isNotNull()
-        ..has((c) => c.systemPrompt, 'prompt').isNull()
-        ..has((c) => c.params, 'params').deepEquals({'temperature': 0.3});
-    });
+        );
+        await container
+            .read(personalizationSettingsProvider.notifier)
+            .setSystemPrompt(saved);
+        check(stored).isTrue();
+        goesBy(meanwhile, atOnce);
+        goesBy(cache.recall(owner), fails ? atOnce : readBack);
+      });
+    }
   }
 
   group('PersonalizationSettings with server Interface defaults', () {
