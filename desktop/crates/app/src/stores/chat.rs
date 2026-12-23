@@ -2199,17 +2199,6 @@ impl ChatStore {
         }
     }
 
-    /// A comparison's other answers are over, their ends heard or missed: the
-    /// first keeps its overlay only while one is written. True for a missed one.
-    fn companions_over(&mut self) -> bool {
-        let mut missed = false;
-        for c in self.companions.iter_mut().filter(|c| c.streaming()) {
-            c.phase = LivePhase::Completed;
-            missed = true;
-        }
-        missed
-    }
-
     /// Routes a `turn.*` event for one of a comparison's other answers to
     /// its overlay. True when it was one.
     fn on_companion_event(&mut self, event: &Event, cx: &mut Context<Self>) -> bool {
