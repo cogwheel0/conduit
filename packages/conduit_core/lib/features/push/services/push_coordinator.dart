@@ -1040,20 +1040,25 @@ class PushCoordinator extends _$PushCoordinator {
     if (target is OpenWebUiPushTarget && !target.hasSession) {
       throw const _Stop(PushStatus.signInNeeded);
     }
+    // A different server (or key, or mode) needs a new subscription.
+    final fingerprint = target.serverIdentity == null
+        ? null
+        : _fingerprint(target.serverIdentity!);
+    final moved =
+        record.sid != null &&
+        fingerprint != null &&
+        record.serverFingerprint != null &&
+        record.serverFingerprint != fingerprint;
+    checkpoint();
+    // Before anything is awaited: the endpoint it replaces may be dead already.
+    _setUpBegins(target, subscribed: record.sid != null && !moved);
     final environment = await _env();
     checkpoint();
     final blocked = environment.status;
     if (blocked != null) throw _Stop(blocked, failure: environment.failure);
     final transport = environment.transport!;
 
-    // A different server (or key, or mode) needs a new subscription.
-    final fingerprint = target.serverIdentity == null
-        ? null
-        : _fingerprint(target.serverIdentity!);
-    if (record.sid != null &&
-        fingerprint != null &&
-        record.serverFingerprint != null &&
-        record.serverFingerprint != fingerprint) {
+    if (moved) {
       // Only through the target as it was: the connection's settings now
       // reach the new server, where the old subscription is not.
       await _retire(scope, record, target: _replacedTargets.remove(scope));
@@ -1062,7 +1067,6 @@ class PushCoordinator extends _$PushCoordinator {
       await _saveRecord(scope, record);
     }
 
-    _setUpBegins(target, subscribed: record.sid != null);
     _setTarget(
       scope,
       (t) => t.copyWith(
@@ -2057,6 +2061,7 @@ class PushCoordinator extends _$PushCoordinator {
     final now = _now();
     final live = {for (final t in _targets ?? const <PushTarget>[]) t.scope};
     for (final keys in native) {
+      if (!ref.mounted) return;
       if (_runner(keys.scope).lock.locked) continue;
       if (now.difference(keys.createdAt) < const Duration(minutes: 1)) continue;
       final record = _records[keys.scope];
@@ -2528,15 +2533,6 @@ bool notificationsEnabledForScope(String scope, {required bool activeValue}) {
       return PreferencesStore.getBool(PreferenceKeys.notificationsEnabled) ??
           (scope is! LibreChatNotificationScope && activeValue);
   }
-}
-
-/// A Hermes job's delivery targets could not be read, so "Notify me" is
-/// not changed for it: writing them back would drop the unread ones.
-final class HermesJobDeliveryUnknown implements Exception {
-  const HermesJobDeliveryUnknown();
-
-  @override
-  String toString() => 'HermesJobDeliveryUnknown';
 }
 
 final class _ScopeRunner {

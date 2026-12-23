@@ -69,6 +69,18 @@ final class LibreChatServer {
     r'/(c/.*|login|register|forgot-password|search|agents|api(/.*)?)/?$',
   );
 
+  /// This server, reached by [routing].
+  LibreChatServer withRouting(ServerTailscaleRouting routing) =>
+      LibreChatServer(
+        baseUrl: baseUrl,
+        customHeaders: customHeaders,
+        allowSelfSignedCertificates: allowSelfSignedCertificates,
+        mtlsCertificateChainPem: mtlsCertificateChainPem,
+        mtlsPrivateKeyPem: mtlsPrivateKeyPem,
+        mtlsPrivateKeyPassword: mtlsPrivateKeyPassword,
+        tailscaleRouting: routing,
+      );
+
   /// [path] (which starts with `/`) under [baseUrl].
   Uri resolve(String path) => Uri.parse('$baseUrl$path');
 
