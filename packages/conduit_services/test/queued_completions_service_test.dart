@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatSettingsUnread;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
@@ -301,6 +303,28 @@ void main() {
     await db.outboxDao.markDone(update);
     await settle();
     expect(queued.isQueued('c1', 'a1'), isFalse);
+  });
+
+  test('an answer that stopped retrying says why when its settings could not '
+      'be read', () async {
+    final seq = await enqueue(
+      OutboxKind.requestCompletion,
+      payload: const RequestCompletionPayload(
+        assistantMessageId: 'a1',
+        model: 'gpt',
+      ).toJson(),
+    );
+    await db.outboxDao.markParked(
+      seq,
+      error: const ChatSettingsUnread().toString(),
+    );
+    await settle();
+    expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
+      'a1': const QueuedCompletionDto(
+        failed: true,
+        errorType: 'settingsUnread',
+      ),
+    });
   });
 
   // Issue #779's recovery, as the phone's answer offers it: the error names

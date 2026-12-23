@@ -38,8 +38,8 @@
     },
     {
       "name": "Open WebUI: a turn whose picked tool or terminal needs settings that could not be read",
-      "error": { "content": "Couldn't read your settings on the server, so nothing was sent. Try again." },
-      "expected": "settingsUnreadNotSent"
+      "error": { "content": "Couldn't read your settings on the server, so no answer was requested. Try again." },
+      "expected": "settingsUnread"
     },
     {
       "name": "Hermes: files it was not given here",

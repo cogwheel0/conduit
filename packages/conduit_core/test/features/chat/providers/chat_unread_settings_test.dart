@@ -15,7 +15,6 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
-import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -31,8 +30,6 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
-
-import '../../../support/on_fake_time.dart';
 
 const _server = ServerConfig(
   id: 'server-1',
@@ -164,6 +161,19 @@ class _Quiet extends SyncEngine {
   Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
 }
 
+/// The account signed in.
+class _Account extends Notifier<User> {
+  @override
+  User build() => _user('user-1');
+
+  void change(String id) => state = _user(id);
+
+  static User _user(String id) =>
+      User(id: id, username: id, email: '$id@example.com', role: 'user');
+}
+
+final _account = NotifierProvider<_Account, User>(_Account.new);
+
 ChatMessage _message(String id, String role, String content, {bool? running}) =>
     ChatMessage(
       id: id,
@@ -190,6 +200,39 @@ Conversation _chat(List<ChatMessage> messages) => withChatStorageProvenance(
     messages: messages,
   ),
   ChatStorageKind.openWebUi,
+);
+
+/// Asks two models at once, in the open chat when [live].
+Future<void> _compare(
+  ProviderContainer container,
+  List<String> tools, {
+  String? terminal,
+  bool live = false,
+}) => runComparisonCompletion(
+  container,
+  chatId: _chatId,
+  group: const ComparisonGroupSnapshot(
+    userMessageId: 'question-1',
+    slots: [
+      ComparisonSlotSnapshot(
+        assistantMessageId: _answerId,
+        model: 'model-1',
+        modelIdx: 0,
+      ),
+      ComparisonSlotSnapshot(
+        assistantMessageId: _otherAnswerId,
+        model: 'model-2',
+        modelIdx: 1,
+      ),
+    ],
+  ),
+  messages: _waiting,
+  conversation: _chat(_waiting),
+  live: live,
+  toolIds: tools,
+  terminalId: terminal,
+  recoveryAttempts: 1,
+  recoveryDelay: Duration.zero,
 );
 
 /// Each way a turn asks the server for an answer: the transcript it starts
@@ -243,32 +286,7 @@ final _turns =
       (
         name: 'a comparison',
         messages: _waiting,
-        run: (container, tools, {terminal}) => runComparisonCompletion(
-          container,
-          chatId: _chatId,
-          group: const ComparisonGroupSnapshot(
-            userMessageId: 'question-1',
-            slots: [
-              ComparisonSlotSnapshot(
-                assistantMessageId: _answerId,
-                model: 'model-1',
-                modelIdx: 0,
-              ),
-              ComparisonSlotSnapshot(
-                assistantMessageId: _otherAnswerId,
-                model: 'model-2',
-                modelIdx: 1,
-              ),
-            ],
-          ),
-          messages: _waiting,
-          conversation: _chat(_waiting),
-          live: false,
-          toolIds: tools,
-          terminalId: terminal,
-          recoveryAttempts: 1,
-          recoveryDelay: Duration.zero,
-        ),
+        run: _compare,
         tasks: _allOn,
         onAnswer: false,
       ),
@@ -366,14 +384,7 @@ void main() {
         rawUserSettingsProvider.overrideWith((ref) async => const {}),
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
-        currentUserProvider2.overrideWithValue(
-          const User(
-            id: 'user-1',
-            username: 'ada',
-            email: 'ada@example.com',
-            role: 'user',
-          ),
-        ),
+        currentUserProvider2.overrideWith((ref) => ref.watch(_account)),
         selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
         socketServiceProvider.overrideWithValue(_Socket()),
@@ -522,96 +533,6 @@ void main() {
     });
   }
 
-  /// Has [container]'s account seen its settings before.
-  void seen(ProviderContainer container) =>
-      container.read(openWebUiUserSettingsCacheProvider).remember(
-        openWebUiSettingsOwnerKey(
-          container,
-          container.read(apiServiceProvider),
-        )!,
-        const {
-          'ui': {
-            'system': 'Be brief.',
-            'params': {'temperature': 0.3},
-          },
-        },
-      );
-
-  Future<void> seconds(int count) => Future.delayed(Duration(seconds: count));
-
-  for (final turn in _turns) {
-    test('${turn.name} waits three seconds at most, then goes out with the '
-        'settings last seen', () {
-      onFakeTime(() async {
-        final server = _Server([() => Completer<Object?>().future]);
-        final container = await open(turn.messages, server);
-        seen(container);
-
-        turn.run(container, const []).ignore();
-        await seconds(2);
-        check(server.completions).isEmpty();
-        await seconds(2);
-
-        final sent = server.completions.single;
-        check((sent['messages'] as List).first)
-            .isA<Map<String, dynamic>>()
-            .deepEquals({'role': 'system', 'content': 'Be brief.'});
-        check(sent['params'])
-            .isA<Map<String, dynamic>>()
-            .deepEquals({'temperature': 0.3});
-        check(sent['background_tasks']).isA<Map<String, dynamic>>().isEmpty();
-        check(server.settingsReads).equals(1);
-      });
-    });
-  }
-
-  for (final (what, copy, tools, terminal) in [
-    ('nothing seen of them yet', false, const <String>[], null),
-    ('a personal tool', true, _picked, null),
-    ('a personal terminal', true, const <String>[], _terminal),
-  ]) {
-    test('a turn with $what waits for the settings', () {
-      onFakeTime(() async {
-        final read = Completer<Object?>();
-        final server = _Server([() => read.future]);
-        final container = await open(_turns.first.messages, server);
-        if (copy) seen(container);
-
-        _turns.first.run(container, tools, terminal: terminal).ignore();
-        await seconds(20);
-        check(server.completions).isEmpty();
-
-        read.complete(_withTool);
-        await seconds(1);
-        check(server.completions).length.equals(1);
-      });
-    });
-  }
-
-  test('a queued turn stored with its settings waits three seconds at most, '
-      'though nothing was seen of them', () {
-    onFakeTime(() async {
-      final server = _Server([() => Completer<Object?>().future]);
-      final container = await open(_waiting, server);
-
-      runQueuedCompletion(
-        container,
-        chatId: _chatId,
-        assistantMessageId: _answerId,
-        model: 'model-1',
-        chatSettings: OpenWebUiChatSettingsSnapshot(
-          params: const {},
-          baseline: OpenWebUiAdmittedBaseline(systemMessage: 'As admitted.'),
-        ),
-      ).ignore();
-      await seconds(4);
-
-      check((server.completions.single['messages'] as List).first)
-          .isA<Map<String, dynamic>>()['content']
-          .equals('As admitted.');
-    });
-  });
-
   test("a terminal of the server's own does not need the settings", () async {
     final server = _Server([_unreachable, _unreachable]);
     final container = await open(_waiting, server, terminal: 'terminal-1');
@@ -625,31 +546,87 @@ void main() {
 
   // The other turns are given their terminal, these read the picker.
   for (final turn in _turns.skip(3)) {
-    test('${turn.name} does not wait for a terminal its model cannot use', () {
-      onFakeTime(() async {
-        final server = _Server([() => Completer<Object?>().future]);
-        final container = await open(
-          turn.messages,
-          server,
-          terminal: _terminal,
-          model: const Model(
-            id: 'model-1',
-            name: 'Model 1',
-            metadata: {
-              'info': {
-                'meta': {
-                  'capabilities': {'terminal': false},
-                },
+    test('${turn.name} does not wait for a terminal its model cannot use',
+        () async {
+      final server = _Server([_unreachable, () => Completer<Object?>().future]);
+      final container = await open(
+        turn.messages,
+        server,
+        terminal: _terminal,
+        model: const Model(
+          id: 'model-1',
+          name: 'Model 1',
+          metadata: {
+            'info': {
+              'meta': {
+                'capabilities': {'terminal': false},
               },
             },
-          ),
-        );
-        seen(container);
+          },
+        ),
+      );
 
-        turn.run(container, const []).ignore();
-        await seconds(4);
-        check(server.completions).length.equals(1);
-      });
+      turn.run(container, const []).ignore();
+      await server.asked.future;
+      await pumpEventQueue();
+      check(server.settingsReads).equals(2);
+    });
+  }
+
+  // The turns that keep a copy of the settings for messages sent offline.
+  for (final turn in _turns.take(3)) {
+    test('${turn.name} keeps no settings read as the account changed',
+        () async {
+      late ProviderContainer container;
+      final server = _Server([
+        () async {
+          container.read(_account.notifier).change('user-2');
+          return {
+            'ui': {'system': "The other account's prompt."},
+          };
+        },
+      ]);
+      container = await open(turn.messages, server);
+
+      await check(turn.run(container, const [])).throws<Object>();
+      check(server.completions).isEmpty();
+      final kept = container.read(openWebUiUserSettingsCacheProvider);
+      for (final user in ['user-1', 'user-2']) {
+        check(kept.recall('${_server.id}\u0000$user')).isNull();
+      }
+    });
+  }
+
+  for (final (name, messages, run, inOpenChat) in [
+    for (final turn in _turns)
+      (
+        turn.name,
+        turn.messages,
+        turn.run,
+        turn.name != 'an answer in a chat that is not open' &&
+            turn.name != 'a comparison',
+      ),
+    (
+      'a comparison in the open chat',
+      [..._waiting, _message(_otherAnswerId, 'assistant', '', running: true)],
+      (ProviderContainer container, List<String> tools, {String? terminal}) =>
+          _compare(container, tools, terminal: terminal, live: true),
+      true,
+    ),
+  ]) {
+    test('$name ${inOpenChat ? 'switches off' : 'leaves alone the pick of'} '
+        'a tool server that was removed', () async {
+      final server = _Server([() async => const <String, dynamic>{}]);
+      final container = await open(messages, server);
+      container.read(selectedToolIdsProvider.notifier).set(_picked);
+
+      await Future.any([server.asked.future, run(container, _picked)]);
+      await pumpEventQueue();
+      check(server.completions).length.equals(1);
+      check(container.read(selectedToolIdsProvider))
+          .deepEquals(inOpenChat ? const [] : _picked);
+      check(container.read(personalSelectionNoticeProvider).isEmpty)
+          .equals(!inOpenChat);
     });
   }
 

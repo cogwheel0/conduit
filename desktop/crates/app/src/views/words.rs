@@ -98,6 +98,17 @@ pub fn queued_always(offline: bool, not_in_build: bool, l10n: &L10n) -> (String,
     (title, tailscale_always_said(not_in_build, l10n))
 }
 
+/// What an answer that stopped retrying says: that it failed, and why when
+/// its account's settings could not be read.
+pub fn queued_failed(settings_unread: bool, l10n: &L10n) -> (String, String) {
+    let message = if settings_unread {
+        l10n.settings_unread()
+    } else {
+        l10n.desktop_queued_failed_message()
+    };
+    (l10n.chat_queued_failed_title(), message)
+}
+
 /// The Always sentence: Tailscale isn't connected, or `not_in_build`.
 pub fn tailscale_always_said(not_in_build: bool, l10n: &L10n) -> String {
     if not_in_build {

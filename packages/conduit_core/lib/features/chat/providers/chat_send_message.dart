@@ -1014,9 +1014,7 @@ Future<void> _sendMessageInternal(
     // Fetch user settings and server file info in parallel
     final settingsFuture = _TurnUserSettings.read(
       ref,
-      session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api.getUserSettings(),
-      api: api,
       toolIds: toolIds ?? const <String>[],
       terminalId: terminalIdForModelRequest(
         selectedModel,
@@ -1069,7 +1067,9 @@ Future<void> _sendMessageInternal(
     turnUserSettings = await settingsFuture;
     userSettingsData = turnUserSettings.values;
 
-    userSystemPrompt = turnUserSettings.systemPrompt;
+    if (userSettingsData != null) {
+      userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
+    }
     serverFiles.addAll(fileInfoResults);
 
     // Update user message with server file info if needed
@@ -1436,13 +1436,12 @@ Future<void> _sendMessageInternal(
     );
     final admittedToolServers = <PersonalToolAdmission>[];
     final toolServers = await _resolveToolServersForRequest(
-      ref: ref,
+      ref,
       api: api,
       userSettings: userSettingsData,
       selectedToolIds: selectedToolIds,
       terminalId: terminalIdForApi,
-      onUnresolvedSelections: (ids) =>
-          _clearUnresolvedPersonalToolSelections(ref, ids),
+      inOpenChat: true,
       admitted: admittedToolServers,
     );
     requireOpenWebUiPreflightOwner();
@@ -1577,7 +1576,6 @@ Future<void> _sendMessageInternal(
           backgroundTasks: bgTasks,
           responseMessageId: assistantMessageId,
           userSettings: userSettingsData,
-          globalParams: turnUserSettings?.lastSeenParams,
           chatParams: turnSettings.chatParams,
           reasoningEffort: turnSettings.reasoningEffort,
           parentId: userMessageMap?['parentId']?.toString(),

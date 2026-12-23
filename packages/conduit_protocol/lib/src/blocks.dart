@@ -268,7 +268,7 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// turning web search off), `heldReplyStillRunning` (a polling-only
     /// server may still be writing the reply; open the chat again later),
     /// `settingsUnread` (the account's settings, which hold a tool server or
-    /// terminal picked for the turn, could not be read; nothing was sent),
+    /// terminal picked for the turn, could not be read; no answer was asked for),
     /// and a failed relay to one of the user's Tether devices:
     /// `tetherInterrupted` (it may have run; check before repeating it),
     /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.

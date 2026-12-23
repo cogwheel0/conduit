@@ -65,16 +65,18 @@ Future<void> runQueuedCompletion(
 
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
-    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
-    api: api,
-    admitted: chatSettings?.baseline != null,
     toolIds: toolIds,
     terminalId: terminalId,
   );
   final userSettingsData = turnUserSettings.values;
-  final userSystemPrompt = turnUserSettings.systemPrompt;
+  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireActiveOwner();
+  _rememberOpenWebUiUserSettings(
+    ref,
+    openWebUiSettingsOwnerKey(ref, api),
+    userSettingsData,
+  );
 
   // A turn admitted with the interpreter is sent only while the server still
   // runs it for this account; otherwise it is settled with the reason.
@@ -172,11 +174,12 @@ Future<void> runQueuedCompletion(
 
   final admittedToolServers = <PersonalToolAdmission>[];
   final toolServers = await _resolveToolServersForRequest(
-    ref: ref,
+    ref,
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: toolIds,
     terminalId: terminalId,
+    inOpenChat: true,
     admitted: admittedToolServers,
   );
   requireActiveOwner();
@@ -277,9 +280,7 @@ Future<void> runQueuedCompletion(
         backgroundTasks: bgTasks,
         responseMessageId: assistantMessageId,
         userSettings: userSettingsData,
-        globalParams:
-            turnSettings.baseline?.globalParams ??
-            turnUserSettings.lastSeenParams,
+        globalParams: turnSettings.baseline?.globalParams,
         chatParams: turnSettings.chatParams,
         reasoningEffort: turnSettings.reasoningEffort,
         parentId: parentMsgMap?['parentId']?.toString(),
@@ -482,16 +483,18 @@ Future<void> runHeadlessCompletion(
 
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
-    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
-    api: api,
-    admitted: chatSettings?.baseline != null,
     toolIds: toolIds,
     terminalId: terminalId,
   );
   final userSettingsData = turnUserSettings.values;
-  final userSystemPrompt = turnUserSettings.systemPrompt;
+  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireCurrentOwner();
+  _rememberOpenWebUiUserSettings(
+    ref,
+    openWebUiSettingsOwnerKey(ref, api),
+    userSettingsData,
+  );
 
   if (enableCodeInterpreter) {
     final unsupported = await _recheckCodeInterpreterForCompletion(
@@ -553,11 +556,12 @@ Future<void> runHeadlessCompletion(
 
   final admittedToolServers = <PersonalToolAdmission>[];
   final toolServers = await _resolveToolServersForRequest(
-    ref: ref,
+    ref,
     api: api,
     userSettings: userSettingsData,
     selectedToolIds: toolIds,
     terminalId: terminalId,
+    inOpenChat: false,
     admitted: admittedToolServers,
   );
   requireCurrentOwner();
@@ -644,9 +648,7 @@ Future<void> runHeadlessCompletion(
       backgroundTasks: bgTasks,
       responseMessageId: assistantMessageId,
       userSettings: userSettingsData,
-      globalParams:
-          turnSettings.baseline?.globalParams ??
-          turnUserSettings.lastSeenParams,
+      globalParams: turnSettings.baseline?.globalParams,
       chatParams: turnSettings.chatParams,
       reasoningEffort: turnSettings.reasoningEffort,
       parentId: parentMsgMap?['parentId']?.toString(),

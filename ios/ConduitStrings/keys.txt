@@ -277,7 +277,7 @@ chatHeldMessageWaiting
 directModelToolsUnsupported
 heldReplyStillRunning
 channelSendError
-settingsUnreadNotSent
+settingsUnread
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
 tetherRelayInterrupted

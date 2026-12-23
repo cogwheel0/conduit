@@ -263,10 +263,11 @@ bool isMessageNotSentError(String? message) =>
 
 /// The error of a turn that needs the account's Open WebUI settings, for a
 /// tool server or terminal of its own picked there, and could not read them:
-/// nothing was sent. The apps show it in the user's language.
+/// no answer was asked for. In a saved chat the message itself is on the
+/// server by then. The apps show it in the user's language.
 const String kSettingsUnreadMessage =
-    "Couldn't read your settings on the server, so nothing was sent. Try "
-    'again.';
+    "Couldn't read your settings on the server, so no answer was requested. "
+    'Try again.';
 
 /// Whether a stored reply error is [kSettingsUnreadMessage].
 bool isSettingsUnreadError(String? message) =>

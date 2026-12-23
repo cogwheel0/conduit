@@ -491,8 +491,8 @@ enum AssistantErrorWording {
   /// A send refused while it was prepared, before anything went out.
   channelSendError,
 
-  /// The account's settings could not be read, so nothing went out.
-  settingsUnreadNotSent,
+  /// The account's settings could not be read, so no answer was asked for.
+  settingsUnread,
 
   /// A Tether relay broke after the request went out.
   tetherRelayInterrupted,
@@ -546,7 +546,7 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
     return AssistantErrorWording.channelSendError;
   }
   if (isSettingsUnreadError(content)) {
-    return AssistantErrorWording.settingsUnreadNotSent;
+    return AssistantErrorWording.settingsUnread;
   }
   if (isTailscaleNotConnectedError(content)) {
     return AssistantErrorWording.tailscaleAlwaysNotConnected;

@@ -16,9 +16,13 @@ final class ChatSendNotSent extends StateError {
 }
 
 /// A turn refused because the account's settings, which hold a tool server or
-/// terminal picked for it, could not be read. Nothing was sent.
-final class ChatSettingsUnread extends StateError {
-  ChatSettingsUnread() : super(kSettingsUnreadMessage);
+/// terminal picked for it, could not be read: no answer was asked for. The
+/// outbox keeps a failure as its [toString].
+final class ChatSettingsUnread implements Exception {
+  const ChatSettingsUnread();
+
+  @override
+  String toString() => kSettingsUnreadMessage;
 }
 
 /// Returns a user-friendly error description based on the exception.

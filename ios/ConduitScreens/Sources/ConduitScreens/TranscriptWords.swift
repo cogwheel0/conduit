@@ -258,7 +258,7 @@ public struct TranscriptWords {
     case "directToolsUnsupported": return strings.directModelToolsUnsupported
     case "heldReplyStillRunning": return strings.heldReplyStillRunning
     case "messageNotSent": return strings.channelSendError
-    case "settingsUnread": return strings.settingsUnreadNotSent
+    case "settingsUnread": return strings.settingsUnread
     case "tailscaleAlwaysNotConnected": return strings.tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": return strings.tailscaleAlwaysNotInBuild
     case "tetherInterrupted": return strings.tetherRelayInterrupted
@@ -273,7 +273,8 @@ public struct TranscriptWords {
   }
 
   /// A queued answer's title and line, in Flutter's banner's words: never
-  /// the request's own error text. A waiting one whose server is set to
+  /// the request's own error text, but why it failed when `errorType` names
+  /// it. A waiting one whose server is set to
   /// Always says why it waits. No line once the message it follows is gone,
   /// as the line names Retry.
   public func queued(_ queued: QueuedCompletionDto) -> (title: String, line: String?) {
@@ -283,7 +284,9 @@ public struct TranscriptWords {
       ? strings.chatQueuedFailedTitle : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
     let refused = failed ? nil : AlwaysRefusal(reason: queued.alwaysRefused)
     let line =
-      failed
+      queued.failed && queued.errorType == "settingsUnread"
+      ? strings.settingsUnread
+      : failed
       ? strings.chatQueuedFailedMessage
       : refused?.words(strings)
         ?? (queued.offline ? strings.chatQueuedOfflineMessage : strings.chatQueuedPendingMessage)

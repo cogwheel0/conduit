@@ -1301,19 +1301,18 @@ Future<void> regenerateMessage(
 
   // For real API, proceed with regeneration using existing conversation messages
   try {
+    String? terminalIdNow() => terminalIdForModelRequest(
+      selectedModel,
+      selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+    );
     final turnUserSettings = await _TurnUserSettings.read(
       ref,
-      session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api!.getUserSettings(),
-      api: api,
       toolIds: ref.read(selectedToolIdsProvider) as List<String>,
-      terminalId: terminalIdForModelRequest(
-        selectedModel,
-        selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
-      ),
+      terminalId: terminalIdNow(),
     );
     final userSettingsData = turnUserSettings.values;
-    final userSystemPrompt = turnUserSettings.systemPrompt;
+    final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
     if (!ownsCurrentPreparationState()) return;
     requireRegenerationOwner();
 
@@ -1330,10 +1329,8 @@ Future<void> regenerateMessage(
     // Include selected tool ids so provider-native tool calling is triggered
     final selectedToolIds = ref.read(selectedToolIdsProvider);
     final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
-    final terminalIdForApi = terminalIdForModelRequest(
-      selectedModel,
-      selectedTerminalId: ref.read(selectedTerminalIdProvider),
-    );
+    final terminalIdForApi = terminalIdNow();
+    // Include selected filter ids (toggle filters enabled by user)
     final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
     // Get conversation history for context, skipping archived variants that are
     // kept locally only for the version switcher.
@@ -1537,13 +1534,12 @@ Future<void> regenerateMessage(
 
     final admittedToolServers = <PersonalToolAdmission>[];
     final toolServers = await _resolveToolServersForRequest(
-      ref: ref,
+      ref,
       api: api,
       userSettings: userSettingsData,
       selectedToolIds: selectedToolIds,
       terminalId: terminalIdForApi,
-      onUnresolvedSelections: (ids) =>
-          _clearUnresolvedPersonalToolSelections(ref, ids),
+      inOpenChat: true,
       admitted: admittedToolServers,
     );
     if (!ownsLiveRegenerationPlaceholder()) {
@@ -1684,7 +1680,6 @@ Future<void> regenerateMessage(
           backgroundTasks: bgTasks,
           responseMessageId: assistantMessageId,
           userSettings: userSettingsData,
-          globalParams: turnUserSettings.lastSeenParams,
           chatParams: turnSettings.chatParams,
           reasoningEffort: turnSettings.reasoningEffort,
           parentId: parentMsgMap?['parentId']?.toString(),
