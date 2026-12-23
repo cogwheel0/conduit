@@ -8,6 +8,7 @@ import 'protocol_fixtures_notifications.dart';
 import 'protocol_fixtures_queue.dart';
 import 'protocol_fixtures_section_groups.dart';
 import 'protocol_fixtures_settings_pages.dart';
+import 'protocol_fixtures_tools.dart';
 import 'protocol_fixtures_visualizations.dart';
 export 'protocol_decoders.dart';
 
@@ -673,24 +674,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'chat-7c1f0b2a',
     messageId: 'msg-assistant-2',
   ),
-  'toolSummary': const ToolSummary(
-    id: 'server:mcp:ferry',
-    name: 'Ferry desk',
-    description: 'Timetables and tickets',
-    needsSignIn: true,
-  ),
-  'toolSignInStart': const ToolSignInStart(toolId: 'server:mcp:ferry'),
-  'toolSignInStarted': const ToolSignInStarted(
-    attemptId: 'a1',
-    approvalUrl: 'https://login.example/authorize?state=s',
-    callbackPrefix: 'https://chat.example/oauth/clients/mcp:ferry/callback',
-  ),
-  'toolSignInCancel': const ToolSignInCancel(attemptId: 'a1'),
-  'toolSummaryDevice': const ToolSummary(
-    id: 'server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools',
-    name: 'Studio Mac · Garage tools',
-    device: true,
-  ),
+  ...toolFixtures,
   'chatFile': const ChatFileDto(
     id: 'file-1',
     name: 'diagram.png',
