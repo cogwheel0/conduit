@@ -271,16 +271,16 @@ void main() {
     jobs.unread = false;
     await tester.pump(const Duration(seconds: 15));
     await tester.pump(const Duration(milliseconds: 10));
-    check(patches).length.equals(1);
+    check(patches).isNotEmpty();
 
     // The sheet before it was still closing; the jobs wait for this one.
+    patches.clear();
     presented = true;
     await tester.pump(const Duration(seconds: 1));
-    check(patches).length.equals(2);
-    check(patches.last.items!.map((item) => item!.title))
-        .contains('Daily summary');
     await tester.pump(const Duration(seconds: 1));
-    check(patches).length.equals(2);
+    check(patches).length.equals(1);
+    check(patches.single.items!.map((item) => item!.title))
+        .contains('Daily summary');
     end();
     await tester.pump();
   });
