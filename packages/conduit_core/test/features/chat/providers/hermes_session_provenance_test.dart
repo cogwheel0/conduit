@@ -1180,6 +1180,50 @@ void main() {
       check(bound.config.switchedTo).isEmpty();
     });
 
+    test('a gone model\'s place is taken by the chat\'s own session, not the '
+        'open chat\'s', () async {
+      final bound = await bind(
+        accept: true,
+        connectionIdentity: otherIdentity,
+        goneModel: '${kHermesModelIdPrefix}retired',
+      );
+      final container = bound.container;
+      addTearDown(container.dispose);
+      await container.read(defaultModelProvider.future);
+      await container.read(hermesDesktopModelsProvider.future);
+      await container.read(modelsProvider.future);
+      final elsewhere = container.read(activeConversationProvider)!;
+      final here = _openWebUiConversation(
+        'plain-chat',
+        const [],
+      ).copyWith(model: '${kHermesModelIdPrefix}retired');
+      Future<ChatModel> modelOf(Conversation chat) async {
+        while (true) {
+          final model = chatModelOf(
+            container.read,
+            chat,
+            known: null,
+            selected: null,
+          );
+          if (model is! FindingModel) return model;
+          await model.find();
+        }
+      }
+
+      // The open chat's session is on another gateway; the other chat has
+      // none, and takes what this gateway offers.
+      check(await modelOf(elsewhere)).isA<NoModel>();
+      check(await modelOf(here))
+          .isA<UsesModel>()
+          .has((it) => it.model?.id, 'model')
+          .equals(hermesSyntheticModel().id);
+
+      // Not open, the first keeps to its own gateway all the same.
+      container.read(activeConversationProvider.notifier).set(here);
+      container.read(chatMessagesProvider.notifier).setMessages(const []);
+      check(await modelOf(elsewhere)).isA<NoModel>();
+    });
+
     test('does not ask for an unknown or already active connection', () async {
       final unknown = await bind(
         accept: true,

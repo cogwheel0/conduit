@@ -2,11 +2,17 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
-    show modelForId, modelSavedWithChat;
+    show modelForId;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        FindingModel,
+        NoModel,
+        UsesModel,
         agentTerminalGone,
         captureOpenWebUiReasoningPickTargetFor,
+        chatModelOf,
+        chatOwnsSelection,
+        maxModelQuestions,
         modelControlChoicesProvider,
         modelControlStates,
         resolveTerminalAgentModel,
@@ -15,10 +21,16 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         terminalAgentScopeFor,
         terminalAgentSelectionGuardProvider;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
+import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart'
+    show ChatBackendNotReady, chatBackendNotReady;
+import 'package:conduit_core/features/chat/services/chat_model_service.dart'
+    show ModelService;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart'
     show DirectConnectionProfile, kOllamaAdapterKey;
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directConnectionProfilesProvider, directModelRegistryProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
+    show directBindingOf;
 import 'package:conduit_core/features/direct_connections/services/model_logo_catalog.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
@@ -59,6 +71,7 @@ import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'settled.dart';
 
+part 'models_service_current.dart';
 part 'models_service_summary.dart';
 
 /// How long [currentModel] waits for the account's default to resolve.
@@ -74,34 +87,6 @@ const _listSettingsWait = Duration(milliseconds: 1500);
 /// The section the picker's layout files coding agents under; the window
 /// draws them from [ModelList.agents] under its own heading.
 const _agentsSection = (label: '\u0000agents', order: 1 << 20);
-
-/// The model a turn that names none runs with: the account's selection, or
-/// else its default.
-///
-/// The default is the one the server's user settings name, or the one last
-/// used on this device. Resolving it also selects it, as the mobile chat
-/// screen does when it opens. Nothing in the daemon resolved it before, so a
-/// fresh sign-in reported no selection, and the first turn ran on whichever
-/// model the server happened to list first.
-Future<core.Model?> currentModel(ProviderContainer container) async {
-  final selected = container.read(selectedModelProvider);
-  if (selected != null) return selected;
-  core.Model? resolved;
-  try {
-    resolved = await readSettled(
-      container,
-      defaultModelProvider.future,
-    ).timeout(_defaultModelWait);
-  } on Object catch (error) {
-    DebugLogger.warning(
-      'default-model-unresolved',
-      scope: 'daemon/models',
-      data: <String, Object?>{'error': '$error'},
-    );
-    return null;
-  }
-  return container.read(selectedModelProvider) ?? resolved;
-}
 
 /// What [ModelsService._resolve] decides a chat's model from, read with no
 /// wait between: the chat's pick record, the account's selection, the
@@ -123,6 +108,9 @@ typedef _ModelInputs = ({
 typedef _Resolved = ({
   core.Model? shown,
   String? runs,
+
+  /// The chat's model, where it is gone and none may take its place.
+  String? refused,
   _Pick? record,
   List<core.Model> listed,
   Conversation? conversation,
@@ -909,7 +897,7 @@ final class ModelsService {
         );
       }
       stillTheNewest('the coding agent is selected');
-      _picked(() => _selectAgent(agent), account, chatId, agent);
+      _picked(() => _selectAgent(agent, chatId), account, chatId, agent);
       return _answerPick(chatId, account, temporary: temporary);
     }
     // A listed model, or one the server hides from the picker but still
@@ -942,6 +930,7 @@ final class ModelsService {
       (temporary && chatId == null) || model.isHidden
           ? () {}
           : () {
+              if (_appChatIsAnother(chatId)) return;
               _container.read(selectedModelProvider.notifier).set(model);
               // Chosen by hand, as mobile's picker marks it: the default
               // restored when the account changes leaves it alone.
@@ -998,7 +987,15 @@ final class ModelsService {
   /// chat: with no regular model left, the turn is refused.
   Future<String> modelFor(String? chatId, {bool temporary = false}) async {
     final account = AccountScope.capture(_container);
-    final runs = (await _resolve(chatId, account, temporary: temporary)).runs;
+    final answer = await _resolve(chatId, account, temporary: temporary);
+    if (answer.refused case final gone?) {
+      throw RpcError(
+        code: ConduitErrorCodes.notFound,
+        args: <String, String>{'model': gone},
+        debugMessage: 'that model is not available',
+      );
+    }
+    final runs = answer.runs;
     if (runs == null) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
@@ -1020,8 +1017,13 @@ final class ModelsService {
   ///   temporary chat runs no coding agent);
   /// * else, for a turn, the coding agent the chat was saved with (the list
   ///   offers it as Switch instead);
-  /// * else the model the chat was saved with ([modelSavedWithChat]);
-  /// * else the account's selection, while the server still offers it and
+  /// * else, for a chat with a model of its own (or a Direct one picked in
+  ///   New Chat), what the core's rule says
+  ///   ([chatModelOf]): that model, or once it is gone the selection or the
+  ///   default, but only one of the same service. Otherwise none is shown
+  ///   and a turn is refused;
+  /// * else the account's selection, unless it is what the app's open chat
+  ///   uses, while the server still offers it and
   ///   it is not another chat's coding agent; else the account's default,
   ///   else the first model ([_regularDefault]).
   ///
@@ -1091,6 +1093,7 @@ final class ModelsService {
             return (
               shown: hermes,
               runs: hermes?.id,
+              refused: null,
               record: read.pick,
               listed: models,
               conversation: null,
@@ -1103,15 +1106,28 @@ final class ModelsService {
         final savedAgent = savedId != null && isTerminalAgentModelId(savedId)
             ? savedId
             : null;
-        final saved = holds
-            ? null
-            : await _savedModel(savedId, account, waitForLibreChat);
+        final gonePick = pickOffered ? null : pick;
+        final own =
+            !holds &&
+                (gonePick != null &&
+                        // New Chat has no service to keep to but a Direct
+                        // connection's, picked by hand.
+                        (chatId != null || directBindingOf(gonePick) != null) ||
+                    savedAgent == null && (savedId ?? '').isNotEmpty)
+            ? await _ownModel(
+                chatId,
+                read,
+                gonePick,
+                account,
+                waitForLibreChat,
+              )
+            : null;
         // The account's selection, else its default: with none selected the
         // list shows none, while a turn still runs on the default.
         core.Model? shownFallback;
         core.Model? runFallback;
-        if (!holds && saved == null) {
-          final selection = read.selected ?? await currentModel(_container);
+        if (!holds && own == null) {
+          final selection = await currentModel(_container, forChat: (chatId,));
           if (selection != null &&
               !isTerminalAgentModel(selection) &&
               await _stillOffered(
@@ -1128,12 +1144,15 @@ final class ModelsService {
         }
         account.require('the model in use is read');
         if (_sameInputs(read, inputs())) {
-          final shown = holds ? pick : saved ?? shownFallback;
+          final shown = holds ? pick : own?.model ?? shownFallback;
           return (
             shown: shown,
             runs: pickOffered
                 ? pick.id
-                : savedAgent ?? (saved ?? runFallback)?.id,
+                : own != null
+                ? own.runs
+                : savedAgent ?? runFallback?.id,
+            refused: own?.refused,
             record: read.pick,
             listed: models,
             conversation: read.chat ?? conversation,
@@ -1161,15 +1180,6 @@ final class ModelsService {
     }
   }
 
-  static bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
-      identical(a.pick, b.pick) &&
-      identical(a.selected, b.selected) &&
-      identical(a.listed, b.listed) &&
-      identical(a.chat, b.chat) &&
-      a.defaultId == b.defaultId &&
-      a.terminal == b.terminal &&
-      identical(a.terminals, b.terminals);
-
   /// A terminal offers its own agents. A server can still offer a model
   /// it hides from the picker.
   Future<bool> _stillOffered(
@@ -1191,30 +1201,6 @@ final class ModelsService {
           null;
     } on Object {
       return false;
-    }
-  }
-
-  /// A saved coding agent is offered as Switch instead.
-  Future<core.Model?> _savedModel(
-    String? id,
-    AccountScope account,
-    bool waitForLibreChat,
-  ) async {
-    if (id == null || id.isEmpty || isTerminalAgentModelId(id)) return null;
-    try {
-      return await modelSavedWithChat(
-        _container.read,
-        id,
-        waitForLibreChat: waitForLibreChat,
-        isCurrent: () => account.isCurrent,
-      );
-    } on Object catch (error) {
-      DebugLogger.warning(
-        'saved-model-unresolved',
-        scope: 'daemon/models',
-        data: <String, Object?>{'error': error.runtimeType.toString()},
-      );
-      return null;
     }
   }
 
@@ -1247,8 +1233,10 @@ final class ModelsService {
   }
 
   /// [agent] for the next turns, on its own terminal (picking an agent
-  /// selects its terminal, as on mobile).
-  void _selectAgent(core.Model agent) {
+  /// selects its terminal, as on mobile). Another chat open in the app keeps
+  /// its terminal too: a turn in [chatId] runs on the agent's own.
+  void _selectAgent(core.Model agent, String? chatId) {
+    if (_appChatIsAnother(chatId)) return;
     _container
         .read(selectedTerminalIdProvider.notifier)
         .set(terminalAgentTerminalId(agent));

@@ -57,6 +57,9 @@ extension OpenChatSend on TurnsService {
     return _container.read(activeConversationProvider);
   }
 
+  /// Whether a turn in [chatId] runs in the app's open chat.
+  bool runsInAppChat(String? chatId) => _openIfNamed(chatId) != null;
+
   /// The model [chat], the app's open one, sends with ([chatTurnModel]).
   Future<Model?> _appChatModel(Conversation chat) async {
     try {

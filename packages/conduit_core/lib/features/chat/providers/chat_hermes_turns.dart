@@ -652,26 +652,32 @@ String? _hermesTrustedMixedSession(Ref ref) {
   }
 }
 
-/// The inactive saved connection that owns the active mixed chat's last
-/// trusted Hermes session, or null.
+/// The inactive saved connection that owns [chat]'s last trusted Hermes
+/// session, or null. [chat] is a mixed one, the open chat when not given.
 ///
 /// A mixed Open WebUI chat reuses its Hermes session only while the session's
 /// connection identity matches the active connection (see
 /// [reusableHermesSessionId]); otherwise the next turn starts a new session.
 /// When that identity belongs to another saved connection, switching to it
 /// lets the chat continue its session instead.
-HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(dynamic ref) {
+HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(
+  dynamic ref, [
+  Conversation? chat,
+]) {
   final controller =
       ref.read(hermesConfigProvider.notifier) as HermesConfigController;
   final config = ref.read(hermesConfigProvider) as HermesConfig;
   // Nothing to switch to with a single saved connection. Checked first so an
   // ordinary send never builds the account-owner providers below early.
   if (controller.connections.length < 2) return null;
-  final conversation = ref.read(activeConversationProvider) as Conversation?;
+  final open = ref.read(activeConversationProvider) as Conversation?;
+  final conversation = chat ?? open;
   if (conversation == null || isNativeHermesConversation(conversation)) {
     return null;
   }
-  final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
+  final messages = conversation.id == open?.id
+      ? ref.read(chatMessagesProvider) as List<ChatMessage>
+      : conversation.messages;
   // Metadata is server-controlled, so it only nominates candidates; the
   // locally stored binding below decides.
   final nominatesAnotherConnection = messages.any((message) {
@@ -721,11 +727,11 @@ bool _hermesConnectionSwitchOffered(dynamic ref, Conversation? chat) {
   return onHermes && _hermesSessionIsElsewhere(ref);
 }
 
-/// Whether the open mixed chat's session is on another saved connection than
-/// the active one.
-bool _hermesSessionIsElsewhere(dynamic ref) {
+/// Whether the session of [chat], a mixed one (the open chat when not given),
+/// is on another saved connection than the active one.
+bool _hermesSessionIsElsewhere(dynamic ref, [Conversation? chat]) {
   try {
-    return _hermesConnectionOwningMixedChatSession(ref) != null;
+    return _hermesConnectionOwningMixedChatSession(ref, chat) != null;
   } catch (_) {
     return false;
   }

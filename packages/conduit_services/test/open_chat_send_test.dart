@@ -381,15 +381,48 @@ void main() {
     expect(owui.chats.completions.last['model'], 'harbor-model');
   });
 
-  test('a send that names a chat goes on in it, though the app leaves it '
-      'while its model is looked up', () async {
-    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
-    final sending = turns.send(SendTurn(chatId: chatId, text: 'And then?'));
-    runtime.container.read(activeConversationProvider.notifier).clear();
-    expect((await sending).chatId, chatId);
-    await hears((e) => e.event == ConduitEvents.turnFinished);
-    await appIdle(chatId);
-  });
+  for (final leaves in [false, true]) {
+    test('a send that names the app\'s open chat goes on in it, on its model'
+        '${leaves ? ', though the app leaves it meanwhile' : ''}', () async {
+      final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+      final models = await readSettled(runtime.container, modelsProvider.future);
+      runtime.container
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+      final sending = turns.send(SendTurn(chatId: chatId, text: 'And then?'));
+      if (leaves) {
+        runtime.container.read(activeConversationProvider.notifier).clear();
+      }
+      expect((await sending).chatId, chatId);
+      await hears((e) => e.event == ConduitEvents.turnFinished);
+      await appIdle(chatId);
+      expect(owui.chats.completions.last['model'], 'harbor-model');
+    });
+  }
+
+  for (final (what, saved, picked) in [
+    ('picked in it', 'harbor-model', true),
+    ('it showed, with none saved', null, false),
+  ]) {
+    test('a send in the app\'s open chat keeps the model $what, though the '
+        'app leaves it meanwhile', () async {
+      final chatId = await glazeChatOpenInApp(
+        savedModels: [?saved],
+      );
+      final app = runtime.container;
+      final models = await readSettled(app, modelsProvider.future);
+      if (picked) app.read(isManualModelSelectionProvider.notifier).set(true);
+      app
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == 'kiln-model'));
+      final sending = turns.send(SendTurn(chatId: chatId, text: 'And then?'));
+      app.read(activeConversationProvider.notifier).clear();
+      expect((await sending).chatId, chatId);
+      await hears((e) => e.event == ConduitEvents.turnFinished);
+      await appIdle(chatId);
+      expect(owui.chats.completions.last['model'], 'kiln-model');
+    });
+  }
 
   test('a send that names no model asks for the one the open chat was saved '
       'with, not a default the app selected since', () async {
@@ -410,6 +443,54 @@ void main() {
     expect(app.read(selectedModelProvider)?.id, 'harbor-model');
   });
 
+  /// A client of an RPC session over the services here.
+  Future<json_rpc.Peer> windowClient() async {
+    final app = runtime.container;
+    final modelsService = ModelsService(app, events: events);
+    final calls = CallsService(
+      app,
+      events: events,
+      turns: turns,
+      ports: runtime.calls,
+    );
+    addTearDown(calls.dispose);
+    final pipe = StreamChannelController<String>(sync: true);
+    final session = RpcSession(
+      sessionId: 'page',
+      channel: pipe.local,
+      system: SystemService(
+        paths: testDaemonPaths,
+        platform: 'ios',
+        daemonVersion: '0.0.0-test',
+        requestStop: (_) => fail('nothing here stops the host'),
+      ),
+      events: events,
+      services: () => CoreServices(
+        turns: turns,
+        models: modelsService,
+        calls: calls,
+      ),
+    );
+    unawaited(session.listen());
+    final client = json_rpc.Peer(pipe.foreign);
+    unawaited(client.listen());
+    addTearDown(() async {
+      await client.close();
+      await session.close();
+    });
+    await client.sendRequest(
+      ConduitMethods.systemHandshake,
+      const HandshakeRequest(
+        protocolVersion: kConduitProtocolVersion,
+        clientName: 'test',
+        clientVersion: '0.0.0',
+        windowKind: WindowKind.headless,
+        locale: 'en',
+      ).toJson(),
+    );
+    return client;
+  }
+
   for (final (left, runsOn) in [
     (false, 'kiln-model'),
     (true, 'harbor-model'),
@@ -424,39 +505,8 @@ void main() {
         app
             .read(selectedModelProvider.notifier)
             .set(models.firstWhere((m) => m.id == 'kiln-model'));
-        final modelsService = ModelsService(app, events: events);
-        final pipe = StreamChannelController<String>(sync: true);
-        final session = RpcSession(
-          sessionId: 'page',
-          channel: pipe.local,
-          system: SystemService(
-            paths: testDaemonPaths,
-            platform: 'ios',
-            daemonVersion: '0.0.0-test',
-            requestStop: (_) => fail('nothing here stops the host'),
-          ),
-          events: events,
-          services: () => CoreServices(turns: turns, models: modelsService),
-        );
-        unawaited(session.listen());
-        final client = json_rpc.Peer(pipe.foreign);
-        unawaited(client.listen());
-        addTearDown(() async {
-          await client.close();
-          await session.close();
-        });
-        await client.sendRequest(
-          ConduitMethods.systemHandshake,
-          const HandshakeRequest(
-            protocolVersion: kConduitProtocolVersion,
-            clientName: 'test',
-            clientVersion: '0.0.0',
-            windowKind: WindowKind.headless,
-            locale: 'en',
-          ).toJson(),
-        );
-
-        if (left) app.read(activeConversationProvider.notifier).clear();
+        final client = await windowClient();
+      if (left) app.read(activeConversationProvider.notifier).clear();
         await client.sendRequest(
           ConduitMethods.turnsEdit,
           EditTurn(chatId: chatId, messageId: 'glaze-q', text: 'How?').toJson(),
@@ -467,6 +517,28 @@ void main() {
       },
     );
   }
+
+  test('a call in a window\'s chat whose Direct model is gone is refused', () async {
+    final chatId = await glazeChatOpenInApp(
+      savedModels: [DirectModelId.encode('gone', 'sample')],
+      answeredDirect: true,
+    );
+    runtime.container.read(activeConversationProvider.notifier).clear();
+    final client = await windowClient();
+    await expectLater(
+      client.sendRequest(
+        ConduitMethods.callsStart,
+        CallStart(chatId: chatId).toJson(),
+      ),
+      throwsA(
+        isA<json_rpc.RpcException>().having(
+          (error) => RpcError.fromException(error).code,
+          'code',
+          ConduitErrorCodes.notFound,
+        ),
+      ),
+    );
+  });
 
   group('composer.setTemporary', () {
     test('turns the app composer\'s switch on and off for its new chat', () {

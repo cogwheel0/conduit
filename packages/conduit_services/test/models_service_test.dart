@@ -1751,7 +1751,8 @@ void main() {
             asked = _Growing.asked!.future;
             container.invalidate(modelsProvider);
         }
-        final answer = models.modelFor(chatId);
+        // Refused, it may be before it is read below.
+        final answer = models.modelFor(chatId)..ignore();
         await asked;
         // The pick is recorded once the list is read; its own answer then
         // reads the chat too, so it is awaited once the waits are let go.

@@ -54,13 +54,14 @@ pub fn send_failure_text(
         },
         Some("fileRefused") => file_refusal_text(args, l10n)
             .unwrap_or_else(|| super::failure_text(ChatAction::Send, reason, l10n)),
+        None if args.contains_key("model") => l10n.chat_backend_model_unavailable(),
         _ => super::failure_text(ChatAction::Send, reason, l10n),
     }
 }
 
 /// What the window says when the chat's `action` failed: a send in the words
 /// above, any other that a file stopped (Regenerate) by that file's reason,
-/// else [`super::failure_text`]'s.
+/// or one that names a `model` and no reason (the chat's is gone), else [`super::failure_text`]'s.
 pub fn action_failure_text(
     action: ChatAction,
     reason: Option<&str>,
@@ -71,6 +72,7 @@ pub fn action_failure_text(
     match (action, reason) {
         (ChatAction::Send, _) => Some(send_failure_text(args, models, l10n)),
         (_, Some("fileRefused")) => file_refusal_text(args, l10n),
+        (_, None) if args.contains_key("model") => Some(l10n.chat_backend_model_unavailable()),
         _ => None,
     }
     .unwrap_or_else(|| super::failure_text(action, reason, l10n))

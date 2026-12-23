@@ -1795,7 +1795,18 @@ class RpcSession {
 
     // calls.*: voice calls, run here; the window listens and plays.
     _on(ConduitMethodSpecs.callsGet, (_) async => _need(_calls).get());
-    _on(ConduitMethodSpecs.callsStart, (p) => _need(_calls).start(p));
+    // As a turn that names no model: its own chat's, but for the app's open
+    // chat, whose model the turns service reads.
+    _on(ConduitMethodSpecs.callsStart, (p) async {
+      final inAppChat = _turns?.runsInAppChat(p.chatId) ?? false;
+      return _need(_calls).start(
+        p,
+        modelNow: inAppChat
+            ? null
+            : () async =>
+                  _models?.modelFor(p.chatId, temporary: p.temporary),
+      );
+    });
     _on(ConduitMethodSpecs.callsEnd, (_) => _need(_calls).end());
     _on(ConduitMethodSpecs.callsPause, (_) => _need(_calls).pause());
     _on(ConduitMethodSpecs.callsResume, (_) => _need(_calls).resume());
