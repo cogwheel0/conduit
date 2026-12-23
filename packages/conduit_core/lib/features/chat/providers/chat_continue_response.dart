@@ -125,7 +125,6 @@ Future<void> continueOpenWebUiAnswer(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
-    toolIds: _toolsToAdmit(ref, ref.read(selectedToolIdsProvider)),
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -151,8 +150,8 @@ Future<void> continueOpenWebUiAnswer(
   );
   requireOwner();
 
-  final selectedToolIds = _toolsToAdmit(ref, ref.read(selectedToolIdsProvider));
-  final toolIdsForApi = _toolIdsForRequest(ref, selectedToolIds);
+  final selectedToolIds = ref.read(selectedToolIdsProvider) as List<String>;
+  final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
   final selectedFilterIds = selectedFilterIdsForModel(ref, model);
   final terminalIdForApi = terminalIdForModelRequest(
     model,
@@ -266,7 +265,6 @@ Future<void> continueOpenWebUiAnswer(
         continueAnswer: true,
         authSnapshot: owner.authSnapshot,
       );
-      _sentWith(ref, owner.chatId, selectedToolIds, toolIdsForApi);
     } on ChatCompletionStopped {
       // Stopped before it went out: the answer is as it was.
       putBack();

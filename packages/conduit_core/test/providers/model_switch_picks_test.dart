@@ -6,7 +6,6 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
-import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
@@ -37,15 +36,11 @@ final class _SignedIn extends AuthStateManager {
 
 final class _Tools extends ToolsList {
   @override
-  Future<List<Tool>> build() async => _list(const {});
-
-  List<Tool> _list(Set<String> signedOut) => [
-    for (final id in ['t1', 't2', 't3', 't4'])
-      Tool(id: id, name: id, needsSignIn: signedOut.contains(id)),
+  Future<List<Tool>> build() async => [
+    for (final id in ['t1', 't2', 't3', 't4']) Tool(id: id, name: id),
   ];
 
-  /// The list as read again, the user signed in to all but [signedOut].
-  void read(Set<String> signedOut) => state = AsyncData(_list(signedOut));
+  void show(List<Tool> tools) => state = AsyncData(tools);
 }
 
 final class _SwitchableModel extends SelectedModel {
@@ -112,40 +107,19 @@ void main() {
     check(container.read(selectedToolIdsProvider)).deepEquals(['t3']);
   });
 
-  test('a default tool that wants a sign-in is on only with it, and a message '
-      'that goes without it can say so', () async {
-    void read(Set<String> signedOut) =>
-        (container.read(toolsListProvider.notifier) as _Tools).read(signedOut);
-    List<String> selected() => container.read(selectedToolIdsProvider);
-    List<String> leftOff() => [
-      for (final tool in container.read(toolsLeftOffProvider)) tool.id,
-    ];
-
+  test('a default tool the user is not signed in to is asked for all the same: '
+      'the server says in the answer that it went without it', () async {
+    const ferry = 'server:mcp:ferry';
     container.read(modelToolsAutoSelectionProvider);
-    read({'t2'});
-    choose(_model('a', toolIds: ['t1', 't2']));
+    (container.read(toolsListProvider.notifier) as _Tools).show(const [
+      Tool(id: ferry, name: 'Ferry desk', needsSignIn: true),
+    ]);
+    choose(_model('a', toolIds: [ferry]));
     await _settle();
-    check(selected()).deepEquals(['t1']);
-    check(leftOff()).deepEquals(['t2']);
-
-    // Signed in: the model's default comes on.
-    read({});
-    await _settle();
-    check(selected()).deepEquals(['t1', 't2']);
-    container.read(selectedToolIdsProvider.notifier).set(['t1', 't3']);
-    read({'t3', 't4'});
-    await _settle();
-    // The user's own pick stays on: it is the request that leaves it out.
-    check(selected()).deepEquals(['t1', 't3']);
-
-    // A default the user turned off is not missed.
-    clearSelectedFiltersForConversationBoundary(container);
-    read({});
-    await _settle();
-    container.read(selectedToolIdsProvider.notifier).set(['t1']);
-    read({'t2'});
-    await _settle();
-    check(leftOff()).isEmpty();
+    final asked = extractToolIdsForApiForTest(
+      container.read(selectedToolIdsProvider),
+    );
+    check(asked).deepEquals([ferry]);
   });
 
   test('web search turned on in a chat stays through a switch of model, and '

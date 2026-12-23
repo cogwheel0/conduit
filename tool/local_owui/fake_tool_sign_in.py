@@ -60,7 +60,7 @@ class State:
         self.clients = {}   # client id -> its redirect URIs
         self.pending = {}   # request id of a page shown -> the request
         self.codes = {}     # code -> the request it answers
-        self.access = {}    # access token -> server id
+        self.access = {}    # access token -> (server id, when it ends)
         self.refresh = {}   # refresh token -> server id
         self.sign_ins = 0
 
@@ -232,7 +232,7 @@ button, a {{ box-sizing: border-box; display: block; font: inherit; margin: .75r
         try:
             body = json.loads(raw)
             redirects = [u for u in body.get('redirect_uris') or [] if isinstance(u, str)]
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, TypeError):
             redirects = []
         if not redirects:
             self._json(400, {'error': 'invalid_client_metadata'})
@@ -264,7 +264,7 @@ button, a {{ box-sizing: border-box; display: block; font: inherit; margin: .75r
             if server:
                 access = 'fake-access-' + secrets.token_urlsafe(16)
                 refresh = 'fake-refresh-' + secrets.token_urlsafe(16)
-                STATE.access[access] = server
+                STATE.access[access] = (server, time.monotonic() + TOKEN_SECONDS)
                 STATE.refresh[refresh] = server
         if not server:
             self._json(400, {'error': 'invalid_grant'})
@@ -277,7 +277,8 @@ button, a {{ box-sizing: border-box; display: block; font: inherit; margin: .75r
     def _mcp(self, server, raw):
         token = (self.headers.get('Authorization') or '').removeprefix('Bearer ')
         with STATE.lock:
-            allowed = STATE.access.get(token) == server
+            owner, ends = STATE.access.get(token, (None, 0))
+            allowed = owner == server and time.monotonic() < ends
         if not allowed:
             meta = f'{self.origin}/.well-known/oauth-protected-resource/{server}/mcp'
             self._send(401, headers={
@@ -293,9 +294,10 @@ button, a {{ box-sizing: border-box; display: block; font: inherit; margin: .75r
             self._send(202)
             return
         tool = TOOLS[server]
+        params = request.get('params')
         if method == 'initialize':
             result = {
-                'protocolVersion': (request.get('params') or {}).get('protocolVersion', '2025-06-18'),
+                'protocolVersion': (params if isinstance(params, dict) else {}).get('protocolVersion', '2025-06-18'),
                 'capabilities': {'tools': {}}, 'serverInfo': {'name': server, 'version': '1.0'},
             }
         elif method == 'tools/list':

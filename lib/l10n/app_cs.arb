@@ -7782,8 +7782,5 @@
   "commandNoOutput": "Žádný výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení.",
-  "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec.",
-  "toolSignInNotSetUp": "Přihlášení k tomuto nástroji není na serveru správně nastavené. Obraťte se na správce.",
-  "toolSignInMessageSentWithout": "{tool} vyžaduje přihlášení, proto byla vaše zpráva odeslána bez tohoto nástroje.",
-  "toolSignInEnded": "Vaše přihlášení k nástroji {tool} skončilo. Zapněte ho a přihlaste se znovu."
+  "tailscaleAlwaysNote": "Conduit se k tomuto serveru připojuje jen přes Tailscale. Dokud Tailscale není připojen, nepřipojí se vůbec."
 }

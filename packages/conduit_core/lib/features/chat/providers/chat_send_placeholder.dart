@@ -650,7 +650,7 @@ Future<void> durableSend(
 
   final chatLocks = ref.read(chatLocksProvider);
   final attachmentList = attachments ?? const <String>[];
-  final toolIdList = _toolsToAdmit(ref, toolIds);
+  final toolIdList = toolIds ?? const <String>[];
   final databaseLease = ref.read(databaseManagerProvider).tryAcquireLease(db);
   final capturedSyncEngine = ref.read(syncEngineProvider.notifier);
   final durableContextOwner = captureOpenWebUiCompletionOwner(

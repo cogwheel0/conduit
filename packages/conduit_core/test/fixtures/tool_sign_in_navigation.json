@@ -20,6 +20,7 @@
     {"case": "a script URL", "url": "javascript:void(0)", "expected": "block"},
     {"case": "an app's own scheme", "url": "conduit://auth?code=c", "expected": "block"},
     {"case": "a service on this device", "url": "http://127.0.0.1:11434/", "expected": "block"},
+    {"case": "an address on this device with port 0, as if it were the callback", "url": "http://127.0.0.1:0/anything?code=c&state=s", "expected": "block"},
     {"case": "localhost", "url": "http://localhost:3000/", "expected": "block"},
     {"case": "a host that is not ASCII", "url": "https://bücher.example/", "expected": "block"},
     {"case": "a server on this device: its sign-in site here", "callback": "http://127.0.0.1:8150/oauth/clients/mcp:ferry/callback", "signIn": "http://localhost:8157/authorize", "url": "http://localhost:8157/allow", "expected": "allow"},

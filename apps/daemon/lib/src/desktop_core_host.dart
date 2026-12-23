@@ -5,8 +5,6 @@ import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/ffi_tailscale_runtime.dart';
-import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart'
-    show leavesOutSignedOutToolsProvider;
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -111,9 +109,6 @@ Future<CoreHostBindings> openDesktopCoreHost({
       // The Mac holds no push subscription: its Hermes turns are watched for
       // the devices subscribed on their profile, and a voice call's unwatched.
       ...hermesSessionWatchWithoutPush(),
-      // The Mac does not say yet that a message went out without a tool the
-      // user is not signed in to (docs/parity/desktop.md).
-      leavesOutSignedOutToolsProvider.overrideWithValue(false),
       tailscaleRuntimePortProvider.overrideWithValue(tailscaleRuntime),
       tailscaleCacheDirProvider.overrideWithValue(
         () async => directories.paths.cache,

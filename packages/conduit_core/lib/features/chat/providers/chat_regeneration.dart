@@ -1305,7 +1305,6 @@ Future<void> regenerateMessage(
       ref,
       session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api!.getUserSettings(),
-      toolIds: _toolsToAdmit(ref, ref.read(selectedToolIdsProvider)),
     );
     final userSettingsData = turnUserSettings.values;
     final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -1322,9 +1321,11 @@ Future<void> regenerateMessage(
     if (!ownsCurrentPreparationState()) return;
     requireRegenerationOwner();
 
-    final selectedToolIds = _toolsToAdmit(ref, ref.read(selectedToolIdsProvider));
-    final toolIdsForApi = _toolIdsForRequest(ref, selectedToolIds);
+    // Include selected tool ids so provider-native tool calling is triggered
+    final selectedToolIds = ref.read(selectedToolIdsProvider);
+    final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
     final selectedTerminalId = ref.read(selectedTerminalIdProvider);
+    // Include selected filter ids (toggle filters enabled by user)
     final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);
     // Get conversation history for context, skipping archived variants that are
     // kept locally only for the version switcher.
@@ -1479,6 +1480,7 @@ Future<void> regenerateMessage(
       }
     } catch (_) {}
 
+    // Feature toggles
     final webSearchEnabled =
         ref.read(webSearchEnabledProvider) &&
         ref.read(webSearchAvailableProvider);
@@ -1702,7 +1704,6 @@ Future<void> regenerateMessage(
               : null,
           authSnapshot: regenerationOwner.authSnapshot,
         );
-        _sentWith(ref, regenerationOwner.chatId, selectedToolIds, toolIdsForApi);
       } on ChatCompletionHeld {
         // Regenerated under a reply still running (on another device): the
         // server holds the question, and answers it once that reply ends
@@ -1710,7 +1711,6 @@ Future<void> regenerateMessage(
         // by a server not known to read what it names, fails as any
         // regeneration does, and keeps that answer here.
         if (earlierHolds == null) rethrow;
-        _sentWith(ref, regenerationOwner.chatId, selectedToolIds, toolIdsForApi);
         await settleHeldOpenWebUiCompletion(
           ref,
           api: api,

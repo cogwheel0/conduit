@@ -198,7 +198,6 @@ final modelToolsAutoSelectionProvider = Provider<void>((ref) {
 
     final modelToolIds = model?.toolIds ?? const <String>[];
     if (model == null || modelToolIds.isEmpty) {
-      ref.read(toolsLeftOffProvider.notifier).set(const <Tool>[]);
       // No defaults to apply: the user's own picks stay.
       final current = ref.read(selectedToolIdsProvider);
       final next = mergeModelDefaults(
@@ -214,28 +213,17 @@ final modelToolsAutoSelectionProvider = Provider<void>((ref) {
     }
 
     void updateSelection(List<Tool> availableTools) {
-      final offered = {for (final tool in availableTools) tool.id: tool};
-      // A default that wants a sign-in is not on without it. The user's own
-      // pick stays: the request leaves it out, and the chat says so.
-      final validToolIds = [
-        for (final id in modelToolIds)
-          if (offered[id]?.needsSignIn == false) id,
-      ];
+      final validToolIds = modelToolIds
+          .where((id) => availableTools.any((tool) => tool.id == id))
+          .toList();
 
       final currentSelection = ref.read(selectedToolIdsProvider);
       final nextSelection = mergeModelDefaults(
         currentSelection,
         validToolIds,
-        isOffered: offered.containsKey,
+        isOffered: (id) => availableTools.any((tool) => tool.id == id),
         model: model,
       );
-      ref.read(toolsLeftOffProvider.notifier).set([
-        for (final tool in availableTools)
-          if (tool.needsSignIn &&
-              modelToolIds.contains(tool.id) &&
-              !removed.contains(tool.id))
-            tool,
-      ]);
       if (validToolIds.isEmpty) {
         if (!const ListEquality<Object?>().equals(
           currentSelection,

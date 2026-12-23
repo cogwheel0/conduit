@@ -44,7 +44,6 @@ import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.da
 
 import '../../notes/providers/notes_providers.dart';
 
-import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../prompts/providers/prompts_providers.dart';
@@ -796,19 +795,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   final ClipboardAttachmentService _clipboardService =
       ClipboardAttachmentService();
 
-  /// The open chat's messages went out without [tools].
-  void _sayToolsLeftOut(List<String> tools) {
-    if (tools.isEmpty) return;
-    final l10n = AppLocalizations.of(context)!;
-    ref.read(toolSignInNoticesProvider.notifier).said();
-    AdaptiveSnackBar.show(
-      context,
-      type: AdaptiveSnackBarType.info,
-      duration: const Duration(seconds: 6),
-      message: tools.map(l10n.toolSignInMessageSentWithout).join('\n'),
-    );
-  }
-
   @override
   void initState() {
     super.initState();
@@ -819,7 +805,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     // Apply any prefilled text on first frame (focus handled via inputFocusTrigger)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _isDeactivated) return;
-      _sayToolsLeftOut(ref.read(openChatToolSignInNoticesProvider));
       final text = ref.read(prefilledInputTextProvider);
       if (text != null && text.isNotEmpty) {
         final target = ref.read(composerDraftContextProvider);
@@ -4023,10 +4008,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     ref.listen<AsyncValue<List<Tool>>>(toolsListProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
     });
-    ref.listen<List<String>>(
-      openChatToolSignInNoticesProvider,
-      (_, tools) => _sayToolsLeftOut(tools),
-    );
     ref.listen<Model?>(selectedModelProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
       // A LibreChat model takes no `@` mention: a model list already open

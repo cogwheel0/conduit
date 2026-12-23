@@ -51,11 +51,34 @@ WebSignInNavigation classifyWebSignInNavigation(
   required String callbackPrefix,
   required Iterable<String> serverUrls,
 }) {
-  final Uri uri;
   final Uri callback;
   try {
-    uri = Uri.parse(url.trim());
     callback = Uri.parse(callbackPrefix);
+  } on FormatException {
+    return WebSignInNavigation.block;
+  }
+  return _classify(
+    url,
+    serverUrls: serverUrls,
+    isCallback: (uri, ipv4) =>
+        uri.scheme.toLowerCase() == 'http' &&
+        uri.hasPort &&
+        uri.port == callback.port &&
+        ipv4 != null &&
+        ipv4.join('.') == callback.host,
+  );
+}
+
+/// The rules every sign-in page shares, around its own [isCallback], which
+/// is asked of web addresses only.
+WebSignInNavigation _classify(
+  String url, {
+  required Iterable<String> serverUrls,
+  required bool Function(Uri uri, List<int>? ipv4) isCallback,
+}) {
+  final Uri uri;
+  try {
+    uri = Uri.parse(url.trim());
   } on FormatException {
     return WebSignInNavigation.block;
   }
@@ -71,13 +94,7 @@ WebSignInNavigation classifyWebSignInNavigation(
   final host = _webHost(uri.host);
   if (host == null) return WebSignInNavigation.block;
   final ipv4 = _ipv4(host);
-  if (scheme == 'http' &&
-      uri.hasPort &&
-      uri.port == callback.port &&
-      ipv4 != null &&
-      ipv4.join('.') == callback.host) {
-    return WebSignInNavigation.callback;
-  }
+  if (isCallback(uri, ipv4)) return WebSignInNavigation.callback;
   if (serverUrls.any((server) => _sameOrigin(uri, host, server))) {
     return WebSignInNavigation.allow;
   }
@@ -95,26 +112,18 @@ WebSignInNavigation classifyToolSignInNavigation(
   required String callback,
   required String signInUrl,
 }) {
-  final Uri uri;
   final Uri expected;
   try {
-    uri = Uri.parse(url.trim());
     expected = Uri.parse(callback);
   } on FormatException {
     return WebSignInNavigation.block;
   }
-  final host = _webHost(uri.host);
-  if (host != null &&
-      _sameOrigin(uri, host, callback) &&
-      uri.path == expected.path) {
-    return WebSignInNavigation.callback;
-  }
-  return classifyWebSignInNavigation(
+  return _classify(
     url,
-    // Port 0 is no address a page can go to: only the rule above names the
-    // callback.
-    callbackPrefix: 'http://127.0.0.1:0',
     serverUrls: [signInUrl],
+    isCallback: (uri, _) =>
+        uri.path == expected.path &&
+        _sameOrigin(uri, _webHost(uri.host)!, callback),
   );
 }
 

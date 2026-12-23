@@ -50,7 +50,6 @@ import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/folder.dart'
     show Folder, FolderProjectDefaults;
 import 'package:conduit_core/models/server_config.dart';
-import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart' show User;
 
 import 'package:conduit_core/database/account_storage_isolation.dart';
@@ -229,11 +228,7 @@ import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provi
 import 'package:conduit_core/features/chat/providers/openwebui_waiting_forms.dart'
     show openWebUiFormsRejoinProvider;
 
-import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
-import 'package:conduit_core/features/tools/tool_sign_in.dart'
-    show toolSignInServerId;
-import 'package:conduit_core/features/tools/tool_connection_failures.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart'

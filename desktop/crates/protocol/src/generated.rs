@@ -7446,7 +7446,8 @@ pub struct ToolSummary {
     pub device: bool,
     /// It wants a sign-in of the user's own, and has none: switching it on
     /// is `composer.beginToolSignIn`, and it is on once that is done. A turn
-    /// that names it goes out without it.
+    /// can name it all the same: the server answers without it, and says in
+    /// the answer that it could not reach it.
     #[serde(default)]
     pub needs_sign_in: bool,
 }

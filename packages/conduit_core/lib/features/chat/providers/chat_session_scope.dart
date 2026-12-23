@@ -208,7 +208,6 @@ List<Override> chatSessionScopeOverrides() => <Override>[
     PendingOpenWebUiChatSettings.new,
   ),
   selectedToolIdsProvider.overrideWith(SelectedToolIds.new),
-  toolsLeftOffProvider.overrideWith(ToolsLeftOff.new),
   selectedFilterIdsProvider.overrideWith(SelectedFilterIds.new),
   selectedTerminalIdProvider.overrideWith(SelectedTerminalId.new),
   contextAttachmentsProvider.overrideWith(ContextAttachmentsNotifier.new),

@@ -67,7 +67,6 @@ Future<void> runQueuedCompletion(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
-    toolIds: toolIds,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -114,7 +113,7 @@ Future<void> runQueuedCompletion(
   );
   requireActiveOwner();
 
-  final toolIdsForApi = _toolIdsForRequest(ref, toolIds);
+  final toolIdsForApi = _extractToolIdsForApi(toolIds);
   final selectedFilterIds = filterIds;
 
   // Rebuild the conversation history LIVE from the loaded rows (§3.iii).
@@ -292,7 +291,6 @@ Future<void> runQueuedCompletion(
         queueIfRunning: queue,
         authSnapshot: owner.authSnapshot,
       );
-      _sentWith(ref, owner.chatId, toolIds, toolIdsForApi);
     } on ChatCompletionStopped {
       await settleStoppedOpenWebUiCompletion(
         ref,
@@ -302,7 +300,6 @@ Future<void> runQueuedCompletion(
       );
       return;
     } on ChatCompletionHeld {
-      _sentWith(ref, owner.chatId, toolIds, toolIdsForApi);
       await settleHeldOpenWebUiCompletion(
         ref,
         api: api,
@@ -488,7 +485,6 @@ Future<void> runHeadlessCompletion(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
-    toolIds: toolIds,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -530,7 +526,7 @@ Future<void> runHeadlessCompletion(
   );
   requireCurrentOwner();
 
-  final toolIdsForApi = _toolIdsForRequest(ref, toolIds);
+  final toolIdsForApi = _extractToolIdsForApi(toolIds);
 
   // Build the request history from the PASSED messages (the target chat's DB
   // rows), never the globally-active chat's provider state.
@@ -663,7 +659,6 @@ Future<void> runHeadlessCompletion(
       queueIfRunning: queue,
       authSnapshot: owner.authSnapshot,
     );
-    _sentWith(ref, owner.chatId, toolIds, toolIdsForApi);
   } on ChatCompletionStopped {
     await settleStoppedOpenWebUiCompletion(
       ref,
@@ -673,7 +668,6 @@ Future<void> runHeadlessCompletion(
     );
     return;
   } on ChatCompletionHeld {
-    _sentWith(ref, owner.chatId, toolIds, toolIdsForApi);
     await settleHeldOpenWebUiCompletion(
       ref,
       api: api,

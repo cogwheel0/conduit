@@ -1016,7 +1016,6 @@ Future<void> _sendMessageInternal(
       ref,
       session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api.getUserSettings(),
-      toolIds: _toolsToAdmit(ref, toolIds),
     );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
@@ -1315,8 +1314,8 @@ Future<void> _sendMessageInternal(
     }
   }
 
-  final selectedToolIds = _toolsToAdmit(ref, toolIds);
-  final toolIdsForApi = _toolIdsForRequest(ref, selectedToolIds);
+  final selectedToolIds = toolIds ?? const <String>[];
+  final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
   final selectedTerminalId = ref.read(selectedTerminalIdProvider);
 
   // Check feature toggles for API (gated by server availability)
@@ -1585,10 +1584,8 @@ Future<void> _sendMessageInternal(
           viaTether: answerViaTether(placeholder),
           authSnapshot: submittedOwner?.authSnapshot,
         );
-        _sentWith(ref, submittedOwner?.chatId, selectedToolIds, toolIdsForApi);
       } on ChatCompletionHeld {
         // Only a saved chat is held, so it has an owner.
-        _sentWith(ref, submittedOwner?.chatId, selectedToolIds, toolIdsForApi);
         await settleHeldOpenWebUiCompletion(
           ref,
           api: api,
