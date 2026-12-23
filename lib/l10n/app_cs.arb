@@ -6666,6 +6666,7 @@
   "accountsSignOutStopsReply": "Odhlášení ji zastaví.",
   "accountsSwitchAnyway": "Přesto přepnout",
   "accountsAddressChangeStopsReply": "Změna používané adresy ji zastaví.",
+  "libreChatConnectionChangeStopsReply": "Změna způsobu, jakým se Conduit připojuje k tomuto serveru, ji zastaví.",
   "accountsAddressChangeAnyway": "Přesto změnit",
   "accountsSignOutAnyway": "Přesto se odhlásit",
   "accountsServerAddresses": "Adresy",
