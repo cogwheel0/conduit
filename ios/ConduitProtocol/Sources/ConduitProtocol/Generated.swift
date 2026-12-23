@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-fda2ee08353e"
+public let protocolVersion = "wire-da4d7dd37220"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -22181,8 +22181,7 @@ public struct HermesRef: Codable, Equatable, Sendable {
 }
 
 /// Params naming a scheduled job by id, for an action on the connection
-/// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.stop`,
-/// `hermes.jobs.runs`).
+/// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.runs`).
 public struct HermesJobRef: Codable, Equatable, Sendable {
   public var id: String
   /// The Hermes connection the request was made under
@@ -22212,6 +22211,47 @@ public struct HermesJobRef: Codable, Equatable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.connection, forKey: .connection)
+  }
+}
+
+/// Params of `hermes.jobs.stop`.
+public struct HermesJobStop: Codable, Equatable, Sendable {
+  public var id: String
+  /// The run to stop: the pressed row's [HermesJobDto.runId]. Once it has
+  /// ended, a later run is left alone. Null when the row had none:
+  /// whichever run is live is stopped.
+  public var run: String?
+  /// As [HermesJobRef.connection].
+  public var connection: String?
+
+  public init(
+    id: String,
+    run: String? = nil,
+    connection: String? = nil
+  ) {
+    self.id = id
+    self.run = run
+    self.connection = connection
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case run
+    case connection
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.run = try container.decodeIfPresent(String.self, forKey: .run)
+    self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encodeIfPresent(self.run, forKey: .run)
     try container.encodeIfPresent(self.connection, forKey: .connection)
   }
 }
@@ -23028,6 +23068,9 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
   public var catchUp: String
   /// A run is in flight, or a Run Now is waiting for its run.
   public var running: Bool
+  /// The run in flight, by the id a Stop names ([HermesJobStop.run]). Null
+  /// when none is, or a Run Now's is not listed yet.
+  public var runId: String?
   /// A Stop was sent and the run has not ended yet.
   public var stopping: Bool
   /// The last run was stopped: why (empty when Hermes gave no reason).
@@ -23054,6 +23097,7 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     lastDeliveryError: String? = nil,
     catchUp: String = "default",
     running: Bool = false,
+    runId: String? = nil,
     stopping: Bool = false,
     lastCancelReason: String? = nil,
     deliveryKnown: Bool = true
@@ -23074,6 +23118,7 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     self.lastDeliveryError = lastDeliveryError
     self.catchUp = catchUp
     self.running = running
+    self.runId = runId
     self.stopping = stopping
     self.lastCancelReason = lastCancelReason
     self.deliveryKnown = deliveryKnown
@@ -23096,6 +23141,7 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     case lastDeliveryError
     case catchUp
     case running
+    case runId
     case stopping
     case lastCancelReason
     case deliveryKnown
@@ -23119,6 +23165,7 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     self.lastDeliveryError = try container.decodeIfPresent(String.self, forKey: .lastDeliveryError)
     self.catchUp = try container.decodeIfPresent(String.self, forKey: .catchUp) ?? "default"
     self.running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
+    self.runId = try container.decodeIfPresent(String.self, forKey: .runId)
     self.stopping = try container.decodeIfPresent(Bool.self, forKey: .stopping) ?? false
     self.lastCancelReason = try container.decodeIfPresent(String.self, forKey: .lastCancelReason)
     self.deliveryKnown = try container.decodeIfPresent(Bool.self, forKey: .deliveryKnown) ?? true
@@ -23142,6 +23189,7 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.lastDeliveryError, forKey: .lastDeliveryError)
     try container.encode(self.catchUp, forKey: .catchUp)
     try container.encode(self.running, forKey: .running)
+    try container.encodeIfPresent(self.runId, forKey: .runId)
     try container.encode(self.stopping, forKey: .stopping)
     try container.encodeIfPresent(self.lastCancelReason, forKey: .lastCancelReason)
     try container.encode(self.deliveryKnown, forKey: .deliveryKnown)
@@ -23164,8 +23212,9 @@ public struct HermesJobs: Codable, Equatable, Sendable {
   /// editor saves to from then on.
   public var savedId: String?
   /// The change this answers was made, but the jobs could not be read
-  /// again after it: [jobs] is not the list (keep the one shown and read
-  /// it again). [savedId] still names what the change wrote.
+  /// again after it: read them again. [jobs] are the rows last answered,
+  /// with the run just started or stopped marked; empty, keep the ones
+  /// shown. [savedId] still names what the change wrote.
   public var listFailed: Bool
 
   public init(
@@ -53430,10 +53479,10 @@ public enum Methods {
   /// Stops a scheduled agent's running run (its schedule stays); answers
   /// with the jobs, and how the Stop settles comes in their notices.
   ///
-  /// `hermes.jobs.stop`: HermesJobRef -> HermesJobs.
+  /// `hermes.jobs.stop`: HermesJobStop -> HermesJobs.
   public enum HermesJobsStop: ConduitMethod {
     public static let name = "hermes.jobs.stop"
-    public typealias Params = ConduitProtocol.HermesJobRef
+    public typealias Params = ConduitProtocol.HermesJobStop
     public typealias Result = ConduitProtocol.HermesJobs
   }
 
@@ -54720,7 +54769,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "hermes.gatewayTasks.set", params: "HermesGatewayTaskSet", result: "HermesGatewayTasksChange"),
   MethodSpec(name: "hermes.gatewayTasks.useMainForAll", params: "HermesGatewayTasksReset", result: "HermesGatewayTasksChange"),
   MethodSpec(name: "hermes.jobs.runs", params: "HermesJobRef", result: "HermesSessions"),
-  MethodSpec(name: "hermes.jobs.stop", params: "HermesJobRef", result: "HermesJobs"),
+  MethodSpec(name: "hermes.jobs.stop", params: "HermesJobStop", result: "HermesJobs"),
   MethodSpec(name: "hermes.jobs.delivery", params: nil, result: "HermesDeliveryOptions"),
   MethodSpec(name: "hermes.connections.list", params: nil, result: "HermesConnections"),
   MethodSpec(name: "hermes.connections.save", params: "HermesConnectionEdit", result: "HermesConnections"),
@@ -55941,6 +55990,7 @@ public enum Conformance {
     "HermesJobEdit",
     "HermesJobNotice",
     "HermesJobRef",
+    "HermesJobStop",
     "HermesJobToggle",
     "HermesJobs",
     "HermesMarkedAllRead",
@@ -56788,6 +56838,7 @@ public enum Conformance {
     case "HermesJobEdit": return try json.roundTrip(HermesJobEdit.self)
     case "HermesJobNotice": return try json.roundTrip(HermesJobNotice.self)
     case "HermesJobRef": return try json.roundTrip(HermesJobRef.self)
+    case "HermesJobStop": return try json.roundTrip(HermesJobStop.self)
     case "HermesJobToggle": return try json.roundTrip(HermesJobToggle.self)
     case "HermesJobs": return try json.roundTrip(HermesJobs.self)
     case "HermesMarkedAllRead": return try json.roundTrip(HermesMarkedAllRead.self)

@@ -1547,7 +1547,9 @@ class RpcSession {
     );
     _on(
       ConduitMethodSpecs.hermesJobsStop,
-      (p) => _need(_hermesAdmin).stopJob(p.id, connection: p.connection),
+      (p) => _need(
+        _hermesAdmin,
+      ).stopJob(p.id, run: p.run, connection: p.connection),
     );
     _on(
       ConduitMethodSpecs.hermesJobsDelivery,

@@ -6428,9 +6428,9 @@
   "@desktopHermesRefresh": {
     "description": "Button that reads the Hermes server's status again."
   },
-  "desktopHermesStatusFailed": "Couldn't read the server's status.",
-  "@desktopHermesStatusFailed": {
-    "description": "Shown when the Hermes status could not be read."
+  "desktopServerStatusFailed": "Couldn't read the server's status.",
+  "@desktopServerStatusFailed": {
+    "description": "Shown when a server's status could not be read: a Hermes server's, or an API key's in the account's settings."
   },
   "desktopHermesReviewSchedules": "Review Schedules",
   "@desktopHermesReviewSchedules": {
