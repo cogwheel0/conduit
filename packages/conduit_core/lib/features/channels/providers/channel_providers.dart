@@ -135,10 +135,12 @@ class ChannelsList extends _$ChannelsList {
   /// reads: reads the list again, to tell those it has not taken.
   void onRoomsJoined() {
     if (ref.read(newestShownInChannelsProvider).isEmpty) return;
-    unawaited(refresh());
+    unawaited(refresh(quiet: true));
   }
 
-  Future<void> refresh() async {
+  /// Reads the list again. A [quiet] read, one nobody asked for, leaves the
+  /// list that is there when it fails.
+  Future<void> refresh({bool quiet = false}) async {
     final api = ref.read(apiServiceProvider);
     final token = ref.read(openWebUiSessionKeyProvider);
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
@@ -148,6 +150,7 @@ class ChannelsList extends _$ChannelsList {
       return;
     }
     final generation = _beginRequest();
+    final keepsList = quiet && state.value != null;
     // Preserve the current list while refreshing so socket/local mutations can
     // still be applied. Any such mutation invalidates this request below.
     if (state.value == null) {
@@ -158,6 +161,7 @@ class ChannelsList extends _$ChannelsList {
         () => _fetch(api, token, authSessionEpoch, generation),
       );
       if (!ref.mounted || generation != _requestGeneration) return;
+      if (keepsList && result.hasError) return;
       state = result;
     } finally {
       _finishRequest(generation);
@@ -269,7 +273,9 @@ class ChannelsList extends _$ChannelsList {
         updateChannel(
           channel.copyWith(
             unreadCount: channel.unreadCount + 1,
-            lastMessageAt: postedAt ?? channel.lastMessageAt,
+            lastMessageAt: postedAt == null
+                ? channel.lastMessageAt
+                : max(postedAt, channel.lastMessageAt ?? 0),
           ),
         );
         return;
@@ -339,7 +345,7 @@ class ChannelMessages extends _$ChannelMessages {
     if (!raiseNewestShown(newestShown, channelId, newest)) return;
     final list = ref.read(channelsListProvider.notifier);
     if (arrived == null) {
-      unawaited(list.refresh());
+      unawaited(list.refresh(quiet: true));
     } else {
       sendChannelRead(ref.read(socketServiceProvider), channelId);
       list.markRead(channelId);

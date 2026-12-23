@@ -179,6 +179,34 @@ void main() {
     check(server.unread).equals(0);
   });
 
+  for (final (name, asks) in <(String, Future<void> Function())>[
+    ('once the rooms are joined', () async => list().onRoomsJoined()),
+    ('once messages are loaded', open),
+  ]) {
+    test('a list the app reads by itself $name leaves the list there when it '
+        'fails, one the user asks for says so', () async {
+      container.read(newestShownInChannelsProvider)['c2'] = 1;
+      final held = server.failsList = Completer<void>();
+      await asks();
+      held.complete();
+      await pumpEventQueue();
+      check(container.read(channelsListProvider).hasError).isFalse();
+      // As `channels.list` reads it for the Mac.
+      final listed = await container.read(channelsListProvider.future);
+      check(listed.single.id).equals('c1');
+
+      await list().refresh();
+      check(container.read(channelsListProvider).hasError).isTrue();
+    });
+  }
+
+  test('a post that comes late leaves the newer time of the row', () async {
+    list().bumpUnread('c1', postedAt: 1);
+    final row = container.read(channelsListProvider).value!.single;
+    check(row.unreadCount).equals(3);
+    check(row.lastMessageAt).equals(102);
+  });
+
   test('what one session showed is not read for the next', () async {
     await open();
     container.read(session.notifier).another();
@@ -212,18 +240,27 @@ class _Server implements ApiService {
   void post(String id) =>
       _posts.insert(0, {'id': id, 'channel_id': 'c1', 'created_at': ++_now});
 
+  /// Holds the channel list, then fails it.
+  Completer<void>? failsList;
+
   @override
-  Future<(List<Map<String, dynamic>>, bool)> getChannels() async => (
-    [
-      {
-        'id': 'c1',
-        'name': 'garden-club',
-        'unread_count': unread,
-        'last_message_at': _posts.first['created_at'],
-      },
-    ],
-    true,
-  );
+  Future<(List<Map<String, dynamic>>, bool)> getChannels() async {
+    if (failsList case final held?) {
+      await held.future;
+      throw TimeoutException('the channel list');
+    }
+    return (
+      [
+        {
+          'id': 'c1',
+          'name': 'garden-club',
+          'unread_count': unread,
+          'last_message_at': _posts.first['created_at'],
+        },
+      ],
+      true,
+    );
+  }
 
   @override
   Future<List<Map<String, dynamic>>> getChannelMessages(

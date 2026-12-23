@@ -137,7 +137,7 @@ class _FakeChannelsList extends ChannelsList {
   Future<List<Channel>> build() async => initial;
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool quiet = false}) async {
     refreshCalls += 1;
   }
 }

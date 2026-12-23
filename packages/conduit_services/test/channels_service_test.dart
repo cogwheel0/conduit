@@ -639,7 +639,7 @@ class _Listed extends ChannelsList {
   void publish(AsyncValue<List<Channel>> next) => state = next;
 
   @override
-  Future<void> refresh() async => refreshes += 1;
+  Future<void> refresh({bool quiet = false}) async => refreshes += 1;
 
   @override
   Future<List<Channel>> build() async => const <Channel>[
