@@ -200,6 +200,8 @@ public enum NotSent: Equatable, Sendable {
   case replyRunning
   /// The chat's backend is signed out or not set up.
   case notReady
+  /// The chat's model is gone, and nothing may take its place.
+  case modelGone
   /// Flutter's composer holds files or context for its next message, which
   /// a send that names no tray may not take.
   case composerHolds
@@ -269,6 +271,7 @@ public enum NotSent: Equatable, Sendable {
       case "contextNotOffered": self = .contextNotOffered
       default: self = .noModels
       }
+    case .notFound where error.args["model"] != nil: self = .modelGone
     case .unauthenticated, .notFound, .sessionExpired: self = .notReady
     case .invalidParams where error.args["reason"] == "fileRefused":
       self = .fileRefused(

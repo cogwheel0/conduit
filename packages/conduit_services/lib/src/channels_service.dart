@@ -229,10 +229,13 @@ final class ChannelsService {
       channels.addChannel(channel);
     } else {
       // Mobile's Edit Channel changes the name and the description only.
-      final json = await api.updateChannel(
+      final json = await editChannel(
+        api,
         edit.id!,
+        shown: _listed(edit.id!),
         name: name,
-        description: description,
+        // The Mac leaves out a description it cleared.
+        description: description ?? '',
       );
       _sameAccount(session);
       final updated = Channel.fromJson(json);

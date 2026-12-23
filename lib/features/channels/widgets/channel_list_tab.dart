@@ -266,8 +266,10 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
       return;
     }
     try {
-      final json = await api.updateChannel(
+      final json = await editChannel(
+        api,
         channel.id,
+        shown: channel,
         name: result.name,
         description: result.description,
         isPrivate: result.isPrivate,
