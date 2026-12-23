@@ -558,8 +558,12 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
         return false;
       }
+      final stored = await _storedSince(owner, serverConversation.updatedAt);
+      if (!_stillOwnsReopenedTail(owner, expectedLocalMessageId)) {
+        return false;
+      }
       final adopted = _reconcileReopenedServerSnapshot(
-        _withoutAnswersFinishedHere(serverConversation.messages),
+        _withoutAnswersFinishedHere(stored ?? serverConversation.messages),
         expectedLocalMessageId: expectedLocalMessageId,
         streaming: streaming,
         source: source,
@@ -575,6 +579,40 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       );
       return false;
     }
+  }
+
+  /// The stored messages of [owner]'s chat, when the store has a later copy
+  /// of the server's than one of [updatedAt]; null when it has none. While an
+  /// answer is followed the page takes no stored copy, and a read of its own
+  /// can come back after one the store took meanwhile. The pull that follows
+  /// finds nothing new then, so nothing would show that copy later.
+  Future<List<ChatMessage>?> _storedSince(
+    OpenWebUiCompletionOwner owner,
+    DateTime updatedAt,
+  ) async {
+    final database = owner.database;
+    if (database == null) return null;
+    final chat = await database.chatsDao.getChat(owner.chatId);
+    final storedAt = chat?.serverUpdatedAt;
+    if (chat == null ||
+        storedAt == null ||
+        chat.deleted ||
+        !chat.bodySynced ||
+        storedAt <= updatedAt.millisecondsSinceEpoch ~/ 1000) {
+      return null;
+    }
+    final conversation = await assembleConversationGuarded(
+      chat,
+      await database.messagesDao.getForChat(owner.chatId),
+      offload: (envelope) => _ref
+          .read(workerManagerProvider)
+          .schedule(
+            parseFullConversationModelWorker,
+            envelope,
+            debugLabel: 'chat.resume.assembleConversation',
+          ),
+    );
+    return conversation.messages;
   }
 
   bool _reconcileReopenedServerSnapshot(
