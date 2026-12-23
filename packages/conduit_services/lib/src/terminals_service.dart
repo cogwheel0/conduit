@@ -471,7 +471,11 @@ final class TerminalsService {
     for (final w in h.watchers) {
       w.start();
     }
-    return TerminalWatching(live: h.watchers.any((w) => w.active));
+    final live = h.watchers.any((w) => w.active);
+    // Neither could be opened at all (an unreadable client certificate): the
+    // next watch starts over.
+    if (!live) h.watchers.clear();
+    return TerminalWatching(live: live);
   }
 
   void _changed(String handle, TerminalEvent event) {
