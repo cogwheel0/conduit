@@ -184,9 +184,11 @@ jobs:
           persist-credentials: false
       # The pub workspace resolves the app's path dependencies too, so the
       # third_party/ submodules are needed for `pub get`.
+      # Not beside the Flutter action: its pub cache key searches the whole
+      # tree for pubspec.lock, and fails when it meets a clone in progress.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - parallel:
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
@@ -629,9 +631,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - parallel:
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
@@ -745,6 +747,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       # The build libraries as the workspace job's, the checks the packages
       # get (desktop-file-validate, lintian, rpmlint, and rpm to list the
       # .rpm's modes), and room for the release target.
@@ -761,8 +765,6 @@ jobs:
                 dpkg-dev desktop-file-utils lintian rpm rpmlint
               wait "$rm_pid"
               df -h / | tail -1
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
           - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'

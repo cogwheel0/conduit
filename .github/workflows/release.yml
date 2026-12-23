@@ -24,14 +24,15 @@ jobs:
 
       # Only the third_party/ path dependencies; openwebui-src/ and
       # hermes-src/ are reference sources no build step reads.
-      - parallel:
-          - name: Set Up Flutter
-            uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-            with:
-              channel: 'stable'
-              pub-cache: true
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      # Not beside the Flutter action: its pub cache key searches the whole
+      # tree for pubspec.lock, and fails when it meets a clone in progress.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - name: Set Up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: 'stable'
+          pub-cache: true
 
       - name: Install Dependencies
         run: flutter pub get
@@ -104,6 +105,8 @@ jobs:
         #2 Setup Java, Gradle and Flutter side by side
       # Only the third_party/ path dependencies; openwebui-src/ and
       # hermes-src/ are reference sources no build step reads.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
       - parallel:
           - name: Set Up Java
             uses: actions/setup-java@v4
@@ -124,8 +127,6 @@ jobs:
             with:
               go-version-file: native/tailscale/go.mod
               cache-dependency-path: native/tailscale/go.sum
-          - name: Fetch third_party submodules
-            run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
 
         #4 Install Dependencies
       - name: Install Dependencies
