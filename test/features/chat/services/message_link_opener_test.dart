@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert' show base64Decode;
 import 'dart:io' show Directory;
 
+import 'package:conduit/features/channels/widgets/channel_app_content.dart';
 import 'package:conduit/features/channels/widgets/channel_message_content.dart';
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/services/message_link_opener.dart';
@@ -9,25 +10,31 @@ import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
 import 'package:conduit/features/chat/widgets/enhanced_image_attachment.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/models/channel_app.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:dio/dio.dart'
+    show CancelToken, DioException, RequestOptions, Response;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
@@ -80,6 +87,35 @@ class _Api extends ApiService {
   /// Runs as the file's record is answered.
   void Function()? afterInfo;
 
+  /// The status every read of a channel or its message is refused with.
+  int? refusal;
+
+  Map<String, dynamic> _channelRead(String what) {
+    reads.add(what);
+    duringRead?.call();
+    if (refusal case final status?) {
+      final request = RequestOptions(path: '/api/v1/channels');
+      throw DioException.badResponse(
+        statusCode: status,
+        requestOptions: request,
+        response: Response(requestOptions: request, statusCode: status),
+      );
+    }
+    return {'id': what};
+  }
+
+  @override
+  Future<Map<String, dynamic>> getChannel(
+    String channelId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async => _channelRead('channel $channelId');
+
+  @override
+  Future<Map<String, dynamic>?> getChannelMessage(
+    String channelId,
+    String messageId,
+  ) async => _channelRead('message $channelId $messageId');
+
   /// Replaced by a rebuild: it sends nothing more.
   bool closed = false;
 
@@ -126,7 +162,11 @@ void main() {
   late ProviderContainer container;
   late _Api client;
 
+  /// Whether the server takes the account's session; the token is kept.
+  late bool sessionTaken;
+
   setUp(() {
+    sessionTaken = true;
     temp = Directory.systemTemp.createTempSync('linked-file-test');
     shared = [];
     final messenger =
@@ -154,6 +194,12 @@ void main() {
       overrides: [
         apiServiceProvider.overrideWith((ref) => client),
         activeServerProvider.overrideWith((ref) async => api.serverConfig),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        isAuthenticatedProvider2.overrideWithValue(sessionTaken),
+        isAuthLoadingProvider2.overrideWithValue(false),
+        authTokenProvider3.overrideWithValue('token'),
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_session),
         ),
@@ -213,7 +259,12 @@ void main() {
 
   /// Opens [url] as a tap does, to the end: the file is shared, its viewer
   /// is open, or nothing comes of it.
-  Future<void> openLink(WidgetTester tester, _Api api, {String? url}) async {
+  Future<void> openLink(
+    WidgetTester tester,
+    _Api api, {
+    String? url,
+    void Function()? afterTap,
+  }) async {
     late BuildContext context;
     late WidgetRef ref;
     await pumpPage(
@@ -229,12 +280,14 @@ void main() {
     );
     await tester.runAsync(() {
       sharing = Completer<void>();
-      return openMessageLink(
+      final opening = openMessageLink(
         context,
         ref,
         url ?? '/api/v1/files/f-42/content',
         scope: 'test',
       );
+      afterTap?.call();
+      return opening;
     });
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -376,4 +429,119 @@ void main() {
       expect(find.byType(FullScreenImageViewer), findsNothing);
     });
   }
+
+  group('a channel link', () {
+    late GoRouter router;
+
+    setUp(() {
+      router = GoRouter(
+        initialLocation: '/chat',
+        routes: [
+          GoRoute(path: '/chat', builder: (_, _) => const SizedBox()),
+          GoRoute(path: '/channel/:id', builder: (_, _) => const SizedBox()),
+        ],
+      );
+      NavigationService.attachRouter(router);
+      addTearDown(router.dispose);
+    });
+
+    /// The channel and thread the app was sent to; null when it stayed.
+    (String, String?)? opened() {
+      final uri = router.routeInformationProvider.value.uri;
+      return uri.pathSegments.firstOrNull == 'channel'
+          ? (uri.pathSegments.last, uri.queryParameters['thread'])
+          : null;
+    }
+
+    for (final (url, read, target) in [
+      ('/channels/c-1', 'channel c-1', ('c-1', null)),
+      (
+        'https://public.example.test/chat/channels/c-1?thread=m-7&message=m-9',
+        'message c-1 m-7',
+        ('c-1', 'm-7'),
+      ),
+      ('https://other.example.test/channels/c-1', null, null),
+    ]) {
+      testWidgets('$url opens ${target ?? 'nothing here'}', (tester) async {
+        final api = _Api();
+        await openLink(tester, api, url: url);
+        expect(api.reads, [?read]);
+        expect(opened(), target);
+      });
+    }
+
+    testWidgets('to a thread that is gone says so and stays', (tester) async {
+      await openLink(
+        tester,
+        _Api()..refusal = 404,
+        url: '/channels/c-1?thread=m-7',
+      );
+      expect(opened(), isNull);
+      expect(
+        find.text("This channel or message isn't available to you."),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('read while the account changed opens and says nothing', (
+      tester,
+    ) async {
+      final api = _Api()..refusal = 404;
+      api.duringRead = () => container.read(_session.notifier).change();
+      await openLink(tester, api, url: '/channels/c-1');
+      expect(api.reads, ['channel c-1']);
+      expect(opened(), isNull);
+      expect(
+        find.text("This channel or message isn't available to you."),
+        findsNothing,
+      );
+    });
+
+    testWidgets('of a session refused but kept opens without asking, but not '
+        'once another account is in charge', (tester) async {
+      sessionTaken = false;
+      final api = _Api();
+      // The core answers at once here; the account changes before that is
+      // taken.
+      await openLink(
+        tester,
+        api,
+        url: '/channels/c-1',
+        afterTap: () => container.read(_session.notifier).change(),
+      );
+      expect(opened(), isNull);
+      await openLink(tester, api, url: '/channels/c-1');
+      expect(opened(), ('c-1', null));
+      expect(api.reads, isEmpty);
+    });
+
+    testWidgets("opens from an app card's title and its button", (
+      tester,
+    ) async {
+      await pumpPage(
+        tester,
+        _Api(),
+        const ChannelAppReplyBody(
+          stateScopeId: 'card',
+          reply: AppChannelReply(
+            embeds: [AppEmbed(title: 'Plot B4', url: '/channels/c-1')],
+            actions: [
+              AppAction(label: 'Discuss', url: '/channels/c-1?thread=m-7'),
+            ],
+          ),
+        ),
+      );
+      for (final (label, target) in [
+        ('Plot B4', ('c-1', null)),
+        ('Discuss', ('c-1', 'm-7')),
+      ]) {
+        await tester.tap(find.text(label));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump();
+        expect(opened(), target);
+      }
+    });
+  });
 }
