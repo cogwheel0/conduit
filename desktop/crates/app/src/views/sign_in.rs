@@ -829,7 +829,14 @@ pub fn server_chip(stores: &Stores, cx: &App) -> AnyElement {
 /// daemon's refusal.
 fn web_sign_in_error(error: &RpcError, l10n: &crate::l10n::L10n) -> String {
     match error.code {
-        ErrorCode::SignInFailed => l10n.desktop_web_sign_in_not_finished(),
+        ErrorCode::SignInFailed
+            if error
+                .args
+                .get("reason")
+                .is_none_or(|it| it != "signOutUnfinished") =>
+        {
+            l10n.desktop_web_sign_in_not_finished()
+        }
         _ => words::sign_in_rpc_error(error, l10n),
     }
 }

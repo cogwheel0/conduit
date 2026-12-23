@@ -976,6 +976,42 @@ void main() {
       ).isNull();
     });
 
+    for (final (what, route, read) in [
+      (
+        'jobs',
+        'GET /api/cron/jobs',
+        (ProviderContainer container) =>
+            container.listen(hermesJobsProvider.future, (_, _) {}).read(),
+      ),
+      (
+        "a job's runs",
+        'GET /api/cron/jobs/job-1/runs',
+        (ProviderContainer container) => container
+            .listen(hermesJobRunsProvider('job-1').future, (_, _) {})
+            .read(),
+      ),
+    ]) {
+      test('$what that cannot be read say so at once, with one request', () {
+        fakeAsync((async) {
+          final adapter = _RoutesAdapter({route: (503, <String, Object?>{})});
+          final container = containerFor(_service(adapter));
+          Object? failure;
+          read(container).then<void>(
+            (_) {},
+            onError: (Object error) => failure = error,
+          );
+          async.elapse(const Duration(milliseconds: 100));
+          check(failure).isNotNull();
+          final asked = adapter.requests.length;
+          check(asked).isGreaterThan(0);
+
+          // Riverpod's own retries would be done by now.
+          async.elapse(const Duration(seconds: 14));
+          check(adapter.requests).length.equals(asked);
+        });
+      });
+    }
+
     test('quiet refresh replaces the list without a loading state', () async {
       final adapter = _RoutesAdapter();
       final container = containerFor(_service(adapter));
