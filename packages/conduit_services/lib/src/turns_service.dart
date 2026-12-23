@@ -979,7 +979,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       ChatSessionScope.overRoot(_container),
       requestedChatId: _appChatId(),
       root: true,
-    );
+    )..account = _accountNow();
     _appChat = session;
     _sessions = <_ChatSession>[session, ..._sessions];
     session.subscriptions.addAll(<ProviderSubscription<Object?>>[
@@ -1121,9 +1121,26 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
+  /// The account in charge of the chats, and the Open WebUI session.
+  Object _accountNow() => (
+    _container.read(primaryAccountProvider),
+    _container.read(openWebUiAuthSessionEpochProvider),
+  );
+
   /// The app opened another chat: nothing more of [session]'s is sent, its
   /// turn left to run on in the app. A send still on its way is refused.
+  ///
+  /// Or the app closed it because its account went, which can be seen here
+  /// before [_closeEndedBy] comes to it: it ends as that one ends it.
   void _endAppChat(_ChatSession session) {
+    // Asking whether it is still open can have ended it.
+    if (!_sessions.contains(session)) return;
+    if (session.account != _accountNow()) {
+      _expirePending(session);
+      if (session.turn case final turn?) _endExpired(session, turn);
+      _close(session, afterRead: true);
+      return;
+    }
     final pending = session.pending;
     if (pending != null && !pending.started.isCompleted) {
       pending.started.completeError(
@@ -3738,8 +3755,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
           // The app's chat: one the app has left meanwhile takes the words
           // no longer, whatever refused them. Any other failure is told as
           // itself.
+          final left = session.root && _appOpenedAnother(session, pending);
+          if (left && session.account != _accountNow()) _expirePending(session);
+          // Asking can have ended the chat, and refused the send with it.
+          if (pending.started.isCompleted) return;
           pending.started.completeError(
-            session.root && _appOpenedAnother(session, pending)
+            left
                 ? const RpcError(
                     code: ConduitErrorCodes.conflict,
                     args: <String, String>{'reason': 'closed'},
@@ -5831,6 +5852,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
       for (final session in _sessions)
         if (_endedBy(change, session)) session,
     ];
+    // One it leaves open goes on under the account now in charge.
+    if (_appChat case final open? when !ending.contains(open)) {
+      open.account = _accountNow();
+    }
     if (ending.isEmpty) return;
     DebugLogger.log(
       'chat-scopes-closed',
@@ -5846,15 +5871,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // nor written back as the scope closes. A new client for the same
       // session keeps it.
       session.forgetsTemporary = change != AccountChange.openWebUiClient;
-      final pending = session.pending;
-      if (pending != null && !pending.started.isCompleted) {
-        pending.started.completeError(
-          const RpcError(
-            code: ConduitErrorCodes.sessionExpired,
-            debugMessage: 'the account changed before the answer started',
-          ),
-        );
-      }
+      _expirePending(session);
       final turn = session.turn;
       // The app's open chat: its answer is the app's to stop, or not.
       if (session.root) {
@@ -5919,6 +5936,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
       companion.blocksEpoch++;
       _blockParser.releaseStream(companion.streamId);
     }
+  }
+
+  /// Refuses [session]'s send still on its way: its account went.
+  void _expirePending(_ChatSession session) {
+    final started = session.pending?.started;
+    if (started == null || started.isCompleted) return;
+    started.completeError(
+      const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'the account changed before the answer started',
+      ),
+    );
   }
 
   /// Tells the windows [turn] ended because its account's session did, with
@@ -6643,6 +6672,10 @@ final class _ChatSession {
   /// The app's own open chat, over the root ([TurnsService._appChat]): the
   /// chat it follows is [requestedChatId], whatever the root opens next.
   final bool root;
+
+  /// The account in charge while the app's open chat is followed
+  /// ([TurnsService._accountNow]); null for a scope's chat.
+  Object? account;
 
   /// Answers in the app's open chat that another session was telling, while
   /// the app still shows them streaming as they were
