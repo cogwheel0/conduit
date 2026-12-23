@@ -17,28 +17,30 @@ import 'package:riverpod/riverpod.dart';
 class OutboxWake {
   OutboxWake({
     required SyncClock clock,
-    required void Function() drain,
+    required void Function({required bool retries}) drain,
     OutboxRetryGate? gate,
   }) : _clock = clock,
        _drain = drain,
        _gate = gate;
 
   final SyncClock _clock;
-  final void Function() _drain;
+  final void Function({required bool retries}) _drain;
   final OutboxRetryGate? _gate;
   Timer? _timer;
   void Function()? _leaveGate;
+  ({int? timed, int? retry})? _waits;
 
   /// [timed] and [retry]: when the first op of each sort is due, in epoch
   /// seconds; null when none waits.
   void set({int? timed, int? retry}) {
     cancel();
+    _waits = (timed: timed, retry: retry);
     // Asked only for a retry: the answer can start the connectivity check.
     final open = retry == null || (_gate?.isOpen ?? true);
     if (!open) {
       _leaveGate = _gate!.onOpen(() {
         cancel();
-        _drain();
+        _drain(retries: true);
       });
     }
     final due = [?timed, if (open) ?retry].minOrNull;
@@ -47,24 +49,37 @@ class OutboxWake {
     // behind: a wait counted from it ends once the op is due, never before.
     final wait = math.max(1, due - _clock.nowEpochSeconds());
     _timer = Timer(Duration(seconds: wait), () {
-      if (due == timed || (_gate?.isOpen ?? true)) return _drain();
-      set(timed: timed, retry: retry);
+      final open = _gate?.isOpen ?? true;
+      if (!open && due != timed) return set(timed: timed, retry: retry);
+      cancel();
+      _drain(retries: open);
     });
+  }
+
+  /// Waits on as before, for a host whose providers were built anew: what
+  /// listened to the gate went with the old ones.
+  void renew() {
+    if (_waits case (:final timed, :final retry)) {
+      set(timed: timed, retry: retry);
+    }
   }
 
   void cancel() {
     _timer?.cancel();
     _leaveGate?.call();
     _leaveGate = null;
+    _waits = null;
   }
 }
 
 /// Whether what failed in a host may be tried again now: online, and not in
 /// the background.
 class OutboxRetryGate {
-  const OutboxRetryGate(this._ref);
+  const OutboxRetryGate(this._current);
 
-  final Ref _ref;
+  /// The host's ref as it is now: a notifier gets another with each build.
+  final Ref Function() _current;
+  Ref get _ref => _current();
 
   bool get isOpen =>
       _ref.mounted &&

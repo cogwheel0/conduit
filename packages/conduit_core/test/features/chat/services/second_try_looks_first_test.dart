@@ -29,6 +29,7 @@ import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -717,24 +718,13 @@ void main() {
     }
   }
 
-  for (final (name, version, saved) in <(String, String, Map<String, Object?>)>[
-    ('finished', '0.14.3', finished),
+  for (final (name, saved) in <(String, Map<String, Object?>)>[
+    ('finished', finished),
     (
       'ended in an error',
-      '0.14.3',
       {
         'done': true,
         'error': {'content': 'No such model'},
-      },
-    ),
-    ('unmarked, from an older server', '0.8.12', {'content': 'Grey ones.'}),
-    (
-      'a picture alone, from an older server',
-      '0.8.12',
-      {
-        'files': [
-          {'type': 'image', 'url': '/heron.png'},
-        ],
       },
     ),
   ]) {
@@ -755,7 +745,7 @@ void main() {
       ).not((it) => it.any((op) => op.contains('"assistantMessageId":"a1"')));
       check(await app.text('a1')).equals('${saved['content'] ?? ''}');
       check(web.answersAsked).deepEquals(['a1', 'b1']);
-    }, version: version);
+    });
   }
 
   secondTry('a comparison of which another answer has started by the last read '
@@ -820,9 +810,39 @@ void main() {
         .isEmpty();
   });
 
+  for (final (name, dirtyChat, edited) in [
+    ('takes it, and ends its request', false, false),
+    ('takes it with another edit waiting', true, false),
+    ('keeps an edit of its own, and the request', true, true),
+  ]) {
+    secondTry('of an answer finished within the second of the last copy, the '
+        'device $name', (app, web) async {
+      await app.send(['a1']);
+      await _park(app);
+      await Future<void>.delayed(const Duration(minutes: 1));
+      web.write('a1', {...taken, 'content': 'Grey'});
+      await app.engine.pullChatNow(_chat);
+      await (app.db.update(app.db.chats)..where((t) => t.id.equals(_chat)))
+          .write(ChatsCompanion(dirty: Value(dirtyChat)));
+      await (app.db.update(app.db.messages)..where((t) => t.id.equals('a1')))
+          .write(MessagesCompanion(dirty: Value(edited)));
+      web.write('a1', finished);
+      // As a sync does, which leaves a chat dated as the last copy alone.
+      await app.engine.requestPull(reason: 'test');
+      check(await app.text('a1')).equals(edited ? 'Grey' : 'Grey ones.');
+      check((await app.ops()).map((op) => op.kind)).which(
+        (it) => edited
+            ? it.contains(OutboxKind.requestCompletion.name)
+            : it.not((it) => it.contains(OutboxKind.requestCompletion.name)),
+      );
+    });
+  }
+
   for (final (name, version, saved) in [
     ('still being written', '0.14.3', {...taken, 'content': 'Grey'}),
     ('with nothing in it yet', '0.8.12', {'content': null}),
+    // Its words may still be growing: Retry asks its tasks first.
+    ('in words with no mark', '0.8.12', {'content': 'Grey'}),
   ]) {
     secondTry('an answer $name leaves its failed request', (app, web) async {
       await app.send(['a1']);

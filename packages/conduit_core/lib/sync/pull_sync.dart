@@ -18,6 +18,7 @@ import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -1140,10 +1141,7 @@ class PullSync {
           answers != null &&
           await _db.outboxDao.settleAnswered(
             id,
-            (answerId) => switch (answers[answerId]) {
-              final Map answer => savedAnswerFinished(answer),
-              _ => false,
-            },
+            (answerId) => _storesFinished(id, answerId, answers, rows.messages),
           );
       return (write, settled);
     });
@@ -1158,6 +1156,31 @@ class PullSync {
     // server, so it must be pushed. ChatsDao reasserts the updateChat op inside
     // the merge transaction so dirty rows and outbox state stay atomic.
     return (mustPush: write.mustPush, staleRead: write.staleRead);
+  }
+
+  /// Whether the server's copy of chat [chatId], just merged, has answer
+  /// [answerId] finished and it is stored so. The merge leaves the row as it is
+  /// where the copy is dated as the last one (whole seconds), so one that says
+  /// less takes the answer here; one edited here since keeps its words.
+  Future<bool> _storesFinished(
+    String chatId,
+    String answerId,
+    Map<Object?, Object?> answers,
+    List<MessageRowData> given,
+  ) async {
+    final answer = answers[answerId];
+    if (answer is! Map || !savedAnswerFinished(answer)) return false;
+    final chat = await _db.chatsDao.getChat(chatId);
+    final row = await _db.messagesDao.getMessage(chatId, answerId);
+    if (chat == null || row == null) return false;
+    if (decodeJsonMap(row.payload)['done'] == true &&
+        _saysTheSame(row, answer)) {
+      return true;
+    }
+    final copy = given.where((message) => message.id == answerId).firstOrNull;
+    if (copy == null || row.dirty && row.content.isNotEmpty) return false;
+    final place = chatRowsFromDb(chat, [row]).messages.single;
+    return _db.messagesDao.upsertLocalEcho(answerAt(copy, place));
   }
 
   /// Attempts the §7.3 content-hash crash-heal. Returns true when it ran the

@@ -186,6 +186,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       // runner (see _ensureDrainer), so a runner change still takes effect.
       completionRunner: ref.read(requestCompletionRunnerProvider),
     );
+    _outboxWake?.renew();
     return const SyncStatus();
   }
 
@@ -606,14 +607,16 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// (request_completion_runner Option B) runs promptly once the user opens its
   /// chat. Single-flight via the shared drainer's `_draining` guard.
   @override
-  Future<void> drainOutbox() => _whileOpen(() async {
+  Future<void> drainOutbox() => _drainOutbox();
+
+  Future<void> _drainOutbox({bool retries = true}) => _whileOpen(() async {
     if (!_refreshBoundDependencies()) return;
     if (_inert) return;
     await _migrateLegacyTaskQueueIfNeeded();
     final drainer = _ensureDrainer();
     if (drainer == null) return;
     try {
-      await drainer.drain();
+      await drainer.drain(retries: retries);
     } finally {
       _clearStaleDrainerIfIdle(drainer);
     }
@@ -882,8 +885,8 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     _outboxWake?.cancel();
     final wake = _outboxWake = OutboxWake(
       clock: clock,
-      gate: OutboxRetryGate(ref),
-      drain: () => drainOutbox().ignore(),
+      gate: OutboxRetryGate(() => ref),
+      drain: ({required retries}) => _drainOutbox(retries: retries).ignore(),
     );
     late final OutboxDrainer drainer;
     return _drainer = drainer = OutboxDrainer(

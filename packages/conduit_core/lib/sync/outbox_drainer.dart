@@ -159,6 +159,9 @@ class OutboxDrainer {
   bool _draining = false;
   bool _rerun = false;
 
+  /// Whether the drain asked for last tries again what failed ([drain]).
+  bool _takesRetries = true;
+
   /// Completes as the running drain ends.
   Completer<void>? _drained;
 
@@ -214,16 +217,20 @@ class OutboxDrainer {
   /// triggers collapse to at most one queued rerun (mirrors
   /// `SyncEngine._startCycle`). A re-arm of parked ops runs beside the
   /// workers, and the drain lasts until it ends, so what it re-arms is sent.
-  Future<void> drain() async {
+  ///
+  /// Without [retries] what failed is left where it is: the host drains only
+  /// for an op put off for a time of its own, and may try nothing else now.
+  Future<void> drain({bool retries = true}) async {
     // Before anything is claimed, locked or sent: a drain held here leaves
     // the chats it would touch free for everything else.
     if (_testGate case final gate?) await gate();
     _drainAsked = true;
+    _takesRetries = retries || (_draining && _rerun && _takesRetries);
     // Due, and so tried now if it can be; one that cannot (a parked op goes
     // first, say, or it is gone) is not come back to.
     final now = _clock.nowEpochSeconds();
     final waiting = _retries.length;
-    _retries.removeWhere((_, at) => at <= now);
+    if (_takesRetries) _retries.removeWhere((_, at) => at <= now);
     if (_draining) {
       _askRerun();
       // What came due is not held up by a long reply another worker has.
@@ -232,6 +239,7 @@ class OutboxDrainer {
           _workers.length < kPoolSize) {
         _startWorker();
       }
+      await _tellWait(running: true);
       return;
     }
     _draining = true;
@@ -271,11 +279,15 @@ class OutboxDrainer {
     }
   }
 
-  Future<void> _tellWait() async {
+  /// While a pass is [running] it takes what is due of the first sort itself.
+  Future<void> _tellWait({bool running = false}) async {
     final tell = _onWait;
     if (tell == null) return;
     try {
-      final timed = await _db.outboxDao.earliestTimedDeferral();
+      var timed = await _db.outboxDao.earliestTimedDeferral();
+      if (running && timed != null && timed <= _clock.nowEpochSeconds()) {
+        timed = null;
+      }
       tell(timed: timed, retry: _retries.values.minOrNull);
     } catch (error, stack) {
       DebugLogger.error(
@@ -325,6 +337,8 @@ class OutboxDrainer {
       );
     }
     _requestRearm();
+    // Told before the workers start: a long reply may hold up the drain's end.
+    await _tellWait(running: true);
   }
 
   /// Inbuilt Tailscale is ready: the ops its refusal put off are due now,
@@ -503,6 +517,7 @@ class OutboxDrainer {
         final op = await _db.outboxDao.claimNextRunnable(
           nowEpochSeconds: _clock.nowEpochSeconds(),
           busyChatIds: {..._busy, ..._heldThisDrain},
+          withheld: _takesRetries ? const {} : _retries.keys.toSet(),
         );
         if (op != null) {
           _busy.add(OutboxDao.busyKeyFor(op));

@@ -345,10 +345,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   ///
   /// chatId-NULL ops form a single independent stream keyed on the SQL NULL
   /// group; [busyChatIds] may contain the sentinel `'<null>'` to mark that
-  /// stream busy.
+  /// stream busy. The ops [withheld], by seq, are left, and hold up what is
+  /// behind them.
   Future<OutboxOp?> claimNextRunnable({
     required int nowEpochSeconds,
     required Set<String> busyChatIds,
+    Set<int> withheld = const {},
   }) {
     return transaction(() async {
       var offset = 0;
@@ -371,7 +373,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
 
         for (final op in candidates) {
           final busyKey = busyKeyFor(op);
-          if (busyChatIds.contains(busyKey)) {
+          if (busyChatIds.contains(busyKey) || withheld.contains(op.seq)) {
             continue;
           }
 

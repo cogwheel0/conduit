@@ -63,7 +63,12 @@ final class LibreChatSyncEngine {
     _wake = OutboxWake(
       clock: _clock,
       gate: retryGate,
-      drain: () => drain().ignore(),
+      // A running pass takes what is due beside a long reply.
+      drain: ({required retries}) =>
+          (_drainer.isDraining
+                  ? _drainer.drain(retries: retries)
+                  : _drainFor(retries: retries))
+              .ignore(),
     );
     _drainer = OutboxDrainer(
       db: db,
@@ -131,6 +136,9 @@ final class LibreChatSyncEngine {
   bool _pullAgain = false;
   Future<void>? _drain;
   bool _drainAgain = false;
+
+  /// Whether the next pass tries again what failed ([OutboxDrainer.drain]).
+  bool _drainRetries = true;
 
   /// Another engine's drain on [db] that this engine's drain still waits
   /// for ([_drainsByDatabase]); null once it has ended.
@@ -448,9 +456,12 @@ final class LibreChatSyncEngine {
   ///
   /// Completes once the work queued when it was called has run: a call made
   /// while a drain runs joins it, and one more pass follows.
-  Future<void> drain() {
+  Future<void> drain() => _drainFor(retries: true);
+
+  Future<void> _drainFor({required bool retries}) {
     if (_closed) return Future<void>.value();
     final running = _drain;
+    _drainRetries = retries || (running != null && _drainRetries);
     if (running != null) {
       _drainAgain = true;
       return running;
@@ -479,7 +490,7 @@ final class LibreChatSyncEngine {
       }
       do {
         _drainAgain = false;
-        await _drainer.drain();
+        await _drainer.drain(retries: _drainRetries);
       } while (_drainAgain && !_closed);
     } finally {
       // Cleared as the loop ends, before the release yields, so a call from

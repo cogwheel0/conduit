@@ -121,7 +121,7 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     api: api,
     locks: ref.watch(libreChatChatLocksProvider),
     isOnline: () => ref.mounted && ref.read(isOnlineProvider),
-    retryGate: OutboxRetryGate(ref),
+    retryGate: OutboxRetryGate(() => ref),
     isGenerating: (conversationId) =>
         ref.mounted &&
         ref.read(libreChatActiveGenerationsProvider).contains(conversationId),

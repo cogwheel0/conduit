@@ -36,10 +36,11 @@ bool savedAnswerLanded(Map message) {
   return read.messages.any(answerLanded);
 }
 
-/// Whether [message], an answer as the server gave it, is one it no longer
-/// writes ([savedAnswerLanded]): it says so, or, from a server that marks none,
-/// it is there. Not one this device refused to send, which only looks ended.
+/// Whether the server says of [message], an answer as it gave it, that it has
+/// ended. Words without that mark, from a server before 0.9, may still be
+/// growing: only its tasks tell. Not one this device refused to send, which
+/// only looks ended.
 bool savedAnswerFinished(Map message) {
   if (message['metadata'] case {'completionRefused': true}) return false;
-  return message['done'] != false && savedAnswerLanded(message);
+  return message['done'] == true;
 }

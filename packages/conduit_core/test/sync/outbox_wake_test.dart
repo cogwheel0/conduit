@@ -31,6 +31,24 @@ class _TestClock implements SyncClock {
 
 class _Busy implements OutboxDeferralException {}
 
+class _Later implements TimedOutboxDeferral {
+  @override
+  Duration get retryAfter => const Duration(seconds: 20);
+}
+
+/// Runs each chat as [chats] has it.
+class _ByChat implements RequestCompletionRunner {
+  _ByChat(this.chats);
+
+  final Map<String, RequestCompletionRunner> chats;
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) => chats[chatId]!.run(chatId: chatId, payload: payload);
+}
+
 /// Fails its first [times] tries with [error].
 class _Runner implements RequestCompletionRunner {
   _Runner(this.times, [this.error]);
@@ -281,6 +299,100 @@ void main() {
     check(runner.at).deepEquals([0, 15]);
     slow.over.complete();
     await drained;
+  });
+
+  wakeTest('each that failed is tried as it comes due while a long reply runs, '
+      'the second after the first went through', (db, open) async {
+    await send(db, 'chat-slow');
+    await send(db);
+    // One try behind it, and so due 30 seconds after this one.
+    await db.outboxDao.markFailedRetryable(
+      await send(db, 'chat-egret'),
+      error: '502',
+      nextAttemptAt: _TestClock().nowEpochSeconds(),
+    );
+    final first = _Runner(1), second = _Runner(1);
+    final slow = _Slow(first);
+    final app = open(
+      _ByChat({'chat-slow': slow, 'chat-heron': first, 'chat-egret': second}),
+    );
+    final drained = app.engine.drainOutbox();
+    await _seconds(40);
+    check(first.at).deepEquals([0, 15]);
+    check(second.at).deepEquals([0, 30]);
+    slow.over.complete();
+    await drained;
+  });
+
+  for (final (name, away) in [
+    ('after a restart', false),
+    ('though the app was away in between', true),
+  ]) {
+    wakeTest('one that failed is tried as it comes due beside a long reply, '
+        '$name', (db, open) async {
+      final seq = await send(db);
+      await db.outboxDao.markFailedRetryable(
+        seq,
+        error: '502',
+        nextAttemptAt: _TestClock().nowEpochSeconds() + 15,
+      );
+      await send(db, 'chat-slow');
+      final runner = _Runner(0);
+      final slow = _Slow(runner);
+      final app = open(slow);
+      final drained = app.engine.drainOutbox();
+      await _seconds(5);
+      if (away) {
+        app.lifecycle.emit(AppLifecyclePhase.paused);
+        // Another drain while away, and so waiting for the app to be back.
+        await app.engine.drainOutbox();
+        app.lifecycle.emit(AppLifecyclePhase.resumed);
+      }
+      check(runner.ran).isEmpty();
+      await _seconds(12);
+      check(runner.ran.length).equals(1);
+      slow.over.complete();
+      await drained;
+    });
+  }
+
+  for (final offline in [false, true]) {
+    wakeTest('the engine built anew for the same session still tries again'
+        '${offline ? ', once online' : ''}', (db, open) async {
+      await send(db);
+      final runner = _Runner(1);
+      final app = open(runner);
+      await app.engine.drainOutbox();
+      if (offline) {
+        app.online(false);
+        await _seconds(20);
+      }
+      app.container.invalidate(syncEngineProvider);
+      app.container.read(syncEngineProvider);
+      await _seconds(20);
+      if (offline) {
+        check(runner.ran.length).equals(1);
+        app.online(true);
+        await _seconds(1);
+      }
+      check(runner.ran.length).equals(2);
+    });
+  }
+
+  wakeTest('in the background an answer is looked for again, and what failed '
+      'is not tried beside it', (db, open) async {
+    await send(db);
+    await send(db, 'chat-later');
+    final failed = _Runner(1), later = _Runner(1, _Later());
+    final app = open(_ByChat({'chat-heron': failed, 'chat-later': later}));
+    await app.engine.drainOutbox();
+    app.lifecycle.emit(AppLifecyclePhase.paused);
+    await _seconds(60);
+    check(later.at.length).equals(2);
+    check(failed.ran.length).equals(1);
+    app.lifecycle.emit(AppLifecyclePhase.resumed);
+    await _seconds(1);
+    check(failed.ran.length).equals(2);
   });
 
   wakeTest('one that failed once and now waits for another reply is not asked '

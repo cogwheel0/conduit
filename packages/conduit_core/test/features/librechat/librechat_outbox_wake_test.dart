@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -43,10 +46,11 @@ class _Gate implements OutboxRetryGate {
 }
 
 void main() {
-  for (final (name, closed, mayRetry, tries) in [
-    ('is tried again as it comes due', false, true, 3),
-    ('is left until something may be tried again', false, false, 1),
-    ('is left once its engine is closed', true, true, 1),
+  for (final (name, closed, mayRetry, tries, busy) in [
+    ('is tried again as it comes due', false, true, 3, false),
+    ('is tried again beside a slow one', false, true, 3, true),
+    ('is left until something may be tried again', false, false, 1, false),
+    ('is left once its engine is closed', true, true, 1, false),
   ]) {
     test(
       'a rename LibreChat failed $name',
@@ -82,21 +86,34 @@ void main() {
           title: 'Old',
           updatedAt: clock.now().toUtc(),
         );
-        await engine.pull();
-        await db.chatsDao.updateEnvelopeWithOutbox(
-          'c1',
-          title: const Value('New'),
-          enqueue: true,
+        fake.addConversation(
+          'c2',
+          title: 'Slow',
+          updatedAt: clock.now().toUtc(),
         );
+        await engine.pull();
+        for (final chat in [if (busy) 'c2', 'c1']) {
+          await db.chatsDao.updateEnvelopeWithOutbox(
+            chat,
+            title: const Value('New'),
+            enqueue: true,
+          );
+        }
         var asked = 0;
-        fake.on('POST', '/api/convos/update', (request, _) {
-          asked++;
+        final slow = Completer<void>();
+        fake.on('POST', '/api/convos/update', (request, _) async {
+          if (jsonEncode(request.data).contains('c2')) {
+            await slow.future;
+          } else {
+            asked++;
+          }
           return FakeLibreChatResponse.json({
             'message': 'Down',
           }, statusCode: 503);
         });
 
-        await engine.drain();
+        final drained = engine.drain();
+        if (!busy) await drained;
         if (closed) await engine.close();
         await Future<void>.delayed(const Duration(seconds: 10));
         check(asked).equals(tries);
@@ -106,6 +123,8 @@ void main() {
           check(asked).equals(tries + 1);
         }
 
+        slow.complete();
+        await drained;
         await engine.close();
         client.close();
         auth.close();
