@@ -2157,20 +2157,7 @@ class AuthStateManager extends _$AuthStateManager {
       final bool signedIn;
       var revoked = false;
       if (await isActive()) {
-        final api = ref.read(apiServiceProvider);
-        final token = api?.authToken;
-        final snapshot = api?.captureAuthSnapshot();
-        _rememberRemotelyRevokedToken(token);
-        if (api != null) {
-          try {
-            await api
-                .logout(authSnapshot: snapshot)
-                .timeout(_signOutServerLimit);
-            revoked = true;
-          } catch (error) {
-            _logAuthenticationFailure('server-logout-failed', error);
-          }
-        }
+        revoked = await _endRemovedSession(storage, accountId);
       }
 
       // A switch can finish while the server is asked. The account is then
@@ -2583,25 +2570,6 @@ class AuthStateManager extends _$AuthStateManager {
       };
     } catch (_) {
       return const <String, ServerConfig>{};
-    }
-  }
-
-  /// Asks the server to end [accountId]'s vaulted session, through a client
-  /// that lives only for that request. Best effort.
-  Future<void> _revokeVaultedSession(
-    OptimizedStorageService storage,
-    String accountId,
-  ) async {
-    try {
-      // The token and where it was kept for, read together: a server edit
-      // between two reads would send the old token to its new address.
-      for (final session in await storage.vaultedSessions(
-        accountIds: {accountId},
-      )) {
-        await _revokeSession(config: session.config, token: session.token);
-      }
-    } catch (error) {
-      _logAuthenticationFailure('vaulted-session-revoke-failed', error);
     }
   }
 

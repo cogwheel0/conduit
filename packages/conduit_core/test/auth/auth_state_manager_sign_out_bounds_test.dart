@@ -193,9 +193,11 @@ void main() {
 
   for (final (way, twice) in [
     ('a sign-out', false),
+    ('the account\'s removal', false),
     ('the wipe of the app\'s data', false),
     // The account signs in again and out again before that renewal answers.
     ('a sign-out', true),
+    ('the account\'s removal', true),
     ('the wipe of the app\'s data', true),
   ]) {
     final signOut = ways[way]!;
@@ -262,6 +264,7 @@ void main() {
       });
 
       check(server.sessionLive(session)).isFalse();
+      check(server.signOuts.last.host).equals('a.example');
     });
   }
 
