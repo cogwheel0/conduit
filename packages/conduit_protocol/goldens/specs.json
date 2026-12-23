@@ -922,6 +922,21 @@
       "result": "OkResult"
     },
     {
+      "name": "composer.beginToolSignIn",
+      "params": "ToolSignInStart",
+      "result": "ToolSignInStarted"
+    },
+    {
+      "name": "composer.completeToolSignIn",
+      "params": "WebSignInCallback",
+      "result": "ToolSummary"
+    },
+    {
+      "name": "composer.cancelToolSignIn",
+      "params": "ToolSignInCancel",
+      "result": "CancelledResult"
+    },
+    {
       "name": "drafts.get",
       "params": "DraftRef",
       "result": "Draft"

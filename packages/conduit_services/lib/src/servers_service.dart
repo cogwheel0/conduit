@@ -4,7 +4,7 @@ import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart' as core;
 import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart'
-    show mergeCapturedProxyCookiesIntoHeaders;
+    show withCapturedProxyCookies;
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
@@ -623,9 +623,9 @@ final class ServersService {
         debugMessage: 'captured origin is not the checked address',
       );
     }
-    final headers = mergeCapturedProxyCookiesIntoHeaders(
-      headers: checked.config.customHeaders,
-      capturedCookies: proxy.cookies,
+    final headers = withCapturedProxyCookies(
+      checked.config.customHeaders,
+      proxy.cookies,
     );
     final config = checked.config.copyWith(customHeaders: headers);
     final route = core.addressCheckRoute(

@@ -12,6 +12,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/horizontal_gesture_ownership.dart';
 import '../../../shared/widgets/drawer_slot.dart';
+import '../../../shared/widgets/on_screen_scope.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../../shared/widgets/sidebar_layout_constants.dart';
@@ -814,7 +815,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
       composeNativeChrome: _composeTabletDrawerChrome,
     );
     return ResizableTabletSidebar(
-      drawer: drawer,
+      drawer: OnScreenScope(onScreen: _isTabletDocked, child: drawer),
       content: widget.child,
       configuredWidth: widget.tabletDrawerWidth,
       minimumWidth: widget.tabletDrawerMinWidth,
@@ -954,16 +955,19 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
                     top: 0,
                     bottom: 0,
                     width: _panelWidth,
-                    child: _scopeDrawer(
-                      widget.drawer is DrawerSlot
-                          ? RepaintBoundary(
-                              child: _buildMobileDrawerSlotPanel(
-                                theme,
-                                widget.drawer as DrawerSlot,
-                              ),
-                            )
-                          : _buildMobileDrawerPanel(theme),
-                      composeNativeChrome: _composeMobileDrawerChrome,
+                    child: OnScreenScope(
+                      onScreen: t > 0,
+                      child: _scopeDrawer(
+                        widget.drawer is DrawerSlot
+                            ? RepaintBoundary(
+                                child: _buildMobileDrawerSlotPanel(
+                                  theme,
+                                  widget.drawer as DrawerSlot,
+                                ),
+                              )
+                            : _buildMobileDrawerPanel(theme),
+                        composeNativeChrome: _composeMobileDrawerChrome,
+                      ),
                     ),
                   ),
                 ],
