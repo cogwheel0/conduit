@@ -10,6 +10,7 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sy
     show routerOnceLibreChatSaved;
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
     show tailscaleRouterProvider;
+import 'package:conduit_core/features/tailscale/services/saved_servers_always_marker.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show alwaysRefusalIn;
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
@@ -62,7 +63,14 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   final onServer = registry.accounts.where(
     (account) => account.server.baseUrl == saved.baseUrl,
   );
-  if (onServer.every((a) => a.server.tailscaleRouting == routing)) {
+  // One that could not be read may still hold the server at Always.
+  final heldAlways =
+      SavedServersAlwaysMarker.alwaysUrlsReadInPart(
+        registry,
+      )?.contains(saved.baseUrl) ??
+      false;
+  if (onServer.every((a) => a.server.tailscaleRouting == routing) &&
+      (routing == ServerTailscaleRouting.always || !heldAlways)) {
     return LibreChatRoutingOutcome.saved;
   }
   final server = saved.withRouting(routing);
@@ -87,18 +95,15 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   final now = container.read(libreChatRegistryProvider).value ?? registry;
   var outcome = LibreChatRoutingOutcome.saved;
   bool mayWrite(LibreChatRegistry current) {
-    final router = container.read(tailscaleRouterProvider);
-    final next = onceSaved();
     // Another server at this host and port loses its connection too when the
     // router ends every direct one there.
+    final ending = container
+        .read(tailscaleRouterProvider)
+        .directConnectionsEndedBy(onceSaved());
     final affected = [
       for (final account in current.accounts)
         if (account.server.baseUrl == server.baseUrl ||
-            router.endsConnectionsOf(
-              Uri.parse(account.server.baseUrl),
-              account.server.tailscaleRouting,
-              next: next,
-            ))
+            ending.any(account.server.owns))
           account.id,
     ];
     if (current.byId(accountId)?.server.baseUrl != server.baseUrl) {

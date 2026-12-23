@@ -462,25 +462,46 @@ void main() {
         .isA<TailscaleRefusedRoute>();
   });
 
-  for (final (name, from, to, sibling, always, asks) in const [
-    ('to Always', 'auto', 'always', 'auto', false, true),
-    ('to Automatic beside one set to Always', 'never', 'auto', 'never', true,
-      true),
+  test('asking for what the accounts that can be read have already still '
+      'frees a server that one it could not read holds at Always', () async {
+    final container = await run(
+      [_account('wren', routing: ServerTailscaleRouting.auto)],
+      unreadable: [
+        {
+          'id': 'librechat:finch',
+          'server': {'baseUrl': _reef, 'tailscaleRouting': 'always'},
+        },
+      ],
+    );
+    check(route(container)).isA<TailscaleRefusedRoute>();
+
+    check(await save(container, ServerTailscaleRouting.auto))
+        .equals(LibreChatRoutingOutcome.saved);
+
+    check(route(container)).isA<TailscaleDirectRoute>();
+  });
+
+  const tailnet = 'http://reef.tide.ts.net:3080';
+  for (final (name, at, from, to, sibling, always, asks) in const [
+    ('to Always', _reef, 'auto', 'always', 'auto', false, true),
+    ('to Always, both on Tailscale already', tailnet, 'auto', 'always', 'auto',
+      false, false),
+    ('to Automatic beside one set to Always', _reef, 'never', 'auto', 'never',
+      true, true),
     ('to Automatic beside one set to Always, of one that is on Tailscale',
-      'never', 'auto', 'auto', true, false),
-    ('to Direct only', 'auto', 'never', 'auto', false, false),
+      _reef, 'never', 'auto', 'auto', true, false),
+    ('to Direct only', _reef, 'auto', 'never', 'auto', false, false),
   ]) {
     test('changing one server $name ${asks ? 'asks about' : 'leaves alone'} '
         'a reply of another at its host and port', () async {
-      ServerTailscaleRouting at(String value) =>
-          ServerTailscaleRouting.fromStorage(value);
-      final finch = _account('finch', url: '$_reef/b', routing: at(sibling));
+      const set = ServerTailscaleRouting.fromStorage;
+      final finch = _account('finch', url: '$at/b', routing: set(sibling));
       final stopped = <Set<String>>[];
       final container = await run(
         [
-          _account('wren', url: '$_reef/a', routing: at(from)),
+          _account('wren', url: '$at/a', routing: set(from)),
           finch,
-          if (always) _account('tern', url: '$_reef/c'),
+          if (always) _account('tern', url: '$at/c'),
         ],
         replyingOn: finch.id,
         onStop: (ids) => stopped.add(ids.toSet()),
@@ -496,14 +517,22 @@ void main() {
         ),
       );
       container.read(tailscaleServerOverridesSyncProvider);
+      // The connection its reply arrives over, kept open.
+      final client = TailscaleHttpOverrides().createHttpClient(null)
+        ..connectionFactory = (uri, proxyHost, proxyPort) =>
+            Socket.startConnect(dials.server.address, dials.server.port);
+      addTearDown(() => client.close(force: true));
+      applyTailscaleProxyToHttpClient(client, explicitOverride: set(sibling));
+      final reply = await client.getUrl(Uri.parse('$at/b/api/reply'));
+      await (await reply.close()).drain<void>();
 
-      check(await save(container, at(to))).equals(
+      check(await save(container, set(to))).equals(
         asks
             ? LibreChatRoutingOutcome.replyRunning
             : LibreChatRoutingOutcome.saved,
       );
       if (!asks) return;
-      check(await save(container, at(to), stopReplies: true))
+      check(await save(container, set(to), stopReplies: true))
           .equals(LibreChatRoutingOutcome.saved);
       check(stopped.expand((it) => it).toSet()).deepEquals({wren, finch.id});
     });
@@ -587,6 +616,31 @@ void main() {
 
     check(await saving).equals(LibreChatRoutingOutcome.left);
     check(await secure.read(key: LibreChatRegistryStore.key)).equals(before);
+  });
+
+  test('a reply that begins while the accounts that cannot be read are read is '
+      'asked about', () async {
+    final secure = _HeldStore();
+    var replying = false;
+    final container = await run(
+      [_account('wren')],
+      secure: secure,
+      isReplying: () => replying,
+      unreadable: [
+        {'id': 'librechat:tern'},
+      ],
+    );
+    // The last read before the write: whatever begins in it is still seen.
+    var reads = 0;
+    secure
+      ..hold = Future<void>.value()
+      ..onHeld = () {
+        if (++reads == 2) replying = true;
+      };
+
+    check(await save(container, ServerTailscaleRouting.auto))
+        .equals(LibreChatRoutingOutcome.replyRunning);
+    check(routings(container)).deepEquals([ServerTailscaleRouting.always]);
   });
 
   for (final agreed in [false, true]) {

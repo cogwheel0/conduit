@@ -70,12 +70,14 @@ final class LibreChatRegistryStore {
     Object? Function(Object? stored)? keepUnread,
   }) => _lock.synchronized(() async {
     final current = await _read();
+    // Read before [change], which may refuse for what begins until then.
+    final stored =
+        keepUnread != null && SavedServersAlwaysMarker.wasReadInPart(current)
+        ? await _unread()
+        : const <Object?>[];
     final next = change(current);
     if (next == null) return current;
-    final unread =
-        keepUnread != null && SavedServersAlwaysMarker.wasReadInPart(current)
-        ? [for (final stored in await _unread()) keepUnread(stored)]
-        : const <Object?>[];
+    final unread = [for (final account in stored) keepUnread!(account)];
     final document = next.toJson();
     document['accounts'] = [...document['accounts'] as List, ...unread];
     final raw = jsonEncode(document);

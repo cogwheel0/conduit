@@ -452,16 +452,19 @@ final class TailscaleRouter {
   bool _endsDirect(Uri uri, {required bool wasAlways, required int ways}) =>
       _isAlways(uri) && (!wasAlways || _directWays(uri) < ways);
 
-  /// Whether saving what [next] counts as saved ([withSaved]) ends the
-  /// connections of a server at [uri] set to [routing] now: every direct one
-  /// at its address may go with another server's there.
-  bool endsConnectionsOf(
-    Uri uri,
-    ServerTailscaleRouting routing, {
-    required TailscaleRouter next,
-  }) =>
-      (routing == ServerTailscaleRouting.never || !_isAlways(uri)) &&
-      next._endsDirect(uri, wasAlways: _isAlways(uri), ways: _directWays(uri));
+  /// The addresses of the direct connections open now that end once what
+  /// [next] counts as saved ([withSaved]) is: every one at an address may go,
+  /// whichever server there it was made for.
+  List<Uri> directConnectionsEndedBy(TailscaleRouter next) => [
+    for (final connection in _direct.where(
+      (uri) => next._endsDirect(
+        uri,
+        wasAlways: _isAlways(uri),
+        ways: _directWays(uri),
+      ),
+    ))
+      connection.uri,
+  ];
 
   /// Clears runtime state and overrides (for tests and sign-out).
   void reset() {
