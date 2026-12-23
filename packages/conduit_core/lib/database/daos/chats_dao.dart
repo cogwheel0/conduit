@@ -22,6 +22,7 @@ import '../mappers/conversation_assembler.dart';
 import '../tables/chats.dart';
 import '../tables/messages.dart';
 import 'chats_dao_bulk_scope.dart';
+import 'folders_dao.dart';
 import 'outbox_dao.dart';
 import 'server_chat_bulk_scope.dart';
 
@@ -335,12 +336,16 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// [server], read at [readAt], in the folder to store: its own, or, when it
   /// was read before this device last set it or does not say when, the one
-  /// stored.
+  /// stored. Never one deleted here.
   Future<ChatRows> _inFolderKept(ChatRows server, int? readAt) async {
     final set = _foldersSetHere[server.chat.id];
-    if (set == null || (readAt != null && readAt >= set.at)) return server;
-    final stored = await getChat(server.chat.id);
-    return server.inFolder(stored == null ? set.folderId : stored.folderId);
+    var folder = server.chat.folderId;
+    if (set != null && (readAt == null || readAt < set.at)) {
+      final stored = await getChat(server.chat.id);
+      if (stored != null) return server.inFolder(stored.folderId);
+      folder = set.folderId;
+    }
+    return server.inFolder(_foldersDao.folderToStore(folder));
   }
 
   int _titleClock = 0;
@@ -522,6 +527,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       final folder =
           folderId.present &&
           !edits.folder &&
+          _foldersDao.folderToStore(folderId.value) == folderId.value &&
           folderId.value != existing.folderId;
       final owner = ownerId != null && existing.userId == null;
       if (!pin && !archive && !folder && !owner) return false;
@@ -1829,6 +1835,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     bool activityOnlyIfPresent = false,
   }) {
     return transaction(() async {
+      if (folderId.present) {
+        folderId = Value(_foldersDao.folderToStore(folderId.value));
+      }
       final existing = await getChat(id);
       if (existing == null) {
         await into(chats).insert(
@@ -2010,6 +2019,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   // Local mutations enqueue in the same transaction as their row writes.
   // Callers hold the chat lock. A DAO must never acquire it recursively.
   OutboxDao get _outboxDao => attachedDatabase.outboxDao;
+  FoldersDao get _foldersDao => attachedDatabase.foldersDao;
 
   /// Inserts or replaces a complete on-device chat without creating outbox
   /// work. This is the durable write seam for direct-provider conversations

@@ -10,6 +10,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:vad/vad.dart' show VadHandler;
 
+import 'package:conduit_core/ports/audio_capture_port.dart';
 import 'package:conduit_core/voice/voice_capture.dart';
 import 'package:conduit_core/voice/recorder_ownership.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech_providers.dart';
@@ -86,7 +87,23 @@ class VoiceInputService extends VoiceCapture {
   }
 
   @override
-  Future<bool> checkPermissions() => ensureMicrophonePermission();
+  Future<bool> checkPermissions() => host == PhoneVoiceHost.ios
+      ? _askThroughRecorder()
+      : ensureMicrophonePermission();
+
+  /// permission_handler for iOS refuses the microphone without asking when
+  /// its build could not find the app's Info.plist, as in an Archive made in
+  /// Xcode.app. The recorder always asks iOS.
+  Future<bool> _askThroughRecorder() async {
+    final recorder = AudioCapturePort.hostFactory();
+    try {
+      return await recorder.hasPermission();
+    } catch (_) {
+      return false;
+    } finally {
+      await recorder.dispose().catchError((Object _) {});
+    }
+  }
 
   /// Why listening could not start, where the person refused it for the
   /// app ([readVoiceInputRefusal]).
