@@ -20,9 +20,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:clock/clock.dart' show clock;
+import 'package:clock/clock.dart' show Clock, clock;
 import 'package:dio/dio.dart'
-    show CancelToken, DioException, DioExceptionType;
+    show CancelToken, DioException, DioExceptionType, RequestOptions;
 import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
 import 'package:conduit_core/utils/openwebui_request_variables.dart';
@@ -120,8 +120,12 @@ import 'package:conduit_core/sync/clock.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
 
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleRouterProvider;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show tailscaleRefusalIn;
+    show TailscaleRouteRefused, tailscaleRefusalIn;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRefusedRoute;
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show OutboxDeferralException, TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'

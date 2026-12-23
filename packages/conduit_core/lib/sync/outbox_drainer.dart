@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart' show DioException;
-
 import 'package:riverpod/riverpod.dart' show Provider;
 
 import 'package:collection/collection.dart';
@@ -683,17 +681,6 @@ class OutboxDrainer {
         nextAttemptAt: _dueOnRefusal.remove(op.seq)
             ? _clock.nowEpochSeconds()
             : _retryAt(op, _clock.nowEpochSeconds() + _offlineRetrySeconds),
-      );
-      return;
-    }
-    // The connection went as it was tried: held as one found offline is.
-    if (kind == OutboxKind.requestCompletion &&
-        !_isOnline() &&
-        error is DioException &&
-        error.response == null) {
-      await _db.outboxDao.markOfflineDeferred(
-        op.seq,
-        nextAttemptAt: _clock.nowEpochSeconds() + _offlineRetrySeconds,
       );
       return;
     }

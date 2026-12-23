@@ -171,6 +171,19 @@ Future<String> _preseedAssistantAndPersist(
 String? _extractSystemPromptFromSettings(Map<String, dynamic>? settings) =>
     systemPromptFromSettings(settings);
 
+/// The connection went before a turn asked for its answer, while it read the
+/// settings: a failed connection to whoever shows it, and nothing sent to the
+/// outbox, which holds the turn and spends no try. A request that was sent
+/// must not end with this: without an answer it may have arrived.
+final class _OfflineBeforeAsked extends DioException
+    implements OutboxDeferralException {
+  _OfflineBeforeAsked()
+    : super(
+        requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
+        type: DioExceptionType.connectionError,
+      );
+}
+
 /// The account's settings as one turn has them: all of them, or the turn is
 /// refused. Not read is not the same as not set.
 final class _TurnUserSettings {
@@ -183,10 +196,10 @@ final class _TurnUserSettings {
   /// removed since; nor does any with a terminal of the account's own switched
   /// on, which goes along unasked.
   ///
-  /// Throws [ChatSettingsUnread] when they can't be had, or what kept the
-  /// server out of reach, once [stillOwned] has
-  /// had its say about a turn nobody waits for any more. With [refusesLater]
-  /// the turn calls [require] itself, once its answer has a place to say so.
+  /// Throws [ChatSettingsUnread] when they can't be had, or what keeps the
+  /// server out of reach ([_outOfReach]), once [stillOwned] has had its say
+  /// about a turn nobody waits for any more. With [refusesLater] the turn calls
+  /// [require] itself, once its answer has a place to say so.
   static Future<_TurnUserSettings> read(
     dynamic ref, {
     Object? session,
@@ -206,7 +219,7 @@ final class _TurnUserSettings {
     final ownerKey = owner();
     final cache = account.read(openWebUiUserSettingsCacheProvider);
     Map<String, dynamic>? values;
-    Object? reason;
+    Object? failure;
     try {
       values = await cache.read(
         ownerKey,
@@ -226,16 +239,13 @@ final class _TurnUserSettings {
             _personalConnectionsAvailable(ref),
       );
     } catch (error) {
-      var online = true;
-      try {
-        online = account.read(isOnlineProvider);
-      } catch (_) {
-        // Connectivity is unresolved: the server is what failed.
-      }
-      if (!online || tailscaleRefusalIn(error) != null) reason = error;
+      failure = error;
     }
     if (values == null) stillOwned?.call();
-    final settings = _TurnUserSettings._(values, reason);
+    final settings = _TurnUserSettings._(
+      values,
+      values == null ? _outOfReach(account, failure) : null,
+    );
     if (!refusesLater) settings.require();
     return settings;
   }
@@ -246,6 +256,40 @@ final class _TurnUserSettings {
   /// What kept the read from ever reaching the server, Tailscale's refusal or no
   /// connection: said, and waited out, as for any other request.
   final Object? _reason;
+
+  /// Why the server is out of reach now, whether the read ended with [failure]
+  /// or only ran out of time; null when it is not, so that it is what failed.
+  static Object? _outOfReach(ProviderContainer account, Object? failure) {
+    if (tailscaleRefusalIn(failure) != null) return failure;
+    final server = account.read(apiServiceProvider)?.serverConfig;
+    final uri = server == null ? null : Uri.tryParse(server.url);
+    if (uri != null && uri.host.isNotEmpty) {
+      // The read may only have run out of time as the node went.
+      if (account
+              .read(tailscaleRouterProvider)
+              .decideByLastAnswer(uri, explicitOverride: server!.tailscaleRouting)
+          case TailscaleRefusedRoute(
+            :final reason,
+            :final pending,
+            :final always,
+          )) {
+        return TailscaleRouteRefused(
+          reason,
+          pending: pending,
+          always: always,
+          uri: uri,
+          routing: server.tailscaleRouting,
+        );
+      }
+    }
+    try {
+      if (account.read(isOnlineProvider)) return null;
+    } catch (_) {
+      // Connectivity is unresolved.
+      return null;
+    }
+    return _OfflineBeforeAsked();
+  }
 
   void require() {
     if (values == null) throw _reason ?? const ChatSettingsUnread();

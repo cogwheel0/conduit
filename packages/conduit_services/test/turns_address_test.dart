@@ -130,7 +130,11 @@ void main() {
   Future<void> signIn({String version = '0.13.1'}) async {
     final temporary = Directory.systemTemp.createTempSync('turns-address');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    clock = StepClock();
+    runtime = await startTestCore(
+      temporary,
+      overrides: [settingsOnClock(clock)],
+    );
     addTearDown(runtime.dispose);
     owui =
         await FakeOwuiAuthServer.start(
@@ -179,7 +183,6 @@ void main() {
     );
     addTearDown(watch.close);
     await bound.future;
-    clock = StepClock();
     turns = TurnsService(
       runtime.container,
       events,

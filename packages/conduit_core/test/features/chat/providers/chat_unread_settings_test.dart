@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -11,6 +12,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -25,12 +29,16 @@ import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/location_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart'
+    show OutboxDeferralException;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../../../support/on_fake_time.dart';
 
 const _server = ServerConfig(
   id: 'server-1',
@@ -96,6 +104,16 @@ class _Server implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// Whether the device is online, until it drops.
+final _online = NotifierProvider<_Online, bool>(_Online.new);
+
+class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void drop() => state = false;
 }
 
 /// Connects as the turn asks it to.
@@ -369,7 +387,7 @@ void main() {
     String? terminal,
     Model model = const Model(id: 'model-1', name: 'Model 1'),
     Conversation? Function(List<ChatMessage>)? active = _chat,
-    bool online = true,
+    TailscaleRouter? router,
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -397,7 +415,8 @@ void main() {
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
         selectedTerminalIdProvider.overrideWithValue(terminal),
         syncEngineProvider.overrideWith(_Quiet.new),
-        isOnlineProvider.overrideWithValue(online),
+        isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
+        if (router != null) tailscaleRouterProvider.overrideWithValue(router),
       ],
     );
     addTearDown(container.dispose);
@@ -562,6 +581,85 @@ void main() {
     });
   }
 
+  test('a turn whose read of the settings runs out of time as Tailscale goes '
+      'says that', () {
+    onFakeTime(() async {
+      final router = TailscaleRouter()
+        ..setServerOverrides([
+          (url: _server.url, routing: ServerTailscaleRouting.always),
+        ])
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            proxyPort: 4180,
+            proxyUsername: 'u',
+            proxyTailnetUsername: 'u-tailnet',
+            proxyPassword: 'p',
+          ),
+        );
+      final server = _Server([
+        () {
+          router.updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+          );
+          return Completer<Object?>().future;
+        },
+      ]);
+      final container = await open(_waiting, server, router: router);
+
+      Object? told;
+      try {
+        await _turns.first.run(container, const []);
+      } catch (error) {
+        told = error;
+      }
+      check(server.completions).isEmpty();
+      check(tailscaleRefusalIn(told))
+          .isNotNull()
+          .has((it) => it.reason, 'reason')
+          .equals(TailscaleRefusalReason.off);
+    });
+  });
+
+  // These read the picker. The copy may hold a server that is gone.
+  for (final turn in _turns.where(
+    (turn) => const {'Regenerate', 'Continue'}.contains(turn.name),
+  )) {
+    test('${turn.name} leaves a tool picked while it reads the settings for '
+        'the next turn', () async {
+      late final ProviderContainer container;
+      Future<Object?> read() async {
+        container.read(selectedToolIdsProvider.notifier).set(_picked);
+        throw StateError('unreachable');
+      }
+
+      final server = _Server([read, read]);
+      container = await open(turn.messages, server);
+      // Too old to go by without a read.
+      withClock(
+        Clock.fixed(DateTime.now().subtract(const Duration(minutes: 1))),
+        () => container
+            .read(openWebUiUserSettingsCacheProvider)
+            .remember(
+              openWebUiSettingsOwnerKey(
+                container,
+                container.read(apiServiceProvider),
+              )!,
+              _withTool,
+            ),
+      );
+
+      await Future.any([server.asked.future, turn.run(container, const [])]);
+      await pumpEventQueue();
+      check(server.completions.single['tool_servers'])
+          .isA<List<dynamic>>()
+          .isEmpty();
+      check(container.read(selectedToolIdsProvider)).deepEquals(_picked);
+    });
+  }
+
   test("a terminal of the server's own does not need the settings", () async {
     final server = _Server([_unreachable, _unreachable]);
     final container = await open(_waiting, server, terminal: 'terminal-1');
@@ -672,29 +770,48 @@ void main() {
         .isEmpty();
   });
 
-  // No connection is not the server's doing.
-  test('a turn whose settings could not be asked for without a connection says '
-      'that instead', () async {
-    final noConnection = DioException.connectionError(
-      requestOptions: RequestOptions(),
-      reason: 'unreachable',
-    );
-    Future<Object?> unreachable() async => throw noConnection;
-    for (final online in [true, false]) {
-      final server = _Server([unreachable, unreachable]);
-      final container = await open(_waiting, server, online: online);
+  // No connection is not the server's doing, however the read ends. Nothing was
+  // sent then, so the outbox holds a message for it and spends no try.
+  for (final (how, end) in <(String, Future<Object?> Function())>[
+    (
+      'fails',
+      () async => throw DioException.connectionError(
+        requestOptions: RequestOptions(),
+        reason: 'unreachable',
+      ),
+    ),
+    ('gets a proxy\'s words', () async => 'Bad gateway'),
+    ('runs out of time', () => Completer<Object?>().future),
+  ]) {
+    for (final drops in [false, true]) {
+      test('a turn whose read of the settings $how says '
+          '${drops ? 'that the connection went meanwhile' : 'so'}', () {
+        onFakeTime(() async {
+          late final ProviderContainer container;
+          Future<Object?> read() {
+            if (drops) container.read(_online.notifier).drop();
+            return end();
+          }
 
-      Object? told;
-      try {
-        await _turns.first.run(container, const []);
-      } catch (error) {
-        told = error;
-      }
-      check(server.completions).isEmpty();
-      check(told is ChatSettingsUnread).equals(online);
-      check(told is DioException).equals(!online);
+          final server = _Server([read, read]);
+          container = await open(_waiting, server);
+
+          Object? told;
+          try {
+            await _turns.first.run(container, const []);
+          } catch (error) {
+            told = error;
+          }
+          check(server.completions).isEmpty();
+          if (drops) {
+            check(told).isA<DioException>().isA<OutboxDeferralException>();
+          } else {
+            check(told).isA<ChatSettingsUnread>();
+          }
+        });
+      });
     }
-  });
+  }
 
   // It has no chat yet when the settings are asked for.
   test('a refused first message of a temporary chat stays in it', () async {

@@ -1008,6 +1008,8 @@ Future<void> _sendMessageInternal(
   String? userSystemPrompt;
   _TurnUserSettings? turnUserSettings;
   Map<String, dynamic>? userSettingsData;
+  // Picked once: the settings are read for it.
+  final selectedTerminalId = ref.read(selectedTerminalIdProvider) as String?;
   final serverFiles = <Map<String, dynamic>>[];
 
   if (!reviewerMode && api != null) {
@@ -1018,7 +1020,7 @@ Future<void> _sendMessageInternal(
       toolIds: toolIds ?? const <String>[],
       terminalId: terminalIdForModelRequest(
         selectedModel,
-        selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+        selectedTerminalId: selectedTerminalId,
       ),
       refusesLater: true,
     );
@@ -1321,7 +1323,6 @@ Future<void> _sendMessageInternal(
 
   final selectedToolIds = toolIds ?? const <String>[];
   final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
-  final selectedTerminalId = ref.read(selectedTerminalIdProvider);
 
   // Check feature toggles for API (gated by server availability)
   final webSearchEnabled =

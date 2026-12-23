@@ -200,6 +200,21 @@ typedef OpenWebUiGlobalSettings = ({
 /// account and sign-in ([openWebUiSettingsOwnerKey]) and counts for an hour;
 /// Open WebUI's own page goes by its copy for as long as it is open.
 final class OpenWebUiUserSettingsCache {
+  /// [time] and [pause], as `TurnsService` takes them, for a test that keeps
+  /// the time itself.
+  OpenWebUiUserSettingsCache({Clock? time, this.pause}) : _time = time;
+
+  final Clock? _time;
+  Clock get _clock => _time ?? clock;
+  final Future<void> Function(Duration)? pause;
+
+  /// Waits for [event], or until [limit] is over.
+  Future<void> _within(Duration limit, Future<void> event) =>
+      switch (pause) {
+        final pause? => Future.any([event, pause(limit)]),
+        null => event.timeout(limit, onTimeout: () {}),
+      };
+
   static const Duration _lasts = Duration(hours: 1);
 
   /// How long after its read an answer still serves another turn, so that a
@@ -217,6 +232,14 @@ final class OpenWebUiUserSettingsCache {
   int _cleared = 0;
   final _saves = <Object, ({int open, int line, Completer<void> idle})>{};
 
+  /// Completes, for a new one, as the line moves: who waits looks again.
+  Completer<void> _moved = Completer<void>();
+  void _tellMoved() {
+    final moved = _moved;
+    _moved = Completer<void>();
+    moved.complete();
+  }
+
   /// The number of a read that begins now, for [remember].
   int begin() => ++_number;
 
@@ -232,6 +255,7 @@ final class OpenWebUiUserSettingsCache {
     _copy = _last = null;
     _saves.clear();
     _cleared = begin();
+    _tellMoved();
   }
 
   /// The copy, while it counts.
@@ -241,7 +265,7 @@ final class OpenWebUiUserSettingsCache {
   _SettingsCopy? _copyFor(Object? ownerKey, Duration age) => switch (_copy) {
     final copy?
         when copy.owner == ownerKey &&
-            clock.now().difference(copy.at).abs() <= age =>
+            _clock.now().difference(copy.at).abs() <= age =>
       copy,
     _ => null,
   };
@@ -268,7 +292,7 @@ final class OpenWebUiUserSettingsCache {
       owner: ownerKey,
       settings: settings,
       began: at,
-      at: clock.now(),
+      at: _clock.now(),
     );
   }
 
@@ -286,6 +310,7 @@ final class OpenWebUiUserSettingsCache {
       idle: idle,
     );
     if (_copy?.owner == ownerKey) _copy = null;
+    _tellMoved();
     return () {
       final open = (_saves[ownerKey]?.open ?? 1) - 1;
       if (identical(_saves[ownerKey]?.idle, idle)) {
@@ -302,10 +327,12 @@ final class OpenWebUiUserSettingsCache {
   /// Waits 10 seconds at most, or 3 with a copy to go by; both count from the
   /// start of the read, so a second turn does not wait again for a server that
   /// hangs. Once those 10 are up the read serves no other turn: a Retry asks
-  /// anew. An answer a save overtook does not count, so within the same time
-  /// the turn asks once more, when the save is through. [fresh] takes no copy,
-  /// [brief] (a message being stored) waits 3 seconds without a copy too, on a
-  /// read no older.
+  /// anew. A read a save overtook does not count, ended or not, so within the
+  /// same time the turn asks once more, when the save is through; it has 10
+  /// seconds then if the save took its copy. [fresh] takes no copy, [brief] (a
+  /// message being stored) waits 3 seconds without a copy too, on a read no
+  /// older. Once the session has ended there is nothing for the turn, and
+  /// nothing more is asked.
   Future<Map<String, dynamic>?> read(
     Object? ownerKey, {
     required Future<Map<String, dynamic>> Function() first,
@@ -314,20 +341,26 @@ final class OpenWebUiUserSettingsCache {
     bool fresh = false,
     bool brief = false,
   }) async {
+    final asked = _clock.stopwatch()..start();
+    // One that counted as the turn asked still does when its wait is over.
     _SettingsCopy? copy([Duration age = _lasts]) =>
-        fresh ? null : _copyFor(ownerKey, age);
+        fresh ? null : _copyFor(ownerKey, age + asked.elapsed);
     if (copy(_shared) case final just?) return just.settings;
-    final asked = clock.stopwatch()..start();
-    var limit = brief || copy() != null ? _slow : _late;
-    Future<void> within(Future<void> wait) async {
-      final left = limit - asked.elapsed;
-      if (left > Duration.zero) await wait.timeout(left, onTimeout: () {});
-    }
+    var joinedAt = Duration.zero;
+    Duration left() =>
+        (brief || copy() != null ? _slow : _late) - joinedAt - asked.elapsed;
+    bool counts(_SettingsRead read) =>
+        ownerKey == null || _counts(ownerKey, read.began);
 
-    _SettingsRead? read;
+    final session = _cleared;
+    late _SettingsRead read;
     for (final once in [true, false]) {
       final saves = _saves[ownerKey];
-      if (saves != null && saves.open > 0) await within(saves.idle.future);
+      if (saves != null && saves.open > 0 && left() > Duration.zero) {
+        await _within(left(), saves.idle.future);
+      }
+      // The session ended meanwhile: nothing is asked for it any more.
+      if (_cleared != session) return null;
       final last = _last;
       read =
           last != null &&
@@ -335,27 +368,33 @@ final class OpenWebUiUserSettingsCache {
               last.owner == ownerKey &&
               !last.hasEnded &&
               last.age < _late &&
-              _counts(ownerKey, last.began) &&
+              counts(last) &&
               !(brief && copy() == null && last.age >= _slow)
           ? last
-          : _last = _SettingsRead(ownerKey, begin(), first, again, (read) {
-              if (ownerKey != null && current()) {
-                remember(ownerKey, read.answer!, began: read.began);
-              }
-            });
-      if (once) limit -= read.age;
-      await within(read.ended);
-      if (read.answer == null ||
-          ownerKey == null ||
-          _counts(ownerKey, read.began)) {
-        break;
+          : _last = _SettingsRead(
+              _clock,
+              ownerKey,
+              begin(),
+              first,
+              again,
+              counts: counts,
+              onAnswer: (read) {
+                if (ownerKey != null && current()) {
+                  remember(ownerKey, read.answer!, began: read.began);
+                }
+              },
+            );
+      if (once) joinedAt = read.age;
+      while (!read.hasEnded && counts(read) && left() > Duration.zero) {
+        await _within(left(), Future.any([read.ended, _moved.future]));
       }
+      if (counts(read) || left() <= Duration.zero) break;
     }
 
+    if (_cleared != session) return null;
     final kept = copy();
-    if (read!.answer case final answer?
-        when (ownerKey == null || _counts(ownerKey, read.began)) &&
-            (kept == null || kept.began < read.began)) {
+    if (read.answer case final answer?
+        when counts(read) && (kept == null || kept.began < read.began)) {
       return answer;
     }
     if (kept == null && read.answer == null && read.error != null) {
@@ -381,18 +420,20 @@ typedef _SettingsCopy = ({
 /// tried once more; a time-out is not, and the read is left to end by itself.
 final class _SettingsRead {
   _SettingsRead(
+    Clock time,
     this.owner,
     this.began,
     Future<Map<String, dynamic>> Function() first,
-    Future<Map<String, dynamic>> Function() again,
-    void Function(_SettingsRead read) onAnswer,
-  ) {
-    unawaited(_run(first, again, onAnswer));
+    Future<Map<String, dynamic>> Function() again, {
+    required bool Function(_SettingsRead read) counts,
+    required void Function(_SettingsRead read) onAnswer,
+  }) : _age = time.stopwatch()..start() {
+    unawaited(_run(first, again, counts, onAnswer));
   }
 
   final Object? owner;
   final int began;
-  final _age = clock.stopwatch()..start();
+  final Stopwatch _age;
   Duration get age => _age.elapsed;
 
   Map<String, dynamic>? answer;
@@ -405,6 +446,7 @@ final class _SettingsRead {
   Future<void> _run(
     Future<Map<String, dynamic>> Function() first,
     Future<Map<String, dynamic>> Function() again,
+    bool Function(_SettingsRead read) counts,
     void Function(_SettingsRead read) onAnswer,
   ) async {
     var retry = false;
@@ -423,7 +465,9 @@ final class _SettingsRead {
 
     try {
       answer = await attempt(first);
-      if (answer == null && retry) answer = await attempt(again);
+      if (answer == null && retry && counts(this)) {
+        answer = await attempt(again);
+      }
       if (answer != null) {
         onAnswer(this);
       } else {
@@ -452,8 +496,8 @@ final class _SettingsRead {
   static bool _saysThereAreNone(Object error) {
     final response = error is DioException ? error.response : null;
     return switch ((response?.statusCode, response?.data)) {
-      (404, {'detail': 'Not Found'}) => true,
-      (405, {'detail': 'Method Not Allowed'}) => true,
+      (404, {'detail': 'Not Found'} && Map(length: 1)) => true,
+      (405, {'detail': 'Method Not Allowed'} && Map(length: 1)) => true,
       _ => false,
     };
   }

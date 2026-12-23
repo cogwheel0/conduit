@@ -235,6 +235,12 @@ void main() {
       const {},
       1,
     ),
+    (
+      '404 of its own with more in it: a proxy',
+      _refused(404, {..._notFound, 'error': 'upstream unavailable'}),
+      null,
+      2,
+    ),
     ('404 in JSON of another', _refused(404, {'error': 'no route'}), null, 2),
     ('404 without a body', _refused(404), null, 2),
     ('404 in words', _refused(404, 'Not Found', ['text/plain']), null, 2),
@@ -450,6 +456,76 @@ void main() {
       check(overtaken()).equals((settings: _newer, seconds: 6));
       check(alone()).equals((settings: _newer, seconds: 2));
     });
+
+    // What a turn waits for, and for how long, can change while it waits.
+    for (final (what, fails) in [
+      ('while its read hangs', false),
+      ('before its read fails', true),
+    ]) {
+      onTime('is asked for anew as a save ends $what', _Server.new,
+          (time, server, cache, turn) {
+        final got = turn();
+        time.elapse(const Duration(seconds: 2));
+        final saved = cache.saving(_account);
+        if (fails) {
+          server.hanging.single.completeError(
+            _error(DioExceptionType.receiveTimeout),
+          );
+        }
+        time.flushMicrotasks();
+        check(server.reads).equals(1);
+        saved();
+        time.flushMicrotasks();
+        check(server.reads).equals(2);
+        time.elapse(const Duration(seconds: 1));
+        server.hanging.last.complete(_newer);
+        time.flushMicrotasks();
+        check(got()).equals((settings: _newer, seconds: 3));
+      });
+    }
+
+    onTime('is waited for 10 seconds once a save took the copy', _Server.new,
+        (time, server, cache, turn) {
+      cache.remember(_account, _settings);
+      time.elapse(const Duration(seconds: 6));
+      final got = turn();
+      time.elapse(const Duration(seconds: 1));
+      cache.saving(_account)();
+      time.elapse(const Duration(seconds: 8));
+      check(got()).isNull();
+      server.hanging.last.complete(_newer);
+      time.flushMicrotasks();
+      check(got()).equals((settings: _newer, seconds: 9));
+    });
+
+    onTime('that counted as a turn asked still does as its wait ends',
+        _Server.new, (time, server, cache, turn) {
+      cache.remember(_account, _settings);
+      time.elapse(const Duration(minutes: 59, seconds: 59));
+      final got = turn();
+      time.elapse(const Duration(seconds: 3));
+      check(got()).equals((settings: _settings, seconds: 3));
+      check(cache.copyFor(_account)).isNull();
+    });
+
+    for (final (how, end) in [
+      ('answers', (Completer<Map<String, dynamic>> read) => read.complete(_settings)),
+      ('fails', (Completer<Map<String, dynamic>> read) =>
+          read.completeError(StateError('signed out'))),
+      ('hangs', (_) {}),
+    ]) {
+      onTime('is asked for no more once the account signed out, though the read '
+          '$how', _Server.new, (time, server, cache, turn) {
+        final got = turn();
+        time.elapse(const Duration(seconds: 1));
+        cache.clear();
+        end(server.hanging.single);
+        time.flushMicrotasks();
+        check(got()).equals((settings: null, seconds: 1));
+        time.elapse(const Duration(seconds: 20));
+        check(server.reads).equals(1);
+      });
+    }
 
     onTime('is not asked for a third time, nor past the time', _Server.new,
         (time, server, cache, turn) {
