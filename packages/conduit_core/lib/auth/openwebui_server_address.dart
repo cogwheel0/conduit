@@ -10,8 +10,6 @@ import '../features/auth/providers/unified_auth_providers.dart'
 import '../features/tailscale/models/tailscale_models.dart';
 import '../features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways, whenAlwaysRefused;
-import '../features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
 import '../models/openwebui_registry.dart';
 import '../models/server_config.dart';
 import '../providers/app_providers.dart';
@@ -759,17 +757,16 @@ String formatServerAddressInput(String input) {
 /// ([upgradeSchemeLessServerUrl]).
 Future<String> resolveServerAddressInput(
   String input, {
-  required ServerTailscaleRouting routing,
-  required TailscaleRouter Function()? Function(String url) routerAt,
+  required AddressCheckRoute Function(String url) routeAt,
 }) async {
   final url = formatServerAddressInput(input);
-  return hasExplicitHttpScheme(input)
-      ? url
-      : upgradeSchemeLessServerUrl(
-          url,
-          routing: routing,
-          routerFor: routerAt(url),
-        );
+  if (hasExplicitHttpScheme(input)) return url;
+  final route = routeAt(url);
+  return upgradeSchemeLessServerUrl(
+    url,
+    routing: route.routing,
+    routerFor: route.routerFor,
+  );
 }
 
 /// Whether [input] names its scheme itself.
@@ -1033,17 +1030,14 @@ Future<ServerAddressCheck> checkServerAddressDraft(
   var sensitive = <String>[...draft.headers.values];
   ApiService? api;
   try {
-    final routerAt = await addressCheckRouters(
+    final routeAt = await addressCheckRoutes(
       container,
       serverId: serverId,
       endpointId: endpointId,
+      editedFrom: draft.from,
       routing: draft.tailscaleRouting,
     );
-    final url = await resolveServerAddressInput(
-      draft.url,
-      routing: draft.tailscaleRouting,
-      routerAt: routerAt,
-    );
+    final url = await resolveServerAddressInput(draft.url, routeAt: routeAt);
     final config = ServerConfig(
       id: const Uuid().v4(),
       name: serverNameFromUrl(url),
@@ -1075,12 +1069,13 @@ Future<ServerAddressCheck> checkServerAddressDraft(
     final check = api = buildAddressCheckApi(
       container,
       checkConfig,
-      routerFor: routerAt(url),
+      route: routeAt(url),
     );
     switch (await check.checkHealthWithProxyDetection(
       throwOnConnectionError: true,
     )) {
       case HealthCheckResult.proxyAuthRequired:
+        refuseSignInPageOfAlways(container, url);
         return ServerAddressBehindProxy(config, sessionRevision);
       case HealthCheckResult.unreachable:
         return unusable(ServerAddressProblem.unreachable);
@@ -1213,12 +1208,6 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     endpointId: endpointId,
     accountIds: accountIds,
   );
-  final routerAt = await addressCheckRouters(
-    container,
-    serverId: serverId,
-    endpointId: endpointId,
-    routing: verified.tailscaleRouting,
-  );
   final (:found, :activeAccountId) = await checkSavedServerAddress(
     container,
     registry: registry,
@@ -1229,12 +1218,20 @@ Future<ServerAddressSave> saveVerifiedServerAddress(
     onlyAccountId: sessionAccount,
     confirmSendingSession: confirmSendingSession,
     userAt: (accountId, token) async {
+      // Read now, not before the question about sending the session.
+      final routeAt = await addressCheckRoutes(
+        container,
+        serverId: serverId,
+        endpointId: endpointId,
+        editedFrom: editedFrom,
+        routing: verified.tailscaleRouting,
+      );
       // Each account's token travels with its own proxy cookie only.
       final probe = buildAddressCheckApi(
         container,
         keptCookie([accountId]),
         authToken: token,
-        routerFor: routerAt(verified.url),
+        route: routeAt(verified.url),
       );
       try {
         final user = await probe.getCurrentUser(

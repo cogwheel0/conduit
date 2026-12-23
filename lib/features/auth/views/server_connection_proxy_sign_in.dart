@@ -3,35 +3,46 @@ part of 'server_connection_page.dart';
 /// The sign-in proxy's part of the connection page: the cookie an address
 /// being edited keeps, and the proxy's own sign-in page.
 extension _ProxySignIn on _ServerConnectionPageState {
-  /// The typed address as it is checked, and what routes its check and its
-  /// proxy's sign-in page ([addressCheckRouters]).
-  Future<(String, TailscaleRouter Function()?)> _addressToCheck(
+  Future<AddressCheckRoute Function(String url)> _checkRoutes(
     ProviderContainer container,
-  ) async {
-    final routerAt = await addressCheckRouters(
-      container,
-      serverId: widget.routesOfServerId,
-      endpointId: widget.endpointId,
-      routing: _tailscaleRouting,
-    );
-    final url = await resolveServerAddressInput(
-      _urlController.text.trim(),
-      routing: _tailscaleRouting,
-      routerAt: routerAt,
-    );
-    return (url, routerAt(url));
-  }
-
-  /// What routes the check of [draft] through its proxy's session, as
-  /// [_addressToCheck] did the one before it.
-  Future<TailscaleRouter Function()?> _routerOnceSaved(
-    ServerConfig draft,
-  ) async => (await addressCheckRouters(
-    ProviderScope.containerOf(context, listen: false),
+    ServerTailscaleRouting routing,
+  ) => addressCheckRoutes(
+    container,
     serverId: widget.routesOfServerId,
     endpointId: widget.endpointId,
-    routing: draft.tailscaleRouting,
-  ))(draft.url);
+    editedFrom: _editedFrom,
+    routing: routing,
+  );
+
+  /// The typed address as it is checked, and how its check goes out.
+  Future<(String, AddressCheckRoute)> _addressToCheck(
+    ProviderContainer container,
+  ) async {
+    final routeAt = await _checkRoutes(container, _tailscaleRouting);
+    final url = await resolveServerAddressInput(
+      _urlController.text.trim(),
+      routeAt: routeAt,
+    );
+    return (url, routeAt(url));
+  }
+
+  /// The client that checks [config] with what its proxy's sign-in
+  /// captured, going out as the check before it did.
+  Future<ApiService> _apiWithProxySession(
+    ServerConfig config,
+    WorkerManager workerManager,
+    String? token,
+  ) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final routeAt = await _checkRoutes(container, config.tailscaleRouting);
+    final route = routeAt(config.url);
+    return ApiService(
+      serverConfig: config.copyWith(tailscaleRouting: route.routing),
+      workerManager: workerManager,
+      authToken: token,
+      routerFor: route.routerFor,
+    );
+  }
 
   /// [draft] with the proxy cookie kept on the address being edited, the
   /// active account's when it is on the server, else another account's.
@@ -68,9 +79,14 @@ extension _ProxySignIn on _ServerConnectionPageState {
     ServerConfig tempConfig,
     WorkerManager workerManager,
     int sessionRevision,
-    TailscaleRouter Function()? routerOnceSaved,
   ) {
     if (!mounted) return;
+    if (_editingRoutes) {
+      refuseSignInPageOfAlways(
+        ProviderScope.containerOf(context, listen: false),
+        tempConfig.url,
+      );
+    }
 
     // Addresses are edited signed in, and the router keeps a signed-in user
     // off sign-in screens; the editor lets the proxy sign-in through while it
@@ -87,7 +103,6 @@ extension _ProxySignIn on _ServerConnectionPageState {
         RouteNames.proxyAuth,
         extra: ProxyAuthConfig(
           serverConfig: tempConfig,
-          routerOnceSaved: routerOnceSaved,
           freshSession: widget.addingAccount,
           onFinished: (result) {
             routeEditing?.end();

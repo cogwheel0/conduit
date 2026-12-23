@@ -25,17 +25,8 @@ final tailscaleWebViewProxyProvider = Provider<void>((ref) {
   // the rules without a new snapshot. A sign-in page's server not saved yet
   // asks for the rule itself ([TailscaleWebViewGate]).
   ref.watch(tailscaleServerOverridesSyncProvider);
-  _webViewProxySync.request(_ruleRouter(router));
+  _webViewProxySync.request(router);
 });
-
-/// The open sign-in pages of addresses about to be saved, by what the rule is
-/// made from while each is open, as if its address were saved
-/// ([routerOnceSaved]).
-final List<TailscaleRouter Function()> _draftRouters = [];
-
-/// What the rule is made from now: the page opened last, else [active].
-TailscaleRouter _ruleRouter(TailscaleRouter active) =>
-    _draftRouters.isEmpty ? active : _draftRouters.last();
 
 final _webViewProxySync = WebViewProxySync<TailscaleRouter>(_syncWebViewProxy);
 
@@ -132,15 +123,10 @@ final class WebViewProxySync<T> {
 /// server goes through the node, or is refused) and it is not in force: the
 /// page then shows its failure, not the server, and may ask again. One gate
 /// serves a page for as long as it is open.
-///
-/// For a saved address being changed, [routerOnceSaved] is the router with
-/// that change saved: the rule, which is by host and for every web view, is
-/// made from it while the page is open.
 final class TailscaleWebViewGate {
   TailscaleWebViewGate(
     String url,
     ServerTailscaleRouting routing, {
-    TailscaleRouter Function()? routerOnceSaved,
     TailscaleRouter? router,
     WebViewProxySync<TailscaleRouter>? sync,
   }) {
@@ -151,16 +137,13 @@ final class TailscaleWebViewGate {
     }
     final active = router ?? TailscaleRouter.instance;
     final letGo = active.holdDraft(url, routing);
-    if (routerOnceSaved != null) _draftRouters.add(routerOnceSaved);
     _release = () {
       letGo();
-      _draftRouters.remove(routerOnceSaved);
-      proxy.request(_ruleRouter(active));
+      proxy.request(active);
     };
     _ready = () async {
       await active.waitForServers();
-      // The page may have closed meanwhile: its draft no longer counts then.
-      proxy.request(_ruleRouter(active));
+      proxy.request(active);
       // A platform that never acknowledges the rule is not waited on for
       // ever: its page then stays shut if it needs the rule.
       final applied = proxy.applied.timeout(
@@ -173,10 +156,9 @@ final class TailscaleWebViewGate {
       // A web view's rule is by host: one the rule covers needs it, even
       // for a page whose own server goes direct (another server on the
       // host set to Always), as the page could go on to that server.
-      final router = routerOnceSaved?.call() ?? active;
-      return router.decide(page, explicitOverride: routing, waited: true)
+      return active.decide(page, explicitOverride: routing, waited: true)
               is TailscaleDirectRoute &&
-          !_ruleCovers(router, tailscaleHostKey(page.host));
+          !_ruleCovers(active, tailscaleHostKey(page.host));
     };
   }
 

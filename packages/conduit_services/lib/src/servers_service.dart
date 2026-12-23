@@ -7,11 +7,6 @@ import 'package:conduit_core/auth/proxy_session.dart'
     show mergeCapturedProxyCookiesIntoHeaders;
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart'
-    as routes
-    show routerOnceSaved;
-import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways;
 import 'package:conduit_core/models/server_config.dart';
@@ -339,17 +334,15 @@ final class ServersService {
     // to: resolved first (the probe carries no header), so a saved address
     // reached again by its host alone keeps its values.
     if (formatted != null && !core.hasExplicitHttpScheme(form.url)) {
-      final routing = ServerTailscaleRouting.fromStorage(form.tailscaleRouting);
-      final routerAt = await core.addressCheckRouters(
-        _container,
-        serverId: server.id,
-        endpointId: endpointId,
-        routing: routing,
-      );
-      formatted = await core.upgradeSchemeLessServerUrl(
-        formatted,
-        routing: routing,
-        routerFor: routerAt(formatted),
+      formatted = await core.resolveServerAddressInput(
+        form.url,
+        routeAt: await core.addressCheckRoutes(
+          _container,
+          serverId: server.id,
+          endpointId: endpointId,
+          editedFrom: saved,
+          routing: ServerTailscaleRouting.fromStorage(form.tailscaleRouting),
+        ),
       );
     }
     final draft = _draftFor(saved, resolvedUrl: formatted);
@@ -496,30 +489,6 @@ final class ServersService {
     );
   }
 
-  /// The router as if the address last checked at [page]'s origin with
-  /// [routing], and waiting for its proxy's sign-in, were saved already; null
-  /// when none is.
-  TailscaleRouter? routerOnceSaved(Uri page, ServerTailscaleRouting routing) {
-    _forgetStale();
-    final checked = _checked.values
-        .where(
-          (checked) =>
-              checked.behindProxy &&
-              Uri.parse(checked.config.url).origin == page.origin &&
-              checked.config.tailscaleRouting == routing,
-        )
-        .lastOrNull;
-    return checked == null ? null : _onceSaved(checked);
-  }
-
-  TailscaleRouter _onceSaved(_CheckedAddress checked) => routes.routerOnceSaved(
-    _container.read,
-    serverId: checked.serverId,
-    endpointId: checked.endpointId,
-    url: checked.config.url,
-    routing: checked.config.tailscaleRouting,
-  );
-
   /// Saves a checked address ([core.saveVerifiedServerAddress]). What the
   /// core asks the user -- a session sent to a new host, the address in use
   /// changed mid-reply -- comes back as [ServerAddressChangeOutcome
@@ -657,11 +626,18 @@ final class ServersService {
       capturedCookies: proxy.cookies,
     );
     final config = checked.config.copyWith(customHeaders: headers);
+    final route = (await core.addressCheckRoutes(
+      _container,
+      serverId: checked.serverId,
+      endpointId: checked.endpointId,
+      editedFrom: checked.saved,
+      routing: config.tailscaleRouting,
+    ))(config.url);
     final api = ApiService(
-      serverConfig: config,
+      serverConfig: config.copyWith(tailscaleRouting: route.routing),
       workerManager: _container.read(workerManagerProvider),
       authToken: proxy.token,
-      routerFor: () => _onceSaved(checked),
+      routerFor: route.routerFor,
     );
     try {
       final answered = await refusingAlways(api.verifyAndGetConfig);

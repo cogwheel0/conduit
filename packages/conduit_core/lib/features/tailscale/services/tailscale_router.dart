@@ -347,10 +347,10 @@ final class TailscaleRouter {
   /// or nowhere. An [explicitOverride] of Always or Direct only is the asking
   /// connection's own route. Automatic follows the route saved for the
   /// address, the one every client of it takes (sockets, images and web
-  /// views too). Only the check of an address about to be saved, and a proxy's
-  /// sign-in page in front of it, ask a router that counts it as saved already
-  /// ([withSaved]): an address going from Always to Automatic is then checked
-  /// as Automatic, unless another saved connection keeps it at Always.
+  /// views too). Only the check of an address about to be saved asks a router
+  /// that counts it as saved already ([withSaved]): an address going from
+  /// Always to Automatic is then checked as Automatic, unless another saved
+  /// connection keeps it at Always.
   ///
   /// A request that needs the node (Always, or a tailnet address while
   /// inbuilt Tailscale is on) is refused while the node is not ready, never

@@ -16,14 +16,8 @@ import 'event_bus.dart';
 /// whenever Conduit's embedded Tailscale config, status, auth URL, or peer
 /// list changes.
 final class TailscaleService {
-  TailscaleService(
-    this._container, {
-    required EventBus events,
-    TailscaleRouter? Function(Uri page, ServerTailscaleRouting routing)?
-    routerOnceSaved,
-  })
-    : _events = events,
-      _routerOnceSaved = routerOnceSaved {
+  TailscaleService(this._container, {required EventBus events})
+    : _events = events {
     // A saved server's routing changing changes the web view rules too: an
     // open sign-in window asks for its rule again on tailscale.changed.
     _overridesSubscription = _container.listen<List<Object?>>(
@@ -64,11 +58,6 @@ final class TailscaleService {
 
   final ProviderContainer _container;
   final EventBus _events;
-
-  /// The router with a saved address's change saved, while its proxy's
-  /// sign-in is waited for ([ServersService.routerOnceSaved]).
-  final TailscaleRouter? Function(Uri page, ServerTailscaleRouting routing)?
-  _routerOnceSaved;
   ProviderSubscription<TailscaleSnapshot>? _subscription;
   ProviderSubscription<Object?>? _overridesSubscription;
   bool _closed = false;
@@ -139,7 +128,8 @@ final class TailscaleService {
     TailscaleWebViewProxyRequest request,
   ) async {
     await _container.read(tailscaleControllerProvider.notifier).bootstrap();
-    await _savedServersRead(_container.read(tailscaleRouterProvider));
+    final router = _container.read(tailscaleRouterProvider);
+    await _savedServersRead(router);
     // Read after the wait: the node may have connected, or restarted with
     // other credentials, meanwhile.
     final snapshot = _container.read(tailscaleControllerProvider);
@@ -156,9 +146,6 @@ final class TailscaleService {
     final draft = draftHost == null || request.routing == null
         ? null
         : ServerTailscaleRouting.fromStorage(request.routing);
-    final TailscaleRouter router =
-        (draft == null ? null : _routerOnceSaved?.call(targetUri!, draft)) ??
-        _container.read(tailscaleRouterProvider);
     final draftAlways = draft == ServerTailscaleRouting.always;
     final always = {...router.alwaysHosts, if (draftAlways) draftHost!};
     // Excluded domains name the hosts under them: Always wins beneath one.

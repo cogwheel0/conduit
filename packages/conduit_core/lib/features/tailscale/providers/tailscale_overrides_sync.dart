@@ -113,14 +113,15 @@ typedef _Read = T Function<T>(ProviderListenable<T> provider);
 /// Every saved server's route, Automatic ones too: a saved origin keeps its
 /// own setting beside a server set to Always on its host. [leaveOut] says
 /// which Open WebUI address to leave out. [addresses] are the addresses just
-/// read from storage, which count while the provider reads them again.
+/// read from storage, which count while the provider reads them again or
+/// could not.
 List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
   _Read read, {
   List<SavedAddress>? addresses,
   bool Function(SavedAddress address)? leaveOut,
 }) {
   final known = read(openWebUiSavedAddressesProvider);
-  final listed = known.isLoading
+  final listed = known.isLoading || known.hasError
       ? addresses ?? known.value
       : known.value ?? addresses;
   final libreChat = read(libreChatRegistryProvider).value;
@@ -129,7 +130,7 @@ List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
       if (!(leaveOut?.call(address) ?? false))
         (url: address.url, routing: address.routing),
     // Until the addresses are read, those the accounts use.
-    if (listed == null || known.hasError)
+    if (listed == null || (known.hasError && addresses == null))
       for (final account
           in read(serverConfigsProvider).value ?? const <ServerConfig>[])
         (url: account.url, routing: account.tailscaleRouting),
@@ -157,8 +158,8 @@ List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
 /// The router as it will be once an address of the Open WebUI server
 /// [serverId] is saved with [routing] at [url], in place of its address
 /// [endpointId] or as a new one: every other connection as saved now
-/// ([TailscaleRouter.withSaved]). For checking that address, and for the
-/// sign-in page of a proxy in front of it; nothing else is routed by it.
+/// ([TailscaleRouter.withSaved]). For checking that address; nothing else is
+/// routed by it, no web view either.
 /// [addresses] as in [_savedRoutes].
 TailscaleRouter routerOnceSaved(
   T Function<T>(ProviderListenable<T> provider) read, {

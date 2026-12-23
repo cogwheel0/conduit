@@ -23,8 +23,6 @@ import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/auth/server_sign_in.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
 import '../../tailscale/widgets/tailscale_peer_picker.dart';
@@ -597,7 +595,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     var checkHeaders = const <String, String>{};
     try {
       final container = ProviderScope.containerOf(context, listen: false);
-      final (url, routerFor) = await _addressToCheck(container);
+      final (url, route) = await _addressToCheck(container);
       if (!mounted) return;
 
       final tempConfig = ServerConfig(
@@ -622,11 +620,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       if (!mounted) return;
       checkHeaders = checkConfig.customHeaders;
       final workerManager = ref.read(workerManagerProvider);
-      final api = buildAddressCheckApi(
-        container,
-        checkConfig,
-        routerFor: routerFor,
-      );
+      final api = buildAddressCheckApi(container, checkConfig, route: route);
       connectionApi = api;
 
       // First check connectivity with proxy detection
@@ -668,12 +662,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
             );
             return;
           }
-          _handleProxyAuth(
-            tempConfig,
-            workerManager,
-            sessionRevision,
-            routerFor,
-          );
+          _handleProxyAuth(tempConfig, workerManager, sessionRevision);
           return;
         case ServerDiscoveryStep.proxyUnsupported:
           throw Exception(l10n.proxyAuthPlatformNotSupported);
@@ -845,12 +834,11 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
 
     // Create new API service with updated config
-    final apiWithCookies = ApiService(
-      serverConfig: configWithCookies,
-      workerManager: workerManager,
+    final apiWithCookies = await _apiWithProxySession(
+      configWithCookies,
+      workerManager,
       // If we have a JWT token, use it as auth token
-      authToken: result.jwtToken,
-      routerFor: await _routerOnceSaved(tempConfig),
+      result.jwtToken,
     );
 
     try {

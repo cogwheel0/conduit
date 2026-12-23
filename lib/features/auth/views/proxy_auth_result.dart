@@ -1,8 +1,4 @@
-import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
 import 'package:conduit_core/models/server_config.dart';
-
-import '../../../platform/tailscale_webview_proxy.dart' show TailscaleWebViewGate;
 
 /// Result of proxy authentication.
 class ProxyAuthResult {
@@ -48,20 +44,9 @@ class ProxyAuthConfig {
   /// session would sign straight back in as the current user.
   final bool freshSession;
 
-  /// For a saved address being changed: the router as if it were saved
-  /// already, which the page's web view follows.
-  final TailscaleRouter Function()? routerOnceSaved;
-
   const ProxyAuthConfig({
     required this.serverConfig,
-    this.routerOnceSaved,
     this.onFinished,
     this.freshSession = false,
   });
-
-  TailscaleWebViewGate webViewGate() => TailscaleWebViewGate(
-    serverConfig.url,
-    serverConfig.tailscaleRouting,
-    routerOnceSaved: routerOnceSaved,
-  );
 }

@@ -623,7 +623,10 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     if (_error != null) setState(() => _error = null);
 
     final serverUrl = widget.config.serverConfig.url;
-    final gate = _gate ??= widget.config.webViewGate();
+    final gate = _gate ??= TailscaleWebViewGate(
+      serverUrl,
+      widget.config.serverConfig.tailscaleRouting,
+    );
     DebugLogger.auth(
       'Initializing Proxy Auth WebView for ${webViewOriginForLog(serverUrl)}',
       scope: 'auth/proxy',

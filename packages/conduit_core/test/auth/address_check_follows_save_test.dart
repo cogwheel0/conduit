@@ -23,6 +23,7 @@ import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
+import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:riverpod/riverpod.dart';
@@ -63,6 +64,7 @@ final class _Dials extends HttpOverrides {
 void main() {
   late Directory folder;
   late WorkerManager workers;
+  late InMemorySecureKeyValueStore secure;
   late OptimizedStorageService storage;
   late _Dials dials;
 
@@ -73,7 +75,7 @@ void main() {
     SavedServersAlwaysMarker.debugReset();
     workers = WorkerManager(maxConcurrentTasks: 1);
     storage = OptimizedStorageService(
-      secureStorage: InMemorySecureKeyValueStore(),
+      secureStorage: secure = InMemorySecureKeyValueStore(),
       boxes: HiveBoxes(
         preferences: await Hive.openBox<dynamic>(HiveBoxNames.preferences),
         caches: await Hive.openBox<dynamic>(HiveBoxNames.caches),
@@ -299,15 +301,90 @@ void main() {
     ], heldBack: true);
 
     final server = await lab();
-    final routerAt = await addressCheckRouters(
+    final routeAt = await addressCheckRoutes(
       container,
       serverId: server.id,
       endpointId: server.endpoints.first.id,
+      editedFrom: server.endpoints.first,
       routing: ServerTailscaleRouting.auto,
     );
 
-    check(routerAt(_lab)!().decide(Uri.parse('$_lab/health'), waited: true))
-        .isA<TailscaleRefusedRoute>();
+    check(
+      routeAt(_lab).routerFor!()
+          .decide(Uri.parse('$_lab/health'), waited: true),
+    ).isA<TailscaleRefusedRoute>();
+  });
+
+  // Its save keeps the Always another editor stored meanwhile.
+  test('an edit that leaves the routing alone is checked, and saved, as the '
+      'address is stored now', () async {
+    // The account is not the one in use: its kept session proves the address.
+    await storage.saveServerConfigs([
+      ...await storage.getServerConfigsStrict(),
+      const ServerConfig(id: 'finch', name: 'Reef', url: 'http://reef.lan'),
+    ]);
+    await storage.setActiveServerId('finch');
+    await SecureCredentialStorage(instance: secure)
+        .saveServerToken('wren', 'kept-session-of-wren');
+    await storage.bindAccountUser('wren', 'user-wren');
+    final container = await run();
+    final server = await lab();
+    final now = server.endpoints.first;
+    for (final opened in [
+      ServerTailscaleRouting.auto,
+      ServerTailscaleRouting.never,
+    ]) {
+      final from = OpenWebUiEndpoint(
+        id: now.id,
+        url: now.url,
+        tailscaleRouting: opened,
+      );
+      Future<ServerAddressCheck> checkAt(String url) => _dialing(
+        dials,
+        () => checkServerAddressDraft(
+          container,
+          serverId: server.id,
+          endpointId: now.id,
+          draft: ServerAddressDraft.of(from)
+            ..url = url
+            ..headers['X-Lab'] = 'one',
+        ),
+      );
+
+      refused(await checkAt(_lab));
+      refused(await checkAt('ai.internal.lan:3000'));
+
+      // The account's proof before the save, too.
+      final saved = await _dialing(
+        dials,
+        () => saveVerifiedServerAddress(
+          container,
+          serverId: server.id,
+          endpointId: now.id,
+          addedEndpointId: 'unused',
+          label: '',
+          verified: ServerConfig(
+            id: 'draft',
+            name: 'Lab',
+            url: _lab,
+            customHeaders: const {'X-Lab': 'one'},
+            tailscaleRouting: opened,
+          ),
+          editedFrom: from,
+          sessionRevision: storage.sessionRevocationRevision,
+          confirmSendingSession: (_) async => true,
+          confirmChangingInUse: () async => true,
+          stillWanted: () => true,
+        ),
+      );
+      check(saved).isA<ServerAddressNotSaved>();
+      check(dials.dialed).isEmpty();
+
+      // Moved to another host it takes the edit's own.
+      check(await checkAt('http://tide.internal.lan'))
+          .isA<ServerAddressAnswered>();
+      dials.dialed.clear();
+    }
   });
 
   test('an address not in use follows its new setting once saved', () async {

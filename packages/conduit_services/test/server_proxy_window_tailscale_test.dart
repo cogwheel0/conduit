@@ -19,118 +19,123 @@ import 'support/fake_owui_auth_server.dart';
 /// The Tailscale rule of the window a proxy's sign-in page opens in, while a
 /// saved server's address is changed.
 void main() {
-  test('the sign-in window of a proxy follows the setting being saved: an '
-      'address going from Always to Direct only opens', () async {
-    final temporary = Directory.systemTemp.createTempSync('proxy-window-test');
-    addTearDown(() => temporary.deleteSync(recursive: true));
-    final runtime = await startTestCore(temporary);
-    addTearDown(runtime.dispose);
-    const users = {
-      'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
-    };
-    final owui = await FakeOwuiAuthServer.start(users: users);
-    addTearDown(owui.close);
-    final proxied = await FakeOwuiAuthServer.start(
-      users: users,
-      proxyCookie: '_lab_proxy=let-in',
-    );
-    addTearDown(proxied.close);
-    // The app-wide client, as a host installs it at start.
-    final before = HttpOverrides.current;
-    HttpOverrides.global = TailscaleHttpOverrides(
-      router: TailscaleRouter.instance,
-    );
-    addTearDown(() => HttpOverrides.global = before);
-    final events = EventBus();
-    final accounts = AccountsService(runtime.container, events: events);
-    addTearDown(accounts.dispose);
-    final servers = ServersService(runtime.container, events: events);
-    addTearDown(servers.dispose);
-    final tailscale = TailscaleService(
-      runtime.container,
-      events: events,
-      routerOnceSaved: servers.routerOnceSaved,
-    );
-    addTearDown(TailscaleRouter.instance.reset);
-    addTearDown(tailscale.close);
-
-    final added = await accounts.add(
-      AddAccount(
-        server: ServerDraft(name: 'Lab', url: owui.url),
-        force: true,
-      ),
-    );
-    final serverId = added.accounts.accounts
-        .singleWhere((a) => a.id == added.accounts.activeAccountId)
-        .serverId;
-    final storage = runtime.container.read(optimizedStorageServiceProvider);
-    Future<void> alwaysAt(String id, String url) => storage.editServerEndpoints(
-      serverId,
-      (saved) => [
-        ...saved,
-        OpenWebUiEndpoint(
-          id: id,
-          url: url,
-          tailscaleRouting: ServerTailscaleRouting.always,
-        ),
-      ],
-    );
-    // As a save's own path does.
-    Future<void> addressesRead() async {
-      runtime.container.invalidate(openWebUiSavedAddressesProvider);
-      await readSettled(
-        runtime.container,
-        openWebUiSavedAddressesProvider.future,
+  test(
+    'the sign-in window of a proxy follows what is saved: the edit of an '
+    'address set to Always is refused, and leaves the host at Always',
+    () async {
+      final temporary = Directory.systemTemp.createTempSync(
+        'proxy-window-test',
       );
-      // The router follows on a later turn, which a request from the app
-      // always comes after.
-      runtime.container.read(tailscaleServerOverridesSyncProvider);
-    }
+      addTearDown(() => temporary.deleteSync(recursive: true));
+      final runtime = await startTestCore(temporary);
+      addTearDown(runtime.dispose);
+      const users = {
+        'ada@example.com': (id: 'user-ada', name: 'Ada', password: 'pw-ada'),
+      };
+      final owui = await FakeOwuiAuthServer.start(users: users);
+      addTearDown(owui.close);
+      final proxied = await FakeOwuiAuthServer.start(
+        users: users,
+        proxyCookie: '_lab_proxy=let-in',
+      );
+      addTearDown(proxied.close);
+      // The app-wide client, as a host installs it at start.
+      final before = HttpOverrides.current;
+      HttpOverrides.global = TailscaleHttpOverrides(
+        router: TailscaleRouter.instance,
+      );
+      addTearDown(() => HttpOverrides.global = before);
+      final events = EventBus();
+      final accounts = AccountsService(runtime.container, events: events);
+      addTearDown(accounts.dispose);
+      final servers = ServersService(runtime.container, events: events);
+      addTearDown(servers.dispose);
+      final tailscale = TailscaleService(runtime.container, events: events);
+      addTearDown(TailscaleRouter.instance.reset);
+      addTearDown(tailscale.close);
 
-    Future<List<String>> refused() async => (await tailscale.webviewProxy(
-      TailscaleWebViewProxyRequest(
-        targetUrl: '${proxied.url}/',
-        routing: 'never',
-      ),
-    )).matchDomains;
-    await alwaysAt('gate', proxied.url);
-    await runtime.container.read(serverConfigsProvider.future);
-    await addressesRead();
-    // Before its check, the saved Always refuses the host.
-    expect(await refused(), contains('127.0.0.1'));
-
-    final found = await servers.check(
-      ServerAddressCheckRequest(
-        serverId: serverId,
-        endpointId: 'gate',
-        form: ServerAddressForm(url: proxied.url, tailscaleRouting: 'never'),
-      ),
-    );
-
-    expect(found.outcome, ServerAddressCheckOutcome.behindProxy);
-    expect(await refused(), isNot(contains('127.0.0.1')));
-    // What the sign-in captured is then checked the same way: the server is
-    // asked, though it is saved as Always still.
-    final toAutomatic = await servers.check(
-      ServerAddressCheckRequest(
-        serverId: serverId,
-        endpointId: 'gate',
-        form: ServerAddressForm(url: proxied.url),
-      ),
-    );
-    final saved = await servers.save(
-      ServerAddressSaveRequest(
-        checkId: toAutomatic.checkId!,
-        proxy: ExternalAuthCompletion(
-          origin: proxied.url,
-          cookies: const {'_lab_proxy': 'let-in'},
+      final added = await accounts.add(
+        AddAccount(
+          server: ServerDraft(name: 'Lab', url: owui.url),
+          force: true,
         ),
-      ),
-    );
-    expect(saved.problem, ServerAddressProblemCode.needsSignIn);
-    // Another connection there set to Always keeps it refused.
-    await alwaysAt('other', '${proxied.url}/other');
-    await addressesRead();
-    expect(await refused(), contains('127.0.0.1'));
-  });
+      );
+      final serverId = added.accounts.accounts
+          .singleWhere((a) => a.id == added.accounts.activeAccountId)
+          .serverId;
+      final storage = runtime.container.read(optimizedStorageServiceProvider);
+      Future<void> routingAt(String id, ServerTailscaleRouting routing) =>
+          storage.editServerEndpoints(
+            serverId,
+            (saved) => [
+              ...saved.where((address) => address.id != id),
+              OpenWebUiEndpoint(
+                id: id,
+                url: proxied.url,
+                tailscaleRouting: routing,
+              ),
+            ],
+          );
+      // As a save's own path does.
+      Future<void> addressesRead() async {
+        runtime.container.invalidate(openWebUiSavedAddressesProvider);
+        await readSettled(
+          runtime.container,
+          openWebUiSavedAddressesProvider.future,
+        );
+        // The router follows on a later turn, which a request from the app
+        // always comes after.
+        runtime.container.read(tailscaleServerOverridesSyncProvider);
+      }
+
+      Future<List<String>> refused() async => (await tailscale.webviewProxy(
+        TailscaleWebViewProxyRequest(
+          targetUrl: '${proxied.url}/',
+          routing: 'never',
+        ),
+      )).matchDomains;
+      Future<ServerAddressCheckResult> check(String routing) => servers.check(
+        ServerAddressCheckRequest(
+          serverId: serverId,
+          endpointId: 'gate',
+          form: ServerAddressForm(url: proxied.url, tailscaleRouting: routing),
+        ),
+      );
+      await routingAt('gate', ServerTailscaleRouting.always);
+      await runtime.container.read(serverConfigsProvider.future);
+      await addressesRead();
+      expect(await refused(), contains('127.0.0.1'));
+
+      for (final routing in ['never', 'auto']) {
+        final found = await check(routing);
+        expect(found.outcome, ServerAddressCheckOutcome.unusable);
+        expect(
+          found.problem,
+          ServerAddressProblemCode.tailscaleAlwaysNotInBuild,
+        );
+        expect(await refused(), contains('127.0.0.1'));
+      }
+
+      // Set to Always by another window while the proxy's sign-in is open, the
+      // address is not asked past it with what the sign-in captured.
+      await routingAt('gate', ServerTailscaleRouting.auto);
+      await addressesRead();
+      final open = await check('auto');
+      expect(open.outcome, ServerAddressCheckOutcome.behindProxy);
+      await routingAt('gate', ServerTailscaleRouting.always);
+      await addressesRead();
+      final asked = proxied.requests.length;
+      final saved = await servers.save(
+        ServerAddressSaveRequest(
+          checkId: open.checkId!,
+          proxy: ExternalAuthCompletion(
+            origin: proxied.url,
+            cookies: const {'_lab_proxy': 'let-in'},
+          ),
+        ),
+      );
+      expect(saved.problem, ServerAddressProblemCode.tailscaleAlwaysNotInBuild);
+      expect(proxied.requests, hasLength(asked));
+    },
+  );
 }

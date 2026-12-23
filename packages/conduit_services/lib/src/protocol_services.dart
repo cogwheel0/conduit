@@ -283,11 +283,7 @@ final class ProtocolServices {
     _direct = DirectService(container);
     _mcp = McpService(container);
     _webSearch = WebSearchService(container);
-    _tailscale = TailscaleService(
-      container,
-      events: events,
-      routerOnceSaved: _servers!.routerOnceSaved,
-    );
+    _tailscale = TailscaleService(container, events: events);
     if (ports.offersSettingsPages) {
       _settingsPages = SettingsPagesService(
         container,
