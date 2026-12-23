@@ -67,16 +67,13 @@ Future<void> runQueuedCompletion(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    api: api,
+    admitted: chatSettings?.baseline != null,
     toolIds: toolIds,
   );
   final userSettingsData = turnUserSettings.values;
-  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
+  final userSystemPrompt = turnUserSettings.systemPrompt;
   requireActiveOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   // A turn admitted with the interpreter is sent only while the server still
   // runs it for this account; otherwise it is settled with the reason.
@@ -278,7 +275,9 @@ Future<void> runQueuedCompletion(
         backgroundTasks: bgTasks,
         responseMessageId: assistantMessageId,
         userSettings: userSettingsData,
-        globalParams: turnSettings.baseline?.globalParams,
+        globalParams:
+            turnSettings.baseline?.globalParams ??
+            turnUserSettings.lastSeenParams,
         chatParams: turnSettings.chatParams,
         reasoningEffort: turnSettings.reasoningEffort,
         parentId: parentMsgMap?['parentId']?.toString(),
@@ -483,16 +482,13 @@ Future<void> runHeadlessCompletion(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    api: api,
+    admitted: chatSettings?.baseline != null,
     toolIds: toolIds,
   );
   final userSettingsData = turnUserSettings.values;
-  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
+  final userSystemPrompt = turnUserSettings.systemPrompt;
   requireCurrentOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   if (enableCodeInterpreter) {
     final unsupported = await _recheckCodeInterpreterForCompletion(
@@ -644,7 +640,9 @@ Future<void> runHeadlessCompletion(
       backgroundTasks: bgTasks,
       responseMessageId: assistantMessageId,
       userSettings: userSettingsData,
-      globalParams: turnSettings.baseline?.globalParams,
+      globalParams:
+          turnSettings.baseline?.globalParams ??
+          turnUserSettings.lastSeenParams,
       chatParams: turnSettings.chatParams,
       reasoningEffort: turnSettings.reasoningEffort,
       parentId: parentMsgMap?['parentId']?.toString(),

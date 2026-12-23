@@ -178,47 +178,79 @@ String? _extractSystemPromptFromSettings(Map<String, dynamic>? settings) =>
 /// read them, so it never asks for a title, tags or follow-ups the account may
 /// have turned off.
 final class _TurnUserSettings {
-  _TurnUserSettings._(this.values);
+  _TurnUserSettings._(this._lastSeen);
 
   /// Reads them with [first]. When that fails they are read once more as
-  /// [session], through the client in use by then. This does not wait for that
-  /// read, so the answer does not either; [settled] does. Only a turn whose
-  /// [toolIds] name a personal tool server waits: the settings hold it.
+  /// [session], through the client in use by then.
+  ///
+  /// With a copy of the account's system prompt and parameters at hand (last
+  /// seen through [api], or [admitted] with the turn) the turn waits for
+  /// [first] no longer than [_kAdmissionSettingsTimeout] and goes out with
+  /// that copy. Without one it waits for [first] to end, but not for the
+  /// second read; [settled] does. Only a turn whose [toolIds] name a personal
+  /// tool server waits for both: the settings hold it.
   static Future<_TurnUserSettings> read(
     dynamic ref, {
     required Object session,
     required Future<Map<String, dynamic>> Function() first,
+    Object? api,
+    bool admitted = false,
     Iterable<String> toolIds = const <String>[],
   }) async {
     final needsPersonalTools =
         _namesPersonalToolServer(toolIds) && _personalConnectionsAvailable(ref);
-    try {
-      return _TurnUserSettings._(await first());
-    } catch (_) {
-      final unread = _TurnUserSettings._(null);
-      unread.settled = unread._readAgain(ref, session);
-      if (needsPersonalTools) {
-        await unread.settled;
-        unread.values = unread._readLater;
-      }
-      return unread;
+    final ownerKey = openWebUiSettingsOwnerKey(ref, api);
+    final turn = _TurnUserSettings._(_lastSeenOpenWebUiSettings(ref, ownerKey));
+    final reading = Future.sync(first);
+    turn.settled = turn._follow(ref, session, reading, ownerKey);
+    if (needsPersonalTools) {
+      await turn.settled;
+    } else {
+      final ended = reading.then<void>((_) {}, onError: (Object _) {});
+      await (admitted || turn._lastSeen != null
+          ? ended.timeout(_kAdmissionSettingsTimeout, onTimeout: () {})
+          : ended);
     }
+    turn.values = turn._read;
+    return turn;
   }
 
-  /// What the turn goes out with; null when they could not be read.
+  /// What the turn goes out with; null when they were not read in time.
   Map<String, dynamic>? values;
-  Map<String, dynamic>? _readLater;
+  Map<String, dynamic>? _read;
+  final OpenWebUiGlobalSettings? _lastSeen;
+
+  /// The account's system prompt, as last seen when [values] is null.
+  String? get systemPrompt => values == null
+      ? _lastSeen?.systemPrompt
+      : _extractSystemPromptFromSettings(values);
+
+  /// The account's last-seen parameters when [values], which hold them
+  /// otherwise, is null.
+  Map<String, dynamic>? get lastSeenParams =>
+      values == null ? _lastSeen?.params : null;
 
   /// Ends once no read is under way, and never fails.
-  Future<void> settled = Future<void>.value();
+  late Future<void> settled;
 
-  Future<void> _readAgain(dynamic ref, Object session) async {
+  Future<void> _follow(
+    dynamic ref,
+    Object session,
+    Future<Map<String, dynamic>> reading,
+    String? ownerKey,
+  ) async {
     try {
-      _readLater = await sendAuthorizedInOpenWebUiSession(
-        ref,
-        session,
-        (api, authSnapshot) => api.getUserSettings(authSnapshot: authSnapshot),
-      );
+      try {
+        _read = await reading;
+      } catch (_) {
+        _read = await sendAuthorizedInOpenWebUiSession(
+          ref,
+          session,
+          (api, authSnapshot) =>
+              api.getUserSettings(authSnapshot: authSnapshot),
+        );
+      }
+      _rememberOpenWebUiUserSettings(ref, ownerKey, _read);
     } catch (_) {
       DebugLogger.warning('user-settings-unread', scope: 'chat/providers');
     }
@@ -236,7 +268,7 @@ final class _TurnUserSettings {
     bool imageGenerationEnabled = false,
   }) {
     final tasks = _buildOpenWebUiBackgroundTasks(
-      userSettings: values ?? _readLater,
+      userSettings: _read,
       shouldGenerateTitle: shouldGenerateTitle,
       webSearchEnabled: webSearchEnabled,
       imageGenerationEnabled: imageGenerationEnabled,

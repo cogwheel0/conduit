@@ -125,10 +125,11 @@ Future<void> continueOpenWebUiAnswer(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    api: api,
     toolIds: ref.read(selectedToolIdsProvider) as List<String>,
   );
   final userSettingsData = turnUserSettings.values;
-  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
+  final userSystemPrompt = turnUserSettings.systemPrompt;
   requireOwner();
   final turnSettings = await _resolveOpenWebUiTurnSettings(
     owner,
@@ -253,6 +254,7 @@ Future<void> continueOpenWebUiAnswer(
         backgroundTasks: bgTasks,
         responseMessageId: messageId,
         userSettings: userSettingsData,
+        globalParams: turnUserSettings.lastSeenParams,
         chatParams: turnSettings.chatParams,
         reasoningEffort: turnSettings.reasoningEffort,
         parentId: userMessage?['parentId']?.toString(),

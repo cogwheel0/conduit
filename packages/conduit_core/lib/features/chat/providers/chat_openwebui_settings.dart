@@ -294,6 +294,20 @@ void rememberSavedOpenWebUiParamsEdit(
   }
 }
 
+OpenWebUiGlobalSettings? _lastSeenOpenWebUiSettings(
+  dynamic ref,
+  String? ownerKey,
+) {
+  if (ownerKey == null) return null;
+  try {
+    return (ref.read(openWebUiUserSettingsCacheProvider)
+            as OpenWebUiUserSettingsCache)
+        .recall(ownerKey);
+  } catch (_) {
+    return null;
+  }
+}
+
 void _rememberOpenWebUiUserSettings(
   dynamic ref,
   String? ownerKey,

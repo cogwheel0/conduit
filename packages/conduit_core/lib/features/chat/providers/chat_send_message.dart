@@ -1016,6 +1016,7 @@ Future<void> _sendMessageInternal(
       ref,
       session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
       first: () => api.getUserSettings(),
+      api: api,
       toolIds: toolIds ?? const <String>[],
     );
     final fileInfoFutures = serverFileIds.map((fileId) async {
@@ -1064,9 +1065,7 @@ Future<void> _sendMessageInternal(
     turnUserSettings = await settingsFuture;
     userSettingsData = turnUserSettings.values;
 
-    if (userSettingsData != null) {
-      userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
-    }
+    userSystemPrompt = turnUserSettings.systemPrompt;
     serverFiles.addAll(fileInfoResults);
 
     // Update user message with server file info if needed
@@ -1573,6 +1572,7 @@ Future<void> _sendMessageInternal(
           backgroundTasks: bgTasks,
           responseMessageId: assistantMessageId,
           userSettings: userSettingsData,
+          globalParams: turnUserSettings?.lastSeenParams,
           chatParams: turnSettings.chatParams,
           reasoningEffort: turnSettings.reasoningEffort,
           parentId: userMessageMap?['parentId']?.toString(),

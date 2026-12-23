@@ -782,16 +782,13 @@ Future<void> runComparisonCompletion(
     ref,
     session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    api: api,
+    admitted: chatSettings?.baseline != null,
     toolIds: toolIds,
   );
   final userSettingsData = turnUserSettings.values;
-  final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
+  final userSystemPrompt = turnUserSettings.systemPrompt;
   requireOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   // A group admitted with the interpreter is sent only while the server still
   // runs it for every one of its models; one that cannot refuses the whole turn.
@@ -1001,7 +998,9 @@ Future<void> runComparisonCompletion(
         backgroundTasks: bgTasks,
         responseMessageId: primary.assistantMessageId,
         userSettings: userSettingsData,
-        globalParams: turnSettings.baseline?.globalParams,
+        globalParams:
+            turnSettings.baseline?.globalParams ??
+            turnUserSettings.lastSeenParams,
         chatParams: turnSettings.chatParams,
         reasoningEffort: turnSettings.reasoningEffort,
         parentId: userMessageMap?['parentId']?.toString(),

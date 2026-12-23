@@ -7,7 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show isAuthenticatedProvider2;
+    show currentUserProvider2, isAuthenticatedProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
@@ -15,7 +15,9 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/openwebui_chat_settings.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
@@ -29,6 +31,8 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../../../support/on_fake_time.dart';
 
 const _server = ServerConfig(
   id: 'server-1',
@@ -350,6 +354,14 @@ void main() {
         rawUserSettingsProvider.overrideWith((ref) async => const {}),
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
+        currentUserProvider2.overrideWithValue(
+          const User(
+            id: 'user-1',
+            username: 'ada',
+            email: 'ada@example.com',
+            role: 'user',
+          ),
+        ),
         selectedModelProvider.overrideWithValue(
           const Model(id: 'model-1', name: 'Model 1'),
         ),
@@ -486,6 +498,95 @@ void main() {
       });
     });
   }
+
+  /// Has [container]'s account seen its settings before.
+  void seen(ProviderContainer container) =>
+      container.read(openWebUiUserSettingsCacheProvider).remember(
+        openWebUiSettingsOwnerKey(
+          container,
+          container.read(apiServiceProvider),
+        )!,
+        const {
+          'ui': {
+            'system': 'Be brief.',
+            'params': {'temperature': 0.3},
+          },
+        },
+      );
+
+  Future<void> seconds(int count) => Future.delayed(Duration(seconds: count));
+
+  for (final turn in _turns) {
+    test('${turn.name} waits three seconds at most, then goes out with the '
+        'settings last seen', () {
+      onFakeTime(() async {
+        final server = _Server([() => Completer<Object?>().future]);
+        final container = await open(turn.messages, server);
+        seen(container);
+
+        turn.run(container, const []).ignore();
+        await seconds(2);
+        check(server.completions).isEmpty();
+        await seconds(2);
+
+        final sent = server.completions.single;
+        check((sent['messages'] as List).first)
+            .isA<Map<String, dynamic>>()
+            .deepEquals({'role': 'system', 'content': 'Be brief.'});
+        check(sent['params'])
+            .isA<Map<String, dynamic>>()
+            .deepEquals({'temperature': 0.3});
+        check(sent['background_tasks']).isA<Map<String, dynamic>>().isEmpty();
+        check(server.settingsReads).equals(1);
+      });
+    });
+  }
+
+  for (final (what, copy, tools) in [
+    ('nothing seen of them yet', false, const <String>[]),
+    ('a personal tool', true, _picked),
+  ]) {
+    test('a turn with $what waits for the settings', () {
+      onFakeTime(() async {
+        final read = Completer<Object?>();
+        final server = _Server([() => read.future]);
+        final container = await open(_turns.first.messages, server);
+        if (copy) seen(container);
+
+        _turns.first.run(container, tools).ignore();
+        await seconds(20);
+        check(server.completions).isEmpty();
+
+        read.complete(_withTool);
+        await seconds(1);
+        check(server.completions).length.equals(1);
+      });
+    });
+  }
+
+  test('a queued turn stored with its settings waits three seconds at most, '
+      'though nothing was seen of them', () {
+    onFakeTime(() async {
+      final server = _Server([() => Completer<Object?>().future]);
+      final container = await open(_waiting, server);
+
+      runQueuedCompletion(
+        container,
+        chatId: _chatId,
+        assistantMessageId: _answerId,
+        model: 'model-1',
+        chatSettings: OpenWebUiChatSettingsSnapshot(
+          params: const {},
+          baseline: OpenWebUiAdmittedBaseline(systemMessage: 'As admitted.'),
+        ),
+      ).ignore();
+      await seconds(4);
+
+      check((server.completions.single['messages'] as List).first)
+          .isA<Map<String, dynamic>>()['content']
+          .equals('As admitted.');
+    });
+  });
 
   // One reader decides these for every turn.
   test('a turn goes out while the settings are read again', () async {
