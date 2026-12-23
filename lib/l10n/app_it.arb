@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "Non si è capito bene. Puoi ripetere?",
   "voiceCallNoticeReplyIncomplete": "La risposta della voce si è interrotta prima della fine.",
   "voiceCallNoticeTranscriptNotSaved": "Non è stato possibile salvare nella chat una parte della chiamata.",
+  "voiceCallAnsweredByVoice": "Ha risposto la voce. La domanda non è stata inoltrata a {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · a voce",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",

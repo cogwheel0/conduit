@@ -2183,6 +2183,16 @@
   "@voiceCallNoticeTranscriptNotSaved": {
     "description": "Toast in a realtime call when what was said could not be saved."
   },
+  "voiceCallAnsweredByVoice": "Answered by the voice. {model} wasn't asked.",
+  "@voiceCallAnsweredByVoice": {
+    "description": "Quiet line under the caption of a realtime call, when the voice answered by itself and passed nothing on to the chat's model.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Kestrel 8B"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · spoken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",

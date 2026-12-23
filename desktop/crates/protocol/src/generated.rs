@@ -4018,6 +4018,11 @@ pub struct CallState {
     /// voice's caption in a realtime one.
     #[serde(default)]
     pub reply: String,
+    /// In a realtime call, whether `reply` is the voice's own answer to what
+    /// the user said last: the chat's model was not asked, so nothing it says
+    /// was done was. False while the voice still speaks.
+    #[serde(default)]
+    pub answered_by_voice: bool,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4063,6 +4068,7 @@ impl Default for CallState {
             model_name: None,
             transcript: Default::default(),
             reply: Default::default(),
+            answered_by_voice: Default::default(),
             level: Default::default(),
             muted: Default::default(),
             can_pause: Default::default(),
@@ -32956,7 +32962,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
     0xd22d71c37945, // dto CallStart
-    0x88bdab61099d, // dto CallState
+    0x811b233ad7e3, // dto CallState
     0x6229e530c27d, // dto CancelledResult
     0xbea2af4c5207, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto

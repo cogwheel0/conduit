@@ -169,6 +169,7 @@
   "callReportWords": "CallReport",
   "callStart": "CallStart",
   "callStartNew": "CallStart",
+  "callStateAnsweredByVoice": "CallState",
   "callStateError": "CallState",
   "callStateIdle": "CallState",
   "callStateListening": "CallState",

@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "C'était difficile à comprendre. Veuillez répéter.",
   "voiceCallNoticeReplyIncomplete": "La réponse de la voix a été interrompue.",
   "voiceCallNoticeTranscriptNotSaved": "Une partie de l'appel n'a pas pu être enregistrée dans le chat.",
+  "voiceCallAnsweredByVoice": "Réponse de la voix. La question n'a pas été transmise à {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · à l'oral",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",

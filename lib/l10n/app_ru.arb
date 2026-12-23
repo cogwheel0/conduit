@@ -472,6 +472,14 @@
   "voiceCallNoticeTranscriptionFailed": "Не удалось разобрать. Повторите, пожалуйста.",
   "voiceCallNoticeReplyIncomplete": "Ответ голоса оборвался.",
   "voiceCallNoticeTranscriptNotSaved": "Часть звонка не удалось сохранить в чат.",
+  "voiceCallAnsweredByVoice": "Ответил голос. Вопрос не передавался {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · голосом",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",

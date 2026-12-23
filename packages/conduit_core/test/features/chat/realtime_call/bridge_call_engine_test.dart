@@ -340,6 +340,27 @@ void main() {
       },
     ]);
     check(audio.ended).deepEquals(['resp-1']);
+    check(engine.state.answeredByVoice).isFalse();
+  });
+
+  test('an answer of the voice\'s own is told until the next words', () async {
+    Future<void> answers(String n, String asked, {bool ends = true}) async {
+      say('item-$n', asked);
+      await _settle();
+      replyStarts('resp-$n', {'input_item_id': 'item-$n'});
+      speaks('resp-$n', 'speech-$n', "I've created the note.");
+      if (ends) await replyEnds('resp-$n');
+    }
+
+    await answers('1', 'Create a note');
+    check(engine.state.answeredByVoice).isTrue();
+    await answers('2', 'And one more', ends: false);
+    check(engine.state.answeredByVoice).isFalse();
+    // Talked over, it answered nothing.
+    say('item-3', 'Wait');
+    await _settle();
+    await replyEnds('resp-2');
+    check(engine.state.answeredByVoice).isFalse();
   });
 
   test('words that could not be made out are noticed, not answered', () async {
@@ -521,6 +542,24 @@ void main() {
     host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
     await _settle();
     check(host.exchanges.single.userText).equals('Thanks');
+  });
+
+  test('what the voice says while the chat works is not told as an answer of '
+      'its own, also afterwards', () async {
+    say('item-1', 'Plan my week');
+    await _settle();
+    replyStarts('resp-1', {'input_item_id': 'item-1'});
+    delegates('resp-1', 'fn-1');
+    await replyEnds('resp-1');
+    say('item-2', 'How is it going?');
+    await _settle();
+    replyStarts('resp-2', {'input_item_id': 'item-2'});
+    speaks('resp-2', 'speech-2', 'Still on it.');
+    await replyEnds('resp-2');
+    host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
+    await _settle();
+    check(engine.state.working).isFalse();
+    check(engine.state.answeredByVoice).isFalse();
   });
 
   test('small talk held behind an answer is saved after it at the end',

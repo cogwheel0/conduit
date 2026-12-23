@@ -8612,6 +8612,14 @@
   "voiceCallNoticeTranscriptionFailed": "Nie udało się tego zrozumieć. Powtórz, proszę.",
   "voiceCallNoticeReplyIncomplete": "Odpowiedź głosu została przerwana.",
   "voiceCallNoticeTranscriptNotSaved": "Części rozmowy nie udało się zapisać w czacie.",
+  "voiceCallAnsweredByVoice": "Odpowiedź głosu. Pytanie nie trafiło do {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · powiedziane",
   "@voiceReplySpokenLabel": {
     "placeholders": {

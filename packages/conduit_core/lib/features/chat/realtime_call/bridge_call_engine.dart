@@ -15,6 +15,7 @@ import 'realtime_call_ports.dart';
 import 'realtime_call_prompt.dart';
 import 'realtime_call_protocol.dart';
 import 'realtime_call_state.dart';
+import 'voice_own_answer.dart';
 
 const _maxAnswerCharacters = 100000;
 const _maxSnapshotMessages = 100;
@@ -103,6 +104,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
 
   final _calls = <String, _Turn>{};
   _Turn? _pending;
+
+  /// What the voice was last given to say.
+  var _lastAnswer = '';
 
   Future<void> _delegation = Future.value();
   Future<void> _writes = Future.value();
@@ -437,7 +441,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
       return;
     }
     _inputs[itemId] = _Input(itemId, text, spokenAt);
-    _update(_state.copyWith(userCaption: text));
+    _update(_state.copyWith(userCaption: text, ownReply: false));
     _enqueue(BridgeCommands.respondToInput(itemId));
   }
 
@@ -526,7 +530,9 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     await _writes;
     if (_ended) return;
     _pending = turn;
-    _update(_state.copyWith(working: true, approval: false));
+    _update(
+      _state.copyWith(working: true, approval: false, ownReply: false),
+    );
     final handle = await _host.delegate(
       input.text,
       userVoice: _userVoice(input),
@@ -594,6 +600,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     bool speak = true,
   }) {
     turn.finished = true;
+    _lastAnswer = answer;
     unawaited(turn.subscription?.cancel());
     _send(
       BridgeCommands.result(
@@ -679,6 +686,15 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     final input = _inputs[response.inputId];
     if (input == null || input.persisted || speech.isEmpty) return;
     input.persisted = true;
+    if ((_pending?.finished ?? true) &&
+        !_interrupted.contains(response.id) &&
+        voiceAnsweredAlone(
+          asked: input.text,
+          reply: speech.map((entry) => entry['transcript']).join('\n'),
+          lastAnswer: _lastAnswer,
+        )) {
+      _update(_state.copyWith(ownReply: true));
+    }
     _record(
       RealtimeVoiceExchange(
         userText: input.text,
@@ -873,6 +889,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     _update(
       _state.copyWith(
         phase: RealtimeCallPhase.ended,
+        ownReply: false,
         userSpeaking: false,
         assistantSpeaking: false,
         working: false,

@@ -585,6 +585,14 @@
   "voiceCallNoticeTranscriptionFailed": "잘 알아듣지 못했습니다. 다시 말씀해 주세요.",
   "voiceCallNoticeReplyIncomplete": "음성 답변이 중간에 끊겼습니다.",
   "voiceCallNoticeTranscriptNotSaved": "통화 일부를 채팅에 저장하지 못했습니다.",
+  "voiceCallAnsweredByVoice": "음성이 답했습니다. {model}에는 묻지 않았습니다.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · 음성",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",

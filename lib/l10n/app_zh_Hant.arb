@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "沒聽清楚，請再說一次。",
   "voiceCallNoticeReplyIncomplete": "語音回覆被中斷了。",
   "voiceCallNoticeTranscriptNotSaved": "部分通話內容無法儲存到聊天中。",
+  "voiceCallAnsweredByVoice": "由語音回答，未詢問 {model}。",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · 語音",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",

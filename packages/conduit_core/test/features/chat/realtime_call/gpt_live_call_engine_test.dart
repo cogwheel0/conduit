@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/gpt_live_call_engine.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
@@ -514,6 +515,136 @@ void main() {
 
       check(failure).isA<RealtimeBridgeException>();
       check(engine.state.phase).equals(RealtimeCallPhase.ended);
+    });
+  });
+
+  // GPT-Live can answer without opening a delegation (#2115), and says so in
+  // no event of its own.
+  group('an answer of the voice\'s own', () {
+    const quiet = Duration(seconds: 3);
+    const note = 'Create a note about the shelf';
+
+    void live(void Function(FakeAsync async) body) => fakeAsync((async) {
+      media = _Media();
+      host = _Host();
+      engine = GptLiveCallEngine(
+        media: media,
+        host: host,
+        clock: () => clock.now(),
+        closeTimeout: const Duration(milliseconds: 20),
+        open: (_, _) async => 'v=0\r\nanswer\r\n',
+      );
+      unawaited(engine.connect());
+      async.flushMicrotasks();
+      media.receive({'type': 'session.started'});
+      async.flushMicrotasks();
+      body(async);
+      unawaited(engine.end());
+      async.elapse(const Duration(seconds: 1));
+      check(engine.state.answeredByVoice).isFalse();
+    });
+
+    void exchange(FakeAsync async, String asked, String reply) {
+      says(asked);
+      async.elapse(const Duration(seconds: 2));
+      voiceSays(reply);
+      async.elapse(quiet);
+    }
+
+    test('is told once both have been quiet for three seconds, until somebody '
+        'speaks', () {
+      live((async) {
+        says(note);
+        async.elapse(const Duration(seconds: 2));
+        voiceSays("I've created ");
+        voiceSays('the note.');
+        async.elapse(quiet - const Duration(milliseconds: 1));
+        check(engine.state.answeredByVoice).isFalse();
+        async.elapse(const Duration(milliseconds: 1));
+        check(engine.state.answeredByVoice).isTrue();
+        check(engine.state.assistantCaption).equals("I've created the note.");
+        check(host.requests).isEmpty();
+
+        says('Where is it?');
+        async.flushMicrotasks();
+        check(engine.state.answeredByVoice).isFalse();
+      });
+    });
+
+    test('is none when the voice passes the words on, however late', () {
+      for (final after in [const Duration(seconds: 1), quiet * 2]) {
+        live((async) {
+          says(note);
+          async.elapse(const Duration(seconds: 2));
+          voiceSays('On it.');
+          async.elapse(after);
+          check(engine.state.answeredByVoice).equals(after > quiet);
+          delegates('del-1');
+          async.flushMicrotasks();
+          check(engine.state.answeredByVoice).isFalse();
+          async.elapse(quiet);
+          host.turns.single.move(
+            DelegatedTurnState.completed,
+            answer: 'The note is ready.',
+          );
+          async.flushMicrotasks();
+          voiceSays('Your note is done.');
+          async.elapse(quiet);
+          check(engine.state.answeredByVoice).isFalse();
+        });
+      }
+    });
+
+    test('is none for what is said while a request runs, also once it is over',
+        () {
+      live((async) {
+        says(note);
+        delegates('del-1');
+        async.elapse(const Duration(seconds: 2));
+        exchange(async, 'How is it going?', 'Still on it.');
+        check(engine.state.answeredByVoice).isFalse();
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        async.flushMicrotasks();
+        voiceSays('Done.');
+        async.elapse(quiet);
+        check(engine.state.answeredByVoice).isFalse();
+
+        // What comes after it is asked anew.
+        exchange(async, 'Now one about the table', 'All set.');
+        check(engine.state.answeredByVoice).isTrue();
+      });
+    });
+
+    test('is none when it repeats the answer it was given, or is small talk',
+        () {
+      live((async) {
+        says('Plan my day');
+        delegates('del-1');
+        async.flushMicrotasks();
+        host.turns.single.move(
+          DelegatedTurnState.completed,
+          answer: '**Gym** at seven. Lunch at noon.',
+        );
+        async.elapse(const Duration(seconds: 2));
+        exchange(async, 'Say that again', 'Gym at seven.');
+        check(engine.state.answeredByVoice).isFalse();
+        exchange(async, 'Thanks', "You're welcome.");
+        check(engine.state.answeredByVoice).isFalse();
+      });
+    });
+
+    test('counts words close together as one request', () {
+      live((async) {
+        says(note);
+        async.elapse(const Duration(milliseconds: 500));
+        voiceSays("I've");
+        async.elapse(const Duration(milliseconds: 500));
+        says(' Thanks');
+        async.elapse(const Duration(milliseconds: 500));
+        voiceSays(' created it.');
+        async.elapse(quiet);
+        check(engine.state.answeredByVoice).isTrue();
+      });
     });
   });
 

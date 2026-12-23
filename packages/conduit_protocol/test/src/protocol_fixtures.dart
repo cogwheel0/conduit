@@ -5397,6 +5397,18 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     startedAtMs: 1767225600000,
     standardReason: CallStandardReason.standardChosen,
   ),
+  'callStateAnsweredByVoice': const CallState(
+    phase: CallPhase.listening,
+    call: 4,
+    mode: CallMode.realtime,
+    chatId: 'chat-harbour',
+    modelId: 'fake-model',
+    modelName: 'Kestrel 8B',
+    transcript: 'Is the harbour note there',
+    reply: 'Yes, it is.',
+    answeredByVoice: true,
+    canPause: true,
+  ),
   'callStateError': const CallState(
     phase: CallPhase.error,
     call: 3,

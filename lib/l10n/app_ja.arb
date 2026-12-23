@@ -1722,6 +1722,14 @@
   "voiceCallNoticeTranscriptionFailed": "うまく聞き取れませんでした。もう一度話してください。",
   "voiceCallNoticeReplyIncomplete": "音声の返答が途中で途切れました。",
   "voiceCallNoticeTranscriptNotSaved": "通話の一部をチャットに保存できませんでした。",
+  "voiceCallAnsweredByVoice": "音声が答えました。{model} には問い合わせていません。",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · 音声",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
