@@ -18,6 +18,7 @@ import 'package:conduit_core/services/settings_service.dart'
     show AppSettingsHostDefaults;
 import 'package:conduit_core/sync/outbox_drainer.dart'
     show outboxDrainGateProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:drift/drift.dart'
@@ -328,4 +329,14 @@ void holdAppChat(CoreRuntime runtime) {
     (_, _) {},
   );
   addTearDown(page.close);
+}
+
+/// Completes once [runtime] neither syncs nor drains its outbox. Each turn
+/// that ends asks for a sync, which drains too, a moment later: a send made
+/// while a drain runs returns before its own request has gone out, and one
+/// made after this only once it has.
+Future<void> syncAtRest(CoreRuntime runtime) async {
+  final engine = runtime.container.read(syncEngineProvider.notifier);
+  await engine.requestPull(reason: 'test');
+  await engine.drainerForTesting?.whenDrained;
 }
