@@ -4,8 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart' show clock;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
-import 'package:conduit_core/features/hermes/models/hermes_job.dart'
-    show kMaxHermesJobDeliverCharacters;
+import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/push/models/push_status.dart';
@@ -142,8 +141,7 @@ void main() {
       check(h.target(_hermes.scope).failure).equals(
         const PushFailure(PushFailureReason.deliveryFailed, detail: 'gone'),
       );
-      // At once: not even one look for the push.
-      check(clock.now()).equals(started);
+      check(clock.now()).equals(started); // Not even one look for the push.
     });
   });
 
