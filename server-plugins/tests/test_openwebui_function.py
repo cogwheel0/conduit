@@ -298,7 +298,9 @@ def _install(monkeypatch, world, real_aiohttp=False):
 
     def validate_url(url):
         world.validated.append(url)
-        if url.split("/")[2] in world.blocked_hosts:
+        host = url.split("/")[2]
+        # A name it can't resolve gets the same answer, unless local fetch is on.
+        if host in world.blocked_hosts or world.dns.get(host) == []:
             raise ValueError("Oops! The URL you provided is invalid.")
         return True
 
@@ -787,7 +789,7 @@ def test_a_failed_calendar_push_is_sent_again_and_then_given_up(world, fn, failu
     assert world.status("u1")[phone.sid]["err"] is None
 
 
-@pytest.mark.parametrize("begins, expected", [(105, 4), (100, 3), (15, 2), (0, 1), (-5, 1)])
+@pytest.mark.parametrize("begins, expected", [(105, 4), (100, 3), (65, 3), (15, 3)])
 def test_a_calendar_push_is_not_sent_again_once_the_event_has_begun(world, fn, begins, expected):
     phone = Device(events=["calendar"])
     world.subscribe("u1", phone)
@@ -795,6 +797,71 @@ def test_a_calendar_push_is_not_sent_again_once_the_event_has_begun(world, fn, b
     dispatch(fn, **alerted(start=in_seconds(begins)))
     assert made == REPEATS[:expected]
     assert world.clock == made[-1]  # Its result isn't kept back until the event begins.
+
+
+@pytest.mark.parametrize("begins", [0, -5])  # Open WebUI looks for alerts every few seconds.
+@pytest.mark.parametrize("failure, expected", [
+    (503, [0, 10, 40]),
+    (OSError("no route"), [0, 10, 40]),
+    (asyncio.TimeoutError(), [0, 10, 40]),
+    (429, [0, 1, 3, 7, 15, 23, 31, 39, 47, 55]),
+])
+def test_a_reminder_at_the_events_start_is_sent_again_for_a_minute(world, fn, begins, failure, expected):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    made = tries(world, phone, failure)
+    dispatch(fn, **alerted(start=in_seconds(begins)))
+    assert made == expected
+    assert world.clock <= 60
+
+
+def test_a_reminder_at_the_events_start_waits_a_minute_for_its_hosts_name(world, fn):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    world.dns["relay.example"] = []
+
+    async def run():
+        await handle(fn, **alerted(start=in_seconds(0)))
+        await asyncio.sleep(15)
+        del world.dns["relay.example"]
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert len(world.posts) == 1 and world.clock == 40
+
+
+def test_a_calendar_push_that_uses_up_a_trys_time_is_sent_again(world, fn):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    world.takes[phone.endpoint] = 100
+    # A post is recorded as it leaves, and cut off after a minute.
+    made = []
+    post = Session.post
+
+    def noted(self, *args, **kwargs):
+        made.append(round(world.clock))
+        return post(self, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Session, "post", noted)
+        dispatch(fn, **alerted(start=in_seconds(3600)), admin={"timeout_s": 60})
+        assert made == [0, 70, 160, 280, 460, 760]
+        assert world.status("u1")[phone.sid]["err"] == "timeout"
+
+        # One that is answered in time ends it.
+        made.clear()
+        began = round(world.clock)
+
+        async def run():
+            fn.valves = fn.Valves(timeout_s=60)
+            await handle(fn, **alerted(start=in_seconds(3600)))
+            await posts(world, 7)
+            world.takes.clear()
+            await fn._wait_idle()
+
+        asyncio.run(run())
+    assert [at - began for at in made] == [0, 70]
+    assert world.status("u1")[phone.sid]["err"] is None
 
 
 def test_a_repeated_calendar_push_is_cut_off_as_the_event_begins(world, fn):
@@ -806,9 +873,10 @@ def test_a_repeated_calendar_push_is_cut_off_as_the_event_begins(world, fn):
         return 503
 
     world.responses[phone.endpoint] = slow_from_now_on
-    dispatch(fn, **alerted(start=in_seconds(12)), admin={"timeout_s": 30})
-    assert len(world.posts) == 2 and 11 < world.clock <= 12
-    assert world.status("u1")[phone.sid]["err"] == "server_error"
+    dispatch(fn, **alerted(start=in_seconds(75)), admin={"timeout_s": 30})
+    # At 0, at 10 for 30 seconds, and at 70.
+    assert len(world.posts) == 3 and 74 < world.clock <= 75
+    assert world.status("u1")[phone.sid]["err"] == "timeout"
 
 
 @pytest.mark.parametrize("answer", [201, 400, 413, 410])
@@ -829,7 +897,12 @@ def test_only_calendar_pushes_are_sent_again_after_a_failure(world, fn):
     assert len(world.posts) == 2 and world.clock == 0
 
 
-def test_a_calendar_push_is_sent_again_once_the_endpoints_name_resolves(world, fn):
+@pytest.mark.parametrize("resolves_after, sent_at, address, public", [
+    (5, 10, "93.184.216.34", True), (15, 40, "93.184.216.34", True), (5, 10, "10.0.0.5", False),
+])
+def test_a_calendar_push_is_sent_again_once_the_endpoints_name_resolves(
+    world, fn, resolves_after, sent_at, address, public
+):
     # What a server that lost its network sees first.
     phone = Device(events=["calendar"])
     world.subscribe("u1", phone)
@@ -837,13 +910,17 @@ def test_a_calendar_push_is_sent_again_once_the_endpoints_name_resolves(world, f
 
     async def run():
         await handle(fn, **alerted(start=in_seconds(900)))
-        await asyncio.sleep(50)
+        await asyncio.sleep(resolves_after)
         assert world.posts == []
-        del world.dns["relay.example"]
+        world.dns["relay.example"] = [address]
         await fn._wait_idle()
 
     asyncio.run(run())
-    assert len(world.posts) == 1 and world.clock == 100
+    assert len(world.posts) == (1 if public else 0)
+    if public:
+        assert world.clock == sent_at
+    else:
+        assert world.status("u1")[phone.sid]["err"] == "blocked"
 
 
 def test_a_calendar_push_waiting_to_be_sent_again_holds_nothing_up(world, fn):
@@ -867,6 +944,31 @@ def test_a_calendar_push_waiting_to_be_sent_again_holds_nothing_up(world, fn):
     assert [phone.open(post)["k"] for post in world.posts_to(phone)] == ["calendar", "reply", "reply", "calendar"]
 
 
+def test_a_rate_limited_repeat_is_not_sent_again_once_the_event_has_begun(world, fn):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    made = tries(world, phone, 503, 503, 429)
+    dispatch(fn, **alerted(start=in_seconds(65)))
+    assert made == [0, 10, 40, 41, 43, 47, 55, 63]
+    assert world.status("u1")[phone.sid]["err"] == "rate_limited"
+
+
+def test_a_calendar_push_whose_host_does_not_resolve_ends_with_its_device(world, fn):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    world.dns["relay.example"] = []
+
+    async def run():
+        await handle(fn, **alerted(start=in_seconds(900)))
+        await asyncio.sleep(5)
+        world.subscribe("u1")
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert world.clock == 10 and world.posts == []
+    assert world.status("u1") == {}
+
+
 def test_a_repeated_calendar_push_that_is_rate_limited_is_given_up_after_a_minute(world, fn):
     phone = Device(events=["calendar"])
     world.subscribe("u1", phone)
@@ -876,9 +978,33 @@ def test_a_repeated_calendar_push_that_is_rate_limited_is_given_up_after_a_minut
     assert world.status("u1")[phone.sid]["err"] == "rate_limited"
 
 
+def test_a_calendar_push_being_sent_again_counts_as_one_until_it_ends(world, fn, plugin, monkeypatch):
+    monkeypatch.setattr(plugin, "MAX_SENDING_AGAIN", 1)
+    first, second, third = (Device(events=["calendar"]) for _ in range(3))
+    for user, device in (("u1", first), ("u2", second), ("u3", third)):
+        world.subscribe(user, device)
+        tries(world, device, 503, 201)
+
+    async def run():
+        fn.valves = fn.Valves(timeout_s=30)
+        await handle(fn, **alerted(start=in_seconds(900)))
+        await posts(world, 1)
+        await asyncio.sleep(1)
+        world.takes[first.endpoint] = 20
+        await asyncio.sleep(14)  # Its second try is out, from 10 to 30 seconds.
+        await handle(fn, **alerted(owner="u2", start=in_seconds(900)))
+        await fn._wait_idle()
+        # Once it has ended there is room again.
+        await handle(fn, **alerted(owner="u3", start=in_seconds(900)))
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert [len(world.posts_to(device)) for device in (first, second, third)] == [2, 1, 2]
+
+
 def test_calendar_pushes_to_send_again_leave_room_for_others(world, fn, plugin, monkeypatch):
     monkeypatch.setattr(plugin, "MAX_PENDING_JOBS", 4)
-    monkeypatch.setattr(plugin, "MAX_WAITING_AGAIN", 2, raising=False)
+    monkeypatch.setattr(plugin, "MAX_SENDING_AGAIN", 2)
     phone = Device(origin="any")
     phone.entry["events"] = ["calendar", "reply"]
     world.subscribe("u1", phone)
@@ -2202,6 +2328,50 @@ def test_only_the_test_a_device_asked_for_last_is_recorded(world, fn, older, rec
     assert len(world.posts) == 2
     status = world.status("u1")[phone.sid]
     assert (status["code"], status["nonce"]) == (recorded, "nonce-0002")
+
+
+@pytest.mark.parametrize("late", ["an older test", "a reply"])
+def test_nothing_replaces_why_a_test_removed_its_device(world, fn, late):
+    now = int(time.time())
+    phone = Device(origin="any", test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone)
+    first = asyncio.Event()
+
+    async def run():
+        world.gate = first
+        await handle(fn, **(valves_updated() if late == "an older test" else finished()))
+        await posts(world, 1)
+        phone.entry["test"] = {"nonce": "nonce-0002", "at": now}
+        world.subscribe("u1", phone)
+        world.gate = None
+        world.responses[phone.endpoint] = 410
+        await handle(fn, **valves_updated())
+        while len(fn._tasks) > 1:
+            await asyncio.sleep(0.1)
+        world.responses[phone.endpoint] = 503
+        first.set()
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert world.stored("u1") == [] and len(world.posts) == 2
+    status = world.status("u1")[phone.sid]
+    assert (status["err"], status["nonce"]) == ("gone", "nonce-0002")
+
+
+def test_a_device_registered_again_has_its_own_test_result(world, fn):
+    now = int(time.time())
+    phone = Device(test={"nonce": "nonce-0001", "at": now})
+    world.subscribe("u1", phone)
+    world.responses[phone.endpoint] = 410
+    dispatch(fn, **valves_updated())
+    assert world.status("u1")[phone.sid]["nonce"] == "nonce-0001"
+    for nonce, answer, err in (("nonce-0002", 410, "gone"), ("nonce-0003", 201, None)):
+        phone.entry["test"] = {"nonce": nonce, "at": now}
+        world.subscribe("u1", phone, status=world.status("u1"))
+        world.responses[phone.endpoint] = answer
+        dispatch(fn, **valves_updated())
+        status = world.status("u1")[phone.sid]
+        assert (status["err"], status["nonce"]) == (err, nonce)
 
 
 def test_a_test_held_back_as_its_device_went_says_so(world, fn):
