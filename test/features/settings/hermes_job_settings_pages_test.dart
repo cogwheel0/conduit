@@ -26,16 +26,20 @@ import '../push/push_test_support.dart';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('en'));
 
-HermesJob _job({String? status, String? error, String deliver = 'local'}) =>
-    HermesJob.fromJson({
-      'id': 'job-1',
-      'name': 'Morning digest',
-      'prompt': 'Summarize the overnight notes',
-      'schedule': '0 7 * * *',
-      'deliver': deliver,
-      if (status != null)
-        'latest_execution': {'id': 'exec-1', 'status': status, 'error': error},
-    })!;
+HermesJob _job({
+  String? status,
+  String? error,
+  String run = 'exec-1',
+  String deliver = 'local',
+}) => HermesJob.fromJson({
+  'id': 'job-1',
+  'name': 'Morning digest',
+  'prompt': 'Summarize the overnight notes',
+  'schedule': '0 7 * * *',
+  'deliver': deliver,
+  if (status != null)
+    'latest_execution': {'id': run, 'status': status, 'error': error},
+})!;
 
 final _options = HermesDeliveryOptions.build(
   targets: [
@@ -69,6 +73,9 @@ final class _Jobs extends HermesJobsController {
 
   List<HermesJob> jobs;
   final stops = <String>[];
+
+  /// The run each Stop was for, as the page showed it.
+  final stoppedRuns = <String?>[];
   int runCalls = 0;
 
   int refreshes = 0;
@@ -88,9 +95,13 @@ final class _Jobs extends HermesJobsController {
   Future<List<HermesJob>> build() async => jobs;
 
   @override
-  Future<HermesJobStopResult> stopRun(String id) {
+  Future<HermesJobStopResult> stopRun(String id, {String? run}) async {
     stops.add(id);
-    return onStop();
+    stoppedRuns.add(run);
+    final result = await onStop();
+    // As the controller does: what held the Stop back is what is shown.
+    if (result.endedBefore) state = AsyncData(jobs);
+    return result;
   }
 
   @override
@@ -394,6 +405,29 @@ void main() {
       await rig.frames();
 
       check(rig.notice).equals(_l10n.hermesJobFinishedBeforeStop);
+      rig.leave();
+    });
+
+    testWidgets('names the run shown, and shows the one live now when that '
+        'has ended', (tester) async {
+      final jobs = _Jobs([_job(status: 'running')]);
+      final rig = await _pump(tester, jobs);
+      jobs.jobs = [_job(run: 'exec-2', status: 'running')];
+      jobs.onStop = () async =>
+          const HermesJobStopResult(cancelled: false, endedBefore: true);
+
+      await rig.change(_stop);
+      await rig.frames();
+
+      check(jobs.stoppedRuns).deepEquals(['exec-1']);
+      check(rig.notice).equals(_l10n.hermesJobFinishedBeforeStop);
+      check(rig.listRow.subtitle!)
+        ..contains(_l10n.hermesJobRunning)
+        ..not((it) => it.contains(_l10n.hermesJobStopping));
+
+      await rig.change(_stop);
+      await rig.frames();
+      check(jobs.stoppedRuns).deepEquals(['exec-1', 'exec-2']);
       rig.leave();
     });
 

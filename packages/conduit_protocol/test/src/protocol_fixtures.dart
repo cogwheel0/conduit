@@ -2108,6 +2108,11 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'hermesJobToggle': const HermesJobToggle(id: 'j1', enabled: true),
   'hermesJobRef': const HermesJobRef(id: 'j1', connection: '0a1b2c3d:2'),
+  'hermesJobStop': const HermesJobStop(
+    id: 'j1',
+    run: 'exec-1',
+    connection: '0a1b2c3d:2',
+  ),
   'hermesSignInRequest': const HermesSignInRequest(connection: '0a1b2c3d:2'),
   'hermesSkillDto': const HermesSkillDto(
     name: 'review',
@@ -2438,6 +2443,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     lastDeliveryError: 'no home channel',
     catchUp: 'runOnce',
     running: true,
+    runId: 'exec-1',
     stopping: true,
     lastCancelReason: 'Stopped by the user',
   ),

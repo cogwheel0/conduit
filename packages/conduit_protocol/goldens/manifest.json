@@ -501,6 +501,7 @@
   "hermesJobEditDelivery": "HermesJobEdit",
   "hermesJobNotice": "HermesJobNotice",
   "hermesJobRef": "HermesJobRef",
+  "hermesJobStop": "HermesJobStop",
   "hermesJobToggle": "HermesJobToggle",
   "hermesJobs": "HermesJobs",
   "hermesJobsListFailed": "HermesJobs",

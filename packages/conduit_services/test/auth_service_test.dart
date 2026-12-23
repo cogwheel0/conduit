@@ -11,13 +11,17 @@ import 'package:conduit_core/auth/openwebui_two_step.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show kTailscaleNotConnectedMessage, kTailscaleNotInBuildMessage;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/tailscale_refusal_error.dart';
+import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -475,6 +479,36 @@ void main() {
     check((await auth.status()).isAuthenticated).isFalse();
   });
 
+  for (final (status, location) in [
+    (401, null),
+    (302, 'https://proxy.example/'),
+  ]) {
+    test('a proxy that answers a web sign-in with $status is told as a '
+        'refused sign-in, never as wrong credentials', () async {
+      final container = ProviderContainer(
+        overrides: [
+          authStateManagerProvider.overrideWith(() => manager = _Manager()),
+          activeServerProvider.overrideWith((ref) async => null),
+          reviewerModeProvider.overrideWithValue(false),
+          optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+          savedCredentialAuthApiFactoryProvider.overrideWithValue(
+            ({required serverConfig, required workerManager}) =>
+                _BehindProxy(status, location),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authStateManagerProvider.future);
+      await check(
+        AuthService(container).beginWebSignIn(const WebSignInStart()),
+      ).throws<RpcError>(
+        (e) => e
+          ..has((e) => e.code, 'code').equals(ConduitErrorCodes.signInFailed)
+          ..has((e) => e.args, 'args').deepEquals({'reason': 'refused'}),
+      );
+    });
+  }
+
   test('a code checked for the attempt still in charge signs in', () async {
     await signIn(OpenWebUiTwoStepKind.verify);
     final verifying = auth.twoStepVerify(const TwoStepCode(code: '123456'));
@@ -483,6 +517,60 @@ void main() {
     await verifying;
     check(manager.finished).deepEquals(<String>['fresh']);
   });
+}
+
+final class _Storage implements OptimizedStorageService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  @override
+  Future<String?> getEffectiveActiveServerId() async => 'a';
+
+  @override
+  Future<List<ServerConfig>> getServerConfigsStrict() async => const [
+    ServerConfig(id: 'a', name: 'A', url: 'https://a.example'),
+  ];
+
+  @override
+  Future<BackendConfig?> getLocalBackendConfig() async => null;
+}
+
+/// A client whose sign-in request the proxy turns away.
+final class _BehindProxy implements ApiService {
+  _BehindProxy(this.status, this.location);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+
+  final int status;
+  final String? location;
+
+  @override
+  Future<BackendConfig?> verifyAndGetConfig() async => null;
+
+  @override
+  Future<String> requestWebSignIn({
+    required String name,
+    required String redirectUri,
+    required String state,
+    required String codeChallenge,
+  }) async {
+    final request = RequestOptions(path: '/api/v1/auths/sessions/requests');
+    throw DioException.badResponse(
+      statusCode: status,
+      requestOptions: request,
+      response: Response<String>(
+        requestOptions: request,
+        statusCode: status,
+        headers: Headers.fromMap({
+          'location': [?location],
+        }),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {}
 }
 
 /// The core's manager, with each second step's answer held by the test.

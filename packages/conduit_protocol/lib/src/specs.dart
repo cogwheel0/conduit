@@ -2468,9 +2468,9 @@ abstract final class ConduitMethodSpecs {
     params: HermesJobRef.fromJson,
     result: HermesSessions.fromJson,
   );
-  static const hermesJobsStop = ConduitMethodSpec<HermesJobRef, HermesJobs>(
+  static const hermesJobsStop = ConduitMethodSpec<HermesJobStop, HermesJobs>(
     ConduitMethods.hermesJobsStop,
-    params: HermesJobRef.fromJson,
+    params: HermesJobStop.fromJson,
     result: HermesJobs.fromJson,
   );
   static const hermesJobsDelivery =

@@ -183,7 +183,7 @@
   "desktopHermesStatus": "Stato",
   "desktopHermesUnreachable": "Non raggiungibile",
   "desktopHermesRefresh": "Aggiorna",
-  "desktopHermesStatusFailed": "Impossibile leggere lo stato del server.",
+  "desktopServerStatusFailed": "Impossibile leggere lo stato del server.",
   "desktopHermesReviewSchedules": "Rivedi pianificazioni",
   "desktopHermesScheduledAgentsFooter": "Prompt che l’agente esegue secondo una pianificazione. Si trovano anche nella sezione Hermes della barra laterale.",
   "desktopHermesSkillsFooter": "Digita / in una chat di Hermes per usarne una.",

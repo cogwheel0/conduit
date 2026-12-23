@@ -133,7 +133,8 @@ void main() {
   ];
 
   /// [send] in [chatId] once an answer runs there elsewhere (and [shows]
-  /// has it on screen), the delete of its empty answers held while a window
+  /// has it on screen) and no drain runs, so that the server holds it before
+  /// it returns, the delete of its empty answers held while a window
   /// that comes then subscribes: returns what it was sent as and what that
   /// window heard.
   Future<(SendTurnAccepted, List<EventEnvelope>, Completer<void>)> held(
@@ -145,6 +146,7 @@ void main() {
     final chats = owui.chats;
     final elsewhere = chats.runElsewhere(chatId);
     await shows?.call();
+    await clock.during(syncAtRest(runtime));
     final deletes = chats.holdMessageDeletes = Completer<void>();
     final sending = clock.during(service.send(send));
     await clock.during(chats.messageDeleteAsked.future);

@@ -4,6 +4,8 @@ import 'package:clock/clock.dart';
 
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
+import 'package:conduit_core/models/openwebui_registry.dart'
+    show isCapturedSessionHeader;
 import 'package:conduit_core/models/server_config.dart';
 
 /// Open WebUI 0.14.2's sign-in for an app through a web view: SSO, a
@@ -294,12 +296,46 @@ const Set<String> openWebUiOwnCookieNames = {
 /// only a well-formed name and value (RFC 6265 token and cookie-octets).
 /// The window sets them for [server]'s own address only, where the app's
 /// client already sends them.
-Map<String, String> webSignInProxyCookies(ServerConfig server) {
+Map<String, String> webSignInProxyCookies(ServerConfig server) =>
+    _proxyCookiesIn(cookiesFromHeaders(server.customHeaders));
+
+/// What a new sign-in at the proxy that turned [server]'s request away left
+/// in the browser: [server] is the refusal's own
+/// ([OpenWebUiWebSignInException.server]), so the cookies go nowhere else.
+typedef OpenWebUiProxySignIn = ({
+  ServerConfig server,
+  Map<String, String> cookies,
+});
+
+/// [server] with [captured], what a new sign-in at its proxy left in the
+/// browser, in place of the whole session it kept: the window's store was
+/// empty before, and a proxy drops cookies too (oauth2-proxy reads a stale
+/// whole one before the chunks that replaced it). Only for a server whose
+/// proxy just turned a request away: a browser does not say who set a
+/// cookie, and an ordinary server's would make it look like one behind a
+/// proxy.
+ServerConfig withFreshProxyCookies(
+  ServerConfig server,
+  Map<String, String> captured,
+) {
+  final fresh = _proxyCookiesIn(captured);
+  if (fresh.isEmpty) return server;
+  return server.copyWith(
+    customHeaders: {
+      for (final entry in server.customHeaders.entries)
+        if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+      'Cookie': [
+        for (final entry in fresh.entries) '${entry.key}=${entry.value}',
+      ].join('; '),
+    },
+  );
+}
+
+Map<String, String> _proxyCookiesIn(Map<String, String> cookies) {
   final name = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
   final value = RegExp(r'^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$');
   return {
-    for (final MapEntry(key: n, value: v)
-        in cookiesFromHeaders(server.customHeaders).entries)
+    for (final MapEntry(key: n, value: v) in cookies.entries)
       if (!openWebUiOwnCookieNames.contains(n) &&
           name.hasMatch(n) &&
           value.hasMatch(v))
@@ -329,12 +365,25 @@ enum OpenWebUiWebSignInFailure {
 
   /// The server refused the code (expired, used, or not this request's).
   refused,
+
+  /// The sign-in proxy in front of the server turned the request away: the
+  /// account keeps no session for it, or one that has run out.
+  proxySignInRequired,
 }
 
 final class OpenWebUiWebSignInException implements Exception {
-  const OpenWebUiWebSignInException(this.failure);
+  const OpenWebUiWebSignInException(this.failure)
+    : server = null;
+
+  /// The proxy in front of [server] turned the request away.
+  const OpenWebUiWebSignInException.atProxy(ServerConfig this.server)
+    : failure = OpenWebUiWebSignInFailure.proxySignInRequired;
 
   final OpenWebUiWebSignInFailure failure;
+
+  /// The account at the address whose proxy turned it away, with
+  /// [OpenWebUiWebSignInFailure.proxySignInRequired] only.
+  final ServerConfig? server;
 
   @override
   String toString() => 'OpenWebUiWebSignInException(${failure.name})';
@@ -389,6 +438,11 @@ final class OpenWebUiWebSignInRequest {
   /// The account's server as the request was made to it: its code and
   /// verifier go to that account on that server only.
   ServerConfig? server;
+
+  /// [server] with the proxy cookies its host just captured, which this
+  /// sign-in goes through; null when there are none. The account gets them
+  /// only with the session, as it commits.
+  ServerConfig? through;
 
   /// Ended by another sign-in, a sign-out, the wipe or an account change.
   bool ended = false;
