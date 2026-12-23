@@ -1060,7 +1060,7 @@ def test_a_prompt_answered_while_its_push_waits_for_a_send_thread_pushes_nothing
     assert env.relay.requests == []
 
 
-@pytest.mark.parametrize("status", [0, 429, 500, 503])
+@pytest.mark.parametrize("status", [0, 408, 429, 500, 503])
 def test_a_waiting_push_that_failed_in_passing_is_sent_again(env, later, status):
     device = Device("wants", events=["waiting"])
     env.subscribe(device)

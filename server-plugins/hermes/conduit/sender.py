@@ -180,7 +180,7 @@ def post(sub: Dict[str, Any], push: Dict[str, Any]) -> Attempt:
         logger.info("conduit push: delivery attempt failed (%s)", type(error).__name__)
         return Attempt(sid, 0, 0.0)
     status = response.status_code
-    passing = status == 429 or status >= 500
+    passing = status in (408, 429) or status >= 500
     return Attempt(sid, status, retry_after(response) if passing else None)
 
 

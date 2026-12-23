@@ -149,7 +149,7 @@ to five seconds, and so is a watched reply while `state.db` can't be read. A
 of the plugin answer `{"ok": false, "error": "unknown_op"}`.
 
 From version 1.2.2, a waiting prompt whose push fails in passing (no answer, a
-429 or a server error) is sent again to that device until it is accepted, the
+408, a 429 or a server error) is sent again to that device until it is accepted, the
 prompt is answered or over, or 15 minutes have gone by since it opened. Each new
 try asks again whether the session is watched (or can't be read) and the device
 still wants this kind, so an `unwatch` between two tries does end them. What is
