@@ -151,6 +151,7 @@ public struct TranscriptWords {
     let limit = limit ?? 0
     switch reason {
     case "imagesNotTaken": return strings.fileRefusalImagesNotTaken
+    case "modelReadsNoImages": return strings.fileRefusalModelReadsNoImages
     case "pdfNotTaken": return strings.fileRefusalPdfNotTaken
     case "tooManyImages": return strings.fileRefusalTooManyImages(count: limit)
     case "tooManyFiles": return strings.fileRefusalTooManyFiles(count: limit)
@@ -164,6 +165,7 @@ public struct TranscriptWords {
     case "notUtf8": return strings.fileRefusalNotUtf8(name: name)
     case "fileLocked": return strings.fileRefusalFileLocked(name: name)
     case "tooMuchText": return strings.fileRefusalTooMuchText
+    case "tooMuchChatPdfText": return strings.fileRefusalTooMuchChatPdfText
     case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere
     case "notRegenerated": return strings.fileRefusalNotRegenerated
     default: return nil
@@ -261,9 +263,9 @@ public struct TranscriptWords {
     case "tetherInterrupted": return strings.tetherRelayInterrupted
     case "tetherUnavailable": return strings.tetherRelayUnavailable
     case "tetherBusy": return strings.tetherRelayBusy
-    case "attachedElsewhere": return strings.fileRefusalAttachedElsewhere
-    case "notRegenerated": return strings.fileRefusalNotRegenerated
     default:
+      // A file the message's model did not take.
+      if let refused = block.type.flatMap({ fileRefusal($0) }) { return refused }
       let text = block.error?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
       return text.isEmpty ? strings.errorMessage : text
     }

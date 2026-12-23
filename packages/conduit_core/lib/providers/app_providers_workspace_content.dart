@@ -614,6 +614,7 @@ class Folders extends _$Folders {
     }
     final db = ref.read(appDatabaseProvider);
     if (db == null) return;
+    db.foldersDao.noteDeletedHere(subtree);
     final locks = ref.read(chatLocksProvider);
     for (final folderId in subtree) {
       if (!sameAccount()) return;
