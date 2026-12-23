@@ -4,6 +4,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/sync/outbox_wake.dart' show OutboxRetryGate;
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_provenance.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sync_engine.dart';
@@ -120,6 +121,7 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     api: api,
     locks: ref.watch(libreChatChatLocksProvider),
     isOnline: () => ref.mounted && ref.read(isOnlineProvider),
+    retryGate: OutboxRetryGate(() => ref),
     isGenerating: (conversationId) =>
         ref.mounted &&
         ref.read(libreChatActiveGenerationsProvider).contains(conversationId),

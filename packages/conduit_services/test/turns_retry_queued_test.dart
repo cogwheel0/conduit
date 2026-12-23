@@ -369,9 +369,10 @@ void main() {
     );
     final idle = Completer<void>();
     void check() {
-      if (!idle.isCompleted &&
-          app.read(chatMessagesProvider).last.content == owui.chats.answer &&
-          !app.read(isChatStreamingProvider)) {
+      // Asked last: a read can tell the listeners, and so run this within.
+      if (app.read(chatMessagesProvider).last.content == owui.chats.answer &&
+          !app.read(isChatStreamingProvider) &&
+          !idle.isCompleted) {
         idle.complete();
       }
     }
