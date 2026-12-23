@@ -12,6 +12,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/chat_comparison.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -74,11 +77,52 @@ class _Api extends ApiService {
     await holdSettings?.future;
     return const {};
   }
+
+  /// While set, the list of the chat's running tasks is on its way.
+  Completer<void>? holdTasks;
+  int tasksAsked = 0;
+
+  @override
+  Future<List<String>> getTaskIdsByChat(String chatId) async {
+    tasksAsked += 1;
+    await holdTasks?.future;
+    return const [];
+  }
 }
 
 class _UnreadableTools extends SelectedToolIds {
   @override
   List<String> build() => throw StateError('the tools could not be read');
+}
+
+ChatMessage _message(String id, String role, String content) => ChatMessage(
+  id: id,
+  role: role,
+  content: content,
+  timestamp: DateTime(2026),
+);
+
+/// The page over [api], where a send gives up once its settings are read.
+ProviderContainer _regenerating(AppDatabase db, _Api api) {
+  final container = ProviderContainer(
+    overrides: [
+      ...openWebUiStorageOpenOverrides(database: db),
+      isAuthenticatedProvider2.overrideWithValue(true),
+      reviewerModeProvider.overrideWithValue(false),
+      currentUserProvider2.overrideWithValue(
+        const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
+      ),
+      apiServiceProvider.overrideWithValue(api),
+      socketServiceProvider.overrideWithValue(null),
+      selectedModelProvider.overrideWithValue(
+        const Model(id: 'model-0', name: 'Model 0'),
+      ),
+      selectedToolIdsProvider.overrideWith(_UnreadableTools.new),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.listen(chatMessagesProvider, (_, _) {});
+  return container;
 }
 
 // The page takes newer messages from the store, which the open chat's own
@@ -196,6 +240,73 @@ void main() {
     });
   }
 
+  // The tasks are asked for when the chat opens, and the list comes while the
+  // regeneration prepares: it finishes the earlier answer, which must not
+  // pass for the page having moved on.
+  for (final (name, later) in [
+    ('the chat ends in an answer', <ChatMessage>[]),
+    ('it ends in a question', [_message('m4', 'user', 'Rook?')]),
+  ]) {
+    test('a regeneration that gives up shows its answer again when an earlier '
+        'one is found finished meanwhile, and $name', () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final api = _Api()
+        ..holdSettings = Completer<void>()
+        ..holdTasks = Completer<void>();
+      final container = _regenerating(db, api);
+      final chat = container.read(activeConversationProvider.notifier);
+      chat.set(
+        withChatStorageProvenance(
+          Conversation(
+            id: 'c1',
+            title: 'Birds',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+            messages: [
+              _message('m0', 'user', 'Robin?'),
+              _message('m1', 'assistant', 'rob').copyWith(
+                metadata: const {
+                  kMessageUnfinishedAnswersMetadataKey: ['m1'],
+                },
+              ),
+              _message('m2', 'user', 'Wren?'),
+              _message('m3', 'assistant', 'wren'),
+              ...later,
+            ],
+          ),
+          ChatStorageKind.openWebUi,
+        ),
+      );
+      await pumpEventQueue();
+      check(api.tasksAsked).equals(1);
+      final before = container.read(chatMessagesProvider);
+
+      final regenerating = regenerateHistoricalMessageById(container, 'm3');
+      await pumpEventQueue();
+      check(container.read(chatMessagesProvider).last.metadata)
+          .isNotNull()['archivedVariant']
+          .equals(true);
+      api.holdTasks!.complete();
+      await pumpEventQueue();
+      api.holdSettings!.complete();
+      await check(regenerating).throws<Object>();
+      check(container.read(chatMessagesProvider)).deepEquals(before);
+
+      // The next change of the chat finishes the earlier answer.
+      chat.set(
+        container
+            .read(activeConversationProvider)!
+            .copyWith(lastReadAt: DateTime(2026)),
+      );
+      await pumpEventQueue();
+      final after = container.read(chatMessagesProvider);
+      check(after.map((message) => message.content))
+          .deepEquals(before.map((message) => message.content));
+      check(after[1].metadata?[kMessageUnfinishedAnswersMetadataKey]).isNull();
+    });
+  }
+
   // Held off while the answer it would bring back is being replaced.
   test('a newer list that comes while a regeneration prepares is taken with '
       'the next change once that fails', () async {
@@ -203,24 +314,7 @@ void main() {
     addTearDown(db.close);
     await db.chatsDao.mergeServerChat(server: _copy(10, ['Robin?', 'robin']));
     final api = _Api()..holdSettings = Completer<void>();
-    final container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(database: db),
-        isAuthenticatedProvider2.overrideWithValue(true),
-        reviewerModeProvider.overrideWithValue(false),
-        currentUserProvider2.overrideWithValue(
-          const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
-        ),
-        apiServiceProvider.overrideWithValue(api),
-        socketServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWithValue(
-          const Model(id: 'model-0', name: 'Model 0'),
-        ),
-        selectedToolIdsProvider.overrideWith(_UnreadableTools.new),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.listen(chatMessagesProvider, (_, _) {});
+    final container = _regenerating(db, api);
     final chat = container.read(activeConversationProvider.notifier);
     String answer() => container.read(chatMessagesProvider).last.content;
     chat.set(

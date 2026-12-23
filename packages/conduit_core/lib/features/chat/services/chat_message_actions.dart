@@ -381,16 +381,18 @@ Future<bool> resendEditedUserMessage(
     recoverFailedChatSend(ref, error, pendingSend);
     // Nothing was sent, and nothing else has changed the page since: the
     // message and what followed it are shown again.
-    if (pendingSend == null &&
-        cut != null &&
-        !closed() &&
-        isSameStoredConversation(
-          openChat,
-          ref.read(activeConversationProvider) as Conversation?,
-        ) &&
-        identical(ref.read(chatMessagesProvider), cut)) {
-      (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
-          .setMessages(messages);
+    if (pendingSend == null && cut != null && !closed()) {
+      final current = ref.read(activeConversationProvider) as Conversation?;
+      if ((isSameStoredConversation(openChat, current) ||
+              isActiveConversationInPlaceRemap(
+                ref,
+                openChat?.id,
+                current?.id,
+              )) &&
+          identical(ref.read(chatMessagesProvider), cut)) {
+        (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+            .setMessages(messages);
+      }
     }
     rethrow;
   }

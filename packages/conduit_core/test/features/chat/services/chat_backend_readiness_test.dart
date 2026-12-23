@@ -87,9 +87,15 @@ final class _Hermes extends HermesConfigController {
   /// Its connection is being changed: nothing new is admitted on it.
   bool changing = false;
 
+  /// Runs as a turn finds its connection being changed.
+  void Function()? onRefused;
+
   @override
-  int? captureSessionActionAdmission() =>
-      changing ? null : super.captureSessionActionAdmission();
+  int? captureSessionActionAdmission() {
+    if (!changing) return super.captureSessionActionAdmission();
+    onRefused?.call();
+    return null;
+  }
 
   _Hermes(this.config, {this.hydration});
 
@@ -1017,41 +1023,54 @@ void main() {
     });
 
     // Its send ends without an error, as the replays above do.
-    test('an edit in a chat Hermes only answers in, that gives up as well, '
-        'shows the chat as it was, and says so', () async {
-      final (:container, :hydration) = loading();
-      container
-          .read(activeConversationProvider.notifier)
-          .set(
-            withChatStorageProvenance(
-              Conversation(
-                id: 'chat-mixed',
-                title: 'Week',
-                createdAt: DateTime.utc(2026, 11, 2),
-                updatedAt: DateTime.utc(2026, 11, 2),
-                messages: [question, answer],
-              ),
-              ChatStorageKind.openWebUi,
+    for (final (name, id) in [
+      ('', 'chat-mixed'),
+      (', also when the chat gets its server id meanwhile', 'local:mixed'),
+    ]) {
+      test('an edit in a chat Hermes only answers in, that gives up as well, '
+          'shows the chat as it was, and says so$name', () async {
+        final (:container, :hydration) = loading();
+        final open = container.read(activeConversationProvider.notifier);
+        open.set(
+          withChatStorageProvenance(
+            Conversation(
+              id: id,
+              title: 'Week',
+              createdAt: DateTime.utc(2026, 11, 2),
+              updatedAt: DateTime.utc(2026, 11, 2),
+              messages: [question, answer],
             ),
-          );
-      container.read(chatMessagesProvider.notifier).setMessages([
-        question,
-        answer,
-      ]);
-      (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
-          true;
-      hydration.complete();
+            ChatStorageKind.openWebUi,
+          ),
+        );
+        container.read(chatMessagesProvider.notifier).setMessages([
+          question,
+          answer,
+        ]);
+        final atRefusal = <List<ChatMessage>>[];
+        container.read(hermesConfigProvider.notifier) as _Hermes
+          ..changing = true
+          ..onRefused = () {
+            atRefusal.add(container.read(chatMessagesProvider));
+            open.remapIdInPlace(fromId: 'local:mixed', toId: 'chat-mixed');
+          };
+        hydration.complete();
 
-      await check(
-        resendEditedUserMessage(
-          container,
-          messageId: 'q1',
-          newText: 'Plan the month',
-        ),
-      ).throws<StateError>();
-      check(container.read(chatMessagesProvider))
-          .deepEquals([question, answer]);
-    });
+        await check(
+          resendEditedUserMessage(
+            container,
+            messageId: 'q1',
+            newText: 'Plan the month',
+          ),
+        ).throws<StateError>();
+        // The id changed once the edit had cut the chat.
+        check(atRefusal.single).isEmpty();
+        check(container.read(activeConversationProvider)?.id)
+            .equals('chat-mixed');
+        check(container.read(chatMessagesProvider))
+            .deepEquals([question, answer]);
+      });
+    }
 
     test('an edit leaves the other chat alone', () async {
       final (:container, :hydration) = loading();
