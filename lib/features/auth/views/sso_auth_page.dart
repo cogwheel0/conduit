@@ -31,6 +31,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import '../../../shared/widgets/connection_components.dart';
 import '../utils/sign_in_attempts.dart';
 import '../utils/sign_in_failure_messages.dart';
+import '../utils/web_view_load_failure.dart';
 
 /// Whether an SSO page is allowed to expose cookies or localStorage tokens.
 @visibleForTesting
@@ -724,11 +725,11 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       },
     );
 
-    // Only show error for main frame failures
-    if (mounted && _showing && (request.isForMainFrame ?? false)) {
-      _cancelPendingSessionReset();
-      _fail(AppLocalizations.of(context)!.pleaseCheckConnection);
-    }
+    if (!mounted || !_showing || !webViewLoadFailed(request, error)) return;
+    // The page a refresh is about to replace, while the store is cleared.
+    if (_sessionResetInProgress && _expectedReplacementLoadUrl == null) return;
+    _cancelPendingSessionReset();
+    _fail(AppLocalizations.of(context)!.pleaseCheckConnection);
   }
 
   Future<NavigationActionPolicy?> _onNavigationRequest(

@@ -322,7 +322,7 @@ class SecureCredentialStorage {
 
   Future<void> deleteServerToken(String serverId) async {
     try {
-      await _secureStorage.delete(key: _serverTokenKey(serverId));
+      await _deleteSignIn(_serverTokenKey(serverId));
     } catch (e) {
       DebugLogger.error(
         'delete-server-token-failed',
@@ -399,17 +399,27 @@ class SecureCredentialStorage {
       _readSignIn(_serverCredentialsKey(serverId));
 
   Future<void> deleteServerCredentials(String serverId) =>
-      _secureStorage.delete(key: _serverCredentialsKey(serverId));
+      _deleteSignIn(_serverCredentialsKey(serverId));
 
   Future<void> deleteAllServerCredentials() =>
       _deleteAllWithPrefix(_serverCredentialsPrefix);
+
+  /// Deletes [key]'s sign-in. A refusal is none when nothing is left there,
+  /// one emptied ([_deleteOrEmpty]) included.
+  Future<void> _deleteSignIn(String key) async {
+    try {
+      await _secureStorage.delete(key: key);
+    } catch (_) {
+      if (await _readSignIn(key) != null) rethrow;
+    }
+  }
 
   /// Deletes [key]'s sign-in, or, refused, empties it: an account signed out
   /// must not come back with what the device kept. Throws the refusal when
   /// neither worked.
   Future<void> _deleteOrEmpty(String key) async {
     try {
-      await _secureStorage.delete(key: key);
+      await _deleteSignIn(key);
     } catch (error, stackTrace) {
       try {
         await _secureStorage.write(key: key, value: '');
@@ -556,7 +566,7 @@ class SecureCredentialStorage {
   Future<void> deleteBrowserSignInSession(String accountId) async {
     final key = _browserSignInSessionKey(accountId);
     if (key == null) return;
-    await _secureStorage.delete(key: key);
+    await _deleteSignIn(key);
   }
 
   /// Every stored browser sign-in session, by account id.

@@ -420,11 +420,14 @@ void main() {
         await device.restart();
         final next = await device.start(openWebUi: proxy);
         check(next.current.user?.id).equals('user-a');
-        await next.auth
-            .switchToAccount('b')
-            .then<Object?>((it) => it, onError: (Object error) => error);
+        check(await next.auth.switchToAccount('b')).isFalse();
         await next.settled();
         check(next.current.isAuthenticated).isFalse();
+        // Nor is it in the way of anything done with the accounts later.
+        await next.auth.switchToAccount('a');
+        check((await next.settled()).user?.id).equals('user-a');
+        await next.auth.logout();
+        check(device.markerSet).isFalse();
         check((await device.secure.readAll()).values).not(
           (it) => it.any(
             (it) => it

@@ -272,9 +272,14 @@ void main() {
       check(await credentials.getBrowserSignInSession('a')).isNull();
       check(await credentials.vaultedServerIds()).isEmpty();
       check(await credentials.browserSignInSessions()).isEmpty();
+      // Nothing is left there for a later delete to fail on.
+      await credentials.deleteServerToken('a');
+      await credentials.deleteServerCredentials('a');
+      await credentials.deleteBrowserSignInSession('a');
 
       await credentials.saveServerToken('a', 'again');
       check(await credentials.getServerToken('a')).equals('again');
+      await check(credentials.deleteServerToken('a')).throws<StateError>();
       refusing.writes = false;
       await check(credentials.deleteAllServerTokens()).throws<StateError>();
     });

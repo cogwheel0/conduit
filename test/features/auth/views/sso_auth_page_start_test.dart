@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/views/sso_auth_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
+import 'package:conduit/shared/widgets/connection_components.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -162,6 +163,85 @@ void main() {
     expect(find.byType(InAppWebView), findsOneWidget);
     await signIn(tester, rig);
     check(actions.askedFor).length.equals(2);
+  });
+
+  // A page that gives way to another, or to a rule, has not failed. iOS tells
+  // the last one by WebKit's own code, which the plugin only writes down.
+  for (final (what, error) in [
+    (
+      'cancelled',
+      WebResourceError(type: WebResourceErrorType.CANCELLED, description: ''),
+    ),
+    (
+      'interrupted',
+      WebResourceError(
+        type: WebResourceErrorType.FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE,
+        description: '',
+      ),
+    ),
+    (
+      "interrupted, in WebKit's words",
+      WebResourceError(
+        type: WebResourceErrorType.UNKNOWN,
+        description: 'domain=WebKitErrorDomain, code=102, Interrupted',
+      ),
+    ),
+  ]) {
+    testWidgets('a load $what leaves the window, and its token is read', (
+      tester,
+    ) async {
+      final (rig, actions) = await open(tester, left: opened);
+      await wait(tester);
+      rig.view!.onReceivedError!(
+        InAppWebViewController.fromPlatform(platform: _Window()),
+        WebResourceRequest(url: WebUri(opened.url), isForMainFrame: true),
+        error,
+      );
+      await wait(tester, 2);
+      expect(find.byType(InAppWebView), findsOneWidget);
+      await signIn(tester, rig);
+      check(actions.askedFor).length.equals(1);
+    });
+  }
+
+  testWidgets('an error of the page a refresh replaces does not end the '
+      'window, one of the new page does, and Retry works', (tester) async {
+    final (rig, actions) = await open(tester, left: opened);
+    await wait(tester);
+    final page = _Window();
+    final window = InAppWebViewController.fromPlatform(platform: page);
+    rig.view!.onWebViewCreated!(window);
+    await wait(tester, 1);
+    void fails() => rig.view!.onReceivedError!(
+      window,
+      WebResourceRequest(url: WebUri(opened.url), isForMainFrame: true),
+      WebResourceError(type: WebResourceErrorType.HOST_LOOKUP, description: ''),
+    );
+
+    final held = Completer<void>();
+    // The rig waits for the store as the test ends, however it ends.
+    addTearDown(() => held.isCompleted ? null : held.complete());
+    rig.storeHeld = held.future;
+    tester
+        .widget<ConnectionWebAuthScaffold>(
+          find.byType(ConnectionWebAuthScaffold),
+        )
+        .onRefresh!();
+    await wait(tester, 1);
+    fails();
+    await wait(tester, 1);
+    expect(find.byType(InAppWebView), findsOneWidget);
+    held.complete();
+    rig.storeHeld = null;
+    await wait(tester, 2);
+
+    // Now the new page's own, before it even started.
+    fails();
+    await wait(tester, 1);
+    await tester.tap(find.text('Retry'));
+    await wait(tester);
+    await signIn(tester, rig);
+    check(actions.askedFor).length.equals(1);
   });
 
   testWidgets('a late word from the window that failed does not show it again', (

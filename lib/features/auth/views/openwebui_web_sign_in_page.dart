@@ -20,6 +20,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../utils/sign_in_attempts.dart';
+import '../utils/web_view_load_failure.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import 'proxy_auth_page.dart';
 
@@ -480,10 +481,7 @@ class _OpenWebUiWebSignInPageState
             );
             if (!_isCurrent(started) || _finishing) return;
             // A navigation this page cancelled itself is reported too.
-            if (error.type == WebResourceErrorType.CANCELLED ||
-                error.type ==
-                    WebResourceErrorType
-                        .FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE) {
+            if (!webViewLoadFailed(request, error)) {
               setState(() => _loading = false);
               return;
             }
