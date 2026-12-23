@@ -48,18 +48,53 @@ extension _ChatsServiceOnServer on ChatsService {
   }
 
   /// [changeOpenWebUiChatOnServer], with its refusals as the windows read
-  /// them. [before] ends the log line of one refused.
+  /// them. [before] ends the log line of one refused; [store] writes what the
+  /// server took to the account's database.
   Future<({String id, T answer})> _onServer<T>(
     String id,
     String before,
     Future<T> Function(ApiService api, String id) change, {
-    Future<void> Function(AppDatabase database, String id)? taken,
+    Future<void> Function(AppDatabase database, String id)? store,
   }) async {
+    if (ChatsService._isDirectLocal(id)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.unsupported,
+        debugMessage: 'a chat kept on this device is not on the server',
+      );
+    }
     _refuseSignedOut();
     return _asSession(
       before,
-      () => changeOpenWebUiChatOnServer(_container, id, change, taken: taken),
+      () => changeOpenWebUiChatOnServer(
+        _container,
+        id,
+        change,
+        store: store == null ? null : (database, id, _) => store(database, id),
+      ),
     );
+  }
+
+  /// Pins Open WebUI chat [id], or unpins it, and gives the id it went by.
+  /// The pin a queued update would put back (after a folder move cleared it)
+  /// is the one the server took last, so one that cannot be stored here is not
+  /// done.
+  Future<String> _pinOnServer(String id, bool pinned) async {
+    Object? notStored;
+    final sent = await _onServer(
+      id,
+      'the chat was pinned',
+      (api, id) => api.pinConversation(id, pinned),
+      store: (database, id) async {
+        try {
+          await database.chatsDao.updateEnvelope(id, pinned: Value(pinned));
+        } catch (error) {
+          notStored = error;
+          rethrow;
+        }
+      },
+    );
+    if (notStored case final error?) throw error;
+    return sent.id;
   }
 
   /// Makes [change] to the tags of Open WebUI chat [id], which answers with

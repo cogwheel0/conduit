@@ -74,8 +74,8 @@ import 'package:conduit_core/models/chat_handoff.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show
         OpenWebUiAccountChangedException,
-        openWebUiAccountGone,
-        sendInOpenWebUiSession;
+        OpenWebUiAccountHold,
+        openWebUiAccountGone;
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';

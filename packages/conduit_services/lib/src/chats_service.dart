@@ -1436,15 +1436,7 @@ final class ChatsService {
       await pinConversation(_container, _libreChatScoped(id), value);
     } else {
       final session = _container.read(openWebUiAuthSessionEpochProvider);
-      final (id: sentAs, answer: _) = await _onServer(
-        id,
-        'the chat was pinned',
-        (api, id) => api.pinConversation(id, value),
-        // The pin a queued update would put back (after a folder move
-        // cleared it) is the one the server took last.
-        taken: (database, id) =>
-            database.chatsDao.updateEnvelope(id, pinned: Value(value)),
-      );
+      final sentAs = await _pinOnServer(id, value);
       _onOpenChat(
         id,
         sentAs,
@@ -1480,6 +1472,8 @@ final class ChatsService {
         id,
         'the chat was archived',
         (api, id) => api.archiveConversation(id, value),
+        store: (database, id) =>
+            database.chatsDao.updateEnvelope(id, archived: Value(value)),
       );
       return sentAs = sent.id;
     });
@@ -2833,7 +2827,11 @@ final class ChatsService {
   /// Deletes a folder and its subfolders; their chats stay unfiled.
   Future<ChatList> deleteFolder(String folderId) async {
     final account = await _connectedAccount('the folder was deleted');
-    await _folderAction((folders) => folders.deleteFolder(folderId));
+    await _folderAction((folders) {
+      // In the turn the core takes the account in charge.
+      account.require('deleting the folder');
+      return folders.deleteFolder(folderId);
+    });
     account.require('listing the chats kept after folder deletion');
     // Drift may not have published the transaction to the live list yet.
     _recentSearch.forget();

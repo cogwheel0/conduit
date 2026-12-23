@@ -4,10 +4,12 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -39,7 +41,12 @@ final class _Api extends ApiService {
       sent.add('archive $id');
 
   @override
-  Future<void> deleteConversation(String id) async => sent.add('delete $id');
+  Future<void> deleteConversation(String id) async {
+    sent.add('delete $id');
+    whileDeleting?.call();
+  }
+
+  void Function()? whileDeleting;
 
   @override
   Future<void> pinConversation(String id, bool pinned) async =>
@@ -123,6 +130,18 @@ final class _Engine extends SyncEngine {
   Future<PullResult?> requestPull({required String reason}) async => null;
 }
 
+/// The folders, whose reading a test can hold.
+final class _HeldFolders extends Folders {
+  static Completer<void>? held;
+
+  @override
+  Future<List<Folder>> build() async {
+    final listed = super.build();
+    await held?.future;
+    return listed;
+  }
+}
+
 void main() {
   late AppDatabase db;
   late _Api asked;
@@ -130,6 +149,7 @@ void main() {
   late _Api? client;
   late Object session;
   late Completer<ServerConfig?> configRead;
+  late AppDatabase Function() openDatabase;
   late ProviderContainer container;
 
   setUp(() async {
@@ -142,6 +162,8 @@ void main() {
     client = asked;
     session = Object();
     configRead = Completer()..complete(_server);
+    openDatabase = () => db;
+    _HeldFolders.held = null;
     await db.foldersDao.replaceServerFolders([
       for (final (id, parent) in [('work', null), ('q3', 'work')])
         {
@@ -155,7 +177,8 @@ void main() {
     container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWith(
-          (ref) => ref.watch(apiServiceProvider) == null ? null : db,
+          (ref) =>
+              ref.watch(apiServiceProvider) == null ? null : openDatabase(),
         ),
         apiServiceProvider.overrideWith((ref) => client),
         activeServerProvider.overrideWith((ref) => configRead.future),
@@ -165,6 +188,7 @@ void main() {
         foldersAvailableProvider.overrideWith(
           (ref) => ref.watch(apiServiceProvider) != null,
         ),
+        foldersProvider.overrideWith(_HeldFolders.new),
         primarySyncProvider.overrideWithValue(_Sync()),
         syncEngineProvider.overrideWith(_Engine.new),
       ],
@@ -181,6 +205,11 @@ void main() {
     container.invalidate(apiServiceProvider);
   }
 
+  void changeAccount() {
+    session = Object();
+    container.invalidate(openWebUiAuthSessionEpochProvider);
+  }
+
   Folders folders() => container.read(foldersProvider.notifier);
 
   for (final (sent, change) in <(String, Future<Object?> Function())>[
@@ -192,35 +221,36 @@ void main() {
     ('delete folder work', () => folders().deleteFolder('work')),
   ]) {
     for (final accountChanges in [false, true]) {
-      test('$sent, asked for while the connection is made again, '
-          '${accountChanges ? 'is not sent as another account' : 'waits for it'}',
-          () async {
-        setClient(null);
-        configRead = Completer();
-        container.invalidate(activeServerProvider);
+      test(
+        '$sent, asked for while the connection is made again, '
+        '${accountChanges ? 'is not sent as another account' : 'waits for it'}',
+        () async {
+          setClient(null);
+          configRead = Completer();
+          container.invalidate(activeServerProvider);
 
-        Object? refused;
-        final changing = change().then<void>(
-          (_) {},
-          onError: (Object error) => refused = error,
-        );
-        await pumpEventQueue();
-        if (accountChanges) {
-          session = Object();
-          container.invalidate(openWebUiAuthSessionEpochProvider);
-        }
-        setClient(rebuilt);
-        configRead.complete(_server);
-        await changing;
+          Object? refused;
+          final changing = change().then<void>(
+            (_) {},
+            onError: (Object error) => refused = error,
+          );
+          await pumpEventQueue();
+          if (accountChanges) {
+            changeAccount();
+          }
+          setClient(rebuilt);
+          configRead.complete(_server);
+          await changing;
 
-        check(asked.sent).isEmpty();
-        check(rebuilt.sent).deepEquals([if (!accountChanges) sent]);
-        if (accountChanges) {
-          check(refused).isA<OpenWebUiAccountChangedException>();
-        } else {
-          check(refused).isNull();
-        }
-      });
+          check(asked.sent).isEmpty();
+          check(rebuilt.sent).deepEquals([if (!accountChanges) sent]);
+          if (accountChanges) {
+            check(refused).isA<OpenWebUiAccountChangedException>();
+          } else {
+            check(refused).isNull();
+          }
+        },
+      );
     }
   }
 
@@ -284,4 +314,201 @@ void main() {
       check(asked.sent).deepEquals(['$sent srv-new']);
     });
   }
+
+  for (final (sent, change) in <(String, Future<Object?> Function())>[
+    ('rename folder work', () => folders().renameFolder('work', 'Beds')),
+    ('move folder q3', () => folders().moveFolder('q3', null)),
+    ('delete folder work', () => folders().deleteFolder('work')),
+  ]) {
+    test('$sent is not sent as an account that took over while the folders '
+        'were read', () async {
+      final held = _HeldFolders.held = Completer<void>();
+      container.invalidate(foldersProvider);
+      final changing = check(change())
+          .throws<OpenWebUiAccountChangedException>();
+      await pumpEventQueue();
+      changeAccount();
+      held.complete();
+      await changing;
+
+      check(asked.sent).isEmpty();
+    });
+
+    test(
+      '$sent waits when the connection goes while the folders are read',
+      () async {
+        final held = _HeldFolders.held = Completer<void>();
+        container.invalidate(foldersProvider);
+        final changing = change();
+        await pumpEventQueue();
+        setClient(null);
+        configRead = Completer();
+        container.invalidate(activeServerProvider);
+        held.complete();
+        await pumpEventQueue();
+        setClient(rebuilt);
+        configRead.complete(_server);
+        await changing;
+
+        check(asked.sent).isEmpty();
+        check(rebuilt.sent).deepEquals([sent]);
+      },
+    );
+  }
+
+  test('a new folder is not listed by an account that took over while the '
+      'folders were read', () async {
+    final held = _HeldFolders.held = Completer<void>();
+    container.invalidate(foldersProvider);
+    final making = check(folders().createFolder('Seeds'))
+        .throws<OpenWebUiAccountChangedException>();
+    await pumpEventQueue();
+    check(asked.sent).deepEquals(['new folder Seeds']);
+    changeAccount();
+    held.complete();
+    await making;
+    await pumpEventQueue();
+
+    check(await db.foldersDao.getFolder('made')).isNull();
+    final listed = await container.read(foldersProvider.future);
+    check([for (final folder in listed) folder.id])
+        .not((it) => it.contains('made'));
+  });
+
+  test('nothing is done before a chat change for an account that took over '
+      'while it waited for the chat', () async {
+    final busy = Completer<void>();
+    final other = container
+        .read(chatLocksProvider)
+        .runExclusive('chat', () => busy.future);
+    var prepared = false;
+    final changing = check(
+      changeOpenWebUiChatOnServer(
+        container,
+        'chat',
+        (api, id) => api.deleteConversation(id),
+        before: (_) async => prepared = true,
+      ),
+    ).throws<OpenWebUiAccountChangedException>();
+    await pumpEventQueue();
+    changeAccount();
+    busy.complete();
+    await other;
+    await changing;
+
+    check(prepared).isFalse();
+    check(asked.sent).isEmpty();
+  });
+
+  for (final sameDatabase in [true, false]) {
+    test(
+      'an answer that comes after the account changed is '
+      '${sameDatabase ? 'not stored in a database the next one uses' : 'stored with its own chats'}',
+      () async {
+        final other = AppDatabase(NativeDatabase.memory());
+        addTearDown(other.close);
+        AppDatabase? storedIn;
+        var shown = false;
+        await changeOpenWebUiChatOnServer(
+          container,
+          'chat',
+          (api, id) async {
+            if (!sameDatabase) openDatabase = () => other;
+            container.invalidate(appDatabaseProvider);
+            changeAccount();
+          },
+          store: (database, _, _) async => storedIn = database,
+          show: (_, _) => shown = true,
+        );
+
+        check(storedIn).identicalTo(sameDatabase ? null : db);
+        check(shown).isFalse();
+      },
+    );
+  }
+
+  test(
+    'a change the server took stands when it cannot be stored here',
+    () async {
+      var shown = false;
+      final done = await changeOpenWebUiChatOnServer(
+        container,
+        'chat',
+        (api, id) async => 'taken',
+        store: (_, _, _) => throw StateError('the disk is full'),
+        show: (_, _) => shown = true,
+      );
+
+      check(done.answer).equals('taken');
+      check(shown).isTrue();
+    },
+  );
+
+  test('a chat is archived though the database here cannot open', () async {
+    openDatabase = () => throw StateError('cannot open');
+    container.invalidate(appDatabaseProvider);
+
+    await changeOpenWebUiChatOnServer(
+      container,
+      'chat',
+      (api, id) => api.archiveConversation(id, true),
+      store: (_, _, _) async => throw StateError('nowhere to store'),
+    );
+
+    check(asked.sent).deepEquals(['archive chat']);
+  });
+
+  for (final id in [
+    'direct-local:chat',
+    for (final storage in [
+      ChatStorageKind.directLocal,
+      ChatStorageKind.libreChat,
+    ])
+      ChatStorageIdentity(rawId: 'chat', storage: storage).scopedId,
+  ]) {
+    test('$id is never changed on the Open WebUI server', () async {
+      await check(
+        changeOpenWebUiChatOnServer(
+          container,
+          id,
+          (api, id) => api.deleteConversation(id),
+        ),
+      ).throws<StateError>();
+
+      check(asked.sent).isEmpty();
+    });
+  }
+
+  group('with the chat stored here', () {
+    Future<void> store() => db.chatsDao.upsertEnvelopeStub(
+      id: 'chat',
+      title: 'Chat',
+      createdAt: 1,
+      updatedAt: 1,
+    );
+
+    setUp(store);
+
+    test('an archive is stored though the chat is not listed', () async {
+      await archiveConversation(container, 'chat', true);
+
+      check((await db.chatsDao.getChat('chat'))!.archived).isTrue();
+    });
+
+    test('a delete leaves a chat of its id made since alone', () async {
+      // Next in the chat's lock, right behind the delete.
+      late final Future<void> madeAgain;
+      asked.whileDeleting = () => madeAgain = container
+          .read(chatLocksProvider)
+          .runExclusive('chat', () async {
+            check(await db.chatsDao.getChat('chat')).isNull();
+            await store();
+          });
+      await deleteConversation(container, 'chat');
+      await madeAgain;
+      await pumpEventQueue();
+
+      check(await db.chatsDao.getChat('chat')).isNotNull();
+    });
+  });
 }

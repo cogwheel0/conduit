@@ -52,56 +52,59 @@ void _requireNotOnDevice(String conversationId) {
   }
 }
 
-/// Makes [change], a change of Open WebUI chat [conversationId] on its server,
-/// and notes it, under the chat's lock: a pull that read the server before
-/// then writes nothing over the chat. Noted even when the request fails, which
-/// may be after the server took it.
+/// Makes [request], a change of Open WebUI chat [conversationId] on its
+/// server, under the chat's lock: what is stored follows the order the server
+/// took the changes in, and what writes the chat next shows its own. A pull
+/// that read the server before then writes nothing over the chat; that is
+/// noted even when the request fails, which may be after the server took it.
 ///
-/// It goes as the account that asked, by its auth session, through the client
-/// in use once the chat is free ([sendInOpenWebUiSession]), and waits for one
-/// that is on its way. [before] runs first, still under the lock; [taken] then
-/// writes what the server took to that account's database, which a lease keeps
-/// open through an account switch until it has.
+/// Everything after the first wait goes by the account that asked
+/// ([OpenWebUiAccountHold]). [before] runs once the chat is free, for that
+/// account only; [store] writes the answer to its database; [show] then shows
+/// it, while the account is in charge. A request that throws stores and shows
+/// nothing.
 ///
 /// Gives the server's answer and the id the chat went by.
 Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
   dynamic ref,
   String conversationId,
-  Future<T> Function(ApiService api, String rawId) change, {
+  Future<T> Function(ApiService api, String rawId) request, {
   Future<void> Function(String rawId)? before,
-  Future<void> Function(AppDatabase database, String rawId)? taken,
+  Future<void> Function(AppDatabase database, String rawId, T answer)? store,
+  void Function(String rawId, T answer)? show,
 }) async {
-  var rawId = ChatStorageIdentity.parse(conversationId).rawId;
-  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
-  if (_readProvider(ref, apiServiceProvider) == null) {
-    rawId = await untilOpenWebUiClientBack(ref, session, rawId);
-  }
-  final AppDatabase? database = _readProvider(ref, appDatabaseProvider);
-  final lease = database == null
-      ? null
-      : _readProvider(ref, databaseManagerProvider).tryAcquireLease(database);
-  try {
-    return await _inLockOfChat(
-      _readProvider(ref, chatLocksProvider),
-      database,
-      rawId,
-      (rawId) async {
-        await before?.call(rawId);
-        final answer = await sendInOpenWebUiSession(ref, session, (api) async {
-          try {
-            final answer = await change(api, rawId);
-            if (database != null) await taken?.call(database, rawId);
-            return answer;
-          } finally {
-            database?.chatsDao.noteEnvelopeChanged(rawId);
-          }
-        });
-        return (id: rawId, answer: answer);
-      },
-    );
-  } finally {
-    await lease?.release();
-  }
+  _requireNotLibreChat(conversationId);
+  _requireNotOnDevice(conversationId);
+  return OpenWebUiAccountHold.during(ref, (account) {
+    Future<({String id, T answer})> change(String rawId) async {
+      if (before != null) {
+        account.require();
+        await before(rawId);
+      }
+      final answer = await account.send((api) async {
+        try {
+          return await request(api, rawId);
+        } finally {
+          account.database?.chatsDao.noteEnvelopeChanged(rawId);
+        }
+      });
+      if (store != null) {
+        await account.store((database) => store(database, rawId, answer));
+      }
+      if (account.isCurrent) show?.call(rawId, answer);
+      return (id: rawId, answer: answer);
+    }
+
+    final rawId = ChatStorageIdentity.parse(conversationId).rawId;
+    final ChatLocks locks;
+    try {
+      locks = _readProvider(ref, chatLocksProvider);
+    } catch (_) {
+      // A database that cannot open leaves no locks either.
+      return change(rawId);
+    }
+    return _inLockOfChat(locks, account.database, rawId, change);
+  });
 }
 
 /// Runs [action] in the lock of the Open WebUI chat [rawId], with the id the
@@ -127,21 +130,11 @@ Future<T> _inLockOfChat<T>(
   }
 }
 
-/// Makes [request], a change of Open WebUI chat [conversationId] on its
-/// server, then stores its answer with [store] and shows it with [show], in
-/// the same turn of the chat's lock: what writes the chat next shows its own.
-/// A request that throws changes nothing here. The folders' listings are read
-/// again last, once [afterwards] has stored what else the change needs.
-///
-/// The answer is stored whether the chat list holds the chat or not, as no
-/// pull reads the chat again for a change that leaves its date alone, and
-/// under the chat's lock with the request, so what is stored follows the
-/// order the server took them in. It goes to the database of the account
-/// that asked, leased through a switch to another account, but not to one
-/// another session has taken over. Whose answer it is goes by the auth
-/// session, never the client: a new route or new proxy cookies rebuild the
-/// client within a session. The server's part comes first: a database that
-/// cannot open (which leaves no lock either) or be written is only logged.
+/// [changeOpenWebUiChatOnServer], with the answer shown by [show] in the chat
+/// list and on the open chat. The answer is stored whether the list holds the
+/// chat or not, as no pull reads the chat again for a change that leaves its
+/// date alone. The folders' listings are read again last, once [afterwards]
+/// has stored what else the change needs.
 Future<T> _changeOpenWebUiChat<T>(
   dynamic ref,
   String conversationId, {
@@ -150,89 +143,42 @@ Future<T> _changeOpenWebUiChat<T>(
   required Conversation Function(Conversation chat, T answer) show,
   Future<void> Function()? afterwards,
 }) async {
-  _requireNotLibreChat(conversationId);
-  _requireNotOnDevice(conversationId);
-  var rawId = ChatStorageIdentity.parse(conversationId).rawId;
   final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
-  if (_readProvider(ref, apiServiceProvider) == null) {
-    rawId = await untilOpenWebUiClientBack(ref, session, rawId);
-  }
   bool current() =>
       identical(session, _readProvider(ref, openWebUiAuthSessionEpochProvider));
-  void notStored(Object error, StackTrace stackTrace) => DebugLogger.error(
-    'server-change-not-stored',
-    scope: 'chat/providers',
-    error: error,
-    stackTrace: stackTrace,
-  );
-  AppDatabase? db;
-  DatabaseLifetimeLease? lease;
-  ChatLocks? locks;
-  try {
-    locks = _readProvider(ref, chatLocksProvider);
-    db = _readProvider(ref, appDatabaseProvider);
-    if (db != null) {
-      lease = _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
-    }
-  } catch (error, stackTrace) {
-    notStored(error, stackTrace);
-  }
-  bool inUse(AppDatabase database) {
-    try {
-      return identical(database, _readProvider(ref, appDatabaseProvider));
-    } catch (_) {
-      // The next account's, which could not open.
-      return false;
-    }
-  }
-
-  Future<T> change(String rawId) async {
-    // A chat of another store can have the same id.
-    final scopedId = ChatStorageIdentity(
-      rawId: rawId,
-      storage: ChatStorageKind.openWebUi,
-    ).scopedId;
-    final answer = await sendInOpenWebUiSession(
-      ref,
-      session,
-      (api) => request(api, rawId),
-    );
-    try {
-      if (db != null && (current() || !inUse(db))) {
-        await store(db, rawId, answer);
-      }
-    } catch (error, stackTrace) {
-      notStored(error, stackTrace);
-    }
-    if (!current()) return answer;
-    _readProvider(ref, conversationsProvider.notifier).updateConversation(
-      scopedId,
-      (conversation) => show(conversation, answer),
-      alreadyStored: true,
-    );
-    final active = _readProvider(ref, activeConversationProvider);
-    if (_activeConversationMatchesSelection(active, scopedId)) {
-      _readProvider(
-        ref,
-        activeConversationProvider.notifier,
-      ).set(show(active!, answer));
-    }
-    return answer;
-  }
-
   final T answer;
   try {
-    answer = locks == null
-        ? await change(rawId)
-        : await _inLockOfChat(locks, db, rawId, change);
+    (id: _, :answer) = await changeOpenWebUiChatOnServer<T>(
+      ref,
+      conversationId,
+      request,
+      store: store,
+      show: (rawId, answer) {
+        // A chat of another store can have the same id.
+        final scopedId = ChatStorageIdentity(
+          rawId: rawId,
+          storage: ChatStorageKind.openWebUi,
+        ).scopedId;
+        _readProvider(ref, conversationsProvider.notifier).updateConversation(
+          scopedId,
+          (conversation) => show(conversation, answer),
+          alreadyStored: true,
+        );
+        final active = _readProvider(ref, activeConversationProvider);
+        if (_activeConversationMatchesSelection(active, scopedId)) {
+          _readProvider(
+            ref,
+            activeConversationProvider.notifier,
+          ).set(show(active!, answer));
+        }
+      },
+    );
   } catch (error) {
     DebugLogger.log(
       'Error changing a chat on its server: $error',
       scope: 'chat/providers',
     );
     rethrow;
-  } finally {
-    await lease?.release();
   }
   if (current()) await afterwards?.call();
   if (!current()) return answer;

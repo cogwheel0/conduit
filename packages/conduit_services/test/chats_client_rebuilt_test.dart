@@ -415,8 +415,8 @@ void main() {
     }
   }
 
-  test('a pin the server took is stored though the session changed as it '
-      'did', () async {
+  test('a pin the server took is not stored for another session on the same '
+      'database', () async {
     await stored('srv-chat');
     asked.whileWriting = (_) {
       session = Object();
@@ -425,7 +425,7 @@ void main() {
 
     await chats.setPinned('srv-chat', value: true);
 
-    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isTrue);
+    expect((await db.chatsDao.getChat('srv-chat'))!.pinned, isFalse);
   });
 
   test('a pull that began before a pin whose answer was lost writes nothing '
@@ -475,6 +475,25 @@ void main() {
     ('delete', (id) => chats.delete(id)),
     ('new folder', (_) => chats.createFolder(const CreateFolder(name: 'Beds'))),
   ];
+
+  test('a tag of a chat kept on this device never reaches the server chat of '
+      'its id', () async {
+    for (final change in [chats.addTag, chats.removeTag]) {
+      await expectLater(
+        change(
+          const ChatTagEdit(chatId: 'direct-local:srv-chat', name: 'garden'),
+        ),
+        throwsA(
+          isA<RpcError>().having(
+            (error) => error.code,
+            'code',
+            ConduitErrorCodes.unsupported,
+          ),
+        ),
+      );
+    }
+    expect(asked.toggles, isEmpty);
+  });
 
   // Without a client the account may be out of reach or signed out of.
   for (final (state, before, after, code)

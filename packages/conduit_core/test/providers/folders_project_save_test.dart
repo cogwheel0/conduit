@@ -714,7 +714,7 @@ void main() {
     final folders = container.read(foldersProvider.notifier);
     await container.read(foldersProvider.future);
 
-    await folders.deleteFolderKeepingContents('p');
+    await folders.deleteFolder('p');
 
     check((await container.read(foldersProvider.future)).map((f) => f.id))
         .deepEquals(['shared']);
@@ -742,7 +742,7 @@ void main() {
     final folders = container.read(foldersProvider.notifier);
     await container.read(foldersProvider.future);
 
-    await folders.deleteFolderKeepingContents('p');
+    await folders.deleteFolder('p');
     await db.chatsDao.mergeServerChat(
       server: const ChatRows(
         chat: ChatRowData(
@@ -818,7 +818,7 @@ void main() {
     chat.read(activeConversationProvider.notifier).set(open);
     chat.read(chatMessagesProvider.notifier).setMessages(messages);
 
-    await chat.read(foldersProvider.notifier).deleteFolderKeepingContents('p');
+    await chat.read(foldersProvider.notifier).deleteFolder('p');
     await deleteChatMessageGroup(chat, ['a1']);
     // The list writes its envelope under the chat's lock; once the lock is
     // free again, that write has landed.
@@ -854,7 +854,7 @@ void main() {
     }
 
     Future<void> deleteP(Folders folders) =>
-        folders.deleteFolderKeepingContents('p');
+        folders.deleteFolder('p');
 
     Future<String?> folderOf(String chatId) async =>
         (await db.chatsDao.getChat(chatId))!.folderId;

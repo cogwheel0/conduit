@@ -964,7 +964,6 @@ Future<String?> _deleteStoredConversation(
     await deleteLibreChatConversation(ref, conversationId);
     return null;
   }
-  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
   // Revoke first: a thrown DELETE can still mean the server committed and
   // only its response was lost. A crash must not leave replayable proof for
   // a remotely deleted conversation. Do not restore proof based on an HTTP
@@ -991,19 +990,16 @@ Future<String?> _deleteStoredConversation(
     conversationId,
     (api, rawId) => api.deleteConversation(rawId),
     before: revoke,
-    taken: (database, rawId) => database.chatsDao.hardDelete(rawId),
+    store: (database, rawId, _) => database.chatsDao.hardDelete(rawId),
+    show: (rawId, _) => _readProvider(ref, conversationsProvider.notifier)
+        .removeConversation(
+          ChatStorageIdentity(
+            rawId: rawId,
+            storage: ChatStorageKind.openWebUi,
+          ).scopedId,
+          alreadyDeleted: true,
+        ),
   );
-  if (identical(
-    session,
-    _readProvider(ref, openWebUiAuthSessionEpochProvider),
-  )) {
-    _readProvider(ref, conversationsProvider.notifier).removeConversation(
-      ChatStorageIdentity(
-        rawId: id,
-        storage: ChatStorageKind.openWebUi,
-      ).scopedId,
-    );
-  }
   return id;
 }
 
@@ -1270,15 +1266,28 @@ Future<void> archiveConversation(
 
   try {
     final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
-    var sentAs = rawId;
     await archiveOpenWebUiConversation(
       ref,
       conversationId,
       archived,
-      () async => sentAs = (await changeOpenWebUiChatOnServer(
+      () async => (await changeOpenWebUiChatOnServer(
         ref,
         conversationId,
         (api, rawId) => api.archiveConversation(rawId, archived),
+        store: (database, rawId, _) => database.chatsDao.updateEnvelope(
+          rawId,
+          archived: Value(archived),
+        ),
+        show: (rawId, _) =>
+            _readProvider(ref, conversationsProvider.notifier)
+                .updateConversation(
+                  ChatStorageIdentity(
+                    rawId: rawId,
+                    storage: ChatStorageKind.openWebUi,
+                  ).scopedId,
+                  (conversation) => conversation.copyWith(archived: archived),
+                  alreadyStored: true,
+                ),
       )).id,
     );
     if (!identical(
@@ -1287,17 +1296,6 @@ Future<void> archiveConversation(
     )) {
       return;
     }
-
-    _readProvider(
-      ref,
-      conversationsProvider.notifier,
-    ).updateConversationFromRemote(
-      ChatStorageIdentity(
-        rawId: sentAs,
-        storage: ChatStorageKind.openWebUi,
-      ).scopedId,
-      (conversation) => conversation.copyWith(archived: archived),
-    );
 
     // Refresh conversations list to reflect the change
     refreshConversationsCache(ref);
