@@ -2,7 +2,10 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show kTailscaleNotConnectedMessage, kTailscaleNotInBuildMessage;
+    show
+        kTailscaleNoRouteMessage,
+        kTailscaleNotConnectedMessage,
+        kTailscaleNotInBuildMessage;
 import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
@@ -51,6 +54,8 @@ void main() {
         .equals(SignInFailure.tailscaleAlwaysNotConnected);
     check(classifySignInFailure('Exception: $kTailscaleNotInBuildMessage'))
         .equals(SignInFailure.tailscaleAlwaysNotInBuild);
+    check(classifySignInFailure('Exception: $kTailscaleNoRouteMessage'))
+        .equals(SignInFailure.tailscaleAlwaysNoRoute);
     // A tailnet address set to Automatic: a server out of reach, as before.
     check(safeLoginFailureMessage(refused(always: false)))
         .equals(signInUnreachableMessage);

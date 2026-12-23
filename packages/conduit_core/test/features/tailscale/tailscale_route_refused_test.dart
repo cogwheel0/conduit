@@ -56,6 +56,7 @@ void main() {
         (TailscaleRefusalReason.needsLogin, kTailscaleNotConnectedMessage),
         (TailscaleRefusalReason.off, kTailscaleNotConnectedMessage),
         (TailscaleRefusalReason.notInBuild, kTailscaleNotInBuildMessage),
+        (TailscaleRefusalReason.noRoute, kTailscaleNoRouteMessage),
       ]) {
         final refusal = TailscaleRouteRefused(reason, always: true);
         final error = wrap(refused(refusal));

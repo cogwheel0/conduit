@@ -5654,5 +5654,6 @@
   "commandNoOutput": "Keine Ausgabe",
   "tailscaleAlwaysNotConnected": "Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden.",
   "tailscaleAlwaysNotInBuild": "Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.",
+  "tailscaleAlwaysNoRoute": "Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.",
   "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht."
 }

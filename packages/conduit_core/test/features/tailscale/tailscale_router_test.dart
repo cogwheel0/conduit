@@ -23,6 +23,7 @@ void main() {
     magicDnsSuffix: 'tail1234.ts.net',
     proxyPort: 54321,
     proxyUsername: 'u-session',
+    proxyTailnetUsername: 'u-session-tailnet',
     proxyPassword: 'p-secret',
     peers: <TailscalePeer>[
       TailscalePeer(

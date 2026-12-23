@@ -229,6 +229,7 @@ extension ConduitStrings {
         "channelSendError": .text("Zprávu se nepodařilo odeslat"),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení."),
+        "tailscaleAlwaysNoRoute": .text("Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
         "tetherRelayInterrupted": .text("Spojení s vaším zařízením bylo přerušeno. Operace mohla přesto proběhnout, proto ji před opakováním zkontrolujte."),
         "tetherRelayUnavailable": .text("Vaše zařízení teď není přes Tether dostupné. Zkontrolujte, že v něm Tether běží."),
         "tetherRelayBusy": .text("Vaše zařízení přes Tether zpracovává jiné požadavky. Zkuste to znovu, až skončí."),
@@ -841,6 +842,7 @@ extension ConduitStrings {
         "channelSendError": .text("Nachricht konnte nicht gesendet werden"),
         "tailscaleAlwaysNotConnected": .text("Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden."),
         "tailscaleAlwaysNotInBuild": .text("Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist."),
+        "tailscaleAlwaysNoRoute": .text("Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse."),
         "tetherRelayInterrupted": .text("Die Verbindung zu deinem Gerät wurde unterbrochen. Der Vorgang könnte trotzdem abgeschlossen sein, prüfe das also, bevor du es erneut versuchst."),
         "tetherRelayUnavailable": .text("Dein Gerät ist über Tether gerade nicht erreichbar. Prüfe, ob Tether darauf läuft."),
         "tetherRelayBusy": .text("Dein Gerät bearbeitet über Tether gerade andere Anfragen. Versuche es erneut, wenn sie abgeschlossen sind."),
@@ -1453,6 +1455,7 @@ extension ConduitStrings {
         "channelSendError": .text("No se pudo enviar el mensaje"),
         "tailscaleAlwaysNotConnected": .text("Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado."),
         "tailscaleAlwaysNotInBuild": .text("Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación."),
+        "tailscaleAlwaysNoRoute": .text("Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección."),
         "tetherRelayInterrupted": .text("Se interrumpió la conexión con tu dispositivo. Puede que la operación haya terminado igualmente, así que compruébalo antes de volver a intentarlo."),
         "tetherRelayUnavailable": .text("Tu dispositivo no está disponible a través de Tether en este momento. Comprueba que Tether se esté ejecutando en él."),
         "tetherRelayBusy": .text("Tu dispositivo está ocupado con otras solicitudes a través de Tether. Vuelve a intentarlo cuando terminen."),
@@ -2065,6 +2068,7 @@ extension ConduitStrings {
         "channelSendError": .text("Impossible d'envoyer le message"),
         "tailscaleAlwaysNotConnected": .text("Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté."),
         "tailscaleAlwaysNotInBuild": .text("Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version."),
+        "tailscaleAlwaysNoRoute": .text("Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse."),
         "tetherRelayInterrupted": .text("La connexion à votre appareil a été interrompue. L'opération a peut-être abouti malgré tout ; vérifiez avant de réessayer."),
         "tetherRelayUnavailable": .text("Votre appareil n'est pas joignable via Tether pour le moment. Vérifiez que Tether y est en cours d'exécution."),
         "tetherRelayBusy": .text("Votre appareil traite d'autres requêtes via Tether. Réessayez lorsqu'elles seront terminées."),
@@ -2677,6 +2681,7 @@ extension ConduitStrings {
         "channelSendError": .text("Impossibile inviare il messaggio"),
         "tailscaleAlwaysNotConnected": .text("Questo server è impostato per usare sempre Tailscale, e Tailscale non è connesso."),
         "tailscaleAlwaysNotInBuild": .text("Questo server è impostato per usare sempre Tailscale, che non è incluso in questa build."),
+        "tailscaleAlwaysNoRoute": .text("Questo server è impostato per usare sempre Tailscale, ma Tailscale non ha una route verso il suo indirizzo."),
         "tetherRelayInterrupted": .text("La connessione al tuo dispositivo si è interrotta. L'operazione potrebbe essere comunque riuscita, quindi controlla prima di riprovare."),
         "tetherRelayUnavailable": .text("Il tuo dispositivo non è raggiungibile tramite Tether al momento. Controlla che Tether sia in esecuzione."),
         "tetherRelayBusy": .text("Il tuo dispositivo è occupato con altre richieste tramite Tether. Riprova quando saranno terminate."),
@@ -3289,6 +3294,7 @@ extension ConduitStrings {
         "channelSendError": .text("メッセージの送信に失敗しました"),
         "tailscaleAlwaysNotConnected": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale が接続されていません。"),
         "tailscaleAlwaysNotInBuild": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale はこのビルドに含まれていません。"),
+        "tailscaleAlwaysNoRoute": .text("このサーバーは常に Tailscale を使うよう設定されていますが、Tailscale にはこのアドレスへの経路がありません。"),
         "tetherRelayInterrupted": .text("デバイスとの接続が中断されました。処理は完了している可能性があるため、もう一度実行する前に確認してください。"),
         "tetherRelayUnavailable": .text("現在、Tether 経由でデバイスに接続できません。デバイスで Tether が実行されていることを確認してください。"),
         "tetherRelayBusy": .text("デバイスは Tether 経由でほかのリクエストを処理中です。完了してからもう一度お試しください。"),
@@ -3901,6 +3907,7 @@ extension ConduitStrings {
         "channelSendError": .text("메시지를 보내지 못했습니다"),
         "tailscaleAlwaysNotConnected": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 연결되어 있지 않습니다."),
         "tailscaleAlwaysNotInBuild": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale이 이 빌드에 포함되어 있지 않습니다."),
+        "tailscaleAlwaysNoRoute": .text("이 서버는 항상 Tailscale을 사용하도록 설정되어 있지만 Tailscale에 이 주소로 가는 경로가 없습니다."),
         "tetherRelayInterrupted": .text("기기와의 연결이 끊겼습니다. 작업이 이미 완료되었을 수 있으니 다시 시도하기 전에 확인하세요."),
         "tetherRelayUnavailable": .text("지금은 Tether를 통해 기기에 연결할 수 없습니다. 기기에서 Tether가 실행 중인지 확인하세요."),
         "tetherRelayBusy": .text("기기가 Tether를 통해 다른 요청을 처리하고 있습니다. 완료된 후 다시 시도하세요."),
@@ -4513,6 +4520,7 @@ extension ConduitStrings {
         "channelSendError": .text("Bericht kon niet worden verzonden"),
         "tailscaleAlwaysNotConnected": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden."),
         "tailscaleAlwaysNotInBuild": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit."),
+        "tailscaleAlwaysNoRoute": .text("Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres."),
         "tetherRelayInterrupted": .text("De verbinding met je apparaat is onderbroken. De bewerking kan toch zijn voltooid, dus controleer dat voordat je het opnieuw probeert."),
         "tetherRelayUnavailable": .text("Je apparaat is nu niet bereikbaar via Tether. Controleer of Tether erop draait."),
         "tetherRelayBusy": .text("Je apparaat is via Tether bezig met andere verzoeken. Probeer het opnieuw als die klaar zijn."),
@@ -5125,6 +5133,7 @@ extension ConduitStrings {
         "channelSendError": .text("Nie udało się wysłać wiadomości"),
         "tailscaleAlwaysNotConnected": .text("Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony."),
         "tailscaleAlwaysNotInBuild": .text("Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji."),
+        "tailscaleAlwaysNoRoute": .text("Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu."),
         "tetherRelayInterrupted": .text("Połączenie z Twoim urządzeniem zostało przerwane. Operacja mogła się mimo to zakończyć, więc sprawdź to przed ponowną próbą."),
         "tetherRelayUnavailable": .text("Twoje urządzenie jest teraz niedostępne przez Tether. Sprawdź, czy działa na nim Tether."),
         "tetherRelayBusy": .text("Twoje urządzenie obsługuje przez Tether inne żądania. Spróbuj ponownie, gdy się zakończą."),
@@ -5737,6 +5746,7 @@ extension ConduitStrings {
         "channelSendError": .text("Не удалось отправить сообщение"),
         "tailscaleAlwaysNotConnected": .text("Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён."),
         "tailscaleAlwaysNotInBuild": .text("Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку."),
+        "tailscaleAlwaysNoRoute": .text("Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу."),
         "tetherRelayInterrupted": .text("Соединение с вашим устройством прервалось. Операция могла всё же завершиться, поэтому проверьте это, прежде чем повторять."),
         "tetherRelayUnavailable": .text("Ваше устройство сейчас недоступно через Tether. Убедитесь, что на нём запущен Tether."),
         "tetherRelayBusy": .text("Ваше устройство обрабатывает через Tether другие запросы. Повторите попытку, когда они завершатся."),
@@ -6349,6 +6359,7 @@ extension ConduitStrings {
         "channelSendError": .text("Správu sa nepodarilo odoslať"),
         "tailscaleAlwaysNotConnected": .text("Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený."),
         "tailscaleAlwaysNotInBuild": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy."),
+        "tailscaleAlwaysNoRoute": .text("Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese."),
         "tetherRelayInterrupted": .text("Spojenie s vaším zariadením sa prerušilo. Operácia mohla aj tak prebehnúť, preto ju pred opakovaním skontrolujte."),
         "tetherRelayUnavailable": .text("Vaše zariadenie teraz nie je cez Tether dostupné. Skontrolujte, či je na ňom spustený Tether."),
         "tetherRelayBusy": .text("Vaše zariadenie cez Tether spracúva iné požiadavky. Skúste to znova, keď sa dokončia."),
@@ -6961,6 +6972,7 @@ extension ConduitStrings {
         "channelSendError": .text("无法发送消息"),
         "tailscaleAlwaysNotConnected": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。"),
         "tailscaleAlwaysNotInBuild": .text("此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。"),
+        "tailscaleAlwaysNoRoute": .text("此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。"),
         "tetherRelayInterrupted": .text("与您设备的连接已中断。操作可能已经完成，请在重试前先确认。"),
         "tetherRelayUnavailable": .text("目前无法通过 Tether 连接到您的设备。请确认设备上的 Tether 正在运行。"),
         "tetherRelayBusy": .text("您的设备正在通过 Tether 处理其他请求。请在完成后重试。"),
@@ -7573,6 +7585,7 @@ extension ConduitStrings {
         "channelSendError": .text("無法傳送訊息"),
         "tailscaleAlwaysNotConnected": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。"),
         "tailscaleAlwaysNotInBuild": .text("此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。"),
+        "tailscaleAlwaysNoRoute": .text("此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。"),
         "tetherRelayInterrupted": .text("與您裝置的連線已中斷。操作可能已經完成，請在重試前先確認。"),
         "tetherRelayUnavailable": .text("目前無法透過 Tether 連線到您的裝置。請確認裝置上的 Tether 正在執行。"),
         "tetherRelayBusy": .text("您的裝置正在透過 Tether 處理其他要求。請在完成後再試一次。"),
@@ -8185,6 +8198,7 @@ extension ConduitStrings {
         "channelSendError": .text("Failed to send message"),
         "tailscaleAlwaysNotConnected": .text("This server is set to always use Tailscale, and Tailscale isn't connected."),
         "tailscaleAlwaysNotInBuild": .text("This server is set to always use Tailscale, which isn't included in this build."),
+        "tailscaleAlwaysNoRoute": .text("This server is set to always use Tailscale, but Tailscale has no route to its address."),
         "tetherRelayInterrupted": .text("The connection to your device was interrupted. It may have finished anyway, so check before you try again."),
         "tetherRelayUnavailable": .text("Your device isn't available through Tether right now. Check that Tether is running on it."),
         "tetherRelayBusy": .text("Your device is busy with other requests through Tether. Try again when they finish."),
@@ -8778,6 +8792,7 @@ extension ConduitStrings {
     ("channelSendError", \.channelSendError),
     ("tailscaleAlwaysNotConnected", \.tailscaleAlwaysNotConnected),
     ("tailscaleAlwaysNotInBuild", \.tailscaleAlwaysNotInBuild),
+    ("tailscaleAlwaysNoRoute", \.tailscaleAlwaysNoRoute),
     ("tetherRelayInterrupted", \.tetherRelayInterrupted),
     ("tetherRelayUnavailable", \.tetherRelayUnavailable),
     ("tetherRelayBusy", \.tetherRelayBusy),
@@ -10249,6 +10264,11 @@ extension ConduitStrings {
   ///
   /// Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library.
   public var tailscaleAlwaysNotInBuild: String { self.table.text("tailscaleAlwaysNotInBuild") }
+
+  /// This server is set to always use Tailscale, but Tailscale has no route to its address.
+  ///
+  /// Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet).
+  public var tailscaleAlwaysNoRoute: String { self.table.text("tailscaleAlwaysNoRoute") }
 
   /// The connection to your device was interrupted. It may have finished anyway, so check before you try again.
   ///
