@@ -1,3 +1,4 @@
+import 'package:conduit_core/utils/undisguised_name.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -146,7 +147,7 @@ class TerminalFilesSection extends StatelessWidget {
                 ),
                 const SizedBox(height: Spacing.xs),
                 SelectableText(
-                  sanitizeUtf16(currentPath),
+                  sanitizeUtf16(undisguisedName(currentPath)),
                   magnifierConfiguration: nativeIosTextMagnifierConfiguration,
                   style: AppTypography.codeStyle.copyWith(
                     color: theme.codeText,
@@ -217,7 +218,7 @@ class TerminalFilesSection extends StatelessWidget {
     required bool showDivider,
   }) {
     final subtitle = entry.isDirectory
-        ? entry.path
+        ? undisguisedName(entry.path)
         : [
             if (entry.size != null)
               LocaleDisplayFormatters.bytes(context, entry.size!),

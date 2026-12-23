@@ -350,7 +350,7 @@ final class TerminalsService {
       entries: <TerminalEntry>[
         for (final entry in sorted)
           TerminalEntry(
-            name: entry.name,
+            name: entry.displayName,
             path: entry.path,
             directory: entry.isDirectory,
             size: entry.size,
