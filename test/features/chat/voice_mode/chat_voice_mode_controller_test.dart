@@ -17,6 +17,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
 import 'package:conduit/features/chat/voice_mode/chat_voice_mode_controller.dart';
 import 'package:conduit/features/chat/voice_mode/voice_mode_error_text.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:flutter/widgets.dart' show Locale;
@@ -118,6 +119,8 @@ void main() {
     check(container.read(selectedModelProvider)).identicalTo(_fallbackModel);
     check(controller.admittedModels.single).identicalTo(_model);
     check(controller.startedByStartNewConversation.single).isTrue();
+    // A call from a widget or shortcut shows over a phone's open sidebar.
+    check(container.read(sidebarOverlayDismissRequestProvider)).equals(1);
   });
 
   test('launcher refuses a LibreChat chat\'s call in the app\'s words, not '
