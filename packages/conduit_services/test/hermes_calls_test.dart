@@ -256,10 +256,7 @@ void main() {
       userVoice: const {'call_id': 'call'},
       spokenContext: 'User: $words',
     );
-    // Placed in the chat, it has not gone out to Hermes yet.
-    expect(turn.started, isFalse);
     await submitted.future;
-    expect(turn.started, isTrue);
     expect(submits().last, {
       ...typed,
       'surface': 'voice-live',

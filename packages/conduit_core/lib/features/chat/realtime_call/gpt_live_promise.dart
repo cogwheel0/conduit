@@ -126,13 +126,18 @@ const _promise =
     '(?:checking|comparing|searching|grabbing|fetching)(?: $_object)?$_tail|'
     '(?:looking|pulling) $_them up$_tail|'
     '(?:looking (?:into|for)|searching for) $_object$_tail|'
-    'on it$_tail|'
+    'on it$_tail'
+    ')';
+
+/// Said beside a promise. Alone it names no work, so it is none.
+const _wait =
+    '(?:'
     '(?:one|just a|give me a) (?:moment|sec|second|minute)(?:,? please)?|'
     '(?:hang|hold) on(?: a (?:moment|sec|second|minute))?(?:,? please)?'
     ')';
 
 final _onlyPromises = RegExp(
-  '^$_lead$_promise(?:[,.!]+ $_promise)*[.!]*\$',
+  '^$_lead(?:$_wait[,.!]+ )*$_promise(?:[,.!]+ (?:$_promise|$_wait))*[.!]*\$',
   caseSensitive: false,
   unicode: true,
 );

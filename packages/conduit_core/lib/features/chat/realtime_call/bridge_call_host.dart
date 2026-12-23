@@ -32,10 +32,6 @@ abstract interface class DelegatedTurn {
   /// The answer to read out, once [state] is completed.
   String get answer;
 
-  /// Whether the request has left for Hermes, which may have done something
-  /// with it. Never for another backend.
-  bool get started;
-
   /// Stops the turn and returns once it is stopped.
   Future<void> cancel();
 

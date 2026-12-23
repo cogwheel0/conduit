@@ -261,8 +261,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     }
   }
 
-  /// Tells the voice [content] about [delegation], under the id it has by
-  /// the time this goes out.
+  /// Tells the voice [content] about [delegation].
   void _tell(_Delegation delegation, String type, String content) {
     // What the voice would say waits for the call to resume.
     if (_paused && type == 'session.commentary.append') {
@@ -451,39 +450,25 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     unawaited(_delegate(_Delegation.recovered(), _plain(turn.words)));
   }
 
+  /// The voice opened a delegation. When the call handed the words on before
+  /// it, the first is the one the voice owed: it is told how the request
+  /// stands, and nothing is sent for it, however that request ended.
   void _onDelegated(String id) {
-    final running = _running;
-    if (!_ended && running != null && running.recovered) {
-      final same = identical(_userTurn.request, running);
-      if (!running.settled && (same || running.id == null)) {
-        // The delegation the voice owed for it, whatever was said since: the
-        // answer goes there, and the request the user waits for goes on.
-        running.id = id;
-        _tell(
-          running,
-          'session.thinking.append',
-          same
-              ? _workingNote
-              : 'The chat is still working on the request before this. What '
-                    'the user said since was not passed on.',
-        );
-        return;
-      }
-      // Nothing was said since: however late, it is the same request. Once it
-      // went out it may have done something, even if it failed.
-      final turn = running.turn;
-      final ran =
-          turn != null &&
-          (turn.started ||
-              turn.state == DelegatedTurnState.completed ||
-              turn.state == DelegatedTurnState.cancelled);
-      if (same && ran) {
+    final recovered = _running;
+    if (!_ended && recovered != null && recovered.recovered) {
+      final same = identical(_userTurn.request, recovered);
+      if (same || !recovered.settled && recovered.owed) {
+        recovered.owed = false;
         _tell(
           _Delegation(id),
           'session.thinking.append',
-          running.failed
-              ? 'This request failed. The user can ask again.'
-              : 'The chat has already dealt with this request.',
+          !recovered.settled
+              ? 'The chat is already working on the request it was given, and '
+                    'its answer follows. Anything the user said since was not '
+                    'passed on.'
+              : recovered.answered
+              ? 'The chat has already dealt with this request.'
+              : 'That request ended without an answer. The user can ask again.',
         );
         return;
       }
@@ -584,6 +569,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
         }
         _update(_state.copyWith(approval: true));
       case DelegatedTurnState.completed:
+        delegation.answered = true;
         _settle(
           delegation,
           turn.answer.trim().isEmpty
@@ -591,7 +577,6 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
               : turn.answer,
         );
       case DelegatedTurnState.failed:
-        delegation.failed = true;
         _settle(delegation, 'That request failed. Nothing is running now.');
       case DelegatedTurnState.cancelled:
         _settle(delegation, 'That request was stopped.');
@@ -728,15 +713,18 @@ final class _Delegation {
   _Delegation(this.id) : recovered = false;
 
   /// One the voice only promised.
-  _Delegation.recovered() : recovered = true;
+  _Delegation.recovered() : id = null, recovered = true;
 
   final bool recovered;
 
-  /// Null while the voice has opened none for it.
-  String? id;
+  /// Null when the voice opened none for it.
+  final String? id;
 
-  /// Whether its turn failed.
-  var failed = false;
+  /// Whether the voice may still open the delegation it promised.
+  late var owed = recovered;
+
+  /// Whether the chat finished it.
+  var answered = false;
 
   /// The hand-over to the chat, until [turn] is set.
   Future<DelegatedTurn>? placing;

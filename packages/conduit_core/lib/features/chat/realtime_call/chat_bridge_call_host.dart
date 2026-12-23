@@ -157,7 +157,6 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     ChatSendPlaceholderHandle? placeholder;
     _ChatTurn? turn;
     var sendFailed = false;
-    var started = false;
     final sending = _ref.read(chatVoiceSendProvider)(
       _ref,
       text,
@@ -166,7 +165,6 @@ final class ChatBridgeCallHost implements BridgeCallHost {
       voice: ChatSendVoiceContext.delegated(
         userVoice: userVoice,
         spokenContext: spokenContext,
-        onStarted: () => started = true,
       ),
       onAssistantPlaceholderCreated: (handle) {
         _sent(handle);
@@ -197,7 +195,6 @@ final class ChatBridgeCallHost implements BridgeCallHost {
     final chatTurn = turn = _ChatTurn(
       _ref,
       assistantMessageId,
-      started: () => started,
       onClosed: _turns.remove,
     );
     _turns.add(chatTurn);
@@ -368,10 +365,8 @@ final class _ChatTurn implements DelegatedTurn {
   _ChatTurn(
     this._ref,
     this.assistantMessageId, {
-    required bool Function() started,
     required void Function(_ChatTurn) onClosed,
-  }) : _started = started,
-       _onClosed = onClosed {
+  }) : _onClosed = onClosed {
     _subscription = _ref.listen<List<ChatMessage>>(
       chatMessagesProvider,
       (_, messages) => _follow(messages),
@@ -380,7 +375,6 @@ final class _ChatTurn implements DelegatedTurn {
   }
 
   final Ref _ref;
-  final bool Function() _started;
   final void Function(_ChatTurn) _onClosed;
   late final ProviderSubscription<List<ChatMessage>> _subscription;
   final _changes = StreamController<DelegatedTurnState>.broadcast();
@@ -389,9 +383,6 @@ final class _ChatTurn implements DelegatedTurn {
 
   @override
   final String assistantMessageId;
-
-  @override
-  bool get started => _started();
 
   @override
   var state = DelegatedTurnState.working;
@@ -466,9 +457,6 @@ final class _DeferredTurn implements DelegatedTurn {
 
   @override
   String? get assistantMessageId => null;
-
-  @override
-  bool get started => false;
 
   @override
   DelegatedTurnState get state => DelegatedTurnState.deferred;

@@ -5,8 +5,8 @@ import 'package:test/test.dart';
 const _promises = [
   'On it.',
   'On it. One moment.',
-  'One moment, please',
-  'Hang on a second.',
+  "One moment, please. I'll check that.",
+  "Hang on a second, I'll look it up.",
   "Sure, I'll check that.",
   'Okay. Let me look that up for you.',
   'Got it, I’ll add it to your notes…',
@@ -65,6 +65,13 @@ void main() {
     for (final reply in [
       '',
       'Sure.',
+      // Waiting names no work.
+      'One moment.',
+      'One moment, please',
+      'Sure, one moment.',
+      'Hold on.',
+      'Hang on a second.',
+      'Give me a sec.',
       // Answers.
       "I've created the note.",
       'Let me check. Seven times eight is fifty-six.',
@@ -126,6 +133,10 @@ void main() {
       "I'll check, but I can't send it.",
       "I can't check that.",
       "I won't send it.",
+      "I'll check it, not send it.",
+      "I'll not send it.",
+      'On it, but not yet.',
+      "I'll send it, I haven't checked it.",
       'Hold on to the receipt.',
       // Apologies.
       "I'm sorry, I couldn't find it.",

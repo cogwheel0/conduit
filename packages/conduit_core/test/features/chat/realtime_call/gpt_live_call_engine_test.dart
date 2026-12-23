@@ -58,9 +58,6 @@ final class _Media implements RealtimeWebRtcMediaPort {
 }
 
 final class _Turn implements DelegatedTurn {
-  @override
-  var started = true;
-
   final _changes = StreamController<DelegatedTurnState>.broadcast();
   var cancelled = false;
   Completer<void>? cancelGate;
@@ -632,9 +629,14 @@ void main() {
         check(host.turns.single.cancelled).isFalse();
         host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
         async.flushMicrotasks();
-        // The answer goes to the delegation the voice waits on.
+        // It says so under the late one, and the answer goes its own way.
+        final late = media.sent.singleWhere(
+          (event) => event['delegation_id'] == 'del-late',
+        );
+        check(late['type']).equals('session.thinking.append');
+        check(late['content']).isA<String>().contains('already working');
         check(media.sent.last['content']).equals('Done.');
-        check(media.sent.last['delegation_id']).equals('del-late');
+        check(media.sent.last['delegation_id']).isNull();
       });
     });
 
@@ -722,47 +724,38 @@ void main() {
       }
     });
 
-    test('is run again after it failed only if it never went out', () {
-      for (final started in [true, false]) {
-        live((async) {
-          promised(async);
-          async.elapse(quiet);
-          host.turns.single
-            ..started = started
-            ..move(DelegatedTurnState.failed);
-          async.elapse(const Duration(seconds: 1));
-          media.sent.clear();
-          delegates('del-late');
-          async.flushMicrotasks();
-          check(because: 'started: $started', host.requests.last.$1)
-              .equals(words);
-          check(host.requests).length.equals(started ? 1 : 2);
-          check(media.sent.single['content']).isA<String>().contains(
-            started ? 'This request failed' : 'The chat is working on this',
-          );
-        });
-      }
-    });
-
-    test('is not run again once another backend answered or stopped it', () {
-      for (final end in [
-        DelegatedTurnState.completed,
-        DelegatedTurnState.cancelled,
+    test('is not run again for a late delegation, however it ended', () {
+      for (final (end, note) in [
+        (DelegatedTurnState.completed, 'already dealt with'),
+        (DelegatedTurnState.failed, 'ended without an answer'),
+        (DelegatedTurnState.cancelled, 'ended without an answer'),
+        (DelegatedTurnState.deferred, 'ended without an answer'),
+        // Its hand-over to the chat failed.
+        (null, 'ended without an answer'),
       ]) {
         live((async) {
+          final gate = end == null ? host.gate = Completer<void>() : null;
           promised(async);
           async.elapse(quiet);
-          // Only Hermes says that a request went out.
-          host.turns.single
-            ..started = false
-            ..move(end, answer: 'Done.');
+          if (end == null) {
+            gate!.completeError(StateError('offline'));
+          } else {
+            host.turns.single.move(end, answer: 'Done.');
+          }
           async.elapse(const Duration(seconds: 1));
           delegates('del-late');
+          delegates('del-again');
           async.flushMicrotasks();
           check(because: '$end', host.requests).length.equals(1);
-          check(media.sent.last['content'])
-              .isA<String>()
-              .contains('already dealt with');
+          for (final told in media.sent.reversed.take(2)) {
+            check(told['content']).isA<String>().contains(note);
+          }
+
+          says('Then try the blue one');
+          delegates('del-new');
+          async.flushMicrotasks();
+          check(because: '$end', host.requests.last.$1)
+              .equals('Then try the blue one');
         });
       }
     });

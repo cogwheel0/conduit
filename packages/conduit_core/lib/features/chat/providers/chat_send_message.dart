@@ -660,10 +660,7 @@ Future<void> _sendMessageInternal(
         reasoningEffort: reasoningEffortAtSendStart,
         voiceContext: voice?.spokenContext,
         voiceCall: isVoiceMode || voice != null,
-        onRunStarting: () {
-          voice?.onStarted?.call();
-          onTurnStarted?.call();
-        },
+        onRunStarting: onTurnStarted,
       );
     } catch (error) {
       final visible = hermesOwner.isActive(ref)
