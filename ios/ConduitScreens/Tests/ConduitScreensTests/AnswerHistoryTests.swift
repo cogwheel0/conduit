@@ -98,23 +98,25 @@ final class AnswerHistoryTests: XCTestCase {
     XCTAssertFalse(actions(model.rows[1]).contains(.retryWithoutEffort), "\(actions(model.rows[1]))")
   }
 
-  /// The core reads the effort refusal for the message only, not for each
-  /// version: an earlier version shown offers no Retry Without Reasoning
-  /// Effort, whatever the message's own error was.
-  func testAnEarlierVersionShownOffersNoRetryWithoutReasoningEffort() async {
-    var failed = Self.answer(offered: [], effortRefused: true)
-    failed.blocks = [MessageBlockDto(kind: .error, error: "reasoning_effort is not supported")]
-    failed.versions = [
-      ChatMessageVersionDto(
-        id: "a0", content: "", timestampMs: 0,
-        blocks: [MessageBlockDto(kind: .error, error: "The server is busy.")], errorCode: "serverError")
-    ]
-    let model = await shown([Self.question, failed])
-    XCTAssertTrue(actions(model.rows[1]).contains(.retryWithoutEffort), "the message itself")
-    model.showVersion(of: "a1", step: -1)
-    XCTAssertEqual(model.rows[1].version, 0)
-    XCTAssertTrue(actions(model.rows[1]).contains(.retry), "\(actions(model.rows[1]))")
-    XCTAssertFalse(actions(model.rows[1]).contains(.retryWithoutEffort), "another version's error")
+  /// Retry Without Reasoning Effort follows the version shown: offered for
+  /// the one whose own error was the effort, never for another's.
+  func testAnEarlierVersionShownOffersTheRetryItsOwnErrorAllows() async {
+    for refused in [true, false] {
+      var failed = Self.answer(offered: [], effortRefused: !refused)
+      failed.blocks = [MessageBlockDto(kind: .error, error: "The first error.")]
+      failed.versions = [
+        ChatMessageVersionDto(
+          id: "a0", content: "", timestampMs: 0,
+          blocks: [MessageBlockDto(kind: .error, error: "The second error.")], errorCode: "serverError",
+          retryWithoutEffort: refused)
+      ]
+      let model = await shown([Self.question, failed])
+      XCTAssertEqual(actions(model.rows[1]).contains(.retryWithoutEffort), !refused, "the message itself")
+      model.showVersion(of: "a1", step: -1)
+      XCTAssertEqual(model.rows[1].version, 0)
+      XCTAssertTrue(actions(model.rows[1]).contains(.retry), "\(actions(model.rows[1]))")
+      XCTAssertEqual(actions(model.rows[1]).contains(.retryWithoutEffort), refused, "the version shown")
+    }
   }
 
   func testAVersionShownForksFromItOnlyWhereTheServerKeepsIt() {

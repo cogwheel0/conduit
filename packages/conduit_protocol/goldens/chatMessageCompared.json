@@ -31,7 +31,8 @@
       "blocks": [],
       "artifacts": [],
       "slot": 1,
-      "streaming": true
+      "streaming": true,
+      "retryWithoutEffort": false
     }
   ],
   "sources": [],

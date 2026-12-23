@@ -98,9 +98,28 @@ void main() {
           heard.where((e) => e.event == ConduitEvents.turnCompleted),
           isEmpty,
         );
+        // The column that ended says so by itself, the chat still answering.
         reload(writing: true);
         expect(turns.isRunning(chat.id), isTrue);
+        List<Object?> ids(List<EventEnvelope> to, String event) => [
+          for (final e in to)
+            if (e.event == event) e.payload['messageId'],
+        ];
+        expect(ids(heard, ConduitEvents.turnCompleted), ['slot-$shown']);
+        expect(ids(heard, ConduitEvents.turnFinished), isEmpty);
+        // A window that opens the chat now hears which column is over.
+        final late = <EventEnvelope>[];
+        events.attach('late', late.add);
+        subscribeWindow(events, turns, 'late', [chat.id]);
+        expect(ids(late, ConduitEvents.turnStarted), ['slot-0']);
+        expect(ids(late, ConduitEvents.turnDelta), ['slot-$other']);
+        expect(ids(late, ConduitEvents.turnCompleted), ['slot-$shown']);
+        heard.removeWhere((e) => e.event != ConduitEvents.turnCompleted);
         reload(writing: false);
+        expect(ids(heard, ConduitEvents.turnFinished), ['slot-0']);
+        expect(ids(heard, ConduitEvents.turnBlocks), [
+          'slot-$other',
+        ], reason: 'nothing more of the column already over');
         expect(turns.isRunning(chat.id), isFalse);
         final ended = heard.where(
           (e) => e.event == ConduitEvents.turnCompleted,

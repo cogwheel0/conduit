@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-da4d7dd37220";
+pub const PROTOCOL_VERSION: &str = "wire-6602bc65a36f";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -6213,6 +6213,9 @@ pub struct ChatMessageVersionDto {
     /// Set when this answer failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_code: Option<String>,
+    /// This answer's own, as `ChatMessageDto.retryWithoutEffort`.
+    #[serde(default)]
+    pub retry_without_effort: bool,
 }
 
 /// Reply to `chats.get`: one conversation with its transcript.
@@ -18979,7 +18982,9 @@ pub struct TurnFinished {
     pub held: bool,
 }
 
-/// Payload of `turn.completed`.
+/// Payload of `turn.completed`: one answer ended. Each answer of a Compare
+/// Models turn has its own, or its `turn.failed`, as it ends, the first one
+/// too; the turn runs on until `turn.finished`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnCompleted {
@@ -18993,7 +18998,7 @@ pub struct TurnCompleted {
     pub usage: Option<BTreeMap<String, i64>>,
 }
 
-/// Payload of `turn.failed`.
+/// Payload of `turn.failed`: one answer failed, as `TurnCompleted`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnFailed {

@@ -6956,7 +6956,8 @@ const Map<String, String> protocolGoldens = <String, String>{
     }
   ],
   "artifacts": [],
-  "streaming": false
+  "streaming": false,
+  "retryWithoutEffort": false
 }''',
 
   'messageBlockText': r'''
@@ -10436,7 +10437,8 @@ const Map<String, String> protocolGoldens = <String, String>{
       "blocks": [],
       "artifacts": [],
       "slot": 1,
-      "streaming": true
+      "streaming": true,
+      "retryWithoutEffort": false
     }
   ],
   "sources": [],
@@ -10502,7 +10504,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   "slot": 1,
   "merged": "Merged.",
   "streaming": false,
-  "errorCode": "rpc.serverError"
+  "errorCode": "rpc.serverError",
+  "retryWithoutEffort": false
 }''',
 
   'chatAbilities': r'''

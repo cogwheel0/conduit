@@ -1672,8 +1672,12 @@ impl ChatStore {
                 l.stale_text.as_deref()
             }
         });
+        // A comparison's first answer holds the columns: it stays until the
+        // others have ended too.
+        let others = self.companions.iter().any(LiveTurn::streaming);
         if let Some(live) = &self.live
-            && (!live.streaming() || (!live.heard && stored_queued(messages, &live.message_id)))
+            && ((!live.streaming() && !others)
+                || (!live.heard && stored_queued(messages, &live.message_id)))
             && stored_has_answer(messages, &live.message_id, stale)
         {
             if live.behind < BEHIND_TRIES && stored_behind(messages, &live.message_id, &live.text) {
@@ -1990,13 +1994,15 @@ impl ChatStore {
                 let asked = self.asked.remove(&e.message_id)
                     || self.awaiting
                     || self.live.as_ref().is_some_and(|l| l.awaiting_id);
-                // A comparison's other answers are waited for only in the
-                // window whose turn this is: one opened while it runs is
-                // told of each answer's start again, finished ones too.
+                // A comparison's answers are waited for only in the window
+                // whose turn this is: one opened while it runs is told of
+                // each answer's start again, finished ones too.
                 if self.awaiting || self.expected.contains(&e.message_id) {
                     self.expected.extend(e.companion_ids.iter().cloned());
                 }
-                self.expected.insert(e.message_id.clone());
+                if self.awaiting || e.companion_ids.is_empty() {
+                    self.expected.insert(e.message_id.clone());
+                }
                 let generation = self.generation;
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
@@ -2155,7 +2161,7 @@ impl ChatStore {
                     if e.ok && !e.queued {
                         self.ended_at.insert(e.message_id.clone(), self.generation);
                         self.tell_finished(&e.message_id, text, cx);
-                    } else {
+                    } else if !e.queued {
                         self.expected.remove(&e.message_id);
                     }
                 }
@@ -2880,7 +2886,8 @@ impl ChatStore {
                     usage: usage.filter(|_| assistant),
                     merged,
                     merging: merge.is_some_and(|p| p.running),
-                    retry_without_effort: current && m.retry_without_effort,
+                    retry_without_effort: shown
+                        .map_or(m.retry_without_effort, |v| v.retry_without_effort),
                     columns,
                     mergeable: m.mergeable_ids.clone(),
                     siblings: m.sibling_ids.clone(),
@@ -4607,10 +4614,13 @@ mod tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    fn plain_version() -> ChatMessageVersionDto {
+        serde_json::from_value(json!({"id": "", "content": "", "timestampMs": 1})).unwrap()
+    }
+
     /// A version of a comparison answer, in column `slot`.
     fn column_version(id: &str, slot: i64, model: &str) -> ChatMessageVersionDto {
         ChatMessageVersionDto {
-            artifacts: vec![],
             id: id.into(),
             content: format!("{id} text"),
             timestamp_ms: 1,
@@ -4620,9 +4630,7 @@ mod tests {
             usage: None,
             blocks: vec![],
             slot: Some(slot),
-            merged: None,
-            streaming: false,
-            error_code: None,
+            ..plain_version()
         }
     }
 
@@ -6909,6 +6917,7 @@ mod tests {
     }
 
     mod answer_group;
+    mod comparison_ends;
     mod queue_read;
     mod queued_comparison;
     mod told_failures;
@@ -7366,11 +7375,6 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let version = |id: &str, text: &str| ChatMessageVersionDto {
-            artifacts: vec![],
-            slot: None,
-            merged: None,
-            streaming: false,
-            error_code: None,
             id: id.into(),
             content: text.into(),
             timestamp_ms: 1,
@@ -7379,6 +7383,7 @@ mod tests {
             sources: vec![],
             usage: None,
             blocks: vec![text_block(text)],
+            ..plain_version()
         };
         let continuable = |store: &Entity<ChatStore>, id: &str, cx: &mut TestAppContext| {
             store.read_with(cx, |s, _| {
@@ -7544,11 +7549,6 @@ mod tests {
             ..message("a1", "assistant", "A day.")
         };
         answer.versions = vec![ChatMessageVersionDto {
-            artifacts: vec![],
-            slot: None,
-            merged: None,
-            streaming: false,
-            error_code: None,
             id: "a0".into(),
             content: "Overnight.".into(),
             timestamp_ms: 1,
@@ -7557,6 +7557,7 @@ mod tests {
             sources: vec![],
             usage: None,
             blocks: vec![text_block("Overnight.")],
+            ..plain_version()
         }];
         daemon.returns::<methods::ChatsGet>(chat(
             "c1",
@@ -7769,11 +7770,6 @@ mod tests {
         answer.model = Some("hermes:agent:desktop:7f3a9c".into());
         answer.model_name = Some("Demo Model Large".into());
         let version = |id: &str, model: Option<&str>, name: Option<&str>| ChatMessageVersionDto {
-            artifacts: vec![],
-            slot: None,
-            merged: None,
-            streaming: false,
-            error_code: None,
             id: id.into(),
             content: "Rosemary.".into(),
             timestamp_ms: 1,
@@ -7782,6 +7778,7 @@ mod tests {
             sources: vec![],
             usage: None,
             blocks: vec![text_block("Rosemary.")],
+            ..plain_version()
         };
         answer.versions = vec![
             version("a0", Some("demo-model"), Some("Demo Model")),
@@ -7975,11 +7972,6 @@ mod tests {
         // Stored: the new answer carries the old one as a version.
         let mut answer = message("a2", "assistant", "new");
         answer.versions = vec![ChatMessageVersionDto {
-            artifacts: vec![],
-            slot: None,
-            merged: None,
-            streaming: false,
-            error_code: None,
             id: "a1".into(),
             content: "old".into(),
             timestamp_ms: 1,
@@ -7988,6 +7980,7 @@ mod tests {
             sources: vec![],
             usage: None,
             blocks: vec![text_block("old")],
+            ..plain_version()
         }];
         daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "q"), answer]));
         store.update(cx, |s, cx| {
@@ -8088,11 +8081,6 @@ mod tests {
             ..message("a2", "assistant", "new")
         };
         new.versions = vec![ChatMessageVersionDto {
-            artifacts: vec![],
-            slot: None,
-            merged: None,
-            streaming: false,
-            error_code: None,
             id: "a1".into(),
             content: "old".into(),
             timestamp_ms: 1,
@@ -8101,6 +8089,7 @@ mod tests {
             sources: vec![],
             usage: None,
             blocks: vec![text_block("old")],
+            ..plain_version()
         }];
         daemon.returns::<methods::ChatsGet>(chat(
             "c1",
@@ -8626,10 +8615,6 @@ mod tests {
         let daemon = FakeDaemon::new();
         let mut answer = message("a1", "assistant", "This time it went through.");
         answer.versions = vec![ChatMessageVersionDto {
-            artifacts: vec![],
-            slot: None,
-            merged: None,
-            streaming: false,
             error_code: Some("rateLimit".into()),
             id: "a1".into(),
             content: String::new(),
@@ -8639,6 +8624,7 @@ mod tests {
             sources: vec![],
             usage: None,
             blocks: vec![],
+            ..plain_version()
         }];
         daemon.returns::<methods::ChatsGet>(chat(
             "local:hermes_s1",
@@ -8672,11 +8658,6 @@ mod tests {
         assert!(stored_has_answer(&[failed], "a1", None));
         let mut newer = message("a2", "assistant", "new");
         newer.versions = vec![ChatMessageVersionDto {
-            artifacts: vec![],
-            slot: None,
-            merged: None,
-            streaming: false,
-            error_code: None,
             id: "a1".into(),
             content: "old".into(),
             timestamp_ms: 1,
@@ -8685,6 +8666,7 @@ mod tests {
             sources: vec![],
             usage: None,
             blocks: vec![],
+            ..plain_version()
         }];
         assert!(stored_has_answer(&[newer], "a1", None));
         // A same-id regenerate: the old text is not the answer yet.

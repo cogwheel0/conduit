@@ -2,7 +2,7 @@ part of 'chats_service.dart';
 
 /// What a share sheet and the app's open chat need of [ChatsService]: a
 /// chat's share state, whether it answers now, and the app's open chat
-/// following a change made here.
+/// following a change made here. And the retry its answers offer.
 extension _ChatsServiceShare on ChatsService {
   /// What [id]'s share sheet starts from ([lookUpChatShareLink]), its
   /// link asked of its server unless [askServer] is false.
@@ -33,6 +33,29 @@ extension _ChatsServiceShare on ChatsService {
         args: <String, String>{'reason': 'account'},
         debugMessage: 'the account changed while the link was read',
       );
+    }
+  }
+
+  /// Whether an answer of [conversation] failed over the reasoning effort
+  /// [model] was sent (the core's [isReasoningEffortRejection], as a phone's
+  /// footer asks it).
+  bool _effortRefused(
+    core.ChatMessageError? failure,
+    String content,
+    Model? model,
+    Conversation? conversation,
+  ) {
+    if (conversation == null) return false;
+    final error = failure?.content;
+    if (error == null && !assistantContentLooksLikeError(content)) return false;
+    try {
+      return isReasoningEffortRejection(
+        _ConversationReader(_container, conversation),
+        errorText: '${error ?? ''}\n$content',
+        retryModel: model,
+      );
+    } on Object {
+      return false;
     }
   }
 

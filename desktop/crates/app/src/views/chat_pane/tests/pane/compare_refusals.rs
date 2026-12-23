@@ -24,7 +24,7 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
     };
     vec![
         (
-            compare("unavailable", "k"),
+            compare("unavailable", r#"["k"]"#),
             l10n.chat_compare_error_unavailable(),
         ),
         (
@@ -32,19 +32,24 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
             l10n.chat_compare_error_unavailable(),
         ),
         (
-            compare("modelUnavailable", "owl"),
+            compare("modelUnavailable", r#"["owl"]"#),
             l10n.chat_compare_error_model_unavailable("owl", 1),
         ),
         (
-            compare("visionUnsupported", "k,owl"),
+            compare("visionUnsupported", r#"["k","owl"]"#),
             l10n.chat_compare_error_vision("Kestrel and owl", 2),
         ),
+        // An id may hold a comma.
         (
-            compare("terminalConflict", "k"),
+            compare("visionUnsupported", r#"["k,owl"]"#),
+            l10n.chat_compare_error_vision("k,owl", 1),
+        ),
+        (
+            compare("terminalConflict", r#"["k"]"#),
             l10n.chat_compare_error_terminal("Kestrel", 1),
         ),
         (
-            compare("interpreterUnsupported", "k"),
+            compare("interpreterUnsupported", r#"["k"]"#),
             l10n.chat_compare_error_interpreter("Kestrel", 1),
         ),
         (
@@ -52,7 +57,7 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
                 "invalidParams",
                 &[
                     ("reason", "settingsConflict"),
-                    ("models", "k"),
+                    ("models", r#"["k"]"#),
                     ("source", "chatOverride"),
                 ],
             ),
@@ -63,7 +68,7 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
                 "invalidParams",
                 &[
                     ("reason", "settingsConflict"),
-                    ("models", "k,owl"),
+                    ("models", r#"["k","owl"]"#),
                     ("source", "modelPicker"),
                 ],
             ),
@@ -71,7 +76,7 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
         ),
         // No source said: the picker's words, as the phone reads it.
         (
-            compare("settingsConflict", "k,owl"),
+            compare("settingsConflict", r#"["k","owl"]"#),
             l10n.chat_compare_error_effort_picker(),
         ),
         (
@@ -205,7 +210,7 @@ fn a_refused_new_chat_keeps_its_folder_and_settings(cx: &mut TestAppContext) {
     });
     daemon.once::<methods::TurnsSend>(Err(refusal(
         "invalidParams",
-        &[("reason", "visionUnsupported"), ("models", "owl")],
+        &[("reason", "visionUnsupported"), ("models", r#"["owl"]"#)],
     )));
     pane.update_in(vcx, |p, window, cx| {
         p.composer_store

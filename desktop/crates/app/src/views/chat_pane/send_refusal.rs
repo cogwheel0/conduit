@@ -132,19 +132,19 @@ fn file_refusal_text(args: &BTreeMap<String, String>, l10n: &L10n) -> Option<Str
     })
 }
 
-/// `ids` (comma-separated) by their names in `models`, an unlisted one by
+/// `ids` (a JSON array) by their names in `models`, an unlisted one by
 /// its id, as one phrase ("A, B and C"), and how many there are.
 fn model_names(ids: Option<&str>, models: Option<&ModelList>, l10n: &L10n) -> (String, i64) {
     let mut names: Vec<String> = vec![];
-    for id in ids.unwrap_or_default().split(',').map(str::trim) {
-        if id.is_empty() {
-            continue;
-        }
+    let ids: Vec<String> = ids
+        .and_then(|ids| serde_json::from_str(ids).ok())
+        .unwrap_or_default();
+    for id in &ids {
         let name = models
             .and_then(|list| find_model(list, id))
             .map(|m| m.name.trim().to_string())
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| id.to_string());
+            .unwrap_or_else(|| id.clone());
         if !names.contains(&name) {
             names.push(name);
         }

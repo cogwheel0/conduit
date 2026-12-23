@@ -491,6 +491,7 @@ mod tests {
                 merged: None,
                 streaming: false,
                 error_code: None,
+                retry_without_effort: false,
             }];
         }
         daemon.returns::<methods::ChatsGet>(result);

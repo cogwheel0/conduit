@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-da4d7dd37220"
+public let protocolVersion = "wire-6602bc65a36f"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -14238,6 +14238,8 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
   public var streaming: Bool
   /// Set when this answer failed.
   public var errorCode: String?
+  /// This answer's own, as [ChatMessageDto.retryWithoutEffort].
+  public var retryWithoutEffort: Bool
 
   public init(
     id: String,
@@ -14252,7 +14254,8 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     slot: Int? = nil,
     merged: String? = nil,
     streaming: Bool = false,
-    errorCode: String? = nil
+    errorCode: String? = nil,
+    retryWithoutEffort: Bool = false
   ) {
     self.id = id
     self.content = content
@@ -14267,6 +14270,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.merged = merged
     self.streaming = streaming
     self.errorCode = errorCode
+    self.retryWithoutEffort = retryWithoutEffort
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14283,6 +14287,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     case merged
     case streaming
     case errorCode
+    case retryWithoutEffort
   }
 
   public init(from decoder: Decoder) throws {
@@ -14300,6 +14305,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     self.merged = try container.decodeIfPresent(String.self, forKey: .merged)
     self.streaming = try container.decodeIfPresent(Bool.self, forKey: .streaming) ?? false
     self.errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
+    self.retryWithoutEffort = try container.decodeIfPresent(Bool.self, forKey: .retryWithoutEffort) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14317,6 +14323,7 @@ public struct ChatMessageVersionDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.merged, forKey: .merged)
     try container.encode(self.streaming, forKey: .streaming)
     try container.encodeIfPresent(self.errorCode, forKey: .errorCode)
+    try container.encode(self.retryWithoutEffort, forKey: .retryWithoutEffort)
   }
 }
 
@@ -45098,7 +45105,9 @@ public struct TurnFinished: Codable, Equatable, Sendable {
   }
 }
 
-/// Payload of `turn.completed`.
+/// Payload of `turn.completed`: one answer ended. Each answer of a Compare
+/// Models turn has its own, or its `turn.failed`, as it ends, the first one
+/// too; the turn runs on until `turn.finished`.
 public struct TurnCompleted: Codable, Equatable, Sendable {
   public var chatId: String
   public var messageId: String
@@ -45148,7 +45157,7 @@ public struct TurnCompleted: Codable, Equatable, Sendable {
   }
 }
 
-/// Payload of `turn.failed`.
+/// Payload of `turn.failed`: one answer failed, as [TurnCompleted].
 public struct TurnFailed: Codable, Equatable, Sendable {
   public var chatId: String
   public var messageId: String

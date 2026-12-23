@@ -94,10 +94,12 @@ fn what_was_missed_is_read_again(cx: &mut TestAppContext) {
             let (store, _) = open(daemon, "c1", cx);
             hears(&store, turn_started("a1", &["b1"]), cx);
             hears(&store, completed_turn("a1"), cx);
-            let first_settled = store.read_with(cx, |s, _| s.live.is_none() && s.is_streaming());
+            let first_ended = store.read_with(cx, |s, _| {
+                s.live.as_ref().is_some_and(|l| !l.streaming()) && s.is_streaming()
+            });
             now(daemon, compared("High water"), facts(false, false));
             gap(&store, cx);
-            first_settled && store.read_with(cx, |s, _| !s.is_streaming())
+            first_ended && store.read_with(cx, |s, _| !s.is_streaming() && s.live.is_none())
         }),
         ("a reply a restart left, stopped here", |daemon, cx| {
             let store = running(daemon, cx);

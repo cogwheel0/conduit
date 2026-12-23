@@ -274,10 +274,9 @@ public enum NotSent: Equatable, Sendable {
       self = .fileRefused(
         reason: error.args["refusal"] ?? "", name: error.args["name"], limit: error.args["limit"].flatMap(Int.init))
     case .invalidParams where ComparisonRefusal.reasons.contains(error.args["reason"] ?? ""):
-      let payload = error.args["models"] ?? ""
-      let models =
-        payload.isEmpty ? [] : payload.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-      self = .comparison(reason: error.args["reason"] ?? "", models: models, source: error.args["source"])
+      self = .comparison(
+        reason: error.args["reason"] ?? "", models: ComparisonRefusal.ids(error.args["models"]),
+        source: error.args["source"])
     default: self = .failed
     }
   }
