@@ -1443,10 +1443,8 @@ class _Settings extends AppSettingsNotifier {
 
 const _initialChannel = {'id': 'channel-1', 'name': 'Initial channel'};
 
-Map<String, dynamic> _channelJson(String name) => {
-  'id': 'channel-1',
-  'name': name,
-};
+Map<String, dynamic> _channelJson(String name) =>
+    {..._initialChannel, 'name': name, 'write_access': true};
 
 Map<String, dynamic> _messageJson(String content) => {
   'id': 'message-1',
@@ -1742,6 +1740,7 @@ class _RouteChangeChannelApi extends _ChannelApi {
     return Future<Map<String, dynamic>>.value({
       'id': channelId,
       'name': 'First channel',
+      'write_access': true,
     });
   }
 }

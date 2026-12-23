@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:developer' as developer;
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/models/channel_message.dart';
+import 'package:conduit_core/models/socket_health.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 
@@ -69,6 +72,13 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
   Timer? _replyStreamFlush;
   static const _replyStreamInterval = Duration(milliseconds: 100);
 
+  /// Channels read while the socket was down, each with the time of the
+  /// newest message the read covers (null when that is not known).
+  final Map<String, Future<int?>> _heldReads = {};
+  Object? _heldReadsSession;
+  StreamSubscription<SocketHealth>? _heldReadsConnection;
+  bool _tellingHeldReads = false;
+
   @override
   void build() {
     final socket = ref.watch(socketServiceProvider);
@@ -86,8 +96,15 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
         }
       });
     }
+    if (!identical(_heldReadsSession, authSessionEpoch)) {
+      _heldReads.clear();
+      _heldReadsSession = authSessionEpoch;
+    }
+    _followHeldReads(socket);
     ref.onDispose(() {
       _disposeSubscription(clearActiveChannel: false);
+      unawaited(_heldReadsConnection?.cancel());
+      _heldReadsConnection = null;
     });
   }
 
@@ -159,10 +176,94 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     _replyReads.clear();
   }
 
-  /// Emits a read-status update to the server via socket.
+  /// Tells the server that [channelId] is read, or holds that until the
+  /// socket is back.
   void emitLastReadAt(String channelId) {
     final socket = ref.read(socketServiceProvider);
-    if (socket == null) return;
+    if (socket == null || !socket.isConnected) {
+      if (ref.read(apiServiceProvider) == null) return;
+      _heldReads[channelId] = _newestShown(channelId);
+      _followHeldReads(socket);
+      return;
+    }
+    _heldReads.remove(channelId);
+    _emitLastReadAt(socket, channelId);
+  }
+
+  Future<int?> _newestShown(String channelId) async {
+    try {
+      return _newestOf(
+        await ref.read(channelMessagesProvider(channelId).future),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static int _newestOf(Iterable<ChannelMessage> messages) => messages.fold(
+    0,
+    (newest, message) => math.max(newest, message.createdAt ?? 0),
+  );
+
+  /// Tells the held reads as [socket] connects. Its health says so for a
+  /// first connection too, which is no reconnect.
+  void _followHeldReads(SocketService? socket) {
+    unawaited(_heldReadsConnection?.cancel());
+    _heldReadsConnection = null;
+    if (_heldReads.isEmpty || socket == null) return;
+    _heldReadsConnection = socket.healthStream.listen((health) {
+      if (health.isConnected) unawaited(_tellHeldReads());
+    });
+    if (socket.isConnected) unawaited(Future.microtask(_tellHeldReads));
+  }
+
+  /// The server stamps a read with the time it is told, so one is told late
+  /// only when nobody posted since: else those messages would count as read.
+  Future<void> _tellHeldReads() async {
+    if (_tellingHeldReads || !ref.mounted) return;
+    _tellingHeldReads = true;
+    final session = _heldReadsSession;
+    final told = <String>[];
+    try {
+      for (final MapEntry(key: channelId, value: covered)
+          in _heldReads.entries.toList()) {
+        final api = ref.read(apiServiceProvider);
+        if (api == null) return;
+        int? newest;
+        try {
+          final rows = await api.getChannelMessages(channelId, limit: 1);
+          newest = _newestOf(rows.map(ChannelMessage.fromJson));
+        } catch (error) {
+          final status = error is DioException
+              ? error.response?.statusCode
+              : null;
+          // Not answered: asked again when the socket next says it is up.
+          if (status == null || status >= 500) return;
+        }
+        final newestCovered = await covered;
+        if (!ref.mounted || !identical(session, _heldReadsSession)) return;
+        final socket = ref.read(socketServiceProvider);
+        if (socket == null || !socket.isConnected) return;
+        // Read again meanwhile.
+        if (!identical(_heldReads[channelId], covered)) continue;
+        _heldReads.remove(channelId);
+        if (newest == null || newestCovered == null || newest > newestCovered) {
+          continue;
+        }
+        _emitLastReadAt(socket, channelId);
+        told.add(channelId);
+      }
+      if (told.isEmpty) return;
+      // A list asked for as the connection came back may still count them.
+      await ref.read(channelsListProvider.notifier).refresh();
+      if (!ref.mounted || !identical(session, _heldReadsSession)) return;
+      told.forEach(ref.read(channelsListProvider.notifier).markRead);
+    } finally {
+      _tellingHeldReads = false;
+    }
+  }
+
+  void _emitLastReadAt(SocketService socket, String channelId) {
     socket.emit('events:channel', {
       'channel_id': channelId,
       'data': {'type': 'last_read_at'},

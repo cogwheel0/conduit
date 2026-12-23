@@ -638,11 +638,18 @@ class ThreadMessages extends _$ThreadMessages {
 
 /// [updated] with what the bare `MessageModel` of an edit cannot carry taken
 /// from [previous]: the sender, reactions and reply counts. Only a payload
-/// without a sender is bare; a full message replaces the row as it is.
+/// without a sender is bare; a full message replaces the row as it is, but
+/// for a webhook's name: the server's read of one message names the user who
+/// made the webhook (routers/channels.py, get_channel_message).
 ChannelMessage _keepingMetadataOfBareUpdate(
   ChannelMessage previous,
   ChannelMessage updated,
 ) {
+  if (previous.isWebhookMessage &&
+      updated.user != null &&
+      !updated.isWebhookMessage) {
+    return updated.copyWith(user: previous.user);
+  }
   if (updated.user != null || previous.user == null) return updated;
   return updated.copyWith(
     user: previous.user,

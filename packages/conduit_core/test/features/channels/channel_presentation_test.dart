@@ -71,6 +71,36 @@ void main() {
     check(channelMessageSender(person)).equals('u2');
   });
 
+  test('a webhook speaks as itself, not as the user who made it, with the '
+      'picture its server keeps for it', () {
+    // routers/channels.py, post_webhook_message: `user_id` is its maker.
+    ChannelMessage from(Map<String, dynamic> user) => ChannelMessage.fromJson({
+      'id': 'm4',
+      'user_id': 'u2',
+      'content': 'Build 12 is green',
+      'user': user,
+    });
+    final hook = from({
+      'id': 'hook/../1',
+      'name': 'Kiln',
+      'role': 'webhook',
+      'profile_image_url': 'https://elsewhere.test/a.png',
+    });
+    check(channelMessageSender(hook)).equals('hook/../1');
+    check(messageDisplayName(hook)).equals('Kiln');
+    check(hook.userProfileImage).equals(
+      '/api/v1/channels/webhooks/hook%2F..%2F1/profile/image',
+    );
+    final person = from({
+      'id': 'u2',
+      'name': 'Juniper',
+      'role': 'user',
+      'profile_image_url': '/user.png',
+    });
+    check(channelMessageSender(person)).equals('u2');
+    check(person.userProfileImage).equals('/user.png');
+  });
+
   test('a message from someone else adds one unread', () async {
     final container = ProviderContainer(
       overrides: [

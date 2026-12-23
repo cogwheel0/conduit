@@ -247,6 +247,44 @@ void main() {
     check(message.replyCount).equals(2);
   });
 
+  test('a webhook keeps its name when its message is read again', () async {
+    // GET /channels/{id}/messages/{message_id} names the user who made the
+    // webhook as the sender (routers/channels.py, get_channel_message).
+    final reader = ProviderContainer(
+      overrides: [
+        socketServiceProvider.overrideWithValue(socket),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        apiServiceProvider.overrideWithValue(_WebhookApi()),
+        channelsListProvider.overrideWith(_ListedChannels.new),
+      ],
+    );
+    addTearDown(reader.dispose);
+    reader.listen(channelSocketHandlerProvider, (_, _) {});
+    await reader.read(channelMessagesProvider('c1').future);
+    await reader.read(threadMessagesProvider('c1', 'm1').future);
+    reader.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+
+    for (final id in ['m1', 'r1']) {
+      socket.deliver({
+        'channel_id': 'c1',
+        'message_id': id,
+        'data': {
+          'type': 'message:reaction:add',
+          'data': {'id': id, 'name': 'tada'},
+        },
+      });
+    }
+    await settle();
+
+    for (final message in [
+      reader.read(channelMessagesProvider('c1')).value!.single,
+      reader.read(threadMessagesProvider('c1', 'm1')).value!.single,
+    ]) {
+      check(message.reactions.map((r) => r.name)).deepEquals(['tada']);
+      check(message.userName).equals('Kiln');
+    }
+  });
+
   test('a thread reply edit keeps the sender and the reactions', () async {
     container.listen(threadMessagesProvider('c1', 'p1'), (_, _) {});
     await container.read(threadMessagesProvider('c1', 'p1').future);
@@ -384,6 +422,51 @@ class _ReplyUnderWayApi implements ApiService {
       ],
     };
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// A channel whose message `m1` and its thread's reply `r1` a webhook posted.
+class _WebhookApi implements ApiService {
+  static Map<String, dynamic> _posted(String id) => {
+    'id': id,
+    'channel_id': 'c1',
+    'user_id': 'u2',
+    'content': 'Build 12 is green',
+    if (id == 'r1') 'parent_id': 'm1',
+    'meta': {
+      'webhook': {'id': 'hook-1'},
+    },
+    'user': {'id': 'hook-1', 'name': 'Kiln', 'role': 'webhook'},
+  };
+
+  @override
+  Future<List<Map<String, dynamic>>> getChannelMessages(
+    String channelId, {
+    int skip = 0,
+    int limit = 50,
+  }) async => [_posted('m1')];
+
+  @override
+  Future<List<Map<String, dynamic>>> getMessageThread(
+    String channelId,
+    String messageId, {
+    int skip = 0,
+    int limit = 50,
+  }) async => [_posted('r1')];
+
+  @override
+  Future<Map<String, dynamic>?> getChannelMessage(
+    String channelId,
+    String messageId,
+  ) async => {
+    ..._posted(messageId),
+    'user': {'id': 'u2', 'name': 'Juniper', 'role': 'user'},
+    'reactions': [
+      {'name': 'tada', 'count': 1},
+    ],
+  };
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;

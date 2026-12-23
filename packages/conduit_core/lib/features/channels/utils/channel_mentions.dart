@@ -27,10 +27,12 @@ String messageDisplayName(ChannelMessage message) {
 
 /// Who is speaking in [message], for grouping a run of messages under one
 /// name: a model by its `meta.model_id`, an app (which has no user id) by
-/// the id in its user object, anyone else by their user id.
+/// the id in its user object, as a webhook (whose user id is its maker's),
+/// anyone else by their user id.
 String? channelMessageSender(ChannelMessage message) {
   if (isModelMessage(message)) {
     return message.meta?['model_id'] as String?;
   }
+  if (message.isWebhookMessage) return message.user!.id;
   return message.userId ?? message.user?.id;
 }
