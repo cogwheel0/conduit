@@ -1300,7 +1300,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
-      appChat: askedInAppChat(request.chatId),
+      asked: ask(request.chatId),
       // A send that only names the chat goes on in it, should the app leave.
       mayLeave: !request.openChat,
     );
@@ -1853,7 +1853,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ??
             column ??
             (session.root ? null : await selectedNow?.call()),
-        appChat: session.root ? askedInAppChat(session.chatId) : null,
+        asked: session.root ? ask(session.chatId) : null,
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),
@@ -2071,7 +2071,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       final model = await _resolveModel(
         request.model ?? (session.root ? null : await selectedNow?.call()),
-        appChat: session.root ? askedInAppChat(session.chatId) : null,
+        asked: session.root ? ask(session.chatId) : null,
       );
       await _requireBackendFor(model);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
@@ -3342,22 +3342,20 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// The scope a voice call runs in: [chatId]'s, or a new chat's (with
   /// [folderId], temporary when [temporary]), with [model] chosen. Held, so
-  /// it outlives any turn, until the hold's `release`. [appChat] is
-  /// [askedInAppChat] as the call was asked for.
+  /// it outlives any turn, until the hold's `release`. [asked] is
+  /// what the call was asked for with ([ask]).
   Future<CallScopeHold> holdForCall({
     String? chatId,
     String? model,
-    AppChatAsked? appChat,
+    TurnAsked? asked,
     String? folderId,
     bool temporary = false,
   }) async {
-    final account = AccountScope.capture(_container);
+    asked ??= ask(chatId);
+    final account = asked.account;
+    account.require('the call\'s model is looked up');
     if (_moved(chatId) case final moved?) chatId = await moved;
-    final chosen = await _resolveModel(
-      model,
-      appChat: appChat ?? askedInAppChat(chatId),
-      mayLeave: true,
-    );
+    final chosen = await _resolveModel(model, asked: asked, mayLeave: true);
     account.require('the call\'s model was read');
     await _requireBackendFor(chosen);
     final session = await _sessionFor(chatId, account: account);

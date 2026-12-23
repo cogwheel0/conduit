@@ -1298,8 +1298,11 @@ void main() {
       runtime.container,
       readChat: turns.readChat,
     );
-    final selected = await composer.options(const ComposerOptionsQuery());
-    check(selected.attachmentRoute?.destination).equals('device');
+    // The window shows none (a new chat's pick may be gone): its message would
+    // be refused, and no file goes to the selection's service either.
+    final unnamed = await composer.options(const ComposerOptionsQuery());
+    check(unnamed.attachmentRoute?.destination).equals('pending');
+    check(unnamed.directLimits).isNull();
     final unfound = await composer.options(
       ComposerOptionsQuery(modelId: 'no-such-model'),
     );

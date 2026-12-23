@@ -858,6 +858,22 @@ void main() {
     check(selected(app)?.id).equals(localId);
   });
 
+  test('a turn asked for in a chat whose coding agent was left does not go '
+      'back to the agent once the app leaves the chat', () async {
+    const agent = 'agent:north:codex:gpt';
+    final app = await start(signedIn: true);
+    app.discovery.list(const []);
+    await pumpEventQueue();
+    final chat = _chat(agent);
+    open(app, chat);
+    agentTerminalLeft(app.container.read);
+    await pumpEventQueue();
+    final model = chatModelOnceLeft(app.container, chat);
+    open(app, _chat(null, id: 'other'));
+    await pumpEventQueue();
+    check((await model())?.id).equals(_accountDefault.id);
+  });
+
   for (final signedIn in [true, false]) {
     test('a LibreChat chat whose model list could not be read is not told '
         'that its model is gone${signedIn ? '' : ', but to sign in'}', () async {

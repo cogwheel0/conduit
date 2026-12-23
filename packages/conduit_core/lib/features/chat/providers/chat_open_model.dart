@@ -209,13 +209,14 @@ ChatModel? offeredNow(
       .where((m) => m.id == id && !isLocallyMintedDirectModel(m))
       .firstOrNull;
   if (model != null) return UsesModel(model);
-  // LibreChat's catalog could not be read: nobody can say what is gone.
+  // LibreChat's catalog could not be read: nobody can say what is gone, and
+  // nobody waits for its next tries.
   final catalog = service.isLibreChat
       ? read(libreChatModelCatalogProvider)
       : null;
   if (catalog != null && catalog.hasError && !catalog.hasValue) {
     return FindingModel(
-      () async => await read(libreChatModelCatalogProvider.future),
+      () => Future<void>.error(catalog.error!, catalog.stackTrace),
       shown: shown,
     );
   }
@@ -387,29 +388,30 @@ FutureOr<Model?> chatTurnModel(
 }
 
 /// The model of [chat], the open one, for a turn asked for in it now that
-/// goes on in it should the app leave: what is picked, saved or shown there
-/// now is taken, and the answer asks the same rule with it, whichever chat
-/// is open by then. Throws as [chatTurnModel] does, but for the leaving.
+/// goes on in it should the app leave: [chatModelNow]'s answer as it is now,
+/// whichever chat is open by then. Only what is not known yet is asked for
+/// later, with what is picked, saved or shown there now. Throws as
+/// [chatTurnModel] does, but for the leaving.
 FutureOr<Model?> Function() chatModelOnceLeft(dynamic ref, Conversation chat) {
   final ChatModelRead read = ref.read;
   final known = _knownIn(read, chat);
   final selected = read(selectedModelProvider);
-  final id = known?.id ?? _savedModelId(chat);
-  // An agent runs on its own terminal, whichever is selected by then.
-  if (isTerminalAgentModelId(id)) {
-    final agent =
-        known ??
-        (selected?.id == id
-            ? selected
-            : Model(id: id, name: terminalAgentDisplayName(id) ?? id));
-    return () => agent;
+  final savedId = _savedModelId(chat);
+  final now = chatModelNow(read, chat);
+  final ChatModel Function() answer;
+  if (now is! FindingModel) {
+    answer = () => now;
+  } else if (known == null && isTerminalAgentModelId(savedId)) {
+    // It runs on its own terminal, which only the open chat selects.
+    final agent = Model(
+      id: savedId,
+      name: terminalAgentDisplayName(savedId) ?? savedId,
+    );
+    answer = () => UsesModel(agent);
+  } else {
+    answer = () => chatModelOf(read, chat, known: known, selected: selected);
   }
-  return () => _askChatModel(
-    ref,
-    chat,
-    () => chatModelOf(read, chat, known: known, selected: selected),
-    (model) => model,
-  );
+  return () => _askChatModel(ref, chat, answer, (model) => model);
 }
 
 /// Asks [now] until it says which model [chat] sends with, and has it [use]d.

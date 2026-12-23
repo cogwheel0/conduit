@@ -153,14 +153,13 @@ final class ComposerService {
     if (chatId != null) account.require('the chat is read');
     final chatRead = chatId == null ? null : await _conversation(chatId);
     final conversation = chatRead?.chat;
-    // A window's chat that shows no model (its own may be gone) has none: the
-    // account's selection may be of another service, or a coding agent. The
-    // app's open chat uses the selection, and a Hermes session's chat is
+    // A window that names no model shows none, in a new chat too: its message
+    // would be refused, and the account's selection may be of another service.
+    // The app's open chat uses the selection, and a Hermes session's chat is
     // always its gateway's.
+    final open = _container.read(activeConversationProvider);
     final showsNone =
-        query.modelId == null &&
-        query.chatId != null &&
-        query.chatId != _container.read(activeConversationProvider)?.id;
+        query.modelId == null && (open == null || query.chatId != open.id);
     final model = showsNone && !isNativeHermesConversation(conversation)
         ? null
         : await _shownModel(query.modelId);

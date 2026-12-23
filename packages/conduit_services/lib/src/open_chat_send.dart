@@ -4,13 +4,19 @@ part of 'turns_service.dart';
 // turns.send in the app's open chat -- the app composer's tray
 // ---------------------------------------------------------------------------
 
-/// The app's open chat as a turn was asked for in it, with the model it used
-/// then: the turn may go on in it though the app leaves it.
-final class AppChatAsked {
-  AppChatAsked._(this._chat, this._modelOnceLeft);
+/// What a turn or a call is asked for with, taken together before its first
+/// wait ([OpenChatSend.ask]): the account, and where it is for the app's open
+/// chat, that chat and the model it used then. It may go on in that chat
+/// though the app leaves it, never under another account.
+final class TurnAsked {
+  TurnAsked._(this.account, this._chat, this._modelOnceLeft);
 
-  final Conversation _chat;
-  final FutureOr<Model?> Function() _modelOnceLeft;
+  final AccountScope account;
+  final Conversation? _chat;
+  final FutureOr<Model?> Function()? _modelOnceLeft;
+
+  /// Whether it is for the app's open chat, whose model the app decides.
+  bool get inAppChat => _chat != null;
 }
 
 /// What a send in the app's open chat (`SendTurn.openChat`) may take from
@@ -66,22 +72,24 @@ extension OpenChatSend on TurnsService {
     return _container.read(activeConversationProvider);
   }
 
-  /// The app's open chat, if it is [chatId], as a turn is asked for in it.
-  AppChatAsked? askedInAppChat(String? chatId) {
+  /// What a turn or a call in [chatId] (null: a new chat) is asked for with.
+  TurnAsked ask(String? chatId) {
     final chat = _openIfNamed(chatId);
-    return chat == null
-        ? null
-        : AppChatAsked._(chat, chatModelOnceLeft(_container, chat));
+    return TurnAsked._(
+      AccountScope.capture(_container),
+      chat,
+      chat == null ? null : chatModelOnceLeft(_container, chat),
+    );
   }
 
   /// The model a turn asked for in the app's open chat runs with
   /// ([chatTurnModel]). Once the app has left that chat it is refused, or
   /// where it [mayLeave] runs with what the chat used as it was asked for.
   Future<Model?> _appChatModel(
-    AppChatAsked asked, {
+    TurnAsked asked,
+    Conversation chat, {
     required bool mayLeave,
   }) async {
-    final chat = asked._chat;
     try {
       try {
         return await chatTurnModel(_container, chat);
@@ -94,7 +102,7 @@ extension OpenChatSend on TurnsService {
     } on ChatBackendNotReadyException catch (error) {
       throw backendRefusal(error.reason, model: chat.model ?? '');
     } on ChatSendNotSent {
-      if (mayLeave) return _leftChatModel(asked);
+      if (mayLeave) return _leftChatModel(asked, chat);
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{'reason': 'closed'},
@@ -103,12 +111,12 @@ extension OpenChatSend on TurnsService {
     }
   }
 
-  Future<Model?> _leftChatModel(AppChatAsked asked) async {
+  Future<Model?> _leftChatModel(TurnAsked asked, Conversation chat) async {
     try {
-      return await asked._modelOnceLeft() ??
-          await currentModel(_container, forChat: (asked._chat.id,));
+      return await asked._modelOnceLeft?.call() ??
+          await currentModel(_container, forChat: (chat.id,));
     } on ChatBackendNotReadyException catch (error) {
-      throw backendRefusal(error.reason, model: asked._chat.model ?? '');
+      throw backendRefusal(error.reason, model: chat.model ?? '');
     }
   }
 

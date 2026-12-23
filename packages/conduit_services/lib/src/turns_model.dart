@@ -8,12 +8,12 @@ extension _TurnModels on TurnsService {
   /// Otherwise the account's selection or default ([currentModel]), and
   /// failing that the core's [modelForUnpickedSend], as on mobile.
   ///
-  /// [appChat]: the app's open chat, when the turn runs in it. A turn there
+  /// [asked]: with what the turn was asked for. A turn in the app's open chat
   /// that names no model runs on that chat's own, and goes on in it, where it
   /// [mayLeave], once the app has left it.
   Future<Model> _resolveModel(
     String? requested, {
-    AppChatAsked? appChat,
+    TurnAsked? asked,
     bool mayLeave = false,
   }) async {
     final account = AccountScope.capture(_container);
@@ -71,8 +71,9 @@ extension _TurnModels on TurnsService {
       }
       return Model(id: id, name: id);
     }
-    final current = appChat != null
-        ? await _appChatModel(appChat, mayLeave: mayLeave)
+    final appChat = asked?._chat;
+    final current = asked != null && appChat != null
+        ? await _appChatModel(asked, appChat, mayLeave: mayLeave)
         : await currentModel(_container, forChat: (null,));
     if (current != null) return current;
     Model? unpicked;

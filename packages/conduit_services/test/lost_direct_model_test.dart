@@ -1,6 +1,8 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
@@ -489,6 +491,70 @@ void main() {
       );
     });
   }
+
+  test('the list of a LibreChat chat whose catalog keeps failing does not wait '
+      'for its next tries, nor does a turn', () async {
+    const harbor = core.Model(id: 'harbor', name: 'Harbor');
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(null),
+        openWebUiAccountAvailableProvider.overrideWithValue(false),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        libreChatSessionHandleProvider.overrideWithValue(_signedIn()),
+        libreChatModelCatalogProvider.overrideWith(
+          (ref) async => throw Exception('the server is away'),
+        ),
+        modelsProvider.overrideWith(() => _Listed([harbor])),
+        directModelDiscoveryProvider.overrideWith(() => _Discovery()),
+        defaultModelProvider.overrideWith((ref) async => null),
+        loadConversationProvider.overrideWith(
+          (ref, id) async => withChatStorageProvenance(
+            Conversation(
+              id: id,
+              title: 'Harbour',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              model: 'librechat:Sample:kept',
+            ),
+            ChatStorageKind.libreChat,
+          ),
+        ),
+      ],
+      // The next try is as good as never.
+      retry: (_, error) =>
+          '$error'.contains('away') ? const Duration(days: 1) : null,
+    );
+    addTearDown(container.dispose);
+    container
+      ..listen(modelsProvider, (_, _) {})
+      ..listen(libreChatModelCatalogProvider, (_, _) {});
+    final models = ModelsService(container);
+    addTearDown(models.dispose);
+    await pumpEventQueue();
+    check(container.read(libreChatModelCatalogProvider).hasError).isTrue();
+
+    ModelList? listed;
+    Object? refusal;
+    unawaited(
+      models
+          .list(const ModelListQuery(chatId: 'chat'))
+          .then((list) => listed = list),
+    );
+    unawaited(
+      models
+          .modelFor('chat')
+          .then<void>((_) {}, onError: (Object error) => refusal = error),
+    );
+    await pumpEventQueue(times: 200);
+    check(listed?.models.map((m) => m.id)).isNotNull().deepEquals(['harbor']);
+    check(refusal)
+        .isA<RpcError>()
+        .has((e) => e.args['reason'], 'reason')
+        .equals('modelsUnread');
+  });
 
   // A server may name a model of its own as this device names a connection's.
   for (final (storage, entry) in [

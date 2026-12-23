@@ -81,7 +81,9 @@ void main() {
       container
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
-      final options = await ComposerService(container).options();
+      final options = await ComposerService(
+        container,
+      ).options(ComposerOptionsQuery(modelId: hermesSyntheticModel().id));
       expect(options.attachments.files, isFalse);
       expect(options.attachments.images, isFalse);
       expect(options.attachments.serverFiles, isFalse);
@@ -131,8 +133,11 @@ void main() {
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
       expect(await hint(chat: 'bot'), 'Field Guide');
-      expect(await hint(chat: 'blank'), await hint());
-      expect(await hint(), isNotNull);
+      final agent = await hint(model: hermesSyntheticModel().id);
+      expect(await hint(chat: 'blank'), agent);
+      expect(agent, isNotNull);
+      // A new chat that shows no model is no agent's.
+      expect(await hint(), isNull);
     },
   );
 
@@ -151,7 +156,9 @@ void main() {
       container
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
-      return ComposerService(container).options();
+      return ComposerService(
+        container,
+      ).options(ComposerOptionsQuery(modelId: hermesSyntheticModel().id));
     }
 
     test('is offered files and images where the gateway takes them, and '
@@ -207,7 +214,9 @@ void main() {
       container
           .read(selectedModelProvider.notifier)
           .set(hermesSyntheticModel());
-      final options = ComposerService(container).options();
+      final options = ComposerService(
+        container,
+      ).options(ComposerOptionsQuery(modelId: hermesSyntheticModel().id));
       // The first gateway is being asked.
       await started.future;
       // A switch to another gateway while the first is asked.
@@ -596,7 +605,9 @@ void main() {
             allowHidden: true,
           );
       addTearDown(() => ModelsService(runtime.container).select(modelId));
-      final agent = await ComposerService(runtime.container).options();
+      final agent = await ComposerService(runtime.container).options(
+        const ComposerOptionsQuery(modelId: 'agent:bench:codex:gpt-5.1'),
+      );
       expect(agent.agentChat, isTrue);
       expect(agent.ownEffortControl, isTrue);
       expect(agent.compareModels, isFalse);

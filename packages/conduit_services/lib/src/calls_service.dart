@@ -85,11 +85,10 @@ final class CallsService {
   /// Starts a call in [request]'s chat, or in a new one. Answers at once,
   /// starting; `calls.changed` follows it. [modelNow] finds the model for a
   /// request that names none, once the call is starting, so End can end it;
-  /// one asked for in the app's open chat ([appChat]) has its own.
+  /// one asked for in the app's open chat has its own ([TurnAsked]).
   Future<CallState> start(
     CallStart request, {
     Future<String?> Function()? modelNow,
-    AppChatAsked? appChat,
   }) async {
     if (_disposed) {
       throw const RpcError(
@@ -103,6 +102,8 @@ final class CallsService {
         debugMessage: 'a call is already on',
       );
     }
+    // Whose call it is, and in which chat, before the first wait.
+    final asked = _turns.ask(request.chatId);
     // The call owns the speaker: a reading stops.
     try {
       await _speech?.stop();
@@ -125,12 +126,14 @@ final class CallsService {
     bool wanted() => _call == call && _state.phase == CallPhase.starting;
     final CallScopeHold hold;
     try {
-      final model = request.model ?? await modelNow?.call();
+      asked.account.require('the call\'s model is looked up');
+      final model =
+          request.model ?? (asked.inAppChat ? null : await modelNow?.call());
       if (!wanted()) return _state;
       hold = await _turns.holdForCall(
         chatId: request.chatId,
         model: model,
-        appChat: appChat,
+        asked: asked,
         folderId: request.folderId,
         temporary: request.temporary,
       );

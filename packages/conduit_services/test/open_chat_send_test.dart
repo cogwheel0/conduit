@@ -557,6 +557,38 @@ void main() {
     });
   }
 
+  for (final open in [true, false]) {
+    test('a call asked for in ${open ? 'the app\'s open' : 'a window\'s'} chat '
+        'is refused once the account changed as it starts', () async {
+      final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+      final app = runtime.container;
+      if (!open) app.read(activeConversationProvider.notifier).clear();
+      addTearDown(
+        events.tap((event, _, payload) {
+          if (event == ConduitEvents.callsChanged &&
+              CallState.fromJson(payload).phase == CallPhase.starting) {
+            app.invalidate(openWebUiAuthSessionEpochProvider);
+            app.read(openWebUiAuthSessionEpochProvider);
+          }
+        }),
+      );
+      final client = await windowClient();
+      await expectLater(
+        client.sendRequest(
+          ConduitMethods.callsStart,
+          CallStart(chatId: chatId).toJson(),
+        ),
+        throwsA(
+          isA<json_rpc.RpcException>().having(
+            (error) => RpcError.fromException(error).code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
+    });
+  }
+
   group('composer.setTemporary', () {
     test('turns the app composer\'s switch on and off for its new chat', () {
       final app = runtime.container;
