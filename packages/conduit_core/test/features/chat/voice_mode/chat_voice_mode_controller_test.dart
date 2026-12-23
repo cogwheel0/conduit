@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_availability.dart';
@@ -715,15 +716,23 @@ void main() {
     ),
   ]) {
     test('a listen still beginning at $name changes nothing', () async {
-      for (final opening in [true, false]) {
+      // The reply fails before or after its speech began. Until the old
+      // microphone has stopped, the call still shows as speaking.
+      for (final (opening, spoke) in [
+        (true, false),
+        (true, true),
+        (false, false),
+        (false, true),
+      ]) {
         final input = _FakeVoiceInputService();
         final tts = _FakeTextToSpeechService();
-        final container = _callContainer(input, null, tts);
+        final container = _callContainer(input, null, tts, _sendUnanswered);
         addTearDown(container.dispose);
         final call = container.read(chatVoiceModeControllerProvider.notifier);
         await call.start(startNewConversation: false);
         await input.completeCurrent('speak this', close: false);
         await pumpEventQueue();
+        if (spoke) tts.emitStarted();
         final gate = Completer<void>();
         opening
             ? input.nextBeginListeningGate = gate
@@ -736,8 +745,10 @@ void main() {
         final begins = input.beginCalls;
         opening ? gate.completeError(StateError('late')) : gate.complete();
         await pumpEventQueue();
-        check(container.read(chatVoiceModeControllerProvider).phase)
-            .equals(phase);
+        check(
+          because: 'opening: $opening, spoke: $spoke',
+          container.read(chatVoiceModeControllerProvider).phase,
+        ).equals(phase);
         check(input.beginCalls).equals(begins);
       }
     });
@@ -2032,7 +2043,8 @@ void main() {
 
     await controller.start(startNewConversation: false);
     await input.completeCurrent('show karaoke progress');
-    await _until(() => tts.fedTexts.isNotEmpty);
+    // Text streamed into the chunk being spoken clears its progress.
+    await _until(() => tts.finishedTexts.isNotEmpty);
 
     tts.emitChunkStarted(0);
     await _until(
@@ -4356,12 +4368,27 @@ ChatMessage _lastAssistant(ProviderContainer container) => container
     .read(chatMessagesProvider)
     .lastWhere((message) => message.role == 'assistant');
 
+/// Sends to a model that never answers. The reviewer model streams on a real
+/// timer, so its first words could start speech at any point in a test.
+Future<void> _sendUnanswered(
+  dynamic ref,
+  String text, {
+  List<String>? toolIds,
+  List<ChatContextAttachment>? contextAttachments,
+  bool isVoiceMode = false,
+  ChatSendVoiceContext? voice,
+  void Function(ChatSendPlaceholderHandle handle)?
+  onAssistantPlaceholderCreated,
+}) async {}
+
 ProviderContainer _callContainer(
   _FakeVoiceInputService input, [
   VoiceCallKitPort? callKit,
   VoiceModeSpeech? speech,
+  ChatVoiceSend? send,
 ]) => ProviderContainer(
   overrides: [
+    if (send != null) chatVoiceSendProvider.overrideWithValue(send),
     ...openWebUiStorageOpenOverrides(),
     authNavigationStateProvider.overrideWithValue(
       AuthNavigationState.authenticated,
