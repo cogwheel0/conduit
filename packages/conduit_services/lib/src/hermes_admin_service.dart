@@ -170,7 +170,7 @@ final class HermesAdminService {
   Future<HermesJobs> _jobsAfter({String? saved}) async {
     final scope = _enter();
     try {
-      return (await jobs()).copyWith(savedId: saved);
+      return (await _readJobs(after: true)).copyWith(savedId: saved);
     } on Object catch (error) {
       if (error is! RpcError && error is! TailscaleRouteRefused) rethrow;
       if (error case RpcError(code: ConduitErrorCodes.sessionExpired)) rethrow;
@@ -179,7 +179,7 @@ final class HermesAdminService {
       if (service == null) rethrow;
       // The rows last answered, with what the change itself told.
       return _answer(
-        _runs.shown,
+        _runs.rows,
         _container.read(hermesCapabilitiesProvider).value ??
             hermesCapabilitiesFallback(service),
         scheduling: service is HermesDesktopApiService,
@@ -210,8 +210,12 @@ final class HermesAdminService {
       });
 
   void _forgetConnection() {
-    // Another gateway's runs wait until it is in use again.
-    _jobRuns.removeWhere((_, runs) => runs.isSettled);
+    // Another gateway's runs wait until it is in use again; a client built
+    // again for this one changes nothing of what is known of its jobs.
+    final inUse = hermesConnectionIdentity(
+      _container.read(hermesConfigProvider),
+    );
+    _jobRuns.removeWhere((id, runs) => id != inUse && runs.isSettled);
     _stopUnsupported = false;
     _deliveryOptions = null;
     _mcpTools.clear();
@@ -1112,7 +1116,14 @@ final class HermesAdminService {
 
   /// The jobs, with their runs' state. Read quietly once listed (as the
   /// phone's page polls), so a window watching a run gets the live list.
-  Future<HermesJobs> jobs() => _bound(null, (scope) async {
+  Future<HermesJobs> jobs() => _readJobs();
+
+  /// [jobs], or [after] a change, whose answer says when nothing was read
+  /// (`listFailed`). A poll's does not: the window would ask at once again,
+  /// for as long as the reads fail.
+  Future<HermesJobs> _readJobs({bool after = false}) => _bound(null, (
+    scope,
+  ) async {
     final service = _container.read(hermesApiServiceProvider);
     if (service == null) return const HermesJobs();
     // A failed read is asked again once; a quiet one refused for Always throws.
@@ -1120,7 +1131,8 @@ final class HermesAdminService {
     if (read.hasError && !read.hasValue && !read.isLoading) {
       _container.invalidate(hermesJobsProvider);
     }
-    final first = _container.read(hermesJobsProvider).value == null;
+    final before = _container.read(hermesJobsProvider).value;
+    final first = before == null;
     final quiet = first ? null : await refusingAlways(_jobs.refreshQuietly);
     final List<HermesJob> list =
         quiet ??
@@ -1133,7 +1145,7 @@ final class HermesAdminService {
     final runs = _runs;
     // A quiet read that failed answers the rows from before it.
     if (first || quiet != null) runs.settle(list);
-    runs.shown = list;
+    runs.rows = list;
     final capabilities = await readSettled(
       _container,
       hermesCapabilitiesProvider.future,
@@ -1146,7 +1158,7 @@ final class HermesAdminService {
       capabilities,
       scheduling: scheduling,
       options: options,
-    );
+    ).copyWith(listFailed: after && identical(list, before));
   });
 
   /// [list] as the window draws it, with what is known of its runs, and the
@@ -1367,9 +1379,9 @@ final class HermesAdminService {
 
   static final Object _stillRunning = Object();
 
-  /// Stops job [id]'s running run. How it settles comes in the notices of
-  /// a later list.
-  Future<HermesJobs> stopJob(String id, {String? connection}) =>
+  /// Stops [run] of job [id], the one the window showed. How it settles
+  /// comes in the notices of a later list.
+  Future<HermesJobs> stopJob(String id, {String? run, String? connection}) =>
       _change(connection, (scope) async {
         final runs = _runs;
         if (runs.stopping.containsKey(id)) return _jobsAfter();
@@ -1380,11 +1392,12 @@ final class HermesAdminService {
         runs.stopping[id] = null;
         String? said;
         try {
-          final result = await _jobs.stopRun(id, shownRun: runs.shownRun(id));
+          final result = await _jobs.stopRun(id, run: run);
           if (result.beforeStart) {
             runs.pending.remove(id);
             said = 'stopped';
-          } else if (result.anotherRunLive) {
+          } else if (result.jobsNow case final jobs?) {
+            runs.rows = jobs;
             said = 'finishedBeforeStop';
           } else if (!result.cancelled) {
             said = 'nothingToStop';
@@ -1395,12 +1408,19 @@ final class HermesAdminService {
           if (_current(scope)) _stopUnsupported = true;
           said = 'stopUnsupported';
         } on Object {
-          said = 'stopFailed';
+          if (_current(scope)) {
+            said = 'stopFailed';
+          } else {
+            runs.stopping.remove(id);
+            runs.unanswered[id] = run ?? '';
+          }
         }
         // Kept for the gateway it was sent to, though another is in use now.
-        if (said != null) runs.stopping.remove(id);
+        if (said != null) {
+          runs.stopping.remove(id);
+          runs.say(id, said);
+        }
         _check(scope);
-        if (said != null) runs.say(id, said);
         return _jobsAfter();
       });
 
@@ -1410,6 +1430,7 @@ final class HermesAdminService {
         _check(scope);
         _runs
           ..stopping.remove(id)
+          ..unanswered.remove(id)
           ..pending.remove(id);
         _announce();
         return _jobsAfter();

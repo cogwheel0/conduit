@@ -19,8 +19,8 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_components::views::kit::{Button, Switch, raised_fill};
 use conduit_protocol::{
-    HermesCadenceDto, HermesCadenceKind, HermesJobDto, HermesJobRef, HermesJobToggle, NoticeLevel,
-    methods,
+    HermesCadenceDto, HermesCadenceKind, HermesJobDto, HermesJobRef, HermesJobStop,
+    HermesJobToggle, NoticeLevel, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -419,6 +419,7 @@ fn card(
         if state.scheduling && (job.running || job.stopping) {
             let stores_stop = stores.clone();
             let stop_id = id.clone();
+            let run = job.run_id.clone();
             actions.push(
                 Button::new(
                     ElementId::Name(format!("hermes-job-stop-{id}").into()),
@@ -430,7 +431,9 @@ fn card(
                 )
                 .danger()
                 .disabled(job.stopping)
-                .on_click(Rc::new(move |_, _, cx| stop(&stores_stop, &stop_id, cx)))
+                .on_click(Rc::new(move |_, _, cx| {
+                    stop(&stores_stop, &stop_id, run.clone(), cx)
+                }))
                 .into_any_element(),
             );
         }
@@ -745,9 +748,14 @@ fn run_now(stores: &Stores, id: &str, cx: &mut App) {
     );
 }
 
-fn stop(stores: &Stores, id: &str, cx: &mut App) {
+/// Stops `run` of job `id`: the one the row pressed showed.
+fn stop(stores: &Stores, id: &str, run: Option<String>, cx: &mut App) {
     let rpc = stores.connection.read(cx).rpc();
-    let call = rpc.call::<methods::HermesJobsStop>(&job_ref(stores, id, cx));
+    let call = rpc.call::<methods::HermesJobsStop>(&HermesJobStop {
+        id: id.to_string(),
+        run,
+        connection: stores.hermes_admin.read(cx).connection(),
+    });
     let l = cx.l10n().clone();
     // Its list is taken in the order it was asked, against the polls.
     let ticket = stores.hermes_admin.update(cx, |a, _| a.ask_jobs());
@@ -941,6 +949,40 @@ mod tests {
                 .map(|j| j.jobs[0].running);
             assert_eq!(running, Some(true), "the run lost its mark");
         });
+    }
+
+    /// A Stop names the run its row showed, and what it found is told at
+    /// once, though no list came with it and the next is still out.
+    #[gpui_kit::test]
+    fn a_stop_names_its_rows_run_and_its_notice_is_told(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let answer = |json: serde_json::Value| -> conduit_protocol::HermesJobs {
+            serde_json::from_value(json).unwrap()
+        };
+        daemon.returns::<methods::HermesJobsStop>(answer(json!({
+            "listFailed": true, "notices": [{"jobId": "j1", "kind": "stopFailed"}],
+        })));
+        use_connection(&stores, vcx, "a");
+        let listed = answer(json!({"jobs": [{
+            "id": "j1", "name": "Morning watering", "running": true, "runId": "run-1",
+        }]}));
+        let run = listed.jobs[0].run_id.clone();
+        stores
+            .hermes_admin
+            .update(vcx, |a, cx| a.adopt_jobs(listed, cx));
+        vcx.run_until_parked();
+        let _held = daemon.hold::<methods::HermesJobs>();
+        let told = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = told.clone();
+        let _watch = vcx.update(|_, cx| {
+            cx.observe(&stores.hermes_admin, move |_, _| count.set(count.get() + 1))
+        });
+        vcx.update(|_, cx| stop(&stores, "j1", run, cx));
+        vcx.run_until_parked();
+        let sent = daemon.calls::<methods::HermesJobsStop>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["run"], "run-1");
+        assert!(told.get() > 0, "the Stop's notice waited for the next list");
     }
 
     /// Run Now answered for the last connection leaves the busy mark of the

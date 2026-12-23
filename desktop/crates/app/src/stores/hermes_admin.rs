@@ -1595,8 +1595,8 @@ impl HermesAdminStore {
             return false;
         }
         self.pending_notices.append(&mut jobs.notices);
+        self.changed(cx);
         if !self.jobs_order.take(ticket.seq) {
-            self.changed(cx);
             return false;
         }
         // Made, but not read after: with no rows the ones shown stay. Read anew.

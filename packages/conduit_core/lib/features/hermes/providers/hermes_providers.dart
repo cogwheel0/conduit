@@ -4148,12 +4148,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
     final raw = service is HermesDesktopApiService
         ? await service.listJobs(live: live)
         : await service.listJobs();
-    final jobs = <HermesJob>[];
-    for (final item in raw) {
-      final job = HermesJob.fromJson(item);
-      if (job != null) jobs.add(job);
-    }
-    return jobs;
+    return raw.map(HermesJob.fromJson).nonNulls.toList();
   }
 
   HermesBackendService get _service =>
@@ -4280,16 +4275,21 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   }
 
   /// Stops the job's running run. Only the Desktop Gateway can; the API
-  /// server has no cancel route. [shownRun]: see [stopShownHermesJobRun].
-  Future<HermesJobStopResult> stopRun(String id, {String? shownRun}) async {
+  /// server has no cancel route. [run]: see [stopShownHermesJobRun].
+  Future<HermesJobStopResult> stopRun(String id, {String? run}) async {
     final service = _service;
     if (service is! HermesDesktopApiService) {
       throw const HermesJobStopUnsupportedException();
     }
     // A poll read before the cancel must not settle the Stop.
     final result = await _changing(
-      () => stopShownHermesJobRun(service, id, shownRun: shownRun),
+      () => stopShownHermesJobRun(service, id, run: run),
     );
+    if (result.jobsNow case final jobs?
+        when ref.mounted &&
+            identical(ref.read(hermesApiServiceProvider), service)) {
+      state = AsyncData(jobs);
+    }
     ref.invalidate(hermesJobRunsProvider(id));
     return result;
   }

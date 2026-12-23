@@ -43,6 +43,10 @@ void main() {
   // gateway fails it, or Tailscale refuses it.
   Map<String, Object?>? execution;
   late bool listFails;
+  // The lists answered before they fail; null: as [listFails] says.
+  int? listsLeft;
+  // Whether Tailscale refuses the ones after them, rather than the gateway.
+  late bool refusedAfter;
   late bool refused;
   late List<String> cancelled;
 
@@ -66,6 +70,8 @@ void main() {
     addTearDown(PreferencesStore.debugReset);
     execution = null;
     listFails = false;
+    listsLeft = null;
+    refusedAfter = false;
     refused = false;
     cancelled = [];
     gateway = await FakeHermesGateway.start();
@@ -73,7 +79,16 @@ void main() {
     other = await FakeHermesGateway.start();
     addTearDown(other.close);
     other.rest['GET /api/cron/jobs'] = (_, _) => (200, <Object?>[]);
-    gateway.rest['GET /api/cron/jobs'] = (_, _) => listFails
+    bool failing() {
+      final left = listsLeft;
+      if (left == null) return listFails;
+      if (left == 0) return true;
+      listsLeft = left - 1;
+      if (left == 1) refused = refusedAfter;
+      return false;
+    }
+
+    gateway.rest['GET /api/cron/jobs'] = (_, _) => failing()
         ? (503, <String, Object?>{})
         : (
             200,
@@ -139,22 +154,40 @@ void main() {
         configOf(gateway),
       );
 
-  Future<HermesJobs> stop() =>
-      admin.stopJob(_job, connection: hermes.connection.current);
+  /// Stop, pressed on a row that showed [run].
+  Future<HermesJobs> stop({String? run}) =>
+      admin.stopJob(_job, run: run, connection: hermes.connection.current);
+
+  /// Holds the next [request] back: when it arrived, and what lets it go.
+  ({Completer<void> arrived, Completer<void> release}) hold(String request) {
+    final held = (arrived: Completer<void>(), release: Completer<void>());
+    addTearDown(() {
+      if (!held.release.isCompleted) held.release.complete();
+    });
+    gateway.holds[request] = (
+      matches: (_) => true,
+      arrived: held.arrived,
+      release: held.release,
+    );
+    return held;
+  }
 
   List<String> kinds(HermesJobs jobs) => [for (final n in jobs.notices) n.kind];
 
   /// Run Now, whose trigger Hermes answers only once the run ends: never,
-  /// here.
+  /// here. The time it has to refuse the run passes at once.
   Future<HermesJobs> runNow() {
-    final ends = Completer<void>();
-    addTearDown(ends.complete);
-    gateway.holds['POST /api/cron/jobs/$_job/trigger'] = (
-      matches: (_) => true,
-      arrived: Completer<void>(),
-      release: ends,
+    hold('POST /api/cron/jobs/$_job/trigger');
+    return runZoned(
+      () => admin.runJob(_job, connection: hermes.connection.current),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (_, parent, zone, duration, fire) => parent.createTimer(
+          zone,
+          duration == kHermesRunRefusalWindow ? Duration.zero : duration,
+          fire,
+        ),
+      ),
     );
-    return admin.runJob(_job, connection: hermes.connection.current);
   }
 
   test('a Run Now whose list is refused after still shows the job '
@@ -169,22 +202,94 @@ void main() {
     expect(ran.jobs.map((j) => (j.id, j.running)), [(_job, true)]);
   });
 
-  test('a Stop offered for a run that has ended leaves a later run '
-      'alone', () async {
+  for (final (:then, :refuses) in [
+    (then: 'fails', refuses: false),
+    (then: 'is refused', refuses: true),
+  ]) {
+    test('a Stop offered for a run that has ended leaves a later run alone and '
+        'shows it, though the list $then after', () async {
+      execution = run('run-1', 'running');
+      final shown = (await admin.jobs()).jobs.single.runId;
+      expect(shown, 'run-1');
+      execution = run('run-2', 'running');
+      // The list read before the Stop is the last that can be.
+      listsLeft = 1;
+      refusedAfter = refuses;
+
+      final stopped = await stop(run: shown);
+
+      expect(cancelled, isEmpty);
+      expect(kinds(stopped), ['finishedBeforeStop']);
+      expect(stopped.listFailed, isTrue);
+      final row = stopped.jobs.single;
+      expect((row.runId, row.running, row.stopping), ('run-2', true, false));
+
+      // A Stop now is for that one.
+      expect((await stop(run: row.runId)).jobs.single.stopping, isTrue);
+      expect(cancelled, ['run-2']);
+    });
+  }
+
+  test('a Stop is for the run its row showed, though a later list and a Run '
+      'Now still out know another', () async {
+    await admin.jobs();
+    await runNow();
     execution = run('run-1', 'running');
-    expect((await admin.jobs()).jobs.single.running, isTrue);
+    final shown = (await admin.jobs()).jobs.single.runId;
     execution = run('run-2', 'running');
+    // Answered, and not drawn yet when Stop is pressed.
+    await admin.jobs();
 
-    final stopped = await stop();
-
+    expect(kinds(await stop(run: shown)), ['finishedBeforeStop']);
     expect(cancelled, isEmpty);
-    expect(kinds(stopped), ['finishedBeforeStop']);
-    expect(stopped.jobs.single.running, isTrue);
-    expect(stopped.jobs.single.stopping, isFalse);
+  });
 
-    // The list that came with it shows run-2: a Stop now is for that one.
-    expect((await stop()).jobs.single.stopping, isTrue);
-    expect(cancelled, ['run-2']);
+  test(
+    'a change whose list fails after says so, and a poll does not',
+    () async {
+      await admin.jobs();
+      listFails = true;
+
+      expect((await runNow()).listFailed, isTrue);
+      expect((await admin.jobs()).listFailed, isFalse);
+    },
+  );
+
+  for (final (:status, :said) in [
+    (status: 'cancelled', said: 'stopped'),
+    (status: 'running', said: 'stopFailed'),
+  ]) {
+    test('a Stop whose answer a switch of connection lost says "$said" once '
+        'its own list is back', () async {
+      execution = run('run-1', 'running');
+      await admin.jobs();
+      final cancel = hold('POST /api/cron/jobs/$_job/cancel');
+      final stopping = expectLater(stop(run: 'run-1'), throwsA(anything));
+      await cancel.arrived.future;
+
+      use(other);
+      expect((await admin.jobs()).notices, isEmpty);
+      await stopping;
+      execution = run('run-1', status);
+
+      use(gateway);
+      final back = await admin.jobs();
+      expect(kinds(back), [said]);
+      expect(back.jobs.single.running, status == 'running');
+    });
+  }
+
+  test('a client built again for the same connection keeps the rows', () async {
+    execution = run('run-1', 'running');
+    await admin.jobs();
+    refused = true;
+    container.invalidate(hermesApiServiceProvider);
+    container.read(hermesApiServiceProvider);
+
+    final stopping = await stop(run: 'run-1');
+
+    expect(cancelled, ['run-1']);
+    expect(stopping.jobs.map((j) => (j.id, j.stopping)), [(_job, true)]);
   });
 
   test('a Stop is sent when the list cannot say which run is live', () async {
@@ -192,7 +297,7 @@ void main() {
     await admin.jobs();
     listFails = true;
 
-    final stopping = await stop();
+    final stopping = await stop(run: 'run-1');
 
     expect(cancelled, ['run-1']);
     expect(stopping.jobs.single.stopping, isTrue);
@@ -223,7 +328,7 @@ void main() {
       'settled once its own is back', () async {
     execution = run('run-1', 'running');
     await admin.jobs();
-    expect((await stop()).jobs.single.stopping, isTrue);
+    expect((await stop(run: 'run-1')).jobs.single.stopping, isTrue);
 
     use(other);
     final others = await admin.jobs();

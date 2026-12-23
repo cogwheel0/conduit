@@ -723,7 +723,8 @@ void main() {
   for (final (:name, :shown, :list, :sent) in [
     (name: 'the run shown', shown: 'exec-1', list: 'exec-1', sent: true),
     (name: 'another run', shown: 'exec-1', list: 'exec-2', sent: false),
-    (name: 'no run', shown: 'exec-1', list: '', sent: true),
+    (name: 'no run any more', shown: 'exec-1', list: 'ended', sent: false),
+    (name: 'a run its ledger lost', shown: 'exec-1', list: '', sent: true),
     (name: 'a run not known', shown: 'exec-1', list: null, sent: true),
     (name: 'a run never shown by id', shown: null, list: 'exec-2', sent: true),
   ]) {
@@ -738,9 +739,11 @@ void main() {
                     'id': 'job-1',
                     'prompt': 'Summarize the notes',
                     'schedule': '0 7 * * *',
-                    'live_execution': list.isEmpty
-                        ? null
-                        : {'id': list, 'status': 'running'},
+                    'latest_execution': switch (list) {
+                      '' => null,
+                      'ended' => {'id': 'exec-1', 'status': 'completed'},
+                      _ => {'id': list, 'status': 'running'},
+                    },
                   },
                 ],
               ),
@@ -750,12 +753,12 @@ void main() {
       final result = await stopShownHermesJobRun(
         _service(adapter),
         'job-1',
-        shownRun: shown,
+        run: shown,
       );
 
       check(adapter.requests.any((r) => r.path.endsWith('/cancel')))
           .equals(sent);
-      check(result.anotherRunLive).equals(!sent);
+      check(result.endedBefore).equals(!sent);
     });
   }
 
@@ -769,7 +772,7 @@ void main() {
         stopShownHermesJobRun(
           _service(adapter),
           'job-1',
-          shownRun: 'exec-1',
+          run: 'exec-1',
         ).then((value) => result = value),
       );
 

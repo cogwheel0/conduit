@@ -18,6 +18,10 @@ final class HermesJobRuns {
   /// answers the Stop, empty when it named no run.
   final Map<String, String?> stopping = <String, String?>{};
 
+  /// Jobs with a Stop whose answer a switch of connection lost, to the run
+  /// it was for (empty when not known): Hermes may have it or not.
+  final Map<String, String> unanswered = <String, String>{};
+
   /// Jobs whose Run Now Hermes has not answered yet (it answers when the
   /// run ends).
   final Set<String> pending = <String>{};
@@ -25,11 +29,16 @@ final class HermesJobRuns {
   /// What the next list says once.
   final List<HermesJobNotice> _notices = <HermesJobNotice>[];
 
-  /// The jobs a window was last answered with.
-  List<HermesJob> shown = const <HermesJob>[];
+  /// The jobs last read, to draw when a read fails. Nothing is decided by
+  /// them: a window says which run its row showed.
+  List<HermesJob> rows = const <HermesJob>[];
 
   /// Whether nothing here waits for this gateway to be in use again.
-  bool get isSettled => stopping.isEmpty && pending.isEmpty && _notices.isEmpty;
+  bool get isSettled =>
+      stopping.isEmpty &&
+      unanswered.isEmpty &&
+      pending.isEmpty &&
+      _notices.isEmpty;
 
   void say(String jobId, String kind) =>
       _notices.add(HermesJobNotice(jobId: jobId, kind: kind));
@@ -51,20 +60,19 @@ final class HermesJobRuns {
       final outcome = hermesJobStopOutcome(_find(jobs, id), execution);
       if (outcome == HermesJobStopOutcome.pending) continue;
       stopping.remove(id);
-      say(
-        id,
-        outcome == HermesJobStopOutcome.cancelled
-            ? 'stopped'
-            : 'finishedBeforeStop',
-      );
+      say(id, _stopNotice(outcome));
     }
+    for (final MapEntry(key: id, value: run) in unanswered.entries) {
+      say(id, _stopNotice(hermesJobStopOutcome(_find(jobs, id), run)));
+    }
+    unanswered.clear();
   }
 
-  /// The run a Stop of [id] is for: the one the window was shown, or null
-  /// when it is not known by id. A Run Now still out is its own run, or
-  /// waits to be sent and the Stop withdraws it.
-  String? shownRun(String id) =>
-      pending.contains(id) ? null : _find(shown, id)?.liveRunId;
+  static String _stopNotice(HermesJobStopOutcome outcome) => switch (outcome) {
+    HermesJobStopOutcome.cancelled => 'stopped',
+    HermesJobStopOutcome.finished => 'finishedBeforeStop',
+    HermesJobStopOutcome.pending => 'stopFailed',
+  };
 
   /// [job] as the window draws it, with what is known of its run.
   HermesJobDto dto(HermesJob job, delivery.HermesDeliveryOptions? options) {
@@ -99,6 +107,7 @@ final class HermesJobRuns {
       lastDeliveryError: job.lastDeliveryError,
       catchUp: _catchUpName(job.catchUpChoice),
       running: running,
+      runId: job.liveRunId,
       stopping: stopping.containsKey(job.id),
       lastCancelReason: running ? null : job.lastCancelReason,
     );

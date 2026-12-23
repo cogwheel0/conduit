@@ -4,37 +4,35 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 /// How long a Stop waits for the list that says which run is live.
 const Duration kHermesStopListWait = Duration(seconds: 5);
 
-/// Stops job [id]'s run on [service], unless another run than [shownRun],
-/// the one its page showed, is known to be live: Hermes's cancel takes only
-/// the job and stops whichever run that is.
+/// Stops [run] of job [id], the run the pressed row showed, on [service].
+/// Hermes's cancel takes only the job and stops whichever run is live, so a
+/// list is read first, and one that shows [run] is not live holds the Stop
+/// back.
 ///
-/// Only a list just read can hold the Stop back. One that cannot be read in
-/// [kHermesStopListWait], or no [shownRun] to compare (a Run Now still out,
-/// a run known only from its Run Now), sends it all the same: a Stop that
-/// does nothing while the agent works is worse than one that reaches a run
-/// just started.
+/// Only a list just read can. One that cannot be read in
+/// [kHermesStopListWait] or says nothing of the job's runs, or no [run] to
+/// compare (a Run Now no list has shown yet), sends it all the same: a Stop
+/// that does nothing while the agent works is worse than one that reaches a
+/// run just started.
 Future<HermesJobStopResult> stopShownHermesJobRun(
   HermesDesktopApiService service,
   String id, {
-  required String? shownRun,
+  required String? run,
 }) async {
-  if (shownRun != null) {
-    String? live;
+  if (run != null) {
     try {
       final rows = await service
           .listJobs(live: true)
           .timeout(kHermesStopListWait);
-      live = rows
-          .map(HermesJob.fromJson)
-          .nonNulls
-          .where((job) => job.id == id)
-          .firstOrNull
-          ?.liveRunId;
+      final jobs = rows.map(HermesJob.fromJson).nonNulls.toList();
+      final job = jobs.where((job) => job.id == id).firstOrNull;
+      // Hermes lists a job without any run when its run ledger fails it.
+      final told = job?.latestExecution != null || job?.liveExecution != null;
+      if (told && job?.liveRunId != run) {
+        return HermesJobStopResult(cancelled: false, jobsNow: jobs);
+      }
     } catch (_) {
       // Not known: sent.
-    }
-    if (live != null && live != shownRun) {
-      return const HermesJobStopResult(cancelled: false, anotherRunLive: true);
     }
   }
   return service.stopJobRun(id);

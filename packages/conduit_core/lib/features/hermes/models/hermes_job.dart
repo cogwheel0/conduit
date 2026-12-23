@@ -118,7 +118,7 @@ class HermesJobStopResult {
     required this.cancelled,
     this.executionId,
     this.beforeStart = false,
-    this.anotherRunLive = false,
+    this.jobsNow,
   });
 
   /// False when no run of the job was in flight.
@@ -128,9 +128,11 @@ class HermesJobStopResult {
   /// so the job is stopped already.
   final bool beforeStart;
 
-  /// Nothing was sent: another run than the one shown is live, so that one
-  /// has ended.
-  final bool anotherRunLive;
+  /// Nothing was sent: this list, read just before, shows that the run named
+  /// is not the live one, so it has ended.
+  final List<HermesJob>? jobsNow;
+
+  bool get endedBefore => jobsNow != null;
 
   /// The attempt the cancel was sent to, when Hermes named it.
   final String? executionId;

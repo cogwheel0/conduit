@@ -88,7 +88,7 @@ final class _Jobs extends HermesJobsController {
   Future<List<HermesJob>> build() async => jobs;
 
   @override
-  Future<HermesJobStopResult> stopRun(String id, {String? shownRun}) {
+  Future<HermesJobStopResult> stopRun(String id, {String? run}) {
     stops.add(id);
     return onStop();
   }
