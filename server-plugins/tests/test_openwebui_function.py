@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import selectors
 import socket
 import sqlite3
 import subprocess
@@ -21,6 +22,7 @@ import sys
 import time
 import types
 from contextlib import asynccontextmanager, closing
+from email.utils import formatdate
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -110,7 +112,9 @@ class World:
         self.fail = set()
         self.gate = None
         self.calls = []
-        self.clock = 0.0  # Monotonic seconds, which only a sleep moves.
+        self.clock = 0.0  # Monotonic seconds, which only waiting moves (`Clock`).
+        self.takes = {}  # endpoint -> the seconds it takes to answer
+        self.posted = asyncio.Event()  # Set by each post.
         self.after_read = {}  # nth valves read -> what happens right after it
 
     def subscribe(self, user_id, *devices, status=None, raw=None):
@@ -125,6 +129,22 @@ class World:
 
     def posts_to(self, device):
         return [post for post in self.posts if post.url == device.endpoint]
+
+
+class Clock(selectors.SelectSelector):
+    """Lets the fake clock run: when nothing is ready, the loop's next timer is due."""
+
+    def __init__(self, world):
+        super().__init__()
+        self.world = world
+
+    def select(self, timeout=None):
+        ready = super().select(0)
+        if not ready and timeout is None:
+            raise AssertionError("everything waits for something that never happens")
+        if not ready:
+            self.world.clock += max(timeout, 0)
+        return ready
 
 
 class Session:
@@ -152,8 +172,13 @@ class _Post:
     async def __aenter__(self):
         world = self.session.world
         world.posts.append(self.record)
+        world.posted.set()
         if world.gate is not None:
             await world.gate.wait()
+        takes = world.takes.get(self.record.url, 0)
+        await asyncio.sleep(min(takes, self.record.timeout))
+        if takes > self.record.timeout:
+            raise asyncio.TimeoutError()
         outcome = world.responses.get(self.record.url, 201)
         if callable(outcome):
             outcome = outcome()
@@ -367,14 +392,20 @@ def plugin(monkeypatch, world):
 
     monkeypatch.setattr(module, "_update_user_valves_locked", locked_write, raising=False)
 
-    real_sleep = asyncio.sleep
+    def run(main):
+        def loop():
+            made = asyncio.SelectorEventLoop(Clock(world))
+            made.time = lambda: world.clock
+            return made
 
-    async def sleep(delay, result=None):
-        world.clock += delay
-        await real_sleep(0)
-        return result
+        with asyncio.Runner(loop_factory=loop) as runner:
+            return runner.run(main)
 
-    monkeypatch.setattr(asyncio, "sleep", sleep)
+    async def to_thread(function, *args):
+        return function(*args)
+
+    monkeypatch.setattr(asyncio, "run", run)
+    monkeypatch.setattr(asyncio, "to_thread", to_thread)
     monkeypatch.setattr(module, "time", SimpleNamespace(time=time.time, monotonic=lambda: world.clock))
     return module
 
@@ -753,7 +784,7 @@ def test_an_account_archived_while_its_push_waits_to_send_gets_none(world, fn):
     world.posts.clear()
     world.archived.clear()
     world.after_user_read = None
-    world.fail.add("get_user")
+    world.fail.update({"get_user", "get_users"})
     dispatch(fn, **posted(world))
     assert world.posts == []
 
@@ -1188,6 +1219,11 @@ class Store:
                     await session.commit()
                 return valves
 
+        async def get_users_by_user_ids(user_ids, db=None):
+            async with get_async_db_context() as session:
+                rows = await session.execute(select(store.User).filter(store.User.id.in_(user_ids)))
+                return [SimpleNamespace(id=u.id, settings=u.settings, archived_at=None) for u in rows.scalars()]
+
         for name in ("open_webui.internal",):
             monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
         monkeypatch.setitem(
@@ -1195,6 +1231,7 @@ class Store:
             types.SimpleNamespace(get_async_db_context=get_async_db_context, __name__="open_webui.internal.db"),
         )
         monkeypatch.setattr(sys.modules["open_webui.models.users"], "User", self.User, raising=False)
+        monkeypatch.setattr(sys.modules["open_webui.models.users"].Users, "get_users_by_user_ids", get_users_by_user_ids)
         monkeypatch.setattr(sys.modules["open_webui.models.functions"], "Functions", Functions())
         monkeypatch.setattr(sys.modules["open_webui.utils.valves"], "decrypt_valves", _opened)
         monkeypatch.setattr(sys.modules["open_webui.utils.valves"], "encrypt_valves", _sealed, raising=False)
@@ -1475,7 +1512,7 @@ def test_test_push_is_sent_once_per_nonce(world, fn, plugin):
     payload = assert_push(phone, post, "test", "test:nonce-0001", 300)
     assert payload["n"] == "nonce-0001" and "g" not in payload and payload["ids"] == {}
     assert world.status("u1")[phone.sid] == {
-        "code": 201, "at": pytest.approx(now, abs=60), "err": None, "nonce": "nonce-0001",
+        "code": 201, "at": pytest.approx(now, abs=60), "err": None, "nonce": "nonce-0001", "test": True,
     }
 
     dispatch(fn, **valves_updated())
@@ -1501,11 +1538,11 @@ def test_a_test_push_held_back_by_an_unread_account_is_tried_again(world, fn):
     now = int(time.time())
     phone = Device(test={"nonce": "nonce-0001", "at": now})
     world.subscribe("u1", phone)
-    world.fail.add("get_user")
+    world.fail.update({"get_user", "get_users"})
     dispatch(fn, **valves_updated())
     assert world.posts == [] and world.writes == []
 
-    world.fail.discard("get_user")
+    world.fail.clear()
     dispatch(fn, **valves_updated())
     (post,) = world.posts
     assert phone.open(post)["n"] == "nonce-0001"
@@ -1783,12 +1820,12 @@ async def handle(fn, name, data=None, actor=None, subject=None, req=None, run_id
     await fn.event(event, name, req, FID)
 
 
-async def until(condition):
-    for _ in range(1000):
-        if condition():
-            return
-        await asyncio.sleep(0)
-    raise AssertionError("never happened")
+async def posts(world, count, device=None):
+    """Waits until `count` pushes have left, to `device` if one is given."""
+    async with asyncio.timeout(3600):
+        while len(world.posts if device is None else world.posts_to(device)) < count:
+            world.posted.clear()
+            await world.posted.wait()
 
 
 def answers(*outcomes):
@@ -1827,9 +1864,8 @@ def test_a_burst_of_runs_somebody_subscribed_to_leaves_room_and_goes_one_at_a_ti
         for i in range(5):
             await handle(fn, **ran(), run_id="run%d" % i)
         await handle(fn, **finished())
-        await until(lambda: len(world.posts) == 2)
-        for _ in range(20):
-            await asyncio.sleep(0)
+        await posts(world, 2)
+        await asyncio.sleep(1)
         # The second run waits for the first; the reply does not.
         assert sorted(phone.open(post)["k"] for post in world.posts) == ["cron", "reply"]
         world.gate.set()
@@ -1838,6 +1874,27 @@ def test_a_burst_of_runs_somebody_subscribed_to_leaves_room_and_goes_one_at_a_ti
     asyncio.run(run())
     assert sorted(phone.open(post)["dk"] for post in world.posts) == [
         "chat:c1:m1", "cron:auto1:run0", "cron:auto1:run1",
+    ]
+
+
+def test_replies_and_scheduled_tasks_leave_each_other_room(world, fn, plugin, monkeypatch):
+    monkeypatch.setattr(plugin, "MAX_PENDING_JOBS", 5)
+    monkeypatch.setattr(plugin, "MAX_PENDING_TASK_JOBS", 2)
+    phone = Device(origin="any")
+    automation_world(world, phone)
+
+    async def run():
+        world.gate = asyncio.Event()
+        for i in range(3):
+            await handle(fn, **finished(msg="m%d" % i))
+        for i in range(3):
+            await handle(fn, **ran(), run_id="run%d" % i)
+        world.gate.set()
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert sorted(phone.open(post)["dk"] for post in world.posts) == [
+        "chat:c1:m0", "chat:c1:m1", "chat:c1:m2", "cron:auto1:run0", "cron:auto1:run1",
     ]
 
 
@@ -1851,9 +1908,9 @@ def test_a_device_test_goes_out_while_everything_else_waits(world, fn, plugin, m
     async def run():
         world.gate = asyncio.Event()
         await handle(fn, **finished())
-        await until(lambda: world.posts_to(busy))
+        await posts(world, 1, busy)
         await handle(fn, **valves_updated(user="u2"))
-        await until(lambda: world.posts_to(tested))
+        await posts(world, 1, tested)
         world.gate.set()
         await fn._wait_idle()
 
@@ -1883,14 +1940,133 @@ def test_a_push_that_stays_rate_limited_is_given_up(world, fn, answer):
     assert (len(world.posts) == 1) == asks_too_much
 
 
-def test_a_rate_limited_test_is_settled_before_conduit_stops_waiting(world, fn):
+@pytest.mark.parametrize("asks, least, most", [
+    (lambda: formatdate(time.time() + 30, usegmt=True), 28, 31),
+    (lambda: formatdate(time.time() - 30, usegmt=True), 1, 1),
+    (lambda: formatdate(time.time() + 3600, usegmt=True), None, 0),
+    (lambda: "9" * 10, None, 0),
+    (lambda: "9" * 5000, None, 0),
+])
+def test_retry_after_may_be_a_date_or_any_number(world, fn, asks, least, most):
+    phone = Device(origin="any")
+    world.subscribe("u1", phone)
+    world.responses[phone.endpoint] = answers((429, {"Retry-After": asks()}), 201)
+    dispatch(fn, **finished())
+    assert len(world.posts) == (1 if least is None else 2)
+    assert (least or 0) <= world.clock <= most
+
+
+def test_time_waited_in_line_counts_towards_retry_after(world, fn):
+    phone = Device(origin="any")
+    world.subscribe("u1", phone)
+    asked = (429, {"Retry-After": "40"})
+    world.responses[phone.endpoint] = answers(asked, asked, 201)
+
+    async def run():
+        await handle(fn, **finished())
+        await handle(fn, **finished(msg="m2"))
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert len(world.posts) == 4 and world.clock == 40
+
+
+@pytest.mark.parametrize("timeout_s, takes", [(5, 0), (10, 6), (15, 12), (60, 50)])
+def test_a_rate_limited_test_is_settled_before_conduit_stops_waiting(world, fn, timeout_s, takes):
     phone = Device(test={"nonce": "nonce-0001", "at": int(time.time())})
     world.subscribe("u1", phone)
     world.responses[phone.endpoint] = 429
-    dispatch(fn, **valves_updated())
-    assert len(world.posts) > 1 and world.clock <= 10
+    world.takes[phone.endpoint] = takes
+    dispatch(fn, **valves_updated(), admin={"timeout_s": timeout_s})
+    assert world.clock <= 15
     status = world.status("u1")[phone.sid]
-    assert (status["err"], status["nonce"]) == ("rate_limited", "nonce-0001")
+    assert (status["err"], status["nonce"]) == ("timeout" if takes == 50 else "rate_limited", "nonce-0001")
+
+
+def test_a_tests_time_covers_waiting_for_its_turn(world, fn, plugin, monkeypatch):
+    monkeypatch.setattr(plugin, "TEST_CONCURRENCY", 1)
+    fn.valves = fn.Valves(timeout_s=60)
+    phones = [Device(test={"nonce": "nonce-0001", "at": int(time.time())}) for _ in range(2)]
+    for user, phone in zip(("u1", "u2"), phones):
+        world.subscribe(user, phone)
+        world.takes[phone.endpoint] = 50
+
+    async def run():
+        await handle(fn, **valves_updated(user="u1"))
+        await handle(fn, **valves_updated(user="u2"))
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert world.clock <= 15
+    for user, phone in zip(("u1", "u2"), phones):
+        assert world.status(user)[phone.sid]["err"] == "timeout"
+
+
+def test_a_test_goes_before_another_devices_host_is_looked_up(world, fn, plugin, monkeypatch):
+    other, phone = Device(host="other.example"), Device(test={"nonce": "nonce-0001", "at": int(time.time())})
+    world.subscribe("u1", other, phone)
+    sent = {}
+    monkeypatch.setattr(plugin, "_check_public_endpoint", lambda url: sent.update({url: len(world.posts)}) or True)
+    dispatch(fn, **valves_updated())
+    assert sent == {phone.endpoint: 0, other.endpoint: 1}
+
+
+# What the app may save while a push waits.
+CHANGES = {
+    "unsubscribed": None,
+    "turned off": {"events": ["channel"]},
+    "Conduit only": {"origin": "conduit"},
+    "moved": {"endpoint": "https://relay.example/v1/push/elsewhere"},
+}
+
+
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_push_is_not_sent_again_to_a_device_that_changed_its_mind(world, fn, change):
+    phone = Device(origin="any")
+    world.subscribe("u1", phone)
+
+    def refuses():
+        changed = CHANGES[change]
+        world.subscribe("u1", raw=[] if changed is None else [{**phone.entry, **changed}])
+        return 429
+
+    world.responses[phone.endpoint] = refuses
+    dispatch(fn, **finished())
+    assert [post.url for post in world.posts] == [phone.endpoint]
+
+
+def test_a_run_waiting_in_line_goes_by_the_subscription_as_it_is_then(world, fn):
+    phone = Device(origin="any")
+    automation_world(world, phone)
+
+    async def run():
+        world.gate = asyncio.Event()
+        for i in range(2):
+            await handle(fn, **ran(), run_id="run%d" % i)
+        await posts(world, 1)
+        phone.entry["events"] = ["reply"]
+        world.subscribe("u1", phone)
+        world.gate.set()
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert [phone.open(post)["dk"] for post in world.posts] == ["cron:auto1:run0"]
+
+
+def test_an_ordinary_save_does_not_end_a_running_test(world, fn):
+    phone = Device(test={"nonce": "nonce-0001", "at": int(time.time())})
+    world.subscribe("u1", phone)
+
+    def refuses_once():
+        world.responses[phone.endpoint] = 201
+        del phone.entry["test"]
+        world.subscribe("u1", phone)
+        return 429
+
+    world.responses[phone.endpoint] = refuses_once
+    dispatch(fn, **valves_updated())
+    assert len(world.posts) == 2
+    assert world.status("u1")[phone.sid]["nonce"] == "nonce-0001"
 
 
 def test_another_push_does_not_replace_what_a_recent_test_ended_with(world, fn):
@@ -1904,17 +2080,23 @@ def test_another_push_does_not_replace_what_a_recent_test_ended_with(world, fn):
     dispatch(fn, **finished())
     assert world.status("u1") == tested
 
-    # One that failed still removes a device that is gone.
-    world.responses[phone.endpoint] = 410
+    # Also after an ordinary save, which drops the entry's test.
+    del phone.entry["test"]
+    world.subscribe("u1", phone, status=tested)
     dispatch(fn, **finished(msg="m2"))
-    assert world.stored("u1") == []
+    assert world.status("u1") == tested
 
     # Once the test is old, the record is the last push's again.
-    phone.entry["test"] = {"nonce": "nonce-0001", "at": now - 2 * 3600}
-    world.subscribe("u1", phone, status=tested)
-    world.responses[phone.endpoint] = 503
+    old = {phone.sid: {**tested[phone.sid], "at": now - 2 * 3600}}
+    world.subscribe("u1", phone, status=old)
     dispatch(fn, **finished(msg="m3"))
     assert world.status("u1")[phone.sid]["err"] == "server_error"
+
+    # A device that is gone is removed, and its record says so.
+    world.subscribe("u1", phone, status=tested)
+    world.responses[phone.endpoint] = 410
+    dispatch(fn, **finished(msg="m4"))
+    assert world.stored("u1") == [] and world.status("u1")[phone.sid]["err"] == "gone"
 
 
 def test_the_account_is_read_again_for_each_device(world, fn):
