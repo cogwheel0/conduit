@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/voice/voice_session.dart';
 
 import 'voice_mode_ports.dart';
 
@@ -47,6 +48,118 @@ MicrophoneWish microphoneFor({
   return bargeIn ? MicrophoneWish.bargeIn : MicrophoneWish.keepAlive;
 }
 
+/// What of the system can hold a call's audio: a phone call that put this one
+/// on hold, or an interruption (Siri, an alarm).
+enum SystemHold { call, interruption }
+
+/// What the microphone's rule reads, in one place so that no change can miss
+/// it: each wakes [onChange], once the code making it is through, so that it
+/// is never seen halfway.
+final class MicrophoneFacts {
+  MicrophoneFacts(this.onChange);
+
+  final void Function() onChange;
+  var _waking = false;
+
+  void _changed() {
+    if (_waking) return;
+    _waking = true;
+    scheduleMicrotask(() {
+      _waking = false;
+      onChange();
+    });
+  }
+
+  var _pausedByPerson = false;
+  final _holds = <SystemHold>{};
+  var _muted = false;
+  var _awaitingReply = false;
+  var _doing = ChatVoiceModePhase.starting;
+  var _bargeInFailed = false;
+  var _turn = 0;
+  var _returns = 0;
+
+  /// Paused by the person, or by the system until it gives the audio back.
+  bool get paused => _pausedByPerson || _holds.isNotEmpty;
+
+  /// Whether a reply is under way or being asked for.
+  bool get replying => _awaitingReply || _doing == ChatVoiceModePhase.sending;
+
+  /// The stretch of listening the call is in: another turn, a reply that
+  /// begins or ends, and the way back from a pause or a mute each begin one.
+  Object get period => (_turn, replying, _returns);
+
+  bool get muted => _muted;
+  bool get awaitingReply => _awaitingReply;
+  ChatVoiceModePhase get doing => _doing;
+  bool get bargeInFailed => _bargeInFailed;
+  int get turn => _turn;
+
+  set awaitingReply(bool value) {
+    _awaitingReply = value;
+    _changed();
+  }
+
+  set doing(ChatVoiceModePhase value) {
+    _doing = value;
+    _changed();
+  }
+
+  /// Whether listening for Barge In failed under this reply.
+  set bargeInFailed(bool value) {
+    _bargeInFailed = value;
+    _changed();
+  }
+
+  void pause() {
+    _pausedByPerson = true;
+    _changed();
+  }
+
+  void mute() {
+    _muted = true;
+    _changed();
+  }
+
+  void hold(SystemHold hold) {
+    _holds.add(hold);
+    _changed();
+  }
+
+  /// The system gives the audio back. A call taken off hold is back whole,
+  /// whatever else was never said to be over.
+  void giveBack(SystemHold hold) {
+    hold == SystemHold.call ? _holds.clear() : _holds.remove(hold);
+    if (!paused) _returns++;
+    _changed();
+  }
+
+  /// The person brings the call back, from the system too: iOS does not
+  /// promise to say that an interruption is over.
+  void comeBack() {
+    _pausedByPerson = false;
+    _holds.clear();
+    _muted = false;
+    _returns++;
+    _changed();
+  }
+
+  void nextTurn() {
+    _turn++;
+    _bargeInFailed = false;
+    _changed();
+  }
+
+  void reset() {
+    _pausedByPerson = false;
+    _holds.clear();
+    _muted = false;
+    _awaitingReply = false;
+    _doing = ChatVoiceModePhase.starting;
+    _bargeInFailed = false;
+  }
+}
+
 /// What the capture is.
 enum _Capture {
   closed,
@@ -64,6 +177,10 @@ enum _Capture {
 /// What a call does as its microphone changes.
 abstract interface class MicrophoneCall {
   MicrophoneWish get wish;
+
+  /// Changes when a new stretch of listening begins: listens that end with
+  /// nothing said are counted within one.
+  Object get period;
 
   /// A listen is about to open, or one opened under a reply goes on after it.
   void listening();
@@ -83,6 +200,9 @@ abstract interface class MicrophoneCall {
 
 /// Compares the call's wish with the capture, takes one step, and looks again
 /// after every wait, until they agree.
+///
+/// Closing waits for nothing: once the wish is closed, the capture is stopped
+/// next, whatever step is slow, stuck or failing.
 ///
 /// A step whose wish has gone is left at once: the iPhone may wait a second
 /// for an old engine and five for CallKit. What still comes of it is ignored,
@@ -122,8 +242,11 @@ final class ChatVoiceMicrophone {
   var _wish = MicrophoneWish.closed;
   var _changes = 0;
   var _changed = Completer<void>();
+  var _running = false;
   Completer<void>? _settling;
   var _over = false;
+  Future<void>? _closing;
+  Object? _period;
 
   /// Whether a wait capture was asked for and not ended yet.
   var _waiting = false;
@@ -133,9 +256,15 @@ final class ChatVoiceMicrophone {
   var _opening = false;
   var _cutOff = false;
 
-  /// Whether the turn just begun still needs its audio mode.
+  /// Whether the turn just begun still needs its audio mode, until setting it
+  /// has succeeded; and the change it failed at while the call was paused,
+  /// which does not try again.
   var _modeDue = false;
+  int? _modeFailedAt;
   Completer<void>? _turnReady;
+
+  /// Why the wait capture died before its start was reported.
+  Object? _diedStarting;
 
   /// A hand-over still with the input, which the next listen and a teardown
   /// let finish.
@@ -155,8 +284,6 @@ final class ChatVoiceMicrophone {
   /// Grows each time the wish asks for another capture.
   int get changes => _changes;
 
-  bool get isKeptAlive => _capture == _Capture.keptAlive;
-
   bool get isListening =>
       _capture == _Capture.listening || _capture == _Capture.bargeIn;
 
@@ -165,11 +292,17 @@ final class ChatVoiceMicrophone {
   Future<void> look() {
     if (_over) return Future<void>.value();
     _readWish();
-    final settling = _settling;
-    if (settling != null) return settling.future;
-    final next = _settling = Completer<void>();
-    unawaited(_settle());
-    return next.future;
+    if (!_running) {
+      _running = true;
+      final settling = _settling = Completer<void>();
+      unawaited(_settle());
+      return settling.future;
+    }
+    // Only a turn's audio mode is still on its way.
+    if (_settling == null && _captureStep() == null) {
+      return Future<void>.value();
+    }
+    return (_settling ??= Completer<void>()).future;
   }
 
   /// A turn's words are on their way. Completes once its audio mode is set
@@ -182,20 +315,36 @@ final class ChatVoiceMicrophone {
     return ready.future;
   }
 
-  /// The call is over. Nothing here starts or reports anything any more; the
-  /// caller stops the input and the wait capture once this completes.
-  Future<void> close() async {
-    _over = true;
-    _change();
+  /// The wait capture died, or the recorder held for it. Before its start was
+  /// reported, that start has failed.
+  void died(Object error) {
+    if (_over) return;
+    _readWish();
+    if (_wish != MicrophoneWish.keepAlive) return;
+    if (_capture == _Capture.keptAlive) {
+      unawaited(_call.failed(error, StackTrace.current));
+    } else if (_waiting) {
+      _diedStarting = error;
+    }
+  }
+
+  /// The call is over: the capture stops now, and nothing here starts or
+  /// reports anything any more. Completes once a hand-over still under way
+  /// has ended too; what it left behind is the caller's to stop.
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
+    final waiting = _waiting;
     final handingOver = _handingOver;
-    _completeTurn();
-    final cancelled = _cancelWords();
-    try {
-      await handingOver;
-    } catch (_) {}
-    try {
-      await cancelled;
-    } catch (_) {}
+    _over = true;
+    _waiting = false;
+    _change();
+    await Future.wait([
+      _quietly('cancel-words', _cancelWords),
+      _quietly('stop-listening', _input.stopListening),
+      if (waiting) _quietly('stop-waiting', _endWait),
+      if (handingOver != null) _quietly('hand-over', () => handingOver),
+    ]);
   }
 
   void _readWish() {
@@ -203,6 +352,12 @@ final class ChatVoiceMicrophone {
     final before = _wish;
     _wish = wish;
     if (!before._sameCapture(wish)) _change();
+    final period = _call.period;
+    if (period == _period) return;
+    _period = period;
+    _emptyRestarts = 0;
+    _restart?.cancel();
+    _restart = null;
   }
 
   void _change() {
@@ -222,19 +377,23 @@ final class ChatVoiceMicrophone {
   Future<void> _settle() async {
     while (!_over) {
       _readWish();
+      final captureStep = _captureStep();
+      if (captureStep == null) _completeSettling();
       if (_turnIsReady) _completeTurn();
-      final step = _nextStep();
+      final step = _nextStep(captureStep);
       if (step == null) break;
       final changes = _changes;
       final changed = _changed.future;
       try {
-        final taken = step(changes);
-        // The speech relies on the mode, so that one is waited for.
-        await (step == _setMode ? taken : Future.any([taken, changed]));
+        await Future.any([step(changes), changed]);
       } catch (error, stackTrace) {
         if (changes != _changes) continue;
+        if (step == _setMode && _wish == MicrophoneWish.closed) {
+          _modeFailedAt = changes;
+          continue;
+        }
         final wish = _wish;
-        _capture = _Capture.ended;
+        if (step != _setMode) _capture = _Capture.ended;
         _cutOff = _opening;
         _opening = false;
         await _call.failed(error, stackTrace);
@@ -244,14 +403,21 @@ final class ChatVoiceMicrophone {
         if (_wish == wish) break;
       }
     }
+    _running = false;
     _completeTurn();
-    final settling = _settling;
-    _settling = null;
-    settling?.complete();
+    _completeSettling();
   }
 
+  void _completeSettling() {
+    _settling?.complete();
+    _settling = null;
+  }
+
+  bool get _modeCanWait =>
+      _wish == MicrophoneWish.closed && _modeFailedAt == _changes;
+
   bool get _turnIsReady =>
-      !_modeDue &&
+      (!_modeDue || _modeCanWait) &&
       (_wish != MicrophoneWish.keepAlive || _capture == _Capture.keptAlive);
 
   void _completeTurn() {
@@ -259,23 +425,28 @@ final class ChatVoiceMicrophone {
     _turnReady = null;
   }
 
-  Future<void> Function(int changes)? _nextStep() {
+  Future<void> Function(int changes)? _nextStep(
+    Future<void> Function(int changes)? captureStep,
+  ) {
+    // After what is open is stopped or handed over, which says what the mode
+    // depends on, and before anything new is captured.
+    final starts =
+        captureStep == null ||
+        captureStep == _keepAlive ||
+        captureStep == _open ||
+        captureStep == _listenOn;
+    return _modeDue && !_modeCanWait && starts ? _setMode : captureStep;
+  }
+
+  /// What brings the capture to the wish, or null when it is there.
+  Future<void> Function(int changes)? _captureStep() {
     if (_cutOff) return _stop;
-    if (_wish == MicrophoneWish.closed && _capture != _Capture.closed) {
-      return _stop;
-    }
     final open = isListening;
-    if (_wish == MicrophoneWish.keepAlive &&
-        (open || _capture == _Capture.ended)) {
-      return _handOver;
-    }
-    // After the hand-over, which says what the mode depends on, and before
-    // anything new is captured or said.
-    if (_modeDue) return _setMode;
     switch (_wish) {
       case MicrophoneWish.closed:
-        return null;
+        return _capture == _Capture.closed ? null : _stop;
       case MicrophoneWish.keepAlive:
+        if (open || _capture == _Capture.ended) return _handOver;
         return _capture == _Capture.keptAlive ? null : _keepAlive;
       case MicrophoneWish.bargeIn:
         if (!open) return _restart == null ? _open : null;
@@ -292,12 +463,10 @@ final class ChatVoiceMicrophone {
     _capture = _Capture.closed;
     final waiting = _waiting;
     _waiting = false;
-    // Neither waits for the other, and neither can fail a call.
+    // None waits for another, and none can fail a call.
     await Future.wait([
-      _quietly('stop-listening', () async {
-        await _cancelWords();
-        await _input.stopListening();
-      }),
+      _quietly('cancel-words', _cancelWords),
+      _quietly('stop-listening', _input.stopListening),
       if (waiting) _quietly('stop-waiting', _endWait),
     ]);
   }
@@ -321,7 +490,7 @@ final class ChatVoiceMicrophone {
   }
 
   Future<void> _setMode(int changes) async {
-    _modeDue = false;
+    final turn = _turnReady;
     // Voice chat's processing plays replies far quieter than spoken audio
     // (#912), so iOS keeps it only while something still listens: Barge In,
     // or a server recorder held through the reply, which `record` does not
@@ -332,14 +501,19 @@ final class ChatVoiceMicrophone {
     } else {
       await _audio?.configureForSpeaking();
     }
+    // Left behind, or for a turn before this one, it is set again.
+    if (changes == _changes && identical(turn, _turnReady)) _modeDue = false;
   }
 
   Future<void> _keepAlive(int changes) async {
     // Until it has started, there may be something to end.
     _waiting = true;
+    _diedStarting = null;
     _capture = _Capture.handedOver;
     await _audio?.beginResponseWaitCapture(callKitCallId: _callKitCallId());
-    if (changes == _changes) _capture = _Capture.keptAlive;
+    if (changes != _changes) return;
+    if (_diedStarting case final died?) throw died;
+    _capture = _Capture.keptAlive;
   }
 
   Future<void> _open(int changes) async {
@@ -365,6 +539,7 @@ final class ChatVoiceMicrophone {
     }
     await _audio?.configureForListening();
     if (stale()) return;
+    final underReply = _wish == MicrophoneWish.bargeIn;
     _call.listening();
     final stream = await _input.beginListeningEvents(
       iosAudioSessionManagedExternally: _audioSessionManagedExternally(),
@@ -404,9 +579,13 @@ final class ChatVoiceMicrophone {
     first?.call();
     if (stale()) return;
     _opening = false;
-    _capture = _wish == MicrophoneWish.bargeIn
-        ? _Capture.bargeIn
-        : _Capture.listening;
+    if (_wish == MicrophoneWish.listening) {
+      _capture = _Capture.listening;
+      // The reply ended while this opened under it.
+      if (underReply) _call.listening();
+    } else {
+      _capture = _Capture.bargeIn;
+    }
     counts = true;
     for (final event in early) {
       if (stale()) return;
@@ -420,8 +599,6 @@ final class ChatVoiceMicrophone {
     await _audio?.configureForListening();
     if (changes != _changes || !isListening) return;
     _capture = _Capture.listening;
-    // A reply's empty listens are not held against the one after it.
-    _emptyRestarts = 0;
     _call.listening();
   }
 
@@ -429,10 +606,10 @@ final class ChatVoiceMicrophone {
     if (_over || !identical(words, _words)) return;
     _words = null;
     _capture = _Capture.ended;
+    _readWish();
     if (_call.ended()) {
       _emptyRestarts = 0;
     } else if (++_emptyRestarts > _maxEmptyRestarts) {
-      _emptyRestarts = 0;
       unawaited(_call.heardNothing());
     } else {
       final delay = _emptyRestartDelay * (1 << (_emptyRestarts - 1));

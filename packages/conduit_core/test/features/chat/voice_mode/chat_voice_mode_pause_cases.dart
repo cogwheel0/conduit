@@ -557,6 +557,91 @@ void _pauseTests() {
     });
   }
 
+  test('a mute while a stuck player stops for Barge In closes the microphone',
+      () async {
+    final call = await _startQuietCall(bargeIn: true);
+    await call.say('is the kettle ready');
+    await call.answer();
+    final gate = call.tts.firstStopStreamingGate = Completer<void>();
+    await call.say('and the teapot');
+    check(call.tts.stopStreamingCalls).equals(1);
+    await call.controller.toggleMute();
+    gate.complete();
+    await pumpEventQueue();
+    check(call.input.isListening).isFalse();
+    check(call.audio.responseWaitCapturing).isFalse();
+    await call.controller.stop();
+  });
+
+  for (final bargeIn in [false, true]) {
+    test('hanging up closes the microphone though the player is stuck'
+        '${bargeIn ? ', with Barge In' : ''}', () async {
+      final call = await _startQuietCall(bargeIn: bargeIn);
+      await call.say('is the kettle ready');
+      await call.answer();
+      check(call.input.isListening || call.audio.responseWaitCapturing)
+          .isTrue();
+      final gate = call.tts.firstStopStreamingGate = Completer<void>();
+      final stopping = call.controller.stop();
+      await pumpEventQueue();
+      check(call.input.isListening).isFalse();
+      check(call.audio.responseWaitCapturing).isFalse();
+      gate.complete();
+      await stopping;
+    });
+  }
+
+  test('a reply that ends while the microphone opens under it shows listening',
+      () async {
+    final call = await _startQuietCall(bargeIn: true);
+    await call.say('is the kettle ready');
+    await call.answer();
+    await call.controller.toggleMute();
+    final gate = call.input.nextBeginListeningGate = Completer<void>();
+    final unmuting = call.controller.toggleMute();
+    await pumpEventQueue();
+    await call.endSpeech();
+    gate.complete();
+    await unmuting;
+    await pumpEventQueue();
+    check(call.input.isListening).isTrue();
+    check(call.state.phase).equals(ChatVoiceModePhase.listening);
+    await call.controller.stop();
+  });
+
+  test('a call held by the system as it starts opens no microphone until it is '
+      'given back', () async {
+    final call = _QuietCall();
+    final gate = call.input.nextBeginListeningGate = Completer<void>();
+    final starting = call.controller.start(startNewConversation: false);
+    for (var turn = 0; turn < 5; turn++) {
+      await pumpEventQueue();
+    }
+    check(call.input.nextBeginListeningGate).isNull();
+    call.audio.interruptionEvents.add(true);
+    await pumpEventQueue();
+    // The first listen is still opening, and may fail for it.
+    gate.completeError(StateError('the microphone is taken'));
+    check(await starting).equals(ChatVoiceModeStartResult.started);
+    check(call.state.phase).equals(ChatVoiceModePhase.paused);
+    check(call.state.errorMessage).isNull();
+    check(call.input.isListening).isFalse();
+
+    call.audio.interruptionEvents.add(false);
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.listening);
+    check(call.input.isListening).isTrue();
+    await call.controller.stop();
+  });
+
+  test('a call goes on when interruptions cannot be watched', () async {
+    final call = await _startQuietCall();
+    call.audio.interruptionEvents.addError(StateError('no audio session'));
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.listening);
+    await call.controller.stop();
+  });
+
   test('an interruption nobody says is over ends with Resume', () async {
     final call = await _startQuietCall();
     call.audio.interruptionEvents.add(true);
@@ -836,11 +921,14 @@ void _pauseTests() {
     });
   }
 
-  for (final (name, hold, opens) in [
-    ('Resume', (ChatVoiceModeController c) => c.pause(), false),
-    ('Resume, once open', (ChatVoiceModeController c) => c.pause(), true),
-    ('unmute', (ChatVoiceModeController c) => c.toggleMute(), false),
-    ('unmute, once open', (ChatVoiceModeController c) => c.toggleMute(), true),
+  Future<void> pause(ChatVoiceModeController c) => c.pause();
+  Future<void> resume(ChatVoiceModeController c) => c.resume();
+  Future<void> toggleMute(ChatVoiceModeController c) => c.toggleMute();
+  for (final (name, hold, release, opens) in [
+    ('Resume', pause, resume, false),
+    ('Resume, once open', pause, resume, true),
+    ('unmute', toggleMute, toggleMute, false),
+    ('unmute, once open', toggleMute, toggleMute, true),
   ]) {
     for (final comesBack in [true, false]) {
       test('a microphone that fails under the reply after $name leaves it '
@@ -852,7 +940,7 @@ void _pauseTests() {
         await hold(call.controller);
         final failure = StateError('no recognizer');
         if (!opens) call.input.beginListeningError = failure;
-        await call.controller.resume();
+        await release(call.controller);
         if (opens) {
           call.input.beginListeningError = failure;
           call.input.emitError(failure);

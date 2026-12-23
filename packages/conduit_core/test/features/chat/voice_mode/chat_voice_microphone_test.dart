@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
+import 'package:conduit_core/voice/voice_session.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
 
@@ -23,6 +24,7 @@ final class _Host implements VoiceModeInput, VoiceAudioSessionPort {
   /// The point to hold, counted from here on, and how to let it go.
   int? holdAt;
   Completer<void>? hold;
+  String? heldStep;
 
   Future<void> _point(String name) async {
     calls.add(name);
@@ -33,6 +35,7 @@ final class _Host implements VoiceModeInput, VoiceAudioSessionPort {
       return;
     }
     holdAt = null;
+    heldStep = name;
     await (hold = Completer<void>()).future;
   }
 
@@ -96,10 +99,9 @@ final class _Host implements VoiceModeInput, VoiceAudioSessionPort {
   @override
   Future<void> configureForListening() => _point('listening mode');
   @override
-  Future<void> configureForSpeaking() async => calls.add('speaking mode');
+  Future<void> configureForSpeaking() => _point('speaking mode');
   @override
-  Future<void> configureForBargeInSpeaking() async =>
-      calls.add('barge-in mode');
+  Future<void> configureForBargeInSpeaking() => _point('barge-in mode');
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -115,8 +117,18 @@ final class _Call implements MicrophoneCall {
   var nothingHeard = 0;
   var listens = 0;
 
+  /// What the call was told it listens for, last.
+  MicrophoneWish? toldFor;
+
   @override
-  void listening() => listens++;
+  Object period = 0;
+
+  @override
+  void listening() {
+    listens++;
+    toldFor = wish;
+  }
+
   @override
   void heard(VoiceTranscriptEvent event) => said.add(event.text);
   @override
@@ -155,9 +167,9 @@ final class _Call implements MicrophoneCall {
   );
 }
 
-/// When the step held is let go: just before the wish changes, just after, or
-/// once everything else has settled.
-enum _Release { first, once, late }
+/// When the step held is let go: just before the wish changes, just after,
+/// once everything else has settled, or never.
+enum _Release { first, once, late, never }
 
 void _checkAgrees(_Host host, MicrophoneWish wish, String because) {
   final open = wish == MicrophoneWish.listening ||
@@ -201,7 +213,10 @@ void main() {
       for (final from in MicrophoneWish.values) {
         for (final to in MicrophoneWish.values) {
           for (final then in MicrophoneWish.values) {
-            for (final back in [false, true]) {
+            for (final (back, turn) in [
+              for (final back in [false, true])
+                for (final turn in [false, true]) (back, turn),
+            ]) {
               for (final (fails, released) in [
                 for (final fails in [false, true])
                   for (final released in _Release.values) (fails, released),
@@ -214,6 +229,8 @@ void main() {
                   await microphone.look();
                   host.holdAt = at;
                   call.wish = to;
+                  // A turn's audio mode is set on the way.
+                  if (turn) unawaited(microphone.beginTurn());
                   final looking = microphone.look();
                   await pumpEventQueue(times: 5);
                   final hold = host.hold;
@@ -234,6 +251,29 @@ void main() {
                     unawaited(microphone.look());
                   }
                   final changed = microphone.changes != before;
+                  final what =
+                      '$from, $to, $then, back: $back, turn: $turn, '
+                      'fails: $fails, $released, at $at: ${host.calls}';
+                  // Closing waits for nothing.
+                  if (call.wish == MicrophoneWish.closed &&
+                      released != _Release.first) {
+                    var closed = false;
+                    unawaited(microphone.look().then((_) => closed = true));
+                    await pumpEventQueue(times: 10);
+                    check(because: '$what, closed', host.open).isFalse();
+                    check(because: '$what, closed', host.waiting || host.held)
+                        .isFalse();
+                    // Only a stop that is itself stuck may not be over.
+                    if (!{'stop', 'end wait'}.contains(host.heldStep)) {
+                      check(because: '$what, closed', closed).isTrue();
+                    }
+                  }
+                  if (released == _Release.never) {
+                    final closing = microphone.close();
+                    hold.complete();
+                    await closing;
+                    continue;
+                  }
                   // Without a change the wish waits for the step itself.
                   if (released == _Release.once && !changed) release();
                   if (released == _Release.once && changed) scheduleMicrotask(release);
@@ -244,12 +284,14 @@ void main() {
                   await microphone.look();
                   await pumpEventQueue(times: 5);
 
-                  final what = '$from, $to, $then, back: $back, fails: $fails, '
-                      '$released, at $at: ${host.calls}';
                   // A failure is the call's only when nobody changed the wish.
                   if (changed || !fails) {
                     check(because: what, call.failures).isEmpty();
                     _checkAgrees(host, back ? to : then, what);
+                    if (call.wish == MicrophoneWish.listening) {
+                      check(because: what, call.toldFor)
+                          .equals(MicrophoneWish.listening);
+                    }
                     final calls = host.calls.length;
                     await microphone.look();
                     check(because: '$what, again', host.calls.length)
@@ -264,6 +306,66 @@ void main() {
       check(held).isGreaterThan(300);
     });
   }
+
+  test('a mode that failed in a paused call is set before the reply goes on',
+      () async {
+    final (:host, :call, :microphone) = _microphone();
+    call.wish = MicrophoneWish.listening;
+    await microphone.look();
+    // The mode is what is held: after the stop.
+    host
+      ..holdAt = 1
+      ..calls.clear();
+    call.wish = MicrophoneWish.closed;
+    final turn = microphone.beginTurn();
+    await pumpEventQueue();
+    host.hold!.completeError(StateError('no route'));
+    await turn;
+    check(call.failures).isEmpty();
+    host.calls.clear();
+    call.wish = MicrophoneWish.keepAlive;
+    await microphone.look();
+    check(host.calls).deepEquals(['speaking mode', 'wait']);
+  });
+
+  test('a wait capture that dies before its start is reported has not started',
+      () async {
+    for (final reported in [false, true]) {
+      final (:host, :call, :microphone) = _microphone();
+      call.wish = MicrophoneWish.keepAlive;
+      if (!reported) host.holdAt = 0;
+      final looking = microphone.look();
+      await pumpEventQueue();
+      microphone.died(StateError('route lost'));
+      host.hold?.complete();
+      await looking;
+      await pumpEventQueue();
+      check(because: 'reported: $reported', call.failures).length.equals(1);
+    }
+  });
+
+  test('every fact wakes whoever reads it, once its change is whole', () async {
+    var woken = 0;
+    final facts = MicrophoneFacts(() => woken++);
+    for (final change in <void Function()>[
+      facts.pause,
+      facts.mute,
+      facts.comeBack,
+      () => facts.hold(SystemHold.call),
+      () => facts.giveBack(SystemHold.call),
+      facts.nextTurn,
+      () => facts.bargeInFailed = true,
+      () => facts
+        ..awaitingReply = true
+        ..doing = ChatVoiceModePhase.speaking,
+    ]) {
+      final before = woken;
+      change();
+      check(woken).equals(before);
+      await pumpEventQueue();
+      check(woken).equals(before + 1);
+    }
+  });
 
   test('a pause while a listen opens does not wait for it', () async {
     final (:host, :call, :microphone) = _microphone();
@@ -378,6 +480,36 @@ void main() {
     });
   }
 
+  test('empty listens are counted within one stretch of listening', () async {
+    final clock = FakeAsync();
+    final (:host, :call, :microphone) = _microphone();
+    Future<void> elapse(Duration time) async {
+      clock.elapse(time);
+      for (var turn = 0; turn < 10; turn++) {
+        await pumpEventQueue(times: 2);
+        clock.flushMicrotasks();
+      }
+    }
+
+    call.wish = MicrophoneWish.bargeIn;
+    clock.run((_) => unawaited(microphone.look()));
+    await elapse(Duration.zero);
+    for (var period = 1; period <= 3; period++) {
+      for (var empty = 0; empty < 4; empty++) {
+        unawaited(host.words!.close());
+        // The last try of a stretch still waits as the next one begins.
+        await elapse(empty == 3 ? Duration.zero : const Duration(seconds: 2));
+      }
+      call
+        ..period = period
+        ..wish = MicrophoneWish.listening;
+      clock.run((_) => unawaited(microphone.look()));
+      await elapse(Duration.zero);
+      check(because: 'in stretch $period', host.open).isTrue();
+    }
+    check(call.nothingHeard).equals(0);
+  });
+
   test('a stream that ends with words opens again at once', () async {
     final (:host, :call, :microphone) = _microphone();
     call
@@ -393,26 +525,34 @@ void main() {
     check(host.open).isTrue();
   });
 
-  test('once closed it waits only for a hand-over, and starts nothing',
-      () async {
-    final (:host, :call, :microphone) = _microphone();
-    call.wish = MicrophoneWish.listening;
-    await microphone.look();
-    host
-      ..holdAt = 0
-      ..calls.clear();
-    call.wish = MicrophoneWish.keepAlive;
-    final looking = microphone.look();
-    await pumpEventQueue();
-    var closed = false;
-    final closing = microphone.close().then((_) => closed = true);
-    await looking;
-    check(closed).isFalse();
-    host.hold!.complete();
-    await closing;
-    await microphone.look();
-    await microphone.beginTurn();
-    check(host.calls).deepEquals(['hand over']);
-    check(call.failures).isEmpty();
+  test('once over, the capture is off at once, and nothing starts', () async {
+    for (final wish in MicrophoneWish.values) {
+      for (var at = 0; at < 6; at++) {
+        final (:host, :call, :microphone) = _microphone();
+        call.wish = MicrophoneWish.listening;
+        await microphone.look();
+        host.holdAt = at;
+        call.wish = wish;
+        unawaited(microphone.beginTurn());
+        await pumpEventQueue();
+        final handing = host.heldStep == 'hand over';
+        host.holdAt = null;
+        var closed = false;
+        final closing = microphone.close().then((_) => closed = true);
+        await pumpEventQueue();
+        final what = '$wish at $at: ${host.calls}';
+        check(because: what, host.open || host.waiting).isFalse();
+        // Another call must not begin into a hand-over.
+        check(because: what, closed).equals(!handing);
+        final hold = host.hold;
+        if (hold != null && !hold.isCompleted) hold.complete();
+        await closing;
+        host.calls.clear();
+        await microphone.look();
+        await microphone.beginTurn();
+        check(because: what, host.calls).isEmpty();
+        check(because: what, call.failures).isEmpty();
+      }
+    }
   });
 }
