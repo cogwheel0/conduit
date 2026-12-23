@@ -123,8 +123,12 @@ Future<void> continueOpenWebUiAnswer(
 
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
-    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    toolIds: ref.read(selectedToolIdsProvider) as List<String>,
+    terminalId: terminalIdForModelRequest(
+      model,
+      selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+    ),
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -164,17 +168,16 @@ Future<void> continueOpenWebUiAnswer(
     throw const ContinueAnswerNeedsConnection();
   }
 
-  List<Map<String, dynamic>>? toolServers;
   final admittedToolServers = <PersonalToolAdmission>[];
-  try {
-    toolServers = await _resolveToolServersForRequest(
-      api: api,
-      userSettings: userSettingsData,
-      selectedToolIds: selectedToolIds,
-      personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-      admitted: admittedToolServers,
-    );
-  } catch (_) {}
+  final toolServers = await _resolveToolServersForRequest(
+    ref,
+    api: api,
+    userSettings: userSettingsData,
+    selectedToolIds: selectedToolIds,
+    terminalId: terminalIdForApi,
+    inOpenChat: true,
+    admitted: admittedToolServers,
+  );
   requireOwner();
 
   // The question it answers, as the request names it.

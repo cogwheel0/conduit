@@ -6677,6 +6677,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (fileRefusalOf(error) case final refusal?) {
       return OpenChatSend.fileRefused(refusal);
     }
+    if (error is ChatSettingsUnread) return OpenChatSend.settingsUnread;
     if (error is DirectChatInputException) {
       return RpcError(
         code: ConduitErrorCodes.invalidParams,

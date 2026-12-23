@@ -672,8 +672,10 @@ pub enum QueuedState {
         offline: bool,
         reason: crate::views::words::AlwaysReason,
     },
-    /// Sending it failed: Retry or Remove.
-    Failed,
+    /// Sending it failed: Retry or Remove. `settings_unread`: the account's
+    /// settings, which hold a tool server or terminal picked for it, could
+    /// not be read.
+    Failed { settings_unread: bool },
     /// Sending it failed because the message it follows is gone from the
     /// server: sent again it fails again, so only Remove.
     ParentGone,
@@ -684,7 +686,9 @@ impl QueuedState {
         if queued.failed && queued.parent_gone {
             Self::ParentGone
         } else if queued.failed {
-            Self::Failed
+            Self::Failed {
+                settings_unread: queued.error_type.as_deref() == Some("settingsUnread"),
+            }
         } else if let Some(reason) = &queued.always_refused {
             Self::Always {
                 offline: queued.offline,
@@ -2528,7 +2532,8 @@ impl ChatStore {
                 .retried_at
                 .get(&id)
                 .is_some_and(|at| self.shown_read <= *at);
-            if state == QueuedState::Failed && before_retry {
+            let failed = |state: &QueuedState| matches!(state, QueuedState::Failed { .. });
+            if failed(&state) && before_retry {
                 continue;
             }
             let told = &mut cx.default_global::<ToldQueued>().0;
@@ -2536,8 +2541,10 @@ impl ChatStore {
                 // A state after a failure lets the next one be heard: a
                 // request that failed waits offline while the connection is
                 // down, and is sent again, with no Retry, once it is back.
-                if state != QueuedState::Failed {
-                    told.remove(&(self.chat_id.clone(), id, QueuedState::Failed));
+                if !failed(&state) {
+                    told.retain(|(chat, answer, told)| {
+                        !(*chat == self.chat_id && *answer == id && failed(told))
+                    });
                 }
                 cx.emit(ChatStoreEvent::Queued { state });
             }
@@ -8799,9 +8806,13 @@ mod tests {
         assert_eq!(
             *told.borrow(),
             [
-                QueuedState::Failed,
+                QueuedState::Failed {
+                    settings_unread: false
+                },
                 QueuedState::Pending,
-                QueuedState::Failed
+                QueuedState::Failed {
+                    settings_unread: false
+                }
             ]
         );
     }
@@ -8862,9 +8873,13 @@ mod tests {
         assert_eq!(
             *told.borrow(),
             [
-                QueuedState::Failed,
+                QueuedState::Failed {
+                    settings_unread: false
+                },
                 QueuedState::Pending,
-                QueuedState::Failed
+                QueuedState::Failed {
+                    settings_unread: false
+                }
             ],
             "the old failure said again during the retry, or the next one silent"
         );
@@ -8888,14 +8903,23 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(
             *told.borrow(),
-            [QueuedState::Failed],
+            [QueuedState::Failed {
+                settings_unread: false
+            }],
             "the old copy's failure said again before the retry's read"
         );
         reread.release();
         cx.run_until_parked();
         assert_eq!(
             *told.borrow(),
-            [QueuedState::Failed, QueuedState::Failed],
+            [
+                QueuedState::Failed {
+                    settings_unread: false
+                },
+                QueuedState::Failed {
+                    settings_unread: false
+                }
+            ],
             "the retry's failure went unheard"
         );
     }
