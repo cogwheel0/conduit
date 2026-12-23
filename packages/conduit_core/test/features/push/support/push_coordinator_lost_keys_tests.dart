@@ -5,7 +5,7 @@ part of '../push_coordinator_test.dart';
 /// every key, during one account's setup.
 void _lostKeysTests() {
   group('keys the platform lost', () {
-    test('every account whose key went is set up again, not only the one '
+    _test('every account whose key went is set up again, not only the one '
         'whose setup found it', () async {
       final h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);

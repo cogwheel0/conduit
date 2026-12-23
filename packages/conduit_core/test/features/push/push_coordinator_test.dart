@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart'
     show kMaxHermesJobDeliverCharacters;
@@ -30,6 +31,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+import '../../support/on_fake_time.dart';
+
 part 'support/push_coordinator_harness.dart';
 part 'support/push_coordinator_watch_tests.dart';
 part 'support/push_coordinator_waiting_tests.dart';
@@ -50,7 +53,7 @@ void main() {
     PreferencesStore.debugReset();
   });
 
-  test(
+  _test(
     'a distributor read that fails counts as none, or says so when asked',
     () async {
       h = await _Harness.start(targets: [_owui]);
@@ -63,7 +66,7 @@ void main() {
   );
 
   group('setting up', () {
-    test('turning push on sets up every target and verifies it', () async {
+    _test('turning push on sets up every target and verifies it', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
 
@@ -84,21 +87,21 @@ void main() {
       check(h.settings.state.notificationsEnabled).isTrue();
     });
 
-    test('a test nonce found by polling also verifies', () async {
+    _test('a test nonce found by polling also verifies', () async {
       h = await _Harness.start(targets: [_owui]);
       h.server(_owui).delivery = _Delivery.poll;
       await h.coordinator.setEnabled(true);
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('a foreground test push also verifies', () async {
+    _test('a foreground test push also verifies', () async {
       h = await _Harness.start(targets: [_owui]);
       h.server(_owui).delivery = _Delivery.foreground;
       await h.coordinator.setEnabled(true);
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('a test that never arrives fails with the server diagnosis', () async {
+    _test('a test that never arrives fails with the server diagnosis', () async {
       h = await _Harness.start(targets: [_owui]);
       h.server(_owui)
         ..delivery = _Delivery.never
@@ -115,7 +118,7 @@ void main() {
       check(h.record(_owui.scope).lastError?.detail).equals('blocked');
     });
 
-    test('a test without a diagnosis times out', () async {
+    _test('a test without a diagnosis times out', () async {
       h = await _Harness.start(targets: [_owui]);
       h.server(_owui).delivery = _Delivery.never;
       await h.coordinator.setEnabled(true);
@@ -123,7 +126,7 @@ void main() {
           .equals(PushFailureReason.testTimeout);
     });
 
-    test('a test the server could not send fails at once', () async {
+    _test('a test the server could not send fails at once', () async {
       h = await _Harness.start(targets: [_hermes]);
       h.server(_hermes)
         ..delivery = _Delivery.never
@@ -134,12 +137,12 @@ void main() {
             nonce: nonce,
           ),
         );
-      final started = DateTime.now();
+      final started = clock.now();
       await h.coordinator.setEnabled(true);
       check(h.target(_hermes.scope).failure).equals(
         const PushFailure(PushFailureReason.deliveryFailed, detail: 'gone'),
       );
-      check(DateTime.now().difference(started))
+      check(clock.now().difference(started))
           .isLessThan(_Harness.timings.testTimeout);
     });
   });
@@ -160,14 +163,14 @@ void main() {
       (PushProbeOutcome.restartHermes, PushStatus.restartHermes),
       (PushProbeOutcome.signInNeeded, PushStatus.signInNeeded),
     ]) {
-      test('${outcome.name} shows as ${status.name}', () async {
+      _test('${outcome.name} shows as ${status.name}', () async {
         final target = await probed(PushProbe(outcome));
         check(target.status).equals(status);
         check(h.server(_owui).subscriptions).isEmpty();
       });
     }
 
-    test('a missing Hermes plugin carries its install command', () async {
+    _test('a missing Hermes plugin carries its install command', () async {
       final target = await probed(
         const PushProbe(
           PushProbeOutcome.needsHermesPlugin,
@@ -179,7 +182,7 @@ void main() {
           .equals('hermes plugins install x --enable');
     });
 
-    test('a failed probe shows its reason', () async {
+    _test('a failed probe shows its reason', () async {
       final target = await probed(
         const PushProbe(
           PushProbeOutcome.failed,
@@ -190,7 +193,7 @@ void main() {
       check(target.failure?.reason).equals(PushFailureReason.serverUnreachable);
     });
 
-    test(
+    _test(
       'an outdated function still verifies, then offers the update',
       () async {
         final target = await probed(
@@ -201,7 +204,7 @@ void main() {
       },
     );
 
-    test('a session that is gone needs sign-in', () async {
+    _test('a session that is gone needs sign-in', () async {
       h = await _Harness.start(targets: [_owui]);
       h.factory.openErrors[_owui.scope] = const PushBackendException(
         PushFailure(PushFailureReason.serverRejected),
@@ -211,7 +214,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.signInNeeded);
     });
 
-    test('the active account is retried once its session is up', () async {
+    _test('the active account is retried once its session is up', () async {
       h = await _Harness.start(targets: [_owui]);
       h.factory.openErrors[_owui.scope] = const PushBackendException(
         PushFailure(PushFailureReason.serverRejected),
@@ -225,7 +228,7 @@ void main() {
       await h.until(() => h.status(_owui.scope) == PushStatus.on);
     });
 
-    test(
+    _test(
       'a signed-out account needs sign-in without asking its server',
       () async {
         h = await _Harness.start(
@@ -243,7 +246,7 @@ void main() {
       },
     );
 
-    test('the settings know whether push can work before it is on', () async {
+    _test('the settings know whether push can work before it is on', () async {
       h = await _Harness.start(targets: [_owui], relay: false);
       await h.until(() => h.state.transportsChecked);
       check(h.state.available).isFalse();
@@ -264,7 +267,7 @@ void main() {
       check(h.state.available).isTrue();
     });
 
-    test('a build without a relay cannot use APNs', () async {
+    _test('a build without a relay cannot use APNs', () async {
       h = await _Harness.start(targets: [_owui], relay: false);
       await h.coordinator.setEnabled(true);
       check(h.status(_owui.scope)).equals(PushStatus.relayUnavailable);
@@ -272,14 +275,14 @@ void main() {
       check(h.platform.subscriptions).isEmpty();
     });
 
-    test('a relay that refuses this app is unavailable', () async {
+    _test('a relay that refuses this app is unavailable', () async {
       h = await _Harness.start(targets: [_owui]);
       h.relay.registerStatus = 403;
       await h.coordinator.setEnabled(true);
       check(h.status(_owui.scope)).equals(PushStatus.relayUnavailable);
     });
 
-    test('denied permission', () async {
+    _test('denied permission', () async {
       h = await _Harness.start(targets: [_owui]);
       h.platform.permission = false;
       await h.coordinator.setEnabled(true);
@@ -292,7 +295,7 @@ void main() {
       check(h.state.permissionDenied).isFalse();
     });
 
-    test('a sign-out whose saves fail still stops APNs', () async {
+    _test('a sign-out whose saves fail still stops APNs', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       h.log.clear();
@@ -304,7 +307,7 @@ void main() {
       check(h.log).contains('release apns');
     });
 
-    test('a permission changed in system settings shows on return', () async {
+    _test('a permission changed in system settings shows on return', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       check(h.state.permissionDenied).isFalse();
@@ -323,7 +326,7 @@ void main() {
       check(h.platform.prompts).equals(1);
     });
 
-    test('a check after launch never prompts', () async {
+    _test('a check after launch never prompts', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       check(h.platform.prompts).equals(1);
@@ -358,7 +361,7 @@ void main() {
       check(h.state.permissionDenied).isTrue();
     });
 
-    test('sending a test asks for a missing permission', () async {
+    _test('sending a test asks for a missing permission', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       h.platform
@@ -370,7 +373,7 @@ void main() {
       check(h.platform.prompts).equals(1);
     });
 
-    test('no token', () async {
+    _test('no token', () async {
       h = await _Harness.start(targets: [_owui]);
       h.platform.tokenError = _PlatformError('apns_timeout');
       await h.coordinator.setEnabled(true);
@@ -379,7 +382,7 @@ void main() {
       );
     });
 
-    test('a function removed since the probe says so', () async {
+    _test('a function removed since the probe says so', () async {
       h = await _Harness.start(targets: [_owui]);
       h.server(_owui)
         ..subscribeError = const PushBackendException(
@@ -397,7 +400,7 @@ void main() {
   });
 
   group('installing', () {
-    test('an admin installs the function, then push is verified', () async {
+    _test('an admin installs the function, then push is verified', () async {
       h = await _Harness.start(targets: [_owui]);
       h.server(_owui)
         ..probe = const PushProbe(PushProbeOutcome.canInstall)
@@ -410,7 +413,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('a failed install shows the server message', () async {
+    _test('a failed install shows the server message', () async {
       h = await _Harness.start(targets: [_owui]);
       h.server(_owui)
         ..probe = const PushProbe(PushProbeOutcome.canInstall)
@@ -425,7 +428,7 @@ void main() {
       );
     });
 
-    test('the Hermes plugin installs, then waits for the restart', () async {
+    _test('the Hermes plugin installs, then waits for the restart', () async {
       const desktop = HermesPushTarget(
         connectionId: 'conn-d',
         label: 'Desktop',
@@ -447,7 +450,7 @@ void main() {
       check(h.status(desktop.scope)).equals(PushStatus.on);
     });
 
-    test('an API server connection cannot install in one tap', () async {
+    _test('an API server connection cannot install in one tap', () async {
       h = await _Harness.start(targets: [_hermes]);
       await h.coordinator.setEnabled(true);
       check(await h.coordinator.installHermesPlugin(_hermes.scope)).isFalse();
@@ -456,7 +459,7 @@ void main() {
   });
 
   group('keeping up', () {
-    test('a new token registers every sid again', () async {
+    _test('a new token registers every sid again', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       check(h.relay.registrations).length.equals(2);
@@ -482,7 +485,7 @@ void main() {
       check(h.server(_owui).tests).equals(2);
     });
 
-    test('a newer relay key registers again on the next check', () async {
+    _test('a newer relay key registers again on the next check', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       check(h.record(_owui.scope).kid).equals(1);
@@ -495,7 +498,7 @@ void main() {
           .equals(2);
     });
 
-    test('an unchanged target is not registered or tested again', () async {
+    _test('an unchanged target is not registered or tested again', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setEnabled(true);
@@ -504,7 +507,7 @@ void main() {
       check(h.server(_owui).subscribes).equals(1);
     });
 
-    test('a retry registers a new endpoint and tests it', () async {
+    _test('a retry registers a new endpoint and tests it', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final before = h.record(_owui.scope).endpoint;
@@ -518,7 +521,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('kind toggles upload new events without a new test', () async {
+    _test('kind toggles upload new events without a new test', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
@@ -540,7 +543,7 @@ void main() {
       check(h.record(_owui.scope).events).isNotNull().deepEquals(events(_owui));
     });
 
-    test('the origin choice reaches the server', () async {
+    _test('the origin choice reaches the server', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setOrigin(_owui.scope, PushOrigin.any);
@@ -551,7 +554,7 @@ void main() {
       check(h.record(_owui.scope).origin).equals(PushOrigin.any);
     });
 
-    test('a new account is set up, a removed one cleaned up', () async {
+    _test('a new account is set up, a removed one cleaned up', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_owui.scope).sid!;
@@ -568,7 +571,7 @@ void main() {
       check(h.settingsStore.records().containsKey(_owui.scope)).isFalse();
     });
 
-    test('a Hermes address change replaces the subscription', () async {
+    _test('a Hermes address change replaces the subscription', () async {
       h = await _Harness.start(targets: [_hermes]);
       await h.coordinator.setEnabled(true);
       final oldSid = h.record(_hermes.scope).sid!;
@@ -596,7 +599,7 @@ void main() {
       check(h.settingsStore.tombstones()).isEmpty();
     });
 
-    test('a profile change unsubscribes from the old profile', () async {
+    _test('a profile change unsubscribes from the old profile', () async {
       const desk = HermesPushTarget(
         connectionId: 'conn-d',
         label: 'Desk',
@@ -627,7 +630,7 @@ void main() {
       check(h.server(moved).unsubscribes).isEmpty();
     });
 
-    test(
+    _test(
       'without the old settings, the old sid is tombstoned for its server',
       () async {
         h = await _Harness.start(targets: [_hermes]);
@@ -661,7 +664,7 @@ void main() {
       },
     );
 
-    test('an unregistered UnifiedPush sid registers again', () async {
+    _test('an unregistered UnifiedPush sid registers again', () async {
       h = await _Harness.start(targets: [_owui], unifiedPush: true);
       await h.coordinator.setEnabled(true);
       check(h.state.effectiveTransport).equals(PushTransport.unifiedPush);
@@ -677,7 +680,7 @@ void main() {
       check(h.relay.registrations).isEmpty();
     });
 
-    test(
+    _test(
       'a new UnifiedPush endpoint goes to the server and is tested',
       () async {
         h = await _Harness.start(targets: [_owui], unifiedPush: true);
@@ -697,7 +700,7 @@ void main() {
       },
     );
 
-    test('Android prefers FCM and switches to UnifiedPush on request', () async {
+    _test('Android prefers FCM and switches to UnifiedPush on request', () async {
       h = await _Harness.start(targets: [_owui], fcm: true, unifiedPush: true);
       await h.coordinator.setEnabled(true);
       check(h.record(_owui.scope).transport).equals(PushTransport.fcm);
@@ -718,7 +721,7 @@ void main() {
           .deepEquals(['org.unifiedpush.distributor.ntfy']);
     });
 
-    test('switching back from UnifiedPush quickly keeps FCM', () async {
+    _test('switching back from UnifiedPush quickly keeps FCM', () async {
       h = await _Harness.start(
         targets: [_owui],
         fcm: true,
@@ -745,7 +748,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('a new distributor registers every subscription again', () async {
+    _test('a new distributor registers every subscription again', () async {
       h = await _Harness.start(targets: [_owui, _owui2], unifiedPush: true);
       h.platform.distributors = const [
         'org.unifiedpush.distributor.ntfy',
@@ -784,7 +787,7 @@ void main() {
       check(h.allOn()).isTrue();
     });
 
-    test(
+    _test(
       'choosing UnifiedPush with no distributor still stops FCM',
       () async {
         h = await _Harness.start(
@@ -810,7 +813,7 @@ void main() {
       },
     );
 
-    test('a token that changed while the app was closed is caught', () async {
+    _test('a token that changed while the app was closed is caught', () async {
       h = await _Harness.start(targets: [_owui, _owui2]);
       await h.coordinator.setEnabled(true);
       final platform = h.platform;
@@ -833,7 +836,7 @@ void main() {
   });
 
   group('removing', () {
-    test(
+    _test(
       'signing out unsubscribes, then deletes keys, then notifications',
       () async {
         h = await _Harness.start(targets: [_owui]);
@@ -856,17 +859,17 @@ void main() {
       },
     );
 
-    test('a server that does not answer cannot hold up a sign-out', () async {
+    _test('a server that does not answer cannot hold up a sign-out', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_owui.scope).sid!;
       h.server(_owui).unsubscribeHangs = true;
 
-      final started = DateTime.now();
+      final started = clock.now();
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(DateTime.now().difference(started))
+      check(clock.now().difference(started))
           .isLessThan(const Duration(seconds: 2));
       // The keys are gone anyway; the server copy is retried later.
       check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
@@ -876,7 +879,7 @@ void main() {
     // Open WebUI's unsubscribe reads back and removes the device again; when
     // it keeps coming back, it fails. The keys still go, and the removal is
     // kept to retry.
-    test('a sign-out whose removal keeps coming back keeps it to retry', () async {
+    _test('a sign-out whose removal keeps coming back keeps it to retry', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_owui.scope).sid!;
@@ -891,7 +894,7 @@ void main() {
       check(h.settingsStore.tombstones().map((t) => t.sid)).deepEquals([sid]);
     });
 
-    test('turning push off removes everything', () async {
+    _test('turning push off removes everything', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setEnabled(false);
@@ -912,7 +915,7 @@ void main() {
       check(h.platform.config?.enabled).equals(false);
     });
 
-    test('opting one target out keeps the others', () async {
+    _test('opting one target out keeps the others', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setTargetOptedOut(_owui.scope, true);
@@ -928,7 +931,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('an opt-out its server missed is removed there later', () async {
+    _test('an opt-out its server missed is removed there later', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_owui.scope).sid!;
@@ -948,7 +951,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.off);
     });
 
-    test('an opt-out whose removal kept coming back is removed later', () async {
+    _test('an opt-out whose removal kept coming back is removed later', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_owui.scope).sid!;
@@ -969,7 +972,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.off);
     });
 
-    test('deleting a Hermes connection removes its subscription first', () async {
+    _test('deleting a Hermes connection removes its subscription first', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_hermes.scope).sid!;
@@ -987,7 +990,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('a full sign-out releases every target', () async {
+    _test('a full sign-out releases every target', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       await h.container.read(pushSignOutHookProvider).beforeFullSignOut();
@@ -999,7 +1002,7 @@ void main() {
       check(h.settingsStore.records()).isEmpty();
     });
 
-    test('resetting keys sets everything up with new ones', () async {
+    _test('resetting keys sets everything up with new ones', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_owui.scope).sid!;
@@ -1011,12 +1014,12 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('push off at start lets go of APNs too', () async {
+    _test('push off at start lets go of APNs too', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.until(() => h.log.contains('release apns'));
     });
 
-    test('push off at start deletes keys nothing uses', () async {
+    _test('push off at start deletes keys nothing uses', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.platform.createSubscription(
         _owui.scope,
@@ -1035,7 +1038,7 @@ void main() {
   });
 
   group('notification settings', () {
-    test("an account's own notifications switch off is a disabled scope", () async {
+    _test("an account's own notifications switch off is a disabled scope", () async {
       h = await _Harness.start(targets: [_owui, _owui2, _hermes]);
       final key1 = accountScopedPreferenceKey(
         PreferenceKeys.notificationsEnabled,
@@ -1063,7 +1066,7 @@ void main() {
       check(h.status(_owui2.scope)).equals(PushStatus.on);
     });
 
-    test('turning push on writes each switch it turns on to its server', () async {
+    _test('turning push on writes each switch it turns on to its server', () async {
       final active = accountScopedPreferenceKey(
         PreferenceKeys.notificationsEnabled,
         'acct-1',
@@ -1093,7 +1096,7 @@ void main() {
           .equals(true);
     });
 
-    test('an account added while push is on gets its switch on', () async {
+    _test('an account added while push is on gets its switch on', () async {
       String key(String accountId) => accountScopedPreferenceKey(
         PreferenceKeys.notificationsEnabled,
         accountId,
@@ -1130,14 +1133,14 @@ void main() {
           .equals(false);
     });
 
-    test('a server that refuses the switch does not stop push', () async {
+    _test('a server that refuses the switch does not stop push', () async {
       h = await _Harness.start(targets: [_owui]);
       h.factory.notificationWriteError = StateError('offline');
       await h.coordinator.setEnabled(true);
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('a Hermes connection follows the device-level switch', () async {
+    _test('a Hermes connection follows the device-level switch', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await PreferencesStore.put(PreferenceKeys.activeServerId, 'acct-1');
       await h.coordinator.setEnabled(true);
@@ -1171,7 +1174,7 @@ void main() {
       ).isFalse();
     });
 
-    test('the scheduled tasks toggle stops cron pushes', () async {
+    _test('the scheduled tasks toggle stops cron pushes', () async {
       h = await _Harness.start(targets: [_hermes]);
       await h.coordinator.setEnabled(true);
       h.settings.set(
@@ -1189,22 +1192,12 @@ void main() {
   });
 
   group('races', () {
-    Future<String> waitForSubscribe(_Server server) async {
-      await h.until(
-        () => h.log.any((line) => line.startsWith('subscribe-waiting')),
-      );
-      return h.log
-          .lastWhere((line) => line.startsWith('subscribe-waiting'))
-          .split(' ')
-          .last;
-    }
-
-    test('a removal during a setup removes what the setup still writes', () async {
+    _test('a removal during a setup removes what the setup still writes', () async {
       h = await _Harness.start(targets: [_owui]);
       final gate = Completer<void>();
       h.server(_owui).subscribeGate = gate;
       final setup = h.coordinator.setEnabled(true);
-      final sid = await waitForSubscribe(h.server(_owui));
+      final sid = await h.subscribeWaiting();
 
       // The setup is still talking to the server when push goes off.
       await h.coordinator.setEnabled(false);
@@ -1230,12 +1223,12 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.off);
     });
 
-    test('turning push off and on during a setup sets it up again', () async {
+    _test('turning push off and on during a setup sets it up again', () async {
       h = await _Harness.start(targets: [_owui]);
       final gate = Completer<void>();
       h.server(_owui).subscribeGate = gate;
       final first = h.coordinator.setEnabled(true);
-      final firstSid = await waitForSubscribe(h.server(_owui));
+      final firstSid = await h.subscribeWaiting();
       await h.coordinator.setEnabled(false);
       final again = h.coordinator.setEnabled(true);
       h.server(_owui).subscribeGate = null;
@@ -1251,7 +1244,7 @@ void main() {
       );
     });
 
-    test('turning push on while it is being removed sets it up again', () async {
+    _test('turning push on while it is being removed sets it up again', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final oldSid = h.record(_owui.scope).sid!;
@@ -1274,7 +1267,7 @@ void main() {
       check(h.server(_owui).subscriptions.keys).deepEquals([sid]);
     });
 
-    test('turning push on while it is being removed keeps APNs', () async {
+    _test('turning push on while it is being removed keeps APNs', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_owui.scope).sid!;
@@ -1295,7 +1288,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('turning push on waits for APNs being let go of', () async {
+    _test('turning push on waits for APNs being let go of', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final gate = Completer<void>();
@@ -1316,12 +1309,12 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.on);
     });
 
-    test('resetting keys during a pass sets everything up again', () async {
+    _test('resetting keys during a pass sets everything up again', () async {
       h = await _Harness.start(targets: [_owui]);
       final gate = Completer<void>();
       h.server(_owui).subscribeGate = gate;
       final first = h.coordinator.setEnabled(true);
-      final firstSid = await waitForSubscribe(h.server(_owui));
+      final firstSid = await h.subscribeWaiting();
       final reset = h.coordinator.resetKeys();
       await h.until(() => h.record(_owui.scope).sid == null);
       h.server(_owui).subscribeGate = null;
@@ -1335,7 +1328,7 @@ void main() {
       );
     });
 
-    test('a sign-out cancels a setup instead of waiting for it', () async {
+    _test('a sign-out cancels a setup instead of waiting for it', () async {
       h = await _Harness.start(
         targets: [_owui],
         timings: const PushTimings(
@@ -1350,13 +1343,13 @@ void main() {
       final gate = Completer<void>();
       h.server(_owui).subscribeGate = gate;
       final setup = h.coordinator.setEnabled(true);
-      final sid = await waitForSubscribe(h.server(_owui));
+      final sid = await h.subscribeWaiting();
 
-      final started = DateTime.now();
+      final started = clock.now();
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(DateTime.now().difference(started))
+      check(clock.now().difference(started))
           .isLessThan(const Duration(seconds: 1));
       // The unsubscribe got the sign-out's time.
       check(h.server(_owui).unsubscribes).contains(sid);
@@ -1380,12 +1373,12 @@ void main() {
           .deepEquals([(sid, _owui.scope)]);
     });
 
-    test('an origin chosen during a setup is kept and sent', () async {
+    _test('an origin chosen during a setup is kept and sent', () async {
       h = await _Harness.start(targets: [_owui]);
       final gate = Completer<void>();
       h.server(_owui).subscribeGate = gate;
       final setup = h.coordinator.setEnabled(true);
-      await waitForSubscribe(h.server(_owui));
+      await h.subscribeWaiting();
 
       final origin = h.coordinator.setOrigin(_owui.scope, PushOrigin.any);
       await h.until(() => h.record(_owui.scope).origin == PushOrigin.any);
@@ -1400,7 +1393,7 @@ void main() {
           .equals(PushOrigin.any);
     });
 
-    test('an origin chosen before a first setup has keys is sent', () async {
+    _test('an origin chosen before a first setup has keys is sent', () async {
       h = await _Harness.start(targets: [_owui]);
       final gate = Completer<void>();
       h.platform.createGate = gate;
@@ -1419,13 +1412,13 @@ void main() {
       check(h.record(_owui.scope).origin).equals(PushOrigin.any);
     });
 
-    test('a kind turned off during a setup reaches the server', () async {
+    _test('a kind turned off during a setup reaches the server', () async {
       h = await _Harness.start(targets: [_owui]);
       final gate = Completer<void>();
       h.server(_owui).subscribeGate = gate;
       final setup = h.coordinator.setEnabled(true);
       // The setup has picked its events and is waiting on the server.
-      await waitForSubscribe(h.server(_owui));
+      await h.subscribeWaiting();
 
       h.settings.set(
         h.settings.state.copyWith(notificationChannelEnabled: false),
@@ -1445,12 +1438,12 @@ void main() {
           .deepEquals(['reply', 'reply_failed', 'calendar']);
     });
 
-    test('an endpoint reported gone during a setup is not saved back', () async {
+    _test('an endpoint reported gone during a setup is not saved back', () async {
       h = await _Harness.start(targets: [_owui], unifiedPush: true);
       final gate = Completer<void>();
       h.server(_owui).subscribeGate = gate;
       final setup = h.coordinator.setEnabled(true);
-      final sid = await waitForSubscribe(h.server(_owui));
+      final sid = await h.subscribeWaiting();
       check(h.record(_owui.scope).endpoint).equals('https://up.test/$sid/1');
 
       h.platform.emit(PushUnregisteredEvent(sid));
@@ -1493,7 +1486,7 @@ void main() {
       });
     });
 
-    test('a tombstone added while others are retried is kept', () async {
+    _test('a tombstone added while others are retried is kept', () async {
       h = await _Harness.start(targets: [_owui, _owui2]);
       await h.coordinator.setEnabled(true);
       await const PushSettingsStore().saveTombstones([
@@ -1523,7 +1516,7 @@ void main() {
   });
 
   group('choices', () {
-    test('an opt-out survives Hermes being turned off and on', () async {
+    _test('an opt-out survives Hermes being turned off and on', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setTargetOptedOut(_hermes.scope, true);
@@ -1540,7 +1533,7 @@ void main() {
       check(h.record(_hermes.scope).optedOut).isTrue();
     });
 
-    test('an opt-out made while Hermes is being turned off is kept', () async {
+    _test('an opt-out made while Hermes is being turned off is kept', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       final sid = h.record(_hermes.scope).sid!;
@@ -1568,7 +1561,7 @@ void main() {
       check(h.server(_hermes).subscriptions).isEmpty();
     });
 
-    test('an opt-out survives a restart with the connection list empty', () async {
+    _test('an opt-out survives a restart with the connection list empty', () async {
       h = await _Harness.start(targets: [_hermes]);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setTargetOptedOut(_hermes.scope, true);
@@ -1587,7 +1580,7 @@ void main() {
       check(h.target(_hermes.scope).optedOut).isTrue();
     });
 
-    test('deleting a connection takes its choices with it', () async {
+    _test('deleting a connection takes its choices with it', () async {
       h = await _Harness.start(targets: [_hermes]);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setTargetOptedOut(_hermes.scope, true);
@@ -1602,7 +1595,7 @@ void main() {
   });
 
   group('a restored backup', () {
-    test("forgets the other device's subscriptions and gets its own id", () async {
+    _test("forgets the other device's subscriptions and gets its own id", () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setOrigin(_owui.scope, PushOrigin.any);
@@ -1631,7 +1624,7 @@ void main() {
       check(h.settingsStore.tombstones()).isEmpty();
     });
 
-    test('a setup asked for while it is recovered gets its own id', () async {
+    _test('a setup asked for while it is recovered gets its own id', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final otherSid = h.record(_owui.scope).sid!;
@@ -1669,7 +1662,7 @@ void main() {
       check(h.server(_owui).unsubscribes).not((it) => it.contains(otherSid));
     });
 
-    test("turning push off while it is recovered keeps the other device's", () async {
+    _test("turning push off while it is recovered keeps the other device's", () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       h.dispose();
@@ -1697,7 +1690,7 @@ void main() {
       check(h.status(_owui.scope)).equals(PushStatus.off);
     });
 
-    test('keys this device lost are removed from their server', () async {
+    _test('keys this device lost are removed from their server', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       final lostSid = h.record(_owui.scope).sid!;
@@ -1723,7 +1716,7 @@ void main() {
       check(h.server(_owui).subscriptions.keys).deepEquals([mine.sid]);
     });
 
-    test('a setup asked for while lost keys are checked waits', () async {
+    _test('a setup asked for while lost keys are checked waits', () async {
       h = await _Harness.start(targets: [_owui], fcm: true, unifiedPush: true);
       await h.coordinator.setEnabled(true);
       check(h.record(_owui.scope).transport).equals(PushTransport.fcm);
@@ -1778,7 +1771,7 @@ void main() {
   });
 
   group('push state for other screens', () {
-    test('follows a coordinator that starts after it was read', () async {
+    _test('follows a coordinator that starts after it was read', () async {
       h = await _Harness.start(targets: [_owui], startCoordinator: false);
       final seen = <PushState?>[];
       h.container.listen<PushState?>(
@@ -1796,7 +1789,7 @@ void main() {
   });
 
   group('display config', () {
-    test('mirrors settings, labels and strings', () async {
+    _test('mirrors settings, labels and strings', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       await pumpEventQueue();
@@ -1814,7 +1807,7 @@ void main() {
       check(config.strings['cronTitle']).equals('Scheduled task');
     });
 
-    test('each scope holds back the kinds it has off itself', () async {
+    _test('each scope holds back the kinds it has off itself', () async {
       h = await _Harness.start(targets: [_owui, _hermes]);
       await h.coordinator.setEnabled(true);
       await pumpEventQueue();
@@ -1829,7 +1822,7 @@ void main() {
           .deepEquals({_hermes.scope: ['channel', ..._tasks, 'calendar']});
     });
 
-    test('one target shows no label', () async {
+    _test('one target shows no label', () async {
       h = await _Harness.start(targets: [_owui]);
       await h.coordinator.setEnabled(true);
       await pumpEventQueue();
@@ -1844,14 +1837,14 @@ void main() {
   _pluginUpdateTests();
 
   group('Hermes', () {
-    test('nothing is watched while push is off', () async {
+    _test('nothing is watched while push is off', () async {
       h = await _Harness.start(targets: [_hermes], realHermes: true);
       h.container.read(pushHermesSessionWatchProvider)('conn-1', 'session-7');
       await pumpEventQueue();
       check(h.gateway.ops).isEmpty();
     });
 
-    test('no watch is recorded that the plugin did not take', () async {
+    _test('no watch is recorded that the plugin did not take', () async {
       h = await _Harness.start(targets: [_hermes], realHermes: true);
       final watches = h.container.read(hermesPushWatchesProvider);
       // Push is off.
@@ -1875,7 +1868,7 @@ void main() {
       check(watches.isWatched('conn-1', 'session-3')).isFalse();
     });
 
-    test('notify me adds conduit to a job and removes it', () async {
+    _test('notify me adds conduit to a job and removes it', () async {
       h = await _Harness.start(targets: [_hermes]);
       h.factory.jobs.stored['job-1'] = 'telegram';
       check(
@@ -1896,7 +1889,7 @@ void main() {
       check(PushCoordinator.hermesJobNotifies('telegram,conduit')).isTrue();
     });
 
-    test("notify me reads the job fresh and keeps targets added since", () async {
+    _test("notify me reads the job fresh and keeps targets added since", () async {
       h = await _Harness.start(targets: [_hermes]);
       // Another client added Slack after this app listed the job.
       h.factory.jobs.stored['job-1'] = 'telegram,slack';
@@ -1909,7 +1902,7 @@ void main() {
           .deepEquals({'job-1': 'telegram,slack,conduit'});
     });
 
-    test('notify me never rewrites delivery targets it cannot read', () async {
+    _test('notify me never rewrites delivery targets it cannot read', () async {
       h = await _Harness.start(targets: [_hermes]);
       for (final deliver in <Object>[
         'x' * (kMaxHermesJobDeliverCharacters + 1),
@@ -1928,7 +1921,7 @@ void main() {
       check(h.factory.jobs.updates).isEmpty();
     });
 
-    test('notify me never makes a delivery list too long', () async {
+    _test('notify me never makes a delivery list too long', () async {
       h = await _Harness.start(targets: [_hermes]);
       final targets = <String>['local'];
       while (targets.join(',').length < kMaxHermesJobDeliverCharacters - 100) {
@@ -1951,7 +1944,7 @@ void main() {
       check(h.factory.jobs.updates).isEmpty();
     });
 
-    test('notify me already in place writes nothing', () async {
+    _test('notify me already in place writes nothing', () async {
       h = await _Harness.start(targets: [_hermes]);
       h.factory.jobs.stored['job-1'] = 'local,conduit';
       check(

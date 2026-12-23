@@ -75,6 +75,20 @@ final class _Lifecycle implements AppLifecyclePort {
   }
 }
 
+/// A test on fake time: the coordinator's timeouts and [_Harness.until]'s
+/// wait never race a busy machine. Nothing here leaves memory.
+void _test(String description, Future<void> Function() body) =>
+    test(description, () {
+      onFakeTime(() async {
+        try {
+          await body();
+        } finally {
+          // Its timers stop with it: the fake hour runs on.
+          _Harness.last?.dispose();
+        }
+      });
+    });
+
 /// Runs [body] on fake time, for the push clock to follow ([_clockOf]).
 void _onFakeClock(
   void Function(FakeAsync async, T Function<T>(Future<T>) run) body,
@@ -214,17 +228,26 @@ final class _Harness {
     container.read(_targetsProvider.notifier).set(targets);
   }
 
+  /// Waits for [condition] on the test's fake time ([_test]), so [timeout]
+  /// never depends on how busy the machine is.
   Future<void> until(
     bool Function() condition, {
     Duration timeout = const Duration(seconds: 5),
   }) async {
-    final deadline = DateTime.now().add(timeout);
-    while (!condition()) {
-      if (DateTime.now().isAfter(deadline)) {
+    const step = Duration(milliseconds: 5);
+    for (var waited = Duration.zero; !condition(); waited += step) {
+      if (waited >= timeout) {
         throw TimeoutException('condition not met; log: $log');
       }
-      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await Future<void>.delayed(step);
     }
+  }
+
+  /// Waits for a held subscribe ([_Server.subscribeGate]); its sid.
+  Future<String> subscribeWaiting() async {
+    bool waiting(String line) => line.startsWith('subscribe-waiting');
+    await until(() => log.any(waiting));
+    return log.lastWhere(waiting).split(' ').last;
   }
 
   bool _disposed = false;

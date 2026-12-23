@@ -6,7 +6,7 @@ part of '../push_coordinator_test.dart';
 void _hermesWatchClientTests() {
   group('Hermes watch client', () {
     for (final mode in HermesBackendMode.values) {
-      test('a started reply is watched on a $mode connection', () async {
+      _test('a started reply is watched on a $mode connection', () async {
         final target = HermesPushTarget(
           connectionId: 'conn-1',
           label: 'Home',
@@ -26,7 +26,7 @@ void _hermesWatchClientTests() {
       });
     }
 
-    test('a voice call ends a watch through the same client, on every '
+    _test('a voice call ends a watch through the same client, on every '
         'turn', () async {
       const target = HermesPushTarget(
         connectionId: 'conn-1',
@@ -56,7 +56,7 @@ void _hermesWatchClientTests() {
     });
 
     // The connection moved to another server while its old one answered.
-    test('a late unwatch answer from a moved connection leaves the new '
+    _test('a late unwatch answer from a moved connection leaves the new '
         'server alone', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -86,7 +86,7 @@ void _hermesWatchClientTests() {
       check(unwatch('conn-1', 's-1')).isNotNull();
     });
 
-    test('reads the plugin version again from a turn, every ten minutes '
+    _test('reads the plugin version again from a turn, every ten minutes '
         'at most', () async {
       var now = DateTime(2026, 12, 17, 9);
       final h = await _Harness.start(
@@ -125,7 +125,7 @@ void _hermesWatchClientTests() {
 
     // The page's read leaves the subscription to the turns, so one that found
     // it running has not had its own.
-    test('a turn while the page reads the version leaves the read to the next '
+    _test('a turn while the page reads the version leaves the read to the next '
         'turn, not to ten minutes later', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -153,7 +153,7 @@ void _hermesWatchClientTests() {
 
     // The plugin holds a watch per session, not per subscription: one sent
     // while the subscription that was on is set up again still counts.
-    test('a turn while the subscription is set up again still sends its '
+    _test('a turn while the subscription is set up again still sends its '
         'watch', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -182,7 +182,7 @@ void _hermesWatchClientTests() {
     // Every setup that takes a connection that was on out of on and back
     // keeps its turns' watches going (the plugin holds them per session); a
     // first setup, and one that ended failed, send none.
-    test('a connection that was on keeps sending watches through each '
+    _test('a connection that was on keeps sending watches through each '
         're-setup; a first or failed one sends none', () async {
       const long = PushTimings(
         testTimeout: Duration(hours: 1),
@@ -325,7 +325,7 @@ void _hermesWatchClientTests() {
 
     // An accepted watch can always be ended: a call's unwatch goes whatever
     // setup the connection is in.
-    test("a call's unwatch ends a watch taken while a test push is "
+    _test("a call's unwatch ends a watch taken while a test push is "
         'awaited', () async {
       final h = await _Harness.start(
         targets: [_hermes],
@@ -365,7 +365,7 @@ void _hermesWatchClientTests() {
 
     // The plugin may push a reply before a subscription set up again is
     // live: a turn started meanwhile keeps the app's own alert.
-    test('a turn started while the subscription is set up again does not '
+    _test('a turn started while the subscription is set up again does not '
         'count as watched', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -393,7 +393,7 @@ void _hermesWatchClientTests() {
 
     // Only the setup that began while push was on ends its watches: an
     // install that fails meanwhile (a stale confirmation) leaves them.
-    test('an install that fails while a setup runs leaves that setup its '
+    _test('an install that fails while a setup runs leaves that setup its '
         'watches', () async {
       const dashboard = HermesPushTarget(
         connectionId: 'conn-2',
@@ -434,7 +434,7 @@ void _hermesWatchClientTests() {
 
     // Opted out, this device sends its connection's gateway nothing more
     // about watches: a call's unwatch included, and a watch still queued.
-    test("an opted-out connection takes no call's unwatch", () async {
+    _test("an opted-out connection takes no call's unwatch", () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
       await h.coordinator.watchHermesSession('conn-1', 'turn');
@@ -444,7 +444,7 @@ void _hermesWatchClientTests() {
       check(h.gateway.ops.skip(sent)).not((it) => it.contains('unwatch'));
     });
 
-    test('a watch queued behind a request still out is dropped when the '
+    _test('a watch queued behind a request still out is dropped when the '
         'connection opts out', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -466,7 +466,7 @@ void _hermesWatchClientTests() {
 
     // A request already sent still orders the session's next one, even
     // across push ending and coming back: the plugin applies them in order.
-    test("a watch after push comes back waits for a call's unwatch still "
+    _test("a watch after push comes back waits for a call's unwatch still "
         'out', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -489,7 +489,7 @@ void _hermesWatchClientTests() {
     });
 
     // Any setup in progress, however it began, keeps a turn's own alert.
-    test('a turn while a setup runs again after one failed does not count '
+    _test('a turn while a setup runs again after one failed does not count '
         'as watched', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -514,7 +514,7 @@ void _hermesWatchClientTests() {
     });
 
     // Whether a watch may go is asked again as it is about to be sent.
-    test(
+    _test(
       'a watch waiting for its client sends nothing once push ends',
       () async {
         final h = await _Harness.start(targets: [_hermes], realHermes: true);
@@ -530,7 +530,7 @@ void _hermesWatchClientTests() {
       },
     );
 
-    test(
+    _test(
       'a connection whose push is being removed takes no new watch',
       () async {
         final h = await _Harness.start(targets: [_hermes], realHermes: true);
@@ -547,7 +547,7 @@ void _hermesWatchClientTests() {
       },
     );
 
-    test('a setup for a connection that moved meanwhile lets no watch go to '
+    _test('a setup for a connection that moved meanwhile lets no watch go to '
         'its new server', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -574,7 +574,7 @@ void _hermesWatchClientTests() {
       await retrying;
     });
 
-    test('a watch queued during a setup that then fails is not sent', () async {
+    _test('a watch queued during a setup that then fails is not sent', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
       await h.coordinator.watchHermesSession('conn-1', 'turn');
@@ -604,7 +604,7 @@ void _hermesWatchClientTests() {
     });
 
     // Waited for only when the plugin will act on it and none is held yet.
-    test('a first watch is worth waiting for; a held one is not', () async {
+    _test('a first watch is worth waiting for; a held one is not', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
       final first = h.coordinator.watchHermesSession('conn-1', 'session-1');
@@ -620,7 +620,7 @@ void _hermesWatchClientTests() {
           .isNotNull();
     });
 
-    test(
+    _test(
       'nothing to wait for while push is off or the connection opted out',
       () async {
         final h = await _Harness.start(targets: [_hermes], realHermes: true);
@@ -631,7 +631,7 @@ void _hermesWatchClientTests() {
       },
     );
 
-    test('a dashboard waits only where the plugin acts on the watch', () async {
+    _test('a dashboard waits only where the plugin acts on the watch', () async {
       const desk = HermesPushTarget(
         connectionId: 'conn-1',
         label: 'Home Hermes',
@@ -658,7 +658,7 @@ void _hermesWatchClientTests() {
 
     // A reply ending while the plugin's version is read already counts as
     // watched, and a first turn's wait doesn't include that read.
-    test('a watch counts as held while the version is still read', () async {
+    _test('a watch counts as held while the version is still read', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
       final watches = h.container.read(hermesPushWatchesProvider);
@@ -674,7 +674,7 @@ void _hermesWatchClientTests() {
 
     // A plugin rolled back below 1.1.1 still answers a watch: a turn that
     // starts its run while the version is read again doesn't count on it.
-    test('a turn started while the version is read again does not count on '
+    _test('a turn started while the version is read again does not count on '
         'it', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
@@ -701,7 +701,7 @@ void _hermesWatchClientTests() {
 
     // What the retired server said never counts for the one an edit put in
     // its place, however late it answers.
-    test('an address edit mid-read keeps the old plugin version out', () async {
+    _test('an address edit mid-read keeps the old plugin version out', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
       String? version() => h.state.targets[_hermes.scope]!.pluginVersion;
@@ -742,7 +742,7 @@ void _hermesWatchClientTests() {
       check(version()).isNull();
     });
 
-    test('an address edit mid-setup keeps the old server out', () async {
+    _test('an address edit mid-setup keeps the old server out', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       await h.coordinator.setEnabled(true);
       await h.coordinator.setTargetOptedOut(_hermes.scope, true);
@@ -773,7 +773,7 @@ void _hermesWatchClientTests() {
       check(h.target(_hermes.scope).pluginVersion).isNull();
     });
 
-    test('an edit from a legacy dashboard forgets its wire', () async {
+    _test('an edit from a legacy dashboard forgets its wire', () async {
       const legacy = HermesPushTarget(
         connectionId: 'conn-1',
         label: 'Home Hermes',
@@ -829,7 +829,7 @@ void _hermesWatchClientTests() {
       'its sign-in changes': (h) async => h.setTargets([moved]),
     };
     for (final MapEntry(key: event, value: end) in ends.entries) {
-      test('is closed when $event', () async {
+      _test('is closed when $event', () async {
         final h = await _Harness.start(targets: [_hermes], realHermes: true);
         await h.coordinator.setEnabled(true);
         final watches = h.container.read(hermesPushWatchesProvider);

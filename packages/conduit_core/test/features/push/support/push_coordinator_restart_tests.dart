@@ -36,7 +36,7 @@ void _restartTests() {
       });
     });
 
-    test('within a day checks only what is not on', () async {
+    _test('within a day checks only what is not on', () async {
       var h = await _Harness.start(targets: [_owui, _owui2]);
       h.server(_owui2).probe = const PushProbe(
         PushProbeOutcome.needsAdminSetup,

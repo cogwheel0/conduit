@@ -8,7 +8,7 @@ void _hermesWaitingTests() {
     List<String> events(_Harness h, PushTarget target) =>
         h.server(target).subscriptions.values.single.events;
 
-    test('a Hermes connection subscribes them only where its plugin pushes '
+    _test('a Hermes connection subscribes them only where its plugin pushes '
         'them', () async {
       final h = await _Harness.start(targets: [_owui, _hermes]);
       h.server(_hermes).probe = _ready('1.1.0');
@@ -24,7 +24,7 @@ void _hermesWaitingTests() {
 
     // Its version is learned again only when it is checked: until then the
     // device keeps taking the pushes its subscription asked for.
-    test('a connection not checked since a restart keeps its waiting pushes '
+    _test('a connection not checked since a restart keeps its waiting pushes '
         'on the device', () async {
       const desk = HermesPushTarget(
         connectionId: 'conn-2',
@@ -59,7 +59,7 @@ void _hermesWaitingTests() {
 
     // Hermes fires the hooks the plugin pushes them from since 0.21.6; the
     // plugin installs on 0.21.2.
-    test('a Hermes too old to fire the prompt hooks is not asked for '
+    _test('a Hermes too old to fire the prompt hooks is not asked for '
         'them', () async {
       final h = await _Harness.start(targets: [_hermes]);
       h.server(_hermes).probe = _ready('1.1.2', hermes: '0.21.4');
@@ -72,7 +72,7 @@ void _hermesWaitingTests() {
       ).equals(HermesWaitingUpdate.hermes);
     });
 
-    test('an older plugin is not asked for them', () async {
+    _test('an older plugin is not asked for them', () async {
       final h = await _Harness.start(targets: [_hermes]);
       h.server(_hermes).probe = const PushProbe.ready(pluginVersion: '1.0.4');
       await h.coordinator.setEnabled(true);
@@ -80,7 +80,7 @@ void _hermesWaitingTests() {
       check(h.target(_hermes.scope).events).not((it) => it.contains('waiting'));
     });
 
-    test('turning Waiting for You off and on resubscribes', () async {
+    _test('turning Waiting for You off and on resubscribes', () async {
       final h = await _Harness.start(targets: [_hermes]);
       h.server(_hermes).probe = _ready('1.1.2');
       await h.coordinator.setEnabled(true);
@@ -105,7 +105,7 @@ void _hermesWaitingTests() {
     // The plugin may no longer send them: a turn's version read that shows
     // a rollback, or that fails, counts at once, not once the subscription
     // is set up again.
-    test(
+    _test(
       'a rollback stops a waiting chat counting as pushed at once',
       () async {
         final h = await _Harness.start(targets: [_hermes], realHermes: true);
@@ -126,7 +126,7 @@ void _hermesWaitingTests() {
     // A plugin version read is kept whatever Hermes's own read does: replies
     // count on it (a session authority's from 1.1.1). Only `waiting` needs
     // Hermes's version too.
-    test(
+    _test(
       'a plugin version is kept when Hermes\'s own can\'t be read',
       () async {
         var now = DateTime(2026, 12, 17, 9);
@@ -171,7 +171,7 @@ void _hermesWaitingTests() {
       },
     );
 
-    test(
+    _test(
       'a setup that can\'t read Hermes\'s version stores it as unknown',
       () async {
         final h = await _Harness.start(targets: [_hermes], realHermes: true);
@@ -187,7 +187,7 @@ void _hermesWaitingTests() {
       },
     );
 
-    test('a version read that fails stops it too', () async {
+    _test('a version read that fails stops it too', () async {
       final h = await _Harness.start(targets: [_hermes], realHermes: true);
       h.gateway.pluginVersion = '1.1.2';
       await h.coordinator.setEnabled(true);
