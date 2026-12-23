@@ -9,9 +9,9 @@ import '../../../shared/widgets/themed_sheets.dart';
 /// The surface for the calendar's sheets.
 ///
 /// The modal route does not move for the keyboard, so the surface is lifted by
-/// the keyboard inset the way [ThemedSheets.showSurface] does it. It also lays
-/// its child out with unbounded height, so the body gets a bound: most of the
-/// screen, or whatever the keyboard leaves below the status bar. The native iOS
+/// the keyboard inset the way [ThemedSheets.showSurface] does it. The body gets
+/// a bound: most of the screen, or whatever the keyboard leaves below the
+/// status bar. The native iOS
 /// presenter gives its content no Material ancestor, which the controls inside
 /// need.
 ///
