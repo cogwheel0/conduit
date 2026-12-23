@@ -175,7 +175,7 @@ final class TailscaleRouter {
   /// Every saved server's origin, Automatic ones included, with the
   /// routings saved there: each keeps its own setting beside a server set to
   /// Always on its host.
-  final Map<String, Set<ServerTailscaleRouting>> _savedOrigins = {};
+  final Map<String, List<ServerTailscaleRouting>> _savedOrigins = {};
 
   /// Lowercase peer hostnames, FQDNs, and Tailscale IPs for O(1) lookup.
   Set<String> _peerHosts = const <String>{};
@@ -341,29 +341,41 @@ final class TailscaleRouter {
 
   final _direct = TailscaleDirectConnections();
 
-  /// Counts the changes that set a saved origin to Always, and the last one
-  /// of each such origin.
-  int _alwaysChanges = 0;
-  final Map<String, int> _becameAlways = {};
+  /// Counts the changes to the saved servers, and names the last one that
+  /// took a way to go direct from each origin set to Always.
+  int _savedChanges = 0;
+  final Map<String, int> _lostDirect = {};
 
   bool _isAlways(Uri uri) =>
       _lookupServerOverride(uri) == ServerTailscaleRouting.always;
 
+  /// How many of the servers saved at [uri]'s origin may be reached outside
+  /// Tailscale: beside one set to Always, those on Direct only. Where none is
+  /// saved, 1 unless its host has one set to Always.
+  int _directWays(Uri uri) {
+    final saved = _savedOrigins[_originKey(uri)];
+    if (saved == null) return _isAlways(uri) ? 0 : 1;
+    return _waysAmong(saved);
+  }
+
+  static int _waysAmong(List<ServerTailscaleRouting> saved) =>
+      saved.contains(ServerTailscaleRouting.always)
+      ? saved.where((it) => it == ServerTailscaleRouting.never).length
+      : saved.length;
+
   /// Whether a client made before change [since], naming the routing its
-  /// server had then, may not go straight to [uri] any more: its server has
-  /// been set to Always, and no other at that address is on Direct only.
+  /// server had then, may not go straight to [uri] any more: none there may.
   bool _isOutdated(Uri uri, int since) =>
-      (_becameAlways[_originKey(uri)] ?? 0) > since &&
-      _isAlways(uri) &&
-      !savedRoutings(uri).contains(ServerTailscaleRouting.never);
+      (_lostDirect[_originKey(uri)] ?? 0) > since && _directWays(uri) == 0;
 
   void _rebuild() {
-    final direct = _direct.where((uri) => !_isAlways(uri));
-    final wereAlways = {
-      for (final MapEntry(key: origin, value: routing)
-          in _originOverrides.entries)
-        if (routing == ServerTailscaleRouting.always) origin,
-    };
+    final direct = [
+      for (final connection in _direct.where((_) => true))
+        (connection, _directWays(connection.uri)),
+    ];
+    final waysBefore = _savedOrigins.map(
+      (origin, saved) => MapEntry(origin, _waysAmong(saved)),
+    );
     _originOverrides.clear();
     _hostOverrides.clear();
     _hostsWithAlways.clear();
@@ -373,7 +385,7 @@ final class TailscaleRouter {
       final uri = _parseServerUri(entry.url);
       if (uri == null || uri.host.isEmpty) continue;
       final originKey = _originKey(uri);
-      (_savedOrigins[originKey] ??= {}).add(entry.routing);
+      (_savedOrigins[originKey] ??= []).add(entry.routing);
       if (entry.routing == ServerTailscaleRouting.auto) continue;
       // When connections saved for one origin disagree, Always wins
       // (#1860): a request naming no routing never reaches an Always server
@@ -391,15 +403,22 @@ final class TailscaleRouter {
       }
       if (entry.routing == ServerTailscaleRouting.always) {
         _hostsWithAlways.add(host);
-        if (!wereAlways.contains(originKey)) {
-          _becameAlways[originKey] = _alwaysChanges + 1;
-        }
       }
     }
-    _alwaysChanges++;
-    // What would go over the tailnet or not at all now does not stay open.
-    for (final connection in direct) {
-      if (_isAlways(connection.uri)) connection.end();
+    _savedChanges++;
+    _savedOrigins.forEach((origin, saved) {
+      if (saved.contains(ServerTailscaleRouting.always) &&
+          _waysAmong(saved) < (waysBefore[origin] ?? 1)) {
+        _lostDirect[origin] = _savedChanges;
+      }
+    });
+    // A connection does not say which server at its address it was made for,
+    // so when one there may not go direct any more, every one ends: another
+    // server's starts again, and none goes on that must not.
+    for (final (connection, before) in direct) {
+      if (_isAlways(connection.uri) && _directWays(connection.uri) < before) {
+        connection.end();
+      }
     }
     _tellHosts();
     _changes.add(null);
@@ -844,7 +863,7 @@ final class TailscaleRouter {
   /// empty when no server is. A saved server's routing, not one a client
   /// named when it was made, is what holds for it now.
   Set<ServerTailscaleRouting> savedRoutings(Uri uri) =>
-      Set.unmodifiable(_savedOrigins[_originKey(uri)] ?? const {});
+      Set.unmodifiable(_savedOrigins[_originKey(uri)] ?? const []);
 
   /// A saved server's own origin keeps its own routing, Automatic included;
   /// a port no saved server owns, on a host with a server saved as Always,
@@ -1031,7 +1050,7 @@ final class _NodeWaitingHttpClient implements HttpClient {
     this._context, {
     required bool connects,
   }) : _connects = connects,
-       _madeAt = _router._alwaysChanges {
+       _madeAt = _router._savedChanges {
     if (connects) _inner.connectionFactory = _connect;
   }
 

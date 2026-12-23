@@ -177,6 +177,68 @@ void main() {
     await (await request.close()).drain<void>();
   });
 
+  group('two servers at one address:', () {
+    void saveBoth(List<ServerTailscaleRouting> routings) =>
+        router.setServerOverrides([
+          for (final routing in routings)
+            (url: '${at(server, '')}', routing: routing),
+        ]);
+    const always = ServerTailscaleRouting.always;
+    const never = ServerTailscaleRouting.never;
+    const auto = ServerTailscaleRouting.auto;
+
+    for (final (name, before, after) in [
+      ('the Direct only one set to Always', [never, always], [always, always]),
+      ('the Direct only one set to Automatic', [never, always], [auto, always]),
+      ('the Direct only one removed', [never, always], [always]),
+      ('one of two on Direct only set to Always', [never, never], [
+        always,
+        never,
+      ]),
+      ('one of two on Direct only beside an Always one', [
+        never,
+        never,
+        always,
+      ], [always, never, always]),
+    ]) {
+      test('$name ends what is open', () async {
+        saveBoth(before);
+        final own = made(naming: never);
+        final answer = await streaming(own, at(server, '/stream'));
+        saveBoth(after);
+        await answer.ended.timeout(const Duration(seconds: 5));
+      });
+    }
+
+    for (final (name, after) in [
+      ('set to Always', [always, always]),
+      ('removed', [always]),
+    ]) {
+      test('the client of a Direct only one $name goes direct no more',
+          () async {
+        saveBoth([never, always]);
+        final own = made(naming: never);
+        saveBoth(after);
+        await check(own.getUrl(at(server, '/whole'))).throws<SocketException>();
+      });
+    }
+
+    test('lists read again with nothing changed end nothing', () async {
+      saveBoth([never, always]);
+      final own = made(naming: never);
+      final socket = await WebSocket.connect(
+        '${at(server, '/socket', scheme: 'ws')}',
+        customClient: own,
+      );
+      addTearDown(socket.close);
+      final echoes = StreamIterator<dynamic>(socket);
+      saveBoth([never, always]);
+      socket.add('ping');
+      await echoes.moveNext();
+      check(echoes.current).equals('ping');
+    });
+  });
+
   test('a connection the system answers for with an error is over, and does '
       'not keep a new one from being made', () async {
     final open = TailscaleDirectConnections();
