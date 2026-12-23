@@ -14702,6 +14702,11 @@ pub struct NoteBody {
 pub struct NotesChanged {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_id: Option<String>,
+    /// The title (empty: none) of a note its server refused to delete. Sent
+    /// once for each refusal; a window says so. The note is gone from the
+    /// list: a pull brings it back if the account may still read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_refused: Option<String>,
 }
 
 /// Reply to `notes.get`. Wrapped, as `chats.get` is: a note deleted
@@ -33437,7 +33442,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xba15c7b1277f, // dto NoteSave
     0xd63b95e96949, // dto NoteSummary
     0x7a9d3fdd8f87, // dto NoteTitle
-    0xd24a3fc74e4f, // dto NotesChanged
+    0x4ef4844b8ec7, // dto NotesChanged
     0xaeaf856d7e73, // dto Notice
     0x76d640b78593, // dto NotificationRoute
     0x805b0d3c3af1, // dto NotificationRouteParams
