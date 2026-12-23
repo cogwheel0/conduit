@@ -342,8 +342,6 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: false
-          pub-cache: true
       - run: flutter pub get
       - name: Generate Dart code
         shell: bash
@@ -652,7 +650,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: true
+          pub-cache: true
       - run: flutter pub get
       - name: Install the pinned Rust toolchain
         working-directory: desktop
@@ -705,8 +703,6 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: false
-          pub-cache: true
       - run: flutter pub get
       - name: Generate Dart code
         shell: bash
@@ -776,7 +772,7 @@ jobs:
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: 'stable'
-          cache: true
+          pub-cache: true
       - run: flutter pub get
       - name: Generate Dart code
         run: |

@@ -89,12 +89,13 @@ class _StreamingStatusWidgetState extends State<StreamingStatusWidget> {
     final hermesTools = updates.where(_isHermesToolUpdate).toList();
     final title = hermesTools.length > 1
         ? _buildHermesToolGroupTitle(context, hermesTools, isStreaming)
-        : _resolveStatusDescription(current);
+        : _statusText(context, current);
 
     if (Platform.isIOS) {
       final items = <NativeSheetItemConfig>[
         for (var index = 0; index < updates.length; index++)
           _buildNativeStatusItem(
+            context,
             updates[index],
             index: index,
             total: updates.length,
@@ -106,7 +107,7 @@ class _StreamingStatusWidgetState extends State<StreamingStatusWidget> {
           if (_collectDetailItems(updates[index]).isNotEmpty)
             NativeSheetDetailConfig(
               id: 'status-update-$index',
-              title: _resolveStatusDescription(updates[index]),
+              title: _statusText(context, updates[index]),
               items: [
                 for (
                   var itemIndex = 0;
@@ -228,6 +229,7 @@ class _StreamingStatusWidgetState extends State<StreamingStatusWidget> {
   }
 
   NativeSheetItemConfig _buildNativeStatusItem(
+    BuildContext context,
     ChatStatusUpdate update, {
     required int index,
     required int total,
@@ -238,7 +240,7 @@ class _StreamingStatusWidgetState extends State<StreamingStatusWidget> {
 
     return NativeSheetItemConfig(
       id: 'status-update-$index',
-      title: _resolveStatusDescription(update),
+      title: _statusText(context, update),
       subtitle: queries.isEmpty ? null : queries.join(', '),
       sfSymbol: 'circle.dotted',
       kind: NativeSheetItemKind.statusUpdate,
@@ -290,7 +292,7 @@ class _MinimalStatusRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AssistantDetailHeader(
-      title: title ?? _resolveStatusDescription(update),
+      title: title ?? _statusText(context, update),
       showShimmer: isPending,
       showChevron: hasDetails,
     );
@@ -319,7 +321,7 @@ class _MinimalHistoryTimeline extends StatelessWidget {
       final isFirst = index == 0;
       final isLast = index == updates.length - 1;
       final isPending = isLast && update.done != true && isStreaming;
-      final description = _resolveStatusDescription(update);
+      final description = _statusText(context, update);
       final queries = _collectQueries(update);
       final links = _collectLinks(update);
       final detailItems = _collectDetailItems(update);
@@ -668,5 +670,18 @@ String _buildHermesToolGroupTitle(
       : l10n.markdownDetailsGroupCompleteTitle(summary);
 }
 
-String _resolveStatusDescription(ChatStatusUpdate update) =>
-    resolveStatusDescription(update);
+/// What [update] reads: the core's own lines in the app's language, else the
+/// server's words.
+String _statusText(BuildContext context, ChatStatusUpdate update) {
+  final l10n = AppLocalizations.of(context)!;
+  return switch (resolveStatusPhrase(update)) {
+    ChatStatusPhrase.knowledgeSearch => l10n.chatStatusSearchingKnowledge(
+      update.query!,
+    ),
+    ChatStatusPhrase.searching => l10n.chatStatusSearching,
+    ChatStatusPhrase.querying => l10n.chatStatusQuerying,
+    ChatStatusPhrase.sourcesRetrieved => l10n.chatStatusSources(update.count!),
+    ChatStatusPhrase.processing => l10n.chatStatusProcessing,
+    null => resolveStatusDescription(update),
+  };
+}
