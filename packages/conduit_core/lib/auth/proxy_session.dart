@@ -1,3 +1,5 @@
+import 'package:dio/dio.dart' show InterceptorsWrapper;
+
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -131,6 +133,20 @@ Future<ProxySessionPrevalidation> prevalidateProxySession({
     authToken: capture.token,
   );
 
+  // The check answers null for a server out of reach too: seen here, as the
+  // request itself fails, never asked again. First in line: the client's own
+  // error interceptor ends the chain.
+  Object? unanswered;
+  api.dio.interceptors.insert(
+    0,
+    InterceptorsWrapper(
+      onError: (error, handler) {
+        if (error.response == null) unanswered ??= error;
+        handler.next(error);
+      },
+    ),
+  );
+
   try {
     final BackendConfig? backendConfig;
     try {
@@ -144,6 +160,12 @@ Future<ProxySessionPrevalidation> prevalidateProxySession({
       return ProxySessionRejected(
         ProxySessionFailure.serverUnreachable,
         error: error,
+      );
+    }
+    if (backendConfig == null && unanswered != null) {
+      return ProxySessionRejected(
+        ProxySessionFailure.serverUnreachable,
+        error: unanswered,
       );
     }
     if (backendConfig == null) {
