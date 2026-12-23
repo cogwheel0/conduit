@@ -41,6 +41,7 @@ import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
 part 'chat_voice_mode_echo_cases.dart';
+part 'chat_voice_mode_pause_cases.dart';
 
 // Moved from the Flutter app's test/features/chat/voice_mode/ with the
 // controller. The fakes implement the voice-mode ports the app binds; the
@@ -741,9 +742,11 @@ void main() {
         await pumpEventQueue();
         check(input.nextBeginListeningGate ?? input.nextStopListeningGate)
             .isNull();
-        await act(call);
+        final acting = act(call);
+        await pumpEventQueue();
         final begins = input.beginCalls;
         opening ? gate.completeError(StateError('late')) : gate.complete();
+        await acting;
         await pumpEventQueue();
         check(
           because: 'opening: $opening, spoke: $spoke',
@@ -1948,6 +1951,7 @@ void main() {
   );
 
   _replyEchoTests();
+  _pauseTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [
     (bargeIn: false, serverRecorder: false, voiceChat: false),
@@ -3787,6 +3791,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
   int stopCalls = 0;
   int responseWaitHandoffCalls = 0;
   Completer<void>? nextStopListeningGate;
+  Future<void>? _stopping;
   Completer<void>? nextResponseWaitHandoffGate;
   Completer<void>? nextBeginListeningGate;
   Object? beginListeningError;
@@ -3852,11 +3857,16 @@ class _FakeVoiceInputService implements VoiceModeInput {
     beginCalls += 1;
     final gate = nextBeginListeningGate;
     nextBeginListeningGate = null;
+    final stops = stopCalls;
+    await _stopping;
     await gate?.future;
     final error = beginListeningError;
     if (error != null) {
       Error.throwWithStackTrace(error, StackTrace.current);
     }
+    // As the real recorder: a start waits for a stop still under way, and a
+    // later stop drops it.
+    if (stops != stopCalls) return const Stream.empty();
     listening = true;
     nativeCaptureDetachedForResponseWait = false;
     holdServerRecorderForResponse = false;
@@ -3943,6 +3953,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
     stopCalls += 1;
     final stopGate = nextStopListeningGate;
     nextStopListeningGate = null;
+    if (stopGate != null) _stopping = stopGate.future;
     await stopGate?.future;
     listening = false;
     nativeCaptureDetachedForResponseWait = false;
@@ -3971,6 +3982,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   bool throwOnStopStreaming = false;
   bool throwOnStop = false;
   Completer<void>? firstStopStreamingGate;
+  Completer<void>? resumeGate;
   bool _didStart = false;
 
   @override
@@ -4047,6 +4059,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   @override
   Future<void> resume() async {
     resumeCalls += 1;
+    await resumeGate?.future;
     _events.add(const TtsResumed());
   }
 
