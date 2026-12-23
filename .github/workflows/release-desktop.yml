@@ -335,6 +335,12 @@ jobs:
       - name: Name what this Xcode's SDK leaves out
         run: desktop/packaging/macos/apple_models.sh sdk-gaps --github
 
+      # All of them, the real disk image too, which desktop.yml leaves out of
+      # most pull requests. Before the build and the signing, so a runner that
+      # can't attach an image stops the release here, not after an hour.
+      - name: Release script checks
+        run: desktop/packaging/macos/release_test.sh
+
       # Only the third_party/ submodules: the pub workspace resolves the
       # mobile app's path dependencies too.
       - name: Fetch third_party submodules
