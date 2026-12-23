@@ -44,79 +44,102 @@ class _Hermes extends HermesConfigController {
 }
 
 void main() {
-  test('Stop while an edit is prepared leaves the chat as it was', () async {
-    final temporary = Directory.systemTemp.createTempSync('turns-edit-stop');
-    addTearDown(() => temporary.deleteSync(recursive: true));
-    final runtime = await startTestCore(
-      temporary,
-      overrides: [hermesConfigProvider.overrideWith(_Hermes.new)],
-    );
-    addTearDown(runtime.dispose);
-    final provider = await ScriptedOpenAi.start();
-    addTearDown(provider.close);
-    final direct = DirectService(runtime.container);
-    await direct.setPreferred(preferred: true);
-    await direct.setHistory(localOnly: true);
-    final saved = await direct.save(
-      DirectConnectionEdit(
-        name: 'Scripted',
-        kind: DirectKind.openai,
-        baseUrl: provider.baseUrl,
-        manualModelIds: const <String>['scripted-model'],
-      ),
-    );
-    final events = EventBus();
-    final turns = TurnsService(
-      runtime.container,
-      events,
-      uiRequests: UiRequestsService(events),
-      chatPrompts: ChatPromptsService(events),
-    );
-    addTearDown(turns.dispose);
-    final answered = Completer<void>();
-    events.attach('window', (envelope) {
-      if (envelope.event == ConduitEvents.turnCompleted) answered.complete();
-    });
-    final first = await turns.send(
-      SendTurn(
-        model: DirectModelId.encode(
-          saved.connections.single.id,
-          'scripted-model',
-        ),
-        text: 'wren',
-      ),
-    );
-    subscribeWindow(events, turns, 'window', <String>[first.chatId]);
-    await answered.future;
-    await turns.settled(first.chatId);
-    final scope = await turns.holdScope(first.chatId);
-    addTearDown(() => turns.releaseScope(first.chatId));
-    final shown = scope.read(chatMessagesProvider);
-    var changed = false;
-    scope.listen(chatMessagesProvider, (_, messages) {
-      changed |= messages.length != shown.length;
-    });
+  for (final stops in [true, false]) {
+    test(
+      stops
+          ? 'Stop while an edit is prepared leaves the chat as it was'
+          : 'an address change leaves an edit Hermes is to answer alone while '
+                'it is prepared',
+      () async {
+        _Hermes.preparing = Completer<void>();
+        _Hermes.ready = Completer<void>();
+        final temporary = Directory.systemTemp.createTempSync(
+          'turns-edit-stop',
+        );
+        addTearDown(() => temporary.deleteSync(recursive: true));
+        final runtime = await startTestCore(
+          temporary,
+          overrides: [hermesConfigProvider.overrideWith(_Hermes.new)],
+        );
+        addTearDown(runtime.dispose);
+        final provider = await ScriptedOpenAi.start();
+        addTearDown(provider.close);
+        final direct = DirectService(runtime.container);
+        await direct.setPreferred(preferred: true);
+        await direct.setHistory(localOnly: true);
+        final saved = await direct.save(
+          DirectConnectionEdit(
+            name: 'Scripted',
+            kind: DirectKind.openai,
+            baseUrl: provider.baseUrl,
+            manualModelIds: const <String>['scripted-model'],
+          ),
+        );
+        final events = EventBus();
+        final turns = TurnsService(
+          runtime.container,
+          events,
+          uiRequests: UiRequestsService(events),
+          chatPrompts: ChatPromptsService(events),
+        );
+        addTearDown(turns.dispose);
+        final answered = Completer<void>();
+        events.attach('window', (envelope) {
+          if (envelope.event == ConduitEvents.turnCompleted) {
+            answered.complete();
+          }
+        });
+        final first = await turns.send(
+          SendTurn(
+            model: DirectModelId.encode(
+              saved.connections.single.id,
+              'scripted-model',
+            ),
+            text: 'wren',
+          ),
+        );
+        subscribeWindow(events, turns, 'window', <String>[first.chatId]);
+        await answered.future;
+        await turns.settled(first.chatId);
+        final scope = await turns.holdScope(first.chatId);
+        addTearDown(() => turns.releaseScope(first.chatId));
+        final shown = scope.read(chatMessagesProvider);
+        var changed = false;
+        scope.listen(chatMessagesProvider, (_, messages) {
+          changed |= messages.length != shown.length;
+        });
 
-    _Hermes.asked = 0;
-    final edit = turns.edit(
-      EditTurn(
-        chatId: first.chatId,
-        messageId: first.userMessageId,
-        model: kHermesDefaultModelId,
-        text: 'rook',
-      ),
+        _Hermes.asked = 0;
+        final edit = turns.edit(
+          EditTurn(
+            chatId: first.chatId,
+            messageId: first.userMessageId,
+            model: kHermesDefaultModelId,
+            text: 'rook',
+          ),
+        );
+        // Left alone, it goes on to be refused for what it is: a chat kept on
+        // this device takes no Hermes answer.
+        final refused = expectLater(
+          edit,
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.args['reason'],
+              'reason',
+              stops ? 'stopped' : isNull,
+            ),
+          ),
+        );
+        await _Hermes.preparing.future;
+        expect(turns.addressAnswering, isFalse);
+        final stopping = stops
+            ? turns.stop(first.chatId)
+            : turns.stopAddressAnswers();
+        _Hermes.ready.complete();
+        await stopping;
+        await refused;
+        expect(changed, !stops);
+      },
     );
-    final refused = expectLater(
-      edit,
-      throwsA(
-        isA<RpcError>().having((e) => e.args['reason'], 'reason', 'stopped'),
-      ),
-    );
-    await _Hermes.preparing.future;
-    final stopping = turns.stop(first.chatId);
-    _Hermes.ready.complete();
-    await stopping;
-    await refused;
-    expect(changed, isFalse);
-  });
+  }
 }

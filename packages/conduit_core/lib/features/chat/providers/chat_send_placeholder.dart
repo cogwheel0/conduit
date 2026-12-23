@@ -120,6 +120,12 @@ final class ChatSendPlaceholderHandle {
   /// or its server has accepted it. Whatever fails after is the answer's.
   bool accepted = false;
 
+  /// The caller takes the turn off the page again should it fail before it is
+  /// [accepted]: its failure is not stored then, as another send's is.
+  bool takenBackUnlessAccepted = false;
+
+  bool get _storesFailure => accepted || !takenBackUnlessAccepted;
+
   /// What failed the send, also one that ends in its answer's error rather
   /// than throwing it, whichever chat is open by then.
   Object? failure;
@@ -214,6 +220,7 @@ void recoverFailedChatSend(
   notifier.failLastStreamingAssistant(
     error,
     assistantMessageId: handle.assistantMessageId,
+    persistTurn: handle._storesFailure,
   );
 }
 

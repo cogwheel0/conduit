@@ -3062,7 +3062,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _finishStreamingProfile(reason: 'cleared');
   }
 
-  void failLastStreamingAssistant(Object error, {String? assistantMessageId}) {
+  void failLastStreamingAssistant(
+    Object error, {
+    String? assistantMessageId,
+    bool persistTurn = true,
+  }) {
     if (state.isEmpty) {
       if (assistantMessageId != null) return;
       // No placeholder to mark failed, but still release any dangling
@@ -3097,7 +3101,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         target.id,
         (message) => message.copyWith(error: chatError),
       );
-      finishStreaming();
+      _completeStreamingMessage(
+        releaseTransport: true,
+        persistTurn: persistTurn,
+      );
       return;
     }
     // Update by id so the error lands on the captured message even if it is no

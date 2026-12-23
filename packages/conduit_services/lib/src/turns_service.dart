@@ -518,8 +518,32 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return answersThroughAddress(
       running: false,
       sending: pending != null && !pending.started.isCompleted,
-      transport: answer?.metadata?['transport'],
+      transport: answer == null
+          ? _transportToCome(session)
+          : answer.metadata?['transport'],
     );
+  }
+
+  /// The transport the answer to a send in [session]'s chat will name, while
+  /// it has none yet: null for Open WebUI's.
+  static String? _transportToCome(_ChatSession session) {
+    if (session.scope.isDisposed) return null;
+    final scope = session.scope.container;
+    final chat = session.scope.conversation;
+    final model = scope.read(selectedModelProvider);
+    if (isNativeHermesConversation(chat) ||
+        model != null && isHermesModel(model)) {
+      return kHermesTransport;
+    }
+    if (isLibreChatConversation(chat) ||
+        model != null && isLibreChatModel(model)) {
+      return kLibreChatTransport;
+    }
+    return model != null &&
+            scope.read(directModelRegistryProvider).resolve(model)?.source ==
+                DirectModelSource.device
+        ? kDirectTransport
+        : null;
   }
 
   /// Stops the answers running now (those [where] picks), each as Stop

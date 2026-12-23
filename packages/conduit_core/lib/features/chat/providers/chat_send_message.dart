@@ -972,6 +972,7 @@ Future<void> _sendMessageInternal(
           notifier.failLastStreamingAssistant(
             error,
             assistantMessageId: assistantMessageId,
+            persistTurn: sendHandle._storesFailure,
           );
           // Persist the same deterministic snapshot that is projected to the
           // UI. Completing streaming can wake the placeholder database watch,

@@ -429,7 +429,8 @@ Future<bool> resendEditedUserMessage(
       attachmentStates: states,
       contextAttachments: takesContext ? null : const [],
       toolIds: toolIds.isNotEmpty ? toolIds : null,
-      onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
+      onAssistantPlaceholderCreated: (handle) =>
+          pendingSend = handle..takenBackUnlessAccepted = true,
       // A Direct or Hermes answer is stored by then, and runs on.
       onTurnStarted: taken,
       backendPrepared: true,

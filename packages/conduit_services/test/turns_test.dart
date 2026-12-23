@@ -21,6 +21,7 @@ import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
     show modelsProvider, selectedModelProvider;
+import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -628,8 +629,14 @@ void main() {
   });
 
   // The window keeps an edit's words until the edit is taken.
-  test('an edit the device cannot store is refused, and the chat is as it '
-      'was', () async {
+  // With the disk full, and with only the turn's own write refused: what it
+  // leaves must not store the question after all.
+  for (final refusing in [
+    'INSERT ON messages',
+    'UPDATE OF updated_at ON chats',
+  ]) {
+    test('an edit the device cannot store is refused, and the chat is as it '
+      'was, on the page and stored (before $refusing)', () async {
     open('full');
     final first = await turns.send(SendTurn(model: model, text: 'wren'));
     subscribeWindow(events, turns, 'full', <String>[first.chatId]);
@@ -647,7 +654,7 @@ void main() {
     addTearDown(() => turns.releaseScope(first.chatId));
     final database = runtime.container.read(directLocalDatabaseProvider);
     await database.customStatement(
-      'CREATE TRIGGER full BEFORE INSERT ON messages '
+      'CREATE TRIGGER full BEFORE $refusing '
       "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
     );
     var full = true;
@@ -668,6 +675,14 @@ void main() {
       <String>['wren', 'Answer to: wren'],
     );
     expect(of('full', ConduitEvents.turnStarted), hasLength(started));
+    // Behind any write the refusal left waiting for the chat.
+    final stored = await runtime.container
+        .read(chatLocksProvider)
+        .runExclusive(first.chatId, () => chats.get(first.chatId));
+    expect(
+      stored!.messages.map((m) => m.content),
+      <String>['wren', 'Answer to: wren'],
+    );
 
     await makeRoom();
     final taken = await turns.edit(edit);
@@ -677,6 +692,7 @@ void main() {
       <String>['rook', 'Answer to: rook'],
     );
   });
+  }
 
   test('Stop ends an edit whose answer shows before the chat has taken it',
       () async {
