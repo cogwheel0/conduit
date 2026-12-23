@@ -133,15 +133,18 @@ Future<ProxySessionPrevalidation> prevalidateProxySession({
     authToken: capture.token,
   );
 
-  // The check answers null for a server out of reach too: seen here, as the
-  // request itself fails, never asked again. First in line: the client's own
-  // error interceptor ends the chain.
+  // The check answers null for a server out of reach too, a proxy saying so
+  // included: seen here, as the request itself fails, never asked again.
+  // First in line: the client's own error interceptor ends the chain.
   Object? unanswered;
   api.dio.interceptors.insert(
     0,
     InterceptorsWrapper(
       onError: (error, handler) {
-        if (error.response == null) unanswered ??= error;
+        final response = error.response;
+        if (response == null || isGatewayErrorStatus(response.statusCode)) {
+          unanswered ??= error;
+        }
         handler.next(error);
       },
     ),

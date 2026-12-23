@@ -62,12 +62,11 @@ void _reportGatewayFailure(Response<dynamic> response, Uri? server) {
   )) {
     return;
   }
-  if (!_gatewayErrorStatusCodes.contains(response.statusCode)) return;
+  if (!isGatewayErrorStatus(response.statusCode)) return;
   options.extra[_gatewayFailureReportedKey] = true;
   ConnectivityService.reportGatewayFailure(server);
 }
 
-const _gatewayErrorStatusCodes = {502, 503, 504};
 const _gatewayFailureReportedKey = 'conduit.gatewayFailureReported';
 
 /// Whether [a] and [b] name one path, a trailing slash aside.

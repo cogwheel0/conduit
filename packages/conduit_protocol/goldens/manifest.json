@@ -1035,6 +1035,7 @@
   "webSignInCallback": "WebSignInCallback",
   "webSignInCancel": "WebSignInCancel",
   "webSignInStart": "WebSignInStart",
+  "webSignInStartThroughProxy": "WebSignInStart",
   "webSignInStarted": "WebSignInStarted",
   "webhookCreate": "WebhookCreate",
   "webhookDto": "WebhookDto",

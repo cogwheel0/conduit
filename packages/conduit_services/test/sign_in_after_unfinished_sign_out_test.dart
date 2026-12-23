@@ -87,7 +87,7 @@ void main() {
   test('the begin finishes it, and the password sign-in passes the proxy with '
       'the cookie a window brings back', () async {
     await leftOn(proxied: true, cookie: '_gate=old');
-    expect(await beginRefusedFor(), 'refused');
+    expect(await beginRefusedFor(), 'proxySignInRequired');
     expect(await keychain.read(key: _leftover), isNull);
     expect((await windowBrings()).isAuthenticated, isFalse);
     expect(await signsInWithPassword(), isTrue);
@@ -111,7 +111,7 @@ void main() {
       );
     }
     expect(await keychain.read(key: _leftover), 'left-over');
-    expect(await beginRefusedFor(), 'refused');
+    expect(await beginRefusedFor(), 'proxySignInRequired');
     await windowBrings();
     expect(await signsInWithPassword(), isTrue);
   });
@@ -136,24 +136,28 @@ void main() {
     });
   }
 
-  test(
-    'that cannot be finished is not blamed for a server out of reach',
-    () async {
-      await leftOn(proxied: false);
-      final origin = owui.url;
-      await owui.close();
-      await expectLater(
-        auth.completeExternal(ExternalAuthCompletion(origin: origin)),
-        throwsA(
-          isA<RpcError>().having(
-            (e) => e.code,
-            'code',
-            ConduitErrorCodes.connectionFailed,
+  for (final status in [null, 502, 503, 504]) {
+    test(
+      'that cannot be finished is not blamed for a server out of reach, '
+      '${status == null ? 'closed' : 'of which a proxy says $status'}',
+      () async {
+        await leftOn(proxied: false);
+        final origin = owui.url;
+        owui.gatewayStatus = status;
+        if (status == null) await owui.close();
+        await expectLater(
+          auth.completeExternal(ExternalAuthCompletion(origin: origin)),
+          throwsA(
+            isA<RpcError>().having(
+              (e) => e.code,
+              'code',
+              ConduitErrorCodes.connectionFailed,
+            ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 
   test('that cannot be finished is why another server with a cookie of its '
       'own is not added', () async {
@@ -216,7 +220,7 @@ final class _Keychain extends InMemorySecureKeyValueStore {
 
   @override
   Future<void> delete({required String key}) => refuses && key == _leftover
-      ? throw StateError('refused')
+      ? throw StateError('proxySignInRequired')
       : super.delete(key: key);
 
   @override

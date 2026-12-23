@@ -210,6 +210,15 @@ final class FakeOwuiAuthServer {
   /// the legacy request shape, saving the pending turn first.
   String version = '0.13.1';
 
+  /// While set, a proxy in front answers every request with this status: it
+  /// could not reach the server.
+  int? gatewayStatus;
+
+  /// Whether it takes sign-ins from apps through its own page (0.14.2 and
+  /// later), and the `Cookie` of each request for one it accepted.
+  bool webSignIn = false;
+  final webSignInsAccepted = <String?>[];
+
   /// `features.enable_context_compaction` in `/api/config`.
   bool contextCompaction = false;
 
@@ -266,6 +275,14 @@ final class FakeOwuiAuthServer {
           HttpHeaders.locationHeader,
           'https://127.0.0.1:${_server.port}/health',
         );
+      return response.close();
+    }
+    if (gatewayStatus case final status?) {
+      await request.drain<void>();
+      response
+        ..statusCode = status
+        ..headers.contentType = ContentType.html
+        ..write('<html><body>Bad gateway</body></html>');
       return response.close();
     }
     final accepted = proxyAccepts;
@@ -345,6 +362,17 @@ final class FakeOwuiAuthServer {
           'audio': {
             'tts': {'engine': ttsEngine},
           },
+      });
+    }
+    if (path == '/api/v1/auths/sessions/requests') {
+      await request.drain<void>();
+      if (!webSignIn) {
+        return json(<String, dynamic>{'detail': 'Not Found'}, 404);
+      }
+      webSignInsAccepted.add(request.headers.value('cookie'));
+      final n = '${webSignInsAccepted.length}'.padLeft(12, '0');
+      return json(<String, dynamic>{
+        'session_id': '00000000-0000-4000-8000-$n',
       });
     }
     if (path == '/api/v1/auths/signin' && request.method == 'POST') {

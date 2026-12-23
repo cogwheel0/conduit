@@ -270,16 +270,18 @@ Future<bool> renewProxySessionInPlace(
     final now = (await storage.getServerConfigsStrict())
         .where((config) => config.id == activeServer.id)
         .firstOrNull;
-    if (now == null ||
-        !route.sameSessionOwner(
-          OpenWebUiEndpoint(
-            id: route.id,
-            url: now.url,
-            mtlsCertificateChainPem: now.mtlsCertificateChainPem,
-            mtlsPrivateKeyPem: now.mtlsPrivateKeyPem,
-            mtlsPrivateKeyPassword: now.mtlsPrivateKeyPassword,
-          ),
-        )) {
+    if (now == null) return false;
+    // By its id too: another route can share the address and the cookies, and
+    // reach the server where this one does not.
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    final inUse = _routeOf(
+      registry,
+      now.id,
+      renewedProxyRouteId(registry, now, selection: storage.endpointSelection),
+    );
+    if (inUse == null ||
+        inUse.id != route.id ||
+        !route.sameSessionOwner(inUse)) {
       return false;
     }
     final cookies = _sessionHeaders(now.customHeaders);

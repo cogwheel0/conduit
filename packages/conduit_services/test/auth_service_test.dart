@@ -487,8 +487,8 @@ void main() {
     (401, null),
     (302, 'https://proxy.example/'),
   ]) {
-    test('a proxy that answers a web sign-in with $status is told as a '
-        'refused sign-in, never as wrong credentials', () async {
+    test('a proxy that answers a web sign-in with $status is told as the '
+        'proxy asking for its sign-in, never as wrong credentials', () async {
       final container = ProviderContainer(
         overrides: [
           authStateManagerProvider.overrideWith(() => manager = _Manager()),
@@ -508,7 +508,7 @@ void main() {
       ).throws<RpcError>(
         (e) => e
           ..has((e) => e.code, 'code').equals(ConduitErrorCodes.signInFailed)
-          ..has((e) => e.args, 'args').deepEquals({'reason': 'refused'}),
+          ..has((e) => e.args, 'args').deepEquals({'reason': 'proxySignInRequired'}),
       );
     });
   }

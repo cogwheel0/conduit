@@ -795,12 +795,18 @@ final class AuthService {
           canCommit: stillAdding,
         );
         if (!committed) throw _signInAgain();
-      case ProxySessionNeedsSignIn(:final serverConfig):
+      case ProxySessionNeedsSignIn(:final serverConfig, :final backendConfig):
         // The proxy let us through but Open WebUI still wants credentials.
         // Not an error: the UI shows its sign-in form next, whose requests
         // pass the proxy too -- so the cookie the window captured stays on
-        // the account, as the phone's sign-in page carries it on.
-        await _keepProxyCookie(serverConfig, unchanged);
+        // the account, as the phone's sign-in page carries it on. A server
+        // with sessions for apps refuses an app that sends a browser's.
+        await _keepProxyCookie(
+          backendConfig.hasAppSessions
+              ? withFreshProxyCookies(server, cookies)
+              : serverConfig,
+          unchanged,
+        );
       case ProxySessionRejected(:final failure)
           when held && failure == ProxySessionFailure.notOpenWebUi:
         throw _webSignInError(OpenWebUiWebSignInFailure.signOutUnfinished);
@@ -831,6 +837,7 @@ final class AuthService {
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: params.account,
         provider: params.provider,
+        atProxy: await _throughProxy(params),
       );
       // Accepted, with a page to show: the sign-in owns what comes next. A
       // Settings change still out ends nothing, and its codes go; a begin
@@ -847,12 +854,40 @@ final class AuthService {
         callbackPrefix: started.callbackPrefix,
       );
     } on OpenWebUiWebSignInException catch (error) {
+      if (error.server != null) _atProxy = error;
       throw _webSignInError(error.failure);
     } on RpcError {
       rethrow;
     } catch (error) {
       throw _signInError(error);
     }
+  }
+
+  /// The last web sign-in a proxy turned away: the one that goes on with a
+  /// window's cookies, unless a sign-out ended it since.
+  OpenWebUiWebSignInException? _atProxy;
+
+  /// What the window got at the proxy, for the account's own address: its
+  /// cookies are never sent to, or kept for, another.
+  Future<OpenWebUiProxySignIn?> _throughProxy(WebSignInStart params) async {
+    final cookies = params.proxyCookies;
+    if (cookies == null) return null;
+    final origin = params.proxyOrigin;
+    final active = await readSettled(_container, activeServerProvider.future);
+    if (active == null ||
+        origin == null ||
+        origin.isEmpty ||
+        !_sameOrigin(active.url, origin)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.invalidParams,
+        debugMessage: "the window's cookies are not the active server's",
+      );
+    }
+    final refusal = _atProxy;
+    if (refusal == null) {
+      throw _webSignInError(OpenWebUiWebSignInFailure.expired);
+    }
+    return OpenWebUiProxySignIn(refusal, cookies);
   }
 
   /// `auth.completeWebSignIn`: the callback the window caught, checked
@@ -905,13 +940,7 @@ final class AuthService {
           OpenWebUiWebSignInFailure.signOutUnfinished ||
           OpenWebUiWebSignInFailure.refused => ConduitErrorCodes.signInFailed,
         },
-        args: <String, String>{
-          // `refused` until the window signs in at the proxy first, as the
-          // phone's page does (docs/parity/desktop.md).
-          'reason': failure == OpenWebUiWebSignInFailure.proxySignInRequired
-              ? OpenWebUiWebSignInFailure.refused.name
-              : failure.name,
-        },
+        args: <String, String>{'reason': failure.name},
       );
 
   static ServerConfig _withoutProxyCookies(ServerConfig config) =>

@@ -5198,7 +5198,12 @@ public struct ApiKeyLogin: Codable, Equatable, Sendable {
 /// key. It captures what the session left behind and hands it over here;
 /// the daemon validates it against the server before committing, so a
 /// window that was closed early cannot leave a half-authenticated state.
-public struct ExternalAuthCompletion: Codable, Equatable, Sendable {
+///
+/// Its cookies and token are secret: no description of it prints them.
+public struct ExternalAuthCompletion: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "ExternalAuthCompletion(<redacted>)" }
+  public var debugDescription: String { description }
+
   /// Origin the cookies belong to, so they cannot be attached to a
   /// different server than the one that issued them.
   public var origin: String
@@ -5254,33 +5259,61 @@ public struct ExternalAuthCompletion: Codable, Equatable, Sendable {
 /// Params for `auth.beginWebSignIn`: which account signs in, the one in
 /// use when absent, and the identity provider to sign in with at once,
 /// when the server offers several and the user chose one.
-public struct WebSignInStart: Codable, Equatable, Sendable {
+///
+/// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
+/// sign-in proxy in front of the server turns the request away: the window
+/// opens the server's address, where the proxy shows its page, and asks
+/// again with what that left. Such a refusal leaves nothing on the server;
+/// an accepted request does, for ten minutes, so none is asked for twice.
+///
+/// Its cookies are secret: no description of it prints them.
+public struct WebSignInStart: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public var description: String { "WebSignInStart(<redacted>)" }
+  public var debugDescription: String { description }
+
   public var account: String?
   public var provider: String?
+  /// The cookies the window would itself send to the account's address,
+  /// by name. They take the place of the proxy session the account kept,
+  /// for this sign-in, and are kept only once it is signed in.
+  public var proxyCookies: [String: String]?
+  /// The origin [proxyCookies] belong to, required with them: refused
+  /// when it is not the account's address.
+  public var proxyOrigin: String?
 
   public init(
     account: String? = nil,
-    provider: String? = nil
+    provider: String? = nil,
+    proxyCookies: [String: String]? = nil,
+    proxyOrigin: String? = nil
   ) {
     self.account = account
     self.provider = provider
+    self.proxyCookies = proxyCookies
+    self.proxyOrigin = proxyOrigin
   }
 
   private enum CodingKeys: String, CodingKey {
     case account
     case provider
+    case proxyCookies
+    case proxyOrigin
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.account = try container.decodeIfPresent(String.self, forKey: .account)
     self.provider = try container.decodeIfPresent(String.self, forKey: .provider)
+    self.proxyCookies = try container.decodeIfPresent([String: String].self, forKey: .proxyCookies)
+    self.proxyOrigin = try container.decodeIfPresent(String.self, forKey: .proxyOrigin)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.account, forKey: .account)
     try container.encodeIfPresent(self.provider, forKey: .provider)
+    try container.encodeIfPresent(self.proxyCookies, forKey: .proxyCookies)
+    try container.encodeIfPresent(self.proxyOrigin, forKey: .proxyOrigin)
   }
 }
 
@@ -58513,7 +58546,7 @@ let wireEntries: [UInt64] = [
   0x0de53fb8c378, // dto WebSearchSettingsPatch
   0x844d51801f4c, // dto WebSignInCallback
   0xb48e0f164720, // dto WebSignInCancel
-  0x2d1bbd459adb, // dto WebSignInStart
+  0x95a6b1341f65, // dto WebSignInStart
   0xbb9ca6bb5269, // dto WebSignInStarted
   0x3b2ad48717fa, // dto WebhookCreate
   0x4687b3197704, // dto WebhookDto

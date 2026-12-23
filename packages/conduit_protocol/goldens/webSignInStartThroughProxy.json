@@ -1,0 +1,7 @@
+{
+  "account": "server-1",
+  "proxyCookies": {
+    "oauth2_proxy": "opaque-session-value"
+  },
+  "proxyOrigin": "https://chat.example.com"
+}
