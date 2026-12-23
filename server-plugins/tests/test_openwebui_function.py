@@ -2099,6 +2099,9 @@ def test_a_push_that_stays_rate_limited_is_given_up(world, fn, answer):
     (lambda: formatdate(time.time() + 3600, usegmt=True), None, 0),
     (lambda: "9" * 10, None, 0),
     (lambda: "9" * 5000, None, 0),
+    (lambda: "0" * 9 + "1", 1, 1),
+    (lambda: "0" * 5000 + "5", 5, 5),
+    (lambda: "0" * 12, 1, 1),  # Asks for nothing: the function's own wait.
 ])
 def test_retry_after_may_be_a_date_or_any_number(world, fn, asks, least, most):
     phone = Device(origin="any")
@@ -2235,6 +2238,30 @@ def test_an_ordinary_save_does_not_end_a_running_test(world, fn):
     dispatch(fn, **valves_updated())
     assert len(world.posts) == 2
     assert world.status("u1")[phone.sid]["nonce"] == "nonce-0001"
+
+
+@pytest.mark.parametrize("other", ["blocked", "invalid", "a reply"])
+def test_a_removed_devices_test_result_outlives_what_is_recorded_next(world, fn, plugin, monkeypatch, other):
+    phone = Device(test={"nonce": "nonce-0001", "at": int(time.time())})
+    second = Device(host="nas.example", origin="any")
+    if other == "invalid":
+        second.entry["p256dh"] = "short"
+    world.subscribe("u1", phone, second)
+    world.responses[phone.endpoint] = 410
+    if other == "blocked":
+        world.dns["nas.example"] = ["10.0.0.5"]
+    dispatch(fn, **valves_updated())
+    if other == "a reply":
+        dispatch(fn, **finished())
+    assert phone.sid not in [entry["sid"] for entry in world.stored("u1")]
+    result = world.status("u1")[phone.sid]
+    assert (result["err"], result["nonce"]) == ("gone", "nonce-0001")
+    assert second.sid in world.status("u1")
+
+    # An hour later it is forgotten, as the device is.
+    monkeypatch.setattr(plugin, "time", SimpleNamespace(time=lambda: time.time() + 3700, monotonic=lambda: world.clock))
+    dispatch(fn, **valves_updated())
+    assert phone.sid not in world.status("u1")
 
 
 def test_another_push_does_not_replace_what_a_recent_test_ended_with(world, fn):

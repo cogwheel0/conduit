@@ -371,8 +371,13 @@ def _merge_commit(
     404 or 410, forgets the status of devices that are gone, and records the
     new statuses. What a test ended with, which Conduit reads to say why it
     failed, is replaced by another push only after an hour, or once the device
-    is gone. Returns whether anything changed.
+    is gone, and is kept that long when it is what removed the device. Returns
+    whether anything changed.
     """
+
+    def tested(entry: Any) -> bool:
+        return _attr(entry, "test") is True and abs(now - _int(_attr(entry, "at"))) <= TEST_MAX_AGE_S
+
     raw_list = _parse_list(stored.get("subscriptions"))
     status = _parse_dict(stored.get("status"))
     changed = False
@@ -385,13 +390,13 @@ def _merge_commit(
             changed = True
         registered = {sid for sid in (_attr(raw, "sid") for raw in kept) if isinstance(sid, str)}
         live = registered | set(statuses)
+        live |= {sid for sid, entry in status.items() if _attr(entry, "err") == "gone" and tested(entry)}
         for sid in [sid for sid in status if sid not in live]:
             del status[sid]
             changed = True
     for sid, entry in statuses.items():
         previous = status.get(sid) if isinstance(status.get(sid), dict) else {}
-        tested = previous.get("test") is True and abs(now - _int(previous.get("at"))) <= TEST_MAX_AGE_S
-        if tested and sid in registered and "nonce" not in entry:
+        if tested(previous) and sid in registered and "nonce" not in entry:
             continue
         entry = dict(entry)
         if "nonce" not in entry and isinstance(previous.get("nonce"), str):
@@ -596,7 +601,8 @@ def _retry_after(response: Any) -> float:
     0 when it asks for nothing that can be read."""
     value = _text((getattr(response, "headers", None) or {}).get("Retry-After")).strip()
     if value.isascii() and value.isdigit():
-        return int(value) if len(value) < 10 else math.inf
+        digits = value.lstrip("0") or "0"
+        return int(digits) if len(digits) < 10 else math.inf
     try:
         # A date with no zone reads as UTC, as every HTTP date is.
         date = email.utils.mktime_tz(email.utils.parsedate_tz(value))
