@@ -129,6 +129,20 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
     }
   }
 
+  // Whether the active account's session ended for good: with credentials the
+  // server refused, or a refused token and no saved credentials to sign in
+  // again with. Any other may come back, also one whose renewal just failed.
+  Future<bool> sessionGone() async {
+    stillOwned();
+    final gone = switch (ref.read(authStatusProvider)) {
+      AuthStatus.credentialError => true,
+      AuthStatus.tokenExpired => await _signInGone(ref, signInFollowUp),
+      _ => false,
+    };
+    stillOwned();
+    return gone;
+  }
+
   final live = liveOpenWebUiClient(ref, accountId);
   if (live != null) {
     if (accountId != activeId) return read(live);
@@ -136,35 +150,20 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
     try {
       return await read(live);
     } on DioException catch (error) {
-      if (error.response?.statusCode != 401 ||
-          ref.read(authStatusProvider) != AuthStatus.tokenExpired) {
-        rethrow;
-      }
-      // The token was refused, not the calendar: the saved sign-in may bring
-      // the session back.
-      stillOwned();
-      final gone = await _signInGone(ref, signInFollowUp);
-      stillOwned();
-      if (gone) rethrow;
+      // A 401 refuses the token; the calendar itself is refused with a 403.
+      if (error.response?.statusCode != 401 || await sessionGone()) rethrow;
       throw StateError('The session may come back');
     }
   }
   // The active account's token lives in the live client, never the vault, so
-  // without one only the auth state says whether its session can come back:
-  // a token being renewed is retried; one refused with no saved credentials
-  // to sign in again with, or credentials the server refused, is final. A
-  // saved sign-in that could not be read says neither, and is retried.
+  // without one only the auth state says whether its session can come back.
+  // A saved sign-in that could not be read does not, and is retried.
   final api = await openWebUiClientForAccount(ref, accountId);
   if (api == null) {
     stillOwned();
-    if (accountId != activeId) throw const CalendarSessionUnusable();
-    final gone = switch (ref.read(authStatusProvider)) {
-      AuthStatus.credentialError => true,
-      AuthStatus.tokenExpired => await _signInGone(ref, signInFollowUp),
-      _ => false,
-    };
-    stillOwned();
-    if (gone) throw const CalendarSessionUnusable();
+    if (accountId != activeId || await sessionGone()) {
+      throw const CalendarSessionUnusable();
+    }
     throw StateError('No Open WebUI session');
   }
   try {

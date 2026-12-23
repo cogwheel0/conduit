@@ -1526,11 +1526,13 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
 
   Future<void> setNotificationOpenWebUiScheduledEnabled(bool value) async {
     // Stored first: notifications read the stored choice, as soon as the
-    // change is seen. Shown only while the account it was stored for is.
-    final accountId = currentPreferenceAccountId();
-    await SettingsService.setNotificationOpenWebUiScheduledEnabled(value);
-    if (currentPreferenceAccountId() != accountId) return;
+    // change is seen. The store holds it at once; only the disk is waited
+    // for, after the change is shown, so no other account can come between.
+    final stored = SettingsService.setNotificationOpenWebUiScheduledEnabled(
+      value,
+    );
     state = state.copyWith(notificationOpenWebUiScheduledEnabled: value);
+    await stored;
   }
 
   Future<void> setNotificationChannelMentionsOnly(bool value) async {

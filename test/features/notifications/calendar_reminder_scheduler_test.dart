@@ -369,13 +369,16 @@ void main() {
       }
     }
 
-    // The live client's token was refused: what the saved sign-in says
-    // decides, unless the session is not known to have ended.
+    // The live client's token was refused: only a session known to have
+    // ended for good cancels.
     for (final (status, signIn, label, expected) in [
       (AuthStatus.tokenExpired, saved, 'saved', 'kept'),
       (AuthStatus.tokenExpired, fails, 'read failed', 'retry'),
       (AuthStatus.tokenExpired, none, 'missing', 'cancelled'),
-      (AuthStatus.authenticated, saved, 'saved', 'cancelled'),
+      (AuthStatus.credentialError, saved, 'saved', 'cancelled'),
+      // The renewal failed, and may work next time.
+      (AuthStatus.authenticated, saved, 'saved', 'kept'),
+      (AuthStatus.error, saved, 'saved', 'kept'),
     ]) {
       test('a refused token, ${status.name}, sign-in $label: $expected', () {
         fakeAsync((async) {

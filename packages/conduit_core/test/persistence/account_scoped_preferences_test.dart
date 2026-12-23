@@ -506,23 +506,11 @@ void main() {
     },
   );
 
-  test('the scheduled tasks switch still being stored as another account '
-      'takes over is not shown for that one', () async {
-    final paused = Completer<void>();
-    final resume = Completer<void>();
+  test('the scheduled tasks switch is stored and shown before another account '
+      'can take over', () async {
     String key(String accountId) => accountScopedPreferenceKey(
       PreferenceKeys.notificationOpenWebUiScheduledEnabled,
       accountId,
-    );
-    PreferencesStore.debugOverride(
-      InMemoryKeyValueStore(),
-      writeInterceptor: (_, written, _) async {
-        if (written == key('a')) {
-          paused.complete();
-          await resume.future;
-        }
-        return null;
-      },
     );
     await PreferencesStore.put(
       PreferenceKeys.accountScopedSettingsMigrated,
@@ -533,23 +521,27 @@ void main() {
       overrides: [settledActiveAccountIdProvider.overrideWith(_Settled.new)],
     );
     addTearDown(container.dispose);
-    final settled = container.read(settledActiveAccountIdProvider.notifier)
-        as _Settled;
+    // What push finds stored as it hears of the change.
+    final heard = <(bool, bool?)>[];
+    container.listen(
+      appSettingsProvider.select(
+        (settings) => settings.notificationOpenWebUiScheduledEnabled,
+      ),
+      (_, shown) => heard.add((shown, PreferencesStore.getBool(key('a')))),
+    );
 
     final turnedOn = container
         .read(appSettingsProvider.notifier)
         .setNotificationOpenWebUiScheduledEnabled(true);
-    await paused.future;
-    await activate('b');
-    settled.settle('b');
-    container.read(appSettingsProvider);
-    resume.complete();
-    await turnedOn;
+    check(heard).deepEquals([(true, true)]);
 
+    await activate('b');
+    (container.read(settledActiveAccountIdProvider.notifier) as _Settled)
+        .settle('b');
+    await turnedOn;
     check(
       container.read(appSettingsProvider).notificationOpenWebUiScheduledEnabled,
     ).isFalse();
-    check(PreferencesStore.getBool(key('a'))).equals(true);
     check(PreferencesStore.getBool(key('b'))).isNull();
   });
 

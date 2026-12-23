@@ -1467,6 +1467,32 @@ void main() {
           .equals('https://up.test/$sid/2');
     });
 
+    test('nor is one reported gone as this device\'s id is first stored', () {
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], unifiedPush: true));
+        final storing = Completer<void>();
+        PreferencesStore.debugOverride(
+          PreferencesStore.instance,
+          writeInterceptor: (_, key, _) async {
+            if (key == PreferenceKeys.pushDeviceId) await storing.future;
+            return null;
+          },
+        );
+        unawaited(h.coordinator.setEnabled(true));
+        async.elapse(const Duration(seconds: 1));
+        final sid = h.record(_owui.scope).sid!;
+        check(h.record(_owui.scope).endpoint).equals('https://up.test/$sid/1');
+
+        h.platform.emit(PushUnregisteredEvent(sid));
+        async.elapse(const Duration(seconds: 1));
+        storing.complete();
+        async.elapse(const Duration(seconds: 1));
+        check(h.server(_owui).subscriptions[sid]?.endpoint)
+            .equals('https://up.test/$sid/2');
+        check(h.status(_owui.scope)).equals(PushStatus.on);
+      });
+    });
+
     test('a tombstone added while others are retried is kept', () async {
       h = await _Harness.start(targets: [_owui, _owui2]);
       await h.coordinator.setEnabled(true);
