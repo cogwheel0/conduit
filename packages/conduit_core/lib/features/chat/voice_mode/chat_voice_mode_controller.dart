@@ -73,12 +73,7 @@ final class _ChatVoiceModeFailure implements Exception {
 
 ChatVoiceModeError _errorKindOf(Object error) => switch (error) {
   _ChatVoiceModeFailure(:final kind) => kind,
-  VoiceInputPowerSaveException() => ChatVoiceModeError.onDeviceSttPowerSave,
-  VoiceInputUnavailableException() => ChatVoiceModeError.inputUnavailable,
-  VoiceInputMicrophoneRefusedException() => ChatVoiceModeError.microphoneDenied,
-  VoiceInputSpeechRefusedException() =>
-    ChatVoiceModeError.speechRecognitionDenied,
-  _ => ChatVoiceModeError.other,
+  _ => voiceInputErrorKind(error),
 };
 
 /// Where a realtime call in [callChatId] stands once [nextChatId] is open.

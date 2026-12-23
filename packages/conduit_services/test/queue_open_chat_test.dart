@@ -21,6 +21,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         activeConversationProvider,
         loadConversationProvider,
         modelsProvider,
+        openWebUiAuthSessionEpochProvider,
         selectedModelProvider;
 import 'package:conduit_core/services/local_document_extraction_service.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
@@ -287,6 +288,20 @@ void main() {
 
       final state = await turns.queueRead(chatId);
       expect((state.answering, state.stop), (stop != null, stop ?? false));
+
+      // Another sign-in takes charge while the stored chat is read.
+      final reading = turns.queueRead(chatId);
+      runtime.container.invalidate(openWebUiAuthSessionEpochProvider);
+      await expectLater(
+        reading,
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.sessionExpired,
+          ),
+        ),
+      );
     });
   }
 

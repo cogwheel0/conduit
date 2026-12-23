@@ -269,6 +269,16 @@ final knowledgeLimitsSupportedProvider = Provider<bool>((ref) {
       true;
 });
 
+/// Whether the active Open WebUI server transcribes speech
+/// ([BackendConfig.transcribes]). False until a config confirmed to belong to
+/// it says so.
+final serverTranscribesProvider = Provider<bool>((ref) {
+  final activeId = ref.watch(activeServerProvider).asData?.value?.id;
+  final config = ref.watch(backendConfigProvider).asData?.value;
+  if (activeId == null || config == null) return false;
+  return config.serverId == activeId && config.transcribes;
+});
+
 /// Whether the active Open WebUI server relays its terminals' events socket
 /// and browser sessions (0.13.0 and later). False until a config confirmed to
 /// belong to the active server reports such a version: an older server has
