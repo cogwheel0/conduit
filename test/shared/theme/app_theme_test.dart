@@ -140,7 +140,7 @@ void main() {
   });
 
   test('selected secondary containers keep their paired text legible', () {
-    // Selected segments and active Mermaid controls draw
+    // The navigation bar's selected tab and active Mermaid controls draw
     // onSecondaryContainer on secondaryContainer.
     for (final definition in TweakcnThemes.all) {
       for (final brightness in Brightness.values) {
@@ -153,6 +153,50 @@ void main() {
           because: '${definition.id} $brightness',
           contrastRatio(scheme.onSecondaryContainer, scheme.secondaryContainer),
         ).isGreaterOrEqual(3);
+      }
+    }
+  });
+
+  test('a selected segment stands out on every surface, locked or not', () {
+    for (final definition in TweakcnThemes.all) {
+      for (final brightness in Brightness.values) {
+        final theme = brightness == Brightness.dark
+            ? AppTheme.dark(definition)
+            : AppTheme.light(definition);
+        final style = theme.segmentedButtonTheme.style!;
+        final surfaces = theme.extension<SurfaceThemeExtension>()!;
+        final conduit = theme.extension<ConduitThemeExtension>()!;
+        for (final (name, surface) in [
+          ('page', surfaces.background),
+          ('card', surfaces.card),
+          ('popover', surfaces.popover),
+          ('grouped page', conduit.groupedBackground),
+          ('grouped card', conduit.groupedSurface),
+        ]) {
+          for (final (states, minFill, minLabel) in [
+            ({WidgetState.selected}, 3.0, 4.5),
+            // Quieter than the enabled one, and still told apart and read.
+            ({WidgetState.selected, WidgetState.disabled}, 1.2, 3.0),
+          ]) {
+            final label = '${definition.id} $brightness $name $states';
+            final fill = Color.alphaBlend(
+              style.backgroundColor!.resolve(states)!,
+              surface,
+            );
+            final text = Color.alphaBlend(
+              style.foregroundColor!.resolve(states)!,
+              fill,
+            );
+            check(
+              because: label,
+              contrastRatio(fill, surface),
+            ).isGreaterOrEqual(minFill);
+            check(
+              because: label,
+              contrastRatio(text, fill),
+            ).isGreaterOrEqual(minLabel);
+          }
+        }
       }
     }
   });
