@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-8fec1abbe014";
+pub const PROTOCOL_VERSION: &str = "wire-b90ae87e291b";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -3193,6 +3193,8 @@ pub struct MessageBlockDto {
     /// `directToolsUnsupported` (the model refused tool definitions; advise
     /// turning web search off), `heldReplyStillRunning` (a polling-only
     /// server may still be writing the reply; open the chat again later),
+    /// `settingsUnread` (the account's settings, which hold a tool server or
+    /// terminal picked for the turn, could not be read; no answer was asked for),
     /// and a failed relay to one of the user's Tether devices:
     /// `tetherInterrupted` (it may have run; check before repeating it),
     /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.
@@ -6400,9 +6402,15 @@ pub struct QueuedCompletionDto {
     /// then.
     #[serde(default)]
     pub offline: bool,
-    /// The last failure, in the server's or the core's words.
+    /// The last failure, in the server's or the core's words. Absent when
+    /// `errorType` names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Why it stopped retrying, when the apps have their own words for that,
+    /// as `MessageBlockDto.type` names it: `settingsUnread`. A type a screen
+    /// does not know reads as a failure without one. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry
     /// Without Reasoning Effort is offered.
     #[serde(default)]

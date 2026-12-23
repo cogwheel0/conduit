@@ -5,6 +5,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_address_ranges.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_direct_connections.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_host_patterns.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_routes.dart';
 
@@ -253,8 +254,7 @@ final class TailscaleRouter {
       heldBack: _heldBack,
     )
     .._drafts.addAll(_drafts)
-    .._directDrafts.addAll(_directDrafts)
-    .._directDraftAddresses.addAll(_directDraftAddresses);
+    .._directDrafts.addAll(_directDrafts);
 
   /// The saved servers' entries, as [setServerOverrides] last gave them.
   List<({String url, ServerTailscaleRouting routing})> _saved = const [];
@@ -263,13 +263,11 @@ final class TailscaleRouter {
   /// they are saved, by the hold that keeps each ([holdDraft]).
   final Map<Object, String> _drafts = {};
 
-  /// The hosts of servers set to Direct only being signed in to before
+  /// The addresses of servers set to Direct only being signed in to before
   /// they are saved, by their holds ([directOnlyHosts]; held back,
-  /// [heldBackDirectHosts]).
-  final Map<Object, String> _directDrafts = {};
-
-  /// Those of [_directDrafts] whose host is an address, as [_addressHosts].
-  final Map<Object, String> _directDraftAddresses = {};
+  /// [heldBackDirectHosts]). `literal` is [_addressHosts] for a draft.
+  final Map<Object, ({String host, int port, bool secure, bool literal})>
+  _directDrafts = {};
 
   /// Whether a server saved at [url] can be routed: it names a host, read
   /// as [setServerOverrides] reads it, which drops one that names none.
@@ -284,46 +282,57 @@ final class TailscaleRouter {
   /// for it set to Always is refused, or goes through the node, and one set
   /// to Direct only goes direct, as its own requests do. The rule covers
   /// every web view, so Always wins over any draft, and while every host is
-  /// held back ([webViewsHeldBack]) a Direct only draft keeps its own host
+  /// held back ([webViewsHeldBack]) a Direct only draft keeps its own origin
   /// alone direct ([heldBackDirectHosts]). Requests are routed by
   /// what is saved, never by a draft. Holding tells no change: what applies
   /// the rule asks for it again.
   void Function() holdDraft(String url, ServerTailscaleRouting routing) {
     final uri = _parseServerUri(url);
     if (uri == null || uri.host.isEmpty) return () {};
-    final drafts = switch (routing) {
-      ServerTailscaleRouting.always => _drafts,
-      ServerTailscaleRouting.never => _directDrafts,
-      ServerTailscaleRouting.auto => null,
-    };
-    if (drafts == null) return () {};
     final hold = Object();
     final host = tailscaleHostKey(uri.host);
-    drafts[hold] = host;
-    if (routing == ServerTailscaleRouting.never &&
-        tailscaleHostAddressBytes(uri.host) != null) {
-      _directDraftAddresses[hold] = host;
+    switch (routing) {
+      case ServerTailscaleRouting.always:
+        _drafts[hold] = host;
+      case ServerTailscaleRouting.never:
+        // Chromium refuses a whole rule list over one bad port, reads port 0
+        // of an address as any, and a `*` or `,` in a host as more hosts.
+        if (uri.port < 1 || uri.port > 65535 || !_plainHost.hasMatch(host)) {
+          return () {};
+        }
+        _directDrafts[hold] = (
+          host: host,
+          port: uri.port,
+          secure: uri.isScheme('https'),
+          literal: tailscaleHostAddressBytes(uri.host) != null,
+        );
+      case ServerTailscaleRouting.auto:
+        return () {};
     }
     _tellHosts();
     return () {
-      drafts.remove(hold);
-      _directDraftAddresses.remove(hold);
+      _drafts.remove(hold);
+      _directDrafts.remove(hold);
       _tellHosts();
     };
   }
 
-  /// While [webViewsHeldBack], the hosts a web view rule may leave out,
-  /// each as that host alone, never the hosts under it (a server set to
-  /// Always in the unread list may be one): those of drafts held as Direct
-  /// only, unless one saved or held as Always is that host. Empty
-  /// otherwise. A rule whose excluded domains name the hosts under them too
-  /// (WebKit's) leaves none out.
+  /// While [webViewsHeldBack], the origins a web view rule may leave out, each
+  /// as Chromium's rules take one (`https://host:port`, and `wss` for its web
+  /// sockets), never another scheme or port of the host nor the hosts under it
+  /// (a server set to Always in the unread list may be there): those of drafts
+  /// held as Direct only, unless one saved or held as Always is on that
+  /// host. Empty otherwise. A rule whose excluded domains name every port
+  /// and the hosts under them too (WebKit's) leaves none out.
   Set<String> get heldBackDirectHosts {
     if (!_heldBack) return const {};
     final always = alwaysHosts;
     return {
-      for (final host in _directDrafts.values)
-        if (!always.contains(host)) host,
+      for (final (:host, :port, :secure, literal: _)
+          in _directDrafts.values)
+        if (!always.contains(host))
+          for (final scheme in secure ? ['https', 'wss'] : ['http', 'ws'])
+            '$scheme://${host.contains(':') ? '[$host]' : host}:$port',
     };
   }
 
@@ -469,7 +478,6 @@ final class TailscaleRouter {
     _saved = const [];
     _drafts.clear();
     _directDrafts.clear();
-    _directDraftAddresses.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
     _routes.clear();
@@ -773,14 +781,14 @@ final class TailscaleRouter {
   /// Hosts of servers saved as [ServerTailscaleRouting.never], and of drafts
   /// held so ([holdDraft]). A web view's proxy rules work by host, so every
   /// port on such a host stays direct. Always on the host wins, saved or a
-  /// draft's.
+  /// draft's. One that is not a plain host ([_plainHost]) is not left out.
   Set<String> get directOnlyHosts {
     final always = alwaysHosts;
     return {
       for (final entry in _hostOverrides.entries)
         if (entry.value == ServerTailscaleRouting.never) entry.key,
-      ..._directDrafts.values,
-    }.difference(always);
+      for (final draft in _directDrafts.values) draft.host,
+    }.where(_plainHost.hasMatch).toSet().difference(always);
   }
 
   /// Hosts of servers saved as [ServerTailscaleRouting.always], and of
@@ -793,19 +801,26 @@ final class TailscaleRouter {
 
   /// [webViewMatchDomains] for a proxy that cannot also exclude hosts
   /// (Android's reverse bypass): a [ServerTailscaleRouting.never] host is
-  /// left out, and so is any wildcard that would cover it.
+  /// left out, and cut out of any wildcard that would cover it. Chromium
+  /// compares a name as the page wrote it, so all of it is given with the
+  /// root's dot at the end too.
   List<String> webViewProxiedDomains() =>
       _withoutDirectOnly(webViewMatchDomains());
 
   List<String> _withoutDirectOnly(List<String> domains) {
     final direct = directOnlyHosts;
-    bool covers(String domain, String host) =>
-        domain == host ||
-        (domain.startsWith('*.') && host.endsWith(domain.substring(1)));
-    return [
+    return {
       for (final domain in domains)
-        if (!direct.any((host) => covers(domain, host))) domain,
-    ];
+        if (domain.startsWith('*.')) ...[
+          ...wildcardWithout(domain, direct),
+          ...wildcardWithout('$domain.', direct.map((host) => '$host.')),
+        ] else if (!direct.contains(domain)) ...[
+          // Without brackets its last group reads as a port, mostly a bad one,
+          // for which Chromium refuses the whole list.
+          domain.contains(':') ? '[$domain]' : domain,
+          if (tailscaleKeyAddressBytes(domain) == null) '$domain.',
+        ],
+    }.toList();
   }
 
   /// Domains a web view must not reach while the node is not ready: servers
@@ -824,7 +839,8 @@ final class TailscaleRouter {
   /// Tailscale is on, it also names the Tailscale address ranges: a device
   /// not yet known by name is reached by address, which no host list names,
   /// and Android's bypass rules (Chromium's) take address ranges. A Direct
-  /// only server's address is cut out of them, as its name is left out.
+  /// only server's address is cut out of them, as its name is out of the
+  /// wildcards.
   List<String> webViewRefusedProxiedDomains() {
     final switchOn =
         _config.enabled &&
@@ -837,7 +853,9 @@ final class TailscaleRouter {
           directOnlyHosts.where(
             (host) =>
                 _addressHosts.contains(host) ||
-                _directDraftAddresses.containsValue(host),
+                _directDrafts.values.any(
+                  (draft) => draft.literal && draft.host == host,
+                ),
           ),
         ),
     ];
@@ -1369,6 +1387,10 @@ Uri? _parseServerUri(String raw) {
   }
   return uri;
 }
+
+/// A host a web view rule can name alone. One with an empty label, such as
+/// `.ts.net`, would name every host under it.
+final _plainHost = RegExp(r'^(?!\.|.*\.\.)[a-z0-9._:-]+$');
 
 String _originKey(Uri uri) {
   final scheme = uri.scheme.toLowerCase();

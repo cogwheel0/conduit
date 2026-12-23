@@ -65,8 +65,9 @@ Future<void> runQueuedCompletion(
 
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
-    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    toolIds: toolIds,
+    terminalId: terminalId,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -171,17 +172,16 @@ Future<void> runQueuedCompletion(
       sessionIdOverride ?? await _ensureConnectedSocketSessionId(socketService);
   requireActiveOwner();
 
-  List<Map<String, dynamic>>? toolServers;
   final admittedToolServers = <PersonalToolAdmission>[];
-  try {
-    toolServers = await _resolveToolServersForRequest(
-      api: api,
-      userSettings: userSettingsData,
-      selectedToolIds: toolIds,
-      personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-      admitted: admittedToolServers,
-    );
-  } catch (_) {}
+  final toolServers = await _resolveToolServersForRequest(
+    ref,
+    api: api,
+    userSettings: userSettingsData,
+    selectedToolIds: toolIds,
+    terminalId: terminalId,
+    inOpenChat: true,
+    admitted: admittedToolServers,
+  );
   requireActiveOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
@@ -483,8 +483,9 @@ Future<void> runHeadlessCompletion(
 
   final turnUserSettings = await _TurnUserSettings.read(
     ref,
-    session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
     first: () => api.getUserSettings(),
+    toolIds: toolIds,
+    terminalId: terminalId,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -553,17 +554,16 @@ Future<void> runHeadlessCompletion(
       sessionIdOverride ?? await _ensureConnectedSocketSessionId(socketService);
   requireCurrentOwner();
 
-  List<Map<String, dynamic>>? toolServers;
   final admittedToolServers = <PersonalToolAdmission>[];
-  try {
-    toolServers = await _resolveToolServersForRequest(
-      api: api,
-      userSettings: userSettingsData,
-      selectedToolIds: toolIds,
-      personalConnectionsAvailable: _personalConnectionsAvailable(ref),
-      admitted: admittedToolServers,
-    );
-  } catch (_) {}
+  final toolServers = await _resolveToolServersForRequest(
+    ref,
+    api: api,
+    userSettings: userSettingsData,
+    selectedToolIds: toolIds,
+    terminalId: terminalId,
+    inOpenChat: false,
+    admitted: admittedToolServers,
+  );
   requireCurrentOwner();
 
   Map<String, dynamic> bgTasks() => turnUserSettings.backgroundTasks(
