@@ -50,6 +50,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{
     FileRef, OpenWith, file_image_state, open_attachment, retry_file_image,
 };
+use crate::views::chat_pane::send_refusal::file_refusal_reason_text;
 use crate::views::words::{apple_error_text, refused_block};
 
 /// How long every chunk of an answer stays laid out for Find in Chat's
@@ -416,10 +417,10 @@ pub fn error_text(block: &MessageBlockDto, l10n: &L10n) -> String {
         Some("tetherInterrupted") => Some(l10n.tether_relay_interrupted()),
         Some("tetherUnavailable") => Some(l10n.tether_relay_unavailable()),
         Some("tetherBusy") => Some(l10n.tether_relay_busy()),
-        // Files Hermes does not have, or that Regenerate cannot send.
-        Some("attachedElsewhere") => Some(l10n.file_refusal_attached_elsewhere()),
-        Some("notRegenerated") => Some(l10n.file_refusal_not_regenerated()),
-        Some(t) => refused_block(t, l10n).or_else(|| apple_error_text(t, l10n)),
+        Some(t) => refused_block(t, l10n)
+            .or_else(|| apple_error_text(t, l10n))
+            // A file the message's model did not take.
+            .or_else(|| file_refusal_reason_text(t, l10n)),
         None => None,
     };
     typed.unwrap_or_else(|| {
