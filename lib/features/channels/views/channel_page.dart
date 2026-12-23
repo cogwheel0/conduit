@@ -386,7 +386,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             channelId,
             operationGeneration,
           )) {
-        return false;
+        // Taken all the same: its draft goes, with nothing here to show it in.
+        return true;
       }
       final channelMessages = ref.read(
         channelMessagesProvider(channelId).notifier,

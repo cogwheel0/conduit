@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 
@@ -53,7 +56,16 @@ class ChannelPosts {
   /// message before each was first sent.
   final _unsettled = <_Post, int>{};
 
+  /// The same message sent twice goes one after the other: a stored row could
+  /// be either's while both are out.
+  final _running = <_Post, Future<void>>{};
+
+  /// The server's time of the newest message a post here was answered with:
+  /// no later post is that one, though [loaded] may not hold it yet.
+  int _answered = 0;
+
   static const _lookLimit = Duration(seconds: 10);
+  static const _page = 50;
 
   /// The stored message. Throws when the server does not have it, or cannot
   /// say: the message is then still the caller's.
@@ -71,20 +83,43 @@ class ChannelPosts {
       content: content,
       fileIds: _idsOf(files),
     );
+    final before = _running[post];
+    final done = Completer<void>();
+    _running[post] = done.future;
+    try {
+      await before;
+      return await _post(post, files);
+    } finally {
+      if (identical(_running[post], done.future)) _running.remove(post);
+      done.complete();
+    }
+  }
+
+  Future<ChannelMessage> _post(
+    _Post post,
+    List<Map<String, dynamic>> files,
+  ) async {
     final earlier = _unsettled[post];
     if (earlier != null) {
       final taken = await _find(post, earlier);
       if (taken != null) return _settled(post, taken);
     }
     final since =
-        earlier ?? _newest(loaded(channelId, parentId) ?? await _latest(post));
+        earlier ??
+        max(
+          _answered,
+          _newest(
+            loaded(post.channelId, post.parentId) ??
+                await _rows(post).timeout(_lookLimit),
+          ),
+        );
     try {
       final json = await _api.postChannelMessage(
-        channelId,
-        content: content,
+        post.channelId,
+        content: post.content,
         tempId: DateTime.now().microsecondsSinceEpoch.toString(),
-        replyToId: replyToId,
-        parentId: parentId,
+        replyToId: post.replyToId,
+        parentId: post.parentId,
         data: files.isEmpty ? null : {'files': files},
       );
       return _settled(post, ChannelMessage.fromJson(json));
@@ -108,6 +143,7 @@ class ChannelPosts {
 
   ChannelMessage _settled(_Post post, ChannelMessage message) {
     _unsettled.remove(post);
+    _answered = max(_answered, message.createdAt ?? 0);
     return message;
   }
 
@@ -116,13 +152,21 @@ class ChannelPosts {
     return status != null && status >= 400 && status < 500 && status != 408;
   }
 
-  Future<List<ChannelMessage>> _latest(_Post post) async {
+  /// A page of the channel's or thread's messages, newest first.
+  Future<List<ChannelMessage>> _rows(_Post post, {int skip = 0}) async {
     final parentId = post.parentId;
-    final rows =
-        await (parentId == null
-                ? _api.getChannelMessages(post.channelId)
-                : _api.getMessageThread(post.channelId, parentId))
-            .timeout(_lookLimit);
+    final rows = parentId == null
+        ? await _api.getChannelMessages(
+            post.channelId,
+            skip: skip,
+            limit: _page,
+          )
+        : await _api.getMessageThread(
+            post.channelId,
+            parentId,
+            skip: skip,
+            limit: _page,
+          );
     return [for (final row in rows) ChannelMessage.fromJson(row)];
   }
 
@@ -139,18 +183,27 @@ class ChannelPosts {
         (message.createdAt ?? 0) > newest ? message.createdAt! : newest,
   );
 
+  /// [post] among the messages stored after [since], or null when it is not
+  /// there. Throws when they could not all be read: nothing is known then.
   Future<ChannelMessage?> _find(_Post post, int since) async {
     final me = userId();
     if (me == null) throw StateError('the signed-in user is not known yet');
-    for (final message in await _latest(post)) {
-      if (message.userId == me &&
-          message.content == post.content &&
-          message.replyToId == post.replyToId &&
-          _idsOf(message.data?['files']) == post.fileIds &&
-          (message.createdAt ?? 0) > since) {
-        return message;
+    final limit = Stopwatch()..start();
+    for (var skip = 0; ; skip += _page) {
+      final rows = await _rows(
+        post,
+        skip: skip,
+      ).timeout(_lookLimit - limit.elapsed);
+      for (final message in rows) {
+        if ((message.createdAt ?? 0) <= since) return null;
+        if (message.userId == me &&
+            message.content == post.content &&
+            message.replyToId == post.replyToId &&
+            _idsOf(message.data?['files']) == post.fileIds) {
+          return message;
+        }
       }
+      if (rows.length < _page) return null;
     }
-    return null;
   }
 }

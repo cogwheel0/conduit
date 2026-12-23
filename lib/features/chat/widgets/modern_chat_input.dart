@@ -1845,8 +1845,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     );
   }
 
-  /// Posts [wireText] and takes out of the input what was posted, once it was:
-  /// words typed after it meanwhile stay, and so does a text edited within.
+  /// Posts [wireText] and takes what was posted out of the draft it came
+  /// from, once it was, though the input may show another by then. Words
+  /// typed after it meanwhile stay, and so does a text edited within.
   Future<void> _postDraft(
     String wireText,
     Future<bool> Function(String) post,
@@ -1856,28 +1857,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     final origin = ref.read(composerDraftContextProvider);
     final sent = _controller.text;
     try {
-      if (!await post(wireText) ||
-          !mounted ||
-          _isDeactivated ||
-          ref.read(composerDraftContextProvider) != origin ||
-          !_controller.text.startsWith(sent)) {
-        return;
-      }
-      final left = _controller.text.substring(sent.length);
-      final typed = left.trimLeft();
-      if (typed.isNotEmpty) {
-        final taken = sent.length + left.length - typed.length;
-        final caret = _controller.selection.extentOffset - taken;
-        _controller.value = TextEditingValue(
-          text: typed,
-          selection: TextSelection.collapsed(
-            offset: caret.clamp(0, typed.length),
-          ),
+      if (!await post(wireText) || !mounted) return;
+      final shown = _controller.text;
+      final caret = _controller.selection.extentOffset;
+      await _draftBinding?.takeOutSent(
+        origin,
+        (draft) => MentionTextEditingController.draftWithoutSent(draft, sent),
+      );
+      final left = _controller.text;
+      if (!mounted || _isDeactivated || left == shown) return;
+      if (left.isNotEmpty) {
+        // Where it was in the words that stay.
+        _controller.selection = TextSelection.collapsed(
+          offset: (caret - (shown.length - left.length)).clamp(0, left.length),
         );
         return;
       }
-      _controller.clearMentions();
-      _controller.clear();
       _focusNode.unfocus();
       unawaited(_hideAttachmentPanels());
     } finally {

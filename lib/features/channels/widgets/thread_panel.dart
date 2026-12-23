@@ -99,7 +99,8 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
           ) ||
           widget.channelId != channelId ||
           widget.parentMessage.id != parentMessageId) {
-        return false;
+        // Taken all the same: its draft goes, with nothing here to show it in.
+        return true;
       }
       final me = ref.read(currentUserProvider).value;
       final replies = ref.read(

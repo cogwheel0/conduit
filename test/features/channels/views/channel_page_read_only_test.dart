@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit/features/channels/views/channel_page.dart';
+import 'package:conduit/features/channels/widgets/thread_panel.dart';
 import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
@@ -11,6 +12,7 @@ import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -86,6 +88,14 @@ class _Api extends ApiService {
   }
 
   @override
+  Future<List<Map<String, dynamic>>> getMessageThread(
+    String channelId,
+    String messageId, {
+    int skip = 0,
+    int limit = 50,
+  }) async => [];
+
+  @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
     String channelId, {
     int skip = 0,
@@ -114,6 +124,7 @@ Future<_Api> _pump(
   WidgetTester tester, {
   required Future<Map<String, dynamic>> channel,
   List<Channel> listed = const [],
+  Widget home = const ChannelPage(channelId: 'dm-1'),
 }) async {
   final api = _Api(channel);
   final container = ProviderContainer(
@@ -136,7 +147,7 @@ Future<_Api> _pump(
         theme: AppTheme.light(TweakcnThemes.t3Chat),
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const ChannelPage(channelId: 'dm-1'),
+        home: home,
       ),
     ),
   );
@@ -284,6 +295,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(text.text, 'bring boots');
     expect(find.text('Replying to Birch'), findsNothing);
+  });
+
+  testWidgets('a reply taken while another thread shows leaves its own thread, '
+      'and only what was typed behind it stays there', (tester) async {
+    ChannelMessage parent(String id) =>
+        ChannelMessage(id: id, channelId: 'dm-1', content: 'Thread $id');
+    final shown = ValueNotifier(parent('a'));
+    addTearDown(shown.dispose);
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+      home: Scaffold(
+        body: ValueListenableBuilder(
+          valueListenable: shown,
+          builder: (_, message, _) => ThreadPanel(
+            channelId: 'dm-1',
+            parentMessage: message,
+            onClose: () {},
+            onReactionTap: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    final text =
+        tester.widget<EditableText>(field).controller
+            as MentionTextEditingController;
+    Future<void> show(String id) async {
+      shown.value = parent(id);
+      await tester.pumpAndSettle();
+    }
+
+    for (final (behind, left) in [('', ''), (' bring boots', 'bring boots')]) {
+      final answer = Completer<Map<String, dynamic>>();
+      api.onPost = () => answer.future;
+      await tester.enterText(field, 'Low tide at six');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      await tester.enterText(field, 'Low tide at six$behind');
+      await show('b');
+      await tester.enterText(field, 'Elsewhere');
+      answer.complete({
+        'id': 'r$left',
+        'user_id': 'ash',
+        'content': 'Low tide at six',
+        'parent_id': 'a',
+        'created_at': 2,
+      });
+      await tester.pumpAndSettle();
+      expect(text.text, 'Elsewhere');
+      await show('a');
+      expect(text.text, left);
+    }
   });
 
   testWidgets('a read-only direct message offers no Reply', (tester) async {

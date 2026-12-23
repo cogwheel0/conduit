@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -85,6 +87,45 @@ void main() {
     expect((await post(parentId: 'm1')).parentId, 'm1');
   });
 
+  test('two identical posts at once: one stored row answers for one', () async {
+    // The channel as it was loaded: neither post is in it yet.
+    final before = [ChannelMessage.fromJson(server.rows.single)];
+    posts = ChannelPosts(server, userId: () => 'me', loaded: (_, _) => before);
+    final first = Completer<void>();
+    server.onPost = (store) {
+      if (server.posts > 1) throw _failed(status: 403);
+      return store();
+    };
+    server.hold = first.future;
+    final sent = post();
+    final refused = expectLater(post(), throwsA(isA<DioException>()));
+    await pumpEventQueue();
+    first.complete();
+    expect((await sent).id, 'm2');
+    await refused;
+  });
+
+  test('a stored post is found behind more newer messages than one page '
+      'holds, and not sent again while they cannot all be read', () async {
+    server
+      ..onPost = (store) {
+        store();
+        throw _failed(type: DioExceptionType.connectionError);
+      }
+      ..readable = false;
+    await expectLater(post(), throwsA(isA<DioException>()));
+    for (var i = 0; i < 70; i++) {
+      server.store('tide $i', by: 'someone');
+    }
+    server
+      ..readable = true
+      ..readablePages = 1;
+    await expectLater(post(), throwsA(isA<DioException>()));
+    server.readablePages = 2;
+    expect((await post()).id, 'm2');
+    expect(server.posts, 1);
+  });
+
   test('a stored post of files is known by its files', () async {
     server.onPost = (_) {
       server
@@ -131,6 +172,10 @@ class _Server extends ApiService {
   final rows = <Map<String, dynamic>>[];
   var posts = 0;
   var readable = true;
+  int? readablePages;
+
+  /// Each post waits for it before it is taken.
+  Future<void>? hold;
   Map<String, dynamic> Function(Map<String, dynamic> Function() store)? onPost;
 
   Map<String, dynamic> store(
@@ -168,18 +213,24 @@ class _Server extends ApiService {
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
   }) async {
+    await hold;
     posts++;
     Map<String, dynamic> stored() =>
         store(content, by: 'me', parentId: parentId, replyToId: replyToId);
     return onPost?.call(stored) ?? stored();
   }
 
-  Future<List<Map<String, dynamic>>> _read(String? parentId) async {
-    if (!readable) throw _failed(type: DioExceptionType.connectionError);
-    return [
-      for (final row in rows)
-        if (row['parent_id'] == parentId) row,
-    ];
+  Future<List<Map<String, dynamic>>> _read(
+    String? parentId,
+    int skip,
+    int limit,
+  ) async {
+    if (!readable || skip ~/ limit >= (readablePages ?? 100)) throw _failed(type: DioExceptionType.connectionError);
+    return rows
+        .where((row) => row['parent_id'] == parentId)
+        .skip(skip)
+        .take(limit)
+        .toList();
   }
 
   @override
@@ -187,7 +238,7 @@ class _Server extends ApiService {
     String channelId, {
     int skip = 0,
     int limit = 50,
-  }) => _read(null);
+  }) => _read(null, skip, limit);
 
   @override
   Future<List<Map<String, dynamic>>> getMessageThread(
@@ -195,5 +246,5 @@ class _Server extends ApiService {
     String messageId, {
     int skip = 0,
     int limit = 50,
-  }) => _read(messageId);
+  }) => _read(messageId, skip, limit);
 }

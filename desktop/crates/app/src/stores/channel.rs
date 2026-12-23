@@ -254,6 +254,8 @@ pub struct ChannelStore {
     pub edit_draft: Option<String>,
     /// The message the next post answers (an inline reply).
     pub replying_to: Option<String>,
+    /// How often another reply, or none, was chosen.
+    reply_choices: u64,
     pace: TypingPace,
     /// Bumped by every fetch of the whole list: a slower, older answer is
     /// dropped.
@@ -286,6 +288,7 @@ impl ChannelStore {
             editing: None,
             edit_draft: None,
             replying_to: None,
+            reply_choices: 0,
             pace: TypingPace::default(),
             generation: 0,
             revision: 0,
@@ -513,6 +516,7 @@ impl ChannelStore {
         } else {
             None
         };
+        let reply_choices = self.reply_choices;
         let call = self.rpc.call::<methods::ChannelsPost>(&ChannelPost {
             channel_id: self.channel_id.clone(),
             content: text,
@@ -542,8 +546,8 @@ impl ChannelStore {
                 Err(e) => {
                     log::warn!("channels.post: {e}");
                     // The words go back to the composer, so the reply they
-                    // were does too, unless another was begun since.
-                    if s.replying_to.is_none() && reply_to_id.is_some() {
+                    // were does too, unless another choice was made since.
+                    if s.reply_choices == reply_choices && reply_to_id.is_some() {
                         s.replying_to = reply_to_id;
                         s.changed(cx);
                     }
@@ -579,6 +583,7 @@ impl ChannelStore {
     pub fn reply_to(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.replying_to != id {
             self.replying_to = id;
+            self.reply_choices += 1;
             self.changed(cx);
         }
     }
@@ -1110,22 +1115,26 @@ pub mod tests {
         assert_eq!(reacts[0]["add"], false);
         assert_eq!(reacts[1]["add"], true);
 
-        // A post the daemon refuses is still a reply, unless another was
-        // begun since.
+        // A post the daemon refuses is still a reply, unless another choice
+        // was made since.
         daemon.on::<methods::ChannelsPost>(|_| {
             Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
         });
-        for (since, then) in [(None, "m1"), (Some("m2"), "m2")] {
+        for (since, then) in [
+            (&[][..], Some("m1")),
+            (&[Some("m2")][..], Some("m2")),
+            (&[Some("m2"), None][..], None),
+        ] {
             store.update(cx, |s, cx| {
                 s.reply_to(Some("m1".into()), cx);
                 drop(s.post("hello".into(), vec![], vec![], None, cx));
-                if let Some(since) = since {
-                    s.reply_to(Some(since.into()), cx);
+                for choice in since {
+                    s.reply_to(choice.map(Into::into), cx);
                 }
             });
             cx.run_until_parked();
             store.read_with(cx, |s, _| {
-                assert_eq!(s.replying_to.as_deref(), Some(then));
+                assert_eq!(s.replying_to.as_deref(), then);
             });
         }
         events.borrow_mut().clear();
