@@ -2016,19 +2016,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final toolIds = ref.read(selectedToolIdsProvider);
       final wasOffline = !ref.read(isOnlineProvider);
       final activeChat = ref.read(activeConversationProvider);
-      final directBinding = ref
-          .read(directModelRegistryProvider)
-          .resolve(selectedModel);
-      final ChatSendRouteFacts routeFacts = (
-        temporaryChat: isUnstoredChat(activeChat),
-        temporaryChatEnabled: ref.read(temporaryChatEnabledProvider),
-        hasDatabase: ref.read(appDatabaseProvider) != null,
-        reviewerMode: ref.read(reviewerModeProvider),
-        modelSelected: true,
-        hermesModel: isHermesModel(selectedModel),
-        libreChatModel: isLibreChatModel(selectedModel),
-        libreChatChat: isLibreChatConversation(activeChat),
-        directBinding: directBinding?.source,
+      final routeFacts = chatSendRouteFactsFor(
+        ref,
+        chat: activeChat,
+        model: selectedModel,
       );
       final hasDurableOutbox = chatSendMayQueueOffline(routeFacts);
 

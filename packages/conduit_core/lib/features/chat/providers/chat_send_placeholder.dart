@@ -808,16 +808,18 @@ Future<void> durableSend(
       }
       activeConversation = localConversation;
 
-      await chatLocks.runExclusive(localId, () async {
-        await db.chatsDao.insertLocalChatWithCreateOp(
-          chat: rows.chat,
-          messages: rows.messages,
-          blobRows: rows,
-          contentHash: contentHash,
-          completion: voiceReply != null
-              ? null
-              : completionFor(draftChatParams, legacyChatSystem: null),
-        );
+      await _whileStored(ref, localConversation, () async {
+        await chatLocks.runExclusive(localId, () async {
+          await db.chatsDao.insertLocalChatWithCreateOp(
+            chat: rows.chat,
+            messages: rows.messages,
+            blobRows: rows,
+            contentHash: contentHash,
+            completion: voiceReply != null
+                ? null
+                : completionFor(draftChatParams, legacyChatSystem: null),
+          );
+        });
       });
       storedChatId = localId;
     } else {
@@ -987,6 +989,31 @@ Conversation _newStoredConversation({
   ),
   ChatStorageKind.openWebUi,
 );
+
+/// Runs [store], which writes [chat] ([_newStoredConversation]). One it could
+/// not write is kept nowhere, so the open chat loses the mark again: its next
+/// message would look for a chat that is not there.
+Future<void> _whileStored(
+  dynamic ref,
+  Conversation chat,
+  Future<void> Function() store,
+) async {
+  try {
+    await store();
+  } catch (_) {
+    final open = ref.read(activeConversationProvider) as Conversation?;
+    if (open?.id == chat.id) {
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            open!.copyWith(
+              metadata: {...open.metadata}..remove(kChatStorageKindMetadataKey),
+            ),
+          );
+    }
+    rethrow;
+  }
+}
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

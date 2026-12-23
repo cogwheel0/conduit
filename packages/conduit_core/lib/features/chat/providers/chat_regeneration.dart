@@ -1235,6 +1235,9 @@ Future<void> regenerateMessage(
     await _regenerateDirectMessage(ref, route: directRoute);
     return;
   }
+  if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
+  if (!ownsCurrentPreparationState()) return;
+  activeConversation = ref.read(activeConversationProvider);
   final regenerationOwner = captureOpenWebUiCompletionOwner(
     ref,
     chatId: activeConversation.id,

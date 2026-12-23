@@ -5,10 +5,15 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:drift/native.dart' show NativeDatabase;
 import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show authTokenProvider3, isAuthenticatedProvider2;
+    show authTokenProvider3, currentUserProvider2, isAuthenticatedProvider2;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show DirectModelId;
@@ -41,7 +46,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
-    show PrimaryAccountKind;
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -665,6 +670,60 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('unsent text in a stored chat the server has not made yet is kept, and '
+      'follows the chat once it is made', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        activeServerProvider.overrideWith((ref) async => null),
+        currentUserProvider2.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        selectedModelProvider.overrideWithValue(null),
+        // Reading one there says nothing of it, and may look like a session
+        // that ended.
+        loadConversationProvider.overrideWith(
+          (ref, id) => fail('asked the server for $id'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    const id = 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+    final rows = ChatBlobMapper.blobToRows(
+      chatId: id,
+      title: 'Herons',
+      createdAt: 1,
+      updatedAt: 1,
+      blob: const {'title': 'Herons'},
+    );
+    await db.chatsDao.insertLocalChatWithCreateOp(
+      chat: rows.chat,
+      messages: rows.messages,
+      blobRows: rows,
+      contentHash: createChatContentHash(rows),
+    );
+    final drafts = DraftsService(container, temporary: TemporaryChats());
+
+    final saved = await drafts.save(
+      const DraftSave(chatId: id, text: 'And egrets?'),
+    );
+    expect(saved.stored, isTrue);
+    expect((await drafts.get(const DraftRef(chatId: id))).text, 'And egrets?');
+
+    // A window may still name it by the id it had.
+    await IdRemapper(db).remapChat(
+      localId: id,
+      serverId: 'chat-herons',
+      serverCreatedAt: 1,
+      serverUpdatedAt: 1,
+    );
+    expect((await drafts.get(const DraftRef(chatId: id))).text, 'And egrets?');
   });
 
   test(

@@ -100,6 +100,11 @@ import '../../../support/temporary_folder.dart';
 part 'folder_page_hermes_files.dart';
 part 'folder_page_project_api.dart';
 
+/// Lets what the page asked of [db] finish, such as the open chat's saved draft:
+/// it waits on the test's clock, and holds back whatever is asked after it.
+Future<void> _databaseIdle(WidgetTester tester, AppDatabase db) =>
+    pumpDatabaseOperation(tester, () => db.customSelect('SELECT 1').get());
+
 void main() {
   test('pasted attachments acknowledge before terminal uploads', () async {
     final directory = await Directory.systemTemp.createTemp(
@@ -817,6 +822,7 @@ void main() {
       }
     });
     await tester.pumpAndSettle();
+    await _databaseIdle(tester, db);
 
     await tester.runAsync(() async {
       // A new `local:` chat with folderId == 'work' carrying the user text.
@@ -1715,6 +1721,7 @@ void main() {
       addTearDown(() async {
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
+        await _databaseIdle(tester, db);
         await pumpDatabaseOperation(tester, db.close);
       });
       // The app has resolved its active server long before a menu can be

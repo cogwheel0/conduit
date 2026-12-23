@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -6,7 +7,10 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -16,6 +20,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
@@ -35,9 +40,14 @@ class _Models extends Models {
   Future<List<Model>> build() async => const [_model, _other];
 }
 
-/// Every request made outside the outbox, which reaches nothing.
+/// Every request made outside the sync client. It reaches nothing, or, with a
+/// [server], one that answers every question at once.
 class _NoConnection implements HttpClientAdapter {
   final asked = <String>[];
+  FakeOpenWebUiServer? server;
+
+  /// The chat each answer was asked for in.
+  final answersAskedIn = <Object?>[];
 
   @override
   Future<ResponseBody> fetch(
@@ -46,9 +56,49 @@ class _NoConnection implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     asked.add(options.path);
+    if (server case final server?) return _answer(server, options);
+    if (options.path == '/api/chat/completions') {
+      answersAskedIn.add((options.data as Map)['chat_id']);
+    }
     throw DioException.connectionError(
       requestOptions: options,
       reason: 'offline',
+    );
+  }
+
+  ResponseBody _answer(FakeOpenWebUiServer server, RequestOptions options) {
+    Object? body = const <String, Object?>{};
+    if (options.path == '/api/chat/completions') {
+      final {'chat_id': String chatId, 'id': String answerId} =
+          options.data as Map;
+      answersAskedIn.add(chatId);
+      final chat = server.getChatById(chatId)!['chat'] as Map;
+      final history = Map<String, dynamic>.from(chat['history'] as Map);
+      final messages = Map<String, dynamic>.from(history['messages'] as Map);
+      messages[answerId] = {
+        ...messages[answerId] as Map,
+        'content': 'Two.',
+        'done': true,
+      };
+      server.saveFromTask(chatId, {
+        'history': {...history, 'messages': messages},
+      });
+      body = const {
+        'choices': [
+          {
+            'message': {'content': 'Two.'},
+          },
+        ],
+      };
+    } else if (options.path.startsWith('/api/v1/chats/')) {
+      body = server.getChatById(options.path.split('/').last) ?? body;
+    }
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      200,
+      headers: {
+        'content-type': ['application/json'],
+      },
     );
   }
 
@@ -89,7 +139,14 @@ class _Client extends FakeSyncApiClient {
 }
 
 class _App {
-  _App(this.db, AppDatabase device, _Client client, {required bool online}) {
+  _App(
+    this.db,
+    AppDatabase device,
+    _Client client, {
+    required this.online,
+    FakeOpenWebUiServer? answering,
+  }) {
+    web.server = answering;
     final api = ApiService(
       serverConfig: const ServerConfig(
         id: 'heron',
@@ -122,7 +179,12 @@ class _App {
         syncApiClientProvider.overrideWithValue(client),
         isOnlineProvider.overrideWith((ref) => online),
         openWebUiAuthSessionEpochProvider.overrideWithValue(session),
-        requestCompletionRunnerProvider.overrideWithValue(runner),
+        if (answering == null)
+          requestCompletionRunnerProvider.overrideWithValue(runner)
+        else
+          requestCompletionRunnerProvider.overrideWith(
+            ChatRequestCompletionRunner.new,
+          ),
       ],
     );
     container
@@ -133,6 +195,13 @@ class _App {
     engine.remapEvents.listen(
       (event) => applyChatRemapToActiveConversation(container, event),
     );
+  }
+
+  bool online;
+
+  void goOnline() {
+    online = true;
+    container.invalidate(isOnlineProvider);
   }
 
   final AppDatabase db;
@@ -171,8 +240,8 @@ void main() {
     await device.close();
   });
 
-  _App start({required bool online}) {
-    final app = _App(db, device, client, online: online);
+  _App start({required bool online, FakeOpenWebUiServer? answering}) {
+    final app = _App(db, device, client, online: online, answering: answering);
     addTearDown(app.container.dispose);
     return app;
   }
@@ -248,6 +317,125 @@ void main() {
       check(await asked(localId)).deepEquals(['Any herons?', 'And egrets?']);
     },
   );
+
+  group('an answer regenerated in a chat its server has not made yet', () {
+    const localId = 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+
+    /// A chat with an answer, as a Direct connection leaves it offline.
+    Future<_App> opened({required bool online}) async {
+      final rows = ChatBlobMapper.blobToRows(
+        chatId: localId,
+        title: 'Herons',
+        createdAt: 7000,
+        updatedAt: 7000,
+        blob: const {
+          'title': 'Herons',
+          'history': {
+            'currentId': 'a1',
+            'messages': {
+              'q1': {
+                'id': 'q1',
+                'parentId': null,
+                'childrenIds': ['a1'],
+                'role': 'user',
+                'content': 'Any herons?',
+              },
+              'a1': {
+                'id': 'a1',
+                'parentId': 'q1',
+                'childrenIds': <String>[],
+                'role': 'assistant',
+                'content': 'Two.',
+                'model': 'model-1',
+              },
+            },
+          },
+        },
+      );
+      await db.chatsDao.insertLocalChatWithCreateOp(
+        chat: rows.chat,
+        messages: rows.messages,
+        blobRows: rows,
+        contentHash: createChatContentHash(rows),
+      );
+      final app = start(online: online);
+      app.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            await app.container.read(loadConversationProvider(localId).future),
+          );
+      return app;
+    }
+
+    test('is asked for in the chat the server makes', () async {
+      final app = await opened(online: true);
+      await regenerateHistoricalMessageById(
+        app.container,
+        'a1',
+      ).then((_) {}, onError: (Object _) {});
+
+      final chatId = app.container.read(activeConversationProvider)!.id;
+      check(server.getChatById(chatId)).isNotNull();
+      check(app.web.answersAskedIn).deepEquals([chatId]);
+    });
+
+    test('stays as it is, and is not asked for, while the server cannot make '
+        'the chat', () async {
+      final app = await opened(online: false);
+      await check(regenerateHistoricalMessageById(app.container, 'a1'))
+          .throws<StateError>();
+
+      check(app.web.answersAskedIn).isEmpty();
+      check(app.container.read(chatMessagesProvider).map((m) => m.content))
+          .deepEquals(['Any herons?', 'Two.']);
+      check(app.container.read(isChatStreamingProvider)).isFalse();
+    });
+  });
+
+  for (final restarted in [true, false]) {
+    test('two messages waiting in the chat on screen are both answered once the '
+        'device is online, the app ${restarted ? '' : 'not '}restarted '
+        'between them', () async {
+      var app = start(online: false, answering: server);
+      await durableSend(app.container, 'Any herons?', null);
+      if (restarted) {
+        final localId = app.container.read(activeConversationProvider)!.id;
+        app.container.dispose();
+        app = start(online: false, answering: server);
+        app.container
+            .read(activeConversationProvider.notifier)
+            .set(
+              await app.container.read(
+                loadConversationProvider(localId).future,
+              ),
+            );
+        await pumpEventQueue();
+      }
+      await durableSend(app.container, 'And egrets?', null);
+
+      app.goOnline();
+      await app.engine.drainNow();
+      await pumpEventQueue();
+
+      check(app.container.read(chatMessagesProvider).map((m) => m.content))
+          .deepEquals(['Any herons?', 'Two.', 'And egrets?', 'Two.']);
+      check(app.container.read(isChatStreamingProvider)).isFalse();
+      check(await db.select(db.outboxOps).get()).isEmpty();
+    });
+  }
+
+  test('a chat whose first message could not be stored is not taken for a '
+      'stored one', () async {
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON chats '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    final app = start(online: false);
+    await check(durableSend(app.container, 'Any herons?', null)).throws();
+
+    check(isUnstoredChat(app.container.read(activeConversationProvider)))
+        .isTrue();
+  });
 
   test('a second message sent while its chat is being created goes to the chat '
       'the server made', () async {
