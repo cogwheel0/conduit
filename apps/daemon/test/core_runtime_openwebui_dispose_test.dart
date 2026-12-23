@@ -286,7 +286,7 @@ final class _Bench {
     await callTyped<HandshakeResponse>(
       window,
       ConduitMethods.systemHandshake,
-      params: const HandshakeRequest(
+      params: HandshakeRequest(
         protocolVersion: kConduitProtocolVersion,
         clientName: 'test',
         clientVersion: '0.0.0',
