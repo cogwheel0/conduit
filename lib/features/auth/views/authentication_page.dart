@@ -229,7 +229,10 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       } finally {
         if (mounted) {
           _showCarriedError();
-          _focusFirstEmptyField();
+          // Android opens without the keyboard; and a field in use keeps it.
+          if (context.usesCupertinoChrome && !_fieldFocused) {
+            _focusFirstEmptyField();
+          }
         }
       }
     });
@@ -344,6 +347,12 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
                 .openWebUiPastedTokenRetired;
           } else if (!_typed && !_authModeChosen) {
             _authMode = AuthMode.token;
+            _obscurePassword = true;
+            // The cursor goes along, so the keyboard stays.
+            if (_fieldFocused) {
+              WidgetsBinding.instance
+                  .addPostFrameCallback((_) => _focusFirstEmptyField());
+            }
           }
         }
       });
@@ -357,7 +366,8 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     final storage = ref.read(optimizedStorageServiceProvider);
     final savedCredentials = await storage.getSavedCredentials();
     if (!mounted) return;
-    final account = _signInAccountId;
+    final account = await _readSignInAccountId();
+    if (!mounted) return;
     // Signed in last with a pasted token, which this server takes no more.
     final pastedToken =
         account != null &&
@@ -365,7 +375,12 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         await _lastSignedInWithPastedToken(storage, account);
     if (!mounted) return;
     setState(() {
-      if (savedCredentials != null) {
+      // The saved sign-in can be another account's: Change Server opens another
+      // server's page, and a switch that stopped part-way leaves one behind.
+      if (savedCredentials != null &&
+          account != null &&
+          savedCredentials['serverId'] == account &&
+          _usernameController.text.isEmpty) {
         final typed = _typed;
         _usernameController.text = savedCredentials['username'] ?? '';
         _typed = typed;
@@ -381,27 +396,10 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
   /// last signed in with.
   bool _pastedTokenNotice = false;
 
-  /// An optional notice: a read that fails shows none.
-  Future<bool> _lastSignedInWithPastedToken(
-    OptimizedStorageService storage,
-    String account,
-  ) async {
-    try {
-      return await lastSignedInWithPastedToken(storage, account);
-    } catch (error) {
-      DebugLogger.warning(
-        'pasted-token-fact-read-failed',
-        scope: 'auth/page',
-        data: {'errorType': error.runtimeType.toString()},
-      );
-      return false;
-    }
-  }
-
   /// Puts the cursor where typing starts: the username, or the password when
   /// the username was remembered.
   void _focusFirstEmptyField() {
-    if (_twoStep != null) return;
+    if (!mounted || _twoStep != null) return;
     final FocusNode? node = switch (_authMode) {
       AuthMode.credentials =>
         _usernameController.text.trim().isEmpty
@@ -1290,6 +1288,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
           label: l10n.token,
           hint: 'eyJ...',
           controller: _apiKeyController,
+          focusNode: _tokenFocus,
           validator: (value) =>
               _validateJwtToken(value ?? _apiKeyController.text),
           obscureText: _obscurePassword,
@@ -1336,6 +1335,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             label: l10n.usernameOrEmail,
             hint: l10n.usernameOrEmailHint,
             controller: _usernameController,
+            focusNode: _usernameFocus,
             validator: (value) {
               final v = value ?? _usernameController.text;
               return InputValidationService.combine([
@@ -1355,6 +1355,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             label: l10n.password,
             hint: l10n.passwordHint,
             controller: _passwordController,
+            focusNode: _passwordFocus,
             validator: (value) {
               final v = value ?? _passwordController.text;
               return InputValidationService.combine([
@@ -1404,6 +1405,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             label: l10n.ldapUsername,
             hint: l10n.ldapUsernameHint,
             controller: _ldapUsernameController,
+            focusNode: _ldapUsernameFocus,
             validator: (value) => InputValidationService.validateRequired(
               value ?? _ldapUsernameController.text,
             ),
@@ -1419,6 +1421,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
             label: l10n.password,
             hint: l10n.passwordHint,
             controller: _ldapPasswordController,
+            focusNode: _ldapPasswordFocus,
             validator: (value) {
               final v = value ?? _ldapPasswordController.text;
               return InputValidationService.combine([

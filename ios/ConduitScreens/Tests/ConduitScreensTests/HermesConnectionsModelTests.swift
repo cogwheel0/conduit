@@ -314,6 +314,48 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     HermesSessionSearchHitDto(sessionId: id, chatId: "local:hermes_\(id)", title: "Seed list \(id)")
   }
 
+  /// Schedules that could not be read are asked for again every so often
+  /// while the history is on screen, and as it is next; not once they are.
+  func testSchedulesThatCouldNotBeReadAreAskedForAgainWhileLookedAt() async {
+    host.answer(
+      Methods.HermesStatus.self,
+      HermesStatus(configured: true, reachable: true, capabilities: HermesCapabilitiesDto(jobs: true)))
+    host.fail(Methods.HermesJobs.self, .daemonUnavailable)
+    let model = await opened("a")
+    let asked = { self.host.count(Methods.HermesJobs.self) }
+    XCTAssertEqual(asked(), 1)
+    clock.advance()
+    await settle()
+    XCTAssertEqual(asked(), 2)
+
+    // The host kept rows from an earlier read: shown, and still asked again.
+    host.answer(
+      Methods.HermesJobs.self,
+      HermesJobs(jobs: [HermesJobDto(id: "a", name: "Tide report", enabled: true)], listFailed: true))
+    clock.advance()
+    await settle()
+    XCTAssertEqual(asked(), 3)
+    guard case .scheduledAgents(let kept)? = model.row("scheduledAgents") else { return XCTFail("no row") }
+    XCTAssertEqual(kept.total, 1)
+
+    // Off screen nobody looks, and the next look asks at once.
+    model.onScreen = false
+    clock.advance()
+    await settle()
+    XCTAssertEqual(asked(), 3)
+    host.answer(
+      Methods.HermesJobs.self,
+      HermesJobs(jobs: [HermesJobDto(id: "a", name: "Tide report", enabled: true)]))
+    model.onScreen = true
+    await settle()
+    XCTAssertEqual(asked(), 4)
+    XCTAssertEqual(ids(model).first, "scheduledAgents")
+
+    clock.advance()
+    await settle()
+    XCTAssertEqual(asked(), 4, "read: left alone")
+  }
+
   func testTheListLoadsAnewForTheNewConnection() async {
     let model = await opened("a")
     XCTAssertEqual(ids(model), ["header:conversations", "session:a"])

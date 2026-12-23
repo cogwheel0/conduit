@@ -203,7 +203,7 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
     });
     try {
       await renewProxySessionInPlace(
-        ref,
+        ProviderScope.containerOf(context, listen: false),
         activeServer: activeServer,
         capture: ProxyAuthCapture(cookies: cookies, token: result.jwtToken),
         stillWanted: () => mounted,
