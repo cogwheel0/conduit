@@ -135,12 +135,16 @@ class ChannelsList extends _$ChannelsList {
   /// Applies the server's answer to an edit to the channel's row and to the
   /// open channel.
   void applyEditResponse(Channel response) {
+    var listed = false;
     for (final channel in state.value ?? const <Channel>[]) {
       if (channel.id == response.id) {
         updateChannel(channel.withEditResponse(response));
+        listed = true;
         break;
       }
     }
+    // A list still loading may bring the channel as it was before the edit.
+    if (!listed) _invalidatePendingRequestForMutation();
     final active = ref.read(activeChannelProvider);
     if (active?.id == response.id) {
       ref

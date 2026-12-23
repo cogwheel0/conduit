@@ -270,6 +270,37 @@ void main() {
     });
   }
 
+  test('a list still loading cannot undo an edit', () async {
+    final api = _QueuedChannelsApi();
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(api),
+        authTokenProvider3.overrideWith((ref) => 'token'),
+      ],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(channelsListProvider, (_, _) {});
+    addTearDown(subscription.close);
+    await container.read(channelsListProvider.future);
+
+    final loading = container.read(channelsListProvider.notifier).refresh();
+    container
+        .read(channelsListProvider.notifier)
+        .applyEditResponse(Channel.fromJson({'id': 'c2', 'name': 'Tides'}));
+    // Read before the edit reached the server.
+    api.complete(1, <Map<String, dynamic>>[
+      <String, dynamic>{'id': 'c2', 'name': 'Two'},
+    ]);
+    await loading;
+    await _waitFor(() => api.requestCount == 3);
+    api.complete(2, <Map<String, dynamic>>[
+      <String, dynamic>{'id': 'c2', 'name': 'Tides'},
+    ]);
+    final channels = await container.read(channelsListProvider.future);
+
+    expect(channels.single.name, 'Tides');
+  });
+
   group('ChannelMessages pagination ownership', () {
     test('first-page fetch reruns after a live message arrives', () async {
       final api = _QueuedChannelContentApi();
