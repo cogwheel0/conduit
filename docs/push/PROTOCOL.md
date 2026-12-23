@@ -134,7 +134,8 @@ Responses:
 | 201, 202 | Delivered to Apple, Google or the distributor. |
 | 404, 410 | Subscription is dead. Delete it. |
 | 413 | Body too large. Not retried. |
-| 429, 5xx | Dropped. Notifications are best effort and are not retried. |
+| 429 | May be sent again after `Retry-After`, or a growing wait without it, for up to a minute; then dropped. The Open WebUI function does; the Hermes plugin drops it at once. |
+| 5xx | Dropped. Notifications are best effort and are not retried. |
 
 No VAPID is used in protocol 1. An endpoint is an unguessable capability.
 
