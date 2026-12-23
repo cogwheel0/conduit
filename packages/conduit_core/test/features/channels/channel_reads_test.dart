@@ -52,6 +52,17 @@ void main() {
     list().markRead('c1');
   }
 
+  /// The newest post comes over the live connection.
+  void arrive() => container
+      .read(channelMessagesProvider('c1').notifier)
+      .prependMessage(ChannelMessage.fromJson(server._posts.first));
+
+  List<String> shown() => [
+    for (final message
+        in container.read(channelMessagesProvider('c1')).requireValue)
+      message.id,
+  ];
+
   /// Opens the channel, which reads it, and has its messages come.
   Future<void> open() async {
     watch();
@@ -171,11 +182,76 @@ void main() {
     check(badge()).equals(3);
     check(server.unread).equals(3);
 
+    // One that comes on screen does not read the missed one with it: the page
+    // is read again first, once.
     server.post('m4');
-    container
-        .read(channelMessagesProvider('c1').notifier)
-        .prependMessage(ChannelMessage.fromJson(server._posts.first));
+    arrive();
+    check(server.unread).equals(4);
+    await pumpEventQueue();
+    check(shown()).deepEquals(['m4', 'm3', 'm2', 'm1']);
     check(badge()).equals(0);
+    check(server.unread).equals(0);
+
+    // With nothing missed, one that comes is read, and nothing asked for.
+    final asked = server.requests;
+    server.post('m5');
+    arrive();
+    check(server.unread).equals(0);
+    await pumpEventQueue();
+    check(server.requests).equals(asked);
+  });
+
+  for (final (name, fails) in [
+    ('is still being read again', false),
+    ('could not be read again', true),
+  ]) {
+    test('a message that comes while the page $name after the connection was '
+        'away does not read what was missed', () async {
+      server.socket.inRooms = true;
+      await open();
+      await pumpEventQueue();
+      check(server.unread).equals(0);
+
+      server.post('m3');
+      final held = server.page = Completer<void>();
+      container.invalidate(channelMessagesProvider);
+      if (fails) {
+        await pumpEventQueue();
+        held.completeError(TimeoutException('the page'));
+        await pumpEventQueue();
+        server.page = null;
+      }
+      server.post('m4');
+      arrive();
+      check(server.unread).equals(2);
+
+      if (!fails) {
+        await pumpEventQueue();
+        check(server.unread).equals(2);
+        held.complete();
+      }
+      await pumpEventQueue();
+      check(shown()).deepEquals(['m4', 'm3', 'm2', 'm1']);
+      check(server.unread).equals(0);
+    });
+  }
+
+  test('a message of one\'s own posted without the live connection does not '
+      'read what was missed', () async {
+    server.socket.inRooms = true;
+    await open();
+    await pumpEventQueue();
+    server.socket.isConnected = false;
+    server
+      ..post('m3')
+      ..post('mine');
+    arrive();
+    server.socket.isConnected = true;
+    await list().refresh();
+    check(server.unread).equals(2);
+
+    container.invalidate(channelMessagesProvider);
+    await pumpEventQueue();
     check(server.unread).equals(0);
   });
 
@@ -200,24 +276,29 @@ void main() {
     });
   }
 
-  for (final (name, pulled, edited) in [
-    ('an edit interrupts stays quiet', false, true),
-    ('a read of the app\'s own overtakes says so', true, false),
-    ('that and an edit interrupt says so', true, true),
+  for (final (name, pulled, edited, damaged) in [
+    ('an edit interrupts stays quiet', false, true, false),
+    ('a read of the app\'s own overtakes says so', true, false, false),
+    ('that and an edit interrupt says so', true, true, false),
+    ('with a damaged row says so', true, false, true),
   ]) {
-    test('a failing list read ${pulled ? 'the user asked for ' : ''}$name', () async {
-      container.read(newestShownInChannelsProvider)['c2'] = 1;
-      final held = server.failsList = Completer<void>();
-      if (pulled) unawaited(list().refresh());
-      list().onRoomsJoined();
-      if (edited) list().bumpUnread('c1');
-      held.complete();
-      await pumpEventQueue();
-      final read = container.read(channelsListProvider);
-      check(read.isLoading).isFalse();
-      check(read.hasError).equals(pulled);
-      check(read.value!.single.id).equals('c1');
-    });
+    test(
+      'a failing list read ${pulled ? 'the user asked for ' : ''}$name',
+      () async {
+        container.read(newestShownInChannelsProvider)['c2'] = 1;
+        final held = server.failsList = Completer<void>();
+        server.damagesList = damaged;
+        if (pulled) unawaited(list().refresh());
+        list().onRoomsJoined();
+        if (edited) list().bumpUnread('c1');
+        held.complete();
+        await pumpEventQueue();
+        final read = container.read(channelsListProvider);
+        check(read.isLoading).isFalse();
+        check(read.hasError).equals(pulled);
+        check(read.value!.single.id).equals('c1');
+      },
+    );
   }
 
   test('a post that comes late leaves the newer time of the row', () async {
@@ -229,6 +310,7 @@ void main() {
 
   test('what one session showed is not read for the next', () async {
     await open();
+    show(null);
     container.read(session.notifier).another();
     server.socket.inRooms = true;
     await container.read(channelsListProvider.future);
@@ -249,6 +331,9 @@ class _Server implements ApiService {
   late final socket = _Socket(this);
   final _posts = <Map<String, dynamic>>[];
   int _now = 100;
+
+  /// How often a page or the list was asked for.
+  int requests = 0;
   int _readAt = 0;
 
   /// Holds a page of messages until completed.
@@ -260,13 +345,19 @@ class _Server implements ApiService {
   void post(String id) =>
       _posts.insert(0, {'id': id, 'channel_id': 'c1', 'created_at': ++_now});
 
-  /// Holds the channel list, then fails it.
+  /// Holds the channel list, then fails it: with [damagesList] by a row that
+  /// can't be decoded.
   Completer<void>? failsList;
+  bool damagesList = false;
 
   @override
   Future<(List<Map<String, dynamic>>, bool)> getChannels() async {
+    requests += 1;
     if (failsList case final held?) {
       await held.future;
+      if (damagesList) {
+        return ([<String, dynamic>{'id': 7}], true);
+      }
       throw TimeoutException('the channel list');
     }
     return (
@@ -288,6 +379,7 @@ class _Server implements ApiService {
     int skip = 0,
     int limit = 50,
   }) async {
+    requests += 1;
     final posts = [..._posts];
     await page?.future;
     return posts;
@@ -307,6 +399,9 @@ class _Socket implements SocketService {
 
   @override
   bool get isConnected => _connected;
+
+  @override
+  String? get signedInUserId => _connected && inRooms ? 'me' : null;
 
   set isConnected(bool connected) {
     _connected = connected;

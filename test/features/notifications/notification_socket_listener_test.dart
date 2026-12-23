@@ -276,6 +276,7 @@ Map<String, dynamic> _channelMessage({
     'data': {
       'id': 'm1',
       'content': content,
+      'created_at': 1790000000000000000,
       'user': {'id': 'other', 'name': 'Ada'},
     },
   },
@@ -302,6 +303,7 @@ void main() {
     ApiService? api,
     String? accountId = 'acct-1',
     List<Channel> channels = const [Channel(id: 'chan-1', name: 'general')],
+    bool appRouter = false,
   }) {
     routed = <AppNotification>[];
     unreads = <AppNotification>[];
@@ -317,7 +319,14 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         socketServiceProvider.overrideWithValue(socket),
-        notificationRouterProvider.overrideWithValue(captureRouter),
+        if (appRouter) ...[
+          appSettingsProvider.overrideWithValue(settings),
+          activeViewProvider.overrideWithValue(const ActiveView()),
+          localNotificationServiceProvider.overrideWithValue(
+            _ShownNotifications(),
+          ),
+        ] else
+          notificationRouterProvider.overrideWithValue(captureRouter),
         channelsListProvider.overrideWith(() => _FakeChannelsList(channels)),
         if (api != null) apiServiceProvider.overrideWithValue(api),
         settledActiveAccountIdProvider.overrideWith(
@@ -633,6 +642,23 @@ void main() {
     check(routed).length.equals(1);
     check(routed.single.kind).equals(NotificationKind.channelMessage);
     check(routed.single.dedupKey).equals('owui:acct-1|channel:chan-1:m1');
+  });
+
+  test('a message counted unread brings its time to the list, which Mark as '
+      'Read goes by', () async {
+    final socket = _MockSocketService();
+    addTearDown(socket.disposeController);
+    final container = makeContainer(socket, appRouter: true);
+    container.read(notificationSocketListenerProvider);
+    await container.read(currentUserProvider.future);
+    await container.read(channelsListProvider.future);
+
+    socket.channel.single.handler(_channelMessage(), null);
+    await pumpEventQueue();
+
+    final row = container.read(channelsListProvider).value!.single;
+    check(row.unreadCount).equals(1);
+    check(row.lastMessageAt).equals(1790000000000000000);
   });
 
   // Open WebUI 0.12.1 +layout.svelte with shouldNotifyChannelMessage.
