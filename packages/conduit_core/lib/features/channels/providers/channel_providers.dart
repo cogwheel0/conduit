@@ -457,6 +457,36 @@ class ChannelTypingUsers extends _$ChannelTypingUsers {
 @Riverpod(keepAlive: true)
 Map<String, Set<String>> loadedThreadRoots(Ref ref) => <String, Set<String>>{};
 
+/// Reads the message that began a thread, for a thread opened by its id.
+///
+/// The read of one message names a webhook's maker, so a webhook's is taken
+/// from its thread, which names the webhook. The server puts the first
+/// message behind the oldest replies, so all the replies are skipped.
+Future<ChannelMessage?> readThreadRoot(
+  ApiService api,
+  String channelId,
+  String messageId,
+) async {
+  final json = await api.getChannelMessage(channelId, messageId);
+  if (json == null) return null;
+  final root = ChannelMessage.fromJson(json);
+  if (root.webhookId == null || root.namesItsWebhook) return root;
+  try {
+    final oldest = await api.getMessageThread(
+      channelId,
+      messageId,
+      skip: root.replyCount,
+    );
+    final named = oldest
+        .map(ChannelMessage.fromJson)
+        .where((message) => message.id == messageId)
+        .firstOrNull;
+    return named == null ? root : root.copyWith(user: named.user);
+  } catch (_) {
+    return root;
+  }
+}
+
 /// Fetches thread replies for a parent message.
 @Riverpod(keepAlive: true)
 class ThreadMessages extends _$ThreadMessages {
@@ -639,15 +669,14 @@ class ThreadMessages extends _$ThreadMessages {
 /// [updated] with what the bare `MessageModel` of an edit cannot carry taken
 /// from [previous]: the sender, reactions and reply counts. Only a payload
 /// without a sender is bare; a full message replaces the row as it is, but
-/// for a webhook's name: the server's read of one message names the user who
-/// made the webhook (routers/channels.py, get_channel_message).
+/// for a webhook's name ([ChannelMessage.webhookId]).
 ChannelMessage _keepingMetadataOfBareUpdate(
   ChannelMessage previous,
   ChannelMessage updated,
 ) {
-  if (previous.isWebhookMessage &&
+  if (previous.namesItsWebhook &&
       updated.user != null &&
-      !updated.isWebhookMessage) {
+      !updated.namesItsWebhook) {
     return updated.copyWith(user: previous.user);
   }
   if (updated.user != null || previous.user == null) return updated;

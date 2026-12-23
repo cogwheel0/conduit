@@ -7,6 +7,9 @@ import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -73,32 +76,52 @@ void main() {
 
   test('a webhook speaks as itself, not as the user who made it, with the '
       'picture its server keeps for it', () {
-    // routers/channels.py, post_webhook_message: `user_id` is its maker.
-    ChannelMessage from(Map<String, dynamic> user) => ChannelMessage.fromJson({
-      'id': 'm4',
-      'user_id': 'u2',
-      'content': 'Build 12 is green',
-      'user': user,
-    });
-    final hook = from({
-      'id': 'hook/../1',
-      'name': 'Kiln',
-      'role': 'webhook',
-      'profile_image_url': 'https://elsewhere.test/a.png',
-    });
-    check(channelMessageSender(hook)).equals('hook/../1');
-    check(messageDisplayName(hook)).equals('Kiln');
-    check(hook.userProfileImage).equals(
-      '/api/v1/channels/webhooks/hook%2F..%2F1/profile/image',
-    );
-    final person = from({
+    // routers/channels.py, post_webhook_message: `user_id` is its maker, and
+    // get_channel_message names that maker as the sender.
+    const maker = {
       'id': 'u2',
       'name': 'Juniper',
-      'role': 'user',
-      'profile_image_url': '/user.png',
-    });
+      'profile_image_url': 'https://elsewhere.test/a.png',
+    };
+    ChannelMessage from(Map<String, dynamic> user, {String? webhook}) =>
+        ChannelMessage.fromJson({
+          'id': 'm4',
+          'user_id': 'u2',
+          'content': 'Build 12 is green',
+          'user': user,
+          if (webhook != null)
+            'meta': {
+              'webhook': {'id': webhook},
+            },
+        });
+    ApiService server(String url) => ApiService(
+      serverConfig: ServerConfig(id: 's', name: 'S', url: url),
+      workerManager: WorkerManager(),
+    );
+
+    const id = 'hook/../1';
+    final hook = from({'id': id, 'name': 'Kiln'}, webhook: id);
+    check(channelMessageSender(hook)).equals(id);
+    check(messageDisplayName(hook)).equals('Kiln');
+    check(channelMessageSender(from(maker, webhook: id))).equals(id);
+    const path = '/api/v1/channels/webhooks/hook%2F..%2F1/profile/image';
+    for (final (url, picture) in [
+      ('https://example.com', 'https://example.com$path'),
+      ('https://example.com/webui', 'https://example.com/webui$path'),
+      ('https://example.com/webui/', 'https://example.com/webui$path'),
+    ]) {
+      final api = server(url);
+      check(channelSenderPictureUrl(api, hook)).equals(picture);
+      check(
+        channelSenderPictureUrl(api, from(maker, webhook: id)),
+      ).equals(picture);
+    }
+
+    final person = from(maker);
     check(channelMessageSender(person)).equals('u2');
-    check(person.userProfileImage).equals('/user.png');
+    check(
+      channelSenderPictureUrl(server('https://example.com'), person),
+    ).equals('https://elsewhere.test/a.png');
   });
 
   test('a message from someone else adds one unread', () async {

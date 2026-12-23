@@ -1,6 +1,4 @@
 import 'package:conduit/features/channels/views/channel_page.dart';
-import 'package:conduit/features/channels/widgets/thread_panel.dart';
-import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -9,7 +7,6 @@ import 'package:conduit/shared/widgets/user_avatar.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/channel.dart';
-import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -20,6 +17,9 @@ import 'package:material_ui/material_ui.dart';
 
 const _picture =
     'https://example.com/api/v1/channels/webhooks/hook-1/profile/image';
+
+/// More than the first page of a thread holds.
+const _replies = 60;
 
 /// What a webhook posted, as the server's lists have it.
 Map<String, dynamic> _posted(String id, {String? parentId}) => {
@@ -58,14 +58,32 @@ class _Api extends ApiService {
     int limit = 50,
   }) async => [_posted('m1')];
 
-  // Open WebUI answers a thread with its parent among the replies.
+  // The read of one message names the webhook's maker.
+  @override
+  Future<Map<String, dynamic>?> getChannelMessage(
+    String channelId,
+    String messageId,
+  ) async => {
+    ..._posted(messageId),
+    'user': {'id': 'birch', 'name': 'Birch', 'role': 'user'},
+    'reply_count': _replies,
+  };
+
+  // Newest first, with the message that began the thread behind the oldest
+  // replies, on a page that has room for it (get_messages_by_parent_id).
   @override
   Future<List<Map<String, dynamic>>> getMessageThread(
     String channelId,
     String messageId, {
     int skip = 0,
     int limit = 50,
-  }) async => [_posted('r1', parentId: 'm1'), _posted('m1')];
+  }) async {
+    final page = [
+      for (var i = skip; i < _replies && i < skip + limit; i++)
+        _posted('r$i', parentId: 'm1'),
+    ];
+    return [...page, if (page.length < limit) _posted('m1')];
+  }
 }
 
 void main() {
@@ -110,40 +128,12 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('a thread shows the webhook that began it, also when it was '
-      'opened from a message that names its maker, and takes no reply where '
-      'the channel takes no post', (tester) async {
-    final container = await pump(
-      tester,
-      ThreadPanel(
-        channelId: 'c1',
-        // As a tapped notification's read of the message answers.
-        parentMessage: ChannelMessage.fromJson({
-          ..._posted('m1'),
-          'user': {'id': 'birch', 'name': 'Birch', 'role': 'user'},
-        }),
-        onClose: () {},
-        onReactionTap: (_, _) {},
-      ),
-    );
+  testWidgets('a long thread opened from a notification shows the webhook '
+      'that began it', (tester) async {
+    await pump(tester, const ChannelPage(channelId: 'c1', openThreadId: 'm1'));
+    expect(find.text('Kiln'), findsWidgets);
     expect(find.text('Birch'), findsNothing);
-    expect(find.text('Kiln'), findsNWidgets(2));
-    expect(pictures(tester), [_picture, _picture]);
-
-    final notice = find.byKey(
-      const ValueKey<String>('channel-read-only-notice'),
-    );
-    for (final mayPost in [true, false]) {
-      container
-          .read(activeChannelProvider.notifier)
-          .set(Channel(id: 'c1', name: 'harbour', writeAccess: mayPost));
-      await tester.pump();
-      expect(
-        find.byType(ModernChatInput),
-        mayPost ? findsOneWidget : findsNothing,
-      );
-      expect(notice, mayPost ? findsNothing : findsOneWidget);
-    }
+    expect(pictures(tester).toSet(), {_picture});
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

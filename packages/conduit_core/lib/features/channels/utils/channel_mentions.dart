@@ -1,4 +1,6 @@
 import 'package:conduit_core/models/channel_message.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 /// Regex matching OpenWebUI mention tags:
 /// `<@M:model_id|Label>` or `<@U:user_id|Name>`.
@@ -33,6 +35,20 @@ String? channelMessageSender(ChannelMessage message) {
   if (isModelMessage(message)) {
     return message.meta?['model_id'] as String?;
   }
-  if (message.isWebhookMessage) return message.user!.id;
-  return message.userId ?? message.user?.id;
+  return message.webhookId ?? message.userId ?? message.user?.id;
+}
+
+/// The address of the picture of [message]'s sender, for anyone but a model.
+/// The server keeps a webhook's and sends no address for it, as Open WebUI's
+/// Message.svelte knows.
+String? channelSenderPictureUrl(ApiService? api, ChannelMessage message) {
+  final webhookId = message.webhookId;
+  if (webhookId == null) {
+    return resolveUserProfileImageUrl(api, message.user?.profileImageUrl);
+  }
+  if (api == null) return null;
+  // Joined, not resolved: a server under a path keeps its path.
+  final base = api.baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  final id = Uri.encodeComponent(webhookId);
+  return '$base/api/v1/channels/webhooks/$id/profile/image';
 }
