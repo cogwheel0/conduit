@@ -749,7 +749,7 @@ Future<void> _runLibreChatTurn(
   required LibreChatStreamClient streams,
   required _LibreChatConversationOwner owner,
   LibreChatTurnRequest? request,
-  int? followCreatedAt,
+  Map<String, dynamic>? followStatus,
   ChatMessage? user,
   required ChatMessage assistant,
   Model? model,
@@ -762,6 +762,12 @@ Future<void> _runLibreChatTurn(
   final runRef = registry._ref;
   final sleep = runRef.read(libreChatTurnSleepProvider);
   final following = request == null;
+  final createdAt = followStatus?['createdAt'];
+  final followCreatedAt = createdAt is int ? createdAt : null;
+  final opened = {
+    if (following)
+      for (final message in runRef.read(chatMessagesProvider)) message.id,
+  };
   final run =
       LibreChatRun._(
           assistantMessageId: assistant.id,
@@ -791,8 +797,8 @@ Future<void> _runLibreChatTurn(
       ?.database;
   final startConversationId = owner.conversationId;
   if (startConversationId != null) registry._bind(run, startConversationId);
-  final release = holdLocalChatGeneration(runRef);
-  run._releaseGeneration = release;
+  final held = _ChatGenerationHold(runRef);
+  run._releaseGeneration = held.release;
   final projector = StructuredOutputStreamingProjector();
   var content = assistant.content;
   var materialized = !following;
@@ -817,7 +823,8 @@ Future<void> _runLibreChatTurn(
     }
   }
 
-  // A followed turn shows its messages once the stream says what they are.
+  // A followed turn shows its messages once the stream says what they are, or
+  // once its server is lost: a reply nobody sees could not be stopped.
   // A reply the history already shows becomes the live one in its row.
   void materialize() {
     if (materialized) return;
@@ -929,6 +936,14 @@ Future<void> _runLibreChatTurn(
           'parentId': serverId,
         },
       );
+      if (materialized && ownerActive()) {
+        // The reply is on screen without its question: both again, in order.
+        final shown = runRef.read(chatMessagesProvider);
+        if (!shown.any((message) => message.id == serverId)) {
+          notifier().removeMessageById(run.assistantMessageId);
+        }
+        materialized = false;
+      }
       return;
     }
     if (ownerActive()) {
@@ -958,12 +973,21 @@ Future<void> _runLibreChatTurn(
   // say anything and an open question, which has its own card, do not), and
   // the parts are the whole answer from then on.
   List<Map<String, dynamic>>? lastParts;
-  bool holdsAnswer(List<Map<String, dynamic>>? parts) =>
-      parts != null &&
-      LibreChatMessageMapper.outputItems(parts).isNotEmpty &&
+  List<StructuredOutputBlock> blocksOf(List<Map<String, dynamic>> parts) =>
       parseOpenWebUIStructuredOutput(
         LibreChatMessageMapper.outputItems(parts, inProgress: true),
-      ).isNotEmpty;
+      );
+  bool holdsAnswer(List<StructuredOutputBlock> blocks) => blocks.any(
+    (block) =>
+        block is! StructuredOutputReasoningBlock ||
+        block.text.trim().isNotEmpty,
+  );
+  // Whether the reply shows more than a thought yet to say anything.
+  bool showsAnswer() {
+    if (lastParts case final parts?) return holdsAnswer(blocksOf(parts));
+    final shown = run.assistant!;
+    return shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty;
+  }
 
   void confirmAssistant(String? serverId) {
     if (serverId == null ||
@@ -999,7 +1023,7 @@ Future<void> _runLibreChatTurn(
     // with its saved text, reasoning and tools until the run has some, and
     // the placeholder goes.
     final live = run.assistant!;
-    final answered = holdsAnswer(lastParts);
+    final answered = holdsAnswer(blocksOf(lastParts ?? const []));
     if (!answered) lastParts = null;
     // A pause told first (a resumed run replays it before its progress) is
     // the live reply's: the saved row lacks it, and it would have no card.
@@ -1026,21 +1050,17 @@ Future<void> _runLibreChatTurn(
     confirmAssistant(update.responseMessageId);
     materialize();
     if (update.parts.isEmpty) return;
+    // Read once: this runs for every word of the reply.
+    final blocks = blocksOf(update.parts);
+    // Parts with nothing to show replace nothing, neither a saved reply nor
+    // what was streamed before a reconnect.
+    if (!holdsAnswer(blocks) && showsAnswer()) return;
     if (lastParts == null) {
-      final shown = run.assistant!;
-      if ((shown.content.isNotEmpty || (shown.output ?? const []).isNotEmpty) &&
-          !holdsAnswer(update.parts)) {
-        return;
-      }
       // The live answer is all in its text until it ends.
       updateAssistant((message) => message.copyWith(output: null));
     }
     lastParts = update.parts;
-    final items = LibreChatMessageMapper.outputItems(
-      update.parts,
-      inProgress: true,
-    );
-    final projection = projector.project(parseOpenWebUIStructuredOutput(items));
+    final projection = projector.project(blocks);
     switch (projection) {
       case StructuredOutputStreamingAppend(content: final fragment):
         content = '$content$fragment';
@@ -1103,12 +1123,24 @@ Future<void> _runLibreChatTurn(
         requireConversationOwner: true,
         persistTurn: false,
       );
+      // A followed reply the server never said a word of leaves no empty one,
+      // unless the history had it.
+      final ended = run.assistant!;
+      if (following &&
+          error == null &&
+          !opened.contains(ended.id) &&
+          ended.content.isEmpty &&
+          (ended.output ?? const []).isEmpty) {
+        visible
+          ..removeMessageById(ended.id)
+          .._syncConversationStateAfterStreamingUpdate();
+      }
     }
     registry._finish(run);
     if (announce) {
       registry._announceCompletion(run, title: latestTitle ?? owner._title);
     }
-    release();
+    held.release();
     final conversationId = run.conversationId;
     // Through the account the run wrote for: after a switch, the engine in
     // use is another account's.
@@ -1130,6 +1162,7 @@ Future<void> _runLibreChatTurn(
           owner.conversationId!,
           generationCreatedAt: followCreatedAt,
           resume: true,
+          status: followStatus,
         )
       : _startLibreChatTurn(runner, request, sleep);
   run._subscription = updates.listen(
@@ -1139,9 +1172,7 @@ Future<void> _runLibreChatTurn(
           run.generationCreatedAt = generation.createdAt;
           bindConversation(generation.conversationId);
           if (!admitted.isCompleted) admitted.complete();
-          if (run._stopRequested) {
-            unawaited(registry.stop(run));
-          }
+          if (run._stopRequested) unawaited(registry.stop(run));
         case LibreChatTurnCreated(:final userMessage):
           confirmUser(userMessage);
           materialize();
@@ -1168,6 +1199,9 @@ Future<void> _runLibreChatTurn(
           run.pendingAction = null;
           registry._publishAwaiting();
           if (run.assistant != null) updateAssistant(_withoutPendingAction);
+        case LibreChatTurnReach(:final reached):
+          held.reached = reached;
+          if (!reached) materialize();
         case LibreChatTurnTitled(:final title):
           applyTitle(title);
         case LibreChatTurnFinished(:final frame, :final lostTrack):
@@ -1372,7 +1406,6 @@ Future<void> _followLibreChatGenerationOnOpen(
   }
   final messages = runRef.read(chatMessagesProvider);
   final model = runRef.read(selectedModelProvider);
-  final createdAt = status['createdAt'];
   final placeholder = ChatMessage(
     id: const Uuid().v4(),
     role: 'assistant',
@@ -1391,7 +1424,7 @@ Future<void> _followLibreChatGenerationOnOpen(
     registry,
     streams: streams,
     owner: _LibreChatConversationOwner(active),
-    followCreatedAt: createdAt is int ? createdAt : null,
+    followStatus: status,
     assistant: placeholder,
     model: model,
   );

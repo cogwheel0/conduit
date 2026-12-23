@@ -73,7 +73,7 @@ impl MainMenu {
             if window.window_handle() != home {
                 return;
             }
-            if super::activation::is_injected_alt(home, &event.keystroke, cx) {
+            if super::activation::is_injected_alt(window, &event.keystroke, cx) {
                 cx.stop_propagation();
                 return;
             }

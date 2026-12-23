@@ -348,43 +348,63 @@ final chatWakelockToggleProvider = Provider<ChatWakelockToggle>(
   (ref) => WakelockPort.hostDefault.toggle,
 );
 
-final _localChatGenerationCountProvider =
-    NotifierProvider<_LocalChatGenerationCount, int>(
-      _LocalChatGenerationCount.new,
+/// The generations this process runs, and how many of them have a server that
+/// can be reached. One state, so nothing sees one count without the other.
+final _localChatGenerationsProvider =
+    NotifierProvider<_LocalChatGenerations, ({int running, int reachable})>(
+      _LocalChatGenerations.new,
     );
 
 /// True while any Direct, Hermes, or outbox generation owned by this process
 /// is still running, regardless of which chat is visible.
 final localChatGenerationActiveProvider = Provider<bool>(
-  (ref) => ref.watch(_localChatGenerationCountProvider) > 0,
+  (ref) => ref.watch(_localChatGenerationsProvider).running > 0,
 );
 
 /// Marks a process-owned generation as running until the returned callback
 /// runs. Releasing twice is a no-op. A run that keeps going after the user
 /// switches chats is otherwise invisible to [isChatStreamingProvider].
-void Function() holdLocalChatGeneration(dynamic ref) {
-  final counter = ref.read(
-    _localChatGenerationCountProvider.notifier,
-  ) as _LocalChatGenerationCount;
-  counter.hold();
-  var released = false;
-  return () {
-    if (released) return;
-    released = true;
-    counter.release();
-  };
-}
+void Function() holdLocalChatGeneration(dynamic ref) =>
+    _ChatGenerationHold(ref).release;
 
-class _LocalChatGenerationCount extends Notifier<int> {
-  @override
-  int build() => 0;
+/// [holdLocalChatGeneration] for a run that outlasts a server it can't reach:
+/// until [reached] again it goes on running, but does not keep the screen
+/// awake.
+final class _ChatGenerationHold {
+  _ChatGenerationHold(dynamic ref)
+    : _generations =
+          ref.read(_localChatGenerationsProvider.notifier)
+              as _LocalChatGenerations {
+    _generations.change(running: 1, reachable: 1);
+  }
 
-  void hold() {
-    if (ref.mounted) state++;
+  final _LocalChatGenerations _generations;
+  bool _reached = true;
+  bool _released = false;
+
+  set reached(bool reached) {
+    if (_released || reached == _reached) return;
+    _reached = reached;
+    _generations.change(reachable: reached ? 1 : -1);
   }
 
   void release() {
-    if (ref.mounted && state > 0) state--;
+    if (_released) return;
+    _released = true;
+    _generations.change(running: -1, reachable: _reached ? -1 : 0);
+  }
+}
+
+class _LocalChatGenerations extends Notifier<({int running, int reachable})> {
+  @override
+  ({int running, int reachable}) build() => (running: 0, reachable: 0);
+
+  void change({int running = 0, int reachable = 0}) {
+    if (!ref.mounted) return;
+    state = (
+      running: state.running + running,
+      reachable: state.reachable + reachable,
+    );
   }
 }
 
@@ -393,8 +413,9 @@ class _LocalChatGenerationCount extends Notifier<int> {
 /// letting the device lock mid-response drops the transport and loses the
 /// reply. The hold follows both the visible chat's streaming message and the
 /// process-owned generation count, so switching chats mid-response keeps the
-/// lock until that run finishes. Toggles are serialized so a fast
-/// enable/disable pair cannot land out of order on the platform side.
+/// lock until that run finishes. A run whose server can't be reached lets the
+/// screen sleep until it can: that may take hours. Toggles are serialized so a
+/// fast enable/disable pair cannot land out of order on the platform side.
 final chatWakelockCoordinatorProvider = Provider<void>((ref) {
   final toggle = ref.watch(chatWakelockToggleProvider);
   var queue = Future<void>.value();
@@ -423,8 +444,7 @@ final chatWakelockCoordinatorProvider = Provider<void>((ref) {
   }
 
   void sync() => apply(visibleStreaming || ownedGenerationActive);
-
-  ref.listen<bool>(chatMessagesProvider.select(_messagesAreStreaming), (
+  ref.listen<bool>(chatMessagesProvider.select(_messagesKeepScreenAwake), (
     _,
     streaming,
   ) {
@@ -433,12 +453,18 @@ final chatWakelockCoordinatorProvider = Provider<void>((ref) {
   }, fireImmediately: true);
   // Listen to the counter itself: notifier state changes notify
   // synchronously, whereas a derived provider rebuild waits for the scheduler.
-  ref.listen<int>(_localChatGenerationCountProvider, (_, count) {
-    ownedGenerationActive = count > 0;
+  ref.listen(_localChatGenerationsProvider, (_, generations) {
+    ownedGenerationActive = generations.reachable > 0;
     sync();
   }, fireImmediately: true);
   ref.onDispose(() => apply(false));
 });
+
+/// A LibreChat reply shows as streaming while its server can't be reached.
+/// Its run holds the generation count, which knows.
+bool _messagesKeepScreenAwake(List<ChatMessage> messages) =>
+    _messagesAreStreaming(messages) &&
+    messages.last.metadata?['transport'] != kLibreChatTransport;
 
 final shouldProtectLocalStreamingStateProvider = Provider<bool>(
   _shouldProtectLocalStreamingState,
