@@ -607,6 +607,7 @@ void main() {
           routing: ServerTailscaleRouting.never,
         ),
         (url: 'https://box.reef.lan', routing: ServerTailscaleRouting.never),
+        (url: 'http://[fd12::ab]', routing: ServerTailscaleRouting.always),
       ])
       ..updateState(
         config: const TailscaleConfig(enabled: true),
@@ -632,16 +633,33 @@ void main() {
       ('ts.net.example.com', false),
       ('reefslan', false),
     ]) {
-      // As written with the root's dot, by which Chromium compares it.
-      if (refused) {
-        check(because: '$host.', _matchesAny(rules, '$host.')).isTrue();
-      }
+      // Also as written with the root's dot, by which Chromium compares it.
+      check(because: '$host.', _matchesAny(rules, '$host.')).equals(refused);
       check(because: host, _matchesAny(rules, host)).equals(refused);
       check(
         because: '$host, asked for by the app',
         router.decide(Uri.parse('https://$host/')) is TailscaleRefusedRoute,
       ).equals(refused);
     }
+    // Every sign Chromium keeps in a host but `,` and `;`, and how it writes
+    // those it escapes, before the whole suffix and inside a left-out name.
+    for (final sign in [
+      ...'-._!"\$&\'()+=`{}~'.split(''),
+      '%20',
+      '%2A',
+      '%7B',
+    ]) {
+      for (final host in ['tub$sign.reef.lan', 'b${sign}x.reef.lan']) {
+        check(because: host, _matchesAny(rules, host)).isTrue();
+        check(because: '$host.', _matchesAny(rules, '$host.')).isTrue();
+      }
+    }
+    // It splits its rules at `,` and `;`: `*,.reef.lan` would name every host.
+    // A `:` is a port, but in brackets.
+    check(rules).contains('[fd12::ab]');
+    check(
+      rules.where((rule) => !rule.contains('/') && !rule.startsWith('[')),
+    ).every((rule) => rule.not((it) => it.contains(RegExp('[,;:]'))));
   });
 
   // #1860, PR 2: only a refusal for a server set to Always is told as one.
@@ -1272,14 +1290,16 @@ bool _inAny(List<String> ranges, String address) {
 }
 
 /// Whether one of Chromium's host patterns in [rules] names [host]: a `*` in
-/// one stands for any characters or none (base/strings/pattern.h), and one
+/// one stands for any characters or none, a `?` for one or none
+/// (base/strings/pattern.h), rules are lowercased but hosts are not, and one
 /// that starts with a dot is read with a `*` before it
 /// (scheme_host_port_matcher_rule.cc).
 bool _matchesAny(List<String> rules, String host) => rules
     .where((rule) => !rule.contains('/'))
     .map((rule) => rule.startsWith('.') ? '*$rule' : rule)
+    .map((rule) => rule.toLowerCase())
     .any(
       (rule) => RegExp(
-        '^${rule.split('*').map(RegExp.escape).join('.*')}\$',
+        '^${RegExp.escape(rule).replaceAll(r'\*', '.*').replaceAll(r'\?', '.?')}\$',
       ).hasMatch(host),
     );

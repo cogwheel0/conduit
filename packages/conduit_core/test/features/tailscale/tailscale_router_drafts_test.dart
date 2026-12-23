@@ -116,20 +116,32 @@ void main() {
       ServerTailscaleRouting.never,
     );
     router.holdDraft('https://auto.internal.lan', ServerTailscaleRouting.auto);
-    // Its own port alone: the unread list may hold an Always server on
-    // another one of that host.
-    check(router.heldBackDirectHosts).deepEquals({'direct.internal.lan:443'});
+    // Its own scheme and port alone: the unread list may hold an Always
+    // server on another one of that host.
+    const own = {
+      'https://direct.internal.lan:443',
+      'wss://direct.internal.lan:443',
+    };
+    check(router.heldBackDirectHosts).deepEquals(own);
     for (final (url, left) in const [
       ('http://direct.internal.lan', 'direct.internal.lan:80'),
       ('http://10.1:8080', '10.0.0.1:8080'),
       ('http://[fd12::5]:3000', '[fd12::5]:3000'),
+      // Rules Chromium would refuse, the whole list with them, or read as
+      // more than the one origin.
+      ('http://direct.internal.lan:0', null),
+      ('http://direct.internal.lan:65536', null),
+      ('http://10.0.0.1:0', null),
+      ('http://*.internal.lan', null),
+      ('http://a,internal.lan', null),
     ]) {
       final other = router.holdDraft(url, ServerTailscaleRouting.never);
-      check(because: url, router.heldBackDirectHosts).contains(left);
+      check(because: url, router.heldBackDirectHosts).deepEquals({
+        ...own,
+        if (left != null) ...{'http://$left', 'ws://$left'},
+      });
       other();
-      check(because: url, router.heldBackDirectHosts).not(
-        (it) => it.contains(left),
-      );
+      check(because: url, router.heldBackDirectHosts).deepEquals(own);
     }
     // Its requests name their own routing; another host's do not.
     check(

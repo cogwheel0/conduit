@@ -263,10 +263,10 @@ final class TailscaleRouter {
   /// they are saved, by the hold that keeps each ([holdDraft]).
   final Map<Object, String> _drafts = {};
 
-  /// The hosts and ports of servers set to Direct only being signed in to
-  /// before they are saved, by their holds: left out only while every other
-  /// host is held back ([heldBackDirectHosts]).
-  final Map<Object, ({String host, int port})> _directDrafts = {};
+  /// The addresses of servers set to Direct only being signed in to before
+  /// they are saved, by their holds: left out only while every other host is
+  /// held back ([heldBackDirectHosts]).
+  final Map<Object, ({String host, int port, bool secure})> _directDrafts = {};
 
   /// Whether a server saved at [url] can be routed: it names a host, read
   /// as [setServerOverrides] reads it, which drops one that names none.
@@ -282,7 +282,7 @@ final class TailscaleRouter {
   /// covers every web view, so a page's draft may add to what it refuses or
   /// sends through the node, and takes a host off it only while every host
   /// is held back ([webViewsHeldBack]): a draft set to Direct only may keep
-  /// its own host and port direct then ([heldBackDirectHosts]), as its own
+  /// its own origin direct then ([heldBackDirectHosts]), as its own
   /// requests are. Requests are routed by
   /// what is saved, never by a draft. Holding tells no change: what applies
   /// the rule asks for it again.
@@ -295,7 +295,16 @@ final class TailscaleRouter {
       case ServerTailscaleRouting.always:
         _drafts[hold] = host;
       case ServerTailscaleRouting.never:
-        _directDrafts[hold] = (host: host, port: uri.port);
+        // Chromium refuses a whole rule list over one bad port, reads port 0
+        // of an address as any, and a `*` or `,` in a host as more hosts.
+        if (uri.port < 1 || uri.port > 65535 || !_plainHost.hasMatch(host)) {
+          return () {};
+        }
+        _directDrafts[hold] = (
+          host: host,
+          port: uri.port,
+          secure: uri.isScheme('https'),
+        );
       case ServerTailscaleRouting.auto:
         return () {};
     }
@@ -307,9 +316,10 @@ final class TailscaleRouter {
     };
   }
 
-  /// While [webViewsHeldBack], the hosts a web view rule may leave out, each
-  /// as `host:port`, never another port of it nor the hosts under it (a
-  /// server set to Always in the unread list may be there): those of drafts
+  /// While [webViewsHeldBack], the origins a web view rule may leave out, each
+  /// as Chromium's rules take one (`https://host:port`, and `wss` for its web
+  /// sockets), never another scheme or port of the host nor the hosts under it
+  /// (a server set to Always in the unread list may be there): those of drafts
   /// held as Direct only, unless one saved or held as Always is on that
   /// host. Empty otherwise. A rule whose excluded domains name every port
   /// and the hosts under them too (WebKit's) leaves none out.
@@ -317,9 +327,10 @@ final class TailscaleRouter {
     if (!_heldBack) return const {};
     final always = alwaysHosts;
     return {
-      for (final (:host, :port) in _directDrafts.values)
+      for (final (:host, :port, :secure) in _directDrafts.values)
         if (!always.contains(host))
-          host.contains(':') ? '[$host]:$port' : '$host:$port',
+          for (final scheme in secure ? ['https', 'wss'] : ['http', 'ws'])
+            '$scheme://${host.contains(':') ? '[$host]' : host}:$port',
     };
   }
 
@@ -771,8 +782,8 @@ final class TailscaleRouter {
   /// [webViewMatchDomains] for a proxy that cannot also exclude hosts
   /// (Android's reverse bypass): a [ServerTailscaleRouting.never] host is
   /// left out, and cut out of any wildcard that would cover it. Chromium
-  /// compares a name as the page wrote it, so each is given with the root's
-  /// dot at its end too, where nothing is cut out.
+  /// compares a name as the page wrote it, so all of it is given with the
+  /// root's dot at the end too.
   List<String> webViewProxiedDomains() =>
       _withoutDirectOnly(webViewMatchDomains());
 
@@ -782,9 +793,11 @@ final class TailscaleRouter {
       for (final domain in domains)
         if (domain.startsWith('*.')) ...[
           ...wildcardWithout(domain, direct),
-          '$domain.',
+          ...wildcardWithout('$domain.', direct.map((host) => '$host.')),
         ] else if (!direct.contains(domain)) ...[
-          domain,
+          // Without brackets its last group reads as a port, mostly a bad one,
+          // for which Chromium refuses the whole list.
+          domain.contains(':') ? '[$domain]' : domain,
           if (tailscaleKeyAddressBytes(domain) == null) '$domain.',
         ],
     }.toList();
@@ -1348,6 +1361,8 @@ Uri? _parseServerUri(String raw) {
   }
   return uri;
 }
+
+final _plainHost = RegExp(r'^[a-z0-9._:-]+$');
 
 String _originKey(Uri uri) {
   final scheme = uri.scheme.toLowerCase();
