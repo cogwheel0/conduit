@@ -25,6 +25,7 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +35,12 @@ import 'package:mocktail/mocktail.dart';
 final _now = DateTime.utc(2026, 11, 13, 12);
 
 void main() {
+  // Throttled, a log line starts a timer of its own once enough was logged,
+  // which the cases below would count as a retry.
+  final throttled = debugPrint;
+  setUp(() => debugPrint = debugPrintSynchronously);
+  tearDown(() => debugPrint = throttled);
+
   group('calendarReminderText', () {
     setUpAll(() => initializeDateFormatting('en'));
 
@@ -195,50 +202,95 @@ void main() {
         1,
       ),
     ]) {
-      test('a sign-in that could not be read, $label', () {
-        fakeAsync((async) {
-          final container = ProviderContainer(
-            overrides: [
-              settledActiveAccountIdProvider.overrideWith(_Account.new),
-              apiServiceProvider.overrideWithValue(null),
-              authStatusProvider.overrideWithValue(AuthStatus.tokenExpired),
-              optimizedStorageServiceProvider.overrideWithValue(
-                storageReading(reads),
-              ),
-            ],
-          );
-          addTearDown(container.dispose);
-          final outcomes = <bool>[];
-          late final CalendarSignInFollowUp followUp;
-          final sync = Provider<Future<void> Function()>(
-            (ref) =>
-                () =>
-                    calendarAgendaOf(
-                      ref,
-                      'acct-a',
-                      _now,
-                      _now,
-                      signInFollowUp: followUp,
-                    ).then<void>(
-                      (_) {},
-                      onError: (Object e) =>
-                          outcomes.add(calendarReadRefused(e)),
-                    ),
-          );
-          followUp = CalendarSignInFollowUp(() => container.read(sync)());
-          unawaited(container.read(sync)());
-
-          async.elapse(const Duration(hours: 1));
-          for (var i = 0; i < later; i++) {
-            check(async.pendingTimers).isEmpty();
+      for (final refusing in [false, true]) {
+        test('a sign-in that could not be read, '
+            '${refusing ? 'the calendar refusing the token, ' : ''}$label', () {
+          fakeAsync((async) {
+            final container = ProviderContainer(
+              overrides: [
+                settledActiveAccountIdProvider.overrideWith(_Account.new),
+                apiServiceProvider.overrideWithValue(
+                  refusing ? _LiveApi(refuses: true) : null,
+                ),
+                authStatusProvider.overrideWithValue(
+                  refusing
+                      ? AuthStatus.authenticated
+                      : AuthStatus.tokenExpired,
+                ),
+                optimizedStorageServiceProvider.overrideWithValue(
+                  storageReading(reads),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+            final outcomes = <bool>[];
+            late final CalendarSignInFollowUp followUp;
+            final sync = Provider<Future<void> Function()>(
+              (ref) =>
+                  () =>
+                      calendarAgendaOf(
+                        ref,
+                        'acct-a',
+                        _now,
+                        _now,
+                        signInFollowUp: followUp,
+                      ).then<void>(
+                        (_) {},
+                        onError: (Object e) =>
+                            outcomes.add(calendarReadRefused(e)),
+                      ),
+            );
+            followUp = CalendarSignInFollowUp(() => container.read(sync)());
             unawaited(container.read(sync)());
+
             async.elapse(const Duration(hours: 1));
-          }
-          check(outcomes).deepEquals(refused);
-          check(async.pendingTimers).isEmpty();
+            for (var i = 0; i < later; i++) {
+              check(async.pendingTimers).isEmpty();
+              unawaited(container.read(sync)());
+              async.elapse(const Duration(hours: 1));
+            }
+            check(outcomes).deepEquals(refused);
+            check(async.pendingTimers).isEmpty();
+          });
         });
-      });
+      }
     }
+
+    test('a calendar that answers ends the round', () {
+      fakeAsync((async) {
+        final live = _LiveApi(refuses: true);
+        final container = ProviderContainer(
+          overrides: [
+            settledActiveAccountIdProvider.overrideWith(_Account.new),
+            apiServiceProvider.overrideWithValue(live),
+            authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+            optimizedStorageServiceProvider.overrideWithValue(
+              storageReading([fails]),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final followUp = CalendarSignInFollowUp(() async {});
+        final sync = Provider<Future<void> Function()>(
+          (ref) =>
+              () => calendarAgendaOf(
+                ref,
+                'acct-a',
+                _now,
+                _now,
+                signInFollowUp: followUp,
+              ).then<void>((_) {}, onError: (Object _) {}),
+        );
+        unawaited(container.read(sync)());
+        async.flushMicrotasks();
+        check(async.pendingTimers).length.equals(1);
+
+        live.refuses = false;
+        unawaited(container.read(sync)());
+        async.flushMicrotasks();
+        check(async.pendingTimers).isEmpty();
+      });
+    });
 
     test('a follow-up that ends without reading the sign-in leaves the next '
         'failure its own', () {
@@ -456,7 +508,7 @@ final class _LiveApi extends ApiService {
         authToken: 'token-a',
       );
 
-  final bool refuses;
+  bool refuses;
   int reads = 0;
 
   @override

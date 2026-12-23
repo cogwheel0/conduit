@@ -151,10 +151,14 @@ Future<List<CalendarAgendaItem>> calendarAgendaOf(
   final live = liveOpenWebUiClient(ref, accountId);
   if (live != null) {
     if (accountId != activeId) return read(live);
-    signInFollowUp?.settled();
     final token = live.authToken;
     try {
-      return await read(live);
+      final agenda = await read(live);
+      // Not before: a token refused again is the same round going on.
+      if (ref.read(settledActiveAccountIdProvider) == activeId) {
+        signInFollowUp?.settled();
+      }
+      return agenda;
     } on DioException catch (error) {
       // A 401 refuses the token; the calendar itself is refused with a 403.
       if (error.response?.statusCode != 401 ||
@@ -210,10 +214,10 @@ Future<bool> _signInGone(
 /// at most once per entry of [delays], each later than the last. A sign-in
 /// found gone must still cancel the account's reminders, and nothing else
 /// may sync while the app stays in front (start, resume, a finished reply
-/// and a reconnect each do). A read that settles, a live session or another
-/// account ends it ([settled]); a failure once the last one has run ends it
-/// too, so the next failure, from a sync something else started, begins
-/// another. Never more than one sync is waiting.
+/// and a reconnect each do). A sign-in that was read, a calendar that
+/// answered or another account ends it ([settled]); a failure once the last
+/// one has run ends it too, so the next failure, from a sync something else
+/// started, begins another. Never more than one sync is waiting.
 class CalendarSignInFollowUp {
   CalendarSignInFollowUp(
     this._sync, {
