@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-fda2ee08353e";
+pub const PROTOCOL_VERSION: &str = "wire-387eb9ca42e2";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -7444,6 +7444,19 @@ pub struct ToolSummary {
     /// lists it under Your Devices.
     #[serde(default)]
     pub device: bool,
+    /// It wants a sign-in of the user's own, and has none: switching it on
+    /// is `composer.beginToolSignIn`, and it is on once that is done. A turn
+    /// that names it goes out without it.
+    #[serde(default)]
+    pub needs_sign_in: bool,
+}
+
+/// Params for `composer.beginToolSignIn`: the tool (`ToolSummary.id`) to
+/// sign in to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolSignInStart {
+    pub tool_id: String,
 }
 
 /// Params for `composer.setTemporary`: the app composer's temporary chat
@@ -23094,6 +23107,54 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// Asks the server for the sign-in of a tool with `needsSignIn`, and
+    /// answers as `auth.beginWebSignIn` does: `approvalUrl` is the first page
+    /// of the tool's own sign-in site, and `callbackPrefix` the address whose
+    /// navigation the window catches instead of loading it, its query aside.
+    /// The page carries nothing of the account, and needs nothing. One at a
+    /// time: it replaces one still waiting. Refused with `auth.signInFailed`
+    /// (`args.reason`: `notSetUp`, for an administrator; `notFinished`;
+    /// `expired`, when another began meanwhile).
+    ///
+    /// `composer.beginToolSignIn`: ToolSignInStart -> WebSignInStarted.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerBeginToolSignIn;
+
+    impl RpcMethod for ComposerBeginToolSignIn {
+        const NAME: &'static str = "composer.beginToolSignIn";
+        type Params = super::ToolSignInStart;
+        type Result = super::WebSignInStarted;
+    }
+
+    /// Hands over the navigation the window caught, once. Answers the tool
+    /// once the server lists the user as signed in to it. Refused with
+    /// `auth.signInFailed` (`args.reason`: `declined`, `notFinished`, or
+    /// `expired`, when no sign-in waits for this callback) or, when another
+    /// account is in charge than the one it was begun for,
+    /// `auth.sessionExpired`.
+    ///
+    /// `composer.completeToolSignIn`: WebSignInCallback -> ToolSummary.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerCompleteToolSignIn;
+
+    impl RpcMethod for ComposerCompleteToolSignIn {
+        const NAME: &'static str = "composer.completeToolSignIn";
+        type Params = super::WebSignInCallback;
+        type Result = super::ToolSummary;
+    }
+
+    /// The window of the sign-in waiting for `callbackPrefix` closed.
+    ///
+    /// `composer.cancelToolSignIn`: WebSignInCancel -> CancelledResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerCancelToolSignIn;
+
+    impl RpcMethod for ComposerCancelToolSignIn {
+        const NAME: &'static str = "composer.cancelToolSignIn";
+        type Params = super::WebSignInCancel;
+        type Result = super::CancelledResult;
+    }
+
     /// The composer's draft for a chat (or a new chat), as the account's
     /// database keeps it.
     ///
@@ -28162,6 +28223,21 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "composer.beginToolSignIn",
+        params: Some("ToolSignInStart"),
+        result: Some("WebSignInStarted"),
+    },
+    MethodSpec {
+        name: "composer.completeToolSignIn",
+        params: Some("WebSignInCallback"),
+        result: Some("ToolSummary"),
+    },
+    MethodSpec {
+        name: "composer.cancelToolSignIn",
+        params: Some("WebSignInCancel"),
+        result: Some("CancelledResult"),
+    },
+    MethodSpec {
         name: "drafts.get",
         params: Some("DraftRef"),
         result: Some("Draft"),
@@ -31620,6 +31696,7 @@ pub mod conformance {
         "TextAppend",
         "ToolCallDto",
         "ToolCountDto",
+        "ToolSignInStart",
         "ToolSummary",
         "TurnBlocks",
         "TurnCompleted",
@@ -32489,6 +32566,7 @@ pub mod conformance {
             "TextAppend" => roundtrip::<super::TextAppend>(json),
             "ToolCallDto" => roundtrip::<super::ToolCallDto>(json),
             "ToolCountDto" => roundtrip::<super::ToolCountDto>(json),
+            "ToolSignInStart" => roundtrip::<super::ToolSignInStart>(json),
             "ToolSummary" => roundtrip::<super::ToolSummary>(json),
             "TurnBlocks" => roundtrip::<super::TurnBlocks>(json),
             "TurnCompleted" => roundtrip::<super::TurnCompleted>(json),

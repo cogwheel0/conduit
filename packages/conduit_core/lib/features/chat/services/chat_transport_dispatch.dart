@@ -30,6 +30,7 @@ import 'package:conduit_core/features/navigation/models/sidebar_navigation_model
 import 'package:conduit_core/features/navigation/providers/sidebar_active_tab_provider.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 // ---------------------------------------------------------------------------
 // Transport metadata helpers
@@ -490,6 +491,11 @@ Future<bool> dispatchChatTransport({
     appendStatusUpdate: (messageId, update) {
       if (!ownsConversation()) return;
       messagesNotifier().appendStatusUpdate(messageId, update);
+      // Open WebUI could not reach a tool's MCP server: the way it finds out
+      // that the user's sign-in there has ended. Its list says so from now on.
+      if (update.action == 'tool_connection') {
+        unawaited(ref.read(toolsListProvider.notifier).refresh());
+      }
     },
     upsertCodeExecution: (messageId, execution) {
       if (!ownsConversation()) return;

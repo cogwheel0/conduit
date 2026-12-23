@@ -549,10 +549,31 @@ bool _isDirectServerToolSelection(String id) {
       id.startsWith(kDirectMcpToolIdPrefix);
 }
 
-List<String> _extractToolIdsForApi(Iterable<String> selectedToolIds) {
+/// The server's own tools among [selectedToolIds], for a request to it. One
+/// the server says the user is not signed in to is left out: it could only
+/// fail. With [chat], a message of the open chat, which then says so.
+List<String> _toolIdsForRequest(
+  dynamic ref,
+  Iterable<String> selectedToolIds, {
+  bool chat = true,
+}) {
+  final tools =
+      (ref.read(toolsListProvider) as AsyncValue<List<Tool>>).value ??
+      const <Tool>[];
+  final signedOut = {
+    if (ref.read(leavesOutSignedOutToolsProvider) as bool)
+      for (final tool in tools)
+        if (tool.needsSignIn) tool.id,
+  };
+  if (chat) {
+    ref.read(toolSignInNoticesProvider.notifier).messageSent(selectedToolIds);
+  }
   return selectedToolIds
       .where(
-        (id) => !_isDirectServerToolSelection(id) && !isLibreChatToolId(id),
+        (id) =>
+            !signedOut.contains(id) &&
+            !_isDirectServerToolSelection(id) &&
+            !isLibreChatToolId(id),
       )
       .toList(growable: false);
 }
@@ -870,8 +891,11 @@ String? _resolveTerminalIdForRequest({required String? selectedTerminalId}) {
 }
 
 @visibleForTesting
-List<String> extractToolIdsForApiForTest(List<String> selectedToolIds) {
-  return _extractToolIdsForApi(selectedToolIds);
+List<String> toolIdsForRequestForTest(
+  ProviderContainer container,
+  List<String> selectedToolIds,
+) {
+  return _toolIdsForRequest(container, selectedToolIds);
 }
 
 @visibleForTesting

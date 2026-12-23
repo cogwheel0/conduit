@@ -13145,5 +13145,27 @@
   "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all.",
   "@tailscaleAlwaysNote": {
     "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale."
+  },
+  "toolSignInNotSetUp": "This tool's sign-in isn't set up correctly on the server. Ask an administrator.",
+  "@toolSignInNotSetUp": {
+    "description": "Shown on the sign-in page of a tool (an MCP server of an Open WebUI server that wants a sign-in of the user's own) when the server can't start that sign-in."
+  },
+  "toolSignInMessageSentWithout": "{tool} needs you to sign in, so your message was sent without it.",
+  "@toolSignInMessageSentWithout": {
+    "description": "Notice in a chat, once: the chat's model has this tool on, but the user isn't signed in to it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "toolSignInEnded": "Your sign-in to {tool} has ended. Turn it on to sign in again.",
+  "@toolSignInEnded": {
+    "description": "Notice in a chat: the user's sign-in to a tool that was on has ended, so it was switched off. Switching it on opens its sign-in page.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
   }
 }

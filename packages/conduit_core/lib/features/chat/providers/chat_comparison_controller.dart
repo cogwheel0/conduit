@@ -823,7 +823,7 @@ Future<void> runComparisonCompletion(
   );
   requireOwner();
 
-  final toolIdsForApi = _extractToolIdsForApi(toolIds);
+  final toolIdsForApi = _toolIdsForRequest(ref, toolIds);
   // The history the server sees ends at the user message: the answers being
   // requested are not part of it.
   final history = [

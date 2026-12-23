@@ -47,7 +47,10 @@ import 'package:conduit_core/models/model_controls.dart'
 import 'package:conduit_core/features/integrations/personal_connection_display.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
+import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/tools/tool_sign_in.dart'
+    show ToolSignInException, ToolSignInFailure;
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -87,6 +90,51 @@ final class ComposerService {
   /// no host gives one.
   final Future<Conversation> Function(String chatId)? _readChat;
 
+  static ToolSummary _toolSummary(Tool tool) => ToolSummary(
+    id: tool.id,
+    name: tool.name,
+    description: tool.description,
+    device: isTetherToolId(tool.id),
+    needsSignIn: tool.needsSignIn,
+  );
+
+  /// `composer.beginToolSignIn`.
+  Future<WebSignInStarted> beginToolSignIn(ToolSignInStart request) =>
+      _toolSignIn((signIns) async {
+        final started = await signIns.begin(request.toolId);
+        return WebSignInStarted(
+          approvalUrl: started.signInUrl.toString(),
+          callbackPrefix: started.callback,
+        );
+      });
+
+  /// `composer.completeToolSignIn`.
+  Future<ToolSummary> completeToolSignIn(WebSignInCallback callback) =>
+      _toolSignIn(
+        (signIns) async =>
+            _toolSummary(await signIns.complete(callback.callbackUrl)),
+      );
+
+  /// `composer.cancelToolSignIn`.
+  CancelledResult cancelToolSignIn(WebSignInCancel request) => CancelledResult(
+    cancelled: _container
+        .read(toolSignInProvider.notifier)
+        .cancel(request.callbackPrefix),
+  );
+
+  Future<T> _toolSignIn<T>(Future<T> Function(ToolSignIns signIns) run) async {
+    try {
+      return await run(_container.read(toolSignInProvider.notifier));
+    } on ToolSignInException catch (error) {
+      throw RpcError(
+        code: error.failure == ToolSignInFailure.superseded
+            ? ConduitErrorCodes.sessionExpired
+            : ConduitErrorCodes.signInFailed,
+        args: <String, String>{'reason': error.failure.name},
+      );
+    }
+  }
+
   /// Bound to the account it was asked under ([AccountScope]): the tools,
   /// personal tool servers and models are that account's, or refused.
   Future<ComposerOptions> options([
@@ -105,12 +153,7 @@ final class ComposerService {
       all = await readSettled(_container, toolsListProvider.future);
       tools = <ToolSummary>[
         for (final tool in all)
-          ToolSummary(
-            id: tool.id,
-            name: tool.name,
-            description: tool.description,
-            device: isTetherToolId(tool.id),
-          ),
+          _toolSummary(tool),
       ];
     } on Object catch (error) {
       // A server with no tools, or none this account may use, should

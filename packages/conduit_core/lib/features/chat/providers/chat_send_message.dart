@@ -1315,7 +1315,7 @@ Future<void> _sendMessageInternal(
   }
 
   final selectedToolIds = toolIds ?? const <String>[];
-  final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
+  final toolIdsForApi = _toolIdsForRequest(ref, selectedToolIds);
   final selectedTerminalId = ref.read(selectedTerminalIdProvider);
 
   // Check feature toggles for API (gated by server availability)

@@ -1038,6 +1038,24 @@ abstract final class ConduitMethodSpecs {
         params: ComposerTemporary.fromJson,
         result: OkResult.fromJson,
       );
+  static const composerBeginToolSignIn =
+      ConduitMethodSpec<ToolSignInStart, WebSignInStarted>(
+        ConduitMethods.composerBeginToolSignIn,
+        params: ToolSignInStart.fromJson,
+        result: WebSignInStarted.fromJson,
+      );
+  static const composerCompleteToolSignIn =
+      ConduitMethodSpec<WebSignInCallback, ToolSummary>(
+        ConduitMethods.composerCompleteToolSignIn,
+        params: WebSignInCallback.fromJson,
+        result: ToolSummary.fromJson,
+      );
+  static const composerCancelToolSignIn =
+      ConduitMethodSpec<WebSignInCancel, CancelledResult>(
+        ConduitMethods.composerCancelToolSignIn,
+        params: WebSignInCancel.fromJson,
+        result: CancelledResult.fromJson,
+      );
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.*
 
   static const draftsGet = ConduitMethodSpec<DraftRef, Draft>(
@@ -3209,6 +3227,9 @@ abstract final class ConduitMethodSpecs {
         composerOptions,
         composerKnowledge,
         composerSetTemporary,
+        composerBeginToolSignIn,
+        composerCompleteToolSignIn,
+        composerCancelToolSignIn,
         draftsGet,
         draftsSave,
         queueGet,

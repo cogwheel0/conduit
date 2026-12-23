@@ -105,6 +105,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'stopTurnAnswer': StopTurn.fromJson,
       'toolSummary': ToolSummary.fromJson,
       'toolSummaryDevice': ToolSummary.fromJson,
+      'toolSummaryNeedsSignIn': ToolSummary.fromJson,
+      'toolSignInStart': ToolSignInStart.fromJson,
       'chatFile': ChatFileDto.fromJson,
       'chatFileLibrary': ChatFileDto.fromJson,
       'chatUsage': ChatUsageDto.fromJson,

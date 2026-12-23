@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:clock/clock.dart';
-import 'package:meta/meta.dart';
 
 import 'package:conduit_core/auth/oidc/oidc_pkce.dart';
 import 'package:conduit_core/auth/proxy_session.dart';
@@ -82,6 +81,45 @@ WebSignInNavigation classifyWebSignInNavigation(
   }
   if (_isLoopback(host, ipv4)) return WebSignInNavigation.block;
   return WebSignInNavigation.allow;
+}
+
+/// [classifyWebSignInNavigation] for a tool's own sign-in, which waits for
+/// [callback], the server's public address of its callback: that exact origin
+/// and path. The page starts on [signInUrl], whose origin loads even on this
+/// device ([isOnThisDevice]); the core has checked it by then. Its cases are
+/// in the core's `test/fixtures/tool_sign_in_navigation.json`.
+WebSignInNavigation classifyToolSignInNavigation(
+  String url, {
+  required String callback,
+  required String signInUrl,
+}) {
+  final Uri uri;
+  final Uri expected;
+  try {
+    uri = Uri.parse(url.trim());
+    expected = Uri.parse(callback);
+  } on FormatException {
+    return WebSignInNavigation.block;
+  }
+  final host = _webHost(uri.host);
+  if (host != null &&
+      _sameOrigin(uri, host, callback) &&
+      uri.path == expected.path) {
+    return WebSignInNavigation.callback;
+  }
+  return classifyWebSignInNavigation(
+    url,
+    // Port 0 is no address a page can go to: only the rule above names the
+    // callback.
+    callbackPrefix: 'http://127.0.0.1:0',
+    serverUrls: [signInUrl],
+  );
+}
+
+/// Whether a web view reads [url]'s host as this device's own.
+bool isOnThisDevice(Uri url) {
+  final host = _webHost(url.host);
+  return host != null && _isLoopback(host, _ipv4(host));
 }
 
 /// [host] as a web view reads it before loading: percent-decoded, lower
@@ -420,7 +458,6 @@ final class OpenWebUiWebSignInRequest {
 
 /// Whether [a] and [b] are equal, in a time that depends on their lengths
 /// only.
-@visibleForTesting
 bool constantTimeEquals(String a, String b) {
   if (a.length != b.length) return false;
   var difference = 0;

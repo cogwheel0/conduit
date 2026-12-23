@@ -24,6 +24,12 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
         hermesConnectionGenerationProvider,
         hermesConfigProvider;
 import 'package:conduit_core/models/model.dart' as core;
+import 'package:conduit_core/models/tool.dart';
+import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show ToolsList, toolsListProvider;
+import 'package:conduit_core/features/tools/tool_sign_in.dart'
+    show ToolSignInException, ToolSignInFailure;
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -36,6 +42,7 @@ import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:conduit_services/src/tool_sign_in_watch.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
@@ -47,6 +54,76 @@ import 'support/core.dart';
 /// per chat, a message's mentions in Open WebUI's wire format, an upload's
 /// retry advice, and the queue's answers in a chat with nothing running.
 void main() {
+  test('windows hear that a tool sign-in began to count or ended, and no list '
+      'is read for it', () async {
+    final container = ProviderContainer(
+      overrides: [toolsListProvider.overrideWith(_Tools.new)],
+    );
+    addTearDown(container.dispose);
+    var heard = 0;
+    final watch = watchToolSignIns(container, () => heard++);
+    addTearDown(watch.close);
+    await pumpEventQueue();
+    expect(_Tools.reads, 0);
+
+    await container.read(toolsListProvider.future);
+    await pumpEventQueue();
+    expect(heard, 0);
+    final tools = container.read(toolsListProvider.notifier) as _Tools;
+    for (final (needed, times) in [(true, 1), (true, 1), (false, 2)]) {
+      tools.read(needed: needed);
+      await pumpEventQueue();
+      expect(heard, times);
+    }
+  });
+
+  test("a tool's sign-in is begun, finished and ended over the protocol, and "
+      'refused with a reason the window can say', () async {
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        toolSignInProvider.overrideWith(_ToolSignIns.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    final composer = ComposerService(container);
+    final started = await composer.beginToolSignIn(
+      const ToolSignInStart(toolId: 'server:mcp:ferry'),
+    );
+    expect(started.approvalUrl, 'https://login.example/authorize');
+    expect(
+      composer
+          .cancelToolSignIn(
+            WebSignInCancel(callbackPrefix: started.callbackPrefix),
+          )
+          .cancelled,
+      isTrue,
+    );
+    final done = await composer.completeToolSignIn(
+      WebSignInCallback(callbackUrl: '${started.callbackPrefix}?code=c'),
+    );
+    expect((done.id, done.needsSignIn), ('server:mcp:ferry', false));
+
+    for (final failure in ToolSignInFailure.values) {
+      _ToolSignIns.failure = failure;
+      addTearDown(() => _ToolSignIns.failure = null);
+      await expectLater(
+        composer.beginToolSignIn(const ToolSignInStart(toolId: 'x')),
+        throwsA(
+          isA<RpcError>()
+              .having(
+                (e) => e.code,
+                'code',
+                failure == ToolSignInFailure.superseded
+                    ? ConduitErrorCodes.sessionExpired
+                    : ConduitErrorCodes.signInFailed,
+              )
+              .having((e) => e.args['reason'], 'reason', failure.name),
+        ),
+      );
+    }
+  });
+
   test(
     'Send Link says what it could not read, and whether it is a video',
     () async {
@@ -781,4 +858,43 @@ final class _NotFound implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+final class _ToolSignIns extends ToolSignIns {
+  static ToolSignInFailure? failure;
+
+  @override
+  String? build() => null;
+
+  @override
+  Future<({Uri signInUrl, String callback})> begin(String toolId) async {
+    if (failure case final failure?) throw ToolSignInException(failure);
+    return (
+      signInUrl: Uri.parse('https://login.example/authorize'),
+      callback: 'https://chat.example/callback',
+    );
+  }
+
+  @override
+  Future<Tool> complete(String callbackUrl) async =>
+      const Tool(id: 'server:mcp:ferry', name: 'Ferry desk');
+
+  @override
+  bool cancel(String callback) => callback == 'https://chat.example/callback';
+}
+
+final class _Tools extends ToolsList {
+  static List<Tool> _list({required bool needed}) => [
+    Tool(id: 'server:mcp:ferry', name: 'Ferry desk', needsSignIn: needed),
+  ];
+
+  static int reads = 0;
+
+  @override
+  Future<List<Tool>> build() async {
+    reads++;
+    return _list(needed: false);
+  }
+
+  void read({required bool needed}) => state = AsyncData(_list(needed: needed));
 }

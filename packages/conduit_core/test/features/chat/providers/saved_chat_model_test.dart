@@ -18,6 +18,7 @@ import 'package:conduit_core/features/settings_pages/chat_model_settings_pages.d
 import 'package:conduit_core/features/settings_pages/models/settings_page.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
+import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
@@ -26,6 +27,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -758,9 +760,15 @@ void main() {
     await pumpEventQueue();
     // As a project's saved default is selected: not a pick by hand.
     app.container.read(selectedModelProvider.notifier).set(_picked);
+    app.container.read(toolsLeftOffProvider.notifier).set(const [
+      Tool(id: 'server:mcp:ferry', name: 'Ferry desk', needsSignIn: true),
+    ]);
     durableSend(app.container, 'Hello', null).ignore();
     await pumpEventQueue();
     check(app.container.read(activeConversationProvider)).isNotNull();
+    check(app.container.read(toolSignInNoticesProvider)).deepEquals([
+      'Ferry desk',
+    ]);
 
     app.models.show([...listed]);
     await pumpEventQueue();

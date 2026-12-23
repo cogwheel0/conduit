@@ -12,23 +12,59 @@ import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
+import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/file_info.dart';
+import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show UserFiles, userFilesProvider;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
+final class _Tools extends ToolsList {
+  @override
+  Future<List<Tool>> build() async => const [
+    Tool(id: 'calculator', name: 'Calculator'),
+    Tool(id: 'server:mcp:ferry', name: 'Ferry desk', needsSignIn: true),
+  ];
+}
+
 void main() {
   group('OpenWebUI selection alignment', () {
-    test('extractToolIdsForApiForTest strips direct server selections', () {
-      final toolIds = extractToolIdsForApiForTest(const [
+    test('a request names the server\'s own tools, less one the user is not '
+        'signed in to', () async {
+      final container = ProviderContainer(
+        overrides: [toolsListProvider.overrideWith(_Tools.new)],
+      );
+      addTearDown(container.dispose);
+      await container.read(toolsListProvider.future);
+      const selected = [
         'calculator',
         'direct_server:0',
+        'server:mcp:ferry',
         'search',
         'direct_server:tool-server',
-      ]);
+      ];
+      final toolIds = toolIdsForRequestForTest(container, selected);
 
       check(toolIds).deepEquals(const ['calculator', 'search']);
+      check(container.read(toolSignInNoticesProvider)).deepEquals([
+        'Ferry desk',
+      ]);
+
+      // Where the UI can't say so, the server still gets to.
+      final silent = ProviderContainer(
+        overrides: [
+          toolsListProvider.overrideWith(_Tools.new),
+          leavesOutSignedOutToolsProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(silent.dispose);
+      await silent.read(toolsListProvider.future);
+      check(
+        toolIdsForRequestForTest(silent, selected),
+      ).deepEquals(const ['calculator', 'server:mcp:ferry', 'search']);
+      check(silent.read(toolSignInNoticesProvider)).isEmpty();
     });
 
     test(

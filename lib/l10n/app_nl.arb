@@ -5632,5 +5632,8 @@
   "commandNoOutput": "Geen uitvoer",
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
-  "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding."
+  "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding.",
+  "toolSignInNotSetUp": "Het inloggen bij dit hulpmiddel is niet goed ingesteld op de server. Vraag een beheerder om hulp.",
+  "toolSignInMessageSentWithout": "Voor {tool} moet je inloggen, dus je bericht is zonder dit hulpmiddel verzonden.",
+  "toolSignInEnded": "Je aanmelding bij {tool} is verlopen. Zet het aan om opnieuw in te loggen."
 }

@@ -198,6 +198,7 @@ final modelToolsAutoSelectionProvider = Provider<void>((ref) {
 
     final modelToolIds = model?.toolIds ?? const <String>[];
     if (model == null || modelToolIds.isEmpty) {
+      ref.read(toolsLeftOffProvider.notifier).set(const <Tool>[]);
       // No defaults to apply: the user's own picks stay.
       final current = ref.read(selectedToolIdsProvider);
       final next = mergeModelDefaults(
@@ -213,17 +214,25 @@ final modelToolsAutoSelectionProvider = Provider<void>((ref) {
     }
 
     void updateSelection(List<Tool> availableTools) {
-      final validToolIds = modelToolIds
-          .where((id) => availableTools.any((tool) => tool.id == id))
-          .toList();
+      // A tool that wants a sign-in is never on without it.
+      bool usable(String id) =>
+          availableTools.any((tool) => tool.id == id && !tool.needsSignIn);
+      final validToolIds = modelToolIds.where(usable).toList();
 
       final currentSelection = ref.read(selectedToolIdsProvider);
       final nextSelection = mergeModelDefaults(
         currentSelection,
         validToolIds,
-        isOffered: (id) => availableTools.any((tool) => tool.id == id),
+        isOffered: usable,
         model: model,
       );
+      ref.read(toolsLeftOffProvider.notifier).set([
+        for (final tool in availableTools)
+          if (tool.needsSignIn &&
+              modelToolIds.contains(tool.id) &&
+              !removed.contains(tool.id))
+            tool,
+      ]);
       if (validToolIds.isEmpty) {
         if (!const ListEquality<Object?>().equals(
           currentSelection,

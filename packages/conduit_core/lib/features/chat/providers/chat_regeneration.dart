@@ -1323,7 +1323,7 @@ Future<void> regenerateMessage(
 
     // Include selected tool ids so provider-native tool calling is triggered
     final selectedToolIds = ref.read(selectedToolIdsProvider);
-    final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
+    final toolIdsForApi = _toolIdsForRequest(ref, selectedToolIds);
     final selectedTerminalId = ref.read(selectedTerminalIdProvider);
     // Include selected filter ids (toggle filters enabled by user)
     final selectedFilterIds = selectedFilterIdsForModel(ref, selectedModel);

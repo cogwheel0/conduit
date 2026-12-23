@@ -505,6 +505,28 @@ abstract final class ConduitMethods {
   /// every chat temporary.
   static const String composerSetTemporary = 'composer.setTemporary';
 
+  /// Asks the server for the sign-in of a tool with `needsSignIn`, and
+  /// answers as `auth.beginWebSignIn` does: `approvalUrl` is the first page
+  /// of the tool's own sign-in site, and `callbackPrefix` the address whose
+  /// navigation the window catches instead of loading it, its query aside.
+  /// The page carries nothing of the account, and needs nothing. One at a
+  /// time: it replaces one still waiting. Refused with `auth.signInFailed`
+  /// (`args.reason`: `notSetUp`, for an administrator; `notFinished`;
+  /// `expired`, when another began meanwhile).
+  static const String composerBeginToolSignIn = 'composer.beginToolSignIn';
+
+  /// Hands over the navigation the window caught, once. Answers the tool
+  /// once the server lists the user as signed in to it. Refused with
+  /// `auth.signInFailed` (`args.reason`: `declined`, `notFinished`, or
+  /// `expired`, when no sign-in waits for this callback) or, when another
+  /// account is in charge than the one it was begun for,
+  /// `auth.sessionExpired`.
+  static const String composerCompleteToolSignIn =
+      'composer.completeToolSignIn';
+
+  /// The window of the sign-in waiting for `callbackPrefix` closed.
+  static const String composerCancelToolSignIn = 'composer.cancelToolSignIn';
+
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.* -- what
   // the composer holds and draws on.
 

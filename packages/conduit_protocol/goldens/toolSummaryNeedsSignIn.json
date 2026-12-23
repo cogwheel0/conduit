@@ -1,0 +1,6 @@
+{
+  "id": "server:mcp:ferry",
+  "name": "Ferry desk",
+  "device": false,
+  "needsSignIn": true
+}

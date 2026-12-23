@@ -5633,5 +5633,8 @@
   "commandNoOutput": "Keine Ausgabe",
   "tailscaleAlwaysNotConnected": "Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden.",
   "tailscaleAlwaysNotInBuild": "Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.",
-  "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht."
+  "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht.",
+  "toolSignInNotSetUp": "Die Anmeldung für dieses Werkzeug ist auf dem Server nicht richtig eingerichtet. Wende dich an einen Administrator.",
+  "toolSignInMessageSentWithout": "Für {tool} musst du dich anmelden, deshalb wurde deine Nachricht ohne dieses Werkzeug gesendet.",
+  "toolSignInEnded": "Deine Anmeldung bei {tool} ist abgelaufen. Schalte es ein, um dich erneut anzumelden."
 }

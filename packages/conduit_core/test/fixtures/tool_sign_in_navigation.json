@@ -1,0 +1,30 @@
+{
+  "about": "Shared cases for what the page of a tool's own sign-in does with a navigation (the core's classifyToolSignInNavigation). callback is the address the tool's sign-in site sends the page to when it is done; signIn is the site's first page, which the server named. callback: cancel the navigation and hand the URL to the core, which checks it. block: cancel it, and the sign-in goes on. allow: load it. Of the addresses on this device only the sign-in site's own origin loads, which the core has checked before it is shown. Every UI that shows the page runs these.",
+  "callback": "https://chat.example/oauth/clients/mcp:ferry/callback",
+  "signIn": "https://login.example/authorize?client_id=x",
+  "cases": [
+    {"case": "the callback as the site sends it", "url": "https://chat.example/oauth/clients/mcp:ferry/callback?code=c&state=s", "expected": "callback"},
+    {"case": "the callback after the user declined", "url": "https://chat.example/oauth/clients/mcp:ferry/callback?error=access_denied&state=s", "expected": "callback"},
+    {"case": "the callback in capitals, with its port", "url": "HTTPS://CHAT.example:443/oauth/clients/mcp:ferry/callback?code=c&state=s", "expected": "callback"},
+    {"case": "the callback over http", "url": "http://chat.example/oauth/clients/mcp:ferry/callback?code=c&state=s", "expected": "allow"},
+    {"case": "the callback of another tool", "url": "https://chat.example/oauth/clients/mcp:lamp/callback?code=c&state=s", "expected": "allow"},
+    {"case": "a longer path", "url": "https://chat.example/oauth/clients/mcp:ferry/callback/x?code=c", "expected": "allow"},
+    {"case": "the callback's path on another host", "url": "https://other.example/oauth/clients/mcp:ferry/callback?code=c", "expected": "allow"},
+    {"case": "the callback inside another address", "url": "https://login.example/next?to=https://chat.example/oauth/clients/mcp:ferry/callback", "expected": "allow"},
+    {"case": "the sign-in site", "url": "https://login.example/authorize?client_id=x", "expected": "allow"},
+    {"case": "another site the sign-in goes through", "url": "https://sso.example/login", "expected": "allow"},
+    {"case": "a sign-in site on a private address", "url": "http://192.168.1.20:9000/login", "expected": "allow"},
+    {"case": "a frame's blank page", "url": "about:blank", "expected": "allow"},
+    {"case": "a file", "url": "file:///etc/hosts", "expected": "block"},
+    {"case": "a data URL", "url": "data:text/html,<p>hi</p>", "expected": "block"},
+    {"case": "a script URL", "url": "javascript:void(0)", "expected": "block"},
+    {"case": "an app's own scheme", "url": "conduit://auth?code=c", "expected": "block"},
+    {"case": "a service on this device", "url": "http://127.0.0.1:11434/", "expected": "block"},
+    {"case": "localhost", "url": "http://localhost:3000/", "expected": "block"},
+    {"case": "a host that is not ASCII", "url": "https://bücher.example/", "expected": "block"},
+    {"case": "a server on this device: its sign-in site here", "callback": "http://127.0.0.1:8150/oauth/clients/mcp:ferry/callback", "signIn": "http://localhost:8157/authorize", "url": "http://localhost:8157/allow", "expected": "allow"},
+    {"case": "a server on this device: the callback", "callback": "http://127.0.0.1:8150/oauth/clients/mcp:ferry/callback", "signIn": "http://localhost:8157/authorize", "url": "http://127.0.0.1:8150/oauth/clients/mcp:ferry/callback?code=c&state=s", "expected": "callback"},
+    {"case": "a server on this device: another service here", "callback": "http://127.0.0.1:8150/oauth/clients/mcp:ferry/callback", "signIn": "http://localhost:8157/authorize", "url": "http://localhost:11434/", "expected": "block"},
+    {"case": "a server on this device: its own pages, which the sign-in never needs", "callback": "http://127.0.0.1:8150/oauth/clients/mcp:ferry/callback", "signIn": "http://localhost:8157/authorize", "url": "http://127.0.0.1:8150/", "expected": "block"}
+  ]
+}

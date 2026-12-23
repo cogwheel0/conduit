@@ -678,6 +678,12 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     name: 'Weather',
     description: 'Current conditions for a city',
   ),
+  'toolSummaryNeedsSignIn': const ToolSummary(
+    id: 'server:mcp:ferry',
+    name: 'Ferry desk',
+    needsSignIn: true,
+  ),
+  'toolSignInStart': const ToolSignInStart(toolId: 'server:mcp:ferry'),
   'toolSummaryDevice': const ToolSummary(
     id: 'server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools',
     name: 'Studio Mac · Garage tools',

@@ -634,6 +634,7 @@ Future<void> durableSend(
       : null;
   admissionApi?.beginSend(assistantMessageId);
   onAssistantPlaceholderCreated?.call(sendHandle);
+  ref.read(toolSignInNoticesProvider.notifier).messageSent(toolIds ?? const <String>[]);
 
   final chatLocks = ref.read(chatLocksProvider);
   final attachmentList = attachments ?? const <String>[];

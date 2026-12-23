@@ -1,5 +1,5 @@
 {
-  "protocolVersion": "wire-fda2ee08353e",
+  "protocolVersion": "wire-387eb9ca42e2",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -921,6 +921,21 @@
       "name": "composer.setTemporary",
       "params": "ComposerTemporary",
       "result": "OkResult"
+    },
+    {
+      "name": "composer.beginToolSignIn",
+      "params": "ToolSignInStart",
+      "result": "WebSignInStarted"
+    },
+    {
+      "name": "composer.completeToolSignIn",
+      "params": "WebSignInCallback",
+      "result": "ToolSummary"
+    },
+    {
+      "name": "composer.cancelToolSignIn",
+      "params": "WebSignInCancel",
+      "result": "CancelledResult"
     },
     {
       "name": "drafts.get",

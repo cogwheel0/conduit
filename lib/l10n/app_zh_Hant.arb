@@ -5633,5 +5633,8 @@
   "commandNoOutput": "無輸出",
   "tailscaleAlwaysNotConnected": "此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。",
   "tailscaleAlwaysNotInBuild": "此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。",
-  "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。"
+  "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。",
+  "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
+  "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。",
+  "toolSignInEnded": "你在 {tool} 的登入已結束。開啟該工具即可重新登入。"
 }

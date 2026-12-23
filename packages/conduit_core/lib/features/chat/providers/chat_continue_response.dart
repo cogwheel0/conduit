@@ -151,7 +151,7 @@ Future<void> continueOpenWebUiAnswer(
   requireOwner();
 
   final selectedToolIds = ref.read(selectedToolIdsProvider) as List<String>;
-  final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
+  final toolIdsForApi = _toolIdsForRequest(ref, selectedToolIds);
   final selectedFilterIds = selectedFilterIdsForModel(ref, model);
   final terminalIdForApi = terminalIdForModelRequest(
     model,

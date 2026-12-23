@@ -113,7 +113,7 @@ Future<void> runQueuedCompletion(
   );
   requireActiveOwner();
 
-  final toolIdsForApi = _extractToolIdsForApi(toolIds);
+  final toolIdsForApi = _toolIdsForRequest(ref, toolIds, chat: false);
   final selectedFilterIds = filterIds;
 
   // Rebuild the conversation history LIVE from the loaded rows (§3.iii).
@@ -526,7 +526,7 @@ Future<void> runHeadlessCompletion(
   );
   requireCurrentOwner();
 
-  final toolIdsForApi = _extractToolIdsForApi(toolIds);
+  final toolIdsForApi = _toolIdsForRequest(ref, toolIds, chat: false);
 
   // Build the request history from the PASSED messages (the target chat's DB
   // rows), never the globally-active chat's provider state.

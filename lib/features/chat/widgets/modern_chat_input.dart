@@ -44,6 +44,7 @@ import 'package:conduit_core/features/chat/providers/knowledge_cache_provider.da
 
 import '../../notes/providers/notes_providers.dart';
 
+import 'package:conduit_core/features/tools/providers/tool_sign_in_notices.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 
 import '../../prompts/providers/prompts_providers.dart';
@@ -4007,6 +4008,17 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     });
     ref.listen<AsyncValue<List<Tool>>>(toolsListProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();
+    });
+    ref.listen<List<String>>(toolSignInNoticesProvider, (_, tools) {
+      if (tools.isEmpty) return;
+      final l10n = AppLocalizations.of(context)!;
+      ref.read(toolSignInNoticesProvider.notifier).clear();
+      AdaptiveSnackBar.show(
+        context,
+        type: AdaptiveSnackBarType.info,
+        duration: const Duration(seconds: 6),
+        message: tools.map(l10n.toolSignInMessageSentWithout).join('\n'),
+      );
     });
     ref.listen<Model?>(selectedModelProvider, (previous, next) {
       _scheduleNativeKeyboardAttachmentSync();

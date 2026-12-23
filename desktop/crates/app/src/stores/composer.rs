@@ -8180,6 +8180,7 @@ mod tests {
                 name: "Calculator".into(),
                 description: None,
                 device: false,
+                needs_sign_in: false,
             }],
             ..Default::default()
         }));
@@ -8353,6 +8354,7 @@ mod tests {
             name: id.to_uppercase(),
             description: None,
             device: false,
+            needs_sign_in: false,
         }
     }
 

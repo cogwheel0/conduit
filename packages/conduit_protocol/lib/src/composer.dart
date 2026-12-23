@@ -16,10 +16,25 @@ abstract class ToolSummary with _$ToolSummary {
     /// One of the user's own devices offers it through Tether, so the menu
     /// lists it under Your Devices.
     @Default(false) bool device,
+
+    /// It wants a sign-in of the user's own, and has none: switching it on
+    /// is `composer.beginToolSignIn`, and it is on once that is done. A turn
+    /// that names it goes out without it.
+    @Default(false) bool needsSignIn,
   }) = _ToolSummary;
 
   factory ToolSummary.fromJson(Map<String, dynamic> json) =>
       _$ToolSummaryFromJson(json);
+}
+
+/// Params for `composer.beginToolSignIn`: the tool ([ToolSummary.id]) to
+/// sign in to.
+@freezed
+abstract class ToolSignInStart with _$ToolSignInStart {
+  const factory ToolSignInStart({required String toolId}) = _ToolSignInStart;
+
+  factory ToolSignInStart.fromJson(Map<String, dynamic> json) =>
+      _$ToolSignInStartFromJson(json);
 }
 
 /// Params for `composer.setTemporary`: the app composer's temporary chat
