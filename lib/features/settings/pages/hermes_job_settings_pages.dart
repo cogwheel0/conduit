@@ -1046,6 +1046,8 @@ class HermesJobSettingsPages extends SettingsPageModule {
   /// shown: quickly while there is a run to watch, slowly otherwise.
   void _syncPolling([List<HermesJob>? jobs]) {
     final shown = _listShown || _shownJobs.isNotEmpty;
+    // The app keeps following the list after these pages are left.
+    _ref.read(hermesJobsProvider.notifier).looking(this, shown);
     final current = jobs ?? _ref.read(hermesJobsProvider).value;
     if (!shown || !_desktop || current == null) {
       _stopPolling();

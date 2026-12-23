@@ -4186,7 +4186,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
       try {
         final jobs = await pending;
         if (inUse() && generation == _generation) {
-          state = AsyncData(jobs);
+          publish(jobs);
           return jobs;
         }
       } catch (_) {
@@ -4301,7 +4301,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>>
   }
 
   Future<void> runNow(String id) async {
-    _stops.started(id);
+    _stops.started(_service, id);
     try {
       await _service.runJob(id);
     } on HermesDashboardRequestWithdrawn {

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
@@ -73,11 +74,14 @@ final class _Lifecycle implements AppLifecyclePort {
   Stream<AppLifecyclePhase> get changes => const Stream.empty();
 }
 
-HermesDesktopApiService _service(_RoutesAdapter adapter) {
+HermesDesktopApiService _service(
+  _RoutesAdapter adapter, {
+  String baseUrl = 'https://hermes.example',
+}) {
   final service = HermesDesktopApiService(
     config: HermesConfig(
       enabled: true,
-      baseUrl: 'https://hermes.example',
+      baseUrl: baseUrl,
       mode: HermesBackendMode.desktopGateway,
       desktopProfile: 'ops',
       desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
@@ -95,6 +99,18 @@ ProviderContainer containerFor(HermesDesktopApiService service) {
   return container;
 }
 
+/// The connection in use, switched by a test.
+final class _InUse extends Notifier<HermesDesktopApiService> {
+  _InUse(this.first);
+
+  final HermesDesktopApiService first;
+
+  @override
+  HermesDesktopApiService build() => first;
+
+  void use(HermesDesktopApiService service) => state = service;
+}
+
 void main() {
   group('a list that could not be read', () {
     const listed = 'GET /api/cron/jobs';
@@ -107,6 +123,8 @@ void main() {
     );
     int asked(_RoutesAdapter adapter) =>
         adapter.requests.where((r) => r.path == '/api/cron/jobs').length;
+    void look(ProviderContainer container, [bool looks = true]) =>
+        container.read(hermesJobsProvider.notifier).looking('page', looks);
 
     void looked(
       String name,
@@ -141,6 +159,7 @@ void main() {
       lifecycle,
     ) {
       container.listen(hermesJobsProvider, (_, _) {});
+      look(container);
       async.elapse(const Duration(seconds: 1));
       final first = asked(adapter);
       async.elapse(const Duration(seconds: 15));
@@ -163,18 +182,18 @@ void main() {
 
     looked('is left alone when nobody looks, and read anew when somebody '
         'does', (async, adapter, container, _) {
-      final looking = container.listen(hermesJobsProvider, (_, _) {});
+      // Followed all along, as a page that was left and a closed drawer do.
+      container.listen(hermesJobsProvider, (_, _) {});
+      look(container);
       async.elapse(const Duration(seconds: 1));
-      looking.close();
+      look(container, false);
       final before = asked(adapter);
       async.elapse(const Duration(minutes: 2));
-      // Nor by a glance that does not follow it, as the Mac's service reads.
-      check(container.read(hermesJobsProvider).isLoading).isFalse();
-      async.elapse(const Duration(seconds: 1));
       check(asked(adapter)).equals(before);
+      check(async.periodicTimerCount).equals(0);
 
       adapter.routes[listed] = read;
-      container.listen(hermesJobsProvider, (_, _) {});
+      look(container);
       async.elapse(const Duration(milliseconds: 100));
       check(container.read(hermesJobsProvider).value).isNotNull();
     });
@@ -187,6 +206,7 @@ void main() {
     ) {
       adapter.routes[listed] = read;
       container.listen(hermesJobsProvider, (_, _) {});
+      look(container);
       async.elapse(const Duration(seconds: 1));
       adapter.routes[listed] = failure;
       container.invalidate(hermesJobsProvider);
@@ -200,6 +220,74 @@ void main() {
       check(container.read(hermesJobsProvider))
         ..has((s) => s.hasError, 'hasError').isFalse()
         ..has((s) => s.value, 'value').isNotNull().isEmpty();
+    });
+  });
+
+  for (final lateFails in [true, false]) {
+    test('a reload that ${lateFails ? 'fails' : 'answers'} after a quiet read '
+        'asked later leaves that one shown', () {
+      fakeAsync((async) {
+        (int, Object?) list(String status) => (
+          200,
+          [
+            {
+              'id': 'job-1',
+              'prompt': 'Water',
+              'schedule': '0 7 * * *',
+              'latest_execution': {'id': 'exec-1', 'status': status},
+            },
+          ],
+        );
+        const jobs = 'GET /api/cron/jobs';
+        final adapter = _RoutesAdapter({jobs: list('running')});
+        final container = containerFor(_service(adapter));
+        container.listen(hermesJobsProvider, (_, _) {});
+        async.elapse(const Duration(seconds: 1));
+
+        if (lateFails) adapter.routes[jobs] = (503, <String, Object?>{});
+        final held = adapter.hold = Completer<void>();
+        container
+          ..invalidate(hermesJobsProvider)
+          ..read(hermesJobsProvider);
+        async.elapse(const Duration(milliseconds: 100));
+        // The reload is the one that is held.
+        check(adapter.hold).isNull();
+        adapter.routes[jobs] = list('completed');
+        List<HermesJob>? quiet;
+        unawaited(
+          container
+              .read(hermesJobsProvider.notifier)
+              .refreshQuietly()
+              .then((jobs) => quiet = jobs),
+        );
+        async.elapse(const Duration(seconds: 1));
+        check(quiet).isNotNull().single.has((j) => j.runInFlight, 'running')
+            .isFalse();
+        held.complete();
+        async.elapse(const Duration(seconds: 1));
+
+        check(container.read(hermesJobsProvider))
+          ..has((s) => s.hasError, 'hasError').isFalse()
+          ..has((s) => s.value!.single.runInFlight, 'running').isFalse();
+      });
+    });
+  }
+
+  test('a quiet read that succeeds ends the asking', () {
+    fakeAsync((async) {
+      final adapter = _RoutesAdapter({
+        'GET /api/cron/jobs': (503, <String, Object?>{}),
+      });
+      final container = containerFor(_service(adapter));
+      container.listen(hermesJobsProvider, (_, _) {});
+      final jobs = container.read(hermesJobsProvider.notifier)
+        ..looking('page', true);
+      async.elapse(const Duration(seconds: 1));
+      check(async.periodicTimerCount).equals(1);
+      adapter.routes['GET /api/cron/jobs'] = (200, <Object>[]);
+      unawaited(jobs.refreshQuietly());
+      async.elapse(const Duration(seconds: 1));
+      check(async.periodicTimerCount).equals(0);
     });
   });
 
@@ -278,5 +366,89 @@ void main() {
         check(cancels()).equals(before + 1);
       });
     }
+  }
+
+  test('a Stop after one for a run nobody named goes by a list just '
+      'read', () async {
+    final adapter = _RoutesAdapter({
+      'GET /api/cron/jobs': (503, <String, Object?>{}),
+      _cancel: (200, {'cancelled': true}),
+    });
+    final jobs = containerFor(_service(adapter)).read(
+      hermesJobsProvider.notifier,
+    );
+    int cancels() =>
+        adapter.requests.where((r) => r.path.endsWith('/cancel')).length;
+    await jobs.stopRun('job-1');
+    check(cancels()).equals(1);
+
+    // The row has learned its run since.
+    await check(jobs.stopRun('job-1', run: 'exec-1'))
+        .throws<HermesJobStopUncheckedException>();
+    check(cancels()).equals(1);
+    adapter.routes['GET /api/cron/jobs'] = (
+      200,
+      [
+        {
+          'id': 'job-1',
+          'prompt': 'Water',
+          'schedule': '0 7 * * *',
+          'latest_execution': {'id': 'exec-1', 'status': 'running'},
+        },
+      ],
+    );
+    check((await jobs.stopRun('job-1', run: 'exec-1')).cancelled).isTrue();
+    check(cancels()).equals(2);
+  });
+
+  // Two gateways may name an agent, and its runs, alike.
+  for (final (name, late) in [
+    ('taken before', false),
+    ('answered after', true),
+  ]) {
+    test("a Stop $name a switch is no Stop of the next connection's", () async {
+      _RoutesAdapter gateway() => _RoutesAdapter({
+        'GET /api/cron/jobs': (503, <String, Object?>{}),
+        _cancel: (200, {'cancelled': true, 'execution_id': 'exec-1'}),
+      });
+      int cancels(_RoutesAdapter adapter) =>
+          adapter.requests.where((r) => r.path.endsWith('/cancel')).length;
+      final (home, shed) = (gateway(), gateway());
+      final onHome = _service(home);
+      final onShed = _service(shed, baseUrl: 'https://shed.example');
+      final inUse = NotifierProvider<_InUse, HermesDesktopApiService>(
+        () => _InUse(onHome),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          hermesApiServiceProvider.overrideWith((ref) => ref.watch(inUse)),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(hermesJobsProvider, (_, _) {});
+      final jobs = container.read(hermesJobsProvider.notifier);
+      await pumpEventQueue();
+
+      final held = late ? home.hold = Completer<void>() : null;
+      final first = jobs.stopRun('job-1');
+      await pumpEventQueue();
+      if (!late) await first;
+      container.read(inUse.notifier).use(onShed);
+      await pumpEventQueue();
+      held?.complete();
+      await first;
+      check(cancels(home)).equals(1);
+
+      // No list names its run yet, so this Stop is sent, as any first one.
+      await jobs.stopRun('job-1');
+      check(cancels(shed)).equals(1);
+
+      // Back on the first, its Stop is known still.
+      container.read(inUse.notifier).use(onHome);
+      await pumpEventQueue();
+      await check(jobs.stopRun('job-1'))
+          .throws<HermesJobStopUncheckedException>();
+      check(cancels(home)).equals(1);
+    });
   }
 }

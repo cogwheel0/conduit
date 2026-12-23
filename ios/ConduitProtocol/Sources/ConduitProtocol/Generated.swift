@@ -23208,10 +23208,10 @@ public struct HermesJobs: Codable, Equatable, Sendable {
   /// The job a save wrote (`hermes.saveJob`): a new job's id, which the
   /// editor saves to from then on.
   public var savedId: String?
-  /// The change this answers was made, but the jobs could not be read
-  /// again after it: read them again. [jobs] are the rows last answered,
-  /// with the run just started or stopped marked; empty, keep the ones
-  /// shown. [savedId] still names what the change wrote.
+  /// The jobs could not be read. [jobs] are the rows last answered, with
+  /// the run just started or stopped marked; empty, keep the ones shown.
+  /// After a change, which was made all the same ([savedId] still names
+  /// what it wrote), read them again; a poll's next one does.
   public var listFailed: Bool
 
   public init(

@@ -95,8 +95,12 @@ final class _Jobs extends HermesJobsController {
   bool unread = false;
 
   @override
-  Future<List<HermesJob>> build() =>
-      reading(() async => unread ? throw Exception('unread') : jobs);
+  Future<List<HermesJob>> build() {
+    builds++;
+    return reading(() async => unread ? throw Exception('unread') : jobs);
+  }
+
+  int builds = 0;
 
   @override
   Future<HermesJobStopResult> stopRun(String id, {String? run}) async {
@@ -853,6 +857,22 @@ void main() {
     await rig.frames();
     check(rig.row(hermesJobsPageId, hermesJobPageId('job-1'))).isNull();
     rig.leave();
+  });
+
+  testWidgets('a list that could not be read is left alone once the pages are '
+      'left, though the app still follows it', (tester) async {
+    final jobs = _Jobs([_job()])..unread = true;
+    final rig = await _pump(tester, jobs, desktop: false);
+    // The settings controller listens for as long as the app runs.
+    rig.container.listen(settingsPageModulesProvider, (_, _) {});
+    await tester.pump(const Duration(seconds: 16));
+    final looked = jobs.builds;
+    check(looked).isGreaterThan(1);
+
+    rig.leave();
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    check(jobs.builds).equals(looked);
   });
 
   testWidgets('an open history that could not be read is read again with the '

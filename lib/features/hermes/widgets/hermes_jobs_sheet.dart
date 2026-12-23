@@ -23,6 +23,8 @@ import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart';
 
+import 'hermes_list_look.dart';
+
 const _nativeJobTogglePrefix = 'hermes-job-toggle:';
 const _nativeJobsSheetId = 'hermes-scheduled-agents';
 const _manageJobsActionId = 'hermes-jobs-manage';
@@ -60,7 +62,7 @@ Future<void> showHermesJobsSheet(BuildContext context) async {
       maxHeight: MediaQuery.sizeOf(context).height * 0.78,
     ),
     padding: EdgeInsets.zero,
-    builder: (_) => const HermesJobsSheet(),
+    builder: (_) => const HermesJobsLook(child: HermesJobsSheet()),
   );
   if (action == _HermesJobsSheetAction.manage && context.mounted) {
     context.pushNamed(RouteNames.hermesJobs);
@@ -84,6 +86,9 @@ Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
   }
   if (!context.mounted) return true;
 
+  final following = loadError == null
+      ? null
+      : followUnreadNativeJobs(container, writable: writable, l10n: l10n);
   final subscription = NativeSheetBridge.instance.events.listen((event) {
     if (event case NativeSheetControlChanged(:final id, :final value)
         when id.startsWith(_nativeJobTogglePrefix) && value is bool) {
@@ -122,9 +127,38 @@ Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
       context.pushNamed(RouteNames.hermesJobs);
     }
   } finally {
+    following?.call();
     await subscription.cancel();
   }
   return true;
+}
+
+/// Puts the jobs in the native sheet, which opened without them, once they can
+/// be read; asks for them meanwhile. Answers what ends it.
+@visibleForTesting
+VoidCallback followUnreadNativeJobs(
+  ProviderContainer container, {
+  required bool writable,
+  required AppLocalizations l10n,
+}) {
+  final list = container.read(hermesJobsProvider.notifier);
+  final sheet = Object();
+  final reads = container.listen(hermesJobsProvider, (_, next) {
+    final jobs = next.value;
+    if (jobs == null || next.hasError || next.isLoading) return;
+    unawaited(
+      NativeSheetBridge.instance.applyDetailPatch(
+        detailId: _nativeJobsSheetId,
+        subtitle: l10n.hermesJobsSheetReview,
+        items: _nativeJobItems(jobs, writable: writable, l10n: l10n),
+      ),
+    );
+  });
+  list.looking(sheet, true);
+  return () {
+    list.looking(sheet, false);
+    reads.close();
+  };
 }
 
 Future<void> _toggleNativeJob(

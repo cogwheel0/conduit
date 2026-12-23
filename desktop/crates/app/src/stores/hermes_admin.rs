@@ -1562,7 +1562,8 @@ impl HermesAdminStore {
                 }
                 s.reads_out.of(ticket.generation).jobs -= 1;
                 match result {
-                    Ok(jobs) => _ = s.answer_jobs(ticket, jobs, cx),
+                    // The next poll reads one that failed again.
+                    Ok(jobs) => _ = s.take_answer(ticket, jobs, cx),
                     Err(e) => {
                         // A failed poll keeps the list, not knowing if a stopped run
                         // goes on; a first read says so.
@@ -1592,6 +1593,21 @@ impl HermesAdminStore {
     pub fn answer_jobs(
         &mut self,
         ticket: Ticket,
+        jobs: HermesJobs,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // Made, but not read after: read anew.
+        let unread = jobs.list_failed;
+        let taken = self.take_answer(ticket, jobs, cx);
+        if taken && unread {
+            self.refresh_jobs(cx);
+        }
+        taken
+    }
+
+    fn take_answer(
+        &mut self,
+        ticket: Ticket,
         mut jobs: HermesJobs,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -1603,13 +1619,10 @@ impl HermesAdminStore {
         if !self.jobs_order.take(ticket.seq) {
             return false;
         }
-        // Made, but not read after: with no rows the ones shown stay. Read anew.
+        // With no rows the ones shown stay.
         let unread = std::mem::take(&mut jobs.list_failed);
         if !unread || !jobs.jobs.is_empty() {
-            self.take_jobs(jobs, cx);
-        }
-        if unread {
-            self.refresh_jobs(cx);
+            self.take_jobs(jobs, !unread, cx);
         }
         true
     }
@@ -1620,7 +1633,8 @@ impl HermesAdminStore {
         self.answer_jobs(ticket, jobs, cx);
     }
 
-    fn take_jobs(&mut self, jobs: HermesJobs, cx: &mut Context<Self>) {
+    /// The jobs, as they were `read` or kept from before a read that failed.
+    fn take_jobs(&mut self, jobs: HermesJobs, read: bool, cx: &mut Context<Self>) {
         // A run that ended has its final title in the history.
         let was_running: HashSet<String> = self
             .jobs
@@ -1633,7 +1647,9 @@ impl HermesAdminStore {
         let again: Vec<String> = jobs
             .jobs
             .iter()
-            .filter(|j| !j.running && was_running.contains(&j.id) || self.runs_unread(&j.id))
+            .filter(|j| {
+                !j.running && was_running.contains(&j.id) || read && self.runs_unread(&j.id)
+            })
             .map(|j| j.id.clone())
             .collect();
         self.jobs = Some(Loaded::Ready(jobs));

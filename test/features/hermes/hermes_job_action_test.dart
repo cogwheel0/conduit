@@ -4,11 +4,17 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/hermes/widgets/hermes_jobs_sheet.dart';
+import 'package:conduit/features/hermes/widgets/hermes_list_look.dart';
+import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
+import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sheet_handle.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -179,6 +185,98 @@ void main() {
     tile.close();
   });
 
+  testWidgets('the list is asked again while the drawer that shows it is '
+      'open, and not while it is closed', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(402, 874);
+    addTearDown(tester.view.reset);
+    final jobs = _UnreadJobsController();
+    final drawer = GlobalKey<ResponsiveDrawerLayoutState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [hermesJobsProvider.overrideWith(() => jobs)],
+        child: MaterialApp(
+          home: ResponsiveDrawerLayout(
+            key: drawer,
+            drawer: HermesJobsLook(
+              child: Consumer(
+                builder: (_, ref, _) {
+                  ref.watch(hermesJobsProvider);
+                  return const SizedBox();
+                },
+              ),
+            ),
+            child: const SizedBox(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 10));
+    check(jobs.builds).equals(1);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    check(jobs.builds).equals(1);
+
+    drawer.currentState!.open();
+    await tester.pumpAndSettle();
+    check(jobs.builds).equals(2);
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump();
+    check(jobs.builds).equals(3);
+
+    drawer.currentState!.close();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    check(jobs.builds).equals(3);
+  });
+
+  testWidgets('the native sheet that opened without the jobs gets them once '
+      'they can be read', (tester) async {
+    NativeSheetBridge.instance.debugIsIOSOverride = true;
+    addTearDown(() => NativeSheetBridge.instance.debugIsIOSOverride = null);
+    const channel = BasicMessageChannel<Object?>(
+      'dev.flutter.pigeon.conduit.NativeSheetHostApi.applyDetailPatch',
+      NativeSheetHostApi.pigeonChannelCodec,
+    );
+    final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+    tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+      channel,
+      (message) async {
+        patches.add(
+          (message! as List<Object?>).single!
+              as PlatformNativeSheetApplyDetailPatchRequest,
+        );
+        return <Object?>[true];
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(channel, null),
+    );
+    final jobs = _UnreadJobsController();
+    final container = ProviderContainer(
+      overrides: [hermesJobsProvider.overrideWith(() => jobs)],
+    );
+    addTearDown(container.dispose);
+    final end = followUnreadNativeJobs(
+      container,
+      writable: true,
+      l10n: AppLocalizationsEn(),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    check(patches).isEmpty();
+
+    jobs.unread = false;
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump(const Duration(milliseconds: 10));
+    check(patches).length.equals(1);
+    check(patches.single.items!.map((item) => item!.title))
+        .contains('Daily summary');
+    end();
+    await tester.pump();
+  });
+
   testWidgets('jobs sheet failure logs never include a raw job id', (
     tester,
   ) async {
@@ -261,19 +359,24 @@ class _PendingJobsController extends HermesJobsController {
 class _UnreadJobsController extends HermesJobsController {
   bool unread = true;
 
+  int builds = 0;
+
   @override
-  Future<List<HermesJob>> build() => reading(
-    () async => unread
-        ? throw Exception('unread')
-        : const [
-            HermesJob(
-              id: 'job-1',
-              name: 'Daily summary',
-              prompt: 'Summarize updates',
-              schedule: '0 9 * * *',
-            ),
-          ],
-  );
+  Future<List<HermesJob>> build() {
+    builds++;
+    return reading(
+      () async => unread
+          ? throw Exception('unread')
+          : const [
+              HermesJob(
+                id: 'job-1',
+                name: 'Daily summary',
+                prompt: 'Summarize updates',
+                schedule: '0 9 * * *',
+              ),
+            ],
+    );
+  }
 }
 
 class _ManyJobsController extends HermesJobsController {

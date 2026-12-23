@@ -49,9 +49,20 @@ fn an_open_history_that_failed_is_read_again_with_the_list(cx: &mut TestAppConte
     daemon.returns::<methods::HermesJobsRuns>(
         serde_json::from_value(json!({"sessions": []})).unwrap(),
     );
-    let held = daemon.hold::<methods::HermesJobsRuns>();
     let asked = || daemon.calls::<methods::HermesJobsRuns>().len();
     let before = asked();
+    // A poll that failed answers with the rows it kept: the gateway is not
+    // there, and the next poll asks again.
+    daemon.returns::<methods::HermesJobs>(HermesJobs {
+        list_failed: true,
+        ..jobs()
+    });
+    store.update(cx, |s, cx| s.refresh_jobs(cx));
+    cx.run_until_parked();
+    assert_eq!(asked(), before, "asked though the list was not read");
+    assert_eq!(daemon.calls::<methods::HermesJobs>().len(), 1);
+
+    let held = daemon.hold::<methods::HermesJobsRuns>();
     for _ in 0..2 {
         store.update(cx, |s, cx| s.adopt_jobs(jobs(), cx));
         cx.run_until_parked();

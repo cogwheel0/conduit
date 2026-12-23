@@ -139,12 +139,12 @@ public struct HermesSchedulesSummary: Equatable, Sendable {
   /// when Always refused them.
   public var refusal: AlwaysRefusal?
 
-  /// For `jobs`, the list last read (nil before one has been), while a read
-  /// is `loading` or after one `failed`: a list read always says what it
-  /// holds.
-  init(jobs: [HermesJobDto]?, loading: Bool, failed: Bool) {
+  /// For `jobs`, the list last read (nil before one has been), or after a
+  /// read `failed`: that is said until one works, also while it is asked
+  /// again. A list read always says what it holds.
+  init(jobs: [HermesJobDto]?, failed: Bool) {
     guard let jobs else {
-      self.init(kind: failed && !loading ? .unavailable : .loading, active: 0, total: 0)
+      self.init(kind: failed ? .unavailable : .loading, active: 0, total: 0)
       return
     }
     if jobs.isEmpty {
@@ -362,7 +362,6 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   /// and the jobs last read.
   private var status: HermesStatus?
   private var jobs: [HermesJobDto]?
-  private var jobsLoading = false
   private var jobsFailed = false
   private var jobsRefusal: AlwaysRefusal?
   /// Bumped as another connection comes into use: a schedules, roster or
@@ -578,24 +577,19 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       republish()
       return
     }
-    jobsLoading = true
     republish()
     do {
       let answer = try await client.call(Methods.HermesJobs.self)
       guard asked == readsOf else { return }
-      if answer.listFailed {
-        jobsFailed = true
-      } else {
-        jobs = answer.jobs
-        jobsFailed = false
-      }
+      // Failed, it still holds the rows last read, where there are any.
+      if !answer.listFailed || !answer.jobs.isEmpty { jobs = answer.jobs }
+      jobsFailed = answer.listFailed
       jobsRefusal = nil
     } catch {
       guard asked == readsOf else { return }
       jobsFailed = true
       jobsRefusal = AlwaysRefusal(error)
     }
-    jobsLoading = false
     republish()
     if jobsFailed { readSchedulesAgainSoon() }
   }
@@ -880,7 +874,6 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     readsOf += 1
     status = nil
     jobs = nil
-    jobsLoading = false
     jobsFailed = false
     jobsRefusal = nil
     roster = nil
@@ -1194,7 +1187,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     var sections = botRows() + roomRows()
     // Above the sessions, as Flutter's tab has it under Bots and Rooms.
     if jobsOffered {
-      var summary = HermesSchedulesSummary(jobs: jobs, loading: jobsLoading, failed: jobsFailed)
+      var summary = HermesSchedulesSummary(jobs: jobs, failed: jobsFailed)
       if summary.kind != .loading { summary.refusal = jobsRefusal }
       sections.append(HermesListSection(kind: .scheduledAgents, rows: [.scheduledAgents(summary)]))
     }

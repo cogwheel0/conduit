@@ -1,4 +1,8 @@
+import 'package:conduit_core/features/hermes/models/hermes_config.dart'
+    show hermesConnectionIdentity;
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
+import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart'
+    show HermesBackendService;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 
 /// How long a Stop waits for the list that says which run is live.
@@ -61,7 +65,7 @@ final class HermesJobStopUncheckedException implements Exception {
 final class HermesJobStops {
   /// Each job's last one, to the run it was for (null when neither the page
   /// nor Hermes named it).
-  final _taken = <String, String?>{};
+  final _taken = <(String, String), String?>{};
 
   /// [stopShownHermesJobRun], which knows a second Stop for one run.
   Future<HermesJobStopResult> stop(
@@ -70,8 +74,13 @@ final class HermesJobStops {
     required String? run,
     required Future<List<HermesJob>?> Function() readJobs,
   }) async {
-    final again = _taken.containsKey(id) && (run == null || run == _taken[id]);
-    final target = run ?? (again ? _taken[id] : null);
+    final job = _job(service, id);
+    final taken = _taken[job];
+    // One taken for a run nobody named may have been for this one.
+    final again =
+        _taken.containsKey(job) &&
+        (run == null || taken == null || run == taken);
+    final target = run ?? taken;
     final result = await stopShownHermesJobRun(
       service,
       id,
@@ -79,11 +88,16 @@ final class HermesJobStops {
       readJobs: readJobs,
       again: again,
     );
-    if (result.cancelled) _taken[id] = result.executionId ?? target;
+    if (result.cancelled) _taken[job] = result.executionId ?? target;
     return result;
   }
 
   /// Job [id] is run anew: a Stop pressed before a list names that run is its
   /// first.
-  void started(String id) => _taken.remove(id);
+  void started(HermesBackendService service, String id) =>
+      _taken.remove(_job(service, id));
+
+  /// Job [id] of [service]'s gateway: another one's may have the same id.
+  static (String, String) _job(HermesBackendService service, String id) =>
+      (hermesConnectionIdentity(service.config), id);
 }
