@@ -90,3 +90,91 @@ fn a_window_that_watched_is_told_of_the_first_column(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(*told.borrow(), ["a1"]);
 }
+
+/// Read Aloud waits for what it reads, not for the other columns: the first
+/// answer is ready once it is over and stored whole.
+#[gpui_kit::test]
+fn the_first_answer_is_ready_while_the_other_streams(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat(
+        "c1",
+        vec![
+            message("u1", "user", "hi"),
+            message("a1", "assistant", "Tide"),
+        ],
+    ));
+    let (store, _) = open(&daemon, "c1", cx);
+    store.update(cx, |s, cx| s.on_event(&turn_started("a1", &["b1"]), cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.answer_readiness("a1", "Tide"), AnswerReadiness::Waiting);
+    });
+    store.update(cx, |s, cx| s.on_event(&completed_turn("a1"), cx));
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.answer_readiness("a1", "Tide"), AnswerReadiness::Ready);
+        // A stored copy short of it is still to be fetched whole.
+        assert_eq!(
+            s.answer_readiness("a1", "Tide at six"),
+            AnswerReadiness::Waiting
+        );
+        assert_eq!(s.answer_readiness("b1", ""), AnswerReadiness::Waiting);
+    });
+}
+
+/// Told as over, then written on: its words show again, and its own end
+/// closes it again.
+#[gpui_kit::test]
+fn a_first_column_written_on_after_its_end_streams_again(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
+    let (store, _) = open(&daemon, "c1", cx);
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a1", &["b1"]), cx);
+        s.on_event(&completed_turn("a1"), cx);
+        s.on_event(&wrote("a1", "Tide, and"), cx);
+    });
+    store.read_with(cx, |s, _| {
+        let live = s.live.as_ref().expect("the first column");
+        assert_eq!(live.text, "Tide, and");
+        assert!(live.streaming());
+    });
+    store.update(cx, |s, cx| s.on_event(&completed_turn("a1"), cx));
+    store.read_with(cx, |s, _| {
+        assert!(!s.live.as_ref().expect("the first column").streaming());
+    });
+}
+
+/// The words a failed column ended with, though fewer had come here.
+#[gpui_kit::test]
+fn a_failed_column_shows_all_it_had_written(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ChatsGet>(chat("c1", vec![message("u1", "user", "hi")]));
+    let (store, _) = open(&daemon, "c1", cx);
+    store.update(cx, |s, cx| {
+        s.on_event(&turn_started("a1", &["b1", "d1"]), cx);
+        for id in ["a1", "b1"] {
+            s.on_event(&wrote(id, "Tide"), cx);
+            let mut failed = turn_failed(id, "out of reach");
+            if let Event::TurnFailed(e) = &mut failed {
+                e.partial_text = "Tide at six".into();
+            }
+            s.on_event(&failed, cx);
+        }
+        assert_eq!(
+            s.live.as_ref().expect("the first column").text,
+            "Tide at six"
+        );
+        assert_eq!(s.companions[0].text, "Tide at six");
+    });
+}
+
+fn wrote(id: &str, text: &str) -> Event {
+    Event::TurnDelta(TurnDelta {
+        chat_id: "c1".into(),
+        message_id: id.into(),
+        text: text.into(),
+        reasoning: None,
+        append: None,
+    })
+}

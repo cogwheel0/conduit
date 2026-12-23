@@ -9,22 +9,59 @@ typedef _Told = ({_Ended end, Object from});
 /// windows were told last is kept ([_Turn.told]), so it is told once, and
 /// again when its text or error has changed since.
 extension _TurnColumns on TurnsService {
-  /// Whether [answer] still waits for a tool: a call of its has no result
-  /// (one to approve, or approved and running). Answered, the same message is
-  /// written on, so it is not over, though nothing is being written.
+  /// Whether [turn]'s answer [id] is over, by its message as it is now
+  /// ([answer]): asked here for every column, whoever asks. Nothing writes
+  /// it, its send has settled, and no tool call of its is open; stopped here,
+  /// it is over whatever its calls say. A single answer's open call ends its
+  /// turn: answered, it goes on as a turn of its own.
+  bool _isOver(_Turn turn, String id, ChatMessage answer) =>
+      !answer.isStreaming &&
+      // An Open WebUI answer is finished once the send that started it has
+      // settled too; before that its placeholder can still be swapped for
+      // the stored row while the request goes out.
+      (turn.clientOwned || (turn.pending?.sendSettled ?? true)) &&
+      (turn.companions.isEmpty ||
+          turn.stopped ||
+          turn.stoppedAnswers.contains(id) ||
+          !_awaitsTool(answer));
+
+  /// Whether a tool call of [answer] is open: to approve, or approved and
+  /// running, by the statuses Open WebUI goes by (a stop leaves `rejected` or
+  /// `incomplete`). Answered, the same message is written on, so it is not
+  /// over, though nothing is being written.
   static bool _awaitsTool(ChatMessage answer) {
     final output = answer.output ?? const <Map<String, dynamic>>[];
-    Iterable<Object?> ids(String type) => output
-        .where((item) => item['type'] == type)
-        .map((item) => item['call_id'] ?? item['id']);
-    final done = ids('function_call_output').toSet();
-    return ids('function_call').any((id) => !done.contains(id));
+    final results = {
+      for (final item in output)
+        if (item['type'] == 'function_call_output') item['call_id'],
+    };
+    return output.any(
+      (item) =>
+          item['type'] == 'function_call' &&
+          const {
+            'pending',
+            'queued',
+            'requires_approval',
+          }.contains(item['status']) &&
+          !results.contains(item['call_id'] ?? item['id']),
+    );
+  }
+
+  /// Whether the answer [id] of [session]'s running turn waits for a tool,
+  /// with nothing being written.
+  bool _columnAwaitsTool(_ChatSession session, String id) {
+    final turn = session.turn;
+    if (turn == null || turn.finished || !turn.answers.contains(id)) {
+      return false;
+    }
+    final answer = TurnsService._answerOf(session, turn, id);
+    return answer != null && !answer.isStreaming && _awaitsTool(answer);
   }
 
   /// The first column is over while others run on: it says so as each of them
   /// will, and `turn.finished` still waits for the last.
   void _endOwnColumn(_ChatSession session, _Turn turn, ChatMessage answer) {
-    if (turn.finished || turn.expiring || _awaitsTool(answer)) return;
+    if (turn.finished || turn.expiring) return;
     final before = turn.told;
     final told = _ownEnd(session, turn, answer);
     turn.told = told;
@@ -48,6 +85,7 @@ extension _TurnColumns on TurnsService {
       answer?.content,
       error,
       failed,
+      '${TurnsService._usageOf(answer?.usage)}',
       answer == null ? null : messageBlockInputsHash(answer),
     );
     if (told != null && told.from == from) return told;

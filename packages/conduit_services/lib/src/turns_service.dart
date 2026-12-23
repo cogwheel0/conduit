@@ -962,6 +962,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
           _events.emitTo(sessionId, ConduitEventSpecs.turnFinished, finished);
         }
       }
+      // Missed with the turn: the ends of a comparison's other answers. The
+      // first one's comes last: a window with no columns shows the last it
+      // hears.
+      final turn = _sessionOf(chatId)?.turn;
+      if (turn != null && identical(turn.told?.end, ended)) {
+        for (final companion in turn.companions.values) {
+          _emitEndTo(sessionId, chatId, wants, companion.end);
+        }
+      }
       if (ended.blocks case final blocks?
           when wants(ConduitEvents.turnBlocks)) {
         _events.emitTo(
@@ -3035,7 +3044,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session.scope.isDisposed) return false;
       rethrow;
     }
+    // Waiting on a tool, it writes nothing the core could stop.
+    final waited = _columnAwaitsTool(session, messageId);
+    if (outcome == ComparisonAnswerStop.stopped || waited) {
+      session.turn?.stoppedAnswers.add(messageId);
+    }
     if (!session.scope.isDisposed) _project(session);
+    if (waited) return true;
     return switch (outcome) {
       ComparisonAnswerStop.stopped => true,
       ComparisonAnswerStop.ignored => false,
@@ -3866,10 +3881,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     } else {
       _hostApprovals(session, turn, answer);
     }
-    // An Open WebUI answer is finished once the send that started it has
-    // settled too; before that its placeholder can still be swapped for
-    // the stored row while the request goes out.
-    final settled = turn.clientOwned || (turn.pending?.sendSettled ?? true);
     // A comparison's other answers, each ending on its own.
     for (final entry in turn.companions.entries) {
       final companion = entry.value;
@@ -3893,12 +3904,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
         companion.blockInputs = inputs;
         companion.blocksDirty = true;
       }
-      if (!other.isStreaming && settled) {
+      if (_isOver(turn, entry.key, other)) {
         _finishCompanion(session, turn, entry.key, other);
       }
     }
     final companionsDone = turn.companions.values.every((c) => c.finished);
-    if (answer.isStreaming || !settled) return;
+    if (!_isOver(turn, turn.messageId, answer)) return;
     if (companionsDone) {
       _finish(session, turn, answer);
     } else {
@@ -4200,6 +4211,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         messageId: turn.messageId,
         model: turn.model,
         companionIds: turn.companions.keys.toList(growable: false),
+        // Over before anybody was told of the turn: no window waited for it.
+        over: [
+          for (final column in [answer, ...companions])
+            if (_isOver(turn, column.id, column)) column.id,
+        ],
       ),
       scope: chatId,
     );
@@ -5180,7 +5196,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final running = session.turn;
       if (running != null &&
           !running.finished &&
-          running.messageId == pending.messageId) {
+          running.answers.contains(pending.messageId)) {
         // A coding agent waits on its card inside the turn still running:
         // the server hands that turn the answer and it goes on, so nothing
         // new is started and the busy check does not apply.
@@ -7135,6 +7151,9 @@ final class _Turn {
   bool announced = false;
   bool finished = false;
   bool stopped = false;
+
+  /// Its answers stopped on their own ([TurnsService.stopAnswer]).
+  final Set<String> stoppedAnswers = <String>{};
 
   /// What the windows were told last of its own answer's end, with the turn
   /// or before it ([_TurnColumns]). Dropped when it is written again.

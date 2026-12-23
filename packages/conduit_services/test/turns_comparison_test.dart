@@ -151,7 +151,7 @@ void main() {
       ChatMessage Function(int slot) answer,
     })
   >
-  comparing({bool followed = true}) async {
+  comparing({bool followed = true, bool onDevice = false}) async {
     final dir = Directory.systemTemp.createTempSync('comparison');
     addTearDown(() => dir.delete(recursive: true));
     final runtime = await startTestCore(dir);
@@ -187,6 +187,8 @@ void main() {
             createdAt: now,
             updatedAt: now,
             messages: [question],
+            // The core lets go of an account's chat with nobody signed in.
+            metadata: {if (onDevice) 'backend': 'direct'},
           ),
         );
     if (followed) subscribeWindow(events, turns, 'window', ['wood']);
@@ -237,23 +239,34 @@ void main() {
         'status': 'queued',
         'approved': true,
       };
-      final resumed = c.answer(0).copyWith(
-        isStreaming: streams,
-        output: [approved],
-      );
+      final resumed = c
+          .answer(0)
+          .copyWith(isStreaming: streams, output: [approved]);
       c.show(resumed, c.answer(1));
       expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), isEmpty);
+      // The other one ending does not end the turn under it.
+      c.show(resumed, c.answer(1).copyWith(isStreaming: false));
+      expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), [
+        'slot-1',
+      ]);
+      expect(c.turns.isRunning('wood'), isTrue);
+
       final whole = resumed.copyWith(
         isStreaming: false,
         content: 'Part, and the shelf is dusted.',
+        output: [
+          approved,
+          const <String, dynamic>{
+            'type': 'function_call_output',
+            'call_id': 'call-dust',
+          },
+        ],
       );
-      c.show(whole, c.answer(1));
       c.show(whole, c.answer(1).copyWith(isStreaming: false));
-
-      expect(
-        told(c.heard, ConduitEvents.turnCompleted, 'messageId'),
-        ['slot-1', 'slot-0'],
-      );
+      expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), [
+        'slot-1',
+        'slot-0',
+      ]);
       expect(
         told(c.heard, ConduitEvents.turnCompleted, 'text').last,
         'Part, and the shelf is dusted.',
@@ -261,6 +274,101 @@ void main() {
       expect(c.turns.isRunning('wood'), isFalse);
     });
   }
+
+  const open = <String, dynamic>{
+    'type': 'function_call',
+    'call_id': 'call-dust',
+    'name': 'dust_shelf',
+    'arguments': '{}',
+    'status': 'requires_approval',
+  };
+
+  test(
+    'any column that waits on a tool keeps the turn, and Stop ends it',
+    () async {
+      final c = await comparing(onDevice: true);
+      c.show(
+        c.answer(0).copyWith(isStreaming: false),
+        c.answer(1).copyWith(isStreaming: false, output: [open]),
+      );
+      expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), [
+        'slot-0',
+      ]);
+      expect(told(c.heard, ConduitEvents.turnFinished, 'messageId'), isEmpty);
+      await c.turns.stop('wood');
+      expect(told(c.heard, ConduitEvents.turnFinished, 'messageId'), [
+        'slot-0',
+      ]);
+      expect(c.turns.isRunning('wood'), isFalse);
+    },
+  );
+
+  test('Stop on a column that waits on a tool ends that column', () async {
+    final c = await comparing(onDevice: true);
+    c.show(
+      c.answer(0),
+      c.answer(1).copyWith(isStreaming: false, output: [open]),
+    );
+    expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), isEmpty);
+    expect(await c.turns.stopAnswer('wood', 'slot-1'), isTrue);
+    expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), ['slot-1']);
+    expect(c.turns.isRunning('wood'), isTrue);
+  });
+
+  // What Open WebUI's own stop leaves, with no result beside it.
+  for (final status in ['rejected', 'incomplete']) {
+    test('a column whose tool call was left $status is over', () async {
+      final c = await comparing();
+      c.show(
+        c
+            .answer(0)
+            .copyWith(
+              isStreaming: false,
+              output: [
+                {...open, 'status': status},
+              ],
+            ),
+        c.answer(1),
+      );
+      expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), [
+        'slot-0',
+      ]);
+    });
+  }
+
+  test(
+    'a first column\'s token counts that come after its end are told',
+    () async {
+      final c = await comparing();
+      final over = c.answer(0).copyWith(isStreaming: false);
+      c.show(over, c.answer(1));
+      c.show(over.copyWith(usage: {'total_tokens': 7}), c.answer(1));
+      // Read again with the same counts: nothing new.
+      c.show(over.copyWith(usage: {'total_tokens': 7}), c.answer(1));
+      expect(told(c.heard, ConduitEvents.turnCompleted, 'usage'), [
+        null,
+        {'total_tokens': 7},
+      ]);
+    },
+  );
+
+  test(
+    'a window that comes after a comparison hears how each column ended',
+    () async {
+      final c = await comparing();
+      c.show(
+        c.answer(0).copyWith(isStreaming: false, content: 'Tree 0'),
+        c.answer(1).copyWith(isStreaming: false, content: 'Tree 1'),
+      );
+      expect(c.turns.isRunning('wood'), isFalse);
+      final late = <EventEnvelope>[];
+      c.follow('late', late.add);
+      expect(told(late, ConduitEvents.turnCompleted, 'text'), [
+        'Tree 1',
+        'Tree 0',
+      ]);
+    },
+  );
 
   test('a first column whose text or error comes after its end is told again, '
       'and the turn ends by its message', () async {
@@ -312,6 +420,10 @@ void main() {
     );
     c.follow('window', (_) {});
     expect(told(c.heard, ConduitEvents.turnCompleted, 'messageId'), ['slot-0']);
+    // It did not wait for that one, and is told so with the start.
+    expect(told(c.heard, ConduitEvents.turnStarted, 'over'), [
+      ['slot-0'],
+    ]);
   });
 
   test('an account change tells the end of every column still being written, '
