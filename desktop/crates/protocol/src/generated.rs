@@ -6176,6 +6176,7 @@ pub struct ChatShare {
 #[serde(rename_all = "camelCase")]
 pub struct ChatSummary {
     pub id: String,
+    /// Empty while the chat has no name; a UI then says "New Chat".
     pub title: String,
     pub updated_at_ms: i64,
     #[serde(default)]
@@ -7188,6 +7189,7 @@ fn default_chat_search_query_limit() -> i64 {
 #[serde(rename_all = "camelCase")]
 pub struct ChatSearchHit {
     pub chat_id: String,
+    /// As `ChatSummary.title`.
     pub title: String,
     /// The matching text with the query in context, as the database's
     /// full-text index produced it -- not re-derived in the UI, which would
@@ -13689,6 +13691,7 @@ fn default_intent_chats_query_limit() -> i64 {
 #[serde(rename_all = "camelCase")]
 pub struct IntentChat {
     pub id: String,
+    /// Empty while the chat has no name.
     pub title: String,
     #[serde(default)]
     pub updated_at_ms: i64,
@@ -15839,7 +15842,7 @@ pub struct AnswerNotice {
     /// The answer's message id, when the server names it.
     #[serde(default)]
     pub message_id: String,
-    /// The chat's title as the server sent it; may be empty.
+    /// The chat's title as the server sent it; empty while it has no name.
     #[serde(default)]
     pub title: String,
 }
@@ -18741,6 +18744,7 @@ pub struct SharedLinkChatDto {
 #[serde(rename_all = "camelCase")]
 pub struct SharedChatDto {
     pub chat_id: String,
+    /// As `ChatSummary.title`.
     #[serde(default)]
     pub title: String,
     /// The link to copy, as `ChatShare.url` builds it; null when the server

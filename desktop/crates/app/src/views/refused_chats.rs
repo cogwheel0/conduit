@@ -104,7 +104,7 @@ fn words(refused: &[ChatChangeRefused], l10n: &L10n) -> Option<String> {
 fn short(title: &str, l10n: &L10n) -> String {
     let whole = title.trim();
     if whole.is_empty() {
-        return l10n.untitled();
+        return l10n.new_chat();
     }
     if whole.graphemes(true).count() <= TITLE_LENGTH {
         return whole.to_string();
@@ -133,7 +133,7 @@ mod tests {
                 let f = case.take(&["refused", "says", "title"]);
                 let refused: Vec<ChatChangeRefused> =
                     serde_json::from_value(f["refused"].clone()).unwrap();
-                let title = str_at(f, "title").map_or_else(|| l10n.untitled(), str::to_string);
+                let title = str_at(f, "title").map_or_else(|| l10n.new_chat(), str::to_string);
                 let expected = match str_at(f, "says").unwrap() {
                     "chatChangeRefused" => l10n.chat_change_refused(&title),
                     "chatMoveRefused" => l10n.chat_move_refused(&title),

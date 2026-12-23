@@ -41,7 +41,7 @@ const _uuid = Uuid();
 
 Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
   final id = (chatData['id'] ?? '').toString();
-  final title = _stringOr(chatData['title'], 'Chat');
+  final title = _stringOr(chatData['title'], '');
 
   final updatedAtRaw = chatData['updated_at'] ?? chatData['updatedAt'];
   final createdAtRaw = chatData['created_at'] ?? chatData['createdAt'];
@@ -91,7 +91,7 @@ Map<String, dynamic> parseConversationSummary(Map<String, dynamic> chatData) {
 
 Map<String, dynamic> parseFullConversation(Map<String, dynamic> chatData) {
   final id = (chatData['id'] ?? '').toString();
-  final title = _stringOr(chatData['title'], 'Chat');
+  final title = _stringOr(chatData['title'], '');
 
   final updatedAt = _parseTimestamp(
     chatData['updated_at'] ?? chatData['updatedAt'],

@@ -24,6 +24,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_st
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart'
     show DirectModelSource, directBindingOf;
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -59,13 +60,13 @@ enum TemporaryChatSaveOutcome {
 /// The saved chat's title: the first user message, cut at 50 characters,
 /// or "New Chat" for an empty one.
 String temporaryChatTitle(List<ChatMessage> messages) {
-  if (messages.isEmpty) return 'New Chat';
+  if (messages.isEmpty) return kNewChatTitle;
   final first = messages.firstWhere(
     (message) => message.role == 'user',
     orElse: () => messages.first,
   );
   final content = first.content;
-  if (content.isEmpty) return 'New Chat';
+  if (content.isEmpty) return kNewChatTitle;
   return content.length > 50 ? '${content.substring(0, 50)}...' : content;
 }
 

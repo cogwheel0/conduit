@@ -317,6 +317,58 @@ void main() {
     expect(found.hits.map((hit) => hit.deletable), [true, false, false, true]);
   });
 
+  test('a chat still called New Chat has no title of its own, and its hit '
+      'does not repeat the stored one', () async {
+    final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    addTearDown(
+      () => driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned,
+    );
+    final db = AppDatabase(NativeDatabase.memory());
+    final deviceDb = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    addTearDown(deviceDb.close);
+    await db.buildFtsIfNeeded();
+    await db.chatsDao.upsertServerChat(rows: _rows('New Chat', 'the harbour'));
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        hermesOnlyModeProvider.overrideWithValue(false),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        appDatabaseProvider.overrideWithValue(db),
+        directLocalDatabaseProvider.overrideWithValue(deviceDb),
+        apiServiceProvider.overrideWithValue(
+          _SearchApi(FakeOpenWebUiServer())..offline = true,
+        ),
+        syncEngineProvider.overrideWith(_Engine.new),
+        conversationsProvider.overrideWith(
+          () => _Conversations([
+            Conversation(
+              id: 'New Chat',
+              title: 'New Chat',
+              createdAt: DateTime.utc(2026, 11),
+              updatedAt: DateTime.utc(2026, 11),
+            ),
+          ]),
+        ),
+        currentUserProvider2.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(conversationsProvider.future);
+    Future<ChatSearchHit> hit(String query) async => (await ChatsService(
+      container,
+    ).search(ChatSearchQuery(query: query))).hits.single;
+
+    // By its stored title, as before.
+    final byTitle = await hit('new');
+    expect((byTitle.title, byTitle.summary?.title), ('', ''));
+    expect(byTitle.snippet, isNull);
+    expect((await hit('harbour')).snippet, contains('\u2068harbour\u2069'));
+  });
+
   group('an answer from this device', () {
     late AppDatabase deviceDb;
     late _SearchApi api;

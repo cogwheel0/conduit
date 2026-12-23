@@ -19,6 +19,8 @@ part 'chats.g.dart';
 abstract class ChatSummary with _$ChatSummary {
   const factory ChatSummary({
     required String id,
+
+    /// Empty while the chat has no name; a UI then says "New Chat".
     required String title,
     required int updatedAtMs,
     @Default(false) bool pinned,
@@ -985,6 +987,8 @@ abstract class ChatSearchQuery with _$ChatSearchQuery {
 abstract class ChatSearchHit with _$ChatSearchHit {
   const factory ChatSearchHit({
     required String chatId,
+
+    /// As [ChatSummary.title].
     required String title,
 
     /// The matching text with the query in context, as the database's

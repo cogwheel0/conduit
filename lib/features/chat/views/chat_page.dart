@@ -37,6 +37,7 @@ import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
+import 'package:conduit_core/models/chat_title.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
@@ -196,6 +197,7 @@ import '../../../shared/widgets/server_version_warning_card.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/markdown/markdown_loading_skeleton.dart';
+import '../../../shared/utils/chat_title_text.dart';
 import '../../../shared/utils/conversation_context_menu.dart';
 import '../../../shared/utils/ui_utils.dart';
 
@@ -5331,7 +5333,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required HermesBotChatPresentation? hermesBot,
   }) {
     final theme = context.conduitTheme;
-    final title = activeConversation?.title.trim();
     // Which answer reads and how, not each word it reaches.
     final speech = ref.watch(
       textToSpeechControllerProvider.select(
@@ -5345,7 +5346,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     return NativeChatFacts(
       chatId: activeConversation?.id,
-      title: title == null || title.isEmpty ? null : title,
+      title: chatHeaderTitle(activeConversation?.title),
       model: modelLabel,
       showsModel: shouldShowChatModelDropdown(
         selectedModel: selectedModel,
@@ -5632,7 +5633,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final activeConversation = ref.watch(activeConversationProvider);
     // A shared chat is asked nothing: its title stands in the picker's place.
     final sharedLink = isSharedLinkChatId(activeConversation?.id);
-    if (sharedLink) modelLabel = activeConversation!.title;
+    if (sharedLink) {
+      modelLabel = chatTitleText(
+        AppLocalizations.of(context)!,
+        activeConversation!.title,
+      );
+    }
     final isTemporary = openChatIsTemporary(ref.watch);
     final hasMessages = ref.watch(hasChatMessagesProvider);
     final hasSettledConversation = chatConversationSettled(
@@ -6395,11 +6401,8 @@ String? chatComposerPlaceholder(
 /// or `null` while the chat has no real title yet.
 @visibleForTesting
 String? chatHeaderTitle(String? title) {
-  final trimmed = title?.trim();
-  if (trimmed == null || trimmed.isEmpty) return null;
-  // The placeholder a chat carries until the server names it.
-  if (trimmed.toLowerCase() == 'new chat') return null;
-  return trimmed;
+  if (title == null || isPlaceholderChatTitle(title)) return null;
+  return title.trim();
 }
 
 /// Whether the header should name the chat: once the first message has

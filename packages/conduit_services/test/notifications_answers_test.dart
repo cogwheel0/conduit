@@ -116,6 +116,7 @@ void main() {
     String messageId, {
     bool done = true,
     String content = 'High tide at six.',
+    String title = 'Tide tables',
   }) => <String, dynamic>{
     'chat_id': chatId,
     'message_id': messageId,
@@ -124,7 +125,7 @@ void main() {
       'data': <String, dynamic>{
         'done': done,
         'content': content,
-        'title': 'Tide tables',
+        'title': title,
       },
     },
   };
@@ -146,6 +147,14 @@ void main() {
       socket.chat(frame('tides', 'reply-1'));
       grace(async);
       expectOneNotice(answered());
+    });
+  });
+
+  test('an answer in a chat still called New Chat gives no title', () {
+    fakeAsync((async) {
+      socket.chat(frame('tides', 'reply-1', title: 'New Chat'));
+      grace(async);
+      expect(answered().single.title, '');
     });
   });
 

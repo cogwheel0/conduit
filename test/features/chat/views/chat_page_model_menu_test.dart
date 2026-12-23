@@ -27,6 +27,7 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/shared_link_chat.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
@@ -374,6 +375,27 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  testWidgets('a shared chat without a title is New Chat, where another has its '
+      'title', (tester) async {
+    for (final (title, shown) in [
+      ('', 'New Chat'),
+      ('Tide tables', 'Tide tables'),
+    ]) {
+      await pumpChat(
+        tester,
+        pinned: const [],
+        active: Conversation(
+          id: '${kSharedLinkChatIdPrefix}tides',
+          title: title,
+          createdAt: DateTime(2026, 11),
+          updatedAt: DateTime(2026, 11),
+        ),
+      );
+      expect(find.text(shown), findsOneWidget);
+      await closeChat(tester);
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets("a LibreChat chat with none of LibreChat's models says so", (
     tester,

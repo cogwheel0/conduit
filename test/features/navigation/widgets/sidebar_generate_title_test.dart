@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit/features/navigation/widgets/sidebar_page.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
@@ -453,6 +454,44 @@ void main() {
     await renaming;
 
     expect(await db.outboxDao.completionNamed('server', 'a1'), isTrue);
+  });
+
+  testWidgets('a chat still called New Chat is listed in the app\'s language, '
+      'and Rename starts empty', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('de')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final german = lookupAppLocalizations(const Locale('de'));
+    final server = chat('server').copyWith(title: 'New Chat');
+    final api = _TitlingApi();
+    await tester.pumpWidget(
+      sidebarTestBuildHarness(
+        controllers: SidebarTestSidebarHarnessControllers(),
+        conversations: [server],
+        apiService: api,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tile = find.byKey(
+      ValueKey<String>('drawer-chat-${conversationScopedId(server)}'),
+    );
+    expect(
+      find.descendant(of: tile, matching: find.text('Neuer Chat')),
+      findsOneWidget,
+    );
+    expect(find.text('New Chat'), findsNothing);
+
+    final rename = menuOf(
+      tester,
+      server,
+    ).actions.singleWhere((action) => action.label == german.rename);
+    final renaming = rename.onSelected();
+    await tester.pumpAndSettle();
+    final field = tester.widget<EditableText>(find.byType(EditableText));
+    expect(field.controller.text, isEmpty);
+    await tester.tap(find.text(german.save));
+    await tester.pumpAndSettle();
+    await renaming;
+    expect(api.savedTitles, isEmpty);
   });
 
   for (final refused in [false, true]) {

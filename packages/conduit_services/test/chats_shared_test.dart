@@ -204,6 +204,16 @@ void main() {
     expect(list.chats.last.url, isNull);
   });
 
+  test('a chat still called New Chat has no title of its own', () async {
+    final api = _SharedApi([
+      [
+        {..._row(1), 'title': 'New Chat'},
+      ],
+    ]);
+    final list = await ChatsService(containerFor(api)).sharedChats();
+    expect(list.chats.single.title, '');
+  });
+
   test('every link is listed, however many pages they take', () async {
     final api = _SharedApi(<List<Map<String, dynamic>>>[
       for (var p = 0; p < 51; p++)

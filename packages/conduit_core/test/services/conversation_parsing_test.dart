@@ -24,12 +24,6 @@ void main() {
         check(result['title']).equals('My Chat');
       });
 
-      test('defaults title to Chat when missing', () {
-        final result = parseConversationSummary({'id': 'x'});
-
-        check(result['title']).equals('Chat');
-      });
-
       test('defaults id to empty string when missing', () {
         final result = parseConversationSummary({});
 
@@ -2176,7 +2170,7 @@ void main() {
         final result = parseFullConversation({});
 
         check(result['id']).equals('');
-        check(result['title']).equals('Chat');
+        check(result['title']).equals('');
         check((result['messages'] as List<Map<String, dynamic>>)).isEmpty();
       });
     });
