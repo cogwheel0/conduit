@@ -40,6 +40,7 @@ import 'package:conduit_core/models/server_about_info.dart';
 import 'package:conduit_core/models/server_memory.dart';
 
 import '../network/image_header_utils.dart';
+import '../utils/current_localizations.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/user_display_name.dart';
@@ -395,12 +396,10 @@ class NativeSheetHydrationService {
     });
     _ref.onDispose(sheetEvents.cancel);
     _ref.onDispose(() => _socketHealthUpdates?.cancel());
-    // The native sheet keeps the rows it was handed, so a language chosen
-    // inside it left every label in the old language until the sheet was
-    // reopened. Hand it rows built in the new language: the root, where the
-    // language is picked, and Appearance when it was opened.
-    _ref.listen<Locale?>(appLocaleProvider, (previous, next) {
-      if (previous == next) return;
+    // The native sheet keeps the rows it was handed. When the language
+    // changes, picked inside it or by the device, hand it rows built in the
+    // new one: the root, where it is picked, and Appearance when it was opened.
+    listenToAppLanguage(_ref, () {
       if (!_appearanceDetailPresented && _profileRoot == null) return;
       unawaited(_rehydrateAfterLocaleChange());
     });

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:conduit/features/push/push_host_bindings.dart';
@@ -8,6 +9,11 @@ import 'package:conduit/shared/theme/theme_providers.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show optimizedStorageServiceProvider;
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -64,6 +70,48 @@ void main() {
     await pumpEventQueue();
 
     expect(reads, 1);
+    expect(
+      container.read(pushLocalizedStringsProvider),
+      pushDisplayStrings(lookupAppLocalizations(const Locale('fr'))),
+    );
+  });
+
+  test('push strings follow a language just chosen, before the choice is on '
+      'the device', () async {
+    // What the device still holds while the write is under way.
+    final preferences = InMemoryKeyValueStore({
+      PreferenceKeys.localeCode: 'de',
+    });
+    PreferencesStore.debugOverride(preferences);
+    addTearDown(PreferencesStore.debugReset);
+    final storage = _HeldLocaleStorage();
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        systemLanguageTagsProvider.overrideWithValue(const ['en']),
+        pushLocalizedStringsProvider.overrideWith(currentPushDisplayStrings),
+      ],
+    );
+    addTearDown(container.dispose);
+    Map<String, String> strings(String language) =>
+        pushDisplayStrings(lookupAppLocalizations(Locale(language)));
+    container.listen(pushLocalizedStringsProvider, (_, _) {});
+    expect(container.read(pushLocalizedStringsProvider), strings('de'));
+
+    for (final (chosen, expected) in [
+      (const Locale('fr'), 'fr'),
+      (null, 'en'),
+    ]) {
+      final writing = container
+          .read(appLocaleProvider.notifier)
+          .setLocale(chosen);
+      await pumpEventQueue();
+
+      expect(container.read(pushLocalizedStringsProvider), strings(expected));
+      expect(preferences.getString(PreferenceKeys.localeCode), 'de');
+      storage.release();
+      await writing;
+    }
   });
 
   group('MobilePushPlatform', () {
@@ -152,6 +200,24 @@ void main() {
       expect((events.last as PushTapEvent).tap.scope, 'owui:${total - 1}');
     });
   });
+}
+
+/// Holds the write of the chosen language until [release].
+final class _HeldLocaleStorage extends Fake
+    implements OptimizedStorageService {
+  Completer<void> _write = Completer<void>();
+
+  void release() {
+    _write.complete();
+    _write = Completer<void>();
+  }
+
+  @override
+  String? getLocaleCode() =>
+      PreferencesStore.getString(PreferenceKeys.localeCode);
+
+  @override
+  Future<void> setLocaleCode(String? code) => _write.future;
 }
 
 Future<void> pumpEventQueue() =>

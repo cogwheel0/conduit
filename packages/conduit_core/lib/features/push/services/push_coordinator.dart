@@ -141,10 +141,13 @@ class PushCoordinator extends _$PushCoordinator {
       }
       _scheduleDisplayConfig();
     });
-    ref.listen<Map<String, String>>(
+    // Through the container: Riverpod pauses what a provider listens to while
+    // nobody listens to it, and this one is mostly only read.
+    final strings = ref.container.listen(
       pushLocalizedStringsProvider,
       (_, _) => _scheduleDisplayConfig(),
     );
+    ref.onDispose(strings.close);
     ref.listen<String?>(pushActiveOpenWebUiSessionProvider, (previous, next) {
       if (next == null || next == previous || !state.enabled) return;
       final target = _target(PushTarget.openWebUiScope(next));

@@ -1,25 +1,53 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
+import 'package:riverpod/riverpod.dart';
 
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show systemLanguageTagsProvider;
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/theme/theme_providers.dart'
+    show appLocaleProvider;
 
-AppLocalizations currentAppLocalizations() {
-  final configuredLocale = _configuredAppLocale();
-  if (configuredLocale != null) {
-    final resolved = resolveCurrentAppLocale([configuredLocale]);
-    if (resolved != null) return lookupAppLocalizations(resolved);
-  }
+/// The app's strings in its language now, for what asks once, as something
+/// happens. It reads the choice as saved, which a language just chosen
+/// reaches a moment later: what follows the language uses
+/// [appLocalizationsProvider].
+AppLocalizations currentAppLocalizations() => _localizationsFor(
+  _configuredAppLocale(),
+  () => ui.PlatformDispatcher.instance.locales,
+);
 
-  final resolved = resolveCurrentAppLocale(
-    ui.PlatformDispatcher.instance.locales,
-  );
-  if (resolved != null) return lookupAppLocalizations(resolved);
+/// The app's strings in its language, given again when another is chosen in
+/// the app or, with System chosen, the device changes its own.
+final appLocalizationsProvider = Provider<AppLocalizations>(
+  (ref) => _localizationsFor(
+    ref.watch(appLocaleProvider),
+    () => [
+      for (final tag in ref.watch(systemLanguageTagsProvider))
+        ?_parseLocaleTag(tag),
+    ],
+  ),
+);
 
-  return lookupAppLocalizations(const Locale('en'));
-}
+/// Calls [changed] when [appLocalizationsProvider] gives other strings, for
+/// as long as [ref]'s provider lives. Through the container, as Riverpod
+/// pauses what a provider listens to while nobody listens to it, and one that
+/// is only read would never hear of the change.
+void listenToAppLanguage(Ref ref, void Function() changed) => ref.onDispose(
+  ref.container.listen(appLocalizationsProvider, (_, _) => changed()).close,
+);
+
+AppLocalizations _localizationsFor(
+  Locale? chosen,
+  List<Locale> Function() device,
+) => lookupAppLocalizations(
+  (chosen == null ? null : resolveCurrentAppLocale([chosen])) ??
+      resolveCurrentAppLocale(device()) ??
+      const Locale('en'),
+);
 
 Locale? _configuredAppLocale() {
   try {

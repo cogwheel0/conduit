@@ -2,14 +2,11 @@ import 'dart:convert' show utf8;
 import 'dart:io' show gzip;
 
 import 'package:conduit_core/features/push/services/openwebui_push_backend.dart';
-import 'package:conduit_core/l10n/core_strings_locale.dart'
-    show systemLanguageTagsProvider;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:riverpod/riverpod.dart';
 
 import '../../core/utils/current_localizations.dart';
 import '../../l10n/app_localizations.dart';
-import '../../shared/theme/theme_providers.dart';
 
 /// Where the app bundles the Open WebUI Conduit Push function, gzipped.
 ///
@@ -27,14 +24,9 @@ Future<OpenWebUiFunctionSource?> loadBundledConduitPushFunction() async {
   return OpenWebUiFunctionSource.parse(utf8.decode(gzip.decode(bytes)));
 }
 
-/// [pushDisplayStrings] in the app's language, read again when another is
-/// chosen in the app or the device changes its own.
-Map<String, String> currentPushDisplayStrings(Ref ref) {
-  ref
-    ..watch(appLocaleProvider)
-    ..watch(systemLanguageTagsProvider);
-  return pushDisplayStrings(currentAppLocalizations());
-}
+/// [pushDisplayStrings] in the app's language, read again when it changes.
+Map<String, String> currentPushDisplayStrings(Ref ref) =>
+    pushDisplayStrings(ref.watch(appLocalizationsProvider));
 
 /// The strings the platform shows pushes with when a push carries no title
 /// of its own, or cannot be decrypted. Keys as `PushDisplayConfig.strings`.

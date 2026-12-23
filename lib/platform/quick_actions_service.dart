@@ -9,8 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
-import 'package:conduit_core/l10n/core_strings_locale.dart'
-    show systemLanguageTagsProvider;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_entry_readiness_providers.dart';
 
@@ -26,7 +24,6 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
-import '../shared/theme/theme_providers.dart';
 
 part 'quick_actions_service.g.dart';
 
@@ -111,12 +108,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
       unawaited(_maybeProcessPendingActions());
     });
 
-    ref.listen<Locale?>(appLocaleProvider, (prev, next) {
-      _scheduleShortcutRefresh();
-    });
-    ref.listen(systemLanguageTagsProvider, (_, _) {
-      _scheduleShortcutRefresh();
-    });
+    listenToAppLanguage(ref, _scheduleShortcutRefresh);
     ref.listen<bool>(chatEntryReadyProvider, (prev, next) {
       unawaited(_maybeProcessPendingActions());
     });
@@ -158,7 +150,7 @@ class QuickActionsCoordinator extends _$QuickActionsCoordinator {
   }
 
   _QuickActionTitles _resolveTitles() {
-    final l10n = currentAppLocalizations();
+    final l10n = ref.read(appLocalizationsProvider);
     return _QuickActionTitles(
       newChat: l10n.newChat,
       voiceCall: l10n.voiceCallTitle,

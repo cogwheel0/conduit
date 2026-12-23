@@ -11,6 +11,9 @@ import 'package:conduit/platform/conduit_platform_apis.g.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/theme_providers.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
+import 'package:conduit/platform/flutter_system_languages.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show systemLanguageTagsProvider;
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -233,6 +236,74 @@ void main() {
           .singleWhere((row) => row.id == 'send-on-enter')
           .title,
     ).equals(spanish.sendOnEnter);
+  });
+
+  testWidgets('an open Settings root follows the device\'s language with '
+      'System chosen, and not with a language chosen', (tester) async {
+    NativeSheetBridge.instance.debugIsIOSOverride = true;
+    final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
+          message,
+        ) async {
+          patches.add(
+            (message! as List<Object?>).single!
+                as PlatformNativeSheetApplyDetailPatchRequest,
+          );
+          return <Object?>[true];
+        });
+    final device = tester.platformDispatcher
+      ..localesTestValue = const [Locale('en')];
+    addTearDown(device.clearLocalesTestValue);
+
+    final storage = _MockOptimizedStorageService();
+    when(storage.getThemeMode).thenReturn(null);
+    when(storage.getThemePaletteId).thenReturn(null);
+    when(storage.getLocaleCode).thenReturn(null);
+    when(storage.getReviewerMode).thenAnswer((_) async => false);
+    when(() => storage.setLocaleCode(any())).thenAnswer((_) async {});
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        modelsProvider.overrideWith(_NoModels.new),
+        systemLanguageTagsProvider.overrideWith(flutterSystemLanguageTags),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const _LocalizedRoot(),
+      ),
+    );
+    await tester.pump();
+    container.read(nativeSheetHydrationServiceProvider)
+        .rememberProfileRoot(null);
+
+    device.localesTestValue = const [Locale('es')];
+    await tester.pump();
+    await tester.pump();
+
+    final spanish = lookupAppLocalizations(const Locale('es'));
+    final root = patches.lastWhere(
+      (p) => p.detailId == NativeSheetRoutes.profileMenu,
+    );
+    final language = root.sections
+        .expand((section) => section.items)
+        .singleWhere((row) => row.id == 'language');
+    check(language.title).equals(spanish.appLanguage);
+    check(language.value).equals('system');
+
+    await container
+        .read(appLocaleProvider.notifier)
+        .setLocale(const Locale('fr'));
+    await tester.pump();
+    await tester.pump();
+    patches.clear();
+    device.localesTestValue = const [Locale('de')];
+    await tester.pump();
+    await tester.pump();
+    check(patches).isEmpty();
   });
 
   testWidgets('the Voice provider page is patched alone, without the voices', (
