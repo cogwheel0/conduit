@@ -218,8 +218,11 @@ and say which entries applied:
 - Beside a `dart test`, start no `dart run` and no second `dart test` in the
   same worktree: the running tests lose their SQLite library ("Couldn't resolve
   native function 'sqlite3_initialize'"). `dart tool/<name>.dart`, without
-  `run`, is safe, except for the two that start tests themselves:
-  `check_changed.dart` and `run_test_shards.dart`.
+  `run`, is safe, except for the four that start tests or code generation
+  themselves: `check_changed.dart`, `run_test_shards.dart`,
+  `sync_codegen.dart` and `setup_worktree.dart`. Without `run` nothing is
+  resolved first, so in a checkout that is not set up only
+  `setup_worktree.dart` works.
 - **Do not run the whole suite** (`dart tool/run_test_shards.dart`, or a
   bare `flutter test`) unless the maintainer asks, or the change is broad: a
   dependency bump, shared test setup, or `test/flutter_test_config.dart`. CI
