@@ -261,9 +261,16 @@ void main() {
   // The tasks are asked for when the chat opens, and the list comes while the
   // regeneration prepares: it finishes the earlier answer, which must not
   // pass for the page having moved on.
-  for (final (name, later) in [
-    ('the chat ends in an answer', <ChatMessage>[]),
-    ('it ends in a question', [_message('m4', 'user', 'Rook?')]),
+  Future<void> regenerateM3(ProviderContainer c) =>
+      regenerateHistoricalMessageById(c, 'm3');
+  for (final (name, later, regenerate) in [
+    ('the chat ends in an answer', <ChatMessage>[], regenerateM3),
+    ('it ends in a question', [_message('m4', 'user', 'Rook?')], regenerateM3),
+    (
+      'it was asked of the last answer',
+      <ChatMessage>[],
+      (ProviderContainer c) => c.read(regenerateLastMessageProvider)(),
+    ),
   ]) {
     test('a regeneration that gives up shows its answer again when an earlier '
         'one is found finished meanwhile, and $name', () async {
@@ -300,7 +307,7 @@ void main() {
       check(api.tasksAsked).equals(1);
       final before = container.read(chatMessagesProvider);
 
-      final regenerating = regenerateHistoricalMessageById(container, 'm3');
+      final regenerating = regenerate(container);
       await pumpEventQueue();
       check(container.read(chatMessagesProvider).last.metadata)
           .isNotNull()['archivedVariant']
@@ -310,21 +317,58 @@ void main() {
       _failTools(container);
       api.holdSettings!.complete();
       await check(regenerating).throws<Object>();
-      check(container.read(chatMessagesProvider)).deepEquals(before);
-
-      // The next change of the chat finishes the earlier answer.
-      chat.set(
-        container
-            .read(activeConversationProvider)!
-            .copyWith(lastReadAt: DateTime(2026)),
-      );
-      await pumpEventQueue();
-      final after = container.read(chatMessagesProvider);
-      check(after.map((message) => message.content))
-          .deepEquals(before.map((message) => message.content));
-      check(after[1].metadata?[kMessageUnfinishedAnswersMetadataKey]).isNull();
+      // The answer is back, and the earlier one shows finished at once.
+      check(container.read(chatMessagesProvider)).deepEquals([
+        before.first,
+        before[1].copyWith(metadata: const {}),
+        ...before.skip(2),
+      ]);
+      check(api.tasksAsked).equals(1);
     });
   }
+
+  test('an answer found finished shows it while a regeneration prepares in '
+      'the chat open before', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final api = _Api()..holdSettings = Completer<void>();
+    final container = _regenerating(db, api);
+    final chat = container.read(activeConversationProvider.notifier);
+    Conversation open(String id, {required bool unfinished}) =>
+        withChatStorageProvenance(
+          Conversation(
+            id: id,
+            title: 'Birds',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026),
+            messages: [
+              _message('$id-0', 'user', 'Robin?'),
+              _message('$id-1', 'assistant', 'rob').copyWith(
+                metadata: {
+                  if (unfinished)
+                    kMessageUnfinishedAnswersMetadataKey: ['$id-1'],
+                },
+              ),
+              _message('$id-2', 'user', 'Wren?'),
+              _message('$id-3', 'assistant', 'wren'),
+            ],
+          ),
+          ChatStorageKind.openWebUi,
+        );
+    chat.set(open('c1', unfinished: false));
+    await pumpEventQueue();
+    final regenerating = regenerateHistoricalMessageById(container, 'c1-3');
+    await pumpEventQueue();
+
+    chat.set(open('c2', unfinished: true));
+    await pumpEventQueue();
+    check(container.read(chatMessagesProvider)[1].metadata ?? const {})
+        .not((it) => it.containsKey(kMessageUnfinishedAnswersMetadataKey));
+
+    _failTools(container);
+    api.holdSettings!.complete();
+    await regenerating.catchError((Object _) {});
+  });
 
   // Held off while the answer it would bring back is being replaced.
   test('a newer list that comes while a regeneration prepares is taken with '

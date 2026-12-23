@@ -39,6 +39,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   /// [ids] are the answers the task lookup was made for; an answer that shows
   /// up while it is answered may run under a task that started since, and
   /// waits for the next check.
+  ///
+  /// While a regeneration prepares, which gives up on a page that changes
+  /// under it, they are only noted: [whileRegenerationPrepares] shows them.
   void _finishAnswersWithoutTask([Iterable<String>? ids]) {
     // Still this account's now: a copy that came in meanwhile may name
     // another owner for an answer that named no author.
@@ -46,6 +49,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     _answersFinishedWithoutTask.addAll(
       ids == null ? current : ids.where(current.toSet().contains),
     );
+    if (!_regenerationPreparesHere) _showAnswersFinishedHere();
+  }
+
+  void _showAnswersFinishedHere() {
     final next = _withoutAnswersFinishedHere(_messages);
     if (!identical(next, _messages)) _messages = next;
   }
@@ -162,10 +169,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       if (taskIds.isNotEmpty ||
           _disposed ||
           activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
-          this._shouldProtectLocalStreamingState ||
-          // A regeneration would take the change for another's and give up.
-          // The chat's next change checks again.
-          _regenerationsPreparing > 0) {
+          this._shouldProtectLocalStreamingState) {
         return;
       }
       _finishAnswersWithoutTask(eligible);
@@ -327,14 +331,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       // A restored streaming tail settles through the final fetch below:
       // finished first, it would leave nothing to retry that fetch should it
       // fail. Its answers are finished once the fetch succeeds.
-      // Not under a regeneration, as in [_finishEarlierAnswersWithoutTask].
-      if (_regenerationsPreparing == 0) {
-        _finishAnswersWithoutTask(
-          settlesThroughFetch
-              ? eligible.where((id) => id != openedMessageId)
-              : eligible,
-        );
-      }
+      _finishAnswersWithoutTask(
+        settlesThroughFetch
+            ? eligible.where((id) => id != openedMessageId)
+            : eligible,
+      );
       if (!settlesThroughFetch) {
         _reopenedStreamingMessageId = null;
         _stopRemoteTaskMonitor();
@@ -376,6 +377,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
           ?reopenedRemoteId,
         });
         _recheckEarlierAnswers();
+        unawaited(_takeStoredCopyThatGoesOn(owner));
       } else if (_stillOwnsReopenedTail(owner, openedMessageId) &&
           (_hasStreamingAssistant || cutOffAsOpened)) {
         // Its copy could not be read: it is read again on the task checks'
@@ -574,6 +576,33 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         scope: 'chat/resume',
       );
       return false;
+    }
+  }
+
+  /// Takes what the store got while the page followed an answer and took no
+  /// stored copy, once it follows none: the pull after it may find nothing
+  /// new, and then no database emission would bring it. Only a stored copy
+  /// that goes on after what the page shows: one that does not may be older
+  /// than the page's last read.
+  Future<void> _takeStoredCopyThatGoesOn(OpenWebUiCompletionOwner owner) async {
+    final database = owner.database;
+    final active = _ref.read(activeConversationProvider);
+    if (database == null || active == null) return;
+    final generation = _dbMessagesGeneration;
+    try {
+      await _onDbMessagesChanged(
+        active,
+        database,
+        await database.messagesDao.getForChat(owner.chatId),
+        generation,
+        owner,
+        onlyIfItGoesOn: true,
+      );
+    } catch (error) {
+      DebugLogger.log(
+        'Stored copy after a followed answer failed: $error',
+        scope: 'chat/resume',
+      );
     }
   }
 
