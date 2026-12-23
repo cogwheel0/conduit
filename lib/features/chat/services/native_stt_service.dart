@@ -140,7 +140,7 @@ class NativeSttService implements NativeSpeechPort {
       if (!availability.available) {
         throw NativeSttException(
           availability.reason ?? 'Native STT unavailable',
-          code: availability.engine,
+          code: availability.code ?? availability.engine,
         );
       }
       return controller.stream;
