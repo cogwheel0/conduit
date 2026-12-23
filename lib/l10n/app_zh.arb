@@ -5508,6 +5508,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes 只在它自己的聊天中接受文件。",
   "hermesFilesOnlyForHermesModels": "为 Hermes 添加的文件只会发送给 Hermes。请选择 Hermes 模型，或移除这些文件。",
   "fileRefusalImagesNotTaken": "此 Hermes 服务器无法读取图片。请移除图片后再发送消息。",
+  "fileRefusalModelReadsNoImages": "此模型无法读取图片。请移除图片，或选择能读取图片的模型。",
   "fileRefusalPdfNotTaken": "此 Hermes 服务器无法读取 PDF。请改为附加文本或 DOCX 文件。",
   "fileRefusalTooManyImages": "{count, plural, other{最多可以附加 {count} 张图片。}}",
   "fileRefusalTooManyFiles": "{count, plural, other{最多可以附加 {count} 个文件。}}",
@@ -5521,6 +5522,7 @@
   "fileRefusalNotUtf8": "无法将 {name} 作为文本读取。请将其保存为 UTF-8，然后重新附加。",
   "fileRefusalFileLocked": "{name} 受密码保护。请移除密码后重新附加。",
   "fileRefusalTooMuchText": "这些文件的文本过多。请移除一个，或附加更短的文件。",
+  "fileRefusalTooMuchChatPdfText": "此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。",
   "fileRefusalAttachedElsewhere": "Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。",
   "fileRefusalNotRegenerated": "“重新生成”无法再次发送文件。请附上文件重新发送消息。",
   "labsTitle": "实验室",
@@ -5561,6 +5563,18 @@
   },
   "memoryServerOff": "此服务器已关闭记忆功能。",
   "ttsVoiceRequiresNetwork": "需要网络",
+  "onDeviceSpeechNotWorking": "本机语音识别在此设备上无法使用。",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "本机语音识别在此设备上无法使用。请在“设置 → 语音”中将“语音转文字”切换为“服务器”。",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "省电模式可能会阻止设备端语音识别。请关闭省电模式。",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "省电模式可能会阻止设备端语音识别。请关闭省电模式，或将语音转文字切换为服务器。",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "通过你的 tailnet 连接私有服务器",

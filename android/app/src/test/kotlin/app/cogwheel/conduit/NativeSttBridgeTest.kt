@@ -7,6 +7,7 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.speech.RecognitionService
 import android.speech.RecognitionSupport
 import android.speech.RecognizerIntent
@@ -34,6 +35,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAudioEffect
 import org.robolectric.shadows.ShadowAudioRecord
@@ -412,6 +415,51 @@ class NativeSttBridgeTest {
         )
     }
 
+    @Test
+    @Config(sdk = [33], shadows = [RefusingRecognizer::class])
+    fun onlyARecognizerThatFailsToStartIsNamedAsTheOneThatFailed() {
+        RefusingRecognizer.refusal = IllegalStateException("The service is gone")
+        assertEquals("ANDROID_SPEECH_START_FAILED", refusedStart()["code"])
+
+        RefusingRecognizer.refusal = SecurityException("Not allowed")
+        assertEquals(null, refusedStart()["code"])
+
+        // The microphone fails before the recognizer is asked.
+        RefusingRecognizer.refusal = IllegalStateException("The service is gone")
+        pipeFactory = { throw IllegalStateException("No pipe") }
+        assertEquals(null, refusedStart(emitAudio = true)["code"])
+    }
+
+    // The same check an error while listening gets.
+    @Test
+    @Config(sdk = [33], shadows = [RefusingRecognizer::class])
+    fun anOnDeviceRecognizerThatFailsToStartUnderPowerSavingSaysSo() {
+        val power = RuntimeEnvironment.getApplication().getSystemService(PowerManager::class.java)
+        shadowOf(power).setIsPowerSaveMode(true)
+        RefusingRecognizer.refusal = IllegalStateException("The service is gone")
+        // Without the system's on-device recognizer, Power saving is not why.
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(false)
+        assertEquals("ANDROID_SPEECH_START_FAILED", refusedStart()["code"])
+
+        ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
+        assertEquals("ANDROID_SPEECH_POWER_SAVE", refusedStart()["code"])
+
+        RefusingRecognizer.refusal = SecurityException("Not allowed")
+        assertEquals(null, refusedStart()["code"])
+    }
+
+    private fun refusedStart(emitAudio: Boolean = false): Map<*, *> {
+        val result = IgnoreResult()
+        bridge.onMethodCall(
+            MethodCall("start", mapOf("localeId" to "en-US", "allowOnlineFallback" to false, "emitAudio" to emitAudio)),
+            result,
+        )
+        idleUntil { result.value != null }
+        val answer = result.value as Map<*, *>
+        assertEquals(false, answer["available"])
+        return answer
+    }
+
     private fun startCall() = start("en-US", inCall = true, accumulateResults = false)
 
     private fun shadow(recognizer: SpeechRecognizer) = Shadow.extract<ShadowSpeechRecognizer>(recognizer)
@@ -578,5 +626,18 @@ class NativeSttBridgeTest {
             throw AssertionError("Unexpected method failure: $code $message")
         }
         override fun notImplemented() { throw AssertionError("Method was not implemented") }
+    }
+}
+
+/** A recognizer whose service refuses to listen. */
+@Implements(SpeechRecognizer::class)
+class RefusingRecognizer : ShadowSpeechRecognizer() {
+    @Implementation
+    override fun startListening(recognizerIntent: Intent) {
+        throw refusal
+    }
+
+    companion object {
+        lateinit var refusal: RuntimeException
     }
 }

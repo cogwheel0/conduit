@@ -12580,6 +12580,10 @@
   "@fileRefusalImagesNotTaken": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no images. 'Hermes' is a product name; keep it."
   },
+  "fileRefusalModelReadsNoImages": "This model doesn't read pictures. Remove the picture, or choose a model that reads them.",
+  "@fileRefusalModelReadsNoImages": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The chosen model takes no pictures."
+  },
   "fileRefusalPdfNotTaken": "This Hermes server can't read PDFs. Attach a text or DOCX file instead.",
   "@fileRefusalPdfNotTaken": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The Hermes server the message goes to takes no PDFs. 'Hermes' is a product name; keep it."
@@ -12695,6 +12699,10 @@
   "fileRefusalTooMuchText": "These files hold too much text. Remove one or attach shorter ones.",
   "@fileRefusalTooMuchText": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files hold more text than one message takes."
+  },
+  "fileRefusalTooMuchChatPdfText": "This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need.",
+  "@fileRefusalTooMuchChatPdfText": {
+    "description": "Shown as an answer's error. The chat's earlier messages have more PDFs, or PDFs with more text, than can be sent again with each new message. Only a new chat helps."
   },
   "fileRefusalAttachedElsewhere": "Hermes can't use these files. Remove them, then attach them again from this device.",
   "@fileRefusalAttachedElsewhere": {
@@ -12854,9 +12862,21 @@
   "@ttsVoiceRequiresNetwork": {
     "description": "Subtitle badge in the Playback Voice picker when an Android text-to-speech voice requires a network connection."
   },
+  "onDeviceSpeechNotWorking": "On-device speech recognition isn't working on this device.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "On-device speech recognition isn't working on this device. Switch Speech to Text to Server in Settings → Voice.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Power saving mode may be blocking on-device speech recognition. Turn off Power saving or switch Speech to text to Server.",
   "@voiceCallPowerSaveBlocked": {
-    "description": "Error shown when an Android voice call fails with on-device speech recognition while Power saving mode is active."
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server could take the speech instead."
   },
   "tailscaleTitle": "Tailscale",
   "@tailscaleTitle": {

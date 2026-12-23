@@ -6838,17 +6838,19 @@ void main() {
           final api = _VoiceMetadataApi();
           final container = opened(api);
           // The user renames the chat while its title is being generated.
-          final renameSent = Completer<void>();
+          final (renaming, renameSent) = (Completer<void>(), Completer<void>());
           api.answering['title'] = () => unawaited(
             container.read(chatTitleLocksProvider).runExclusive(
               'server-chat',
               () async {
+                renaming.complete();
                 await renameSent.future;
                 api.serverTitle = 'My trip';
               },
             ),
           );
           await say(container);
+          await renaming.future;
           await pumpEventQueue();
           renameSent.complete();
           await made;

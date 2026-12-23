@@ -578,7 +578,7 @@ NativeSheetDetailConfig buildNativeAccountsDetail(
               id: 'accounts-openwebui',
               title: l10n.backendChooserOpenWebUITitle,
               sfSymbol: 'server.rack',
-              iconAsset: 'assets/icons/open_webui.png',
+              iconAsset: 'assets/icons/open_webui_tab.png',
               kind: NativeSheetItemKind.info,
             ),
             _nativeAddItem(
@@ -841,7 +841,7 @@ NativeSheetDetailConfig buildNativeAddAccountDetail(
             'openWebUi',
             l10n.backendChooserOpenWebUITitle,
             l10n.backendChooserOpenWebUISubtitle,
-            iconAsset: 'assets/icons/open_webui.png',
+            iconAsset: 'assets/icons/open_webui_tab.png',
           ),
           if (libreChatEnabled)
             kind(

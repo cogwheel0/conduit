@@ -7,6 +7,11 @@ import 'package:conduit/core/network/self_signed_image_cache_manager_factory.dar
     if (dart.library.io) 'self_signed_image_cache_manager_factory_io.dart'
     as self_signed_image_cache_manager_factory;
 
+/// Keeps what a picture's request carries on the server it is for, wherever
+/// the server redirects it. Called once, before the first picture.
+void installDefaultImageCacheManager() =>
+    self_signed_image_cache_manager_factory.installDefaultImageCacheManager();
+
 /// Returns a CacheManager with server-scoped TLS overrides for the current
 /// active server. Returns null when not needed.
 ///

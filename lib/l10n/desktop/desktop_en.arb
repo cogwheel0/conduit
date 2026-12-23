@@ -1380,10 +1380,6 @@
   "@desktopDirectFilePdfsTooLarge": {
     "description": "Notice when the PDFs attached on the desktop for a Direct model that reads PDFs would pass its total size limit. Says what to do."
   },
-  "desktopDirectFileNoImages": "This model doesn't read pictures. Remove the picture, or choose a model that reads them.",
-  "@desktopDirectFileNoImages": {
-    "description": "Notice when a picture is added on the desktop for a Direct or Apple model that does not read pictures. Says what to do."
-  },
   "desktopDirectFileTooManyImages": "{count, plural, =1{This model takes 1 picture per message. Remove it to add another.} other{This model takes up to {count} pictures per message. Remove one to add another.}}",
   "@desktopDirectFileTooManyImages": {
     "description": "Notice when a picture added on the desktop would pass a Direct or Apple model's limit of pictures per message. {count} is the limit. Says what to do.",
@@ -6432,9 +6428,9 @@
   "@desktopHermesRefresh": {
     "description": "Button that reads the Hermes server's status again."
   },
-  "desktopHermesStatusFailed": "Couldn't read the server's status.",
-  "@desktopHermesStatusFailed": {
-    "description": "Shown when the Hermes status could not be read."
+  "desktopServerStatusFailed": "Couldn't read the server's status.",
+  "@desktopServerStatusFailed": {
+    "description": "Shown when a server's status could not be read: a Hermes server's, or an API key's in the account's settings."
   },
   "desktopHermesReviewSchedules": "Review Schedules",
   "@desktopHermesReviewSchedules": {

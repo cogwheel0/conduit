@@ -38,6 +38,7 @@ part 'support/push_coordinator_watch_tests.dart';
 part 'support/push_coordinator_waiting_tests.dart';
 part 'support/push_coordinator_lost_keys_tests.dart';
 part 'support/push_coordinator_plugin_update_tests.dart';
+part 'support/push_coordinator_restart_tests.dart';
 
 void main() {
   late _Harness h;
@@ -831,25 +832,6 @@ void main() {
       ).deepEquals({'cc' * 32});
     });
 
-    test('a restart within a day checks only what is not on', () async {
-      h = await _Harness.start(targets: [_owui, _owui2]);
-      h.server(_owui2).probe = const PushProbe(
-        PushProbeOutcome.needsAdminSetup,
-      );
-      await h.coordinator.setEnabled(true);
-      h.dispose();
-
-      final platform = h.platform;
-      h = await _Harness.start(
-        targets: [_owui, _owui2],
-        keepPreferences: true,
-        platform: platform,
-      );
-      await h.until(() => h.log.contains('probe ${_owui2.scope}'));
-      await pumpEventQueue();
-      check(h.log).not((it) => it.contains('probe ${_owui.scope}'));
-      check(h.status(_owui.scope)).equals(PushStatus.on);
-    });
   });
 
   group('removing', () {
@@ -1486,6 +1468,32 @@ void main() {
           .equals('https://up.test/$sid/2');
     });
 
+    test('nor is one reported gone as this device\'s id is first stored', () {
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], unifiedPush: true));
+        final storing = Completer<void>();
+        PreferencesStore.debugOverride(
+          PreferencesStore.instance,
+          writeInterceptor: (_, key, _) async {
+            if (key == PreferenceKeys.pushDeviceId) await storing.future;
+            return null;
+          },
+        );
+        unawaited(h.coordinator.setEnabled(true));
+        async.elapse(const Duration(seconds: 1));
+        final sid = h.record(_owui.scope).sid!;
+        check(h.record(_owui.scope).endpoint).equals('https://up.test/$sid/1');
+
+        h.platform.emit(PushUnregisteredEvent(sid));
+        async.elapse(const Duration(seconds: 1));
+        storing.complete();
+        async.elapse(const Duration(seconds: 1));
+        check(h.server(_owui).subscriptions[sid]?.endpoint)
+            .equals('https://up.test/$sid/2');
+        check(h.status(_owui.scope)).equals(PushStatus.on);
+      });
+    });
+
     test('a tombstone added while others are retried is kept', () async {
       h = await _Harness.start(targets: [_owui, _owui2]);
       await h.coordinator.setEnabled(true);
@@ -1831,6 +1839,7 @@ void main() {
   });
 
   _hermesWatchClientTests();
+  _restartTests();
   _hermesWaitingTests();
   _lostKeysTests();
   _pluginUpdateTests();
