@@ -1561,7 +1561,7 @@ class AuthStateManager extends _$AuthStateManager {
         _canCommitAuth(canCommit);
     bool stopped() => _authAttemptSuperseded(attemptRevision) || !mayCommit();
     try {
-      await finishUnfinishedSignOut();
+      await finishUnfinishedSignOut(wanted: () => !stopped());
       await _awaitBrowserRevocations();
       if (stopped()) return false;
       await _ensureApiServiceAvailable();
@@ -2685,7 +2685,7 @@ class AuthStateManager extends _$AuthStateManager {
     final needsCookie = config.customHeaders.keys.any(isCapturedSessionHeader);
     var refused = false;
     try {
-      await finishUnfinishedSignOut();
+      await finishUnfinishedSignOut(wanted: () => !superseded());
       final selected = await storage.selectUnauthenticatedServerConfig(
         config,
         // Asked under storage's lock, where no sign-out is part way.
@@ -3119,8 +3119,9 @@ class AuthStateManager extends _$AuthStateManager {
         throw Exception('apiKeyNotSupported');
       }
 
-      await finishUnfinishedSignOut();
-      // Ensure API service is available
+      await finishUnfinishedSignOut(
+        wanted: () => !_authAttemptSuperseded(attemptRevision),
+      );
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
       if (api == null) {
@@ -3266,7 +3267,9 @@ class AuthStateManager extends _$AuthStateManager {
 
     final attemptRevision = _authAttemptRevision;
     try {
-      await finishUnfinishedSignOut();
+      await finishUnfinishedSignOut(
+        wanted: () => !_authAttemptSuperseded(attemptRevision),
+      );
       // Ensure API service is available (active server/provider rebuild race)
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
@@ -3414,8 +3417,9 @@ class AuthStateManager extends _$AuthStateManager {
 
     final attemptRevision = _authAttemptRevision;
     try {
-      await finishUnfinishedSignOut();
-      // Ensure API service is available
+      await finishUnfinishedSignOut(
+        wanted: () => !_authAttemptSuperseded(attemptRevision),
+      );
       await _ensureApiServiceAvailable();
       final api = ref.read(apiServiceProvider);
       if (api == null) {

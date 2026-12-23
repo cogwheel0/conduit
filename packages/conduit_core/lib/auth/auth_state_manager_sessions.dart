@@ -479,23 +479,24 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// account in use, and before any request or window of its own: never for
   /// a result that comes in. One runs at a time, and whoever asks meanwhile
   /// waits for it, [_signOutFinishLimit] at most. It clears only while
-  /// somebody who asked still waits and [wanted] says so. A session that
-  /// signs in meanwhile, or a newer sign-out, owns what is left; nothing is
-  /// cleared under a session in use.
+  /// somebody who asked still waits and [wanted] says so: whether the sign-in
+  /// may still commit, asked before anything else too. A session that signs in
+  /// meanwhile, or a newer sign-out, owns what is left; nothing is cleared
+  /// under a session in use.
   ///
   /// Throws [OpenWebUiWebSignInFailure.signOutUnfinished] when storage did
   /// not answer in time: its lock is still held, and the sign-in would wait
   /// for it too.
-  Future<bool> finishUnfinishedSignOut({bool Function()? wanted}) async {
+  Future<bool> finishUnfinishedSignOut({required bool Function() wanted}) async {
     var waiting = true;
     _FinishingSignOut? last;
     Future<void> finish() async {
-      while (waiting && _ref.mounted && signOutUnfinished) {
+      while (waiting && _ref.mounted && signOutUnfinished && wanted()) {
         final revision = _authAttemptRevision;
         final run = last = _finishingSignOut[this] ??= _FinishingSignOut(
           revision,
         );
-        run.askers.add(() => waiting && (wanted?.call() ?? true));
+        run.askers.add(() => waiting && wanted());
         await (run.done ??= _finishSignOutOnce(run).whenComplete(() {
           run.over = true;
           if (identical(_finishingSignOut[this], run)) {

@@ -565,6 +565,83 @@ void main() {
       });
     }
 
+    // [open] is the host's own word, where the way in takes one. The others
+    // end only as a newer attempt begins, here one that asks for no clean-up
+    // while they wait behind another sign-in's.
+    for (final (way, takesHost, signIn)
+        in <
+          (
+            String,
+            bool,
+            Future<Object?> Function(AuthStateManager, bool Function() open),
+          )
+        >[
+          (
+            'the choice of a server',
+            true,
+            (auth, open) =>
+                auth.selectUnauthenticatedServerConfig(added, canCommit: open),
+          ),
+          (
+            'a browser sign-in',
+            true,
+            (auth, open) => auth.loginWithBrowser(
+              config: const BrowserSignInConfig(
+                provider: 'oidc',
+                clientId: 'demo-client',
+              ),
+              canCommit: open,
+            ),
+          ),
+          (
+            'a password sign-in',
+            false,
+            (auth, _) => auth.login(email, 'invented-password-a'),
+          ),
+          (
+            'an LDAP sign-in',
+            false,
+            (auth, _) => auth.ldapLogin(email, 'invented-password-a'),
+          ),
+          (
+            'a token sign-in',
+            false,
+            (auth, _) => auth.loginWithApiKey(tokenNew),
+          ),
+        ]) {
+      for (final early in [if (takesHost) true, false]) {
+        test('is not finished by $way called off '
+            '${early ? 'before it began' : 'while the clean-up waits for '
+                      'storage'}: nothing is cleared', () async {
+          final process = await withLeftovers();
+          var open = !early;
+          Future<Object?> ended(Future<Object?> attempt) =>
+              attempt.then((it) => it, onError: (Object error) => error);
+          Future<Object?> start() =>
+              ended(signIn(process.auth, () => open));
+          if (takesHost) {
+            if (!early) device.beforeNextClear = () async => open = false;
+            await start();
+          } else {
+            Future<Object?>? waiting;
+            device.beforeNextClear = () async {
+              waiting = start();
+              open = false;
+              await ended(process.auth.loginWithApiKey('sk-made-up'));
+            };
+            await ended(process.auth.beginOpenWebUiWebSignIn());
+            await waiting;
+          }
+          check(open).isFalse();
+          check(await cookies()).deepEquals(untouched);
+          check(await device.secure.read(key: 'auth_token_server_v1:b'))
+              .equals(tokenB);
+          check(device.webView.pendingPurgesFinished).equals(0);
+          check(device.markerSet).isTrue();
+        });
+      }
+    }
+
     test('is finished once for two sign-ins that ask at the same time',
         () async {
       final process = await withLeftovers();
@@ -597,7 +674,7 @@ void main() {
       ).equals(kept);
       device.secure.alwaysRefusedDeleteKey = 'auth_token_v2';
       proxy.open = true;
-      check(await process.auth.finishUnfinishedSignOut()).isFalse();
+      check(await process.auth.finishUnfinishedSignOut(wanted: () => true)).isFalse();
       check(
         process.container.read(apiServiceProvider)!.serverConfig,
       ).equals((await device.storage.getServerConfigsStrict()).first);
