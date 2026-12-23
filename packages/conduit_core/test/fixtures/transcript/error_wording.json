@@ -139,6 +139,13 @@
         "content": "This server is set to always use Tailscale, which isn't included in this build."
       },
       "expected": "tailscaleAlwaysNotInBuild"
+    },
+    {
+      "name": "Tailscale: a server set to Always the tailnet has no route to",
+      "error": {
+        "content": "This server is set to always use Tailscale, but Tailscale has no route to its address."
+      },
+      "expected": "tailscaleAlwaysNoRoute"
     }
   ],
   "looksLikeError": [

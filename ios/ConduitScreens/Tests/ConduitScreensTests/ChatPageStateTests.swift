@@ -8,6 +8,22 @@ import XCTest
 final class ChatPageStateTests: XCTestCase {
   private let english = ConduitStrings(languageTag: "en", preferredLanguages: [])
 
+  func testACoreStatusLineIsSaidInTheAppsLanguage() {
+    let words = TranscriptWords(ConduitStrings(languageTag: "de", preferredLanguages: []))
+    let lines = [
+      MessageStatusDto(description: "As sent", phrase: .sourcesRetrieved, count: 4),
+      MessageStatusDto(description: "Reading the chart"),
+    ]
+    let block = MessageBlockDto(kind: .status, statuses: lines)
+    XCTAssertEqual(words.title(block), "Reading the chart")
+    XCTAssertEqual(
+      words.body(block),
+      """
+      4 Quellen abgerufen
+      Reading the chart
+      """)
+  }
+
   func testTheBarNamesTheChatANewChatOrAnUntitledOne() {
     XCTAssertEqual(
       ChatPageContent(ChatPageFacts(chatId: "chat-ebb", title: " Tide tables "), strings: english)

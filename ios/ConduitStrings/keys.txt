@@ -1,5 +1,5 @@
 # The app_en.arb keys native iPhone screens use. After changing this list or
-# a listed string, run `dart run tool/generate_ios_strings.dart` and commit
+# a listed string, run `dart tool/generate_ios_strings.dart` and commit
 # what it writes. Renaming or removing a listed key in the ARB files fails
 # that run, and CI.
 
@@ -280,6 +280,7 @@ channelSendError
 settingsUnread
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
+tailscaleAlwaysNoRoute
 tetherRelayInterrupted
 tetherRelayUnavailable
 tetherRelayBusy
@@ -723,3 +724,11 @@ fileRefusalTooMuchText
 fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
 fileRefusalNotRegenerated
+
+# The core's own lines of an answer's status timeline
+# (ios/ConduitScreens/Sources/ConduitScreens/TranscriptWords.swift).
+chatStatusSearchingKnowledge
+chatStatusSearching
+chatStatusQuerying
+chatStatusSources
+chatStatusProcessing

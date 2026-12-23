@@ -75,6 +75,9 @@ List<Model> sanitizeRemoteHermesModels(Iterable<Model> models) => models
     )
     .toList(growable: false);
 
+/// The synthetic model's description, which a UI says in its own language.
+const String kHermesAgentModelDescription = 'Your self-hosted Hermes agent';
+
 /// Builds the synthetic Hermes model surfaced in the picker when the feature
 /// is enabled, named after the active saved connection ([name]) or
 /// "Hermes Agent" without one.
@@ -83,7 +86,7 @@ Model hermesSyntheticModel({String? name}) {
   final model = Model(
     id: kHermesDefaultModelId,
     name: trimmed == null || trimmed.isEmpty ? 'Hermes Agent' : trimmed,
-    description: 'Your self-hosted Hermes agent',
+    description: kHermesAgentModelDescription,
     supportsStreaming: true,
     metadata: const {
       'backend': 'hermes',

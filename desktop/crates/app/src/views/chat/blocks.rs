@@ -334,12 +334,12 @@ pub fn status_text(status: &MessageStatusDto, l10n: &L10n) -> String {
     let query = status.query.as_deref().filter(|q| !q.trim().is_empty());
     match (status.phrase, query, status.count) {
         (Some(StatusPhrase::KnowledgeSearch), Some(q), _) => {
-            l10n.desktop_status_searching_knowledge(q)
+            l10n.chat_status_searching_knowledge(q)
         }
-        (Some(StatusPhrase::Searching), _, _) => l10n.desktop_status_searching(),
-        (Some(StatusPhrase::Querying), _, _) => l10n.desktop_status_querying(),
-        (Some(StatusPhrase::SourcesRetrieved), _, Some(n)) => l10n.desktop_status_sources(n),
-        (Some(StatusPhrase::Processing), _, _) => l10n.desktop_status_processing(),
+        (Some(StatusPhrase::Searching), _, _) => l10n.chat_status_searching(),
+        (Some(StatusPhrase::Querying), _, _) => l10n.chat_status_querying(),
+        (Some(StatusPhrase::SourcesRetrieved), _, Some(n)) => l10n.chat_status_sources(n),
+        (Some(StatusPhrase::Processing), _, _) => l10n.chat_status_processing(),
         _ => status.description.clone(),
     }
 }

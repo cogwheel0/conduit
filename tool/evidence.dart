@@ -1,10 +1,10 @@
 // Build receipts and a ledger of what was verified on which sources.
 //
-//   dart run tool/evidence.dart built <target>   after a build: write its receipt
-//   dart run tool/evidence.dart check <target>   before a run: exit 1 when the
+//   dart tool/evidence.dart built <target>   after a build: write its receipt
+//   dart tool/evidence.dart check <target>   before a run: exit 1 when the
 //                                                 build is older than its sources
-//   dart run tool/evidence.dart record <target> <name> <pass|fail|skip>
-//   dart run tool/evidence.dart --draft [--affected-tests] [<ref>]
+//   dart tool/evidence.dart record <target> <name> <pass|fail|skip>
+//   dart tool/evidence.dart --draft [--affected-tests] [<ref>]
 //                                                 what was and was not verified
 //
 // A target is ios-sim, android-play, android-foss or mac, or `source` for a
@@ -334,7 +334,7 @@ List<String> staleness(
   if (receipt == null) {
     return [
       'No receipt for $target. Build it, then run '
-          '`dart run tool/evidence.dart built $target`.',
+          '`dart tool/evidence.dart built $target`.',
       ...rebuild,
     ];
   }
@@ -346,7 +346,7 @@ List<String> staleness(
     for (final path in changed.take(limit)) '  $path',
     if (changed.length > limit) '  and ${changed.length - limit} more',
     ...rebuild,
-    'Then run `dart run tool/evidence.dart built $target`.',
+    'Then run `dart tool/evidence.dart built $target`.',
   ];
 }
 
@@ -571,10 +571,10 @@ Receipt? _readReceipt(String target) {
 
 const String _usage = '''
 Usage:
-  dart run tool/evidence.dart built <target>
-  dart run tool/evidence.dart check <target>
-  dart run tool/evidence.dart record <target> <name> <pass|fail|skip>
-  dart run tool/evidence.dart --draft [--affected-tests] [<ref>]
+  dart tool/evidence.dart built <target>
+  dart tool/evidence.dart check <target>
+  dart tool/evidence.dart record <target> <name> <pass|fail|skip>
+  dart tool/evidence.dart --draft [--affected-tests] [<ref>]
 Targets: ios-sim, android-play, android-foss, mac; `record` also takes source.''';
 
 Future<void> main(List<String> args) async {

@@ -6,7 +6,7 @@
 //   event tables), which other languages' tests read: the Rust crate in
 //   desktop/crates/protocol decodes and re-encodes every one.
 //
-//   dart run tool/dump_goldens.dart
+//   dart tool/dump_goldens.dart
 //
 // It also writes `kConduitProtocolVersion` (tool/src/protocol_version.dart).
 //

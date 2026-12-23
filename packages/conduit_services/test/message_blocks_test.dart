@@ -11,6 +11,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         kMessageNotSentMessage,
         kSettingsUnreadMessage,
         kTailscaleNotConnectedMessage,
+        kTailscaleNoRouteMessage,
         kTailscaleNotInBuildMessage;
 import 'package:conduit_core/services/structured_output.dart'
     show parseOpenWebUIStructuredOutput;
@@ -1091,6 +1092,7 @@ void main() {
         (kTailscaleNotInBuildMessage, 'tailscaleAlwaysNotInBuild'),
         (kMessageNotSentMessage, 'messageNotSent'),
         (kSettingsUnreadMessage, 'settingsUnread'),
+        (kTailscaleNoRouteMessage, 'tailscaleAlwaysNoRoute'),
       ]) {
         final dtos = MessageBlocks().forMessage(
           answer(content: '').copyWith(error: ChatMessageError(content: text)),

@@ -1,6 +1,10 @@
 import 'dart:async';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_routes.dart';
+
+export 'package:conduit_core/features/tailscale/services/tailscale_routes.dart'
+    show TailscaleRouteAnswer;
 
 /// Parameters passed to the host Tailscale runtime when starting a node.
 final class TailscaleStartParams {
@@ -58,6 +62,16 @@ abstract interface class TailscaleRuntimePort {
 
   Future<TailscaleStatus?> refreshStatus();
 
+  /// Whether the tailnet reaches [host] at [port], as the node knows it now.
+  Future<TailscaleRouteAnswer> routeTo(String host, int port);
+
+  /// Names the [hosts] the node's proxy reaches over the tailnet or not at
+  /// all, whatever a request to them says; null is every host. Holds for
+  /// every node started after it too. Until it is called, it is every host.
+  /// What still runs to a host over the ordinary network ends if it is true,
+  /// a saved server's, and not while its server is only being signed in to.
+  void setTailnetOnlyHosts(Map<String, bool>? hosts);
+
   Future<void> logout();
 
   Future<void> stop();
@@ -82,6 +96,13 @@ final class UnavailableTailscaleRuntime implements TailscaleRuntimePort {
   @override
   Future<TailscaleStatus?> refreshStatus() async =>
       const TailscaleStatus.unavailable();
+
+  @override
+  Future<TailscaleRouteAnswer> routeTo(String host, int port) async =>
+      TailscaleRouteAnswer.unknown;
+
+  @override
+  void setTailnetOnlyHosts(Map<String, bool>? hosts) {}
 
   @override
   Future<void> logout() async {}

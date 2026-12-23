@@ -15,8 +15,10 @@ void main() {
     List<ChatStatusUpdate> updates, {
     bool isStreaming = true,
     bool disableAnimations = false,
+    Locale? locale,
   }) {
     return MaterialApp(
+      locale: locale,
       theme: AppTheme.light(TweakcnThemes.t3Chat),
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
@@ -35,6 +37,20 @@ void main() {
       ),
     );
   }
+
+  testWidgets('a line the core words is said in the app\'s language', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildHarness(
+        const [ChatStatusUpdate(action: 'sources_retrieved', count: 4)],
+        disableAnimations: true,
+        locale: const Locale('de'),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('4 Quellen abgerufen'), findsOneWidget);
+  });
 
   testWidgets('bottom sheet reuses header styling and renders a shared rail', (
     tester,
