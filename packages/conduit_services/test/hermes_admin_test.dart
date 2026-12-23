@@ -198,7 +198,7 @@ void main() {
     expect(jobs.savedId, job.id, reason: 'the save names the job it made');
     expect(job.name, 'Morning brief');
     expect(job.enabled, isTrue);
-    expect(job.scheduleText, isNotNull);
+    expect(job.cadence?.kind, HermesCadenceKind.daily);
     expect(job.deliver.single.kind, 'local');
     expect(job.running, isFalse);
 

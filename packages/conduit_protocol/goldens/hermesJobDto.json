@@ -3,7 +3,6 @@
   "name": "Morning brief",
   "prompt": "Summarise the news",
   "schedule": "0 8 * * *",
-  "scheduleText": "Every day at 8:00 AM",
   "cadence": {
     "kind": "daily",
     "hour": 8,
