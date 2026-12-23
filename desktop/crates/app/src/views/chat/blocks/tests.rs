@@ -115,17 +115,25 @@ fn the_core_shared_error_wording_cases() {
                     l10n.tailscale_always_not_in_build(),
                 ),
                 // Read back by its English sentence, so that is held here too.
-                "fileRefusalAttachedElsewhere" => {
-                    assert_eq!(content, Some(&*english.file_refusal_attached_elsewhere()));
+                // Only one that names no file and no number has a type.
+                "fileRefused" => [
                     (
-                        Some("attachedElsewhere"),
+                        "attachedElsewhere",
+                        english.file_refusal_attached_elsewhere(),
                         l10n.file_refusal_attached_elsewhere(),
-                    )
-                }
-                "fileRefusalNotRegenerated" => {
-                    assert_eq!(content, Some(&*english.file_refusal_not_regenerated()));
-                    (Some("notRegenerated"), l10n.file_refusal_not_regenerated())
-                }
+                    ),
+                    (
+                        "notRegenerated",
+                        english.file_refusal_not_regenerated(),
+                        l10n.file_refusal_not_regenerated(),
+                    ),
+                ]
+                .into_iter()
+                .find(|(_, stored, _)| content == Some(stored))
+                .map_or(
+                    (None, "its German sentence".to_string()),
+                    |(kind, _, words)| (Some(kind), words),
+                ),
                 "directModelTooManyImages" => (None, l10n.direct_model_too_many_images()),
                 "directToolLoopNoAnswer" => (None, l10n.direct_tool_loop_no_answer()),
                 "chatDataControlsResponseRunning" => {
@@ -156,6 +164,8 @@ const ERROR_WORDING_DIFFERENCES: &[(&str, &str)] = &[
         STORED_TEXT,
     ),
     ("Direct: a model that kept calling tools", STORED_TEXT),
+    ("Direct: more images than a message takes", STORED_TEXT),
+    ("Direct: a file named in the sentence", STORED_TEXT),
     (
         "Open WebUI: a held regeneration while a reply still runs",
         STORED_TEXT,
@@ -167,6 +177,22 @@ const ERROR_WORDING_DIFFERENCES: &[(&str, &str)] = &[
 ];
 
 const STORED_TEXT: &str = "the services name no type for it, so the desktop shows the stored text";
+
+#[test]
+fn a_file_an_answer_was_refused_for_is_worded_here() {
+    let l10n = L10n::new("pl");
+    let mut block = empty_block(MessageBlockKind::Error);
+    block.error = Some("As stored".into());
+    block.r#type = Some("tooMuchText".into());
+    assert_eq!(error_text(&block, &l10n), l10n.file_refusal_too_much_text());
+    block.r#type = Some("tooMuchChatPdfText".into());
+    assert_eq!(
+        error_text(&block, &l10n),
+        l10n.file_refusal_too_much_chat_pdf_text()
+    );
+    block.r#type = Some("aLaterReason".into());
+    assert_eq!(error_text(&block, &l10n), "As stored");
+}
 
 #[test]
 fn a_failed_relay_to_a_users_device_is_worded_here() {

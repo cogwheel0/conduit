@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -585,11 +586,7 @@ void main() {
       await expectLater(
         regenerateMessage(container, user.content, null),
         throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            'This direct model does not support this attachment.',
-          ),
+          isA<DirectFileRefusedException>().having((error) => error.refusal,'refusal',const FileRefusal(FileRefusalReason.fileUnreadable),),
         ),
       );
 
@@ -599,7 +596,9 @@ void main() {
       expect(failed.isStreaming, isFalse);
       expect(
         failed.error?.content,
-        'This direct model does not support this attachment.',
+        fileRefusalStoredText(
+          const FileRefusal(FileRefusalReason.fileUnreadable),
+        ),
       );
       expect(failed.versions, hasLength(1));
       expect(failed.versions.single.content, previousAssistant.content);

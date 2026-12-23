@@ -198,17 +198,31 @@ int validatePreparedDirectImageDataUrl(
 }) {
   final decodedBytes = decodedImageByteLength(
     dataUrl,
-    maxDecodedBytes: maxDecodedImageBytes - otherImageBytes,
+    maxDecodedBytes: maxDecodedImageBytes,
   );
   if (otherImageBytes + decodedBytes > maxDecodedImageBytes) {
-    throw DirectChatInputException(
-      maxDecodedImageBytes == kDirectMaxDecodedImageBytes
-          ? 'Direct chat images must be 20 MB or less in total.'
-          : 'Direct chat images exceed the decoded byte limit.',
+    throw DirectFileRefusedException(
+      FileRefusal.over(
+        FileRefusalReason.tooLargeTogether,
+        maxDecodedImageBytes,
+      ),
     );
   }
   return decodedBytes;
 }
+
+/// A Direct message's images over their limit together, or the one called
+/// [name] over it alone.
+DirectFileRefusedException _directImagesTooLarge(String? name) =>
+    DirectFileRefusedException(
+      FileRefusal.over(
+        name == null
+            ? FileRefusalReason.tooLargeTogether
+            : FileRefusalReason.fileTooLarge,
+        kDirectMaxDecodedImageBytes,
+        name: name,
+      ),
+    );
 
 final class MediaAttachmentOwnershipSnapshot {
   const MediaAttachmentOwnershipSnapshot._(this._attachments);
