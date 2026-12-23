@@ -1,9 +1,7 @@
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show libreChatRepliesRunProvider, stopAllLibreChatRunsProvider;
-import 'package:conduit_core/features/librechat/models/librechat_account.dart';
-import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+    show libreChatRepliesRunProvider, stopLibreChatRunsOnProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -11,32 +9,14 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sy
     show routerOnceLibreChatSaved;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show alwaysRefusalIn;
-import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
-
-/// What routes the requests that check [server], or sign in to it, before the
-/// Tailscale routing picked for it is saved: the app's router as if it were saved
-/// already. Null for a server with no account here, which the app's own
-/// router carries.
-TailscaleRouter Function()? libreChatCheckRouter(
-  ProviderContainer container,
-  LibreChatRegistry registry,
-  LibreChatServer server,
-) => registry.accounts.any((a) => a.server.baseUrl == server.baseUrl)
-    ? () => routerOnceLibreChatSaved(
-        container.read,
-        baseUrl: server.baseUrl,
-        routing: server.tailscaleRouting,
-      )
-    : null;
 
 /// What changing how a LibreChat server is reached came to.
 enum LibreChatRoutingOutcome {
   /// Saved: every account on the server is reached so from now on.
   saved,
 
-  /// Not saved: a reply still being written was not to be stopped, or the
-  /// editor was left.
+  /// Not saved: a reply still being written was not to be stopped, or began
+  /// as this was saving, or the editor was left.
   declined,
 
   /// Not saved: nothing answered that way, or the server was too busy.
@@ -78,7 +58,11 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   switch (await probeLibreChatServer(
     server,
     adapter: container.read(libreChatHttpAdapterProvider),
-    routerFor: libreChatCheckRouter(container, registry, server),
+    routerFor: () => routerOnceLibreChatSaved(
+      container.read,
+      baseUrl: server.baseUrl,
+      routing: routing,
+    ),
   )) {
     case LibreChatProbeFound():
       break;
@@ -95,15 +79,26 @@ Future<LibreChatRoutingOutcome> saveLibreChatRouting(
   ];
   if (!affected.contains(accountId)) return LibreChatRoutingOutcome.accountGone;
   bool left() => !(stillWanted?.call() ?? true);
+  bool replying() => container.read(libreChatRepliesRunProvider)(affected);
   if (left()) return LibreChatRoutingOutcome.declined;
-  if (container.read(libreChatRepliesRunProvider)(affected)) {
+  final stopping = replying();
+  if (stopping) {
     if (!await confirmStoppingReply() || left()) {
       return LibreChatRoutingOutcome.declined;
     }
-    container.read(stopAllLibreChatRunsProvider)();
+    container.read(stopLibreChatRunsOnProvider)(affected);
   }
-  await container
+  // Asked again as it writes: the write waits for its turn and for secure
+  // storage, while the editor can be left or a reply begin that nobody was
+  // asked about.
+  final written = await container
       .read(libreChatRegistryProvider.notifier)
-      .setRouting(server.baseUrl, routing);
-  return LibreChatRoutingOutcome.saved;
+      .setRouting(
+        server.baseUrl,
+        routing,
+        mayWrite: () => !left() && (stopping || !replying()),
+      );
+  return written
+      ? LibreChatRoutingOutcome.saved
+      : LibreChatRoutingOutcome.declined;
 }

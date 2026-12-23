@@ -6,8 +6,6 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
 
 /// Where a password sign-in landed.
 @immutable
@@ -95,20 +93,17 @@ final class LibreChatTwoFactorFlow {
 ///
 /// It talks to the auth routes directly, outside any session handle, so it
 /// carries cookies itself: the ones a response sets become the session's,
-/// and renewal sends the session's own. [routerFor] as in
-/// [LibreChatHttpClient].
+/// and renewal sends the session's own.
 final class LibreChatAuthService {
   LibreChatAuthService(
     this.server, {
     HttpClientAdapter? adapter,
     DateTime Function()? clock,
-    TailscaleRouter Function()? routerFor,
   }) : _clock = clock ?? DateTime.now,
        _client = LibreChatHttpClient(
          server: server,
          adapter: adapter,
          clock: clock,
-         routerFor: routerFor,
        );
 
   final LibreChatServer server;

@@ -126,33 +126,91 @@ void main() {
     );
   });
 
-  test('a sign-in with another Tailscale routing saves it for every account '
-      'on the server', () async {
+  Future<Map<String, String>> saved() async => {
+    for (final account in (await bench.registry()).accounts)
+      account.id: account.server.tailscaleRouting.name,
+  };
+
+  test('a sign-in that picked a Tailscale routing leaves that of a saved '
+      'server, and its accounts, alone', () async {
     final avery = await bench.saveLibreChatAccount(
       routing: ServerTailscaleRouting.always,
     );
-    final found = await bench.service.probe(
+    await bench.service.probe(
       LibreChatProbe(url: bench.fake.baseUrl, tailscaleRouting: 'never'),
     );
-    expect(found.outcome, LibreChatProbeOutcome.found);
 
     final blake = await bench.service.signIn(
       LibreChatSignIn(
         url: bench.fake.baseUrl,
         email: _blake,
         password: 'pw-blake',
+        tailscaleRouting: 'never',
       ),
     );
 
     expect(blake.outcome, LibreChatSignInOutcome.signedIn);
-    expect(
-      {
-        for (final account in blake.accounts!.libreChatAccounts)
-          account.id: account.tailscaleRouting,
-      },
-      {avery: 'never', blake.accountId: 'never'},
-    );
+    expect(await saved(), {avery: 'always', blake.accountId: 'always'});
   });
+
+  for (final way in ['password', 'code', 'single sign-on']) {
+    test('a new server signed in to by $way is saved with the routing that '
+        'sign-in picked, not another window\'s', () async {
+      final casey = bench.fake.addUser(
+        email: _casey,
+        password: 'pw-casey',
+        totpCode: '246810',
+      );
+      bench.fake
+        ..refreshTokens['refresh-from-the-browser'] = casey.id
+        ..startupConfig['socialLoginEnabled'] = true
+        ..startupConfig['openidLoginEnabled'] = true;
+      final url = bench.fake.baseUrl;
+      Future<void> probe(String routing) =>
+          bench.service.probe(LibreChatProbe(url: url, tailscaleRouting: routing));
+
+      await probe('never');
+      await probe('auto');
+      final LibreChatSignInResult done;
+      switch (way) {
+        case 'single sign-on':
+          final plan = await bench.service.ssoStart(
+            LibreChatSsoStart(
+              url: url,
+              provider: 'openid',
+              tailscaleRouting: 'never',
+            ),
+          );
+          await probe('auto');
+          done = await bench.service.completeSso(
+            LibreChatSsoCompletion(
+              url: url,
+              cookies: const {'refreshToken': 'refresh-from-the-browser'},
+              startId: plan.startId,
+            ),
+          );
+        default:
+          final code = way == 'code';
+          final first = await bench.service.signIn(
+            LibreChatSignIn(
+              url: url,
+              email: code ? _casey : _avery,
+              password: code ? 'pw-casey' : 'pw-avery',
+              tailscaleRouting: 'never',
+            ),
+          );
+          await probe('auto');
+          done = code
+              ? await bench.service.verify(
+                  LibreChatVerify(flowId: first.flowId!, code: '246810'),
+                )
+              : first;
+      }
+
+      expect(done.outcome, LibreChatSignInOutcome.signedIn);
+      expect(await saved(), {done.accountId: 'never'});
+    });
+  }
 
   for (final twoStep in [false, true]) {
     test('Always saved by another window during a sign-in'
@@ -361,31 +419,42 @@ void main() {
       );
     });
 
-    test('librechat.ssoStart says why its window stays shut for a server '
-        'saved as Always', () async {
-      bench.fake.startupConfig
-        ..['socialLoginEnabled'] = true
-        ..['openidLoginEnabled'] = true;
-      final router = bench.container.read(tailscaleRouterProvider);
-      addTearDown(router.reset);
-      router
-        ..updateState(
-          config: const TailscaleConfig(),
-          status: const TailscaleStatus(),
-        )
-        ..setServerOverrides([
-          (url: bench.fake.baseUrl, routing: ServerTailscaleRouting.always),
-        ]);
+    for (final saved in [true, false]) {
+      test('librechat.ssoStart says why its window stays shut for a server '
+          '${saved ? 'saved as' : 'not saved yet, picked to be'} '
+          'Always', () async {
+        bench.fake.startupConfig
+          ..['socialLoginEnabled'] = true
+          ..['openidLoginEnabled'] = true;
+        final router = bench.container.read(tailscaleRouterProvider);
+        addTearDown(router.reset);
+        router
+          ..updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+          )
+          ..setServerOverrides([
+            if (saved)
+              (
+                url: bench.fake.baseUrl,
+                routing: ServerTailscaleRouting.always,
+              ),
+          ]);
 
-      await expectLater(
-        withTailscaleRefusals(
-          () => bench.service.ssoStart(
-            LibreChatSsoStart(url: bench.fake.baseUrl, provider: 'openid'),
+        await expectLater(
+          withTailscaleRefusals(
+            () => bench.service.ssoStart(
+              LibreChatSsoStart(
+                url: bench.fake.baseUrl,
+                provider: 'openid',
+                tailscaleRouting: saved ? null : 'always',
+              ),
+            ),
           ),
-        ),
-        saysWhy(),
-      );
-    });
+          saysWhy(),
+        );
+      });
+    }
 
     test('librechat.completeSso says why', () async {
       bench.fake.startupConfig

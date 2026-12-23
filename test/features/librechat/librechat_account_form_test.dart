@@ -132,53 +132,65 @@ void main() {
     check(registry.activeId).isNull();
   });
 
-  testWidgets('a routing chosen is saved with the sign-in, and one saved is '
-      'shown for its server and kept', (tester) async {
+  testWidgets('a routing chosen is saved with a new server; a saved one shows '
+      'its own, not to be changed', (tester) async {
     fake
       ..addUser()
       ..addUser(email: 'ops@example.com', password: 'opspassword');
-    Future<ServerTailscaleRouting> signIn(String email, String password) async {
-      await probe(tester);
+    Future<void> signIn(String email, String password) async {
+      await tapKey(tester, 'librechat-continue');
       await type(tester, 'librechat-email-field', email);
       await type(tester, 'librechat-password-field', password);
       await tapKey(tester, 'librechat-sign-in');
-      return signedIn.last.server.tailscaleRouting;
     }
 
     TailscaleServerRoutingSelector selector() => tester.widget(
       find.byKey(const Key('librechat-tailscale-routing')),
     );
-    final storage = InMemorySecureKeyValueStore();
-    await pumpForm(tester, storage: storage);
+    final container = await pumpForm(tester);
+    Future<List<ServerTailscaleRouting>> saved() async => [
+      for (final account
+          in (await container.read(libreChatRegistryProvider.future)).accounts)
+        account.server.tailscaleRouting,
+    ];
     // Behind Advanced Settings, as for Open WebUI.
     check(find.byType(TailscaleServerRoutingSelector).evaluate()).isEmpty();
     final l10n = lookupAppLocalizations(const Locale('en'));
     await tester.tap(find.text(l10n.advancedSettings));
     await tester.pumpAndSettle();
     check(selector().value).equals(ServerTailscaleRouting.auto);
-    selector().onChanged(ServerTailscaleRouting.never);
-    await tester.pump();
-    check(selector().value).equals(ServerTailscaleRouting.never);
-    check(await signIn('dev@example.com', 'devpassword'))
-        .equals(ServerTailscaleRouting.never);
-
-    // Another account, with nothing chosen: the server's own setting, shown
-    // as its address is typed.
-    await tester.pumpWidget(const SizedBox());
-    final container = await pumpForm(tester, storage: storage);
-    await container.read(libreChatRegistryProvider.future);
+    selector().onChanged!(ServerTailscaleRouting.never);
     await type(tester, 'librechat-server-field', 'chat.example.com');
-    await tester.pumpAndSettle();
     check(selector().value).equals(ServerTailscaleRouting.never);
-    check(await signIn('ops@example.com', 'opspassword'))
-        .equals(ServerTailscaleRouting.never);
+    await signIn('dev@example.com', 'devpassword');
+    check(await saved()).deepEquals([ServerTailscaleRouting.never]);
 
-    // Another one picked there replaces it.
+    // Another address, another choice: then the saved server again, pasted
+    // as a link to one of its pages.
     await tapKey(tester, 'librechat-change-server');
-    selector().onChanged(ServerTailscaleRouting.auto);
+    await type(tester, 'librechat-server-field', 'other.example.com');
+    selector().onChanged!(ServerTailscaleRouting.always);
     await tester.pump();
-    check(await signIn('ops@example.com', 'opspassword'))
-        .equals(ServerTailscaleRouting.auto);
+    check(selector().value).equals(ServerTailscaleRouting.always);
+    await type(tester, 'librechat-server-field', 'chat.example.com/c/1');
+    check(selector().value).equals(ServerTailscaleRouting.never);
+    check(selector().onChanged).isNull();
+    await signIn('ops@example.com', 'opspassword');
+    check(await saved()).deepEquals([
+      ServerTailscaleRouting.never,
+      ServerTailscaleRouting.never,
+    ]);
+
+    // With its last account gone it is a new server again.
+    await tapKey(tester, 'librechat-change-server');
+    for (final account in signedIn) {
+      await container
+          .read(libreChatRegistryProvider.notifier)
+          .remove(account.id);
+    }
+    await tester.pumpAndSettle();
+    check(selector().value).equals(ServerTailscaleRouting.always);
+    check(selector().onChanged).isNotNull();
   });
 
   testWidgets('Always saved elsewhere during a sign-in that picked nothing '
@@ -212,31 +224,44 @@ void main() {
     ]);
   });
 
-  testWidgets('single sign-on at a server saved as Always says why its page '
-      'stays shut while Tailscale is off', (tester) async {
-    fake.startupConfig
-      ..['socialLoginEnabled'] = true
-      ..['openidLoginEnabled'] = true
-      ..['openidLabel'] = 'Reef ID';
-    final container = await pumpForm(tester);
-    addTearDown(TailscaleRouter.instance.reset);
-    container.read(tailscaleRouterProvider)
-      ..updateState(
-        config: const TailscaleConfig(),
-        status: const TailscaleStatus(),
-      )
-      ..setServerOverrides([
-        (url: fake.baseUrl, routing: ServerTailscaleRouting.always),
-      ]);
-    await probe(tester);
+  for (final saved in [true, false]) {
+    testWidgets('single sign-on at a server ${saved ? 'saved as' : 'picked to '
+        'be'} Always says why its page stays shut while Tailscale is '
+        'off', (tester) async {
+      fake.startupConfig
+        ..['socialLoginEnabled'] = true
+        ..['openidLoginEnabled'] = true
+        ..['openidLabel'] = 'Reef ID';
+      final container = await pumpForm(tester);
+      addTearDown(TailscaleRouter.instance.reset);
+      container.read(tailscaleRouterProvider)
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides([
+          if (saved)
+            (url: fake.baseUrl, routing: ServerTailscaleRouting.always),
+        ]);
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      if (!saved) {
+        await tester.tap(find.text(l10n.advancedSettings));
+        await tester.pumpAndSettle();
+        tester
+            .widget<TailscaleServerRoutingSelector>(
+              find.byKey(const Key('librechat-tailscale-routing')),
+            )
+            .onChanged!(ServerTailscaleRouting.always);
+      }
+      await probe(tester);
 
-    await tester.tap(find.textContaining('Reef ID'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('Reef ID'));
+      await tester.pumpAndSettle();
 
-    check(find.byType(LibreChatSsoPage).evaluate()).isEmpty();
-    final l10n = lookupAppLocalizations(const Locale('en'));
-    check(issue(tester)).equals(l10n.tailscaleAlwaysNotConnected);
-  });
+      check(find.byType(LibreChatSsoPage).evaluate()).isEmpty();
+      check(issue(tester)).equals(l10n.tailscaleAlwaysNotConnected);
+    });
+  }
 
   testWidgets('a sign-in that cannot be saved says so', (tester) async {
     fake.addUser();
@@ -314,7 +339,7 @@ void main() {
         backupCodes: ['sample-backup'],
       );
       final controller = LibreChatSignInController(
-        saveSignedIn: ({required server, required session, info, routing}) async {
+        saveSignedIn: ({required server, required session, info}) async {
           fail('A cancelled sign-in must not save an account');
         },
         adapter: fake,
@@ -454,7 +479,7 @@ void main() {
 
     LibreChatSignInController controllerFor() {
       final controller = LibreChatSignInController(
-        saveSignedIn: ({required server, required session, info, routing}) async =>
+        saveSignedIn: ({required server, required session, info}) async =>
             LibreChatAccount.forUser(server, session.user),
         adapter: fake,
       );

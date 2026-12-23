@@ -79,9 +79,10 @@ abstract class LibreChatProbe with _$LibreChatProbe {
   const factory LibreChatProbe({
     required String url,
 
-    /// Inbuilt Tailscale routing for the server: `auto`, `always`, or
-    /// `never`. The check, the sign-in and the account saved go by it. Null
-    /// keeps what the server's accounts here have, else `auto`.
+    /// Inbuilt Tailscale routing for a server with no account here yet:
+    /// `auto`, `always`, or `never`; null is `auto`. The check goes by it. A
+    /// saved server keeps its own, whatever this says: `librechat.setRouting`
+    /// changes that.
     String? tailscaleRouting,
   }) = _LibreChatProbe;
 
@@ -111,6 +112,10 @@ abstract class LibreChatSignIn with _$LibreChatSignIn {
     required String url,
     required String email,
     required String password,
+
+    /// As [LibreChatProbe.tailscaleRouting]: every request of this sign-in
+    /// goes by it, a code's too, and the account is saved with it.
+    String? tailscaleRouting,
 
     /// Put the account in charge even while an answer is being written in
     /// the account it replaces, stopping it.
@@ -147,6 +152,9 @@ abstract class LibreChatSsoStart with _$LibreChatSsoStart {
 
     /// A [LibreChatSsoProviderDto.kind].
     required String provider,
+
+    /// As [LibreChatSignIn.tailscaleRouting], the completion included.
+    String? tailscaleRouting,
   }) = _LibreChatSsoStart;
 
   factory LibreChatSsoStart.fromJson(Map<String, dynamic> json) =>

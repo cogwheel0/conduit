@@ -10,8 +10,6 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:dio/dio.dart';
 
@@ -60,7 +58,6 @@ typedef LibreChatSaveSignedIn = Future<LibreChatAccount> Function({
   required LibreChatServer server,
   required LibreChatSession session,
   LibreChatServerInfo? info,
-  ServerTailscaleRouting? routing,
 });
 
 /// Drives adding a LibreChat account: the address, then a password (local
@@ -73,7 +70,6 @@ class LibreChatSignInController extends ChangeNotifier {
       ServerTailscaleRouting? picked,
     )?
     serverToAsk,
-    this.routerFor,
     HttpClientAdapter? adapter,
   }) : _saveSignedIn = saveSignedIn,
        _serverToAsk = serverToAsk,
@@ -81,21 +77,14 @@ class LibreChatSignInController extends ChangeNotifier {
 
   final LibreChatSaveSignedIn _saveSignedIn;
 
-  /// The server at an address with the settings saved accounts reach it by
-  /// ([LibreChatRegistry.serverToAsk]): the sign-in saves the server it went
-  /// to over the account's.
+  /// The server at an address as this sign-in asks and saves it
+  /// ([LibreChatRegistry.serverToAsk]).
   final Future<LibreChatServer> Function(
     String baseUrl,
     ServerTailscaleRouting? picked,
   )?
   _serverToAsk;
   final HttpClientAdapter? _adapter;
-
-  /// What routes the requests to a server before the routing picked for it is
-  /// saved (`libreChatCheckRouter`). With none picked, the app's own router
-  /// does.
-  final TailscaleRouter Function()? Function(LibreChatServer server)?
-  routerFor;
 
   final TextEditingController address = TextEditingController();
   final TextEditingController email = TextEditingController();
@@ -106,8 +95,8 @@ class LibreChatSignInController extends ChangeNotifier {
   LibreChatServer? server;
   LibreChatServerInfo? info;
 
-  /// Whether inbuilt Tailscale carries the server, as chosen in the form;
-  /// null keeps what its saved accounts have.
+  /// Whether inbuilt Tailscale carries the server, as chosen in the form for
+  /// one not saved yet; null is Automatic.
   ServerTailscaleRouting? routing;
 
   /// The issue to show, with the server's own words when it gave some.
@@ -166,11 +155,7 @@ class LibreChatSignInController extends ChangeNotifier {
     final candidate =
         await _serverToAsk?.call(baseUrl, routing) ??
         LibreChatServer(baseUrl: baseUrl);
-    final result = await probeLibreChatServer(
-      candidate,
-      adapter: _adapter,
-      routerFor: _routerFor(candidate),
-    );
+    final result = await probeLibreChatServer(candidate, adapter: _adapter);
     switch (result) {
       case LibreChatProbeFound(:final server, :final info):
         this.server = server;
@@ -298,22 +283,11 @@ class LibreChatSignInController extends ChangeNotifier {
     _notify();
   }
 
-  TailscaleRouter Function()? _routerFor(LibreChatServer server) =>
-      routing == null ? null : routerFor?.call(server);
-
-  LibreChatAuthService _auth() => LibreChatAuthService(
-    server!,
-    adapter: _adapter,
-    routerFor: _routerFor(server!),
-  );
+  LibreChatAuthService _auth() =>
+      LibreChatAuthService(server!, adapter: _adapter);
 
   Future<LibreChatAccount> _save(LibreChatSession session) =>
-      _saveSignedIn(
-        server: server!,
-        session: session,
-        info: info,
-        routing: routing,
-      );
+      _saveSignedIn(server: server!, session: session, info: info);
 
   Future<void> _run(Future<void> Function() action) async {
     if (busy) return;

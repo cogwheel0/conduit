@@ -1,4 +1,3 @@
 {
-  "url": "x.org",
-  "tailscaleRouting": "auto"
+  "url": "chat.example.org"
 }

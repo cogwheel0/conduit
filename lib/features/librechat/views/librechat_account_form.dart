@@ -7,12 +7,9 @@ import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
-import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show TailscaleRouteRefused;
-import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:flutter/services.dart' show TextInputAction, TextInputType;
@@ -99,27 +96,19 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     // Saved without being put in use: [LibreChatAccountForm.onSignedIn]
     // switches to it, asking first when that would stop a reply, and only
     // while the form is still open.
-    saveSignedIn: ({required server, required session, info, routing}) => ref
+    saveSignedIn: ({required server, required session, info}) => ref
         .read(libreChatAccountsProvider)
         .saveSignedIn(
           server: server,
           session: session,
           info: info,
-          routing: routing,
           activate: false,
         ),
     adapter: ref.read(libreChatHttpAdapterProvider),
     serverToAsk: (baseUrl, picked) async => (await ref.read(
       libreChatRegistryProvider.future,
     )).serverToAsk(baseUrl, picked),
-    routerFor: _routerFor,
   );
-
-  TailscaleRouter Function()? _routerFor(LibreChatServer server) =>
-      switch (ref.read(libreChatRegistryProvider).value) {
-        final registry? => libreChatCheckRouter(ref.container, registry, server),
-        null => null,
-      };
 
   /// Whether the advanced settings show: as last opened or closed, else
   /// while the routing is not Automatic.
@@ -132,22 +121,22 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
   Widget _routing(bool busy) => TailscaleServerRoutingSelector(
     key: const Key('librechat-tailscale-routing'),
     value: _shownRouting,
-    onChanged: busy ? (_) {} : _controller.chooseRouting,
+    onChanged: busy || _savedRouting != null
+        ? null
+        : _controller.chooseRouting,
   );
 
-  /// The routing chosen, else the one the typed server's accounts have.
-  ServerTailscaleRouting get _shownRouting {
+  /// The routing saved for the server typed, which only its own page
+  /// changes; null for a server not saved yet.
+  ServerTailscaleRouting? get _savedRouting {
     final baseUrl = LibreChatServer.normalizeBaseUrl(_controller.address.text);
-    return _controller.routing ??
-        (baseUrl == null
-            ? null
-            : ref
-                  .watch(libreChatRegistryProvider)
-                  .value
-                  ?.serverAt(baseUrl)
-                  .tailscaleRouting) ??
-        ServerTailscaleRouting.auto;
+    if (baseUrl == null) return null;
+    final registry = ref.watch(libreChatRegistryProvider).value;
+    return registry?.savedServerAt(baseUrl)?.tailscaleRouting;
   }
+
+  ServerTailscaleRouting get _shownRouting =>
+      _savedRouting ?? _controller.routing ?? ServerTailscaleRouting.auto;
 
   final _serverFocus = FocusNode();
   final _emailFocus = FocusNode();
@@ -281,6 +270,7 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
       refuseSignInPageOfAlways(
         ProviderScope.containerOf(context, listen: false),
         server.baseUrl,
+        routing: server.tailscaleRouting,
       );
     } on TailscaleRouteRefused catch (error) {
       _controller.reportRefused(error);

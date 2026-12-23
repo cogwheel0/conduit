@@ -130,9 +130,15 @@ impl LibreChatServerSheet {
                     }) else {
                         return;
                     };
-                    if ask.await {
-                        result = set(true).await;
+                    if !ask.await {
+                        // The list that came with the question is old by now.
+                        let _ = this.update(cx, |s, cx| {
+                            s.checking = None;
+                            cx.notify();
+                        });
+                        return;
                     }
+                    result = set(true).await;
                 }
                 let _ = this.update(cx, |s, cx| {
                     s.checking = None;
@@ -354,7 +360,7 @@ mod tests {
             answers(
                 &daemon,
                 LibreChatSetRoutingOutcome::BlockedByActiveReply,
-                "auto",
+                "always",
             );
             view.update_in(vcx, |s, window, cx| s.pick("never".into(), window, cx));
             vcx.run_until_parked();
@@ -364,6 +370,14 @@ mod tests {
                 .map(|c| c["force"].as_bool().unwrap_or_default())
                 .collect();
             assert_eq!(forced, calls);
+            // Cancel takes nothing over: the list that came with the
+            // question may be older than the one here.
+            if !agreed {
+                view.read_with(vcx, |s, cx| {
+                    assert_eq!(s.shown(cx), "auto");
+                    assert!(!s.busy(cx));
+                });
+            }
         }
     }
 

@@ -134,7 +134,8 @@ List<({String url, ServerTailscaleRouting routing})> _savedRoutes(
       for (final url
           in SavedServersAlwaysMarker.alwaysUrlsReadInPart(libreChat) ??
               const <String>[])
-        (url: url, routing: ServerTailscaleRouting.always),
+        if (url != leaveOutLibreChatAt)
+          (url: url, routing: ServerTailscaleRouting.always),
     ],
     for (final profile
         in read(directConnectionProfilesProvider).value ??

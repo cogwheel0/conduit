@@ -2762,7 +2762,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       LibreChatSsoProviderDto(kind: 'github'),
     ],
   ),
-  'libreChatProbe': const LibreChatProbe(url: 'x.org', tailscaleRouting: 'auto'),
+  'libreChatProbe': const LibreChatProbe(url: 'chat.example.org'),
   'libreChatProbeResult': const LibreChatProbeResult(
     outcome: LibreChatProbeOutcome.found,
     server: LibreChatServerDto(
@@ -2776,6 +2776,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     url: 'https://chat.example.org',
     email: 'rowan@example.test',
     password: 'pw',
+    tailscaleRouting: 'always',
   ),
   'libreChatVerify': const LibreChatVerify(
     flowId: 'flow-1',
@@ -2785,6 +2786,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'libreChatSsoStart': const LibreChatSsoStart(
     url: 'https://chat.example.org',
     provider: 'openid',
+    tailscaleRouting: 'always',
   ),
   'libreChatSsoPlan': const LibreChatSsoPlan(
     startUrl: 'https://chat.example.org/oauth/openid',
@@ -2800,7 +2802,6 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'libreChatSetRouting': const LibreChatSetRouting(
     accountId: 'librechat:0f1e',
     tailscaleRouting: 'always',
-    force: true,
   ),
   'libreChatSetRoutingResult': const LibreChatSetRoutingResult(
     outcome: LibreChatSetRoutingOutcome.blockedByActiveReply,

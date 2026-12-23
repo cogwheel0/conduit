@@ -20,7 +20,7 @@ import Foundation
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-public let protocolVersion = "wire-7b805d8001bd"
+public let protocolVersion = "wire-6bf1eecff68f"
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -30740,9 +30740,10 @@ public struct LibreChatServerDto: Codable, Equatable, Sendable {
 /// Params for `librechat.probe`.
 public struct LibreChatProbe: Codable, Equatable, Sendable {
   public var url: String
-  /// Inbuilt Tailscale routing for the server: `auto`, `always`, or
-  /// `never`. The check, the sign-in and the account saved go by it. Null
-  /// keeps what the server's accounts here have, else `auto`.
+  /// Inbuilt Tailscale routing for a server with no account here yet:
+  /// `auto`, `always`, or `never`; null is `auto`. The check goes by it. A
+  /// saved server keeps its own, whatever this says: `librechat.setRouting`
+  /// changes that.
   public var tailscaleRouting: String?
 
   public init(
@@ -30809,6 +30810,9 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
   public var url: String
   public var email: String
   public var password: String
+  /// As [LibreChatProbe.tailscaleRouting]: every request of this sign-in
+  /// goes by it, a code's too, and the account is saved with it.
+  public var tailscaleRouting: String?
   /// Put the account in charge even while an answer is being written in
   /// the account it replaces, stopping it.
   public var force: Bool
@@ -30817,11 +30821,13 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     url: String,
     email: String,
     password: String,
+    tailscaleRouting: String? = nil,
     force: Bool = false
   ) {
     self.url = url
     self.email = email
     self.password = password
+    self.tailscaleRouting = tailscaleRouting
     self.force = force
   }
 
@@ -30829,6 +30835,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     case url
     case email
     case password
+    case tailscaleRouting
     case force
   }
 
@@ -30837,6 +30844,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     self.url = try container.decode(String.self, forKey: .url)
     self.email = try container.decode(String.self, forKey: .email)
     self.password = try container.decode(String.self, forKey: .password)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
     self.force = try container.decodeIfPresent(Bool.self, forKey: .force) ?? false
   }
 
@@ -30845,6 +30853,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     try container.encode(self.url, forKey: .url)
     try container.encode(self.email, forKey: .email)
     try container.encode(self.password, forKey: .password)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.force, forKey: .force)
   }
 }
@@ -30900,30 +30909,37 @@ public struct LibreChatSsoStart: Codable, Equatable, Sendable {
   public var url: String
   /// A [LibreChatSsoProviderDto.kind].
   public var provider: String
+  /// As [LibreChatSignIn.tailscaleRouting], the completion included.
+  public var tailscaleRouting: String?
 
   public init(
     url: String,
-    provider: String
+    provider: String,
+    tailscaleRouting: String? = nil
   ) {
     self.url = url
     self.provider = provider
+    self.tailscaleRouting = tailscaleRouting
   }
 
   private enum CodingKeys: String, CodingKey {
     case url
     case provider
+    case tailscaleRouting
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.url = try container.decode(String.self, forKey: .url)
     self.provider = try container.decode(String.self, forKey: .provider)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.provider, forKey: .provider)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
   }
 }
 

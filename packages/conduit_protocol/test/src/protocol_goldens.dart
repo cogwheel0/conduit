@@ -5842,8 +5842,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'libreChatProbe': r'''
 {
-  "url": "x.org",
-  "tailscaleRouting": "auto"
+  "url": "chat.example.org"
 }''',
 
   'libreChatProbeResult': r'''
@@ -5864,6 +5863,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "url": "https://chat.example.org",
   "email": "rowan@example.test",
   "password": "pw",
+  "tailscaleRouting": "always",
   "force": false
 }''',
 
@@ -5878,7 +5878,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'libreChatSsoStart': r'''
 {
   "url": "https://chat.example.org",
-  "provider": "openid"
+  "provider": "openid",
+  "tailscaleRouting": "always"
 }''',
 
   'libreChatSsoPlan': r'''
@@ -5907,7 +5908,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "accountId": "librechat:0f1e",
   "tailscaleRouting": "always",
-  "force": true
+  "force": false
 }''',
 
   'libreChatSetRoutingResult': r'''

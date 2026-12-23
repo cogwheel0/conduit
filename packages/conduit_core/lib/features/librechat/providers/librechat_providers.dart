@@ -143,29 +143,35 @@ class LibreChatRegistryController extends AsyncNotifier<LibreChatRegistry> {
   void finishAppDataClear() => resumeAfterAppDataClearAbort();
 
   /// Saves [account], replacing the one with its id, and makes it the
-  /// LibreChat account in use when [activate]. Every account on its server is
-  /// reached by [routing]; without one, by what they have as this writes, and
-  /// a server's first account by its own.
-  Future<void> save(
-    LibreChatAccount account, {
-    bool activate = false,
-    ServerTailscaleRouting? routing,
-  }) => _update((current) {
-    final url = account.server.baseUrl;
-    final saved = current.accounts
-        .where((other) => other.server.baseUrl == url)
-        .firstOrNull;
-    return current
-        .upsert(account, activate: activate)
-        .withRouting(
-          url,
-          routing ?? (saved ?? account).server.tailscaleRouting,
+  /// LibreChat account in use when [activate]. A server with accounts here
+  /// keeps the Tailscale routing they have as this writes ([setRouting]
+  /// changes it); only its first account brings one.
+  Future<void> save(LibreChatAccount account, {bool activate = false}) =>
+      _update((current) {
+        final server = account.server;
+        final routing =
+            (current.savedServerAt(server.baseUrl) ?? server).tailscaleRouting;
+        return current.upsert(
+          account.copyWith(server: server.withRouting(routing)),
+          activate: activate,
         );
-  });
+      });
 
-  /// Reaches the server at [baseUrl] by [routing] from now on.
-  Future<void> setRouting(String baseUrl, ServerTailscaleRouting routing) =>
-      _update((current) => current.withRouting(baseUrl, routing));
+  /// Reaches the server at [baseUrl] by [routing] from now on, unless
+  /// [mayWrite], asked just before this writes, says no. Returns whether it
+  /// does.
+  Future<bool> setRouting(
+    String baseUrl,
+    ServerTailscaleRouting routing, {
+    bool Function()? mayWrite,
+  }) async {
+    var written = true;
+    await _update((current) {
+      written = mayWrite?.call() ?? true;
+      return written ? current.withRouting(baseUrl, routing) : current;
+    });
+    return written;
+  }
 
   /// Makes [accountId] the LibreChat account in use. Taking up another
   /// account counts as using it: a sign-out of the account in charge hands
@@ -473,10 +479,6 @@ final class LibreChatAccounts {
   /// screens save without activating and switch through
   /// `PrimaryAccountSwitcher`, which asks before stopping a reply.
   ///
-  /// [routing] is the Tailscale routing picked in the sign-in, null when none
-  /// was: the server's accounts then keep theirs
-  /// ([LibreChatRegistryController.save]).
-  ///
   /// [stillCurrent], from a sign-in step, is asked after every wait and
   /// last just before the session is written: once it answers false the
   /// step was superseded, nothing is saved and [AccountChangeSuperseded]
@@ -486,7 +488,6 @@ final class LibreChatAccounts {
     required LibreChatSession session,
     LibreChatServerInfo? info,
     bool activate = true,
-    ServerTailscaleRouting? routing,
     bool Function()? stillCurrent,
   }) async {
     void requireCurrent() {
@@ -535,7 +536,7 @@ final class LibreChatAccounts {
         _signIns.update(account.id, (count) => count + 1, ifAbsent: () => 1);
         await _ref
             .read(libreChatRegistryProvider.notifier)
-            .save(account, activate: activate, routing: routing);
+            .save(account, activate: activate);
       } catch (_) {
         // The session in use was cut off from its store above: it reloads,
         // onto one it can write to again.

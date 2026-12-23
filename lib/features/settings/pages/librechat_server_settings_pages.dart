@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/native_librechat_server_pages.dart';
+import '../settings_controller.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'tailscale_routing_options.dart';
@@ -95,6 +96,13 @@ NativeSheetDetailConfig buildLibreChatServerPage(
   );
 }
 
+/// One visit to a server's page. The first [queuedBefore] row changes were
+/// sent before it, though one may still wait its turn.
+class _Visit {
+  _Visit(this.queuedBefore);
+  final int queuedBefore;
+}
+
 /// The pages of the LibreChat servers accounts here are on. A routing chosen
 /// is checked, and saved once the server has answered that way.
 class LibreChatServerSettingsPages extends SettingsPageModule {
@@ -105,9 +113,9 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
   /// The routing being checked, by server.
   final Map<String, ServerTailscaleRouting> _checking = {};
 
-  /// The visit to each open page: a check begun in an earlier one, or whose
-  /// page was left, saves nothing.
-  final Map<String, Object> _visits = {};
+  /// The visit to each open page: a routing chosen in an earlier one, or
+  /// whose page was left, saves nothing.
+  final Map<String, _Visit> _visits = {};
 
   Future<void>? _work;
 
@@ -127,7 +135,10 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
     final baseUrl = _baseUrlOf(
       detailId.substring(nativeLibreChatServerPagePrefix.length),
     );
-    _visits.putIfAbsent(baseUrl, Object.new);
+    _visits.putIfAbsent(
+      baseUrl,
+      () => _Visit(_ref.read(settingsControllerProvider).controlsQueued),
+    );
     await _apply(l10n, baseUrl);
   }
 
@@ -191,7 +202,11 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
     if (!id.startsWith(prefix)) return false;
     final baseUrl = _baseUrlOf(id.substring(prefix.length));
     final visit = _visits[baseUrl];
-    if (value is! String || visit == null || _checking.containsKey(baseUrl)) {
+    final handled = _ref.read(settingsControllerProvider).controlHandled;
+    if (value is! String ||
+        visit == null ||
+        (handled != null && handled <= visit.queuedBefore) ||
+        _checking.containsKey(baseUrl)) {
       return true;
     }
     final routing = ServerTailscaleRouting.fromStorage(value);
@@ -205,7 +220,7 @@ class LibreChatServerSettingsPages extends SettingsPageModule {
     AppLocalizations l10n,
     String baseUrl,
     ServerTailscaleRouting routing,
-    Object visit,
+    _Visit visit,
   ) async {
     bool open() => identical(_visits[baseUrl], visit);
     String? notice;

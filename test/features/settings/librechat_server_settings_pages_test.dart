@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/core/utils/native_librechat_server_pages.dart';
 import 'package:conduit/features/settings/pages/librechat_server_settings_pages.dart';
+import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show libreChatRepliesRunProvider, stopAllLibreChatRunsProvider;
+    show libreChatRepliesRunProvider, stopLibreChatRunsOnProvider;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
@@ -41,12 +42,26 @@ class _Surface extends SettingsSurface {
   }) async => answer(title);
 }
 
+/// A controller whose queue a test sets: how many changes were queued, and
+/// which one is being handled.
+final class _Queue extends SettingsController {
+  int queued = 0;
+  int? handling;
+
+  @override
+  int get controlsQueued => queued;
+
+  @override
+  int? get controlHandled => handling;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeLibreChatServer fake;
   late ProviderContainer container;
   late bool replying;
   late int stopped;
+  late _Queue queue;
   late List<String> asked;
   String? answer;
 
@@ -56,6 +71,7 @@ void main() {
     fake = FakeLibreChatServer();
     replying = false;
     stopped = 0;
+    queue = _Queue();
     asked = [];
     answer = null;
     final store = LibreChatRegistryStore(InMemorySecureKeyValueStore());
@@ -77,7 +93,8 @@ void main() {
         libreChatRegistryStoreProvider.overrideWithValue(store),
         libreChatHttpAdapterProvider.overrideWithValue(fake),
         libreChatRepliesRunProvider.overrideWithValue((_) => replying),
-        stopAllLibreChatRunsProvider.overrideWithValue(() => stopped++),
+        stopLibreChatRunsOnProvider.overrideWithValue((_) => stopped++),
+        settingsControllerProvider.overrideWithValue(queue),
         settingsSurfaceProvider.overrideWith(
           (ref) => _Surface(ref, (title) {
             asked.add(title);
@@ -158,6 +175,24 @@ void main() {
       expect(await saved(), ['auto', 'auto']);
     });
   }
+
+  test('a routing chosen on an earlier visit, handled on this one, saves '
+      'nothing', () async {
+    await module().hydrate(_pageId, _l10n);
+    // Chosen, still waiting its turn as the page is left and opened again.
+    queue.queued = 1;
+    module().pageLeft(_pageId);
+    await module().hydrate(_pageId, _l10n);
+    queue.handling = 1;
+    await choose(ServerTailscaleRouting.never);
+    expect(await saved(), ['auto', 'auto']);
+
+    queue
+      ..queued = 2
+      ..handling = 2;
+    await choose(ServerTailscaleRouting.never);
+    expect(await saved(), ['never', 'never']);
+  });
 
   test('a reply being written is asked about, and a page left saves '
       'nothing', () async {

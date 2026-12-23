@@ -20,7 +20,7 @@ use crate::{EventSpec, MethodSpec};
 /// the method and event tables, and the names and routes. A test compares it
 /// with the source, so neither side of a merge conflict on it is right: take
 /// either and run them again.
-pub const PROTOCOL_VERSION: &str = "wire-7b805d8001bd";
+pub const PROTOCOL_VERSION: &str = "wire-6bf1eecff68f";
 
 /// A resource whose access grants the everyday UI edits. Generic on
 /// purpose: chats, folders and notes, and the workspace's models,
@@ -12901,9 +12901,10 @@ fn default_libre_chat_server_dto_password_sign_in() -> bool {
 #[serde(rename_all = "camelCase")]
 pub struct LibreChatProbe {
     pub url: String,
-    /// Inbuilt Tailscale routing for the server: `auto`, `always`, or
-    /// `never`. The check, the sign-in and the account saved go by it. Null
-    /// keeps what the server's accounts here have, else `auto`.
+    /// Inbuilt Tailscale routing for a server with no account here yet:
+    /// `auto`, `always`, or `never`; null is `auto`. The check goes by it. A
+    /// saved server keeps its own, whatever this says: `librechat.setRouting`
+    /// changes that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tailscale_routing: Option<String>,
 }
@@ -12926,6 +12927,10 @@ pub struct LibreChatSignIn {
     pub url: String,
     pub email: String,
     pub password: String,
+    /// As `LibreChatProbe.tailscaleRouting`: every request of this sign-in
+    /// goes by it, a code's too, and the account is saved with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
     /// Put the account in charge even while an answer is being written in
     /// the account it replaces, stopping it.
     #[serde(default)]
@@ -12954,6 +12959,9 @@ pub struct LibreChatSsoStart {
     pub url: String,
     /// A `LibreChatSsoProviderDto.kind`.
     pub provider: String,
+    /// As `LibreChatSignIn.tailscaleRouting`, the completion included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
 }
 
 /// Reply to `librechat.ssoStart`: where the sign-in window starts, and how

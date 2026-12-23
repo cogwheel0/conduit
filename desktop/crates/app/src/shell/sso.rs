@@ -357,7 +357,7 @@ pub fn librechat_nav(url: &str, origins: &[String], base_path: &str) -> LibreCha
 /// `librechat.ssoStart`): a browser window at its `/oauth/{provider}`,
 /// stopped at the hop to its web app, and the cookies of its
 /// `cookie_url` handed back for `librechat.completeSso`. `routing` is the
-/// server's, for the window's Tailscale rule: it is not saved yet.
+/// one picked for a server not saved yet, for the window's Tailscale rule.
 pub fn run_librechat_sso(
     plan: conduit_protocol::LibreChatSsoPlan,
     routing: Option<String>,

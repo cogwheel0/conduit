@@ -199,14 +199,11 @@ final class LibreChatRegistry {
       accounts.where((account) => account.id == id).firstOrNull;
 
   /// The server at [baseUrl] with the settings its saved accounts reach it
-  /// by, or a new one with none. A sign-in saves the server it went to over
-  /// the account's, so it starts from this one.
-  LibreChatServer serverAt(String baseUrl) =>
-      accounts
-          .where((account) => account.server.baseUrl == baseUrl)
-          .firstOrNull
-          ?.server ??
-      LibreChatServer(baseUrl: baseUrl);
+  /// by; null when no account is on it.
+  LibreChatServer? savedServerAt(String baseUrl) => accounts
+      .where((account) => account.server.baseUrl == baseUrl)
+      .firstOrNull
+      ?.server;
 
   /// [account] added, or replacing the saved one with its id.
   LibreChatRegistry upsert(LibreChatAccount account, {bool activate = false}) {
@@ -223,13 +220,19 @@ final class LibreChatRegistry {
     );
   }
 
-  /// The server at [baseUrl] as a sign-in asks it: reached by [picked], or,
-  /// with nothing picked, naming no routing of its own (Automatic), so each
-  /// request goes by what is saved for it then.
+  /// The server at [baseUrl] as a sign-in asks it, and saves it. A saved one
+  /// names no routing (Automatic), so each request goes by what is saved for
+  /// it then: only its own page changes that. [picked] is a new server's, and
+  /// every request of the sign-in names it.
   LibreChatServer serverToAsk(
     String baseUrl,
     ServerTailscaleRouting? picked,
-  ) => serverAt(baseUrl).withRouting(picked ?? ServerTailscaleRouting.auto);
+  ) =>
+      savedServerAt(baseUrl)?.withRouting(ServerTailscaleRouting.auto) ??
+      LibreChatServer(
+        baseUrl: baseUrl,
+        tailscaleRouting: picked ?? ServerTailscaleRouting.auto,
+      );
 
   /// With every account on the server at [baseUrl] reaching it by [routing].
   /// The accounts of one server share it: one left at Always would keep the

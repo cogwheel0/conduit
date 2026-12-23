@@ -168,15 +168,29 @@ final libreChatRepliesRunProvider =
 ///
 /// Each chat session scope's registry is visited too: a reply streaming in a
 /// scope runs on the same account.
-final stopAllLibreChatRunsProvider = Provider<void Function()>((ref) {
-  return () {
-    ref.read(libreChatRunRegistryProvider)._stopAll();
-    for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
-      if (scope.isDisposed) continue;
-      scope.container.read(libreChatRunRegistryProvider)._stopAll();
-    }
-  };
-});
+final stopAllLibreChatRunsProvider = Provider<void Function()>(
+  (ref) =>
+      () => _stopLibreChatRuns(ref, (_) => true),
+);
+
+/// [stopAllLibreChatRunsProvider] for the replies on the accounts it is
+/// given only ([libreChatRepliesRunProvider]).
+final stopLibreChatRunsOnProvider =
+    Provider<void Function(Iterable<String> accountIds)>(
+      (ref) =>
+          (accountIds) => _stopLibreChatRuns(
+            ref,
+            (run) => accountIds.contains(run.accountId),
+          ),
+    );
+
+void _stopLibreChatRuns(Ref ref, bool Function(LibreChatRun run) which) {
+  ref.read(libreChatRunRegistryProvider)._stopWhere(which);
+  for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
+    if (scope.isDisposed) continue;
+    scope.container.read(libreChatRunRegistryProvider)._stopWhere(which);
+  }
+}
 
 final class LibreChatRunRegistry {
   LibreChatRunRegistry._(this._ref, this._live);
@@ -344,8 +358,8 @@ final class LibreChatRunRegistry {
     fallback.cancel();
   }
 
-  void _stopAll() {
-    for (final run in List<LibreChatRun>.of(_runs)) {
+  void _stopWhere(bool Function(LibreChatRun run) which) {
+    for (final run in _runs.where(which).toList()) {
       unawaited(stop(run));
     }
   }

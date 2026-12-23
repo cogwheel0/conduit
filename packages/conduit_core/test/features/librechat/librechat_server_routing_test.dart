@@ -2,20 +2,23 @@
 /// reached once saved, for every account on it, a reply asked about first.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show libreChatRepliesRunProvider, stopAllLibreChatRunsProvider;
+    show libreChatRepliesRunProvider, stopLibreChatRunsOnProvider;
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
+import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_probe.dart';
 import 'package:conduit_core/features/librechat/services/librechat_registry_store.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -54,6 +57,21 @@ final class _Dials extends HttpOverrides {
         };
 }
 
+/// Secure storage whose reads wait while [hold] is set.
+final class _HeldStore extends InMemorySecureKeyValueStore {
+  Future<void>? hold;
+  void Function()? onHeld;
+
+  @override
+  Future<String?> read({required String key}) async {
+    if (hold case final hold?) {
+      onHeld?.call();
+      await hold;
+    }
+    return super.read(key: key);
+  }
+}
+
 LibreChatAccount _account(
   String id, {
   String url = _reef,
@@ -72,16 +90,19 @@ void main() {
   late _Dials dials;
   late Object answer;
   late int status;
+  late List<String> requests;
   final wren = _account('wren').id;
 
   setUp(() async {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     SavedServersAlwaysMarker.debugReset();
     status = 200;
+    requests = [];
     answer = FakeLibreChatServer().startupConfig;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     server.listen((request) {
+      requests.add(request.uri.path);
       request.response
         ..statusCode = status
         ..headers.contentType = ContentType.json
@@ -102,10 +123,20 @@ void main() {
     List<LibreChatAccount> accounts, {
     List<HermesConnectionProfile> hermes = const [],
     bool replying = false,
-    void Function()? onStop,
+    bool Function()? isReplying,
+    void Function(Iterable<String> accountIds)? onStop,
+    InMemorySecureKeyValueStore? secure,
+    List<Map<String, Object?>> unreadable = const [],
   }) async {
-    final store = LibreChatRegistryStore(InMemorySecureKeyValueStore());
+    secure ??= InMemorySecureKeyValueStore();
+    final store = LibreChatRegistryStore(secure);
     await store.update((_) => LibreChatRegistry(accounts: accounts));
+    if (unreadable.isNotEmpty) {
+      const key = LibreChatRegistryStore.key;
+      final document = jsonDecode((await secure.read(key: key))!) as Map;
+      (document['accounts'] as List).addAll(unreadable);
+      await secure.write(key: key, value: jsonEncode(document));
+    }
     final container = ProviderContainer(
       overrides: [
         libreChatRegistryStoreProvider.overrideWithValue(store),
@@ -114,9 +145,9 @@ void main() {
         directConnectionProfilesProvider.overrideWith(_Direct.new),
         hermesConnectionsProvider.overrideWithValue(hermes),
         libreChatRepliesRunProvider.overrideWithValue(
-          (ids) => replying && ids.contains(wren),
+          (ids) => (isReplying?.call() ?? replying) && ids.contains(wren),
         ),
-        stopAllLibreChatRunsProvider.overrideWithValue(() => onStop?.call()),
+        stopLibreChatRunsOnProvider.overrideWithValue((ids) => onStop?.call(ids)),
       ],
     );
     addTearDown(container.dispose);
@@ -266,12 +297,151 @@ void main() {
     check(dials.dialed).isEmpty();
   });
 
-  test('a reply still being written is stopped only once agreed', () async {
-    var stopped = 0;
+  test('a server not saved yet is asked by the routing picked for it at every '
+      'step of the sign-in', () async {
+    final container = await run([]);
+    final registry = container.read(libreChatRegistryProvider).requireValue;
+    Future<List<Object?>> steps(LibreChatServer server) =>
+        HttpOverrides.runWithHttpOverrides(() async {
+          final auth = LibreChatAuthService(server);
+          addTearDown(auth.close);
+          Future<Object?> failure(Future<Object?> step) =>
+              step.then<Object?>((_) => null, onError: (Object e) => e);
+          return [
+            switch (await probeLibreChatServer(server)) {
+              LibreChatProbeUnreachable(:final error) => error,
+              _ => null,
+            },
+            await failure(auth.signIn(email: 'wren@reef', password: 'pw')),
+            await failure(
+              auth.verifyTwoFactor(tempToken: 'token', code: '246810'),
+            ),
+            await failure(
+              auth.sessionFromCookies(
+                const LibreChatCookies().apply(
+                  ['refreshToken=r1'],
+                  now: DateTime.utc(2026),
+                ),
+              ),
+            ),
+          ];
+        }, TailscaleHttpOverrides(previous: dials));
+
+    // Always, with Tailscale off: refused, and nothing leaves.
+    final always = registry.serverToAsk(_reef, ServerTailscaleRouting.always);
+    for (final error in await steps(always)) {
+      check(alwaysRefusalIn(error!)).isNotNull();
+    }
+    check(dials.dialed).isEmpty();
+
+    // Direct only, at a tailnet name Automatic would keep for Tailscale.
+    TailscaleRouter.instance.updateState(
+      config: const TailscaleConfig(enabled: true),
+      status: const TailscaleStatus(
+        state: TailscaleConnectionState.needsLogin,
+      ),
+    );
+    const tailnet = 'http://reef.tide.ts.net:3080';
+    await steps(registry.serverToAsk(tailnet, null));
+    check(dials.dialed).isEmpty();
+    await steps(registry.serverToAsk(tailnet, ServerTailscaleRouting.never));
+    check(dials.dialed.toSet()).deepEquals({'reef.tide.ts.net:3080'});
+    check(requests).deepEquals([
+      '/api/config',
+      '/api/auth/login',
+      '/api/auth/2fa/verify-temp',
+      '/api/auth/refresh',
+    ]);
+  });
+
+  test('a sign-in never changes a saved server, whatever was picked, until its '
+      'last account is gone', () async {
+    final container = await run([_account('wren')]);
+    final accounts = container.read(libreChatRegistryProvider.notifier);
+    LibreChatServer asked() => container
+        .read(libreChatRegistryProvider)
+        .requireValue
+        .serverToAsk(_reef, ServerTailscaleRouting.never);
+    Future<void> signIn(String id) => accounts.save(
+      _account(id).copyWith(server: asked()),
+    );
+
+    check(asked().tailscaleRouting).equals(ServerTailscaleRouting.auto);
+    check(asked().customHeaders).deepEquals({'X-Gate': 'open'});
+    await signIn('finch');
+    check(routings(container)).deepEquals([
+      ServerTailscaleRouting.always,
+      ServerTailscaleRouting.always,
+    ]);
+    check(route(container)).isA<TailscaleRefusedRoute>();
+
+    await accounts.remove(wren);
+    await accounts.remove(_account('finch').id);
+    await signIn('wren');
+    check(routings(container)).deepEquals([ServerTailscaleRouting.never]);
+  });
+
+  test('Always to Automatic is checked as Automatic beside an account that '
+      'cannot be read', () async {
     final container = await run(
       [_account('wren')],
+      unreadable: [
+        {'id': 'librechat:tern'},
+      ],
+    );
+    check(route(container)).isA<TailscaleRefusedRoute>();
+
+    check(await save(container, ServerTailscaleRouting.auto))
+        .equals(LibreChatRoutingOutcome.saved);
+    check(route(container)).isA<TailscaleDirectRoute>();
+  });
+
+  for (final reply in [false, true]) {
+    test('${reply ? 'a reply begun' : 'an editor left'} while the change waits '
+        'to be written keeps the setting', () async {
+      final secure = _HeldStore();
+      var open = true;
+      var replying = false;
+      final container = await run(
+        [_account('wren')],
+        secure: secure,
+        isReplying: () => replying,
+        onStop: (_) => fail('nobody was asked'),
+      );
+      final release = Completer<void>();
+      final held = Completer<void>();
+      secure
+        ..hold = release.future
+        ..onHeld = () {
+          if (!held.isCompleted) held.complete();
+        };
+
+      final saving = save(
+        container,
+        ServerTailscaleRouting.auto,
+        stillWanted: () => open,
+      );
+      await held.future;
+      reply ? replying = true : open = false;
+      secure.hold = null;
+      release.complete();
+
+      check(await saving).equals(LibreChatRoutingOutcome.declined);
+      check(routings(container)).deepEquals([ServerTailscaleRouting.always]);
+    });
+  }
+
+  test('a reply still being written is stopped only once agreed, and none on '
+      'another server', () async {
+    final stopped = <Set<String>>[];
+    final container = await run(
+      [
+        _account('wren'),
+        _account('finch'),
+        _account('tern', url: 'http://tide.internal.lan'),
+      ],
       replying: true,
-      onStop: () => stopped++,
+      onStop: (ids) => stopped.add(ids.toSet()),
     );
 
     check(
@@ -281,8 +451,9 @@ void main() {
         confirm: () async => false,
       ),
     ).equals(LibreChatRoutingOutcome.declined);
-    check(stopped).equals(0);
-    check(routings(container)).deepEquals([ServerTailscaleRouting.always]);
+    check(stopped).isEmpty();
+    check(routings(container).toSet())
+        .deepEquals({ServerTailscaleRouting.always});
 
     // Agreed, but the editor was left while it was asked.
     var open = true;
@@ -297,7 +468,7 @@ void main() {
         stillWanted: () => open,
       ),
     ).equals(LibreChatRoutingOutcome.declined);
-    check(stopped).equals(0);
+    check(stopped).isEmpty();
 
     check(
       await save(
@@ -306,6 +477,8 @@ void main() {
         confirm: () async => true,
       ),
     ).equals(LibreChatRoutingOutcome.saved);
-    check(stopped).equals(1);
+    check(stopped).deepEquals([
+      {wren, _account('finch').id},
+    ]);
   });
 }

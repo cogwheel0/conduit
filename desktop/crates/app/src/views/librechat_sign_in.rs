@@ -29,9 +29,9 @@ use conduit_components::views::kit::{Button, icon_tile};
 use conduit_components::views::onboarding::{back_link, link, title_block};
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    AccountChangeOutcome, AccountChangeResult, LibreChatAccountSummary, LibreChatProbe,
-    LibreChatProbeOutcome, LibreChatServerDto, LibreChatSignIn, LibreChatSignInOutcome,
-    LibreChatSignInResult, LibreChatSsoCompletion, LibreChatSsoStart, LibreChatVerify, methods,
+    AccountChangeOutcome, AccountChangeResult, LibreChatProbe, LibreChatProbeOutcome,
+    LibreChatServerDto, LibreChatSignIn, LibreChatSignInOutcome, LibreChatSignInResult,
+    LibreChatSsoCompletion, LibreChatSsoStart, LibreChatVerify, methods,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
@@ -46,6 +46,7 @@ use crate::shell::sso::{SsoOutcome, run_librechat_sso};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::views::forms::{self, field, field_hinted, form_buttons, form_error, form_group};
+use crate::views::librechat_address::libre_chat_base_url;
 use crate::views::{privacy, words};
 
 /// Where the form stands.
@@ -76,8 +77,8 @@ pub struct LibreChatSignInView {
     pub code: Entity<InputState>,
     /// The server the probe found.
     pub server: Option<LibreChatServerDto>,
-    /// Whether inbuilt Tailscale carries the server, as picked here; None
-    /// keeps what the server's accounts have.
+    /// Whether inbuilt Tailscale carries the server, as picked here for one
+    /// not saved yet ([`Self::picked_routing`]).
     pub routing: Option<String>,
     /// Advanced Settings as last opened or closed; None shows them while the
     /// routing is not Automatic.
@@ -187,24 +188,22 @@ impl LibreChatSignInView {
         self.probe(window, cx);
     }
 
-    /// The routing picked, else the one the typed server's accounts have.
-    pub fn shown_routing(&self, cx: &App) -> String {
-        let typed = forms::text(&self.address, cx);
-        let typed = typed.trim_end_matches('/');
-        let host = typed.strip_prefix("https://").unwrap_or(typed);
-        self.routing
-            .clone()
-            .or_else(|| {
-                let accounts = self.stores.accounts.read(cx).libre_chat_accounts();
-                let on = |a: &&LibreChatAccountSummary| {
-                    a.base_url == typed || a.base_url.strip_prefix("https://") == Some(host)
-                };
-                accounts
-                    .iter()
-                    .find(on)
-                    .map(|a| a.tailscale_routing.clone())
-            })
-            .unwrap_or_else(|| "auto".into())
+    /// The routing saved for the server typed, which only its own sheet
+    /// changes; None for a server not saved yet.
+    pub fn saved_routing(&self, cx: &App) -> Option<String> {
+        let typed = libre_chat_base_url(&forms::text(&self.address, cx))?;
+        let accounts = self.stores.accounts.read(cx).libre_chat_accounts();
+        let saved = accounts.iter().find(|a| a.base_url == typed);
+        saved.map(|a| a.tailscale_routing.clone())
+    }
+
+    /// The routing this sign-in names: the one picked, for a server not
+    /// saved yet.
+    fn picked_routing(&self, cx: &App) -> Option<String> {
+        match self.saved_routing(cx) {
+            Some(_) => None,
+            None => self.routing.clone(),
+        }
     }
 
     /// The field that takes the caret on this step.
@@ -256,7 +255,7 @@ impl LibreChatSignInView {
             .rpc(cx)
             .call::<methods::LibrechatProbe>(&LibreChatProbe {
                 url: url.clone(),
-                tailscale_routing: self.routing.clone(),
+                tailscale_routing: self.picked_routing(cx),
             });
         cx.spawn_in(
             window,
@@ -327,6 +326,7 @@ impl LibreChatSignInView {
                 url: server.base_url,
                 email,
                 password,
+                tailscale_routing: self.picked_routing(cx),
                 force: false,
             });
         self.run(call, window, cx);
@@ -374,13 +374,15 @@ impl LibreChatSignInView {
         self.error = None;
         cx.notify();
         let rpc = self.rpc(cx);
+        // Named for a server not saved yet, to conduitd and to the window's
+        // rule; a saved one goes by what is saved at each request.
+        let routing = self.picked_routing(cx);
         let plan = rpc.call::<methods::LibrechatSsoStart>(&LibreChatSsoStart {
             url: server.base_url.clone(),
             provider,
+            tailscale_routing: routing.clone(),
         });
         let title = l10n.desktop_sso_window_title(&server.title);
-        // The window goes by the routing the server is saved with after.
-        let routing = Some(self.shown_routing(cx));
         let round = self.round;
         cx.spawn_in(
             window,
@@ -827,7 +829,11 @@ impl Render for LibreChatSignInView {
                     );
                 }
                 body = body.child(form_group(rows, cx));
-                let shown = self.shown_routing(cx);
+                let saved = self.saved_routing(cx);
+                let locked = self.busy || saved.is_some();
+                let shown = saved
+                    .or_else(|| self.routing.clone())
+                    .unwrap_or_else(|| "auto".into());
                 let open = self.advanced.unwrap_or(shown != "auto");
                 body = body.child(crate::views::server_form::advanced_toggle(
                     open,
@@ -848,7 +854,7 @@ impl Render for LibreChatSignInView {
                         vec![crate::views::settings::tailscale::server_routing_row(
                             "librechat-tailscale-routing",
                             &shown,
-                            self.busy,
+                            locked,
                             Rc::new(move |routing, _, cx| {
                                 let _ = this.update(cx, |s, cx| {
                                     s.routing = Some(routing);
@@ -979,8 +985,9 @@ impl Render for LibreChatSignInView {
             body = body.child(form_error("librechat-error", error, cx));
         }
         // A session that ended: another saved account may still be signed
-        // in, and switching to it needs no sign-in here.
-        if self.ended.is_some() && self.step == Step::Methods {
+        // in, and switching to it needs no sign-in here. So is its server's
+        // Tailscale setting, when that kept the check from being sent.
+        if self.ended.is_some() && self.step != Step::TwoFactor {
             body = body.child(div().flex().justify_center().child(link(
                 "librechat-manage-accounts",
                 SharedString::from(l10n.accounts_manage()),
@@ -1305,10 +1312,10 @@ mod tests {
         });
     }
 
-    /// The routing of the server typed is shown and kept; one picked goes
-    /// with the check, and starting over forgets it.
+    /// A routing picked goes with every step of a sign-in to a server not
+    /// saved yet; a saved one shows its own, and none is named for it.
     #[gpui_kit::test]
-    fn a_routing_goes_with_the_check_only_when_picked(cx: &mut TestAppContext) {
+    fn a_routing_picked_is_named_for_a_new_server_only(cx: &mut TestAppContext) {
         let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
         let list = serde_json::from_value(serde_json::json!({"libreChatAccounts": [{
             "id": "librechat:wren",
@@ -1320,38 +1327,45 @@ mod tests {
         stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
         let view = vcx
             .update(|window, cx| cx.new(|cx| LibreChatSignInView::new(stores.clone(), window, cx)));
-        let check = |vcx: &mut gpui_kit::VisualTestContext, at: &str, pick: Option<&str>| {
+        view.update(vcx, |v, _| v.routing = Some("never".into()));
+        for (typed, saved, named) in [
+            ("https://reef.example.org/c/6f1d", Some("always"), None),
+            ("tide.example.org", None, Some("never")),
+        ] {
+            let server: LibreChatServerDto = serde_json::from_value(serde_json::json!({
+                "baseUrl": libre_chat_base_url(typed).unwrap(),
+                "title": "Reef",
+            }))
+            .unwrap();
             daemon.once::<methods::LibrechatProbe>(Ok(conduit_protocol::LibreChatProbeResult {
-                outcome: LibreChatProbeOutcome::Unreachable,
-                server: None,
+                outcome: LibreChatProbeOutcome::Found,
+                server: Some(server),
             }));
-            let shown = view.update_in(vcx, |v, window, cx| {
-                v.address
-                    .update(cx, |i, cx| i.set_value(at.to_string(), window, cx));
-                if let Some(pick) = pick {
-                    v.routing = Some(pick.into());
-                }
+            view.update_in(vcx, |v, window, cx| {
+                v.step = Step::Server;
+                v.address.update(cx, |i, cx| i.set_value(typed, window, cx));
+                assert_eq!(v.saved_routing(cx).as_deref(), saved, "{typed}");
                 v.submit(window, cx);
-                v.shown_routing(cx)
             });
             vcx.run_until_parked();
-            let calls = daemon.calls::<methods::LibrechatProbe>();
-            let sent = calls.last().unwrap()["tailscaleRouting"].as_str();
-            (shown, sent.map(str::to_string))
-        };
-        assert_eq!(
-            check(vcx, "reef.example.org/", None),
-            ("always".into(), None),
-            "the saved server's routing is not shown"
-        );
-        assert_eq!(
-            check(vcx, "https://tide.example.org", None),
-            ("auto".into(), None)
-        );
-        assert_eq!(
-            check(vcx, "https://reef.example.org", Some("never")),
-            ("never".into(), Some("never".into()))
-        );
+            view.update_in(vcx, |v, window, cx| {
+                v.email.update(cx, |i, cx| i.set_value("wren", window, cx));
+                v.password.update(cx, |i, cx| i.set_value("pw", window, cx));
+                v.sign_in(window, cx);
+                v.busy = false;
+                v.start_sso("openid".into(), window, cx);
+            });
+            vcx.run_until_parked();
+            for calls in [
+                daemon.calls::<methods::LibrechatProbe>(),
+                daemon.calls::<methods::LibrechatSignIn>(),
+                daemon.calls::<methods::LibrechatSsoStart>(),
+            ] {
+                let sent = calls.last().unwrap();
+                assert_eq!(sent["tailscaleRouting"].as_str(), named, "{typed}: {sent}");
+            }
+            view.update(vcx, |v, _| v.busy = false);
+        }
         view.update_in(vcx, |v, window, cx| v.reset(window, cx));
         view.read_with(vcx, |v, _| assert!(v.routing.is_none()));
     }
