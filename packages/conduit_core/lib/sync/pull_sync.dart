@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart'
@@ -12,10 +13,12 @@ import 'package:conduit_core/models/chat_comparison.dart'
     show kMessageHeldByServerMetadataKey;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/services/answer_landing.dart';
 import 'package:conduit_core/services/conversation_parsing.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
@@ -401,6 +404,7 @@ class PullSync {
     ConversationParseOffload? parseOffload,
     ChatRowsParseOffload? rowsParseOffload,
     SyncItemProgressCallback? onProgress,
+    void Function()? onAnswered,
     PullFetchMemo? fetchMemo,
     String? Function()? readerAccountId,
   }) : _client = client,
@@ -410,6 +414,7 @@ class PullSync {
        _parseOffload = parseOffload,
        _rowsParseOffload = rowsParseOffload,
        _onProgress = onProgress,
+       _onAnswered = onAnswered,
        _fetchMemo = fetchMemo,
        _readerAccountId = readerAccountId;
 
@@ -420,6 +425,10 @@ class PullSync {
   final ConversationParseOffload? _parseOffload;
   final ChatRowsParseOffload? _rowsParseOffload;
   final SyncItemProgressCallback? _onProgress;
+
+  /// Told when a stored copy ended a request in the outbox, which others may
+  /// wait behind ([OutboxCompletionTries.settleAnswered]).
+  final void Function()? _onAnswered;
   final PullFetchMemo? _fetchMemo;
   final String? Function()? _readerAccountId;
   final _taskVersionsAtFetch = Expando<int>();
@@ -1107,33 +1116,71 @@ class PullSync {
     final pushedAtFetch = _pushVersionsAtFetch[resp];
     final turnsAtFetch = _localTurnVersionsAtFetch[resp];
     final titlesAtFetch = _titleClocksAtFetch[resp];
-    final write = await _db.chatsDao.mergeServerChat(
-      server: rows,
-      readAt: readAt,
-      shareId: shareId,
-      userId: resp['user_id']?.toString(),
-      meta: meta,
-      listLastReadAt: listLastReadAt,
-      readStateSince: readStateSince,
-      refreshWhenClean: refreshWhenClean,
-      readBeforeLocalWrite:
-          (pushedAtFetch != null &&
-              pushedAtFetch != _db.chatsDao.pushVersion(id)) ||
-          (turnsAtFetch != null &&
-              turnsAtFetch != _db.chatsDao.localTurnVersion(id)) ||
-          (titlesAtFetch != null &&
-              _db.chatsDao.titleWrittenSince(id, titlesAtFetch)),
-    );
+    final answers = savedMessages(resp);
+    final (write, settled) = await _db.transaction(() async {
+      final write = await _db.chatsDao.mergeServerChat(
+        server: rows,
+        readAt: readAt,
+        shareId: shareId,
+        userId: resp['user_id']?.toString(),
+        meta: meta,
+        listLastReadAt: listLastReadAt,
+        readStateSince: readStateSince,
+        refreshWhenClean: refreshWhenClean,
+        readBeforeLocalWrite:
+            (pushedAtFetch != null &&
+                pushedAtFetch != _db.chatsDao.pushVersion(id)) ||
+            (turnsAtFetch != null &&
+                turnsAtFetch != _db.chatsDao.localTurnVersion(id)) ||
+            (titlesAtFetch != null &&
+                _db.chatsDao.titleWrittenSince(id, titlesAtFetch)),
+      );
+      // The answer and the end of its request show together.
+      final settled =
+          !write.staleRead &&
+          answers != null &&
+          await _db.outboxDao.settleAnswered(
+            id,
+            (answerId) => _storesFinished(id, answerId, answers, rows.messages),
+          );
+      return (write, settled);
+    });
 
     // A stored copy stored the checklist events kept for the chat, or a
     // task list newer than them. A copy that stored nothing stored neither:
     // the events wait for one that does.
     if (!write.staleRead) _db.chatsDao.clearPendingServerTasks(id);
+    if (settled) _onAnswered?.call();
 
     // REQ 4: a merge that retained local-dirty content diverges from the
     // server, so it must be pushed. ChatsDao reasserts the updateChat op inside
     // the merge transaction so dirty rows and outbox state stay atomic.
     return (mustPush: write.mustPush, staleRead: write.staleRead);
+  }
+
+  /// Whether the server's copy of chat [chatId], just merged, has answer
+  /// [answerId] finished and it is stored so. The merge leaves the row as it is
+  /// where the copy is dated as the last one (whole seconds), so one that says
+  /// less takes the answer here; one edited here since keeps its words.
+  Future<bool> _storesFinished(
+    String chatId,
+    String answerId,
+    Map<Object?, Object?> answers,
+    List<MessageRowData> given,
+  ) async {
+    final answer = answers[answerId];
+    if (answer is! Map || !savedAnswerFinished(answer)) return false;
+    final chat = await _db.chatsDao.getChat(chatId);
+    final row = await _db.messagesDao.getMessage(chatId, answerId);
+    if (chat == null || row == null) return false;
+    if (decodeJsonMap(row.payload)['done'] == true &&
+        _saysTheSame(row, answer)) {
+      return true;
+    }
+    final copy = given.where((message) => message.id == answerId).firstOrNull;
+    if (copy == null || row.dirty && row.content.isNotEmpty) return false;
+    final place = chatRowsFromDb(chat, [row]).messages.single;
+    return _db.messagesDao.upsertLocalEcho(answerAt(copy, place));
   }
 
   /// Attempts the §7.3 content-hash crash-heal. Returns true when it ran the

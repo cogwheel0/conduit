@@ -236,8 +236,7 @@ abstract class HermesRef with _$HermesRef {
 }
 
 /// Params naming a scheduled job by id, for an action on the connection
-/// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.stop`,
-/// `hermes.jobs.runs`).
+/// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.runs`).
 @freezed
 abstract class HermesJobRef with _$HermesJobRef {
   const factory HermesJobRef({
@@ -251,6 +250,25 @@ abstract class HermesJobRef with _$HermesJobRef {
 
   factory HermesJobRef.fromJson(Map<String, dynamic> json) =>
       _$HermesJobRefFromJson(json);
+}
+
+/// Params of `hermes.jobs.stop`.
+@freezed
+abstract class HermesJobStop with _$HermesJobStop {
+  const factory HermesJobStop({
+    required String id,
+
+    /// The run to stop: the pressed row's [HermesJobDto.runId]. Once it has
+    /// ended, a later run is left alone. Null when the row had none:
+    /// whichever run is live is stopped.
+    String? run,
+
+    /// As [HermesJobRef.connection].
+    String? connection,
+  }) = _HermesJobStop;
+
+  factory HermesJobStop.fromJson(Map<String, dynamic> json) =>
+      _$HermesJobStopFromJson(json);
 }
 
 /// Params of `hermes.signIn`: the connection the sign-in is for.
@@ -620,6 +638,10 @@ abstract class HermesJobDto with _$HermesJobDto {
     /// A run is in flight, or a Run Now is waiting for its run.
     @Default(false) bool running,
 
+    /// The run in flight, by the id a Stop names ([HermesJobStop.run]). Null
+    /// when none is, or a Run Now's is not listed yet.
+    String? runId,
+
     /// A Stop was sent and the run has not ended yet.
     @Default(false) bool stopping,
 
@@ -659,8 +681,9 @@ abstract class HermesJobs with _$HermesJobs {
     String? savedId,
 
     /// The change this answers was made, but the jobs could not be read
-    /// again after it: [jobs] is not the list (keep the one shown and read
-    /// it again). [savedId] still names what the change wrote.
+    /// again after it: read them again. [jobs] are the rows last answered,
+    /// with the run just started or stopped marked; empty, keep the ones
+    /// shown. [savedId] still names what the change wrote.
     @Default(false) bool listFailed,
   }) = _HermesJobs;
 
