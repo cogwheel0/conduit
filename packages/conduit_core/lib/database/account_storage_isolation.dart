@@ -55,11 +55,17 @@ bool conversationUsesOpenWebUiStorage(Conversation? conversation) {
       storage == ChatStorageKind.libreChat) {
     return false;
   }
-  final backend = conversation.metadata['backend'];
-  if (backend == kDirectTransport || isNativeHermesConversation(conversation)) {
-    return false;
-  }
-  return true;
+  if (isNativeHermesConversation(conversation)) return false;
+  if (conversation.metadata['backend'] != kDirectTransport) return true;
+  // A temporary chat a model of this device answered in last. One answer from
+  // the account's server makes it the account's for good.
+  return isTemporaryChat(conversation.id) &&
+      conversation.messages.any(
+        (message) =>
+            message.role == 'assistant' &&
+            (message.metadata?['transport'] ?? kDirectTransport) !=
+                kDirectTransport,
+      );
 }
 
 /// Clean-up a host performs when the signed-in account changes.
