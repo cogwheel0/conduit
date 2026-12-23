@@ -134,7 +134,11 @@ def _watch(req: Mapping[str, Any], store: Store, now: float) -> Dict[str, Any]:
     ttl = req.get("ttl", DEFAULT_WATCH_TTL)
     if isinstance(ttl, bool) or not isinstance(ttl, int) or ttl <= 0:
         raise OpError("invalid_ttl")
-    if not hooks.conduit_uses(store.dir.parent, session_id):
+    try:
+        used = hooks.conduit_uses(store.dir.parent, session_id)
+    except Exception:
+        used = True  # Unknown for now: every push asks again, and a failed lookup pushes nothing.
+    if not used:
         raise OpError("invalid_session_id")
     expires = store.watch(session_id, min(ttl, MAX_WATCH_TTL), now)
     return {"ok": True, "expires": expires}

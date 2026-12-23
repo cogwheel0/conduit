@@ -27,9 +27,9 @@ that asked for that kind, with the chat's title and none of the prompt's text.
 Whether a reply pushes is decided against the watches read once as its turn ends, and a prompt's
 against those read as it comes due; the send threads only walk the lineage against that set. So an
 ``unwatch`` (a voice call, whose replies are heard) or a ``watch`` landing while a push waits for a
-send thread doesn't change it. A reply no watch covers then, or whose watches couldn't be read, is
-looked at again for a few seconds: the first watch of a chat whose session its run created can only
-follow the run.
+send thread doesn't change it. What can't be decided yet is looked at again until one deadline, and
+then dropped: a reply only while ``state.db`` can't be read, never for a watch that comes after its
+turn; a prompt while no watch covers it, since it stays true for as long as it is open.
 
 Sending happens on two daemon threads behind a bounded queue, so a slow relay
 never holds up a turn and nothing here can raise into Hermes.
@@ -52,8 +52,8 @@ from .store import Store
 logger = logging.getLogger(__name__)
 
 ALWAYS_PUSH = ("mobile",)
-# An API server turn's reply is always kept until the turn ends. Any other platform's is while Conduit
-# watches some session, or else in `_first_turns`.
+# An API server turn always reaches the send, which logs a skipped one. Any other platform does only
+# while Conduit watches some session, so Hermes Desktop's and other surfaces' turns cost one small read.
 ALWAYS_CHECKED = ("api_server",)
 # The session sources Conduit's chats have, also as `created_source` where the row is stored `local`: a
 # desktop-mode chat, asked for as `gui`, is `local` created by `desktop` on a session authority.
@@ -75,10 +75,10 @@ LINEAGE_BUDGET = 0.1
 # the turn ends or the prompt is due. Few are kept, and only in place of each other, so other clients'
 # turns never push out a watched chat's.
 _FIRST_TURNS_MAX = 8
-# How often, and how many times, a reply or due prompt is looked at again for a watch still on its way,
-# or for a store that couldn't be read.
+# A reply from its turn's end, and a prompt from when it is due, is looked at again this often, until
+# this long after.
 RECHECK_SECONDS = 1.0
-RECHECKS = 5
+RECHECK_WINDOW = 5.0
 
 
 # The session a child continues after a compression, as Hermes's tip walk reads the edge: the one
@@ -163,7 +163,8 @@ class _Job(NamedTuple):
     session_id: str
     turn_id: str
     text: str
-    watched: FrozenSet[str] = frozenset()
+    watched: FrozenSet[str]
+    deadline: float
 
 
 class _Prompt(NamedTuple):
@@ -175,7 +176,6 @@ class _Prompt(NamedTuple):
 
 _pending: Dict[Tuple[str, str], _Reply] = {}
 _first_turns: Dict[Tuple[str, str], _Reply] = {}
-_held: Dict[Tuple[str, str], _Job] = {}
 _pending_lock = threading.Lock()
 _prompts: Dict[str, _Prompt] = {}
 _prompts_lock = threading.Lock()
@@ -233,15 +233,14 @@ waiting_dispatcher = Dispatcher(workers=1, maxsize=8, name="conduit-push-waiting
 
 class _Scheduler:
     """Runs ``fn(*args)`` once, ``delay`` seconds after ``call_later``, unless cancelled first. One
-    daemon thread serves every pending key; at most ``_PROMPTS_MAX`` prompts and ``_FIRST_TURNS_MAX``
-    held replies are pending."""
+    daemon thread serves every pending key; at most ``_PROMPTS_MAX`` prompts are pending."""
 
     def __init__(self) -> None:
         self._cond = threading.Condition()
-        self._due: Dict[str, Tuple[float, Callable[..., Any], tuple]] = {}
+        self._due: Dict[Any, Tuple[float, Callable[..., Any], tuple]] = {}
         self._pid: Optional[int] = None
 
-    def call_later(self, key: str, delay: float, fn: Callable[..., Any], *args: Any) -> None:
+    def call_later(self, key: Any, delay: float, fn: Callable[..., Any], *args: Any) -> None:
         with self._cond:
             if self._pid != os.getpid():
                 self._pid = os.getpid()
@@ -249,7 +248,7 @@ class _Scheduler:
             self._due[key] = (time.monotonic() + delay, fn, args)
             self._cond.notify()
 
-    def cancel(self, key: str) -> None:
+    def cancel(self, key: Any) -> None:
         with self._cond:
             self._due.pop(key, None)
 
@@ -330,23 +329,22 @@ def compression_ancestors(home: Path, session_id: str) -> Iterator[str]:
 
 def conduit_uses(home: Path, session_id: str) -> bool:
     """Whether ``session_id`` is of a kind Conduit's chats are (``CONDUIT_SOURCES``), not a messaging,
-    CLI or cron session. One Hermes doesn't say the source of passes: a first watch can come before
-    its session's row, and an older Hermes has no ``created_source``."""
+    CLI or cron session. One Hermes has no source for passes: a first watch can come before its
+    session's row, and an older Hermes has no ``created_source``. Raises when the lookup fails."""
     path = Path(home) / "state.db"
     if not path.is_file():
         return True
+    conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=LINEAGE_BUSY_TIMEOUT)
     try:
-        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=LINEAGE_BUSY_TIMEOUT)
         try:
-            try:
-                row = conn.execute(
-                    "SELECT source, created_source FROM sessions WHERE id = ?", (session_id,)).fetchone()
-            except sqlite3.OperationalError:
-                row = conn.execute("SELECT source, NULL FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        finally:
-            conn.close()
-    except Exception:
-        return True
+            row = conn.execute(
+                "SELECT source, created_source FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        except sqlite3.OperationalError as error:
+            if "no such column: created_source" not in str(error):
+                raise
+            row = conn.execute("SELECT source, NULL FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    finally:
+        conn.close()
     source, created = row or (None, None)
     if source == "local":
         source = created
@@ -354,50 +352,52 @@ def conduit_uses(home: Path, session_id: str) -> bool:
 
 
 def watched_session(home: Path, session_id: str, watched: FrozenSet[str]) -> Optional[str]:
-    """``session_id``, or the nearest compression ancestor of it in ``watched``, else None. A walk
-    that can't reach the end reads as no watch, and so does a watch on a session of a kind Conduit
-    doesn't use, stored before Hermes had its row or by an older plugin."""
+    """``session_id``, or the nearest compression ancestor of it in ``watched``, else None; None too
+    for a watch on a session of a kind Conduit doesn't use, stored before Hermes had its row or by an
+    older plugin. Raises when ``state.db`` can't say: that is no answer, and never an approval."""
     if not watched:
         return None
-    found = session_id if session_id in watched else None
-    if found is None:
-        try:
-            found = next((a for a in compression_ancestors(home, session_id) if a in watched), None)
-        except Exception:
-            return None
+    if session_id in watched:
+        found: Optional[str] = session_id
+    else:
+        found = next((a for a in compression_ancestors(home, session_id) if a in watched), None)
     return found if found is not None and conduit_uses(home, found) else None
 
 
-def _watched(home: Path) -> Optional[FrozenSet[str]]:
-    """The sessions Conduit watches now; None when the store can't be read."""
+def _watched(home: Path) -> FrozenSet[str]:
+    """The sessions Conduit watches now; none when the store can't be read."""
     try:
-        return frozenset(Store(home).watched(time.time(), strict=True))
+        return frozenset(Store(home).watched(time.time()))
+    except Exception:
+        return frozenset()
+
+
+def _may_push(platform: Any, home: Path) -> bool:
+    """A cheap check on the agent thread: a ``mobile`` session always may push, any other only while
+    Conduit watches some session on this profile. The send decides which, lineage included."""
+    if platform in ALWAYS_PUSH or platform in ALWAYS_CHECKED:
+        return True
+    try:
+        return bool(Store(home).watched(time.time()))
+    except Exception:
+        return False
+
+
+def _capture_into(platform: Any, home: Path, now: float) -> Optional[Dict[Tuple[str, str], _Reply]]:
+    """Where the agent thread keeps a finished reply until its turn ends, if anywhere."""
+    if _may_push(platform, home):
+        return _pending
+    try:
+        return _first_turns if Store(home).subscriptions(now) else None
     except Exception:
         return None
-
-
-def _wanted(home: Path, kind: Optional[str] = None) -> bool:
-    """Whether a device is subscribed (to ``kind``), or may be: the store can't be read."""
-    try:
-        subs = Store(home).subscriptions(time.time(), strict=True)
-    except Exception:
-        return True
-    return any(kind is None or sender.wants(sub, kind) for sub in subs)
-
-
-def _capture_into(platform: Any, home: Path) -> Optional[Dict[Tuple[str, str], _Reply]]:
-    """Where the agent thread keeps a finished reply until its turn ends, if anywhere: a cheap check,
-    whose answer the turn's end and the send decide, lineage included."""
-    if platform in ALWAYS_PUSH or platform in ALWAYS_CHECKED or _watched(home):
-        return _pending
-    return _first_turns if _wanted(home) else None
 
 
 def _pushed_session(
     home: Path, platform: str, session_id: str, watched: FrozenSet[str],
 ) -> Optional[str]:
-    """The session a push for ``session_id`` names, or None when ``watched`` (read when it was
-    decided) doesn't cover it."""
+    """The session a push for ``session_id`` names, or None when ``watched`` doesn't cover it. Raises
+    as ``watched_session`` does."""
     return session_id if platform in ALWAYS_PUSH else watched_session(home, session_id, watched)
 
 
@@ -406,61 +406,23 @@ def _log_unwatched(kind: str) -> None:
 
 
 def _send_reply(job: _Job) -> None:
-    session_id = _pushed_session(job.home, job.platform, job.session_id, job.watched)
-    if session_id is None:
-        _hold(job)
-    else:
-        _deliver_reply(job, session_id)
-
-
-def _deliver_reply(job: _Job, session_id: str) -> None:
+    """Sends the reply if the watches read as its turn ended cover its chat."""
     now = time.time()
+    try:
+        session_id = _pushed_session(job.home, job.platform, job.session_id, job.watched)
+    except Exception:
+        if time.monotonic() + RECHECK_SECONDS <= job.deadline:
+            scheduler.call_later(
+                (job.session_id, job.turn_id), RECHECK_SECONDS, dispatcher.submit, _send_reply, job)
+            return
+        session_id = None
+    if session_id is None:
+        _log_unwatched(job.kind)
+        return
     push = sender.reply_payload(
         job.kind, session_id, job.turn_id, session_title(job.home, session_id), job.text,
     )
     sender.deliver(job.home, push, now=now)
-
-
-def _held_timer(key: Tuple[str, str]) -> str:
-    return "reply:" + ":".join(key)
-
-
-def _drop_held(match: Callable[[Tuple[str, str]], bool]) -> None:
-    with _pending_lock:
-        dropped = [key for key in _held if match(key)]
-        for key in dropped:
-            del _held[key]
-    for key in dropped:
-        scheduler.cancel(_held_timer(key))
-
-
-def _hold(job: _Job) -> None:
-    """Keeps a reply no watch covers for a watch still on its way. Few are kept, the newest."""
-    if not _wanted(job.home, job.kind):
-        _log_unwatched(job.kind)
-        return
-    key = (job.session_id, job.turn_id)
-    with _pending_lock:
-        oldest = list(_held)[: max(0, len(_held) + 1 - _FIRST_TURNS_MAX)]
-        _held[key] = job
-    _drop_held(lambda other: other in oldest and other != key)
-    scheduler.call_later(_held_timer(key), RECHECK_SECONDS, _check_held, job, RECHECKS - 1)
-
-
-def _check_held(job: _Job, left: int) -> None:
-    key = (job.session_id, job.turn_id)
-    session_id = watched_session(job.home, job.session_id, _watched(job.home) or frozenset())
-    with _pending_lock:
-        if _held.get(key) is not job:
-            return
-        if session_id is not None or left <= 0:
-            del _held[key]
-    if session_id is not None:
-        dispatcher.submit(_deliver_reply, job, session_id)
-    elif left <= 0:
-        _log_unwatched(job.kind)
-    else:
-        scheduler.call_later(_held_timer(key), RECHECK_SECONDS, _check_held, job, left - 1)
 
 
 def _prune(replies: Dict[Tuple[str, str], _Reply], now: float) -> None:
@@ -480,7 +442,7 @@ def on_post_llm_call(
     try:
         home = _hermes_home()
         now = time.time()
-        replies = _capture_into(platform, home) if session_id else None
+        replies = _capture_into(platform, home, now) if session_id else None
         if replies is None:
             return None
         reply = _Reply(now, str(platform), assistant_response if isinstance(assistant_response, str) else "", home)
@@ -503,76 +465,63 @@ def on_session_end(
         key = (str(session_id), str(turn_id or ""))
         with _pending_lock:
             reply = _pending.pop(key, None) or _first_turns.pop(key, None)
-        # The chat has moved on: a watch from here on is a later turn's.
-        _drop_held(lambda held: held[0] == key[0])
         if interrupted:
             return None
         platform = reply.platform if reply else platform
         home = reply.home if reply else _hermes_home()
+        watched = frozenset() if platform in ALWAYS_PUSH else _watched(home)
+        if not watched and platform not in ALWAYS_PUSH and platform not in ALWAYS_CHECKED:
+            return None
         if failed:
             kind, text = "reply_failed", (reply.text if reply else "")
         elif reply is not None:
             kind, text = "reply", reply.text
         else:
             return None
-        always = platform in ALWAYS_PUSH
-        watched = frozenset() if always else _watched(home) or frozenset()
-        job = _Job(kind, home, str(platform), key[0], key[1], text, watched)
-        if always or watched:
-            dispatcher.submit(_send_reply, job)
-        else:
-            _hold(job)
+        deadline = time.monotonic() + RECHECK_WINDOW
+        dispatcher.submit(_send_reply, _Job(kind, home, str(platform), key[0], key[1], text, watched, deadline))
     except Exception as error:
         logger.warning("conduit push: on_session_end hook failed (%s)", type(error).__name__)
     return None
 
 
-def _send_waiting(request_id: str, watched: FrozenSet[str]) -> None:
+def _send_waiting(request_id: str, session_id: str) -> None:
+    # Answered while this push waited for a send thread: nothing to say.
     with _prompts_lock:
-        prompt = _prompts.get(request_id)
+        prompt = _prompts.pop(request_id, None)
     if prompt is None:
-        return
-    now = time.time()
-    session_id = _pushed_session(prompt.home, prompt.platform, prompt.session_id, watched)
-    if session_id is None:
-        _log_unwatched("waiting")
-    # Answered while this push waited for a send thread, or for the lineage read: nothing to say.
-    with _prompts_lock:
-        still_open = _prompts.pop(request_id, None) is not None
-    if session_id is None or not still_open:
         return
     push = sender.waiting_payload(session_id, request_id, session_title(prompt.home, session_id))
-    sender.deliver(prompt.home, push, now=now)
+    sender.deliver(prompt.home, push, now=time.time())
 
 
-def _may_queue(prompt: _Prompt, watched: FrozenSet[str]) -> bool:
-    """Whether a due prompt may take a place on the waiting lane, from the watches as it came due: the
-    profile watches some session its lineage may reach (the send walks it). One that came before any
-    watch is walked here: the lane's few places stay for prompts that may push."""
-    if prompt.platform in ALWAYS_PUSH:
-        return True
-    if prompt.first:
-        return watched_session(prompt.home, prompt.session_id, watched) is not None
-    return bool(watched)
+def _covered(home: Path, platform: str, session_id: str) -> Optional[str]:
+    """The session a push for a prompt in ``session_id`` names, from the watches there are now; None
+    when none covers it, or none can be read."""
+    try:
+        watched = frozenset() if platform in ALWAYS_PUSH else _watched(home)
+        return _pushed_session(home, platform, session_id, watched)
+    except Exception:
+        return None
 
 
-def _prompt_due(request_id: str, left: int = RECHECKS) -> None:
+def _prompt_due(request_id: str, deadline: float) -> None:
+    """Pushes a prompt still open whose own chat is watched now. While it isn't, a turn may be renewing
+    a watch that just ran out, or the first one may be on its way: looked at again until ``deadline``."""
     with _prompts_lock:
         prompt = _prompts.get(request_id)
     if prompt is None:
         return
-    watched = frozenset() if prompt.platform in ALWAYS_PUSH else _watched(prompt.home)
-    queued = _may_queue(prompt, watched or frozenset())
-    # The store can't be read, or the watch there was as the prompt opened ran out: a turn may be
-    # renewing it now.
-    if not queued and left > 0 and (watched is None or not (watched or prompt.first)):
-        scheduler.call_later(request_id, RECHECK_SECONDS, _prompt_due, request_id, left - 1)
+    session_id = _covered(prompt.home, prompt.platform, prompt.session_id)
+    if session_id is not None and waiting_dispatcher.submit(_send_waiting, request_id, session_id):
         return
-    if not queued:
+    if session_id is None and time.monotonic() + RECHECK_SECONDS <= deadline:
+        scheduler.call_later(request_id, RECHECK_SECONDS, _prompt_due, request_id, deadline)
+        return
+    if session_id is None:
         _log_unwatched("waiting")
-    if not queued or not waiting_dispatcher.submit(_send_waiting, request_id, watched):
-        with _prompts_lock:
-            _prompts.pop(request_id, None)
+    with _prompts_lock:
+        _prompts.pop(request_id, None)
 
 
 def on_human_input_request(
@@ -583,14 +532,15 @@ def on_human_input_request(
         home = _hermes_home()
         if not session_id or not request_id:
             return None
-        # A cheap check before anything is scheduled: a device asked for `waiting`. The send decides
-        # against the watches then, lineage included, so a first watch landing within the grace counts.
-        if not _wanted(home, "waiting"):
+        now = time.time()
+        # A cheap check before anything is scheduled: a device asked for `waiting`. Whether the chat is
+        # watched is decided as the prompt comes due; now it only says which places it may take.
+        if not any(sender.wants(sub, "waiting") for sub in Store(home).subscriptions(now)):
             return None
-        first = platform not in ALWAYS_PUSH and _watched(home) == frozenset()
+        first = _covered(home, str(platform), str(session_id)) is None
         key = str(request_id)
         with _prompts_lock:
-            # Prompts that came before any watch give up their places first, and only to each other,
+            # Prompts in a chat not known to be watched give up their places first, and only to each other,
             # never a watched or `mobile` prompt's.
             firsts = [other for other, prompt in _prompts.items() if prompt.first]
             over = len(firsts) + 1 - _FIRST_TURNS_MAX if first else 0
@@ -606,7 +556,8 @@ def on_human_input_request(
                 del _prompts[oldest]
                 scheduler.cancel(oldest)
             _prompts[key] = _Prompt(str(platform), str(session_id), home, first)
-        scheduler.call_later(key, WAITING_GRACE_SECONDS, _prompt_due, key)
+        deadline = time.monotonic() + WAITING_GRACE_SECONDS + RECHECK_WINDOW
+        scheduler.call_later(key, WAITING_GRACE_SECONDS, _prompt_due, key, deadline)
     except Exception as error:
         logger.warning("conduit push: on_human_input_request hook failed (%s)", type(error).__name__)
     return None

@@ -70,7 +70,7 @@ class Store:
 
     def _read(self, name: str, strict: bool = False) -> Dict[str, Any]:
         """The file's state; ``strict`` raises when it can't be read (not when it is malformed), for a
-        caller that would replace it with what it read, or take nothing read for nothing there."""
+        caller that would replace it with what it read."""
         path = self.dir / name
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -106,10 +106,10 @@ class Store:
         cutoff = now - SEEN_TTL
         return [s for s in subs if isinstance(s, dict) and float(s.get("seen") or 0) >= cutoff]
 
-    def subscriptions(self, now: Optional[float] = None, strict: bool = False) -> List[Dict[str, Any]]:
+    def subscriptions(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
         """Subscriptions seen in the last 30 days."""
         now = time.time() if now is None else now
-        subs = self._read(SUBSCRIPTIONS, strict).get("subs")
+        subs = self._read(SUBSCRIPTIONS).get("subs")
         return self._live(subs if isinstance(subs, list) else [], now)
 
     def get(self, sid: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
@@ -201,6 +201,6 @@ class Store:
     def is_watched(self, session_id: str, now: Optional[float] = None) -> bool:
         return bool(session_id) and session_id in self.watched(now)
 
-    def watched(self, now: Optional[float] = None, strict: bool = False) -> Set[str]:
+    def watched(self, now: Optional[float] = None) -> Set[str]:
         """The sessions watched now."""
-        return set(self._watches(time.time() if now is None else now, strict))
+        return set(self._watches(time.time() if now is None else now))
