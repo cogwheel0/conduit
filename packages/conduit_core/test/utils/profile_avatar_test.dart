@@ -55,8 +55,10 @@ void main() {
       check(extractAvatarInitials('   ')).equals('U');
     });
 
-    test('a surrogate pair is never split', () {
+    test('an emoji is never split', () {
       check(extractAvatarInitials('😀bc')).equals('😀B');
+      check(extractAvatarInitials('👩‍💻 Lab')).equals('👩‍💻L');
+      check(extractAvatarInitials('👩‍💻lab')).equals('👩‍💻L');
     });
   });
 
