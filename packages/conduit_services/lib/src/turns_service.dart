@@ -6198,6 +6198,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         temporary: request.openChat ? null : request.temporary,
         openChat: request.openChat,
         shows: request.openChat && request.model == null,
+        // The tray is checked as it is taken, with a reason of its own.
+        tray: false,
       );
     } on ChatBackendNotReadyException {
       account.require('its store was open');

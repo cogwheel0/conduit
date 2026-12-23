@@ -433,6 +433,7 @@ Future<void> durableSend(
       ref,
       model,
       conversation: ref.read(activeConversationProvider),
+      tray: contextAttachments == null && onContextTaken == null,
     );
     if (store != null) await store;
   }
