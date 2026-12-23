@@ -291,19 +291,13 @@ void main() {
       await pumpEventQueue();
       api.holdSettings!.complete();
       await check(regenerating).throws<Object>();
-      check(container.read(chatMessagesProvider)).deepEquals(before);
-
-      // The next change of the chat finishes the earlier answer.
-      chat.set(
-        container
-            .read(activeConversationProvider)!
-            .copyWith(lastReadAt: DateTime(2026)),
-      );
-      await pumpEventQueue();
-      final after = container.read(chatMessagesProvider);
-      check(after.map((message) => message.content))
-          .deepEquals(before.map((message) => message.content));
-      check(after[1].metadata?[kMessageUnfinishedAnswersMetadataKey]).isNull();
+      // The answer is back, and the earlier one shows finished at once.
+      check(container.read(chatMessagesProvider)).deepEquals([
+        before.first,
+        before[1].copyWith(metadata: const {}),
+        ...before.skip(2),
+      ]);
+      check(api.tasksAsked).equals(1);
     });
   }
 

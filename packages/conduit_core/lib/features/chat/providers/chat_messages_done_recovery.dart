@@ -39,6 +39,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
   /// [ids] are the answers the task lookup was made for; an answer that shows
   /// up while it is answered may run under a task that started since, and
   /// waits for the next check.
+  ///
+  /// While a regeneration prepares, which gives up on a page that changes
+  /// under it, they are only noted: [whileRegenerationPrepares] shows them.
   void _finishAnswersWithoutTask([Iterable<String>? ids]) {
     // Still this account's now: a copy that came in meanwhile may name
     // another owner for an answer that named no author.
@@ -46,6 +49,10 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
     _answersFinishedWithoutTask.addAll(
       ids == null ? current : ids.where(current.toSet().contains),
     );
+    if (_regenerationsPreparing == 0) _showAnswersFinishedHere();
+  }
+
+  void _showAnswersFinishedHere() {
     final next = _withoutAnswersFinishedHere(_messages);
     if (!identical(next, _messages)) _messages = next;
   }
@@ -162,10 +169,7 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       if (taskIds.isNotEmpty ||
           _disposed ||
           activeOpenWebUiChatIdForMutation(_ref, owner) == null ||
-          this._shouldProtectLocalStreamingState ||
-          // A regeneration would take the change for another's and give up.
-          // The chat's next change checks again.
-          _regenerationsPreparing > 0) {
+          this._shouldProtectLocalStreamingState) {
         return;
       }
       _finishAnswersWithoutTask(eligible);
@@ -327,14 +331,11 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
       // A restored streaming tail settles through the final fetch below:
       // finished first, it would leave nothing to retry that fetch should it
       // fail. Its answers are finished once the fetch succeeds.
-      // Not under a regeneration, as in [_finishEarlierAnswersWithoutTask].
-      if (_regenerationsPreparing == 0) {
-        _finishAnswersWithoutTask(
-          settlesThroughFetch
-              ? eligible.where((id) => id != openedMessageId)
-              : eligible,
-        );
-      }
+      _finishAnswersWithoutTask(
+        settlesThroughFetch
+            ? eligible.where((id) => id != openedMessageId)
+            : eligible,
+      );
       if (!settlesThroughFetch) {
         _reopenedStreamingMessageId = null;
         _stopRemoteTaskMonitor();
