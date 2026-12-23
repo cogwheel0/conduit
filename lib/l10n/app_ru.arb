@@ -43,7 +43,6 @@
   "releaseNotesReviewButton": "Оценить Conduit",
   "releaseNotesDoneButton": "Готово",
   "signOut": "Выйти",
-  "endYourSession": "Завершить сеанс",
   "signOutOptionsDescription": "При выходе с этого устройства удаляются настройки приложения и подключения Direct и Hermes. Сохранённые беседы и данные на сервере не изменяются.",
   "keepServerDetails": "Сохранить сведения о сервере",
   "keepServerDetailsDescription": "Адрес сервера и нечувствительные настройки подключения; токены и заголовки Cookie удаляются",

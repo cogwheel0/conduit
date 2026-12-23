@@ -150,6 +150,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
   static const double _kSettleLandingDistance = 1.0;
 
   late final AnimationController _controller;
+  final ValueNotifier<bool> _open = ValueNotifier<bool>(false);
   late bool _isTabletDocked = widget.tabletInitiallyDocked;
   late bool _composeTabletDrawerChrome =
       !widget.tabletDismissible || widget.tabletInitiallyDocked;
@@ -395,6 +396,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
   /// Settles the drawer as soon as it lands within [_kSettleLandingDistance]
   /// of the endpoint it is heading for, before the spring comes to rest.
   void _onControllerValueChanged() {
+    if (mounted) _open.value = isOpen;
     final endpoint = _pendingSettledEndpoint;
     if (endpoint == null || _isDragging || _cachedIsTablet || !mounted) return;
     final target = endpoint == _DrawerSettleEndpoint.open ? 1.0 : 0.0;
@@ -786,6 +788,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     final theme = context.conduitTheme;
     final scrim = widget.scrimColor ?? context.colorTokens.overlayStrong;
     final isTablet = _isTablet(context);
+    _open.value = isOpen;
 
     final layout = isTablet
         ? _buildTabletLayout(theme)
@@ -796,7 +799,10 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     );
     return SidebarDrawerControllerScope(
       controller: this,
-      child: widget.layoutBuilder?.call(scopedLayout) ?? scopedLayout,
+      child: SidebarDrawerOpenScope(
+        open: _open,
+        child: widget.layoutBuilder?.call(scopedLayout) ?? scopedLayout,
+      ),
     );
   }
 
@@ -984,6 +990,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     _controller.removeListener(_onControllerValueChanged);
     _controller.removeStatusListener(_onControllerStatusChanged);
     _controller.dispose();
+    _open.dispose();
     super.dispose();
   }
 }

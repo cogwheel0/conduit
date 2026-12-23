@@ -37,7 +37,6 @@
   "releaseNotesReviewButton": "Conduit bewerten",
   "releaseNotesDoneButton": "Fertig",
   "signOut": "Abmelden",
-  "endYourSession": "Sitzung beenden",
   "signOutOptionsDescription": "Beim Abmelden werden App-Einstellungen sowie Direct- und Hermes-Verbindungen von diesem Gerät gelöscht. Gespeicherte Unterhaltungen und Daten auf deinem Server bleiben erhalten.",
   "keepServerDetails": "Serverdetails behalten",
   "keepServerDetailsDescription": "Serveradresse und nicht vertrauliche Verbindungseinstellungen; Tokens und Cookie-Header werden gelöscht",

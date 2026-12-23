@@ -174,6 +174,8 @@ import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
+import 'package:conduit_core/models/unlisted_chat.dart'
+    show unlistedChatParentId;
 
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 
@@ -5161,13 +5163,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       hermesBot: hermesBot,
     );
 
-    Widget page = PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (bool didPop, Object? result) async {
-        if (didPop) return;
-
+    Widget page = ChatBackScope(
+      leadsToPage: unlistedChatParentId(activeConversation) != null,
+      opensList: ref.watch(chatBackOpensListProvider),
+      onBack: () {
         // First, if any input has focus, clear focus and consume back press.
-        await handleChatBackNavigation(
+        handleChatBackNavigation(
           hasInputFocus: backClearsInputFocus(
             composerHasFocus: ref.read(composerHasFocusProvider),
           ),
@@ -5178,8 +5179,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               returnFromUnlistedChat(context, ref) ||
               (ref.read(chatBackOpensListProvider) &&
                   openChatListForBack(context)),
-          confirmExit: () => confirmAppExit(context),
-          isMounted: () => context.mounted,
           isAndroid: chatBackIsAndroid,
           exitApplication: SystemNavigator.pop,
         );
