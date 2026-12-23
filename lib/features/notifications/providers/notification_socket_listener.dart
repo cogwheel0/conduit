@@ -273,7 +273,7 @@ class NotificationSocketListener extends _$NotificationSocketListener {
 
     // Unread counts can drift while disconnected; reconcile from the server.
     _reconnectSub = socket.onReconnect.listen((_) {
-      unawaited(ref.read(channelsListProvider.notifier).refresh());
+      unawaited(ref.read(channelsListProvider.notifier).refresh(quiet: true));
       // Socket.IO does not replay channel history. Drop every keepAlive family
       // instance so an open thread and a channel reopened later both fetch an
       // authoritative page instead of retaining the pre-disconnect snapshot.

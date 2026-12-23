@@ -50,12 +50,18 @@ class ChannelsList extends _$ChannelsList {
   int _requestsInFlight = 0;
   bool _refreshAfterMutation = false;
 
+  /// Whether a failure is to be shown: somebody asked for the list, or none
+  /// was there, since it was last read. A later read may take over the
+  /// request that was to say so.
+  bool _showsFailure = false;
+
   @override
   Future<List<Channel>> build() async {
     final api = ref.watch(apiServiceProvider);
     final token = ref.watch(openWebUiSessionKeyProvider);
     final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
     if (api == null) return [];
+    _showsFailure = true;
     final generation = _beginRequest();
     try {
       return await _fetch(api, token, authSessionEpoch, generation);
@@ -79,7 +85,11 @@ class ChannelsList extends _$ChannelsList {
       return;
     }
     _refreshAfterMutation = false;
-    unawaited(Future<void>.microtask(ref.invalidateSelf));
+    unawaited(
+      Future<void>.microtask(() async {
+        if (ref.mounted) await refresh(quiet: true);
+      }),
+    );
   }
 
   void _invalidatePendingRequestForMutation() {
@@ -105,6 +115,7 @@ class ChannelsList extends _$ChannelsList {
         )) {
       return state.value ?? const <Channel>[];
     }
+    _showsFailure = false;
     ref
         .read(channelsFeatureEnabledProvider.notifier)
         .setEnabled(featureEnabled);
@@ -139,7 +150,8 @@ class ChannelsList extends _$ChannelsList {
   }
 
   /// Reads the list again. A [quiet] read, one nobody asked for, leaves the
-  /// list that is there when it fails.
+  /// list that is there when it fails, unless it took over one that was asked
+  /// for.
   Future<void> refresh({bool quiet = false}) async {
     final api = ref.read(apiServiceProvider);
     final token = ref.read(openWebUiSessionKeyProvider);
@@ -150,7 +162,7 @@ class ChannelsList extends _$ChannelsList {
       return;
     }
     final generation = _beginRequest();
-    final keepsList = quiet && state.value != null;
+    _showsFailure = _showsFailure || !quiet || state.value == null;
     // Preserve the current list while refreshing so socket/local mutations can
     // still be applied. Any such mutation invalidates this request below.
     if (state.value == null) {
@@ -161,7 +173,8 @@ class ChannelsList extends _$ChannelsList {
         () => _fetch(api, token, authSessionEpoch, generation),
       );
       if (!ref.mounted || generation != _requestGeneration) return;
-      if (keepsList && result.hasError) return;
+      if (result.hasError && !_showsFailure) return;
+      _showsFailure = false;
       state = result;
     } finally {
       _finishRequest(generation);

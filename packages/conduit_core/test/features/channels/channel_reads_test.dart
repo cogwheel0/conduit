@@ -200,6 +200,26 @@ void main() {
     });
   }
 
+  for (final (name, pulled, edited) in [
+    ('an edit interrupts stays quiet', false, true),
+    ('a read of the app\'s own overtakes says so', true, false),
+    ('that and an edit interrupt says so', true, true),
+  ]) {
+    test('a failing list read ${pulled ? 'the user asked for ' : ''}$name', () async {
+      container.read(newestShownInChannelsProvider)['c2'] = 1;
+      final held = server.failsList = Completer<void>();
+      if (pulled) unawaited(list().refresh());
+      list().onRoomsJoined();
+      if (edited) list().bumpUnread('c1');
+      held.complete();
+      await pumpEventQueue();
+      final read = container.read(channelsListProvider);
+      check(read.isLoading).isFalse();
+      check(read.hasError).equals(pulled);
+      check(read.value!.single.id).equals('c1');
+    });
+  }
+
   test('a post that comes late leaves the newer time of the row', () async {
     list().bumpUnread('c1', postedAt: 1);
     final row = container.read(channelsListProvider).value!.single;

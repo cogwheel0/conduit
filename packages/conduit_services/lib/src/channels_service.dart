@@ -54,6 +54,12 @@ final class ChannelsService {
     this.keepsChannelList = true,
     this.announcesPosts = true,
   }) : _events = events {
+    _watches.add(
+      _container.listen<String?>(settledActiveAccountIdProvider, (_, next) {
+        // None while an account is signed in again: it keeps its channel.
+        if (next != null && next != _focusedAccount) _setFocused(null);
+      }),
+    );
     if (events == null) return;
     _watches.addAll(<ProviderSubscription<Object?>>[
       _container.listen<AsyncValue<List<Channel>>>(channelsListProvider, (
@@ -143,6 +149,10 @@ final class ChannelsService {
 
   /// The channel in front of the user (`channels.focus`).
   String? _focused;
+
+  /// The window that has it in front, and the account it was shown for.
+  String? _focusedWindow;
+  String? _focusedAccount;
 
   /// This service's own view in [shownChannelsProvider].
   late final String _view = 'channels.focus/${identityHashCode(this)}';
@@ -314,9 +324,16 @@ final class ChannelsService {
 
   /// The channel in front of the user now (none: [id] null). Its new
   /// messages are read as they arrive.
-  Future<void> focus(String? id) async {
+  Future<void> focus(String? id, {String? window}) async {
+    _focusedWindow = window;
+    _focusedAccount = _container.read(settledActiveAccountIdProvider);
     _setFocused(id);
     if (id != null) _read(id);
+  }
+
+  /// [window] is gone, and nothing it showed is in front any more.
+  void forgetWindow(String window) {
+    if (_focusedWindow == window) _setFocused(null);
   }
 
   void _setFocused(String? id) {
@@ -878,7 +895,9 @@ final class ChannelsService {
         _reloaded.add(key);
       }
       if (!keepsChannelList) return;
-      unawaited(_container.read(channelsListProvider.notifier).refresh());
+      unawaited(
+          _container.read(channelsListProvider.notifier).refresh(quiet: true),
+        );
       _container.invalidate(channelMessagesProvider);
       _container.invalidate(threadMessagesProvider);
     });
@@ -909,7 +928,9 @@ final class ChannelsService {
       // A direct message someone started, or a channel the user was added
       // to: the list learns of it.
       if (type == 'channel:created') {
-        unawaited(_container.read(channelsListProvider.notifier).refresh());
+        unawaited(
+          _container.read(channelsListProvider.notifier).refresh(quiet: true),
+        );
         return;
       }
       final me = _me;
@@ -934,7 +955,9 @@ final class ChannelsService {
       }
       final data = envelope is Map ? envelope['data'] : null;
       if (_listed(channelId) == null) {
-        unawaited(_container.read(channelsListProvider.notifier).refresh());
+        unawaited(
+          _container.read(channelsListProvider.notifier).refresh(quiet: true),
+        );
       } else if (keepsChannelList) {
         final postedAt = data is Map ? data['created_at'] : null;
         _container

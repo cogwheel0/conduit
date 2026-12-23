@@ -274,6 +274,37 @@ void main() {
     expect(shown(), 3);
   });
 
+  test('the channel in front goes with the account it was shown for, and stays '
+      'while that account signs in again', () async {
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+    final account =
+        container.read(settledActiveAccountIdProvider.notifier)
+            as _SettledAccount;
+    await container.read(channelsListProvider.future);
+    await channels.focus('c1');
+    account
+      ..settle(null)
+      ..settle('account-robin');
+    expect(onScreen(), ['c1']);
+
+    account.settle('account-wren');
+    expect(onScreen(), isEmpty);
+    await channels.focus('c1');
+    expect(onScreen(), ['c1']);
+  });
+
+  test('the channel in front goes with the window that showed it, and no other '
+      'window\'s', () async {
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+    await container.read(channelsListProvider.future);
+    await channels.focus('c1', window: 'w1');
+    await channels.focus('c2', window: 'w2');
+    channels.forgetWindow('w1');
+    expect(onScreen(), ['c2']);
+    channels.forgetWindow('w2');
+    expect(onScreen(), isEmpty);
+  });
+
   test('a service that goes takes its channel in front with it, and no other '
       'one\'s', () async {
     await container.read(channelsListProvider.future);
@@ -720,4 +751,6 @@ class _Socket implements SocketService {
 class _SettledAccount extends SettledActiveAccountId {
   @override
   String? build() => 'account-robin';
+
+  void settle(String? id) => state = id;
 }
