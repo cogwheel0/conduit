@@ -151,6 +151,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
         AdaptiveSnackBar.show(
           context,
           message: AppLocalizations.of(context)!.channelSendError,
+          type: AdaptiveSnackBarType.error,
         );
       }
       return false;

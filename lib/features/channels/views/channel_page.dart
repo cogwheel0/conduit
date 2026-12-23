@@ -421,7 +421,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       }
       final l10n = AppLocalizations.of(context);
       if (l10n != null) {
-        AdaptiveSnackBar.show(context, message: l10n.channelSendError);
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.channelSendError,
+          type: AdaptiveSnackBarType.error,
+        );
       }
       return false;
     } finally {
@@ -583,7 +587,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     if (channelAcceptsPostsHere(ref.read, channelId) == false) {
       final l10n = AppLocalizations.of(context);
       if (l10n != null) {
-        AdaptiveSnackBar.show(context, message: l10n.channelSendError);
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.channelSendError,
+          type: AdaptiveSnackBarType.error,
+        );
       }
       return;
     }
@@ -624,6 +632,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           AdaptiveSnackBar.show(
             context,
             message: AppLocalizations.of(context)!.channelSendError,
+            type: AdaptiveSnackBarType.error,
           );
           return;
         }
@@ -734,6 +743,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       AdaptiveSnackBar.show(
         context,
         message: AppLocalizations.of(context)!.channelSendError,
+        type: AdaptiveSnackBarType.error,
       );
     } finally {
       if (mounted && operationGeneration == _operationGeneration) {
