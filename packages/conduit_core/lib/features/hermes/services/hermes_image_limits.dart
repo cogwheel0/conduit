@@ -3,8 +3,6 @@ import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 
-const _over = 'over';
-
 /// The decoded size of the image [dataUrl] of a message to Hermes. Refused
 /// when it is damaged, over [maxBytes] by itself, or over what [otherBytes],
 /// the message's other images, leave of [maxTotalBytes].
@@ -20,10 +18,9 @@ int hermesImageByteLength(
     bytes = decodedImageByteLength(
       dataUrl,
       maxDecodedBytes: maxBytes,
-      tooLargeMessage: _over,
     );
-  } on DirectChatInputException catch (error) {
-    throw error.message != _over
+  } on DirectFileRefusedException catch (error) {
+    throw !error.isTooLarge
         ? HermesChatInputException(
             FileRefusal(FileRefusalReason.fileUnreadable, name: _shown(name)),
           )

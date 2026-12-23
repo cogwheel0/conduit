@@ -913,6 +913,7 @@ Future<void> durableSend(
     // Begun before the drain, for which it waits: the call's scope may close
     // meanwhile, and [ref] with it. The exchange is saved by now, so the send
     // must not fail for that.
+    final drained = Completer<void>();
     final created = voiceCreatedChat;
     final session = sendMutationOwner.openWebUiAuthSessionEpoch;
     if (created != null && session != null) {
@@ -927,6 +928,7 @@ Future<void> durableSend(
           modelId: selectedModel.id,
           content: message,
           initialTitle: created.title,
+          drained: drained.future,
         ),
       );
     }
@@ -934,8 +936,12 @@ Future<void> durableSend(
     // Drive only the database that owns this write. If the user switched
     // server or auth session while attachments/rows were being persisted, its
     // pending outbox remains durable and will drain when that context returns.
-    if (openWebUiCompletionContextIsCurrent(ref, durableContextOwner)) {
-      await capturedSyncEngine.drainNowForDatabase(db);
+    try {
+      if (openWebUiCompletionContextIsCurrent(ref, durableContextOwner)) {
+        await capturedSyncEngine.drainNowForDatabase(db);
+      }
+    } finally {
+      drained.complete();
     }
   } finally {
     await databaseLease?.release();
