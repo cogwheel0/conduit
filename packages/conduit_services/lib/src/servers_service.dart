@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/proxy_renewal.dart';
 import 'package:conduit_core/auth/proxy_session.dart'
     show mergeCapturedProxyCookiesIntoHeaders;
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways;
@@ -1018,7 +1019,7 @@ final class ServersService {
   /// Not cosmetic: a `file:` or `data:` URL reaching the request layer would
   /// make the daemon read local files on behalf of the renderer.
   static String validateUrl(String url) {
-    final trimmed = url.trim();
+    final trimmed = networkAddress(url.trim());
     final parsed = Uri.tryParse(trimmed);
     if (parsed == null ||
         !parsed.isAbsolute ||

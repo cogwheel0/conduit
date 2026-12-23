@@ -47,7 +47,7 @@ final RegExp _shareIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 /// The shared chat [text] links to, or null when it is not such a link: an
 /// http(s) address whose path ends in `/s/{id}`.
 SharedChatLink? parseSharedChatLink(String text) {
-  final uri = Uri.tryParse(text.trim());
+  final uri = Uri.tryParse(networkAddress(text.trim()));
   if (uri == null ||
       !(uri.scheme == 'https' || uri.scheme == 'http') ||
       uri.host.isEmpty ||

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:clock/clock.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
 
 /// Sentinel for [HermesConfig.copyWith] to distinguish "omitted" from an
@@ -218,9 +219,12 @@ class HermesConfig {
     ...accessHeaders.values.where((value) => value.isNotEmpty),
   ];
 
+  /// [value], typed or saved, as a connection's [baseUrl].
+  static String normalizeBaseUrl(String value) => networkAddress(value.trim());
+
   /// Canonical origin used to bind secrets to their intended server.
   static String? connectionOrigin(String value) {
-    final uri = Uri.tryParse(value.trim());
+    final uri = Uri.tryParse(normalizeBaseUrl(value));
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
         uri.host.isEmpty ||

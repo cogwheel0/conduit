@@ -330,7 +330,7 @@ final class HermesService {
         HermesConfig.connectionEndpoint(edit.baseUrl);
     final draft = saved.copyWith(
       enabled: true,
-      baseUrl: edit.baseUrl.trim(),
+      baseUrl: HermesConfig.normalizeBaseUrl(edit.baseUrl),
       mode: _mode(edit.mode),
       desktopProfile: edit.desktopProfile,
       desktopAuthKind: _authKind(edit.desktopAuthKind),

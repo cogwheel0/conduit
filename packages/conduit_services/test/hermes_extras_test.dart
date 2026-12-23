@@ -1070,6 +1070,85 @@ void main() {
     expect((await DaemonHermesDashboardCookies.open(secure)).cookies, isEmpty);
   });
 
+  test('a server at an international address is reached, and its dashboard '
+      'signed in to on the page its window names', () async {
+    const page = 'xn--bcher-kva.example';
+    final asked = <String>{};
+    // Knows one name, as a name lookup does; it leads to this machine.
+    Future<ConnectionTask<Socket>> connect(
+      dynamic host,
+      int port, {
+      dynamic sourceAddress,
+      int sourcePort = 0,
+    }) {
+      asked.add('$host');
+      if (host != page) throw SocketException('Failed host lookup: $host');
+      // Outside the zone, or it would ask this again.
+      return Zone.root.run(
+        () => Socket.startConnect(InternetAddress.loopbackIPv4, port),
+      );
+    }
+
+    await IOOverrides.runZoned(() async {
+      final gateway = Uri.parse(dashboard.baseUrl).port;
+      final saved = await admin.saveConnection(
+        HermesConnectionEdit(
+          name: 'International gateway',
+          baseUrl: 'http://b\u00fccher.example:$gateway',
+          mode: 'desktop',
+          desktopAuthKind: 'dashboardCookie',
+          allowPlainHttp: true,
+        ),
+      );
+      final id = saved.savedId!;
+      expect(row(saved, id).baseUrl, 'http://$page:$gateway');
+      final inUse = (await admin.activate(id)).connection;
+      final plan = await admin.dashboardStart(
+        HermesDashboardStart(id: id, connection: inUse),
+      );
+      expect(plan.loginUrl, 'http://$page:$gateway/login');
+      expect(plan.origin, 'http://$page:$gateway');
+      final done = await admin.dashboardComplete(
+        HermesDashboardCookies(
+          id: id,
+          connection: inUse,
+          cookies: const [
+            HermesCookieDto(
+              name: 'hermes_session_at',
+              value: 'good',
+              domain: page,
+            ),
+          ],
+        ),
+      );
+      expect(done.signedIn, isTrue);
+      expect(asked, {page});
+
+      await hermes.signOut();
+      expect(runtime.dashboardCookies.cookies, isEmpty);
+
+      // The settings form tries and saves the address as it was typed.
+      final form = HermesSettingsEdit(
+        baseUrl: 'http://b\u00fccher.example:${Uri.parse(api.baseUrl).port}',
+        apiKey: api.key,
+        allowPlainHttp: true,
+      );
+      expect((await hermes.test(form)).ok, isTrue);
+      expect(
+        (await hermes.saveSettings(form)).baseUrl,
+        'http://$page:${Uri.parse(api.baseUrl).port}',
+      );
+      expect(asked, {page});
+      await admin.deleteConnection(id);
+    }, socketStartConnect: connect);
+
+    // An Open WebUI address, added or edited.
+    expect(
+      ServersService.validateUrl('https://b\u00fccher.example/'),
+      'https://$page',
+    );
+  });
+
   test('two dashboards on one host keep their cookies apart', () async {
     final other = await _FakeDashboard.start();
     addTearDown(other.close);

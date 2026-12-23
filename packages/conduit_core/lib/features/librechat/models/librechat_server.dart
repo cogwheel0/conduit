@@ -1,3 +1,4 @@
+import 'package:conduit_core/network/network_address.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -44,7 +45,7 @@ final class LibreChatServer {
     var text = input.trim();
     if (text.isEmpty) return null;
     if (!text.contains('://')) text = 'https://$text';
-    final parsed = Uri.tryParse(text);
+    final parsed = Uri.tryParse(networkAddress(text));
     if (parsed == null ||
         (parsed.scheme != 'http' && parsed.scheme != 'https') ||
         parsed.host.isEmpty ||
@@ -124,8 +125,9 @@ final class LibreChatServer {
 
   static LibreChatServer? fromJson(Object? json) {
     if (json is! Map) return null;
-    final baseUrl = json['baseUrl'];
-    if (baseUrl is! String || normalizeBaseUrl(baseUrl) != baseUrl) {
+    final saved = json['baseUrl'];
+    final baseUrl = saved is String ? networkAddress(saved) : null;
+    if (baseUrl == null || normalizeBaseUrl(baseUrl) != baseUrl) {
       return null;
     }
     final headers = json['customHeaders'];

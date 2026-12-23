@@ -79,7 +79,7 @@ HermesConnectionDraft buildHermesConnectionDraft(
   HermesConfig saved,
   HermesConnectionForm form,
 ) {
-  final trimmedUrl = form.url.trim();
+  final trimmedUrl = HermesConfig.normalizeBaseUrl(form.url);
   final originChanged = _originChanged(saved, trimmedUrl);
   final trimmedApiKey = form.apiKey.trim();
   final trimmedSessionKey = form.sessionKey.trim();

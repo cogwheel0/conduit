@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' show HandshakeException, HttpException, SocketException;
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -749,7 +750,7 @@ String formatServerAddressInput(String input) {
       })) {
     refuse(ServerAddressProblem.invalidIpAddress);
   }
-  return url;
+  return networkAddress(url);
 }
 
 /// [input] as the address to check: [formatServerAddressInput], then what its
