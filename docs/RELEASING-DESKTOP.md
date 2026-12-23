@@ -493,8 +493,9 @@ publishing ones against synthetic feeds and keys. On macOS it also
 checks `verify_feed` against feeds the pinned Sparkle's `sign_update`
 signs, and runs `appcast.sh` through its `generate_appcast` for a
 release, a bridge release and the release after it. On a pull request
-that changes neither `desktop/packaging` nor `desktop.yml`, it mounts no
-real disk image (`--without-disk-images`) and its output says so.
+that changes neither `desktop/packaging` nor `desktop.yml`, and has no
+`full-ci` label, it mounts no real disk image (`--without-disk-images`)
+and its output says so.
 
 For Windows and Linux, `build.ps1` and `package.sh` check the install
 folder (complete, no test harness, the notices made for that OS), the
