@@ -159,19 +159,9 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     _replyReads.clear();
   }
 
-  /// The user reads [channelId] now, with what is loaded of it on screen:
-  /// tells the server.
-  void emitLastReadAt(String channelId) {
-    final messages = channelMessagesProvider(channelId);
-    if (ref.read(messages.exists)) {
-      noteChannelMessagesShown(
-        ref.read(newestShownInChannelsProvider),
-        channelId,
-        ref.read(messages).value ?? const [],
-      );
-    }
-    sendChannelRead(ref.read(socketServiceProvider), channelId);
-  }
+  /// Emits a read-status update to the server via socket.
+  void emitLastReadAt(String channelId) =>
+      sendChannelRead(ref.read(socketServiceProvider), channelId);
 
   /// Emits a typing indicator to the server.
   void emitTyping(String channelId, {bool typing = true}) {

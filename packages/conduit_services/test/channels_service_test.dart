@@ -254,15 +254,44 @@ void main() {
     await settle();
     expect(shown(), 2);
 
+    // Loaded behind another window, then brought to the front.
+    await channels.focus(null);
+    arrives(3);
+    await settle();
+    expect(shown(), 2);
+    await channels.focus('c1');
+    expect(shown(), 3);
+
     // The connection joins its rooms: the list is read again, to tell reads.
     final listed = container.read(channelsListProvider.notifier) as _Listed;
     socket.roomsJoinedHandler!();
     expect(listed.refreshes, 1);
 
     await channels.focus(null);
-    arrives(3);
+    arrives(4);
     await settle();
-    expect(shown(), 2);
+    expect(shown(), 3);
+  });
+
+  test('Mark as Read on a channel that is not open covers what the list has '
+      'of it, once the connection is back too', () async {
+    await container.read(channelsListProvider.future);
+    final listed = container.read(channelsListProvider.notifier) as _Listed;
+    listed.publish(
+      const AsyncData([
+        Channel(id: 'c1', name: 'garden-club', unreadCount: 2, lastMessageAt: 7),
+      ]),
+    );
+    int? shown() => container.read(newestShownInChannelsProvider)['c1'];
+
+    // Opening it reads it too, but nothing of it has been seen yet.
+    await channels.focus('c1');
+    expect(shown(), isNull);
+    await channels.focus(null);
+
+    await channels.markRead('c1');
+    expect(shown(), 7);
+    expect(unread('c1'), 0);
   });
 
   test('a list a window shows is patched with what changed', () async {

@@ -264,7 +264,7 @@ final class ChannelsService {
     if (_container.read(activeChannelProvider)?.id == id) {
       _container.read(activeChannelProvider.notifier).clear();
     }
-    if (_focused == id) _focused = null;
+    if (_focused == id) _setFocused(null);
   }
 
   Future<ChannelList> setMuted(ChannelMute mute) async {
@@ -285,7 +285,7 @@ final class ChannelsService {
     _sameAccount(session);
     _container.read(activeChannelProvider.notifier).set(channel);
     _subscribe(id);
-    await markRead(id);
+    _read(id);
     final user = _container.read(currentUserProvider2);
     final management = cm.resolveChannelMemberManagement(
       channelId: id,
@@ -311,8 +311,13 @@ final class ChannelsService {
   /// The channel in front of the user now (none: [id] null). Its new
   /// messages are read as they arrive.
   Future<void> focus(String? id) async {
+    _setFocused(id);
+    if (id != null) _read(id);
+  }
+
+  void _setFocused(String? id) {
     _focused = id;
-    if (id != null) await markRead(id);
+    _container.read(shownChannelsProvider.notifier).show('channels.focus', id);
   }
 
   void _subscribe(String channelId) {
@@ -492,7 +497,17 @@ final class ChannelsService {
       .read(channelSocketHandlerProvider.notifier)
       .emitTyping(typing.channelId, typing: typing.typing);
 
+  /// The user marks the channel read, open or not: all the list knows of it.
   Future<void> markRead(String channelId) async {
+    raiseNewestShown(
+      _container.read(newestShownInChannelsProvider),
+      channelId,
+      _listed(channelId)?.lastMessageAt ?? 0,
+    );
+    _read(channelId);
+  }
+
+  void _read(String channelId) {
     _container
         .read(channelSocketHandlerProvider.notifier)
         .emitLastReadAt(channelId);
@@ -1004,13 +1019,6 @@ final class ChannelsService {
         next,
       ) {
         if (next.isLoading || !next.hasValue) return;
-        if (key == _focused) {
-          noteChannelMessagesShown(
-            _container.read(newestShownInChannelsProvider),
-            channelId,
-            next.requireValue,
-          );
-        }
         _announce(key, channelId, parentId, next.requireValue, hasOlder);
       }),
     );

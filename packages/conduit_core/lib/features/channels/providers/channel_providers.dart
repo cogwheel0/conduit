@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -12,24 +13,21 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 
 part 'channel_providers.g.dart';
 
-/// The time of the newest message shown in each channel this session, by the
-/// server's clock (`created_at`, nanoseconds). It only grows.
+/// How far each channel is read this session, by the server's clock
+/// (`created_at`, nanoseconds): the time of the newest message shown, or of
+/// the last one the list knew when the user marked it read. It only grows.
 @Riverpod(keepAlive: true)
 Map<String, int> newestShownInChannels(Ref ref) {
   ref.watch(openWebUiAuthSessionEpochProvider);
   return <String, int>{};
 }
 
-/// Notes in [newestShown] that [messages] of [channelId] are on screen.
-void noteChannelMessagesShown(
-  Map<String, int> newestShown,
-  String channelId,
-  Iterable<ChannelMessage> messages,
-) {
-  for (final message in messages) {
-    final at = message.createdAt ?? 0;
-    if (at > (newestShown[channelId] ?? 0)) newestShown[channelId] = at;
-  }
+/// Moves how far [channelId] is read in [newestShown] up to [at]; whether that
+/// was further than before.
+bool raiseNewestShown(Map<String, int> newestShown, String channelId, int at) {
+  if (at <= (newestShown[channelId] ?? 0)) return false;
+  newestShown[channelId] = at;
+  return true;
 }
 
 /// Tells the server that [channelId] is read now: it stamps the read as it
@@ -318,17 +316,28 @@ class ChannelMessages extends _$ChannelMessages {
   bool _refreshAfterMutation = false;
   int _requestGeneration = 0;
 
+  /// The one place that takes messages as seen.
+  void _noteShown() {
+    if (state.isLoading || !state.hasValue) return;
+    if (!ref.read(shownChannelsProvider).containsValue(channelId)) return;
+    final newest = state.requireValue.fold(
+      0,
+      (at, message) => max(at, message.createdAt ?? 0),
+    );
+    final newestShown = ref.read(newestShownInChannelsProvider);
+    if (!raiseNewestShown(newestShown, channelId, newest)) return;
+    // The read made on opening may have come before the connection could take
+    // it, and the join of the rooms before these messages.
+    sendChannelRead(ref.read(socketServiceProvider), channelId);
+    ref.read(channelsListProvider.notifier).markRead(channelId);
+  }
+
   @override
   Future<List<ChannelMessage>> build(String channelId) async {
-    listenSelf((_, next) {
-      if (next.isLoading || !next.hasValue) return;
-      if (!ref.read(shownChannelsProvider).containsValue(channelId)) return;
-      noteChannelMessagesShown(
-        ref.read(newestShownInChannelsProvider),
-        channelId,
-        next.requireValue,
-      );
-    });
+    // Seen once the channel is on screen and its messages are there,
+    // whichever comes second.
+    listenSelf((_, _) => _noteShown());
+    ref.listen(shownChannelsProvider, (_, _) => _noteShown());
     _hasMore = true;
     _loadMoreInFlight = false;
     _refreshAfterMutation = false;

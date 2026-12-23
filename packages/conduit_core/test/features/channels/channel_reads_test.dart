@@ -40,6 +40,11 @@ void main() {
   void show(String? id) =>
       container.read(shownChannelsProvider.notifier).show('page', id);
 
+  /// As a channel's page does while it is there.
+  void watch() => addTearDown(
+    container.listen(channelMessagesProvider('c1'), (_, _) {}).close,
+  );
+
   /// As a channel page's load does.
   void read() {
     container.read(channelSocketHandlerProvider.notifier).emitLastReadAt('c1');
@@ -48,6 +53,7 @@ void main() {
 
   /// Opens the channel, which reads it, and has its messages come.
   Future<void> open() async {
+    watch();
     show('c1');
     read();
     await container.read(channelMessagesProvider('c1').future);
@@ -98,6 +104,54 @@ void main() {
     check(badge()).equals(2);
     check(server.unread).equals(2);
   });
+
+  test('a page load that ends once the channel is left counts none of its '
+      'messages as shown', () async {
+    watch();
+    server.socket.isConnected = false;
+    await container.read(channelMessagesProvider('c1').future);
+    read();
+    server.socket
+      ..inRooms = true
+      ..isConnected = true;
+    await list().refresh();
+    check(badge()).equals(2);
+    check(server.unread).equals(2);
+
+    // On screen again, its messages there already: now they are seen.
+    show('c1');
+    await pumpEventQueue();
+    check(badge()).equals(0);
+    check(server.unread).equals(0);
+  });
+
+  for (final (name, before) in [
+    ('the first channel shown', false),
+    ('a channel shown after another', true),
+  ]) {
+    test('$name is read once its messages come, though the connection joined '
+        'the rooms before them', () async {
+      if (before) container.read(newestShownInChannelsProvider)['c2'] = 1;
+      server.page = Completer<void>();
+      watch();
+      server.socket.isConnected = false;
+      show('c1');
+      read();
+      final loading = container.read(channelMessagesProvider('c1').future);
+      server.socket
+        ..inRooms = true
+        ..isConnected = true;
+      list().onRoomsJoined();
+      await pumpEventQueue();
+      check(server.unread).equals(2);
+
+      server.page!.complete();
+      await loading;
+      await pumpEventQueue();
+      check(server.unread).equals(0);
+      check(badge()).equals(0);
+    });
+  }
 
   test('what one session showed is not read for the next', () async {
     await open();
