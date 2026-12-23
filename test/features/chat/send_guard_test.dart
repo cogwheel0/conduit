@@ -14,6 +14,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -363,7 +364,13 @@ void main() {
             ),
           ],
         ),
-        throwsA(isA<DirectChatInputException>()),
+        throwsA(
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal.reason,
+            'reason',
+            FileRefusalReason.modelReadsNoImages,
+          ),
+        ),
       );
     });
 
