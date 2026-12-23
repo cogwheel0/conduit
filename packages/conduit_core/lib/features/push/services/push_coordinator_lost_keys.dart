@@ -47,6 +47,7 @@ extension on PushCoordinator {
   /// run's try ([PushPluginUpdates.owesRetry]).
   bool _settledOn(String scope, Ref ref) =>
       _isOn(scope) &&
+      !_record(scope).unanswered &&
       !ref.read(pushPluginUpdatesProvider.notifier).owesRetry(scope);
 
   bool _mayRetry(String scope, DateTime now) {

@@ -17,29 +17,10 @@ void _pluginUpdateTests() {
     PushPluginUpdateState updates(_Harness h) =>
         h.container.read(pushPluginUpdatesProvider);
 
-    /// Runs [body] on fake time, with the push clock on it.
-    void onFakeClock(
-      void Function(FakeAsync async, T Function<T>(Future<T>) run) body,
-    ) {
-      fakeAsync((async) {
-        T run<T>(Future<T> future) {
-          T? result;
-          future.then((value) => result = value);
-          async.elapse(const Duration(seconds: 1));
-          return result as T;
-        }
-
-        body(async, run);
-      });
-    }
-
-    DateTime Function() clockOf(FakeAsync async) =>
-        () => async.getClock(DateTime(2026, 12, 22)).now();
-
     test('an older function an admin may replace is updated as push is set '
         'up, and says so', () {
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: _clockOf(async)));
         h.server(_owui)
           ..probe = older
           ..probeAfterInstall = current;
@@ -54,8 +35,8 @@ void _pluginUpdateTests() {
 
     test('with automatic updates off, push stays on the installed one and '
         'offers the update, as before', () {
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: _clockOf(async)));
         run(
           h.container
               .read(pushPluginUpdatesProvider.notifier)
@@ -72,8 +53,8 @@ void _pluginUpdateTests() {
 
     test('one that did not finish keeps the installed one, is stored, and '
         'is tried again a day later or in the next app run', () {
-      onFakeClock((async, run) {
-        var h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        var h = run(_Harness.start(targets: [_owui], clock: _clockOf(async)));
         h.server(_owui)
           ..probe = older
           ..installError = const PushBackendException(
@@ -99,7 +80,7 @@ void _pluginUpdateTests() {
           _Harness.start(
             targets: [_owui],
             keepPreferences: true,
-            clock: clockOf(async),
+            clock: _clockOf(async),
           ),
         );
         check(updates(h).failures).isNotEmpty();
@@ -114,8 +95,8 @@ void _pluginUpdateTests() {
     });
 
     test('a check that fails right after the update leaves push on', () {
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: _clockOf(async)));
         h.server(_owui)
           ..probe = older
           ..updateAnswers = '1.5.1'
@@ -128,8 +109,8 @@ void _pluginUpdateTests() {
 
     test('an update that did not finish is forgotten once the server runs a '
         'version as new, whoever installed it', () {
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: _clockOf(async)));
         h.server(_owui)
           ..probe = older
           ..installError = const PushBackendException(
@@ -151,8 +132,8 @@ void _pluginUpdateTests() {
 
     test('the next app run tries an unfinished update even with push working '
         'and no full check due', () {
-      onFakeClock((async, run) {
-        var h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        var h = run(_Harness.start(targets: [_owui], clock: _clockOf(async)));
         h.server(_owui)
           ..probe = older
           ..installError = const PushBackendException(
@@ -170,7 +151,7 @@ void _pluginUpdateTests() {
             keepPreferences: true,
             platform: platform,
             startCoordinator: false,
-            clock: clockOf(async),
+            clock: _clockOf(async),
           ),
         );
         h.server(_owui)
@@ -184,9 +165,9 @@ void _pluginUpdateTests() {
     });
 
     test('one Hermes refused is not tried again by itself', () {
-      onFakeClock((async, run) {
+      _onFakeClock((async, run) {
         final h = run(
-          _Harness.start(targets: [_hermes], clock: clockOf(async)),
+          _Harness.start(targets: [_hermes], clock: _clockOf(async)),
         );
         h.server(_hermes)
           ..probe = older
@@ -211,9 +192,9 @@ void _pluginUpdateTests() {
     // The dashboard answers with the copy it loaded until Hermes restarts.
     test('a Hermes connection goes by the plugin version it runs, not by a '
         'newer one on its disk', () {
-      onFakeClock((async, run) {
+      _onFakeClock((async, run) {
         final h = run(
-          _Harness.start(targets: [_hermes], clock: clockOf(async)),
+          _Harness.start(targets: [_hermes], clock: _clockOf(async)),
         );
         h.server(_hermes).probe = const PushProbe.ready(
           serverVersion: '1.0.4',
@@ -250,8 +231,8 @@ void _pluginUpdateTests() {
     test('opening its page reads the versions of a Hermes dashboard: known '
         'after a relaunch, kept when not read, with the subscription left '
         'alone', () {
-      onFakeClock((async, run) {
-        var h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        var h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
         h.server(desk).probe = hermesRuns('1.0.0', onDisk: '1.2.0');
         run(h.coordinator.setEnabled(true));
         final platform = h.platform;
@@ -261,7 +242,7 @@ void _pluginUpdateTests() {
             targets: [desk],
             keepPreferences: true,
             platform: platform,
-            clock: clockOf(async),
+            clock: _clockOf(async),
           ),
         );
         check(h.target(desk.scope).installedPluginVersion).isNull();
@@ -309,13 +290,13 @@ void _pluginUpdateTests() {
 
     test('opening the page of a gateway the app cannot update reads its '
         'version after a relaunch, and offers the update until it is made', () {
-      onFakeClock((async, run) {
+      _onFakeClock((async, run) {
         const old = PushProbe.ready(
           pluginVersion: '1.0.0',
           bundledVersion: '1.2.0',
           hermesUpdateCommand: 'hermes plugins install x',
         );
-        var h = run(_Harness.start(targets: [_hermes], clock: clockOf(async)));
+        var h = run(_Harness.start(targets: [_hermes], clock: _clockOf(async)));
         h.server(_hermes).probe = old;
         run(h.coordinator.setEnabled(true));
         check(h.target(_hermes.scope).hermesUpdateCommand).isNotNull();
@@ -326,7 +307,7 @@ void _pluginUpdateTests() {
             targets: [_hermes],
             keepPreferences: true,
             platform: platform,
-            clock: clockOf(async),
+            clock: _clockOf(async),
           ),
         );
         void open() => async
@@ -363,8 +344,8 @@ void _pluginUpdateTests() {
 
     test('versions are read once at a time, and a turn counts on them only '
         'once that read ends', () {
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
         h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
         run(h.coordinator.setEnabled(true));
         final watches = h.container.read(hermesPushWatchesProvider);
@@ -422,8 +403,8 @@ void _pluginUpdateTests() {
       final name = probe.outcome.name;
       test('$name as its page opens shows, stays when a later check says '
           'nothing, and ends once Hermes runs the plugin again', () {
-        onFakeClock((async, run) {
-          final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        _onFakeClock((async, run) {
+          final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
           h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
           run(h.coordinator.setEnabled(true));
 
@@ -486,8 +467,8 @@ void _pluginUpdateTests() {
         PushProbeOutcome.needsHermesPlugin,
         canInstallHermesPlugin: true,
       );
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
         h.server(desk)
           ..probe = needs
           ..probeAfterInstall = const PushProbe(PushProbeOutcome.restartHermes);
@@ -507,8 +488,8 @@ void _pluginUpdateTests() {
         async.elapse(const Duration(milliseconds: 50));
         check(h.status(desk.scope)).equals(PushStatus.restartHermes);
       });
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
         h.server(desk).probe = needs;
         run(h.coordinator.setEnabled(true));
 
@@ -535,8 +516,8 @@ void _pluginUpdateTests() {
         async.elapse(const Duration(milliseconds: 50));
         check(h.status(desk.scope)).equals(PushStatus.restartHermes);
       });
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
         h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
         run(h.coordinator.setEnabled(true));
         h.server(desk).probe = needs;
@@ -576,8 +557,8 @@ void _pluginUpdateTests() {
     });
 
     test('a Hermes too old for the plugin runs none', () {
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
         h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
         run(h.coordinator.setEnabled(true));
         h.server(desk).probe = const PushProbe(PushProbeOutcome.serverTooOld);
@@ -599,8 +580,8 @@ void _pluginUpdateTests() {
         check(h.server(desk).tests).equals(tests + 1);
       });
       // Open WebUI's function goes on running there.
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: _clockOf(async)));
         h.server(_owui).probe = const PushProbe.ready(pluginVersion: '1.5.1');
         run(h.coordinator.setEnabled(true));
         h.server(_owui).probe = const PushProbe(PushProbeOutcome.serverTooOld);
@@ -617,8 +598,8 @@ void _pluginUpdateTests() {
       PushProbeOutcome.signInNeeded,
     ]) {
       test('${outcome.name} as its page opens leaves push on', () {
-        onFakeClock((async, run) {
-          final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        _onFakeClock((async, run) {
+          final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
           h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
           run(h.coordinator.setEnabled(true));
           h.server(desk).probe = PushProbe(outcome);
@@ -631,8 +612,8 @@ void _pluginUpdateTests() {
     }
 
     test('a read a setup overlapped gives way to the setup', () {
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
         h.server(desk).probe = hermesRuns('1.1.2', onDisk: '1.1.2');
         run(h.coordinator.setEnabled(true));
 
@@ -664,9 +645,9 @@ void _pluginUpdateTests() {
       ),
     ]) {
       test('$name while it reads stops it before the write', () {
-        onFakeClock((async, run) {
+        _onFakeClock((async, run) {
           final h = run(
-            _Harness.start(targets: [_owui], clock: clockOf(async)),
+            _Harness.start(targets: [_owui], clock: _clockOf(async)),
           );
           final held = Completer<void>();
           h.server(_owui)
@@ -698,9 +679,9 @@ void _pluginUpdateTests() {
     ]) {
       for (final tried in ['updated', 'declined', 'failed']) {
         test('${outcome.name} right after an update that $tried', () {
-          onFakeClock((async, run) {
+          _onFakeClock((async, run) {
             final h = run(
-              _Harness.start(targets: [_owui], clock: clockOf(async)),
+              _Harness.start(targets: [_owui], clock: _clockOf(async)),
             );
             final held = Completer<void>();
             h.server(_owui)
@@ -739,8 +720,8 @@ void _pluginUpdateTests() {
         mode: HermesBackendMode.desktopGateway,
       );
       for (final refused in [false, true]) {
-        onFakeClock((async, run) {
-          final h = run(_Harness.start(targets: [desk], clock: clockOf(async)));
+        _onFakeClock((async, run) {
+          final h = run(_Harness.start(targets: [desk], clock: _clockOf(async)));
           h.server(desk)
             ..probe = const PushProbe.ready(
               pluginVersion: '1.1.2',
@@ -776,8 +757,8 @@ void _pluginUpdateTests() {
     // read before can land after a newer app's.
     test('a newer version an older app overwrote is put back at the next '
         'daily check', () {
-      onFakeClock((async, run) {
-        final h = run(_Harness.start(targets: [_owui], clock: clockOf(async)));
+      _onFakeClock((async, run) {
+        final h = run(_Harness.start(targets: [_owui], clock: _clockOf(async)));
         const mine = PushProbe.ready(
           pluginVersion: '1.6.0',
           bundledVersion: '1.6.0',
