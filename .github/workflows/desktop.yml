@@ -215,7 +215,8 @@ jobs:
           # Everything counts but what no package, script or smoke test reads,
           # so a new file is never forgotten.
           paths=(
-            . ':(exclude,glob)*.md'
+            . ':(exclude,glob)*.md' ':(exclude)desktop/README.md'
+            ':(exclude)'{.github,packages,tool}'/*.md'
             ':(exclude)'{android,docs,ios,push,relay,server-plugins,test}
             ':(exclude)'lib/{core,features,platform,shared,main.dart}
           )

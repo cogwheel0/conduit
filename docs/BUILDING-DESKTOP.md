@@ -388,13 +388,13 @@ Mac that built it, and Gatekeeper (`spctl`) rejects it anywhere else.
 
 Windows gets a per-user installer (Inno Setup) and Linux a `.deb` and an
 `.rpm` (nfpm), all x64 and unsigned for now. CI builds them as a rehearsal
-when it builds the Mac bundle, and on a stacked pull request that changes
-the packaging, where the Mac bundle is skipped (`Windows installer
-(rehearsal)`, `Linux packages (rehearsal)`), keeps them as workflow
-artifacts (never a release), and installs them on fresh runners (`Windows
-install smoke`, `Linux install smoke`). Given an update key, Windows updates
-itself through WinSparkle and Linux shows when a newer version exists (see
-[Updates on Windows and Linux](#updates-on-windows-and-linux)).
+(`Windows installer (rehearsal)`, `Linux packages (rehearsal)`) whenever it
+builds the Mac bundle. It also does so on a stacked pull request that changes
+the packaging, which gets no Mac bundle without the `full-ci` label. It keeps
+them as workflow artifacts (never a release), and installs them on fresh
+runners (`Windows install smoke`, `Linux install smoke`). Given an update key,
+Windows updates itself through WinSparkle and Linux shows when a newer version
+exists (see [Updates on Windows and Linux](#updates-on-windows-and-linux)).
 
 ```powershell
 desktop\packaging\windows\build.ps1 -Notices <file>   # version 0.0.0
