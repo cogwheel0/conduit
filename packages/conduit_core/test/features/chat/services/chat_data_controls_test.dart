@@ -516,6 +516,19 @@ void main() {
       check(result.stored).equals(0);
       check(await chatIds()).isEmpty();
     });
+
+    test('a chat deleted here before the answer lands is not brought '
+        'back', () async {
+      api.onImport = (_) async {
+        await db.chatsDao.hardDelete('new-1');
+        return [_serverEnvelope('new-1', _branchedBlob())];
+      };
+
+      final result = await service().importChats(preview());
+
+      check(result.stored).equals(0);
+      check(await chatIds()).isEmpty();
+    });
   });
 
   group('exportLibrary', () {
