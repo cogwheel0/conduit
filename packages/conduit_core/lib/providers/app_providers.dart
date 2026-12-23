@@ -110,6 +110,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         chatMutationTokenStillActive,
         chatOwnsSelection,
         chatSessionRegistryProvider,
+        openWebUiSettingsOwnerKey,
+        openWebUiUserSettingsCacheProvider,
         showChatModel;
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show conversationUsesOpenWebUiStorage;
