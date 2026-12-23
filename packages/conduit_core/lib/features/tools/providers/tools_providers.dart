@@ -49,14 +49,11 @@ class ToolsList extends _$ToolsList {
         !openWebUiCacheOwnershipIsCurrent(ref, cacheOwnership)) {
       return const <Tool>[];
     }
-    // A read of the server that started while the cache was read is newer
-    // than what the cache holds.
-    if (cached.isNotEmpty && !cacheRead.isNewest) {
-      return _publishedByNewerLoad();
-    }
-
     if (cached.isNotEmpty) {
-      _scheduleWarmRefresh(toolsService);
+      // A read of the server that started while the cache was read is newer
+      // than what the cache holds, once it has a result.
+      if (cacheRead.isSuperseded) return _publishedAfter(cacheRead);
+      if (!cacheRead.hasLater) _scheduleWarmRefresh(toolsService);
       return cached;
     }
 
@@ -69,16 +66,21 @@ class ToolsList extends _$ToolsList {
       () => _fetchAndPersist(toolsService, load),
     );
     load.finish();
-    if (!load.isNewest) return _publishedByNewerLoad();
+    if (result.value case final own? when !load.isSuperseded) return own.tools;
+    await load.laterSettled();
+    if (load.isSuperseded) return _publishedAfter(load);
     return result.requireValue?.tools ?? const <Tool>[];
   }
 
+  /// A read that has a result is never dropped for a later one that has
+  /// none, whether that one is still under way or failed.
   final ListLoads _loads = ListLoads();
 
   /// Reads the list again. A read already under way, which may have asked
-  /// before the server's list changed, is superseded rather than joined.
-  /// Completes once the newest read has finished. One nobody asked for has
-  /// [keepOnFailure]: the list that is there stays when it can't be read.
+  /// before the server's list changed, is not joined: it counts only if this
+  /// one fails. Completes once this read and every later one have finished.
+  /// One nobody asked for has [keepOnFailure]: the list that is there, or on
+  /// its way, stays when it can't be read.
   Future<void> refresh({bool keepOnFailure = false}) async {
     final load = _loads.start();
     try {
@@ -86,7 +88,7 @@ class ToolsList extends _$ToolsList {
     } finally {
       load.finish();
     }
-    await _loads.settled();
+    await load.laterSettled();
   }
 
   Future<void> _refresh(ListLoad load, {required bool keepOnFailure}) async {
@@ -102,17 +104,17 @@ class ToolsList extends _$ToolsList {
     final result = await AsyncValue.guard(
       () => _fetchAndPersist(toolsService, load),
     );
-    if (!ref.mounted || !load.isNewest) return;
+    if (!ref.mounted || load.isSuperseded) return;
     final owned = result.value;
     if (result.hasValue && owned == null) return;
-    if (keepOnFailure && result.hasError && state is AsyncData) return;
+    if (keepOnFailure && result.hasError) return;
     state = result.whenData((value) => value!.tools);
   }
 
-  /// What [build] returns once a newer read superseded its own: the list
-  /// that read published.
-  Future<List<Tool>> _publishedByNewerLoad() async {
-    await _loads.settled();
+  /// What [build] returns once a later read superseded [load], its own: the
+  /// list that read published.
+  Future<List<Tool>> _publishedAfter(ListLoad load) async {
+    await load.laterSettled();
     final published = state;
     if (!published.isLoading && published.hasError) {
       Error.throwWithStackTrace(published.error!, published.stackTrace!);
@@ -138,12 +140,16 @@ class ToolsList extends _$ToolsList {
     if (ownership == null) return null;
     final tools = await service.getTools();
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
-    if (!load.isNewest) return null;
+    load.gotResult();
+    if (!await load.outlasts() ||
+        !openWebUiCacheOwnershipIsCurrent(ref, ownership)) {
+      return null;
+    }
     final storage = ref.read(optimizedStorageServiceProvider);
     await load.write(() async {
       if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
       await storage.saveLocalTools(tools);
-    });
+    }, unlessSuperseded: true);
     if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
     return (tools: tools, ownership: ownership);
   }

@@ -157,8 +157,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   @override
   List<ChatMessage> build() {
     listenSelf((previous, next) {
-      final answer = answerWithoutTool(next);
-      if (answer == null || answer == answerWithoutTool(previous)) return;
+      final answers = answersWithoutTool(next);
+      if (answers.isEmpty ||
+          answersWithoutTool(previous).containsAll(answers)) {
+        return;
+      }
       // Not while this provider is being built.
       scheduleMicrotask(() {
         if (!ref.mounted) return;

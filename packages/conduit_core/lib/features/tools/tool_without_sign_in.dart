@@ -2,14 +2,15 @@ import 'package:conduit_core/models/chat_message.dart';
 
 const _action = 'tool_connection';
 
-/// The id of the answer [messages] end with, when it is finished and names a
-/// tool Open WebUI could not reach: the user's sign-in to the tool may be
-/// over, which the server knows from then on. Null otherwise.
-String? answerWithoutTool(List<ChatMessage>? messages) {
-  final last = messages?.lastOrNull;
-  return last != null &&
-          !last.isStreaming &&
-          last.statusHistory.any((status) => status.action == _action)
-      ? last.id
-      : null;
-}
+/// The ids of the answers to the last question of [messages], several in a
+/// comparison, that are finished and name a tool Open WebUI could not reach:
+/// the user's sign-in to the tool may be over, which the server knows from
+/// then on.
+Set<String> answersWithoutTool(List<ChatMessage>? messages) => {
+  for (final message
+      in messages?.reversed.takeWhile((m) => m.role == 'assistant') ??
+          const <ChatMessage>[])
+    if (!message.isStreaming &&
+        message.statusHistory.any((status) => status.action == _action))
+      message.id,
+};

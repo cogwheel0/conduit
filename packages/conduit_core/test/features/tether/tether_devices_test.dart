@@ -621,4 +621,138 @@ void main() {
       },
     );
   });
+
+  group("the tools' read that has a result outlives a later one that fails", () {
+    late _Storage storage;
+    late _HeldToolsService tools;
+    late ProviderContainer container;
+    ToolsList list() => container.read(toolsListProvider.notifier);
+    AsyncValue<List<Tool>> shown() => container.read(toolsListProvider);
+
+    Future<void> open({bool holdCache = false}) async {
+      final workerManager = WorkerManager();
+      addTearDown(workerManager.dispose);
+      tools = _HeldToolsService(_HeldModelsApi(workerManager));
+      storage = _Storage();
+      if (holdCache) storage.toolCacheReads = _Answers<List<Tool>>();
+      container = ProviderContainer(
+        overrides: [
+          isAuthenticatedProvider2.overrideWithValue(true),
+          authTokenProvider3.overrideWithValue('token-1'),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          activeServerProvider.overrideWith((ref) async => _server),
+          apiServiceProvider.overrideWithValue(tools.apiService),
+          optimizedStorageServiceProvider.overrideWithValue(storage),
+          toolsServiceProvider.overrideWithValue(tools),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(activeServerProvider.future);
+      container.listen(toolsListProvider, (_, _) {});
+    }
+
+    void fail(int read) =>
+        tools.reads.asked[read].completeError(StateError('unreachable'));
+    void answer(int read, List<Tool> with_) =>
+        tools.reads.asked[read].complete(with_);
+
+    for (final failsFirst in [true, false]) {
+      final order = failsFirst ? 'after' : 'before';
+
+      // An answer that names a tool, in a chat opened as the app starts.
+      test('the cache, $order the failure', () async {
+        await open(holdCache: true);
+        await storage.toolCacheReads!.askedFor(1);
+        final later = list().refresh(keepOnFailure: true);
+        await tools.reads.askedFor(1);
+
+        void readCache() => storage.toolCacheReads!.asked[0].complete(const [
+          _offeredTool,
+        ]);
+        if (failsFirst) {
+          fail(0);
+          await later;
+          readCache();
+        } else {
+          readCache();
+          await pumpEventQueue();
+          // Shown at once: the server may take long to be found missing.
+          check(shown().value).isNotNull().deepEquals([_offeredTool]);
+          fail(0);
+          await later;
+        }
+        await pumpEventQueue();
+
+        check(shown().hasError).isFalse();
+        check(shown().value).isNotNull().deepEquals([_offeredTool]);
+      });
+
+      test('the first read of the server, $order the failure', () async {
+        await open();
+        await tools.reads.askedFor(1);
+        final later = list().refresh(keepOnFailure: true);
+        await tools.reads.askedFor(2);
+        if (failsFirst) fail(1);
+        await pumpEventQueue();
+        answer(0, const [_offeredTool]);
+        await pumpEventQueue();
+        if (!failsFirst) fail(1);
+        await later;
+        await pumpEventQueue();
+
+        check(shown().value).isNotNull().deepEquals([_offeredTool]);
+        check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
+      });
+
+      for (final keepOnFailure in [true, false]) {
+        test('a refresh, $order the failure of one '
+            '${keepOnFailure ? 'nobody asked for' : 'asked for'}', () async {
+          await open();
+          await tools.reads.askedFor(1);
+          answer(0, const []);
+          await container.read(toolsListProvider.future);
+
+          final earlier = list().refresh();
+          await tools.reads.askedFor(2);
+          final later = list().refresh(keepOnFailure: keepOnFailure);
+          await tools.reads.askedFor(3);
+          if (failsFirst) fail(2);
+          await pumpEventQueue();
+          answer(1, const [_offeredTool]);
+          await pumpEventQueue();
+          if (!failsFirst) fail(2);
+
+          // Whoever waited for it, as a sign-in does, finds its result.
+          await earlier;
+          check(shown().hasError).isFalse();
+          check(shown().value).isNotNull().deepEquals([_offeredTool]);
+          check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
+          await later;
+        });
+      }
+    }
+
+    test('but not a later one that has a result', () async {
+      await open();
+      await tools.reads.askedFor(1);
+      answer(0, const []);
+      await container.read(toolsListProvider.future);
+
+      final first = list().refresh();
+      await tools.reads.askedFor(2);
+      final second = list().refresh();
+      await tools.reads.askedFor(3);
+      final third = list().refresh(keepOnFailure: true);
+      await tools.reads.askedFor(4);
+      answer(1, const []);
+      fail(3);
+      await pumpEventQueue();
+      answer(2, const [_offeredTool]);
+
+      await first;
+      check(shown().value).isNotNull().deepEquals([_offeredTool]);
+      check(storage.savedTools).isNotNull().deepEquals([_offeredTool]);
+      await Future.wait([second, third]);
+    });
+  });
 }

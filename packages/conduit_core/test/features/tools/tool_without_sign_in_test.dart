@@ -23,17 +23,40 @@ ChatMessage _answer({
   statusHistory: statuses,
 );
 
+final _question = ChatMessage(
+  id: 'q',
+  role: 'user',
+  content: 'Hi',
+  timestamp: DateTime.utc(2026),
+);
+
 void main() {
-  test('only a finished last answer that names a tool out of reach counts', () {
+  test('only a finished answer to the last question that names a tool out of '
+      'reach counts', () {
     final ended = _answer(statuses: [_line]);
-    for (final (why, messages, id) in [
-      ('ended', [_answer(id: 'a0'), ended], 'a1'),
-      ('goes on', [_answer(streaming: true, statuses: [_line])], null),
-      ('had its tools', [_answer()], null),
-      ('is not the last', [ended, _answer(id: 'a2')], null),
-      ('no chat', <ChatMessage>[], null),
+    for (final (why, messages, ids) in [
+      ('ended', [_answer(id: 'a0'), _question, ended], {'a1'}),
+      (
+        'goes on',
+        [
+          _answer(streaming: true, statuses: [_line]),
+        ],
+        <String>{},
+      ),
+      ('had its tools', [_answer()], <String>{}),
+      (
+        'another in the comparison goes on',
+        [_question, ended, _answer(id: 'a2', streaming: true)],
+        {'a1'},
+      ),
+      (
+        'to an earlier question',
+        [ended, _question, _answer(id: 'a2')],
+        <String>{},
+      ),
+      ('no chat', <ChatMessage>[], <String>{}),
     ]) {
-      check(because: why, answerWithoutTool(messages)).equals(id);
+      check(because: why, answersWithoutTool(messages)).deepEquals(ids);
     }
   });
 }

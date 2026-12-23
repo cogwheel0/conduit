@@ -77,6 +77,37 @@ void main() {
       await pumpEventQueue();
       expect(heard, times);
     }
+
+    // A window that asked while the list could not be read has no tools.
+    tools.lose();
+    await pumpEventQueue();
+    expect(heard, 2);
+    tools.read(needed: false);
+    await pumpEventQueue();
+    expect(heard, 3);
+  });
+
+  test('windows hear that the tools could be read after all', () async {
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        toolsListProvider.overrideWith(
+          () => _Tools(() => throw StateError('unreachable')),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    var heard = 0;
+    final watch = watchToolSignIns(container, () => heard++);
+    addTearDown(watch.close);
+    container.listen(toolsListProvider, (_, _) {}, onError: (_, _) {});
+    await pumpEventQueue();
+    expect(container.read(toolsListProvider).hasError, isTrue);
+    expect(heard, 0);
+
+    (container.read(toolsListProvider.notifier) as _Tools).read(needed: false);
+    await pumpEventQueue();
+    expect(heard, 1);
   });
 
   test("a tool's sign-in is begun, finished and ended over the protocol, and "
@@ -979,4 +1010,6 @@ final class _Tools extends ToolsList {
   }
 
   void read({required bool needed}) => state = AsyncData(_list(needed: needed));
+
+  void lose() => state = AsyncError(StateError('unreachable'), StackTrace.empty);
 }
