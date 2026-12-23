@@ -16,7 +16,6 @@ import 'package:test/test.dart';
 
 import '../../support/on_fake_time.dart';
 
-/// The version the app installs.
 const _pinned = kConduitHermesPluginVersion;
 
 const _subscription = PushServerSubscription(
