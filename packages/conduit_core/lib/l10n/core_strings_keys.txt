@@ -1,6 +1,6 @@
 # The app_en.arb keys the core words itself: the text of the Settings pages
 # it describes (docs/internals/settings-pages.md). After changing this list
-# or a listed string, run `dart run tool/generate_core_strings.dart` and
+# or a listed string, run `dart tool/generate_core_strings.dart` and
 # commit what it writes. Renaming or removing a listed key in the ARB files
 # fails that run, and CI.
 

@@ -142,8 +142,8 @@ void main() {
       check(h.target(_hermes.scope).failure).equals(
         const PushFailure(PushFailureReason.deliveryFailed, detail: 'gone'),
       );
-      check(clock.now().difference(started))
-          .isLessThan(_Harness.timings.testTimeout);
+      // At once: not even one look for the push.
+      check(clock.now()).equals(started);
     });
   });
 
@@ -889,7 +889,7 @@ void main() {
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
       check(clock.now().difference(started))
-          .isLessThan(const Duration(seconds: 2));
+          .equals(_Harness.timings.unsubscribeTimeout);
       // The keys are gone anyway; the server copy is retried later.
       check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
       check(h.settingsStore.tombstones().map((t) => t.sid)).deepEquals([sid]);
@@ -1378,8 +1378,7 @@ void main() {
       await h.container
           .read(pushSignOutHookProvider)
           .beforeOpenWebUiSignOut('acct-1');
-      check(clock.now().difference(started))
-          .isLessThan(const Duration(seconds: 1));
+      check(clock.now()).equals(started);
       // The unsubscribe got the sign-out's time.
       check(h.server(_owui).unsubscribes).contains(sid);
       check(h.platform.subscriptions.keys).not((it) => it.contains(sid));
