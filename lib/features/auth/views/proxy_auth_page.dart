@@ -557,7 +557,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
   void initState() {
     super.initState();
     // A sign-in window still closing wipes nothing of this page's.
-    WebViewCookieHelper.claimSignInStore();
+    if (!widget.config.storeIsOpeners) WebViewCookieHelper.claimSignInStore();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _initializeWebView();
     });
