@@ -422,7 +422,7 @@
       for (offset, text) in change.chunks.enumerated() {
         let k = change.from + offset
         let item = TranscriptItem(
-          id: TranscriptItems.chunkId(row.id, part: change.part, chunk: k), row: row.id,
+          id: TranscriptItems.chunkId(row, part: change.part, chunk: k), row: row.id,
           content: .chunk(
             text,
             settled: TranscriptItems.settled(
@@ -442,7 +442,7 @@
       }
       guard !added.isEmpty else { return }
       let old = rowItems[row.id] ?? []
-      let prefix = "\(row.id)/p\(change.part)/c"
+      let prefix = "\(row.id)/\(row.piece(change.part))/c"
       var snapshot = dataSource.snapshot()
       guard let after = old.last(where: { $0.hasPrefix(prefix) && snapshot.indexOfItem($0) != nil })
       else {
@@ -874,7 +874,7 @@
           self?.model.showVersion(of: rowId, step: step)
         },
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
-        openFile: { [weak self] file in self?.filePreviews?.open(file) },
+        openFile: { [weak self] file in self?.filePreviews?.open(file, model: self?.model.shownModel(rowId)) },
         fileOpening: { [weak self] file in self?.filePreviews?.isOpening(file) ?? false },
         regenerate: { [weak self] in self?.regenerate(rowId) },
         followUp: { [weak self] text in self?.onFollowUp?(text) },

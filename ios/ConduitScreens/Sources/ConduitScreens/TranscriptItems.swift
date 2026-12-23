@@ -47,6 +47,18 @@ public struct TranscriptItem: Equatable, Sendable, Identifiable {
   public var content: Content
 }
 
+extension TranscriptRow {
+  /// The piece part `index` is, for the ids of its items. What is open goes
+  /// by that id, and an answer's files arrive above its other parts while it
+  /// streams, so they take no number from them.
+  func piece(_ index: Int) -> String {
+    if case .block(let first)? = parts.first, first.kind == .files {
+      return index == 0 ? "shown" : "p\(index - 1)"
+    }
+    return "p\(index)"
+  }
+}
+
 public enum TranscriptItems {
   /// Whether chunk `k` of `count` in an answer's text can no longer change.
   /// Every chunk but the last is. The last is once the answer is not live,
@@ -106,18 +118,18 @@ public enum TranscriptItems {
       if let columns = row.columns { add("cols", .columns(columns)) }
       for (index, part) in row.parts.enumerated() {
         switch part {
-        case .plain(let text): add("p\(index)", .question(text))
-        case .aside(let aside): add("p\(index)", .aside(aside))
-        case .thinking: add("p\(index)", .thinking)
-        case .queued(let queued): add("p\(index)", .queued(queued))
+        case .plain(let text): add(row.piece(index), .question(text))
+        case .aside(let aside): add(row.piece(index), .aside(aside))
+        case .thinking: add(row.piece(index), .thinking)
+        case .queued(let queued): add(row.piece(index), .queued(queued))
         case .block(let block) where block.kind == .embeds:
-          add(embeds: block.embeds ?? [], tool: false, "p\(index)")
+          add(embeds: block.embeds ?? [], tool: false, row.piece(index))
         case .block(let block):
-          add(block: block, "p\(index)")
+          add(block: block, row.piece(index))
           // A done call's embeds, under its line, open or not, as
           // Flutter's page has them.
           for (c, call) in (block.calls ?? []).enumerated() where !call.pending {
-            add(embeds: call.shownEmbeds, tool: true, "p\(index)/t\(c)")
+            add(embeds: call.shownEmbeds, tool: true, "\(row.piece(index))/t\(c)")
           }
         case .markdown(let text):
           let chunks: [String]
@@ -129,7 +141,7 @@ public enum TranscriptItems {
           for (k, chunk) in chunks.enumerated() {
             let caughtUp = row.live ? paced[row.id].map { $0.part == index ? $0.caughtUp : true } : nil
             add(
-              "p\(index)/c\(k)",
+              "\(row.piece(index))/c\(k)",
               .chunk(
                 chunk, settled: settled(chunk: k, of: chunks.count, live: row.live, finished: row.finished, caughtUp: caughtUp)
               ))
@@ -187,8 +199,8 @@ public enum TranscriptItems {
     }
   }
 
-  public static func chunkId(_ row: String, part: Int, chunk: Int) -> String {
-    "\(row)/p\(part)/c\(chunk)"
+  public static func chunkId(_ row: TranscriptRow, part: Int, chunk: Int) -> String {
+    "\(row.id)/\(row.piece(part))/c\(chunk)"
   }
 
   /// `markdown` split as the Mac splits it (`stable_chunks`).

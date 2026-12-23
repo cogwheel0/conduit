@@ -19,10 +19,54 @@ final class ChatFilesTests: XCTestCase {
     ChatFiles(client: host) { [unowned self] in self.shown }
   }
 
-  func testATerminalsFileIsNotDrawnYet() {
-    let shown = ChatFileDto(name: "tides.html", terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/tides.html"))
-    XCTAssertTrue(TranscriptModel.parts([MessageBlockDto(kind: .files, files: [shown])]).isEmpty)
-    XCTAssertEqual(MessageBlockDto(kind: .files, files: [report, shown]).drawnFiles, [report])
+  private let tides = ChatFileDto(
+    name: "tides.html", contentType: "text/html",
+    terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/harbour/tides.html"))
+
+  private func answerTerminal(_ content: TerminalFileContent) {
+    host.answer(Methods.TerminalAttach.self, TerminalAttached(handle: "h1"))
+    host.answer(Methods.TerminalRead.self, content)
+    host.answer(Methods.TerminalDetach.self, OkResult(ok: true))
+  }
+
+  /// Read from the terminal it names, for the open chat and the answer's
+  /// model; a page is its source, and the handle does not stay behind.
+  func testATerminalsFileIsReadFromTheTerminalItNames() async {
+    answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "<h1>Tides</h1>"))
+    let opened = await files().open(tides, model: "nova-reply")
+    XCTAssertEqual(opened, .words(Data("<h1>Tides</h1>".utf8)))
+    XCTAssertEqual(
+      host.params(Methods.TerminalAttach.self),
+      [TerminalAttach(serverId: "box", scopeId: "trip", modelId: "nova-reply")])
+    XCTAssertEqual(
+      host.params(Methods.TerminalRead.self), [TerminalPath(handle: "h1", path: "/srv/harbour/tides.html")])
+    for _ in 0..<50 where host.count(Methods.TerminalDetach.self) == 0 { await Task.yield() }
+    XCTAssertEqual(host.params(Methods.TerminalDetach.self), [TerminalHandleRef(handle: "h1")])
+    XCTAssertTrue(host.fetches.isEmpty)
+  }
+
+  /// A page or a drawing that comes as bytes is still never drawn; a PDF is.
+  func testOnlyBytesThatAreNoMarkupAreShownAsWhatTheyAre() async {
+    for (type, words) in [("text/html", true), ("image/svg+xml", true), ("application/pdf", false)] {
+      let data = Data("x".utf8)
+      answerTerminal(TerminalFileContent(name: "f", contentType: type, base64: data.base64EncodedString()))
+      let opened = await files().open(tides)
+      XCTAssertEqual(opened, words ? .words(data) : .file(data, contentType: type), type)
+    }
+  }
+
+  /// A terminal the account does not have, or a file gone from it.
+  func testATerminalsFileThatCannotBeReadFails() async {
+    host.fail(Methods.TerminalAttach.self, .notFound)
+    let unknown = await files().open(tides)
+    XCTAssertEqual(unknown, .failed)
+    XCTAssertEqual(host.count(Methods.TerminalRead.self), 0)
+
+    host.answer(Methods.TerminalAttach.self, TerminalAttached(handle: "h1"))
+    host.answer(Methods.TerminalDetach.self, OkResult(ok: true))
+    host.fail(Methods.TerminalRead.self, .notFound)
+    let gone = await files().open(tides)
+    XCTAssertEqual(gone, .failed)
   }
 
   private let report = ChatFileDto(id: "file-tides", name: "tide-table.pdf", contentType: "application/pdf")
@@ -42,11 +86,13 @@ final class ChatFilesTests: XCTestCase {
       ChatFileDto(name: "ferry.pdf"),
       ChatFileDto(name: "Tide chart sketch", libraryKind: "canvas"),
       ChatFileDto(id: "kb-coast", name: "Coastal field guide", libraryKind: "collection"),
+      ChatFileDto(
+        name: "chart.png", contentType: "image/png", terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/chart.png")),
     ].map(ChatFileWay.init)
     XCTAssertEqual(
       ways,
       [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly,
-       .nameOnly, .nameOnly])
+       .nameOnly, .nameOnly, .terminal(ChatFileTerminalDto(serverId: "box", path: "/srv/chart.png"))])
   }
 
   /// A chip says the kind the file's type gives; its name's extension only
@@ -139,7 +185,7 @@ final class ChatFilesTests: XCTestCase {
     let first = Task { await files.open(report) }
     let held = await host.untilHeld(path: path)
     XCTAssertTrue(held)
-    XCTAssertEqual(files.opening, "file-tides")
+    XCTAssertEqual(files.opening, .server(id: "file-tides"))
     // Later fetches are not held: one that should never go fails the test
     // rather than waiting. The first stays held until it is let go.
     host.unhold(path: path)

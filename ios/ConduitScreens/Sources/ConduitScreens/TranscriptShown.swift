@@ -1,6 +1,11 @@
 import ConduitProtocol
 
 extension TranscriptModel {
+  /// The model of the answer row `id` shows, or of the version chosen.
+  func shownModel(_ id: String) -> String? {
+    stored.first { $0.id == id }.flatMap { Shown($0, version: activeVersions[id]).model } ?? live[id]?.model
+  }
+
   /// What an answer shows: the message, or the version chosen.
   struct Shown {
     var blocks: [MessageBlockDto]

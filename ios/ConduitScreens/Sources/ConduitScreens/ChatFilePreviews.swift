@@ -37,16 +37,17 @@
 
     /// Whether `file` is being fetched: its chip shows it.
     func isOpening(_ file: ChatFileDto) -> Bool {
-      guard let id = file.id, let files else { return false }
-      return files.opening == id
+      guard let files, let opening = files.opening else { return false }
+      return opening == ChatFileWay(file)
     }
 
-    func open(_ file: ChatFileDto) {
+    /// `model` is the answer's, which a terminal made per model is used for.
+    func open(_ file: ChatFileDto, model: String? = nil) {
       switch ChatFileWay(file) {
       case .inline:
         guard let data = InlineImage.data(file.dataUrl) else { return stepAside() }
         show(data, name: file.name, contentType: file.contentType)
-      case .server:
+      case .server, .terminal:
         guard let files else { return stepAside() }
         // One at a time: the chip of the file arriving shows it.
         guard task == nil else { return }
@@ -55,11 +56,12 @@
         task = (
           ticket,
           Task { [weak self] in
-            let opened = await files.open(file)
+            let opened = await files.open(file, model: model)
             guard let self else { return }
             if self.task?.ticket == ticket { self.task = nil }
             switch opened {
             case .file(let data, let contentType)?: self.show(data, name: file.name, contentType: contentType)
+            case .words(let data)?: self.show(data, name: Self.textName(file.name), contentType: "text/plain")
             case .failed?: self.say(self.strings.nativeChatPageFileNotOpened)
             case .ignored?, nil: break
             }
@@ -146,6 +148,12 @@
         end(source)
         say(strings.nativeChatPageFileNotOpened)
       }
+    }
+
+    /// `name` as plain text: Quick Look goes by the extension, and would draw
+    /// a page or a drawing a model wrote instead of showing its source.
+    static func textName(_ name: String) -> String {
+      ["txt", "csv", "log"].contains((name as NSString).pathExtension.lowercased()) ? name : "\(name).txt"
     }
 
     /// The name Quick Look shows, one path segment, with an extension that

@@ -1,12 +1,6 @@
 import ConduitProtocol
 import Foundation
 
-extension MessageBlockDto {
-  /// The files the page draws: a terminal's is left out while the page
-  /// cannot open one.
-  var drawnFiles: [ChatFileDto] { (files ?? []).filter { $0.terminal == nil } }
-}
-
 /// What the chat page does with a message's file, from what the wire says
 /// of it (`ChatFileDto`; the services decide which files have anything to
 /// load).
@@ -16,6 +10,9 @@ enum ChatFileWay: Equatable {
   /// A file an Open WebUI server holds: fetched through the host for the
   /// account in use, opened in Quick Look.
   case server(id: String)
+  /// A file the model showed from a terminal: read through the terminal it
+  /// names, opened in Quick Look. A picture is its name too.
+  case terminal(ChatFileTerminalDto)
   /// A picture with nothing to load it by (LibreChat keeps its own; a
   /// Hermes one is its name): the standard page draws what it can.
   case standardPage
@@ -26,6 +23,8 @@ enum ChatFileWay: Equatable {
   init(_ file: ChatFileDto) {
     if file.libraryKind != nil {
       self = .nameOnly
+    } else if let terminal = file.terminal {
+      self = .terminal(terminal)
     } else if file.image, file.dataUrl?.hasPrefix("data:") == true {
       self = .inline
     } else if let id = file.id, !id.isEmpty {
@@ -77,14 +76,17 @@ enum ChatFileWay: Equatable {
   }
 }
 
-/// Opens a message's file held by a server: its bytes, through the host's
-/// byte route for the account in use, for the chat and account the page
-/// shows. One at a time: a tap while one arrives sends nothing.
+/// Opens a message's file held by a server, through the host's byte route
+/// for the account in use, or by a terminal, through `terminal.*`: its
+/// bytes, for the chat and account the page shows. One at a time: a tap while one arrives sends nothing.
 @MainActor
 final class ChatFiles {
   enum Opened: Equatable {
     /// The bytes, held in memory only, with the type the host gave.
     case file(Data, contentType: String)
+    /// A terminal's file that is text, to show as written and never as the
+    /// page or drawing it may be.
+    case words(Data)
     /// The host refused or failed (another account's file, gone, too large,
     /// offline), or no account is in use.
     case failed
@@ -100,8 +102,8 @@ final class ChatFiles {
   private let accounts: AccountChanges
   /// The account in use, read once per account change.
   private var account: (changes: Int, id: String)?
-  /// The id of the file being fetched.
-  private(set) var opening: String?
+  /// The file being fetched.
+  private(set) var opening: ChatFileWay?
   /// `opening` changed.
   var onChange: (() -> Void)?
 
@@ -111,12 +113,18 @@ final class ChatFiles {
     accounts = AccountChanges(client)
   }
 
-  /// Nil when nothing was sent: not a server's file, or one is arriving.
-  func open(_ file: ChatFileDto) async -> Opened? {
-    guard case .server(let id) = ChatFileWay(file), opening == nil else { return nil }
+  /// Nil when nothing was sent: no file to fetch, or one is arriving.
+  /// `model` is the answer's, for a terminal made per model.
+  func open(_ file: ChatFileDto, model: String? = nil) async -> Opened? {
+    let way = ChatFileWay(file)
+    guard opening == nil else { return nil }
+    switch way {
+    case .server, .terminal: break
+    case .inline, .standardPage, .nameOnly: return nil
+    }
     let conversation = current().conversation
     let changes = accounts.count
-    opening = id
+    opening = way
     onChange?()
     defer {
       opening = nil
@@ -125,6 +133,11 @@ final class ChatFiles {
     func still() -> Bool {
       !Task.isCancelled && current().conversation == conversation && accounts.count == changes
     }
+    if case .terminal(let place) = way {
+      let read = await readTerminal(place, model: model)
+      return still() ? read : .ignored
+    }
+    guard case .server(let id) = way else { return nil }
     do {
       let accountId: String?
       if let account, account.changes == changes {
@@ -146,5 +159,27 @@ final class ChatFiles {
       account = nil
       return .failed
     }
+  }
+
+  /// The host finds the terminal among the account's own and refuses any
+  /// other name; which one is selected does not matter, and stays.
+  private func readTerminal(_ place: ChatFileTerminalDto, model: String?) async -> Opened {
+    let handle: String
+    do {
+      handle = try await client.call(
+        Methods.TerminalAttach.self,
+        TerminalAttach(serverId: place.serverId, scopeId: current().chatId ?? "", modelId: model)
+      ).handle
+    } catch {
+      return .failed
+    }
+    let read = try? await client.call(Methods.TerminalRead.self, TerminalPath(handle: handle, path: place.path))
+    // Held only for this one read. Not part of the answer, so not waited for.
+    Task { [client] in _ = try? await client.call(Methods.TerminalDetach.self, TerminalHandleRef(handle: handle)) }
+    guard let read else { return .failed }
+    if let text = read.text { return .words(Data(text.utf8)) }
+    guard let data = read.base64.flatMap({ Data(base64Encoded: $0) }) else { return .failed }
+    let type = read.contentType.lowercased()
+    return type.hasPrefix("text/") || type.contains("xml") ? .words(data) : .file(data, contentType: read.contentType)
   }
 }
