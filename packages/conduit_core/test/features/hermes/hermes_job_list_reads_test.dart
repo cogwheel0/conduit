@@ -402,6 +402,31 @@ void main() {
     check(cancels()).equals(2);
   });
 
+  test('a Stop answered after a Run Now is no Stop of the run it '
+      'started', () async {
+    final adapter = _RoutesAdapter({
+      'GET /api/cron/jobs': (503, <String, Object?>{}),
+      _cancel: (200, {'cancelled': true, 'execution_id': 'exec-1'}),
+    });
+    final jobs = containerFor(_service(adapter)).read(
+      hermesJobsProvider.notifier,
+    );
+    int cancels() =>
+        adapter.requests.where((r) => r.path.endsWith('/cancel')).length;
+    await pumpEventQueue();
+
+    final held = adapter.hold = Completer<void>();
+    final first = jobs.stopRun('job-1');
+    await pumpEventQueue();
+    check(cancels()).equals(1);
+    await jobs.runNow('job-1');
+    held.complete();
+    check((await first).cancelled).isTrue();
+
+    await jobs.stopRun('job-1');
+    check(cancels()).equals(2);
+  });
+
   // Two gateways may name an agent, and its runs, alike.
   for (final (name, late) in [
     ('taken before', false),

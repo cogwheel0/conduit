@@ -72,9 +72,6 @@ Future<void> showHermesJobsSheet(BuildContext context) async {
 Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
   final l10n = AppLocalizations.of(context) ?? AppLocalizationsEn();
   final container = ProviderScope.containerOf(context, listen: false);
-  final writable =
-      container.read(hermesCapabilitiesProvider).asData?.value.jobsAdmin ??
-      true;
 
   List<HermesJob> jobs;
   Object? loadError;
@@ -88,17 +85,16 @@ Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
 
   final following = loadError == null
       ? null
-      : followUnreadNativeJobs(container, writable: writable, l10n: l10n);
+      : followUnreadNativeJobs(container, l10n: l10n);
   final subscription = NativeSheetBridge.instance.events.listen((event) {
     if (event case NativeSheetControlChanged(:final id, :final value)
         when id.startsWith(_nativeJobTogglePrefix) && value is bool) {
       final encodedId = id.substring(_nativeJobTogglePrefix.length);
       unawaited(
-        _toggleNativeJob(
+        toggleNativeJob(
           container,
           Uri.decodeComponent(encodedId),
           value,
-          writable: writable,
           l10n: l10n,
         ),
       );
@@ -116,7 +112,7 @@ Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
         maxHeightFraction: 0.78,
         items: _nativeJobItems(
           jobs,
-          writable: writable,
+          writable: _jobsWritable(container),
           loadError: loadError,
           l10n: l10n,
         ),
@@ -138,7 +134,6 @@ Future<bool> _showNativeHermesJobsSheet(BuildContext context) async {
 @visibleForTesting
 VoidCallback followUnreadNativeJobs(
   ProviderContainer container, {
-  required bool writable,
   required AppLocalizations l10n,
 }) {
   final list = container.read(hermesJobsProvider.notifier);
@@ -149,7 +144,11 @@ VoidCallback followUnreadNativeJobs(
     final shown = await NativeSheetBridge.instance.applyDetailPatch(
       detailId: _nativeJobsSheetId,
       subtitle: l10n.hermesJobsSheetReview,
-      items: _nativeJobItems(jobs, writable: writable, l10n: l10n),
+      items: _nativeJobItems(
+        jobs,
+        writable: _jobsWritable(container),
+        l10n: l10n,
+      ),
     );
     // iOS presents the sheet once the one before it has closed, and until
     // then has nothing to put the jobs in.
@@ -174,27 +173,43 @@ VoidCallback followUnreadNativeJobs(
   };
 }
 
-Future<void> _toggleNativeJob(
+/// Whether the account may change jobs, as far as is known now: the answer can
+/// come after the sheet has opened.
+bool _jobsWritable(ProviderContainer container) =>
+    container.read(hermesCapabilitiesProvider).asData?.value.jobsAdmin ?? true;
+
+/// Switches job [jobId] on or off. One that may not be, or fails, is drawn
+/// again as it is.
+@visibleForTesting
+Future<void> toggleNativeJob(
   ProviderContainer container,
   String jobId,
   bool enabled, {
-  required bool writable,
   required AppLocalizations l10n,
 }) async {
-  if (!writable) return;
-  try {
-    await container
-        .read(hermesJobsProvider.notifier)
-        .setEnabled(jobId, enabled);
-  } catch (_) {
-    _logHermesJobToggleFailure(enabled: enabled);
+  var changed = false;
+  if (_jobsWritable(container)) {
+    try {
+      await container
+          .read(hermesJobsProvider.notifier)
+          .setEnabled(jobId, enabled);
+      changed = true;
+    } catch (_) {
+      _logHermesJobToggleFailure(enabled: enabled);
+    }
+  }
+  if (!changed) {
     final jobs = container.read(hermesJobsProvider).asData?.value;
     if (jobs != null) {
       try {
         await NativeSheetBridge.instance.applyDetailPatch(
           detailId: _nativeJobsSheetId,
           title: l10n.hermesScheduledAgentsTitle,
-          items: _nativeJobItems(jobs, writable: writable, l10n: l10n),
+          items: _nativeJobItems(
+            jobs,
+            writable: _jobsWritable(container),
+            l10n: l10n,
+          ),
         );
       } catch (_) {
         DebugLogger.error('toggle-rollback-failed', scope: 'hermes/jobs-sheet');

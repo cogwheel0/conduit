@@ -910,6 +910,28 @@ void main() {
     rig.leave();
   });
 
+  testWidgets('the history of a job deleted elsewhere is no longer asked '
+      'for', (tester) async {
+    final jobs = _Jobs([_job()]);
+    final reads = <String>[];
+    final rig = await _pump(
+      tester,
+      jobs,
+      runReads: reads,
+      runsUnread: () => true,
+    );
+    await rig.open(hermesJobPageId('job-1'));
+    await rig.frames();
+    final asked = reads.length;
+
+    jobs.jobs = [];
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump(const Duration(seconds: 16));
+    await rig.frames();
+    check(reads).length.equals(asked);
+    rig.leave();
+  });
+
   testWidgets('Run Now holds the job until its run ends, then says it '
       'started', (tester) async {
     final jobs = _Jobs([_job()]);

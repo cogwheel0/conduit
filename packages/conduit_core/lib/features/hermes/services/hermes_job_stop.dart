@@ -67,6 +67,9 @@ final class HermesJobStops {
   /// nor Hermes named it).
   final _taken = <(String, String), String?>{};
 
+  /// How often each job was run anew from here.
+  final _starts = <(String, String), int>{};
+
   /// [stopShownHermesJobRun], which knows a second Stop for one run.
   Future<HermesJobStopResult> stop(
     HermesDesktopApiService service,
@@ -81,6 +84,7 @@ final class HermesJobStops {
         _taken.containsKey(job) &&
         (run == null || taken == null || run == taken);
     final target = run ?? taken;
+    final starts = _starts[job];
     final result = await stopShownHermesJobRun(
       service,
       id,
@@ -88,14 +92,20 @@ final class HermesJobStops {
       readJobs: readJobs,
       again: again,
     );
-    if (result.cancelled) _taken[job] = result.executionId ?? target;
+    // Answered after a Run Now, it says nothing of the run started since.
+    if (result.cancelled && _starts[job] == starts) {
+      _taken[job] = result.executionId ?? target;
+    }
     return result;
   }
 
   /// Job [id] is run anew: a Stop pressed before a list names that run is its
   /// first.
-  void started(HermesBackendService service, String id) =>
-      _taken.remove(_job(service, id));
+  void started(HermesBackendService service, String id) {
+    final job = _job(service, id);
+    _taken.remove(job);
+    _starts.update(job, (count) => count + 1, ifAbsent: () => 1);
+  }
 
   /// Job [id] of [service]'s gateway: another one's may have the same id.
   static (String, String) _job(HermesBackendService service, String id) =>

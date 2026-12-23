@@ -256,15 +256,17 @@ void main() {
           .setMockDecodedMessageHandler<Object?>(channel, null),
     );
     final jobs = _UnreadJobsController();
+    final capabilities = Completer<HermesCapabilities>();
     final container = ProviderContainer(
-      overrides: [hermesJobsProvider.overrideWith(() => jobs)],
+      overrides: [
+        hermesJobsProvider.overrideWith(() => jobs),
+        hermesCapabilitiesProvider.overrideWith((_) => capabilities.future),
+      ],
     );
     addTearDown(container.dispose);
-    final end = followUnreadNativeJobs(
-      container,
-      writable: true,
-      l10n: AppLocalizationsEn(),
-    );
+    // Not known yet, the jobs could be switched.
+    container.read(hermesCapabilitiesProvider);
+    final end = followUnreadNativeJobs(container, l10n: AppLocalizationsEn());
     await tester.pump(const Duration(seconds: 1));
     check(patches).isEmpty();
 
@@ -272,6 +274,11 @@ void main() {
     await tester.pump(const Duration(seconds: 15));
     await tester.pump(const Duration(milliseconds: 10));
     check(patches).isNotEmpty();
+    NativeSheetItemKind kind() => NativeSheetItemKind.values.byName(
+      patches.last.items.first.kind.name,
+    );
+    check(kind()).equals(NativeSheetItemKind.toggle);
+    capabilities.complete(const HermesCapabilities(jobsAdmin: false));
 
     // The sheet before it was still closing; the jobs wait for this one.
     patches.clear();
@@ -279,8 +286,19 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pump(const Duration(seconds: 1));
     check(patches).length.equals(1);
-    check(patches.single.items!.map((item) => item!.title))
+    check(patches.single.items.map((item) => item.title))
         .contains('Daily summary');
+    check(kind()).equals(NativeSheetItemKind.info);
+
+    // A switch drawn before the answer is drawn back, and nothing is sent.
+    await toggleNativeJob(
+      container,
+      'job-1',
+      false,
+      l10n: AppLocalizationsEn(),
+    );
+    check(jobs.changes).equals(0);
+    check(patches).length.equals(2);
     end();
     await tester.pump();
   });
@@ -368,6 +386,10 @@ class _UnreadJobsController extends HermesJobsController {
   bool unread = true;
 
   int builds = 0;
+  int changes = 0;
+
+  @override
+  Future<void> setEnabled(String id, bool enabled) async => changes++;
 
   @override
   Future<List<HermesJob>> build() {

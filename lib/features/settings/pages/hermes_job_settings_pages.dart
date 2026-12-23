@@ -1014,6 +1014,8 @@ class HermesJobSettingsPages extends SettingsPageModule {
       ...ranSince,
       ...again,
     }) {
+      // Deleted elsewhere: its page says so, and it has no history to read.
+      if (!jobs.any((job) => job.id == jobId)) continue;
       _ref.invalidate(hermesJobRunsProvider(jobId));
       final l10n = _l10n;
       if (l10n != null && _shownJobs.contains(jobId)) {
