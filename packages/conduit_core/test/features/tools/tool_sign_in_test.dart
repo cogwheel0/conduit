@@ -190,7 +190,7 @@ void main() {
           apiServiceProvider.overrideWithValue(api),
           activeServerProvider.overrideWith((ref) async => config),
           currentUserProvider2.overrideWithValue(
-            const User(id: 'u', username: 'u', email: 'u@e.test', role: 'user'),
+            const User(id: 'u', username: 'u', email: 'u@example.com', role: 'user'),
           ),
           openWebUiAuthSessionEpochProvider.overrideWith(
             (ref) => ref.watch(_epoch),
