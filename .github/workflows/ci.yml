@@ -4,10 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The Android job alone, when main has no Gradle cache (`gradle-cache-due`).
+  schedule:
+    - cron: '53 1-23/2 * * *'
 
+# A push replaces the run before it; the scheduled run ends whatever is merged.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'schedule' && 'gradle-cache' || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -97,7 +101,7 @@ jobs:
   computer-viewer:
     name: Computer viewer
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.computer_viewer != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.computer_viewer != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -122,7 +126,7 @@ jobs:
   mobile:
     name: Mobile app (analyze + test)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.mobile != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.mobile != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -210,10 +214,44 @@ jobs:
   # The Android build gets a runner of its own: sharing one with the
   # analyzer and the Dart tests slowed all three, and it would also share
   # their build/ and .dart_tool/ files.
+  # Whether main has the Gradle cache for its build files. A push's Android job
+  # saves it as it ends, but on a busy day the next merge cancels the job
+  # first, and every Android job then starts without it.
+  gradle-cache-due:
+    name: Gradle cache due
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule'
+    timeout-minutes: 10
+    outputs:
+      due: ${{ steps.lookup.outputs.cache-hit != 'true' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # The key hashes files under third_party/.
+      - name: Fetch third_party submodules
+        run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        id: flutter
+        with:
+          channel: 'stable'
+          dry-run: true
+      - id: gradle-cache-key
+        run: echo "prefix=gradle-home-${{ steps.flutter.outputs.VERSION }}-" >> "$GITHUB_OUTPUT"
+      - name: Look for the Gradle cache
+        id: lookup
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: true
+          path: &gradle-cache-path |
+            ~/.gradle/caches/*/*
+            !~/.gradle/caches/*/transforms
+          key: &gradle-cache-full-key ${{ steps.gradle-cache-key.outputs.prefix }}${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/app/*.pro', 'third_party/**/android/**/*.gradle*') }}
+
   android:
     name: Android native tests
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.android != 'false' || needs.changes.outputs.full == 'true') }}
+    needs: [changes, gradle-cache-due]
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || (needs.gradle-cache-due.result == 'success' && needs.gradle-cache-due.outputs.due == 'true')) && (github.event_name != 'pull_request' || needs.changes.outputs.android != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     env:
       # Maven Central refuses requests from shared runners (429), sometimes
@@ -258,10 +296,8 @@ jobs:
         id: gradle-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.gradle/caches/*/*
-            !~/.gradle/caches/*/transforms
-          key: ${{ steps.gradle-cache-key.outputs.prefix }}${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/app/*.pro', 'third_party/**/android/**/*.gradle*') }}
+          path: *gradle-cache-path
+          key: *gradle-cache-full-key
           restore-keys: |
             ${{ steps.gradle-cache-key.outputs.prefix }}
             ${{ github.event_name == 'pull_request' && 'gradle-home-' || '' }}
@@ -290,7 +326,7 @@ jobs:
               echo "$(cat "$file.sha512")  $file" | sha512sum -c -
             done
           done < "$GITHUB_WORKSPACE/android/app/robolectric-jars.txt"
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.robolectric-jars.outputs.cache-hit != 'true'
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.robolectric-jars.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
@@ -334,12 +370,10 @@ jobs:
           fi
           ./gradlew --build-cache --parallel :app:testDebugUnitTest :app:assembleRelease \
             -Ptarget-platform=android-arm64 -PconduitPushVariant=foss
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.gradle/caches/*/*
-            !~/.gradle/caches/*/transforms
+          path: *gradle-cache-path
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
 
   # Each workspace member analyzes and tests from its own directory, which
@@ -349,7 +383,7 @@ jobs:
   packages:
     name: Dart packages
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.packages != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -470,7 +504,7 @@ jobs:
   daemon-macos:
     name: Desktop daemon (macOS build + smoke)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.daemon_platform != 'false' && needs.changes.outputs.macos != 'false')) }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || (needs.changes.outputs.daemon_platform != 'false' && needs.changes.outputs.macos != 'false')) }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -522,7 +556,7 @@ jobs:
   daemon-linux:
     name: Desktop daemon (Linux build + smoke)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon != 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon != 'false') }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -564,7 +598,7 @@ jobs:
   daemon-windows:
     name: Desktop daemon (Windows build + smoke)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon_platform != 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.full == 'true' || needs.changes.outputs.daemon_platform != 'false') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -623,7 +657,7 @@ jobs:
   web-safety:
     name: Web-safe packages
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web_safety != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.web_safety != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -651,7 +685,7 @@ jobs:
   localization:
     name: Localization
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.localization != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.localization != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -684,6 +718,7 @@ jobs:
   # whatever it changed. They need the workspace's packages and no codegen.
   source-rules:
     name: Source rules
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -709,7 +744,7 @@ jobs:
   server-plugins:
     name: Push server plugins
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.server_plugins != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.server_plugins != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -734,7 +769,7 @@ jobs:
   relay:
     name: Push relay
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.relay != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.relay != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     # The tests wait on events and a paused clock, with no per-test
     # timeouts, so a broken relay can hang one: fail the job instead.
@@ -763,7 +798,7 @@ jobs:
     name: iOS Swift packages
     needs: changes
     if: >-
-      ${{ !cancelled() && (
+      ${{ !cancelled() && github.event_name != 'schedule' && (
         github.event_name != 'pull_request' ||
         needs.changes.outputs.full == 'true' ||
         (needs.changes.outputs.macos != 'false' && (
@@ -829,7 +864,7 @@ jobs:
   tailscale-native:
     name: Tailscale native engine (Go tests)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.tailscale_native != 'false' || needs.changes.outputs.full == 'true') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && (github.event_name != 'pull_request' || needs.changes.outputs.tailscale_native != 'false' || needs.changes.outputs.full == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6

@@ -95,6 +95,21 @@ class _UnreadableTools extends SelectedToolIds {
   List<String> build() => throw StateError('the tools could not be read');
 }
 
+/// Readable until [fail]: a send reads the tools before its settings and again
+/// after them.
+class _FailingTools extends SelectedToolIds {
+  bool _failed = false;
+
+  @override
+  List<String> build() =>
+      _failed ? throw StateError('the tools could not be read') : const [];
+
+  void fail() {
+    _failed = true;
+    ref.invalidateSelf();
+  }
+}
+
 ChatMessage _message(String id, String role, String content) => ChatMessage(
   id: id,
   role: role,
@@ -102,7 +117,7 @@ ChatMessage _message(String id, String role, String content) => ChatMessage(
   timestamp: DateTime(2026),
 );
 
-/// The page over [api], where a send gives up once its settings are read.
+/// The page over [api], where a send gives up after [_failTools].
 ProviderContainer _regenerating(AppDatabase db, _Api api) {
   final container = ProviderContainer(
     overrides: [
@@ -117,13 +132,16 @@ ProviderContainer _regenerating(AppDatabase db, _Api api) {
       selectedModelProvider.overrideWithValue(
         const Model(id: 'model-0', name: 'Model 0'),
       ),
-      selectedToolIdsProvider.overrideWith(_UnreadableTools.new),
+      selectedToolIdsProvider.overrideWith(_FailingTools.new),
     ],
   );
   addTearDown(container.dispose);
   container.listen(chatMessagesProvider, (_, _) {});
   return container;
 }
+
+void _failTools(ProviderContainer container) =>
+    (container.read(selectedToolIdsProvider.notifier) as _FailingTools).fail();
 
 // The page takes newer messages from the store, which the open chat's own
 // list does not follow. A change beside the messages carries that list on.
@@ -289,6 +307,7 @@ void main() {
           .equals(true);
       api.holdTasks!.complete();
       await pumpEventQueue();
+      _failTools(container);
       api.holdSettings!.complete();
       await check(regenerating).throws<Object>();
       // The answer is back, and the earlier one shows finished at once.
@@ -334,6 +353,7 @@ void main() {
       ),
     );
     check(answer()).equals('robin');
+    _failTools(container);
     api.holdSettings!.complete();
     await check(regenerating).throws<Object>();
     check(answer()).equals('robin');
