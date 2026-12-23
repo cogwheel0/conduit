@@ -132,6 +132,7 @@ Future<void> continueOpenWebUiAnswer(
     first: () => api.getUserSettings(),
     toolIds: selectedToolIds,
     terminalId: terminalIdForApi,
+    stillOwned: requireOwner,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -170,7 +171,7 @@ Future<void> continueOpenWebUiAnswer(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: selectedToolIds,
     inOpenChat: true,
     admitted: admittedToolServers,
@@ -195,7 +196,7 @@ Future<void> continueOpenWebUiAnswer(
     variables = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(requestMessages, models: [model]),
     );
   } catch (_) {}

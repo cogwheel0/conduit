@@ -9,7 +9,16 @@ mixin _UserSettingsApi on _ApiServiceBase {
   /// an older snapshot over another feature's change. A failed operation is
   /// still removed from the tail so it cannot poison later mutations.
   Future<T> serializeUserSettingsMutation<T>(Future<T> Function() operation) {
-    final result = _userSettingsMutationQueue.then<T>((_) => operation());
+    final owner = userSettingsOwner?.call();
+    // One runs at a time, so what it saves is its own owner's.
+    final result = _userSettingsMutationQueue.then<T>((_) async {
+      _userSettingsMutationOwner = owner;
+      try {
+        return await operation();
+      } finally {
+        _userSettingsMutationOwner = null;
+      }
+    });
     _userSettingsMutationQueue = result.then<void>(
       (_) {},
       onError: (Object _, StackTrace _) {},
@@ -22,7 +31,10 @@ mixin _UserSettingsApi on _ApiServiceBase {
     Map<String, dynamic> settings, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
-    final saved = onUserSettingsSave?.call(authSnapshot);
+    final saved = onUserSettingsSave?.call(
+      authSnapshot,
+      _userSettingsMutationOwner,
+    );
     try {
       return await _dio.post<dynamic>(
         '/api/v1/users/user/settings/update',
@@ -41,9 +53,14 @@ mixin _UserSettingsApi on _ApiServiceBase {
   )?
   onUserSettingsRead;
 
-  /// Told as a save of them begins; what it returns is called as it ends,
-  /// however it went.
-  void Function()? Function(ApiAuthSnapshot? sender)? onUserSettingsSave;
+  /// Whose settings a change asked for now is of, for [onUserSettingsSave].
+  Object? Function()? userSettingsOwner;
+  Object? _userSettingsMutationOwner;
+
+  /// Told as a save of them begins, with who sends it and whose change it is;
+  /// what it returns is called as it ends, however it went.
+  void Function()? Function(ApiAuthSnapshot? sender, Object? owner)?
+  onUserSettingsSave;
 
   @override
   Future<Map<String, dynamic>> getUserSettings({

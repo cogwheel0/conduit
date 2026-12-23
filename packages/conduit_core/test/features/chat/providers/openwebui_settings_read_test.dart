@@ -115,7 +115,7 @@ void main() {
               fresh: fresh,
               brief: brief,
             )
-            .then((settings) => settings, onError: (_) => null)
+            .then((answer) => answer?.settings, onError: (_) => null)
             .then(
               (settings) => got = (
                 settings: settings,
@@ -295,7 +295,7 @@ void main() {
           again: server.read,
           current: () => throw StateError('gone'),
         )
-        .then<void>((settings) => got = settings);
+        .then<void>((answer) => got = answer?.settings);
     time.flushMicrotasks();
     check(got).equals(_settings);
     check(cache.copyFor(_account)).isNull();
@@ -553,6 +553,40 @@ void main() {
       time.flushMicrotasks();
       check(got()).equals((settings: _newer, seconds: 1));
     });
+
+    onTime('is not waited for once the account signed out during a save',
+        _Server.new, (time, server, cache, turn) {
+      final saved = cache.saving(_account);
+      final got = turn();
+      time.elapse(const Duration(seconds: 1));
+      cache.clear();
+      time.flushMicrotasks();
+      check(got()).equals((settings: null, seconds: 1));
+      saved();
+      time.elapse(const Duration(seconds: 20));
+      check(server.reads).equals(0);
+    });
+
+    onTime('is not asked for while a save hangs, however long', _Server.new,
+        (time, server, cache, turn) {
+      cache.saving(_account);
+      final got = turn();
+      time.elapse(const Duration(seconds: 10));
+      check(got()).equals((settings: null, seconds: 10));
+      check(server.reads).equals(0);
+    });
+
+    for (final fresh in [false, true]) {
+      onTime('serves a turn ${fresh ? 'that takes no copy ' : ''}at once when '
+          'the settings page reads it meanwhile', _Server.new,
+          (time, server, cache, turn) {
+        final got = turn(fresh: fresh);
+        time.elapse(const Duration(seconds: 1));
+        cache.remember(_account, _newer);
+        time.flushMicrotasks();
+        check(got()).equals((settings: _newer, seconds: 1));
+      });
+    }
 
     onTime('serves a turn whose own read is older', _Server.new,
         (time, server, cache, turn) {

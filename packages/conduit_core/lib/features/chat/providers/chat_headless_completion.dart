@@ -172,7 +172,7 @@ Future<void> runQueuedCompletion(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: toolIds,
     inOpenChat: true,
     admitted: admittedToolServers,
@@ -202,7 +202,7 @@ Future<void> runQueuedCompletion(
     promptVars2 = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(
         requestMessages,
         // The model the request goes to, which the picker may not show.
@@ -549,7 +549,7 @@ Future<void> runHeadlessCompletion(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: toolIds,
     inOpenChat: false,
     admitted: admittedToolServers,
@@ -573,7 +573,7 @@ Future<void> runHeadlessCompletion(
     promptVars = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(
         requestMessages,
         // The model the request goes to, which the picker may not show.

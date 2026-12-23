@@ -1538,7 +1538,7 @@ Future<void> regenerateMessage(
     final toolServers = await _resolveToolServersForRequest(
       ref,
       api: api,
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       selectedToolIds: selectedToolIds,
       inOpenChat: true,
       admitted: admittedToolServers,
@@ -1597,7 +1597,7 @@ Future<void> regenerateMessage(
       promptVars2 = await _buildOpenWebUiPromptVariablesForRequest(
         ref,
         now: DateTime.now(),
-        userSettings: userSettingsData,
+        turn: turnUserSettings,
         prompts: _openWebUiRequestPrompts(
           requestMessages,
           models: <Model?>[selectedModel],

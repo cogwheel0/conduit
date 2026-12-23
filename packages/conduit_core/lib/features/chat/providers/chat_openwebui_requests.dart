@@ -176,7 +176,7 @@ String? _extractSystemPromptFromSettings(Map<String, dynamic>? settings) =>
 /// outbox, which holds the turn and spends no try. A request that was sent
 /// must not end with this: without an answer it may have arrived.
 final class _OfflineBeforeAsked extends DioException
-    implements OutboxDeferralException {
+    implements OfflineOutboxDeferral {
   _OfflineBeforeAsked()
     : super(
         requestOptions: RequestOptions(path: '/api/v1/users/user/settings'),
@@ -187,7 +187,12 @@ final class _OfflineBeforeAsked extends DioException
 /// The account's settings as one turn has them: all of them, or the turn is
 /// refused. Not read is not the same as not set.
 final class _TurnUserSettings {
-  _TurnUserSettings._(this.values, this._reason);
+  _TurnUserSettings._(
+    this.values,
+    this._reason, {
+    required this.kept,
+    required this.personalConnections,
+  });
 
   /// Those the account's turns go by ([OpenWebUiUserSettingsCache.read]), read
   /// with [first], or as [session] (the one signed in now, when none is given)
@@ -218,10 +223,11 @@ final class _TurnUserSettings {
         : null;
     final ownerKey = owner();
     final cache = account.read(openWebUiUserSettingsCacheProvider);
-    Map<String, dynamic>? values;
+    final personalConnections = _personalConnectionsAvailable(ref);
+    OpenWebUiTurnSettingsRead? answer;
     Object? failure;
     try {
-      values = await cache.read(
+      answer = await cache.read(
         ownerKey,
         first: first,
         again: () => sendAuthorizedInOpenWebUiSession(
@@ -232,19 +238,21 @@ final class _TurnUserSettings {
         ),
         current: () => owner() == ownerKey,
         fresh:
+            personalConnections &&
             (_namesPersonalConnection(toolIds, terminalId) ||
                 _filterEnabledDirectTerminalServers(
                   _extractConfiguredTerminalServers(cache.copyFor(ownerKey)),
-                ).isNotEmpty) &&
-            _personalConnectionsAvailable(ref),
+                ).isNotEmpty),
       );
     } catch (error) {
       failure = error;
     }
-    if (values == null) stillOwned?.call();
+    if (answer == null) stillOwned?.call();
     final settings = _TurnUserSettings._(
-      values,
-      values == null ? _outOfReach(account, failure) : null,
+      answer?.settings,
+      answer == null ? _outOfReach(account, failure) : null,
+      kept: answer?.kept ?? false,
+      personalConnections: personalConnections,
     );
     if (!refusesLater) settings.require();
     return settings;
@@ -252,6 +260,18 @@ final class _TurnUserSettings {
 
   /// Null only before a [require] still to come.
   final Map<String, dynamic>? values;
+
+  /// Whether [values] are only a copy from an earlier read.
+  final bool kept;
+
+  /// What says whether the turn may take the location along: never a copy, as
+  /// sharing it may have been switched off elsewhere since. Null shares none.
+  Map<String, dynamic>? get forLocation => kept ? null : values;
+
+  /// Whether personal connections counted as the settings were read. Allowed
+  /// only since, they are for the next turn: [values] may be a copy that holds
+  /// one removed meanwhile.
+  final bool personalConnections;
 
   /// What kept the read from ever reaching the server, Tailscale's refusal or no
   /// connection: said, and waited out, as for any other request.
@@ -476,7 +496,7 @@ List<String?> openWebUiRequestPromptsForTest(
 Future<Map<String, dynamic>> _buildOpenWebUiPromptVariablesForRequest(
   dynamic ref, {
   required DateTime now,
-  required Map<String, dynamic>? userSettings,
+  required _TurnUserSettings? turn,
   Iterable<String?> prompts = const <String?>[],
 }) async {
   String userName = 'User';
@@ -508,7 +528,7 @@ Future<Map<String, dynamic>> _buildOpenWebUiPromptVariablesForRequest(
     final locationService = ref.read(locationServiceProvider);
     final api = ref.read(apiServiceProvider);
     userLocation = await locationService.resolveLocationForRequest(
-      userSettings,
+      turn?.forLocation,
       api: api,
       prompts: prompts,
     );
@@ -739,7 +759,7 @@ bool _personalConnectionsAvailable(dynamic ref) =>
 Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
   dynamic ref, {
   required dynamic api,
-  required Map<String, dynamic>? userSettings,
+  required _TurnUserSettings? turn,
   required List<String> selectedToolIds,
   required bool inOpenChat,
   List<PersonalToolAdmission>? admitted,
@@ -747,7 +767,12 @@ Future<List<Map<String, dynamic>>?> _resolveToolServersForRequest(
   try {
     // Their specs are not fetched either: an unreachable server would only
     // hold the request up.
-    if (!_personalConnectionsAvailable(ref)) return null;
+    if (turn == null ||
+        !turn.personalConnections ||
+        !_personalConnectionsAvailable(ref)) {
+      return null;
+    }
+    final userSettings = turn.values;
     final configuredToolServers = _extractConfiguredToolServers(userSettings);
     final unresolved = resolvePersonalToolSelections(
       configuredToolServers,

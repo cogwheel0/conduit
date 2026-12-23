@@ -1441,7 +1441,7 @@ Future<void> _sendMessageInternal(
     final toolServers = await _resolveToolServersForRequest(
       ref,
       api: api,
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       selectedToolIds: selectedToolIds,
       inOpenChat: true,
       admitted: admittedToolServers,
@@ -1494,7 +1494,7 @@ Future<void> _sendMessageInternal(
       promptVariables = await _buildOpenWebUiPromptVariablesForRequest(
         ref,
         now: DateTime.now(),
-        userSettings: userSettingsData,
+        turn: turnUserSettings,
         prompts: _openWebUiRequestPrompts(
           requestMessages,
           models: <Model?>[selectedModel],

@@ -302,8 +302,10 @@ void main() {
       final held = await heldPreparing(atOutbox: false);
       final changing = turns.stopAddressAnswers();
 
-      // The other chat's admission and outbox read settings too.
+      // The other chat's admission and outbox read settings too: anew, once
+      // the read the first may still wait on has had its time.
       owui.settingsPass = () => true;
+      clock.advance(const Duration(seconds: 10));
       owui.chats
         ..seed('chat-garden', userId: 'user-ada')
         ..holdStream = Completer<void>();

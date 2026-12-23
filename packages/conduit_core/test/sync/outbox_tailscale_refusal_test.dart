@@ -11,6 +11,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
@@ -146,6 +147,11 @@ void main() {
         check(online).isFalse();
         final op = (await db.outboxDao.pendingForChat('c1')).single;
         check(op.attempts).equals(attempts);
+        // Shown as waiting for the connection, sent or not.
+        check(queuedCompletionDisplayOf(op, isOnline: online))
+            .isNotNull()
+            .has((it) => it.isOffline, 'isOffline')
+            .isTrue();
       },
     );
   }
@@ -327,7 +333,7 @@ final class _HeldCompletion implements RequestCompletionRunner {
 
 /// Refuses the first run for chat `held` as Tailscale would, and fails the
 /// first for chat `failed` as an unreachable server would.
-final class _NotSent implements OutboxDeferralException {}
+final class _NotSent implements OfflineOutboxDeferral {}
 
 final class _LostConnection implements RequestCompletionRunner {
   _LostConnection(this.lost, this.error);

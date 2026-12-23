@@ -889,7 +889,7 @@ Future<void> runComparisonCompletion(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: toolIds,
     inOpenChat: live,
     admitted: admittedToolServers,
@@ -920,7 +920,7 @@ Future<void> runComparisonCompletion(
     promptVars = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(
         requestMessages,
         models: <Model?>[for (final slot in slots) modelFor(slot.model)],
