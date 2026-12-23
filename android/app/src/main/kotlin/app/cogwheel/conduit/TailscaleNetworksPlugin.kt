@@ -49,8 +49,13 @@ class TailscaleNetworksPlugin(
         worker = thread
         val handler = Handler(thread.looper)
 
-        fun publish(defaultNetwork: () -> LinkProperties?) {
+        // Whether the callback has spoken. Read and set on the worker only.
+        var reported = false
+
+        fun publish(initial: Boolean = false, defaultNetwork: () -> LinkProperties?) {
             handler.post {
+                if (initial && reported) return@post
+                if (!initial) reported = true
                 val networks = JSONObject()
                     .put("defaultInterface", defaultNetwork()?.interfaceName ?: "")
                     .put("interfaces", readInterfaces())
@@ -59,9 +64,6 @@ class TailscaleNetworksPlugin(
             }
         }
 
-        // First, so the node has a list even when there is no network, which
-        // the callback below says nothing about.
-        publish { connectivity.getLinkProperties(connectivity.activeNetwork) }
         callback = object : ConnectivityManager.NetworkCallback() {
             // Before Android 8 the link properties below do not follow by
             // themselves; from 8 on they do, and are the ones in order.
@@ -74,6 +76,12 @@ class TailscaleNetworksPlugin(
             // Never for a network that another has already replaced.
             override fun onLost(network: Network) = publish { null }
         }.also(connectivity::registerDefaultNetworkCallback)
+        // So the node has a list even when there is no network, which the
+        // callback says nothing about. Read once the callback is registered:
+        // a change between the two would be missed. What the callback has
+        // already reported stands: an app that is blocked, as by Data Saver,
+        // reads no active network.
+        publish(initial = true) { connectivity.getLinkProperties(connectivity.activeNetwork) }
     }
 
     override fun onCancel(arguments: Any?) {
