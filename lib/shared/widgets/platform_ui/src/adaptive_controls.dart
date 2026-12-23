@@ -224,12 +224,12 @@ class AdaptiveButton extends StatelessWidget {
     if (_canUseNative(context)) {
       final resolvedPadding = padding?.resolve(Directionality.of(context));
       final resolvedRadius = borderRadius?.resolve(Directionality.of(context));
-      final config = CNButtonConfig(
+      CNButtonConfig configFor({required bool shrinkWrap}) => CNButtonConfig(
         padding: resolvedPadding,
         borderRadius: resolvedRadius?.topLeft.x,
         minHeight: minSize?.height ?? _defaultHeight,
         width: label == null ? minSize?.width : null,
-        shrinkWrap: label != null,
+        shrinkWrap: shrinkWrap,
         style: _nativeStyle,
         labelColor: textColor,
         labelFontFamily: labelStyle?.fontFamily,
@@ -244,20 +244,26 @@ class AdaptiveButton extends StatelessWidget {
         imagePadding: label != null && sfSymbol != null ? 8 : null,
         customIconSize: iconSize,
       );
+      final config = configFor(shrinkWrap: label != null);
       final active = enabled && onPressed != null;
       Widget button;
       final symbol = sfSymbol;
       if (label != null) {
-        button = CNButton(
-          label: label!,
-          icon: symbol == null
-              ? null
-              : CNSymbol(symbol.name, size: symbol.size, color: symbol.color),
-          onPressed: onPressed,
-          enabled: active,
-          semanticLabel: semanticLabel,
-          tint: color,
-          config: config,
+        button = LayoutBuilder(
+          builder: (context, constraints) => CNButton(
+            label: label!,
+            icon: symbol == null
+                ? null
+                : CNSymbol(symbol.name, size: symbol.size, color: symbol.color),
+            onPressed: onPressed,
+            enabled: active,
+            semanticLabel: semanticLabel,
+            tint: color,
+            // Sized to its label, the native button holds a new one until it
+            // has that label's width, or 0.3 s. A width the parent sets never
+            // comes to it, and the held label lands over a newer one.
+            config: configFor(shrinkWrap: !constraints.hasTightWidth),
+          ),
         );
       } else if (symbol != null) {
         button = CNButton.icon(
