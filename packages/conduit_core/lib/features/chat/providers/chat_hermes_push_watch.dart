@@ -108,65 +108,6 @@ void _noteHermesRunStart(
   );
 }
 
-/// Notes for push that Hermes answered a turn as one of [sessionId]: the
-/// session it [created] for a new chain, which is watched from here, or
-/// another than the one [requested]. The session list tells a compressed
-/// chat, whose first session Hermes answers with, from a chain it moved to a
-/// new session; not listed, it counts as new, and the app keeps its alert.
-void _noteHermesSessionEstablished(
-  dynamic ref,
-  HermesBackendService service,
-  String sessionId, {
-  required String? requested,
-  required bool created,
-  required bool usesOpenWebUiBackend,
-  required bool voiceCall,
-}) {
-  if (created) {
-    // Its session comes from the run itself: nothing to wait for, and a
-    // call's has no watch to end.
-    if (!voiceCall) {
-      unawaited(
-        _watchHermesSessionForPush(
-          ref,
-          service,
-          sessionId,
-          usesOpenWebUiBackend: usesOpenWebUiBackend,
-          voiceCall: false,
-        ),
-      );
-    }
-    _noteHermesRunStart(
-      ref,
-      service,
-      sessionId,
-      usesOpenWebUiBackend: usesOpenWebUiBackend,
-    );
-    return;
-  }
-  final connectionId = service.config.connectionId;
-  if (usesOpenWebUiBackend ||
-      connectionId == null ||
-      requested == null ||
-      requested == sessionId) {
-    return;
-  }
-  final List<HermesSessionSummary> listed =
-      ref.exists(hermesSessionsProvider) == true
-      ? ref.read(hermesSessionsProvider).value ?? const []
-      : const [];
-  final HermesPushWatches watches = ref.read(hermesPushWatchesProvider);
-  watches.continueTurn(
-    connectionId,
-    from: requested,
-    to: sessionId,
-    sameChat: listed.any(
-      (session) =>
-          session.id == requested && session.lineageRootId == sessionId,
-    ),
-  );
-}
-
 /// Sends a watch or an unwatch ([send]) and, for a turn about to start its
 /// run ([cancelToken]), waits at most [kHermesFirstWatchWait] for its answer
 /// when [send] answers a future.

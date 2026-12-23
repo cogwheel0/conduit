@@ -376,6 +376,106 @@ void main() {
       });
     }
 
+    test('a push held back is not shown when its prompt is answered while it '
+        'goes again', () async {
+      final first = Completer<void>();
+      final sound = _Sound(first.future);
+      var foreground = true;
+      final shown = <String>[];
+      final routed = NotificationRouter(
+        readSettings: () => _settings.copyWith(
+          notificationSystem: false,
+          notificationSound: true,
+          notificationSoundAlways: true,
+        ),
+        readActiveView: () => const ActiveView(),
+        isAppForeground: () => foreground,
+        localNotifications: _Delivery([]),
+        sound: sound,
+        showInAppBanner: (n) => shown.add(n.dedupKey),
+        onChannelUnread: (_) {},
+        scopeNotificationsEnabled: (_) => true,
+      );
+      final routing = routed.route(alert());
+      await routed.route(pushFor('req-1'), alreadyClaimed: true);
+      foreground = false;
+      first.complete();
+      await routing;
+
+      final again = Completer<void>();
+      sound.playing = again.future;
+      foreground = true;
+      routed.appInFront();
+      await pumpEventQueue();
+      check(sound.plays).equals(2);
+      await routed.withdrawWaiting(alert().dedupKey);
+      routed.waitingSettled('hermes:conn-1', 'hermes:session-9');
+      again.complete();
+      await pumpEventQueue();
+      check(shown).isEmpty();
+    });
+
+    test('with banners off, a prompt\'s push and its alert play one sound', () async {
+      for (final pushFirst in [true, false]) {
+        final playing = Completer<void>();
+        final sound = _Sound(playing.future);
+        final routed = NotificationRouter(
+          readSettings: () => _settings.copyWith(
+            notificationInAppBanner: false,
+            notificationSound: true,
+            notificationSoundAlways: true,
+          ),
+          readActiveView: () => const ActiveView(),
+          isAppForeground: () => true,
+          localNotifications: _Delivery([]),
+          sound: sound,
+          showInAppBanner: (_) {},
+          onChannelUnread: (_) {},
+          scopeNotificationsEnabled: (_) => true,
+        );
+        Future<NotificationSurface> route(bool push) => push
+            ? routed.route(pushFor('req-1'), alreadyClaimed: true)
+            : routed.route(alert());
+        final first = route(pushFirst);
+        await route(!pushFirst);
+        playing.complete();
+        check(await first).equals(NotificationSurface.silent);
+        await pumpEventQueue();
+        check(sound.plays).equals(1);
+      }
+    });
+
+    // The platform is asked whether it shows messages before a post, and the
+    // sign-out has taken back all it found by then.
+    for (final signedOut in [true, false]) {
+      test('an alert ${signedOut ? 'of an account signed out' : 'answered'} '
+          'while the platform gets ready is not posted', () async {
+        final effects = <String>[];
+        final getting = Completer<void>();
+        final delivery = _Delivery(effects)..readyHeld = getting.future;
+        final routed = NotificationRouter(
+          readSettings: () => _settings,
+          readActiveView: () => const ActiveView(),
+          isAppForeground: () => false,
+          localNotifications: delivery,
+          sound: _Sound(),
+          showInAppBanner: (_) {},
+          onChannelUnread: (_) {},
+          scopeNotificationsEnabled: (_) => true,
+        );
+        final routing = routed.route(alert());
+        await pumpEventQueue();
+        if (signedOut) {
+          routed.signedOut('hermes:conn-1');
+        } else {
+          await routed.withdrawWaiting(alert().dedupKey);
+        }
+        getting.complete();
+        check(await routing).equals(NotificationSurface.suppressed);
+        check(effects).isEmpty();
+      });
+    }
+
     test('an alert held back by a push that showed is not shown when the '
         'app comes back later', () async {
       final playing = Completer<void>();
@@ -401,48 +501,6 @@ void main() {
       routed.appInFront();
       await pumpEventQueue();
       check(shown).deepEquals([push.dedupKey]);
-    });
-
-    test('an earlier run\'s alerts go from the chats that no longer wait, and '
-        'this run\'s stay', () async {
-      final effects = <String>[];
-      final delivery = _Delivery(effects);
-      final background = NotificationRouter(
-        readSettings: () => _settings,
-        readActiveView: () => const ActiveView(),
-        isAppForeground: () => false,
-        localNotifications: delivery,
-        sound: _Sound(),
-        showInAppBanner: (_) {},
-        onChannelUnread: (_) {},
-        scopeNotificationsEnabled: (_) => true,
-      );
-      await background.route(
-        appNotificationForWaitingPrompt(
-          const WaitingPromptOpened(
-            'k',
-            scope: NotificationScope.openWebUi('a'),
-            chatId: 'now',
-            group: 'chat:now',
-          ),
-          '1',
-        ),
-      );
-      delivery.posted = const [
-        (id: 1, tag: 'this-run', thread: 'owui:a|chat:now'),
-        (id: 7, tag: 'over', thread: 'owui:a|chat:over'),
-        (id: 8, tag: 'waits', thread: 'owui:a|chat:waits'),
-        (id: 9, tag: 'other', thread: 'owui:ab|chat:over'),
-      ];
-      const read = WaitingChatsRead(NotificationScope.openWebUi('a'), {
-        'now',
-        'over',
-      });
-      delivery.failingCancels = 1;
-      await background.withdrawLeftWaiting(read.scope.value, read.settled);
-      check(effects).deepEquals(['post:1']);
-      await background.withdrawLeftWaiting(read.scope.value, read.settled);
-      check(effects).deepEquals(['post:1', 'cancel:7:over']);
     });
 
     // Another prompt in the chat may have no push of its own.
@@ -681,37 +739,6 @@ void main() {
       check((changes.last as WaitingPromptOpened).chatId).equals('chat-3');
     });
 
-    test('each list the server gives names the listed chats that do not wait, '
-        'an empty one too; events before it name none', () async {
-      await container.read(conversationsProvider.future);
-      final reads = <WaitingChatsRead>[];
-      container.read(waitingChatsReadProvider).stream.listen(reads.add);
-      final pending = container.read(pendingApprovalChatIdsProvider.notifier);
-      pending.set('chat-old', pending: false);
-      check(reads).isEmpty();
-
-      pending.setAll({'chat-1'}, since: pending.mark());
-      check(reads.single.scope)
-          .equals(const NotificationScope.openWebUi('acct-a'));
-      // `chat-4` is on this device only: not a chat the server was asked for.
-      check(reads.single.settledChatIds).isEmpty();
-      pending.setAll({}, since: pending.mark());
-      check(reads.last.settledChatIds).deepEquals({'chat-1'});
-
-      // The last account's list says nothing about the account switched to.
-      (container.read(settledActiveAccountIdProvider.notifier) as _Account)
-          .use('acct-b');
-      await container.pump();
-      final before = reads.length;
-      pending.set('chat-2', pending: true);
-      check(reads).length.equals(before);
-      pending
-        ..setAll(const {})
-        ..setAll({}, since: pending.mark());
-      check(reads.last.scope)
-          .equals(const NotificationScope.openWebUi('acct-b'));
-    });
-
     test('a list cleared for the same account (a new session or client) is '
         'followed by one taken as what already waited', () {
       final pending = container.read(pendingApprovalChatIdsProvider.notifier);
@@ -886,24 +913,6 @@ void main() {
           .not((it) => it.equals(opened.key));
     });
 
-    test('a chat the server lists no reply for does not wait; one it lists, '
-        'or that is paused here, may', () async {
-      await container.read(conversationsProvider.future);
-      final reads = <WaitingChatsRead>[];
-      container.read(waitingChatsReadProvider).stream.listen(reads.add);
-      final server = container.read(libreChatServerAnsweringReadsProvider);
-      server.add({'lc-chat-1'});
-      check(reads.single.scope)
-          .equals(const NotificationScope.libreChat('lc-a'));
-      check(reads.single.settledChatIds)
-          .not((it) => it.contains('lc-chat-1'));
-      server.add({});
-      check(reads.last.settledChatIds).contains('lc-chat-1');
-      paused({'lc-chat-1'});
-      server.add({});
-      check(reads.last.settledChatIds).not((it) => it.contains('lc-chat-1'));
-    });
-
     test('a pause of another account opens nothing, and the account in use '
         'changing settles what waited', () async {
       paused({'lc-chat-2'}, accountId: 'lc-b');
@@ -1049,6 +1058,15 @@ final class _Delivery implements NotificationDeliveryPort {
   @override
   int nextNotificationId() => ++_id;
 
+  /// While set, the platform is ready to post only once it completes.
+  Future<void>? readyHeld;
+
+  @override
+  Future<bool> ready() async {
+    await readyHeld;
+    return true;
+  }
+
   @override
   Future<bool> show(
     AppNotification notification, {
@@ -1072,21 +1090,20 @@ final class _Delivery implements NotificationDeliveryPort {
     }
     effects.add('cancel:$id:$tag');
   }
-
-  /// What the system lists of the app's waiting alerts.
-  List<PostedWaitingAlert> posted = const [];
-
-  @override
-  Future<List<PostedWaitingAlert>> postedWaitingAlerts() async => posted;
 }
 
 final class _Sound implements NotificationSoundPort {
   _Sound([this.playing]);
 
-  final Future<void>? playing;
+  Future<void>? playing;
+
+  int plays = 0;
 
   @override
-  Future<void> play() async => playing;
+  Future<void> play() async {
+    plays++;
+    await playing;
+  }
 }
 
 final class _Account extends SettledActiveAccountId {

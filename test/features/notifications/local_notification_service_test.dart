@@ -75,44 +75,6 @@ void main() {
     });
   });
 
-  test('lists the app\'s own waiting alerts, by payload or by Android tag, and '
-      'no push or reply', () {
-    String waiting(String scope, String chat) => NotificationTap.encode(
-      AppNotification(
-        kind: NotificationKind.chatWaiting,
-        scope: scope,
-        title: '',
-        body: '',
-        sourceId: chat,
-        dedupKey: '$scope|waiting:local:1.1:k',
-        group: 'chat:$chat',
-      ),
-    );
-    final alerts = LocalNotificationService.waitingAlertsIn([
-      _posted(1, waiting('owui:a', 'c1')),
-      _posted(2, _payload('owui:a', 'c2')),
-      const ActiveNotification(
-        id: 3,
-        tag: 'direct|waiting:local:2.1:k',
-        groupKey: 'direct|chat:c3',
-      ),
-      const ActiveNotification(
-        id: 4,
-        tag: 'hermes:h|hermes:s:waiting:req-1',
-        groupKey: 'hermes:h|hermes:s',
-      ),
-      const ActiveNotification(
-        id: 5,
-        tag: 'owui:a|chat:c1:m',
-        groupKey: 'owui:a|chat:c1',
-      ),
-    ]);
-    check(alerts).deepEquals([
-      (id: 1, tag: '', thread: 'owui:a|chat:c1'),
-      (id: 3, tag: 'direct|waiting:local:2.1:k', thread: 'direct|chat:c3'),
-    ]);
-  });
-
   test('messages are blocked with notifications off or their channel '
       'blocked, not another channel', () {
     AndroidNotificationChannel channel(String id, Importance importance) =>

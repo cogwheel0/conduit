@@ -2563,6 +2563,23 @@ void main() {
       final prompts = await container.read(libreChatPromptsProvider.future);
       check(prompts.single.command).equals('/reply');
     });
+
+    test('tool ids map to an ephemeral agent', () {
+      check(
+        libreChatToolSelectionFor([
+          kLibreChatCodeToolId,
+          kLibreChatFileSearchToolId,
+          '${kLibreChatMcpToolIdPrefix}b',
+          '${kLibreChatMcpToolIdPrefix}a',
+        ]).toEphemeralAgent(),
+      ).isNotNull().deepEquals({
+        'web_search': false,
+        'execute_code': true,
+        'file_search': true,
+        'mcp': ['a', 'b'],
+      });
+      check(isLibreChatToolId('owui-tool')).isFalse();
+    });
   });
 
   group('the chats the server lists as answering', () {
@@ -2676,12 +2693,7 @@ void main() {
       check(pending()).isEmpty();
     });
 
-    test('with none listed, each pull of the chat list asks again; each '
-        'list read is told, no failed ask', () async {
-      final reads = <Set<String>>[];
-      container.read(libreChatServerAnsweringReadsProvider).stream.listen(
-        reads.add,
-      );
+    test('with none listed, each pull of the chat list asks again', () async {
       poll();
       await asked(1);
       await pumpEventQueue();
@@ -2691,10 +2703,6 @@ void main() {
       await pullList();
       await shows('conv-elsewhere');
       check(asks).equals(2);
-      askFails = true;
-      await nextAsk();
-      await pumpEventQueue();
-      check(reads).deepEquals([<String>{}, {'conv-elsewhere'}]);
     });
 
     test('a pull while an ask is out asks again once it lands', () async {

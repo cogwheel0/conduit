@@ -61,29 +61,6 @@ final waitingPromptChangesProvider =
       return changes;
     });
 
-/// Chats of [scope] whose server just said they don't wait: an alert an
-/// earlier run of the app left in one is over ([waitingChatsReadProvider]).
-final class WaitingChatsRead {
-  const WaitingChatsRead(this.scope, this.settledChatIds);
-
-  final NotificationScope scope;
-  final Set<String> settledChatIds;
-
-  /// Whether [group], a notification group, is one of those chats.
-  bool settled(String group) =>
-      group.startsWith('chat:') && settledChatIds.contains(group.substring(5));
-}
-
-/// What each server list read says about the chats that wait. Hermes gives
-/// none: its sessions' alerts stay until the chat is opened.
-final waitingChatsReadProvider = Provider<StreamController<WaitingChatsRead>>((
-  ref,
-) {
-  final reads = StreamController<WaitingChatsRead>.broadcast(sync: true);
-  ref.onDispose(reads.close);
-  return reads;
-});
-
 /// Tells [waitingPromptChangesProvider] about [change]. [ref] is a `Ref` or
 /// a `ProviderContainer`.
 void announceWaitingPrompt(dynamic ref, WaitingPromptChange change) {
@@ -203,8 +180,6 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
   String? account;
   var waiting = <String>{};
   var listed = false;
-  // Whether the list is still the last account's, until it is cleared.
-  var anothers = false;
   // The approvals listed when the set was last seen, how many clears it had
   // then, and those a clear for the same account dropped: still waiting,
   // until the next list says.
@@ -243,10 +218,8 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
     // cleared after the switch: the first list is taken as what already
     // waited once one comes after the account does, or after any clear.
     if (accountNow != account || !approvals.loaded) listed = false;
-    if (!approvals.loaded) anothers = false;
     if (accountNow != account) {
       settleAll();
-      anothers = account != null && approvals.loaded;
       account = accountNow;
       waiting = now();
       held = <String>{};
@@ -285,9 +258,6 @@ final openWebUiWaitingPromptsProvider = Provider<void>((ref) {
       );
     }
     waiting = next;
-    if (approvals.loaded && !anothers) {
-      _tellWaitingRead(ref, scope, ChatStorageKind.openWebUi, next);
-    }
   }
 
   ref.listen(pendingApprovalChatIdsProvider, (_, _) => follow());
@@ -352,50 +322,12 @@ final libreChatWaitingPromptsProvider = Provider<void>((ref) {
   }
 
   ref.listen(libreChatAwaitingApprovalProvider, (_, _) => follow());
-  // The server lists a paused reply as answering: one it doesn't list waits
-  // for nothing.
-  final reads = ref.read(libreChatServerAnsweringReadsProvider).stream.listen((
-    answering,
-  ) {
-    final accountNow = ref.read(activeLibreChatAccountProvider)?.id;
-    if (accountNow == null) return;
-    _tellWaitingRead(
-      ref,
-      NotificationScope.libreChat(accountNow),
-      ChatStorageKind.libreChat,
-      {...answering, ...ref.read(libreChatAwaitingApprovalProvider)},
-    );
-  });
-  ref.onDispose(reads.cancel);
   ref.listen(
     activeLibreChatAccountProvider.select((account) => account?.id),
     (_, _) => follow(),
   );
   follow();
 });
-
-/// Tells [waitingChatsReadProvider] that of [scope]'s chats only [mayWait]
-/// may wait. It names those of [storage] in the chat list, which a server's
-/// list is read for: one the list doesn't hold may still wait. The Mac's
-/// daemon posts no alerts, so nobody listens there.
-void _tellWaitingRead(
-  Ref ref,
-  NotificationScope scope,
-  ChatStorageKind storage,
-  Set<String> mayWait,
-) {
-  final reads = ref.read(waitingChatsReadProvider);
-  if (!reads.hasListener) return;
-  final settled = <String>{};
-  for (final chat
-      in ref.read(conversationsProvider).value ?? const <Conversation>[]) {
-    final id = ChatStorageIdentity.parse(conversationScopedId(chat));
-    if (id.storage == storage && !mayWait.contains(id.rawId)) {
-      settled.add(id.rawId);
-    }
-  }
-  reads.add(WaitingChatsRead(scope, settled));
-}
 
 /// The title of chat [chatId] of [storage], matched in that store before its
 /// id: the list also holds chats of other stores, which may share an id, and

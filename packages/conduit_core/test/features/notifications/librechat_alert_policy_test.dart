@@ -406,7 +406,7 @@ final class _Delivery implements NotificationDeliveryPort {
   Future<void> cancel(int id, {required String tag}) async {}
 
   @override
-  Future<List<PostedWaitingAlert>> postedWaitingAlerts() async => const [];
+  Future<bool> ready() async => true;
 }
 
 final class _Sound implements NotificationSoundPort {

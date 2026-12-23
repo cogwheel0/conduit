@@ -2378,16 +2378,23 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
           ownerMessages: ownerMessages,
           sendHandle: sendHandle,
         );
-        _noteHermesSessionEstablished(
-          ref,
-          service,
-          establishedSessionId,
-          requested: requestedSessionId,
-          created: responseCreatedSession,
-          usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
-          voiceCall: voiceCall,
-        );
-        if (responseCreatedSession) ref.invalidate(hermesSessionsProvider);
+        if (responseCreatedSession) {
+          ref.invalidate(hermesSessionsProvider);
+          // Its session comes from the run itself: nothing to wait for, and
+          // a call's has no watch to end.
+          if (!voiceCall) {
+            unawaited(
+              _watchHermesSessionForPush(
+                ref,
+                service,
+                establishedSessionId,
+                usesOpenWebUiBackend: owner.usesOpenWebUiBackend,
+                voiceCall: false,
+              ),
+            );
+          }
+          noteRunStart(establishedSessionId);
+        }
       },
       onSessionRefused: markSessionRefused,
       // Saved during a restart with no response to follow: a Hermes chat

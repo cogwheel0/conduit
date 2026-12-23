@@ -14,9 +14,8 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit/features/notifications/providers/notification_socket_listener.dart';
 import 'package:conduit/features/notifications/providers/notification_tap_listener.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
-import 'package:conduit_core/features/notifications/models/notification_scope.dart'
-    show DirectNotificationScope;
 import 'package:conduit_core/features/notifications/services/notification_policy.dart'
     show NotificationSurface;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
@@ -28,6 +27,7 @@ import 'package:conduit/features/notifications/services/local_notification_servi
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/features/notifications/services/removed_connection_notifications.dart';
 import 'package:conduit/platform/native_chat_page.dart' show NativeChatPage;
 import 'package:conduit/platform/native_screens.dart'
     show nativeScreenPushedProvider;
@@ -174,6 +174,15 @@ class _ShownNotifications extends LocalNotificationService {
   @override
   int nextNotificationId() => ++_nextId;
 
+  /// While set, the platform is ready to post only once it completes.
+  Future<void>? readyHeld;
+
+  @override
+  Future<bool> ready() async {
+    await readyHeld;
+    return true;
+  }
+
   @override
   Future<bool> show(
     AppNotification notification, {
@@ -182,6 +191,18 @@ class _ShownNotifications extends LocalNotificationService {
   }) async {
     shown.add(notification.sourceId);
     return true;
+  }
+}
+
+/// Counts the sounds played, each over once [playing] completes.
+class _Sounds extends NotificationSoundService {
+  final playing = Completer<void>();
+  int plays = 0;
+
+  @override
+  Future<void> play() async {
+    plays++;
+    await playing.future;
   }
 }
 
@@ -403,6 +424,80 @@ void main() {
       check(
         await route(reply('chat-open', 'k-4')),
       ).equals(NotificationSurface.suppressed);
+      check(local.shown).isEmpty();
+    });
+
+    AppNotification waiting(String key) => AppNotification(
+      kind: NotificationKind.chatWaiting,
+      scope: const NotificationScope.hermes('conn-1').value,
+      title: 'Tide tables',
+      body: '',
+      sourceId: 'session-9',
+      dedupKey: key,
+      group: 'hermes:session-9',
+      sharesPushDedupKey: false,
+    );
+
+    test('a question held back while the screen came up goes as it closes', () async {
+      final screen = ValueNotifier<bool>(false);
+      addTearDown(screen.dispose);
+      final sounds = _Sounds();
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(
+            settings.copyWith(
+              notificationSystem: false,
+              notificationSound: true,
+              notificationSoundAlways: true,
+            ),
+          ),
+          activeViewProvider.overrideWithValue(const ActiveView()),
+          nativeScreenPushedProvider.overrideWithValue(screen),
+          notificationSoundServiceProvider.overrideWithValue(sounds),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(notificationRouterProvider);
+      final first = router.route(waiting('push'), alreadyClaimed: true);
+      check(
+        await router.route(waiting('own')),
+      ).equals(NotificationSurface.suppressed);
+      screen.value = true;
+      sounds.playing.complete();
+      check(await first).equals(NotificationSurface.silent);
+      await pumpEventQueue();
+      check(sounds.plays).equals(1);
+      screen.value = false;
+      await pumpEventQueue();
+      check(sounds.plays).equals(2);
+    });
+
+    test('an alert on its way for a Hermes connection that is removed is not '
+        'posted', () async {
+      final screen = ValueNotifier<bool>(true);
+      addTearDown(screen.dispose);
+      final getting = Completer<void>();
+      final local = _ShownNotifications()..readyHeld = getting.future;
+      final remove = Provider(
+        (ref) =>
+            (String id) => clearRemovedHermesConnection(ref, id),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(settings),
+          activeViewProvider.overrideWithValue(const ActiveView()),
+          localNotificationServiceProvider.overrideWithValue(local),
+          nativeScreenPushedProvider.overrideWithValue(screen),
+        ],
+      );
+      addTearDown(container.dispose);
+      final routing = container
+          .read(notificationRouterProvider)
+          .route(waiting('own'));
+      await pumpEventQueue();
+      await container.read(remove)('conn-1');
+      getting.complete();
+      check(await routing).equals(NotificationSurface.suppressed);
       check(local.shown).isEmpty();
     });
 

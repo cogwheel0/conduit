@@ -13,14 +13,13 @@ import 'package:conduit_core/features/notifications/services/notification_previe
 export 'package:conduit_core/features/notifications/services/notification_policy.dart'
     show NotificationSurface;
 
-/// A waiting prompt's alert the system still lists: what [cancel] takes it
-/// back by, and its thread (`notificationThreadOf`).
-///
-/// [cancel]: NotificationDeliveryPort.cancel
-typedef PostedWaitingAlert = ({int id, String tag, String thread});
-
 abstract interface class NotificationDeliveryPort {
   int nextNotificationId();
+
+  /// Gets ready to post, and answers whether the platform shows this app's
+  /// messages. [show] then posts before anything else can run: a [cancel]
+  /// asked for later can't overtake it.
+  Future<bool> ready();
 
   /// Posts [notification] under [id], and answers whether the platform took
   /// it.
@@ -33,10 +32,6 @@ abstract interface class NotificationDeliveryPort {
   /// Removes the notification [show] posted under [id] for [tag], its
   /// dedup key: Android tells a posted notification by both.
   Future<void> cancel(int id, {required String tag});
-
-  /// The waiting alerts this app posted that the system still lists, an
-  /// earlier run's included; no pushes.
-  Future<List<PostedWaitingAlert>> postedWaitingAlerts();
 }
 
 abstract interface class NotificationSoundPort {
@@ -264,7 +259,12 @@ class NotificationRouter {
     for (final held in _waitingHeld.remove(group) ?? const []) {
       _seen.remove(held.notification.dedupKey);
       unawaited(
-        route(held.notification, alreadyClaimed: held.claimed).then<void>(
+        _route(
+          held.notification,
+          alreadyClaimed: held.claimed,
+          alert: true,
+          again: true,
+        ).then<void>(
           (_) {},
           onError: (Object error) => DebugLogger.warning(
             'held-waiting-alert-failed',
@@ -276,8 +276,8 @@ class NotificationRouter {
     }
   }
 
-  /// The app came to the front: what was held back and had nowhere to show
-  /// goes now.
+  /// The app may have come to the front: what was held back and had nowhere
+  /// to show goes if it did.
   void appInFront() => _waitingHeld.keys.toList().forEach(_routeHeld);
 
   void _dropHeld(
@@ -339,32 +339,6 @@ class NotificationRouter {
     }
   }
 
-  /// Takes back the waiting alerts an earlier run of the app left in chats
-  /// of [scope] that no longer wait ([settled], by notification group). That
-  /// run's record of them ended with it. One that fails is tried again with
-  /// the next call.
-  Future<void> withdrawLeftWaiting(
-    String scope,
-    bool Function(String group) settled,
-  ) async {
-    try {
-      for (final alert in await _localNotifications.postedWaitingAlerts()) {
-        if (!alert.thread.startsWith('$scope|') ||
-            _waitingPosted.containsValue(alert.id) ||
-            !settled(alert.thread.substring(scope.length + 1))) {
-          continue;
-        }
-        await _localNotifications.cancel(alert.id, tag: alert.tag);
-      }
-    } catch (error) {
-      DebugLogger.warning(
-        'left-waiting-alerts-failed',
-        scope: 'notifications/router',
-        data: <String, Object?>{'errorType': error.runtimeType.toString()},
-      );
-    }
-  }
-
   /// Sign-outs so far, of everything and by scope.
   int _allSignOuts = 0;
   final Map<String, int> _scopeSignOuts = <String, int>{};
@@ -398,6 +372,19 @@ class NotificationRouter {
     AppNotification notification, {
     bool alreadyClaimed = false,
     bool alert = true,
+  }) => _route(
+    notification,
+    alreadyClaimed: alreadyClaimed,
+    alert: alert,
+    again: false,
+  );
+
+  /// [route]; [again] for one held back that goes now ([_routeHeld]).
+  Future<NotificationSurface> _route(
+    AppNotification notification, {
+    required bool alreadyClaimed,
+    required bool alert,
+    required bool again,
   }) async {
     final settings = _readSettings();
     final signOuts = _signOutMark(notification.scope);
@@ -502,6 +489,12 @@ class NotificationRouter {
     final settles = _waitingSettles[waiting] ?? 0;
     bool holds() =>
         waiting != null && (_waitingSettles[waiting] ?? 0) == settles;
+    // Signed out or answered meanwhile. A push held back was most likely for
+    // the prompt that settled ([waitingSettled]).
+    bool takenBack() =>
+        signedOutSince() ||
+        _waitingWithdrawn.remove(notification.dedupKey) ||
+        (again && alreadyClaimed && !holds());
     void shown() {
       if (!holds()) return;
       _recordWaitingShown(waiting!, notification, pushed);
@@ -523,12 +516,12 @@ class NotificationRouter {
         }
       }
       if (!alert || !alerts) return NotificationSurface.suppressed;
-      if (settings.notificationSound && settings.notificationSoundAlways) {
-        await _sound.play();
-      }
+      final sounds =
+          settings.notificationSound && settings.notificationSoundAlways;
+      if (sounds) await _sound.play();
       // A waiting prompt answered meanwhile, while the sound played or before
       // this was routed, alerts nowhere.
-      if (signedOutSince() || _waitingWithdrawn.remove(notification.dedupKey)) {
+      if (takenBack()) {
         return NotificationSurface.suppressed;
       }
 
@@ -550,21 +543,29 @@ class NotificationRouter {
         if (!alreadyClaimed && !await _claim(notification.dedupKey, '$id')) {
           return NotificationSurface.suppressed;
         }
-        if (signedOutSince() ||
-            _waitingWithdrawn.remove(notification.dedupKey)) {
+        final ready = await _localNotifications.ready();
+        // Nothing is awaited from here to the post, so what a sign-out or an
+        // answer takes back is either not posted yet, or was posted before.
+        if (takenBack()) {
           return NotificationSurface.suppressed;
         }
-        if (notification.kind == NotificationKind.chatWaiting) {
+        if (ready && notification.kind == NotificationKind.chatWaiting) {
           _waitingPosted[notification.dedupKey] = id;
         }
-        final posted = await _localNotifications.show(
-          notification,
-          playSound: settings.notificationSound,
-          id: id,
-        );
+        final posted =
+            ready &&
+            await _localNotifications.show(
+              notification,
+              playSound: settings.notificationSound,
+              id: id,
+            );
         // One the platform refused stands in for nothing.
         if (posted) shown();
         if (!alreadyClaimed) await _claim(notification.dedupKey, '$id');
+      } else if (sounds && _isAppForeground()) {
+        // With banners off its sound was all there is: one held back would
+        // only play it again.
+        shown();
       }
       return surface;
     } finally {

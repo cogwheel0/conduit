@@ -6,11 +6,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show libreChatTurnCompletionsProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
-import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
-import 'package:conduit_core/ports/app_lifecycle.dart';
-import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../services/notification_router.dart';
@@ -57,28 +54,11 @@ class LocalReplyNotificationBridge extends _$LocalReplyNotificationBridge {
         .watch(waitingPromptChangesProvider)
         .stream
         .listen(waiting.onChange);
-    // An alert an earlier run of the app left goes once its chat is known not
-    // to wait. A Direct chat's run ended with that run of the app.
-    void left(String scope, bool Function(String group) settled) => unawaited(
-      ref.read(notificationRouterProvider).withdrawLeftWaiting(scope, settled),
-    );
-    final reads = ref
-        .watch(waitingChatsReadProvider)
-        .stream
-        .listen((read) => left(read.scope.value, read.settled));
-    left(const NotificationScope.direct().value, (_) => true);
-    final lifecycle = ref.watch(appLifecycleProvider).changes.listen((phase) {
-      if (phase == AppLifecyclePhase.resumed) {
-        ref.read(notificationRouterProvider).appInFront();
-      }
-    });
     ref.listen(openWebUiWaitingPromptsProvider, (_, _) {});
     ref.listen(libreChatWaitingPromptsProvider, (_, _) {});
     ref.onDispose(direct.cancel);
     ref.onDispose(libreChat.cancel);
     ref.onDispose(prompts.cancel);
-    ref.onDispose(reads.cancel);
-    ref.onDispose(lifecycle.cancel);
     ref.onDispose(waiting.dispose);
   }
 

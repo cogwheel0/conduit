@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/host_ports.dart';
 
 import '../../../shared/services/navigation_service.dart';
 
@@ -48,13 +49,13 @@ const _classifier = NotificationEventClassifier();
 /// its dedup memory persists across socket re-binds.
 @Riverpod(keepAlive: true)
 NotificationRouter notificationRouter(Ref ref) {
-  return NotificationRouter(
+  // A native screen pushed over the app hides Flutter's page: a banner there
+  // goes unseen, and the chat under it is not on screen.
+  final screenPushed = ref.read(nativeScreenPushedProvider);
+  final router = NotificationRouter(
     readSettings: () => ref.read(appSettingsProvider),
     readActiveView: () => ref.read(activeViewProvider),
-    // A native screen pushed over the app hides Flutter's page: a banner
-    // there goes unseen, and the chat under it is not on screen.
-    isAppForeground: () =>
-        _isAppForeground() && !ref.read(nativeScreenPushedProvider).value,
+    isAppForeground: () => _isAppForeground() && !screenPushed.value,
     bannerSeen: () => !ref.read(flutterPageCoveredProvider)(),
     localNotifications: ref.read(localNotificationServiceProvider),
     sound: ref.read(notificationSoundServiceProvider),
@@ -83,6 +84,15 @@ NotificationRouter notificationRouter(Ref ref) {
           ),
     ),
   );
+  // What isAppForeground goes by. The router asks it before it acts.
+  screenPushed.addListener(router.appInFront);
+  ref.onDispose(() => screenPushed.removeListener(router.appInFront));
+  final lifecycle = ref
+      .read(appLifecycleProvider)
+      .changes
+      .listen((_) => router.appInFront());
+  ref.onDispose(lifecycle.cancel);
+  return router;
 }
 
 /// Whether a push will report [notification]'s event: push is on for its

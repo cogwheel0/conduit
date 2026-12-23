@@ -74,15 +74,6 @@ class LibreChatServerAnswering extends Notifier<Set<String>> {
   }
 }
 
-/// Each list [libreChatServerAnsweringPollProvider] reads from the server, as
-/// it lands, unchanged ones too; no failed ask.
-final libreChatServerAnsweringReadsProvider =
-    Provider<StreamController<Set<String>>>((ref) {
-      final reads = StreamController<Set<String>>.broadcast(sync: true);
-      ref.onDispose(reads.close);
-      return reads;
-    });
-
 /// How often the server is asked while it lists a chat: a reply that ends
 /// elsewhere stops showing within this. While it lists none, nothing waits:
 /// it is asked again when the app comes to the front, signs in or comes
@@ -256,7 +247,6 @@ final class _LibreChatAnsweringPoll {
     }.difference(listed);
     _clearedByFailure.clear();
     _listed._replace(listed);
-    _ref.read(libreChatServerAnsweringReadsProvider).add({...listed});
     _cancelWait();
     if (listed.isNotEmpty) {
       _wait = _ref.read(libreChatAnsweringPollTimerProvider)(

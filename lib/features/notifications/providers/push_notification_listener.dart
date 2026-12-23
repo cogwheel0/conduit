@@ -5,7 +5,6 @@ import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
-import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -79,10 +78,7 @@ class PushNotificationListener extends _$PushNotificationListener {
           .read(notificationRouterProvider)
           // The platform claimed it before handing it over: the iOS
           // notification service extension, or the Android receiver.
-          .route(
-            ref.read(hermesPushWatchesProvider).inFollowedSession(notification),
-            alreadyClaimed: true,
-          )
+          .route(notification, alreadyClaimed: true)
           .catchError((Object error, StackTrace stackTrace) {
             DebugLogger.error(
               'push-routing-failed',

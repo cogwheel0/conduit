@@ -1049,6 +1049,7 @@ class PushCoordinator extends _$PushCoordinator {
         fingerprint != null &&
         record.serverFingerprint != null &&
         record.serverFingerprint != fingerprint;
+    checkpoint();
     // Before anything is awaited: the endpoint it replaces may be dead already.
     _setUpBegins(target, subscribed: record.sid != null && !moved);
     final environment = await _env();

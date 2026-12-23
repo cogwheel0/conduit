@@ -12,9 +12,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show LibreChatTurnCompletion, libreChatTurnCompletionsProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
-import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
-import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,32 +25,6 @@ ChatMessage _reply({String? error}) => ChatMessage(
   timestamp: DateTime(2026, 10, 10),
   error: error == null ? null : ChatMessageError(content: error),
 );
-
-/// A notification center holding waiting alerts an earlier run left.
-final class _LeftAlerts implements NotificationDeliveryPort {
-  final List<PostedWaitingAlert> posted = [
-    (id: 1, tag: 'direct|a', thread: 'direct|chat:c1'),
-    (id: 2, tag: 'librechat:lc-1|b', thread: 'librechat:lc-1|chat:c2'),
-    (id: 3, tag: 'hermes:h|c', thread: 'hermes:h|hermes:s'),
-  ];
-
-  @override
-  Future<List<PostedWaitingAlert>> postedWaitingAlerts() async => [...posted];
-
-  @override
-  Future<void> cancel(int id, {required String tag}) async =>
-      posted.removeWhere((alert) => alert.id == id && alert.tag == tag);
-
-  @override
-  int nextNotificationId() => 100;
-
-  @override
-  Future<bool> show(
-    AppNotification notification, {
-    required bool playSound,
-    required int id,
-  }) async => true;
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -68,10 +40,7 @@ void main() {
   late StreamController<LibreChatTurnCompletion> libreChat;
   late ProviderContainer container;
 
-  void start({
-    ActiveView view = const ActiveView(),
-    NotificationDeliveryPort? center,
-  }) {
+  void start({ActiveView view = const ActiveView()}) {
     shown = [];
     registry = DirectRunRegistry();
     libreChat = StreamController<LibreChatTurnCompletion>.broadcast();
@@ -80,7 +49,7 @@ void main() {
       readSettings: () => settings,
       readActiveView: () => view,
       isAppForeground: () => true,
-      localNotifications: center ?? LocalNotificationService(),
+      localNotifications: LocalNotificationService(),
       sound: const NotificationSoundService(),
       showInAppBanner: shown.add,
       onChannelUnread: (_) {},
@@ -169,20 +138,5 @@ void main() {
     );
     await pumpEventQueue();
     check(shown.single.scope).equals('librechat:lc-1');
-  });
-
-  test('a waiting alert an earlier run left goes at launch for a Direct chat, '
-      'and once its server says the chat waits no more', () async {
-    final center = _LeftAlerts();
-    start(center: center);
-    await pumpEventQueue();
-    check(center.posted.map((alert) => alert.id)).deepEquals([2, 3]);
-    container
-        .read(waitingChatsReadProvider)
-        .add(
-          const WaitingChatsRead(NotificationScope.libreChat('lc-1'), {'c2'}),
-        );
-    await pumpEventQueue();
-    check(center.posted.map((alert) => alert.id)).deepEquals([3]);
   });
 }
