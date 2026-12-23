@@ -517,7 +517,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       // The server config is valid (passed OpenWebUI verification), only the
       // credentials were wrong or there was a network issue
       setState(() {
-        _loginError = _formatLoginError(e.toString());
+        _loginError = _formatLoginError(e);
       });
       ConduitHaptics.error();
     } finally {
@@ -578,7 +578,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
     }
   }
 
-  String _formatLoginError(String error) =>
+  String? _formatLoginError(Object error) =>
       signInFailureMessage(AppLocalizations.of(context)!, error);
 
   @override
@@ -1237,7 +1237,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       });
     } on BrowserSignInException catch (e) {
       if (!mounted) return;
-      final message = browserSignInFailureMessage(l10n, e.failure);
+      final message = signInFailureMessage(l10n, e);
       setState(() {
         _browserFailure = e.failure;
         _loginError = message;
@@ -1245,7 +1245,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
       if (message != null) ConduitHaptics.error();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _loginError = _formatLoginError(e.toString()));
+      setState(() => _loginError = _formatLoginError(e));
       ConduitHaptics.error();
     } finally {
       _browserActions = null;
@@ -1490,7 +1490,7 @@ class _AuthenticationPageState extends ConsumerState<AuthenticationPage> {
         );
         if (mounted) {
           setState(() {
-            _loginError = _formatLoginError(e.toString());
+            _loginError = _formatLoginError(e);
           });
           ConduitHaptics.error();
         }

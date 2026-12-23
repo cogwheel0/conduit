@@ -5,6 +5,7 @@ import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -119,6 +120,9 @@ final class WebSignInRig {
   /// How many web views were built.
   int webViewsBuilt = 0;
 
+  /// What the page gave the web view it built last.
+  PlatformInAppWebViewWidgetCreationParams? view;
+
   Future<String> _sessionRequest() => api.requestWebSignIn(
     name: any(named: 'name'),
     redirectUri: any(named: 'redirectUri'),
@@ -130,8 +134,13 @@ final class WebSignInRig {
   int get sessionRequests => verify(_sessionRequest).callCount;
 
   /// The app showing [page], signed out, with [routes] beside it.
-  Widget app(Widget page, {List<RouteBase> routes = const []}) => ProviderScope(
+  Widget app(
+    Widget page, {
+    List<RouteBase> routes = const [],
+    AuthActions? actions,
+  }) => ProviderScope(
     overrides: [
+      if (actions != null) authActionsProvider.overrideWithValue(actions),
       authStateManagerProvider.overrideWith(SignedOut.new),
       optimizedStorageServiceProvider.overrideWithValue(storage),
       savedCredentialAuthApiFactoryProvider.overrideWithValue(
@@ -202,6 +211,7 @@ final class _FakeWebViews extends InAppWebViewPlatform {
     PlatformInAppWebViewWidgetCreationParams params,
   ) {
     rig.webViewsBuilt++;
+    rig.view = params;
     rig.markWhenBuilt.add(rig.markOnDisk);
     return _WebView(params);
   }

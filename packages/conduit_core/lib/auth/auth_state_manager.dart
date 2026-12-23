@@ -1979,6 +1979,7 @@ class AuthStateManager extends _$AuthStateManager {
     final failure = switch (error) {
       BrowserSignInException(:final failure) => failure,
       DioException() => browserSignInFailureForExchange(error),
+      OpenWebUiWebSignInException() => BrowserSignInFailure.signOutUnfinished,
       _ => BrowserSignInFailure.failed,
     };
     _logAuthenticationFailure(

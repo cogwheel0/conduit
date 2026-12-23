@@ -5,6 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -67,6 +68,15 @@ void main() {
   for (final (what, signIn) in <(String, Future<Object?> Function(AuthStateManager))>[
     ('through the server\'s page', (auth) => auth.beginOpenWebUiWebSignIn()),
     ('with a password', (auth) => auth.login('a@example.test', 'invented-a')),
+    (
+      'in the browser',
+      (auth) => auth.loginWithBrowser(
+        config: const BrowserSignInConfig(
+          provider: 'oidc',
+          clientId: 'demo-client',
+        ),
+      ),
+    ),
     (
       'to another server, chosen',
       (auth) => auth.selectUnauthenticatedServerConfig(serverC),

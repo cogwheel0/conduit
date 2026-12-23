@@ -26,6 +26,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import '../../../shared/widgets/connection_components.dart';
+import '../utils/sign_in_failure_messages.dart';
 
 /// Whether an SSO page is allowed to expose cookies or localStorage tokens.
 @visibleForTesting
@@ -619,8 +620,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       _isLoading = true;
     });
 
-    // Capture localized error message before async gap
-    final ssoFailedMessage = AppLocalizations.of(context)!.ssoAuthFailed;
+    final l10n = AppLocalizations.of(context)!;
 
     try {
       final authActions = ref.read(authActionsProvider);
@@ -640,7 +640,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         // We don't need to call context.go() here - it can cause race conditions.
       } else {
         setState(() {
-          _error = ssoFailedMessage;
+          _error = l10n.ssoAuthFailed;
           _isLoading = false;
           _tokenCaptured = false;
         });
@@ -653,7 +653,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       );
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = signInFailureMessage(l10n, e);
         _isLoading = false;
         _tokenCaptured = false;
       });
@@ -674,7 +674,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     if (request.isForMainFrame ?? false) {
       _cancelPendingSessionReset();
       setState(() {
-        _error = error.description;
+        _error = AppLocalizations.of(context)!.pleaseCheckConnection;
         _isLoading = false;
       });
     }
