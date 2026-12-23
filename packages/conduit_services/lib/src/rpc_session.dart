@@ -1225,6 +1225,18 @@ class RpcSession {
       ConduitMethodSpecs.composerSetTemporary,
       (r) => _requireTurns().setTemporary(r),
     );
+    _on(
+      ConduitMethodSpecs.composerBeginToolSignIn,
+      (r) => _requireComposer().beginToolSignIn(r),
+    );
+    _on(
+      ConduitMethodSpecs.composerCompleteToolSignIn,
+      (r) => _requireComposer().completeToolSignIn(r),
+    );
+    _on(
+      ConduitMethodSpecs.composerCancelToolSignIn,
+      (r) async => _requireComposer().cancelToolSignIn(r),
+    );
     // drafts.*, mentions.*, skills.*, context.*, files.*: what the composer
     // holds and draws on.
     _on(ConduitMethodSpecs.draftsGet, (r) => _requireDrafts().get(r));
