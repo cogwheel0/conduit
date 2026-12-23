@@ -137,9 +137,10 @@ class ProxyRenewalWrongUser implements Exception {
 /// kept for as long as the session takes to renew through them, and the
 /// renewed token is asked the same; failing, the earlier cookies go back.
 ///
-/// Then the fresh cookies replace the old ones on the route renewed -- the
-/// same server identity, so storage keeps the account's session -- and the
-/// route resolver forgets the refusals of the session just
+/// Then the fresh cookies replace all the old ones on the route renewed (the
+/// window hands over every cookie of the address, so one it lacks was dropped
+/// by the proxy) -- the same server identity, so storage keeps the account's
+/// session -- and the route resolver forgets the refusals of the session just
 /// replaced. A captured session is adopted as a first-time proxy sign-in
 /// is; otherwise the kept session is checked again and shown signed in only
 /// once the server takes it. On a server that said Open WebUI 0.14.2 or
@@ -173,10 +174,15 @@ Future<bool> renewProxySessionInPlace(
   final sessions = OpenWebUiServerVersions.withSessions(activeServer.url);
   final taken = sessions ? ProxyAuthCapture(cookies: capture.cookies) : capture;
   final updatedServer = activeServer.copyWith(
-    customHeaders: mergeCapturedProxyCookiesIntoHeaders(
-      headers: activeServer.customHeaders,
-      capturedCookies: taken.cookies,
-    ),
+    customHeaders: taken.cookies.isEmpty
+        ? activeServer.customHeaders
+        : mergeCapturedProxyCookiesIntoHeaders(
+            headers: {
+              for (final entry in activeServer.customHeaders.entries)
+                if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+            },
+            capturedCookies: taken.cookies,
+          ),
   );
   // Who the account is signed in as, read before anything is awaited.
   final AsyncValue<AuthState> state = ref.read(authStateManagerProvider);

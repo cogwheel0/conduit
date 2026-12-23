@@ -368,6 +368,34 @@ void main() {
           .equals(after.token);
     });
 
+    // oauth2-proxy splits a session too long for one cookie, and reads a
+    // whole one left beside the parts first.
+    test('a cookie the proxy has dropped goes, and a header typed by hand '
+        'stays', () async {
+      final [account] = await device.storage.getServerConfigsStrict();
+      await device.storage.saveServerConfigs([
+        account.copyWith(
+          customHeaders: {...account.customHeaders, 'X-Tenant': 't'},
+        ),
+      ]);
+      proxy.people['proxy_session_0=renewed'] = email;
+
+      await renewProxySessionInPlace(
+        process.container,
+        activeServer: (await device.storage.getServerConfigsStrict()).single,
+        capture: const ProxyAuthCapture(
+          cookies: {'proxy_session_0': 'renewed', 'proxy_session_1': 'rest'},
+        ),
+      );
+
+      final [saved] = await device.storage.getServerConfigsStrict();
+      check(saved.customHeaders).deepEquals({
+        'X-Tenant': 't',
+        'Cookie': 'proxy_session_0=renewed; proxy_session_1=rest',
+      });
+      check((await process.settled()).status).equals(AuthStatus.authenticated);
+    });
+
     // Live, the token is refused through another person's proxy session at
     // once: nothing is kept, and the account keeps its session.
     test('with the access token live, another person\'s proxy session is '
