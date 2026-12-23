@@ -344,6 +344,7 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(reason(.unauthenticated), .notReady)
     XCTAssertEqual(reason(.notFound), .notReady)
     XCTAssertEqual(reason(.serverError), .failed)
+    XCTAssertEqual(reason(.serverError, ["reason": "settingsUnread"]), .settingsUnread)
     XCTAssertEqual(NotSent(CancellationError()), .failed)
     XCTAssertEqual(
       reason(.tailscaleNotConnected, ["routing": "always", "reason": "notInBuild"]), .always(.notInBuild))

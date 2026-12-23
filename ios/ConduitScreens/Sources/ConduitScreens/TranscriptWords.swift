@@ -132,6 +132,7 @@ public struct TranscriptWords {
     case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
     case .failed, .stopped: strings.errorMessage
     case .always(let refusal): refusal.words(strings)
+    case .settingsUnread: strings.settingsUnread
     case .comparison(let reason, let models, let source):
       ComparisonRefusal.words(reason, models: models, source: source, listed: [], strings: strings)
     }
