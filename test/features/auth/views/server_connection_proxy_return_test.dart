@@ -94,6 +94,67 @@ void main() {
       });
     }
   }
+
+  // Sign in's Change fills the page in from the account in use, whose
+  // connection carries the cookie its proxy sign-in captured.
+  for (final (address, keepsCookie) in [
+    ('https://open-webui.example', true),
+    ('https://elsewhere.example', false),
+  ]) {
+    testWidgets('connecting to $address '
+        '${keepsCookie ? 'keeps' : 'leaves behind'} the cookie captured for '
+        'the account in use, and keeps the headers typed', (tester) async {
+      debugIsWebViewSupportedOverride = true;
+      addTearDown(() => debugIsWebViewSupportedOverride = null);
+      final proxy = _SignInProxy();
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = proxy;
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+      final harness = AdaptiveAuthHarness(
+        server: server.copyWith(
+          customHeaders: const {
+            'X-Team': 'blue',
+            'Cookie': 'proxy_session=captured',
+          },
+        ),
+      );
+      addTearDown(harness.dispose);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.serverConnection),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('server-url-field')),
+          matching: find.byType(EditableText),
+        ),
+        address,
+      );
+      await tester.pump();
+      final connect = find.byType(ConduitButton).last;
+      await tester.ensureVisible(connect);
+      await tester.tap(connect);
+      await settle(tester);
+      await tester.runAsync(() async {});
+      await settle(tester);
+
+      const cookie = 'proxy_session=captured';
+      expect(proxy.asked, isNotEmpty);
+      expect(proxy.asked.toSet(), {keepsCookie ? cookie : null});
+      expect(proxy.teams.toSet(), {'blue'});
+      // What sign-in goes on with, and saves.
+      expect(
+        tester
+            .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
+            .config!
+            .serverConfig
+            .customHeaders,
+        {'X-Team': 'blue', if (keepsCookie) 'Cookie': cookie},
+      );
+
+      await harness.unmount(tester);
+    });
+  }
 }
 
 /// A sign-in proxy every request reaches: each path answers its sign-in
@@ -101,6 +162,9 @@ void main() {
 final class _SignInProxy extends HttpOverrides {
   /// The `Cookie` header of each request.
   final asked = <String?>[];
+
+  /// The `X-Team` header of each request.
+  final teams = <String?>[];
 
   @override
   HttpClient createHttpClient(SecurityContext? context) => _Client(this);
@@ -133,6 +197,7 @@ final class _Request implements HttpClientRequest {
   @override
   Future<HttpClientResponse> close() async {
     proxy.asked.add(headers.value(HttpHeaders.cookieHeader));
+    proxy.teams.add(headers.value('X-Team'));
     return _Response();
   }
 

@@ -27,12 +27,16 @@ final class PullCountingEngine extends SyncEngine {
   /// Runs while one is.
   void Function()? whilePulling;
 
+  /// Runs while a cycle is.
+  void Function()? whileCycling;
+
   @override
   SyncStatus build() => const SyncStatus();
 
   @override
   Future<PullResult?> requestPull({required String reason}) async {
     pulls++;
+    whileCycling?.call();
     state = SyncStatus(lastError: reachable ? null : 'pull failed');
     return PullResult(success: reachable, watermarkAdvanced: reachable);
   }
