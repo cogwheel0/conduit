@@ -366,6 +366,8 @@ Future<void> _persistDirectUserMessageUpdate(
   if (isCurrentGeneration()) owner.conversationId = resolvedChatId;
 }
 
+/// The picture an Open WebUI file is, as a data URL; null when it is none or
+/// cannot be read. Refused as [name] when it is over [maxBytes].
 Future<String?> _resolveDirectImageFromOpenWebUi(
   dynamic api,
   String fileId,
@@ -373,6 +375,7 @@ Future<String?> _resolveDirectImageFromOpenWebUi(
   ApiAuthSnapshot? sourceAuthSnapshot,
   CancelToken? cancelToken,
   void Function()? requireSourceContext,
+  String? name,
 }) async {
   if (api == null || fileId.trim().isEmpty || maxBytes <= 0) return null;
   try {
@@ -403,6 +406,11 @@ Future<String?> _resolveDirectImageFromOpenWebUi(
     return 'data:${mime.isEmpty ? 'image/png' : mime};base64,$content';
   } on _DirectOpenWebUiAuthSessionChanged {
     rethrow;
+  } on FileContentTooLargeException {
+    requireSourceContext?.call();
+    throw DirectFileRefusedException(
+      FileRefusal.over(FileRefusalReason.fileTooLarge, maxBytes, name: name),
+    );
   } catch (_) {
     // A captured request is rejected locally if the shared ApiService token
     // changed before dispatch. Re-check the source epoch so this becomes an
