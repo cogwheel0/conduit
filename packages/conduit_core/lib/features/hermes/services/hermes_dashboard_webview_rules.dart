@@ -9,6 +9,7 @@ library;
 import 'dart:convert';
 
 import 'package:conduit_core/auth/webview_origin.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 
 /// The dashboard's session cookies. They are kept in the sign-in registry
 /// even when the WebView held them before the sign-in began (an automatic
@@ -23,10 +24,15 @@ const Set<String> kHermesDashboardRetainedCookieNames = {
 };
 
 /// The dashboard root for a configured Hermes base URL: the base URL
-/// without a trailing `/v1` API segment.
+/// without a trailing `/v1` API segment. A name typed in other letters is
+/// written as the web view rule names it ([tailscaleHostKey]): a web view
+/// reads some of them as another name, which the rule would not cover.
 Uri hermesDashboardRoot(String baseUrl) {
   final base = Uri.parse(baseUrl.trim());
-  return base.replace(path: base.path.replaceFirst(RegExp(r'/v1/?$'), ''));
+  return base.replace(
+    host: base.host.contains('%') ? tailscaleHostKey(base.host) : null,
+    path: base.path.replaceFirst(RegExp(r'/v1/?$'), ''),
+  );
 }
 
 /// [path] (starting with `/`) under the dashboard [root].

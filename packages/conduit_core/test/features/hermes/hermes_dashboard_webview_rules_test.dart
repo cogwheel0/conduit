@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_access.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -51,6 +53,28 @@ void main() {
         documentStartScripts: false,
       ),
     ).isTrue();
+  });
+
+  test('a sign-in page asks for its server by the name the web view rule '
+      'names, however the address is typed', () {
+    for (final typed in [
+      'http://bücher.example',
+      // As some keyboards write it: a decomposed ü, full-width letters, an
+      // ideographic full stop. A web view reads each as a plain name.
+      'http://bu\u0308cher.example',
+      'http://\uff46\uff49\uff4c\uff45\uff53.example',
+      'http://nas\u3002example',
+      'http://NAS.example',
+      'http://[FD7A:115C:A1E0::1]:9119',
+    ]) {
+      final router = TailscaleRouter()
+        ..setServerOverrides([
+          (url: typed, routing: ServerTailscaleRouting.always),
+        ]);
+      final host = hermesDashboardRoot(typed).host;
+      check(because: typed, router.alwaysHosts).deepEquals({host});
+      check(because: typed, host).not((it) => it.contains('%'));
+    }
   });
 
   test('derives the dashboard pages from the configured base URL', () {
