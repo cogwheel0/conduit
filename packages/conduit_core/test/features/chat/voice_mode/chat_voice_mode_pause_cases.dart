@@ -703,6 +703,64 @@ void _pauseTests() {
     await stopping;
   });
 
+  test('speech that begins only after hanging up is quieted too', () async {
+    final call = await _startQuietCall();
+    await call.say('is the kettle ready');
+    final route = call.audio.speakerphoneGate = Completer<void>();
+    final switching = call.controller.toggleSpeakerphone();
+    await pumpEventQueue();
+    final stopping = call.controller.stop();
+    await pumpEventQueue();
+    final pauses = call.tts.pauseCalls;
+    call.tts.emitStarted();
+    await pumpEventQueue();
+    check(call.tts.pauseCalls).equals(pauses + 1);
+    check(call.state.phase).not((it) => it.equals(ChatVoiceModePhase.speaking));
+    route.complete();
+    await switching;
+    await stopping;
+  });
+
+  test('a reply on its way back as the call fails is not resumed', () async {
+    final call = await _startQuietCall();
+    await call.say('is the kettle ready');
+    call.tts.emitStarted();
+    await pumpEventQueue();
+    await call.controller.pause();
+    await call.answer();
+    final gate = call.tts.nextFinishGate = Completer<void>();
+    final resuming = call.controller.resume();
+    await pumpEventQueue();
+    check(call.tts.nextFinishGate).isNull();
+    call.audio.responseCaptureFailureEvents.add(StateError('route lost'));
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.error);
+    gate.complete();
+    await resuming;
+    await pumpEventQueue();
+    check(call.tts.resumeCalls).equals(0);
+  });
+
+  test('a call given back shows the reply that goes on, though it is busy',
+      () async {
+    final call = await _startQuietCall();
+    await call.say('is the kettle ready');
+    await call.answer();
+    call.audio.interruptionEvents.add(true);
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.paused);
+    final route = call.audio.speakerphoneGate = Completer<void>();
+    final switching = call.controller.toggleSpeakerphone();
+    await pumpEventQueue();
+    call.audio.interruptionEvents.add(false);
+    await pumpEventQueue();
+    check(call.tts.resumeCalls).equals(1);
+    check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+    route.complete();
+    await switching;
+    await call.controller.stop();
+  });
+
   test('words sent once are not sent again when their listen ends', () async {
     final call = await _startQuietCall(bargeIn: true);
     await call.say('is the kettle ready');

@@ -1066,9 +1066,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   /// The system took the call's audio, or gave it back. That counts at once,
-  /// also while the call starts: only the way back waits its turn.
+  /// also while the call starts.
   void _systemHolding(SystemHold hold, {required bool began}) {
-    if (_realtime != null || !state.isActive) return;
+    if (_realtime != null || !state.isActive || _facts.over) return;
     final wasPaused = _paused;
     if (began) {
       _facts.hold(hold);
@@ -1076,14 +1076,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
     _facts.giveBack(hold);
-    if (!wasPaused || _paused) return;
-    _inBackground(
-      _enqueue(() async {
-        // A Realtime call that was only starting then has a voice of its own.
-        if (state.isActive && !_paused && _realtime == null) _goOn();
-      }),
-      'system-hold-over',
-    );
+    if (wasPaused && !_paused) _goOn();
   }
 
   /// Queues [work], which sets facts and moves the speech. Only the caller
@@ -1333,8 +1326,15 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   void _listenForTtsEvents(VoiceModeSpeech tts, int token) {
     unawaited(_ttsSub?.cancel());
+    final speech = _speech;
     _ttsSub = tts.events.listen((event) {
-      if (!_isCurrent(token)) return;
+      if (!_isCurrent(token)) {
+        // Hung up, but not taken down yet: what begins now is quieted.
+        if (event is TtsStarted && _facts.over && identical(speech, _speech)) {
+          _inBackground(speech?.begins(), 'speech');
+        }
+        return;
+      }
 
       switch (event) {
         case TtsStarted():
@@ -2322,10 +2322,11 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _assistantFinalized = false;
     _iosAudioSessionManagedExternally = false;
     _markedCallConnected = false;
+    _speech?.drop();
+    _speech = null;
     _facts.reset();
     _firstListenFailure = null;
     _awaitingFirstListen = false;
-    _speech = null;
     _pendingFinalTranscripts.clear();
     _lastSubmittedTranscript = null;
     _sendingTranscript = false;
