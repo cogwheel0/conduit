@@ -55,8 +55,9 @@ void main() {
     check(await readVoiceInputRefusal(deviceRecognizer: false))
         .equals(VoiceInputRefusal.microphoneThisTime);
 
+    // Whatever the status says: a build without permission_handler's
+    // microphone support never says granted.
     client.granted = true;
-    permissions.status = PermissionStatus.granted;
     check(await recorder.hasPermission()).isTrue();
     check(await readVoiceInputRefusal(deviceRecognizer: false)).isNull();
   });
@@ -70,6 +71,12 @@ class _Permissions extends Fake
   @override
   Future<PermissionStatus> checkPermissionStatus(Permission permission) async =>
       status;
+
+  /// Android would ask again.
+  @override
+  Future<bool> shouldShowRequestPermissionRationale(
+    Permission permission,
+  ) async => true;
 }
 
 class _FakeAudioRecorderClient implements AudioRecorderClient {

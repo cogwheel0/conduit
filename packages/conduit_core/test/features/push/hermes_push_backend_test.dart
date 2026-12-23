@@ -16,6 +16,8 @@ import 'package:test/test.dart';
 
 import '../../support/on_fake_time.dart';
 
+const _pinned = kConduitHermesPluginVersion;
+
 const _subscription = PushServerSubscription(
   sid: 'AAAAAAAAAAAAAAAAAAAAAA',
   did: 'device-1',
@@ -162,7 +164,7 @@ void main() {
         () async {
       for (final (version, older) in [
         ('1.0.0', true),
-        (kConduitHermesPluginVersion, false),
+        (_pinned, false),
         ('99.0.0', false),
         ('1.0.0-dev', false),
       ]) {
@@ -366,11 +368,11 @@ void main() {
           404,
           '{"detail":"No such API endpoint: /api/plugins/conduit/v1/hello"}',
         );
-        dashboard.hubRow = _row('1.2.0');
+        dashboard.hubRow = _row(_pinned);
         final probe = await backend.probe();
         check(probe.outcome).equals(PushProbeOutcome.restartHermes);
         // On its disk, not running.
-        check(probe.installedPluginVersion).equals('1.2.0');
+        check(probe.installedPluginVersion).equals(_pinned);
         check(probe.pluginVersion).isNull();
       },
     );
@@ -443,7 +445,7 @@ void main() {
         404,
         '{"detail":"Plugin not found"}',
       );
-      dashboard.hubRow = {..._row('1.2.0'), 'runtime_status': 'disabled'};
+      dashboard.hubRow = {..._row(_pinned), 'runtime_status': 'disabled'};
       final probe = await backend.probe();
       check(probe.outcome).equals(PushProbeOutcome.needsHermesPlugin);
       // Its version is on disk, and none runs.
@@ -499,7 +501,7 @@ void main() {
           (
             step,
             _row('1.0.0'),
-            () => backend.updatePlugin('1.2.0', () => true),
+            () => backend.updatePlugin(_pinned, () => true),
           ),
       ]) {
         dashboard
@@ -558,16 +560,16 @@ void main() {
       dashboard.hubRow = _row('1.0.0');
       final probe = await backend.probe();
       check(probe.pluginVersion).equals('1.0.0');
-      check(probe.bundledVersion).equals(kConduitHermesPluginVersion);
+      check(probe.bundledVersion).equals(_pinned);
       check(probe.pluginUpdatable).isTrue();
       check(probe.updateAvailable).isFalse();
 
-      // The dashboard still runs 1.0.0, whose features count, but 1.2.0 is
-      // on disk.
-      dashboard.hubRow = _row('1.2.0');
+      // The dashboard still runs 1.0.0, whose features count, but the pinned
+      // version is on disk.
+      dashboard.hubRow = _row(_pinned);
       final updated = await backend.probe();
       check(updated.pluginVersion).equals('1.0.0');
-      check(updated.installedPluginVersion).equals('1.2.0');
+      check(updated.installedPluginVersion).equals(_pinned);
       check(updated.pluginUpdatable).isFalse();
 
       // Newer than this app's pin, put there by a newer app.
@@ -580,7 +582,7 @@ void main() {
 
       // Nor does a restart load a copy that is off, or gone.
       for (final row in [
-        {..._row('1.2.0'), 'runtime_status': 'disabled'},
+        {..._row(_pinned), 'runtime_status': 'disabled'},
         null,
       ]) {
         dashboard.hubRow = row;
@@ -606,13 +608,13 @@ void main() {
       setUp(() {
         dashboard
           ..hubRow = _row('1.0.0')
-          ..hubRowAfterInstall = _row('1.2.0');
+          ..hubRowAfterInstall = _row(_pinned);
       });
 
       test('reinstalls the pinned commit with force, and answers the version '
           'on disk after it, restarting nothing', () async {
         dashboard.gatewayIsRunning = true;
-        check(await backend.updatePlugin('1.2.0', () => true)).equals('1.2.0');
+        check(await backend.updatePlugin(_pinned, () => true)).equals(_pinned);
         check(dashboard.calls).deepEquals([
           'GET /api/profiles/active',
           'GET /api/dashboard/plugins/hub',
@@ -655,7 +657,7 @@ void main() {
       ]) {
         test('leaves it alone for $name', () async {
           setUpServer(dashboard);
-          final carried = name.startsWith('another carried') ? '1.3.0' : '1.2.0';
+          final carried = name.startsWith('another carried') ? '1.3.0' : _pinned;
           check(await backend.updatePlugin(carried, () => true)).isNull();
           check(dashboard.calls)
               .not((it) => it.contains('POST /api/dashboard/agent-plugins/install'));
@@ -674,14 +676,14 @@ void main() {
         test('a $status answer $body is ${refused ? '' : 'not '}a refusal',
             () async {
           dashboard.installResponse = HermesDashboardResponse(status, body);
-          final error = await _backendError(backend.updatePlugin('1.2.0', () => true));
+          final error = await _backendError(backend.updatePlugin(_pinned, () => true));
           check(error.failure.detail == 'update_refused').equals(refused);
         });
       }
 
       test('asks last whether it may write', () async {
         List<String>? before;
-        final answer = await backend.updatePlugin('1.2.0', () {
+        final answer = await backend.updatePlugin(_pinned, () {
           before = [...dashboard.calls];
           return false;
         });
@@ -700,7 +702,7 @@ void main() {
         test('fails, to be tried again, when $name cannot be read', () async {
           setUpServer(dashboard);
           final error = await _backendError(
-            backend.updatePlugin('1.2.0', () => true),
+            backend.updatePlugin(_pinned, () => true),
           );
           check(error.failure.detail).equals('502');
           check(dashboard.bodies).isEmpty();
@@ -709,7 +711,7 @@ void main() {
 
       test('one the disk does not show is not confirmed', () async {
         dashboard.hubRowAfterInstall = _row('1.0.0');
-        final error = await _backendError(backend.updatePlugin('1.2.0', () => true));
+        final error = await _backendError(backend.updatePlugin(_pinned, () => true));
         check(error.failure.detail).equals('not_confirmed');
       });
     });

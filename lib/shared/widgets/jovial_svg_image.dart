@@ -3,7 +3,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:http/http.dart' as http;
 import 'package:jovial_svg/jovial_svg.dart';
+
+import 'package:conduit_core/network/server_picture_client.dart';
 
 typedef JovialSvgImageErrorBuilder = Widget Function(
   BuildContext context,
@@ -101,10 +104,13 @@ class JovialSvgImage extends StatefulWidget {
     return JovialSvgImage._(
       key: key,
       sourceKey: _NetworkSvgSourceKey(url, normalizedHeaders, cacheIdentity),
-      loader: () => ScalableImage.fromSvgHttpUrl(
-        Uri.parse(url),
-        httpHeaders: normalizedHeaders,
-        warnF: _warnF(),
+      loader: () => http.runWithClient(
+        () => ScalableImage.fromSvgHttpUrl(
+          Uri.parse(url),
+          httpHeaders: normalizedHeaders,
+          warnF: _warnF(),
+        ),
+        ServerPictureClient.new,
       ),
       fit: fit,
       alignment: alignment,

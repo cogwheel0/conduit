@@ -468,6 +468,13 @@ final class FakeLibreChatServer implements HttpClientAdapter {
         return FakeLibreChatResponse.text('Refresh token not provided');
       }
       refreshCalls++;
+      // Not one this server ever gave: a retired one is told apart below.
+      if (!token.startsWith('rt-') && !refreshTokens.containsKey(token)) {
+        return FakeLibreChatResponse.text(
+          'Invalid refresh token',
+          statusCode: 403,
+        );
+      }
       final userId = refreshTokens.remove(token);
       final user = userId == null ? null : _users[userId];
       if (user == null) {
@@ -482,10 +489,10 @@ final class FakeLibreChatServer implements HttpClientAdapter {
     on('POST', '/api/auth/logout', (request, _) {
       final user = userFor(request);
       if (user == null) {
-        return FakeLibreChatResponse.text('Unauthorized', statusCode: 401);
+        return _refusedToken();
       }
+      // The access token goes on working until it lapses.
       refreshTokens.remove(request.cookies['refreshToken']);
-      _accessTokens.remove(request.bearer);
       final cleared = _httpDate(DateTime.utc(1970));
       return FakeLibreChatResponse.json(
         {'message': 'Logout successful'},
@@ -499,16 +506,17 @@ final class FakeLibreChatServer implements HttpClientAdapter {
     on('GET', '/api/user', (request, _) {
       final user = userFor(request);
       if (user == null) {
-        return FakeLibreChatResponse.text('Unauthorized', statusCode: 401);
+        return _refusedToken();
       }
       return FakeLibreChatResponse.json(user.toJson());
     });
   }
 
   FakeLibreChatResponse? _unauthorized(FakeLibreChatRequest request) =>
-      userFor(request) == null
-      ? FakeLibreChatResponse.text('Unauthorized', statusCode: 401)
-      : null;
+      userFor(request) == null ? _refusedToken() : null;
+
+  static FakeLibreChatResponse _refusedToken() =>
+      FakeLibreChatResponse.json({'message': 'jwt expired'}, statusCode: 401);
 
   void _registerConversationRoutes() {
     on('GET', '/api/convos', (request, _) {
@@ -562,20 +570,34 @@ final class FakeLibreChatServer implements HttpClientAdapter {
       if (refused != null) return refused;
       final conversation = conversations[match.group(1)];
       return conversation == null
-          ? FakeLibreChatResponse.json({'message': 'Not found'}, statusCode: 404)
+          ? FakeLibreChatResponse(404)
           : FakeLibreChatResponse.json(conversation);
     });
+
+    on(
+      'GET',
+      '/api/agents/chat/status/([^/]+)',
+      (request, match) =>
+          _unauthorized(request) ??
+          FakeLibreChatResponse.json({'active': false}),
+    );
 
     on('GET', '/api/messages/([^/]+)', (request, match) {
       final refused = _unauthorized(request);
       if (refused != null) return refused;
-      return FakeLibreChatResponse.json(messages[match.group(1)] ?? const []);
+      final stored = messages[match.group(1)];
+      return stored == null
+          ? FakeLibreChatResponse.json({
+              'error': 'Conversation not found',
+            }, statusCode: 404)
+          : FakeLibreChatResponse.json(stored);
     });
 
     FakeLibreChatResponse envelopeWrite(
       FakeLibreChatRequest request,
-      void Function(Map<String, dynamic> conversation, Map arg) apply,
-    ) {
+      void Function(Map<String, dynamic> conversation, Map arg) apply, {
+      int statusCode = 200,
+    }) {
       final refused = _unauthorized(request);
       if (refused != null) return refused;
       final body = request.data;
@@ -597,7 +619,7 @@ final class FakeLibreChatServer implements HttpClientAdapter {
           for (var index = 0; index < stored.length; index++)
             index.toRadixString(16).padLeft(24, '0'),
         ],
-      });
+      }, statusCode: statusCode);
     }
 
     on(
@@ -606,7 +628,7 @@ final class FakeLibreChatServer implements HttpClientAdapter {
       (request, _) => envelopeWrite(request, (conversation, arg) {
         conversation['title'] = arg['title'];
         conversation['updatedAt'] = _clock().toUtc().toIso8601String();
-      }),
+      }, statusCode: 201),
     );
     // Pinning and archiving leave updatedAt alone, as LibreChat's do.
     on(
