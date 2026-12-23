@@ -7,9 +7,43 @@ import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 part 'channel_providers.g.dart';
+
+/// The time of the newest message shown in each channel this session, by the
+/// server's clock (`created_at`, nanoseconds). It only grows.
+@Riverpod(keepAlive: true)
+Map<String, int> newestShownInChannels(Ref ref) {
+  ref.watch(openWebUiAuthSessionEpochProvider);
+  return <String, int>{};
+}
+
+/// Notes in [newestShown] that [messages] of [channelId] are on screen.
+void noteChannelMessagesShown(
+  Map<String, int> newestShown,
+  String channelId,
+  Iterable<ChannelMessage> messages,
+) {
+  for (final message in messages) {
+    final at = message.createdAt ?? 0;
+    if (at > (newestShown[channelId] ?? 0)) newestShown[channelId] = at;
+  }
+}
+
+/// Tells the server that [channelId] is read now: it stamps the read as it
+/// comes in, and takes it only once the connection is in the channel's room
+/// (socket/main.py, channel_events). Without a connection nothing is sent.
+/// The socket would send it on connecting, and whatever was posted meanwhile
+/// would count as read; [ChannelsList] tells such a read when it can.
+void sendChannelRead(SocketService? socket, String channelId) {
+  if (socket == null || !socket.isConnected) return;
+  socket.emit('events:channel', {
+    'channel_id': channelId,
+    'data': {'type': 'last_read_at'},
+  });
+}
 
 /// Fetches and manages the list of all channels.
 @Riverpod(keepAlive: true)
@@ -76,8 +110,34 @@ class ChannelsList extends _$ChannelsList {
     ref
         .read(channelsFeatureEnabledProvider.notifier)
         .setEnabled(featureEnabled);
-    return rawChannels.map((json) => Channel.fromJson(json)).toList()
+    return rawChannels
+        .map((json) => _readWhereShown(Channel.fromJson(json)))
+        .toList()
       ..sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
+  }
+
+  /// [row] without its unread count when everything in the channel has been
+  /// shown here, which the server is then told again: the read was made
+  /// before the connection could take it. A newer message leaves the row as it
+  /// is, a thread's reply too, since `last_message_at` counts those.
+  Channel _readWhereShown(Channel row) {
+    final newest = row.lastMessageAt;
+    final shown = ref.read(newestShownInChannelsProvider)[row.id];
+    if (row.unreadCount == 0 ||
+        newest == null ||
+        shown == null ||
+        newest > shown) {
+      return row;
+    }
+    sendChannelRead(ref.read(socketServiceProvider), row.id);
+    return row.copyWith(unreadCount: 0);
+  }
+
+  /// The connection has joined its channels' rooms, so the server takes
+  /// reads: reads the list again, to tell those it has not taken.
+  void onRoomsJoined() {
+    if (ref.read(newestShownInChannelsProvider).isEmpty) return;
+    unawaited(refresh());
   }
 
   Future<void> refresh() async {
@@ -239,6 +299,15 @@ class ChannelMessages extends _$ChannelMessages {
 
   @override
   Future<List<ChannelMessage>> build(String channelId) async {
+    listenSelf((_, next) {
+      if (next.isLoading || !next.hasValue) return;
+      if (!ref.read(shownChannelsProvider).containsValue(channelId)) return;
+      noteChannelMessagesShown(
+        ref.read(newestShownInChannelsProvider),
+        channelId,
+        next.requireValue,
+      );
+    });
     _hasMore = true;
     _loadMoreInFlight = false;
     _refreshAfterMutation = false;

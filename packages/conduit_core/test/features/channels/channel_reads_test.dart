@@ -1,0 +1,193 @@
+// A channel read made while the live connection can't take it. The server
+// stamps a read as it comes in and drops one from a connection that is not in
+// the channel's room (socket/main.py, channel_events), so the read is told
+// again from the channel list, and only when nothing newer was posted.
+import 'dart:async';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/socket_service.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late _Server server;
+  late ProviderContainer container;
+  final session = NotifierProvider<_Session, Object>(_Session.new);
+
+  setUp(() async {
+    server = _Server()
+      ..post('m1')
+      ..post('m2');
+    container = ProviderContainer(
+      overrides: [
+        socketServiceProvider.overrideWithValue(server.socket),
+        openWebUiAuthSessionEpochProvider.overrideWith(
+          (ref) => ref.watch(session),
+        ),
+        apiServiceProvider.overrideWithValue(server),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(channelsListProvider.future);
+  });
+
+  int badge() => container.read(channelsListProvider).value!.single.unreadCount;
+  ChannelsList list() => container.read(channelsListProvider.notifier);
+  void show(String? id) =>
+      container.read(shownChannelsProvider.notifier).show('page', id);
+
+  /// As a channel page's load does.
+  void read() {
+    container.read(channelSocketHandlerProvider.notifier).emitLastReadAt('c1');
+    list().markRead('c1');
+  }
+
+  /// Opens the channel, which reads it, and has its messages come.
+  Future<void> open() async {
+    show('c1');
+    read();
+    await container.read(channelMessagesProvider('c1').future);
+  }
+
+  for (final (name, connected) in [
+    ('without a connection', false),
+    ('before the connection is in the rooms', true),
+  ]) {
+    test('a read made $name reaches the server at the next list read, but not '
+        'over a message that was not shown', () async {
+      server.socket.isConnected = connected;
+      await open();
+      check(badge()).equals(0);
+      check(server.unread).equals(2);
+      show(null);
+      server.post('m3');
+      server.socket
+        ..inRooms = true
+        ..isConnected = true;
+
+      await list().refresh();
+      check(badge()).equals(3);
+      check(server.unread).equals(3);
+
+      // Shown too, and read as badly: now nothing is newer.
+      server.socket.inRooms = false;
+      container.invalidate(channelMessagesProvider);
+      await open();
+      server.socket.inRooms = true;
+      list().onRoomsJoined();
+      await pumpEventQueue();
+      check(badge()).equals(0);
+      check(server.unread).equals(0);
+    });
+  }
+
+  test('messages that come once the channel is left are not read', () async {
+    server.page = Completer<void>();
+    show('c1');
+    read();
+    final loading = container.read(channelMessagesProvider('c1').future);
+    show(null);
+    server.page!.complete();
+    await loading;
+    server.socket.inRooms = true;
+    await list().refresh();
+    check(badge()).equals(2);
+    check(server.unread).equals(2);
+  });
+
+  test('what one session showed is not read for the next', () async {
+    await open();
+    container.read(session.notifier).another();
+    server.socket.inRooms = true;
+    await container.read(channelsListProvider.future);
+    check(badge()).equals(2);
+    check(server.unread).equals(2);
+  });
+}
+
+class _Session extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void another() => state = Object();
+}
+
+/// One channel, its posts and when the user last read it, on one clock.
+class _Server implements ApiService {
+  late final socket = _Socket(this);
+  final _posts = <Map<String, dynamic>>[];
+  int _now = 100;
+  int _readAt = 0;
+
+  /// Holds a page of messages until completed.
+  Completer<void>? page;
+
+  int get unread =>
+      _posts.where((post) => (post['created_at'] as int) > _readAt).length;
+
+  void post(String id) =>
+      _posts.insert(0, {'id': id, 'channel_id': 'c1', 'created_at': ++_now});
+
+  @override
+  Future<(List<Map<String, dynamic>>, bool)> getChannels() async => (
+    [
+      {
+        'id': 'c1',
+        'name': 'garden-club',
+        'unread_count': unread,
+        'last_message_at': _posts.first['created_at'],
+      },
+    ],
+    true,
+  );
+
+  @override
+  Future<List<Map<String, dynamic>>> getChannelMessages(
+    String channelId, {
+    int skip = 0,
+    int limit = 50,
+  }) async {
+    await page?.future;
+    return [..._posts];
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _Socket implements SocketService {
+  _Socket(this._server);
+
+  final _Server _server;
+  bool inRooms = false;
+  bool _connected = true;
+  int _held = 0;
+
+  @override
+  bool get isConnected => _connected;
+
+  set isConnected(bool connected) {
+    _connected = connected;
+    while (connected && _held > 0) {
+      _held -= 1;
+      emit('events:channel', null);
+    }
+  }
+
+  // As socket_io_client: what is sent without a connection goes out with it.
+  @override
+  void emit(String event, dynamic data) {
+    if (!_connected) {
+      _held += 1;
+    } else if (inRooms) {
+      _server._readAt = ++_server._now;
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}

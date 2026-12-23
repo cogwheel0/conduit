@@ -180,6 +180,36 @@ void main() {
     expect(unread('c1'), 1);
   });
 
+  test('messages in front of the user count as shown, behind another window '
+      'they do not', () async {
+    await container.read(channelsListProvider.future);
+    await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+    final list = container.read(channelMessagesProvider('c1').notifier);
+    int? shown() => container.read(newestShownInChannelsProvider)['c1'];
+    void arrives(int at) => list.prependMessage(
+      ChannelMessage(id: 'm$at', channelId: 'c1', createdAt: at),
+    );
+
+    arrives(1);
+    await settle();
+    expect(shown(), isNull);
+    await channels.focus('c1');
+    expect(shown(), 1);
+    arrives(2);
+    await settle();
+    expect(shown(), 2);
+
+    // The connection joins its rooms: the list is read again, to tell reads.
+    final listed = container.read(channelsListProvider.notifier) as _Listed;
+    socket.roomsJoinedHandler!();
+    expect(listed.refreshes, 1);
+
+    await channels.focus(null);
+    arrives(3);
+    await settle();
+    expect(shown(), 2);
+  });
+
   test('a list a window shows is patched with what changed', () async {
     final opened = await channels.messages(
       const ChannelMessagesQuery(channelId: 'c1'),
@@ -444,7 +474,12 @@ final class _Api extends ApiService {
 }
 
 class _Listed extends ChannelsList {
+  int refreshes = 0;
+
   void publish(AsyncValue<List<Channel>> next) => state = next;
+
+  @override
+  Future<void> refresh() async => refreshes += 1;
 
   @override
   Future<List<Channel>> build() async => const <Channel>[
@@ -474,6 +509,12 @@ class _Socket implements SocketService {
   final List<SocketAppEventHandler> _app = <SocketAppEventHandler>[];
   final StreamController<void> _reconnects = StreamController<void>.broadcast();
   final List<String> emitted = <String>[];
+
+  @override
+  void Function()? roomsJoinedHandler;
+
+  @override
+  bool get isConnected => true;
 
   void channel(Map<String, dynamic> event) {
     for (final handler in List.of(_channel)) {

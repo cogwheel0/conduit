@@ -849,6 +849,7 @@ final class ChannelsService {
 
   void _bindSocket(SocketService? socket) {
     if (identical(socket, _boundSocket)) return;
+    if (keepsChannelList) _boundSocket?.roomsJoinedHandler = null;
     _boundSocket = socket;
     _channelEvents?.dispose();
     _channelEvents = null;
@@ -864,6 +865,10 @@ final class ChannelsService {
       handler: (event, _) => _onChannelEvent(event),
     );
     _appEvents = socket.addAppEventHandler(_onAppEvent);
+    if (keepsChannelList) {
+      socket.roomsJoinedHandler = () =>
+          _container.read(channelsListProvider.notifier).onRoomsJoined();
+    }
     _reconnects = socket.onReconnect.listen((_) {
       // Unread counts drift while disconnected, and Socket.IO replays no
       // channel history: read the list again, and every list a window
@@ -1017,6 +1022,13 @@ final class ChannelsService {
         next,
       ) {
         if (next.isLoading || !next.hasValue) return;
+        if (key == _focused) {
+          noteChannelMessagesShown(
+            _container.read(newestShownInChannelsProvider),
+            channelId,
+            next.requireValue,
+          );
+        }
         _announce(key, channelId, parentId, next.requireValue, hasOlder);
       }),
     );
