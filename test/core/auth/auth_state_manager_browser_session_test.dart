@@ -1976,17 +1976,12 @@ final class _Storage extends Mock implements OptimizedStorageService {
       refusedCommits--;
       return false;
     }
-    final (
-      previousToken,
-      previousRemembered,
-      previousExpected,
-      previousSession,
-    ) = (committedToken, remembered, expected, this.browserSession);
+    final before = (committedToken, remembered, expected, this.browserSession);
     void rollBack() {
-      committedToken = previousToken;
-      remembered = previousRemembered;
-      expected = previousExpected;
-      this.browserSession = previousSession;
+      committedToken = before.$1;
+      remembered = before.$2;
+      expected = before.$3;
+      this.browserSession = before.$4;
     }
 
     committedToken = token;
