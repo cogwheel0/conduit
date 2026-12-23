@@ -50,6 +50,37 @@ fn the_settings_offer_is_asked_again_after_a_failure_and_per_account(cx: &mut Te
     assert!(daemon.calls::<methods::ChatSettingsGet>().len() > asked);
 }
 
+/// An open chat whose model is gone shows none, and keeps its settings.
+#[gpui_kit::test]
+fn a_chat_that_shows_no_model_offers_its_settings(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ModelsList>(
+        serde_json::from_value(serde_json::json!({"models": [{"id": "m", "name": "M"}]})).unwrap(),
+    );
+    daemon.returns::<methods::ComposerOptions>(Default::default());
+    daemon.returns::<methods::ChatSettingsGet>(
+        serde_json::from_value(serde_json::json!({
+            "entry": "editor",
+            "systemPrompt": {"key": "system", "kind": "text"}
+        }))
+        .unwrap(),
+    );
+    daemon.returns::<methods::ValvesTargets>(Default::default());
+    stores.navigation.update(vcx, |n, cx| n.open("c1", cx));
+    vcx.run_until_parked();
+    pane.read_with(vcx, |p, cx| {
+        assert_eq!(p.composer_store.read(cx).selected_model(), None);
+        assert_eq!(
+            p.settings_offer.chat_settings,
+            conduit_protocol::ChatSettingsEntry::Editor
+        );
+    });
+    let asked = daemon.calls::<methods::ChatSettingsGet>();
+    let asked = asked.last().unwrap();
+    assert_eq!(asked["chatId"], "c1");
+    assert!(asked["modelId"].is_null());
+}
+
 #[gpui_kit::test]
 fn a_first_send_made_after_moving_on_takes_its_settings_with_it(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);

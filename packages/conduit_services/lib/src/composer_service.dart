@@ -23,6 +23,8 @@ import 'package:conduit_core/features/direct_connections/providers/direct_mcp_pr
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show isNativeHermesConversation;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -215,7 +217,21 @@ final class ComposerService {
       DebugLogger.error('mcp-failed', scope: 'daemon/composer', error: error);
     }
 
-    final model = await _shownModel(query.modelId);
+    // The chat is read for the account that asked, or not at all.
+    final chatId = query.chatId;
+    if (chatId != null) account.require('the chat is read');
+    final chatRead = chatId == null ? null : await _conversation(chatId);
+    final conversation = chatRead?.chat;
+    // A window that names no model shows none, in a new chat too: its message
+    // would be refused, and the account's selection may be of another service.
+    // The app's open chat uses the selection, and a Hermes session's chat is
+    // always its gateway's.
+    final open = _container.read(activeConversationProvider);
+    final showsNone =
+        query.modelId == null && (open == null || query.chatId != open.id);
+    final model = showsNone && !isNativeHermesConversation(conversation)
+        ? null
+        : await _shownModel(query.modelId);
     final read = _container.read;
     // The interpreter as the + menu offers it with nothing chosen yet (the
     // core's offer); why it would not run, for a choice the window holds.
@@ -248,11 +264,6 @@ final class ComposerService {
         : const <QuickPillCandidate>[];
     final voiceCall = await _voiceCallAdmitted(model);
     // A chat a coding agent answers takes only new messages at its end.
-    final chatId = query.chatId;
-    // The chat is read for the account that asked, or not at all.
-    if (chatId != null) account.require('the chat is read');
-    final chatRead = chatId == null ? null : await _conversation(chatId);
-    final conversation = chatRead?.chat;
     final agentChat = conversationUsesTerminalAgent(model, conversation);
     final folderTerminal = await _folderTerminal(
       chatId == null ? query.folderId : conversation?.folderId,
