@@ -669,6 +669,13 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         pathParameters: {'id': widget.folderId},
       );
 
+  Future<void> _goToChat() async {
+    await untilUncovered();
+    if (!_isShowing) return;
+    ConduitHaptics.selectionClick();
+    NavigationService.router.go(Routes.chat);
+  }
+
   void _retireSentFiles(
     MediaUploadController media,
     MediaAttachmentOwnershipSnapshot files,
@@ -710,11 +717,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final draft = _composerResetNonce;
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
-    var leftForChat = false;
     // Never over a page the user went to while the files were read.
     Future<bool> maySay() async {
-      if (!leftForChat) await untilUncovered();
-      return leftForChat || _isShowing;
+      await untilUncovered();
+      return _isShowing;
     }
 
     try {
@@ -766,14 +772,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         states: files.attachments,
       );
       chat.refuseContextNotTaken(container, chat: null);
-      ConduitHaptics.selectionClick();
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
       container.read(activeConversationProvider.notifier).clear();
       container.read(chat.chatMessagesProvider.notifier).clearMessages();
-
-      leftForChat = true;
-      NavigationService.router.go(Routes.chat);
 
       final selectedModel = container.read(selectedModelProvider);
       final directBinding = selectedModel == null
@@ -796,7 +798,9 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
       var admissionConfirmed = false;
 
-      // A new local chat in this folder; the outbox drives its answer.
+      // A new local chat in this folder; the outbox drives its answer. The
+      // page and its draft give way once the chat shows the message: a send
+      // refused before that leaves the words in the field they are in.
       await chat.durableSend(
         container,
         text,
@@ -809,6 +813,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         onAssistantPlaceholderCreated: (handle) {
           pendingSend = handle;
           onPrepared?.call(handle);
+          unawaited(_goToChat());
         },
         onAdmissionCommitted: usesOutbox && onDraftCommitted != null
             ? (_) {
@@ -910,12 +915,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         onAssistantPlaceholderCreated: onPrepared,
         toolIds: toolIds.isNotEmpty ? toolIds : null,
         attachmentStates: files.attachments,
-        onCommitted: () async {
-          await untilUncovered();
-          if (!_isShowing) return;
-          ConduitHaptics.selectionClick();
-          NavigationService.router.go(Routes.chat);
-        },
+        onCommitted: _goToChat,
       );
 
       _retireSentFiles(media, files);

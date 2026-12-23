@@ -312,10 +312,6 @@ Future<bool> resendEditedUserMessage(
     }
   }
   if (closed()) throw const ChatViewClosedException();
-  // Sent again it takes the composer's notes and pages, as any send does.
-  if (!chatSendTrayIsCurrent(ref, asked)) {
-    throw ChatSendNotSent('Not sent: what it takes along changed.');
-  }
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
   if (nothingToDo(messages)) return false;
   final index = indexOfMessageId(messages, messageId);
@@ -340,6 +336,12 @@ Future<bool> resendEditedUserMessage(
         content: text,
       );
       return true;
+    }
+    // Sent again it takes the composer's notes and pages, as any send does but
+    // a LibreChat one: refused before the transcript is cut.
+    if (!isLibreChatConversation(active) &&
+        !chatSendTrayIsCurrent(ref, asked)) {
+      throw ChatSendNotSent('Not sent: what it takes along changed.');
     }
     // Nothing could send it: refused before the transcript is cut.
     final selected = ref.read(selectedModelProvider) as Model?;

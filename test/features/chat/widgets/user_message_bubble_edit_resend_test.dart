@@ -12,9 +12,15 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -129,6 +135,19 @@ class _Transcript extends ConsumerWidget {
           ),
       ],
     );
+  }
+}
+
+class _LoadingProfiles extends DirectConnectionProfilesController {
+  _LoadingProfiles(this.profile, this.loaded);
+
+  final DirectConnectionProfile profile;
+  final Future<void> loaded;
+
+  @override
+  Future<List<DirectConnectionProfile>> build() async {
+    await loaded;
+    return [profile];
   }
 }
 
@@ -270,4 +289,94 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1));
     },
   );
+
+  // Whatever refuses it, and also once the transcript was cut for the send:
+  // the bubble the words were typed in is gone then.
+  for (final cut in [false, true]) {
+    testWidgets('an edit that is not sent keeps its words'
+        '${cut ? ' after the transcript was cut for it' : ''}', (tester) async {
+      final profile = DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: kOllamaAdapterKey,
+        baseUrl: 'http://localhost:11434',
+      );
+      final registry = DirectModelRegistry();
+      final model = registry.replaceProfileModels(profile, [
+        DirectRemoteModel(id: 'local-model'),
+      ]).single;
+      final loaded = Completer<void>();
+      final container = ProviderContainer(
+        overrides: [
+          activeConversationProvider.overrideWith(_ActiveConversation.new),
+          selectedModelProvider.overrideWithValue(cut ? model : null),
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          directModelRegistryProvider.overrideWithValue(registry),
+          directConnectionProfilesProvider.overrideWith(
+            () => _LoadingProfiles(profile, loaded.future),
+          ),
+        ],
+      );
+      final question = ChatMessage(
+        id: 'user-1',
+        role: 'user',
+        content: 'Original prompt',
+        timestamp: DateTime.utc(2026, 9, 30),
+      );
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              Conversation(
+                id: 'device-chat',
+                title: 'Tides',
+                createdAt: DateTime.utc(2026, 9, 30),
+                updatedAt: DateTime.utc(2026, 9, 30),
+                messages: [question],
+              ),
+              ChatStorageKind.directLocal,
+            ),
+          );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const Scaffold(body: _Transcript()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester
+          .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
+          .actions
+          .first
+          .onSelected();
+      await tester.pump();
+      await tester.enterText(find.byType(AdaptiveTextField), 'Edited prompt');
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      if (cut) {
+        check(find.byKey(const ValueKey('user-1')).evaluate()).isEmpty();
+        container
+            .read(contextAttachmentsProvider.notifier)
+            .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
+        loaded.complete();
+      }
+      await tester.pump();
+      await tester.pump();
+
+      check(container.read(chatMessagesProvider).map((m) => m.content))
+          .deepEquals(['Original prompt']);
+      check(find.text('Edited prompt').evaluate()).length.equals(1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
 }

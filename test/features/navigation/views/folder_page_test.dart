@@ -904,15 +904,17 @@ void main() {
       final composer = tester.widget<ModernChatInput>(
         find.byType(ModernChatInput),
       );
+      var ended = false;
       final sending = composer.onSendMessage('Folder draft') as Future<Object?>;
-      unawaited(sending);
+      unawaited(sending.whenComplete(() => ended = true));
       change(container);
       defaultModel.complete(const Model(id: 'model-1', name: 'Model 1'));
-      for (var i = 0; i < 8; i++) {
+      for (var i = 0; i < 50 && (!ended || i < 8); i++) {
         await tester.pump(const Duration(milliseconds: 100));
         await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       }
 
+      expect(ended, isTrue);
       expect(container.read(chatMessagesProvider), isEmpty);
       expect(find.byType(FolderPage), findsOneWidget);
     });
@@ -1023,10 +1025,12 @@ void main() {
     },
   );
 
-  testWidgets(
-    'folder Direct send rejected for an unsupported image keeps draft and '
-    'attachment',
-    (tester) async {
+  // Refused before the chat shows the message, the words stay in the field they
+  // are in, on the page it is on.
+  for (final late in [false, true]) {
+    testWidgets('folder Direct send rejected for '
+        '${late ? 'a page attached as its connections load' : 'an unsupported '
+                  'image'} keeps draft and attachment', (tester) async {
       final originalErrorWidgetBuilder = ErrorWidget.builder;
       final originalFlutterErrorOnError = FlutterError.onError;
       addTearDown(() async {
@@ -1052,9 +1056,10 @@ void main() {
       );
       final registry = DirectModelRegistry();
       final textOnlyModel = registry.replaceProfileModels(profile, [
-        DirectRemoteModel(id: 'text-only-model', isMultimodal: false),
+        DirectRemoteModel(id: 'text-only-model', isMultimodal: late),
       ]).single;
       final adapter = _WaitingFolderDirectAdapter();
+      final loaded = late ? Completer<void>() : null;
       final dataUrl = 'data:image/png;base64,${base64Encode([1, 2, 3])}';
       final photo = FileUploadState(
         file: File('${Directory.systemTemp.path}/folder-rejected-photo.png'),
@@ -1076,7 +1081,7 @@ void main() {
           ),
           directLocalDatabaseProvider.overrideWithValue(directDb),
           directConnectionProfilesProvider.overrideWith(
-            () => _FixedFolderDirectProfiles(profile),
+            () => _FixedFolderDirectProfiles(profile, after: loaded?.future),
           ),
           directModelRegistryProvider.overrideWithValue(registry),
           directModelDiscoveryProvider.overrideWith(
@@ -1102,20 +1107,43 @@ void main() {
       final sentFiles = container
           .read(mediaUploadControllerProvider)
           .captureSentAttachments();
-      final committed = await tester.runAsync(
-        () => composer.onSendDraft!('Folder rejected draft', sentFiles, (_) {}),
+      await tester.enterText(find.byType(TextField), 'Folder rejected draft');
+      ChatSendPlaceholderHandle? committed;
+      var ended = false;
+      unawaited(
+        composer
+            .onSendDraft!('Folder rejected draft', sentFiles, (_) {})
+            .then((handle) => committed = handle)
+            .whenComplete(() => ended = true),
       );
+      await tester.pump();
+      if (loaded != null) {
+        container
+            .read(contextAttachmentsProvider.notifier)
+            .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
+        loaded.complete();
+      }
+      for (var i = 0; i < 50 && !ended; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      }
+      expect(ended, isTrue);
       await tester.pumpAndSettle();
 
       expect(adapter.asked.isCompleted, isFalse);
       expect(committed, isNull);
+      // The image is refused once the chat shows the message.
+      if (late) {
+        expect(find.byType(FolderPage), findsOneWidget);
+        expect(find.text('Folder rejected draft'), findsOneWidget);
+      }
       expect(container.read(attachedFilesProvider), [same(photo)]);
 
       await tester.pumpWidget(const SizedBox.shrink());
       ErrorWidget.builder = originalErrorWidgetBuilder;
       FlutterError.onError = originalFlutterErrorOnError;
-    },
-  );
+    });
+  }
 
   // LibreChat cannot use Open WebUI's notes: the core refuses the send before
   // anything is written. The folder's composer said nothing, so Send looked
@@ -1188,80 +1216,78 @@ void main() {
   });
 
   for (final foldersOn in [true, false]) {
-  testWidgets('folder conversation rows reuse the shared chat context menu, '
-      '${foldersOn ? 'with' : 'without'} Move as the server '
-      '${foldersOn ? 'keeps' : 'turned off'} folders', (
-    tester,
-  ) async {
-    final originalErrorWidgetBuilder = ErrorWidget.builder;
-    final originalFlutterErrorOnError = FlutterError.onError;
-    addTearDown(() async {
+    testWidgets('folder conversation rows reuse the shared chat context menu, '
+        '${foldersOn ? 'with' : 'without'} Move as the server '
+        '${foldersOn ? 'keeps' : 'turned off'} folders', (tester) async {
+      final originalErrorWidgetBuilder = ErrorWidget.builder;
+      final originalFlutterErrorOnError = FlutterError.onError;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        ErrorWidget.builder = originalErrorWidgetBuilder;
+        FlutterError.onError = originalFlutterErrorOnError;
+      });
+
+      final timestamp = DateTime(2026, 1, 1);
+      final conversation = Conversation(
+        id: 'folder-chat-1',
+        title: 'Folder Chat',
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        folderId: 'work',
+      );
+      // Folder summaries render from the local database now (CDT-RFC-001
+      // Phase 1): seed the chats row instead of stubbing a server endpoint.
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await db.chatsDao.upsertEnvelopeStub(
+        id: 'folder-chat-1',
+        title: 'Folder Chat',
+        createdAt: timestamp.millisecondsSinceEpoch ~/ 1000,
+        updatedAt: timestamp.millisecondsSinceEpoch ~/ 1000,
+        folderId: const Value('work'),
+      );
+      final container = _createContainer(
+        api: _FakeFolderApiService(),
+        folders: const [Folder(id: 'work', name: 'Work')],
+        conversations: [conversation],
+        isAuthenticated: true,
+        database: db,
+        extraOverrides: [
+          // The composer's interpreter offer asks the server, which this fake
+          // does not stand in for; only the context menu is under test.
+          codeInterpreterOfferProvider.overrideWithValue(null),
+          // So does the menu's Duplicate, which needs a connection.
+          isOnlineProvider.overrideWithValue(true),
+          foldersAvailableProvider.overrideWithValue(foldersOn),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(_buildHarnessFromContainer(container));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('folder-chat-folder-chat-1')),
+        findsOneWidget,
+      );
+
+      final menu = tester
+          .widgetList<ConduitContextMenu>(find.byType(ConduitContextMenu))
+          .singleWhere((menu) {
+            final labels = menu.actions.map((action) => action.label);
+            return labels.contains('Pin') && labels.contains('Rename');
+          });
+      expect(menu.actions.map((action) => action.label), contains('Pin'));
+      expect(menu.actions.map((action) => action.label), contains('Rename'));
+      expect(
+        menu.actions.map((action) => action.label),
+        foldersOn ? contains('Move') : isNot(contains('Move')),
+      );
+
       await tester.pumpWidget(const SizedBox.shrink());
       ErrorWidget.builder = originalErrorWidgetBuilder;
       FlutterError.onError = originalFlutterErrorOnError;
     });
-
-    final timestamp = DateTime(2026, 1, 1);
-    final conversation = Conversation(
-      id: 'folder-chat-1',
-      title: 'Folder Chat',
-      createdAt: timestamp,
-      updatedAt: timestamp,
-      folderId: 'work',
-    );
-    // Folder summaries render from the local database now (CDT-RFC-001
-    // Phase 1): seed the chats row instead of stubbing a server endpoint.
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    await db.chatsDao.upsertEnvelopeStub(
-      id: 'folder-chat-1',
-      title: 'Folder Chat',
-      createdAt: timestamp.millisecondsSinceEpoch ~/ 1000,
-      updatedAt: timestamp.millisecondsSinceEpoch ~/ 1000,
-      folderId: const Value('work'),
-    );
-    final container = _createContainer(
-      api: _FakeFolderApiService(),
-      folders: const [Folder(id: 'work', name: 'Work')],
-      conversations: [conversation],
-      isAuthenticated: true,
-      database: db,
-      extraOverrides: [
-        // The composer's interpreter offer asks the server, which this fake
-        // does not stand in for; only the context menu is under test.
-        codeInterpreterOfferProvider.overrideWithValue(null),
-        // So does the menu's Duplicate, which needs a connection.
-        isOnlineProvider.overrideWithValue(true),
-        foldersAvailableProvider.overrideWithValue(foldersOn),
-      ],
-    );
-    addTearDown(container.dispose);
-
-    await tester.pumpWidget(_buildHarnessFromContainer(container));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey<String>('folder-chat-folder-chat-1')),
-      findsOneWidget,
-    );
-
-    final menu = tester
-        .widgetList<ConduitContextMenu>(find.byType(ConduitContextMenu))
-        .singleWhere((menu) {
-          final labels = menu.actions.map((action) => action.label);
-          return labels.contains('Pin') && labels.contains('Rename');
-        });
-    expect(menu.actions.map((action) => action.label), contains('Pin'));
-    expect(menu.actions.map((action) => action.label), contains('Rename'));
-    expect(
-      menu.actions.map((action) => action.label),
-      foldersOn ? contains('Move') : isNot(contains('Move')),
-    );
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    ErrorWidget.builder = originalErrorWidgetBuilder;
-    FlutterError.onError = originalFlutterErrorOnError;
-  });
   }
 
   testWidgets('folder conversation open uses the shared full loader', (
@@ -3245,12 +3271,16 @@ class _OpenFolderDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
 }
 
 class _FixedFolderDirectProfiles extends DirectConnectionProfilesController {
-  _FixedFolderDirectProfiles(this.profile);
+  _FixedFolderDirectProfiles(this.profile, {this.after});
 
   final DirectConnectionProfile profile;
+  final Future<void>? after;
 
   @override
-  Future<List<DirectConnectionProfile>> build() async => [profile];
+  Future<List<DirectConnectionProfile>> build() async {
+    await after;
+    return [profile];
+  }
 }
 
 class _IdleFolderDirectDiscovery extends DirectModelDiscoveryController {

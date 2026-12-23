@@ -614,6 +614,10 @@ void main() {
     });
   });
 
+  void attach(ProviderContainer container) => container
+      .read(contextAttachmentsProvider.notifier)
+      .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
+
   // A sign-in clears what another account may have left before it opens the
   // account's store. The models can be there first.
   group('a message sent before the account\'s store is open', () {
@@ -657,10 +661,6 @@ void main() {
       await pumpEventQueue();
       return container;
     }
-
-    void attach(ProviderContainer container) => container
-        .read(contextAttachmentsProvider.notifier)
-        .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
 
     // Access is open already, as when the account's database is reopened and
     // what closed it is not done yet.
@@ -707,6 +707,7 @@ void main() {
             .set(_nativeHermesChat()),
       ),
       ('a page is attached', attach),
+      ('New Chat is pressed', clearSelectedFiltersForConversationBoundary),
     ]) {
       test('goes nowhere when $what meanwhile', () async {
         final container = await signingIn();
@@ -724,12 +725,11 @@ void main() {
     }
 
     // Every way in but the page's own, which has its tests there.
-    for (final (what, wait, refuses) in <(
+    for (final (what, wait) in <(
       String,
       Future<void>? Function(ProviderContainer),
-      bool,
     )>[
-      ('a spoken turn', (c) => c.read(chatVoiceSendProvider)(c, 'Hi'), true),
+      ('a spoken turn', (c) => c.read(chatVoiceSendProvider)(c, 'Hi')),
       (
         'an edit sent again',
         (c) {
@@ -747,29 +747,15 @@ void main() {
             newText: 'Any egrets?',
           );
         },
-        true,
-      ),
-      (
-        'Regenerate, which takes none,',
-        (c) => requireChatBackendReady(
-          c,
-          _openWebUiModel,
-          openChatDecides: true,
-        ),
-        false,
       ),
     ]) {
-      test('$what ${refuses ? 'goes nowhere' : 'goes on'} when a page is '
-          'attached meanwhile', () async {
+      test('$what goes nowhere when a page is attached meanwhile', () async {
         final container = await signingIn();
-        final waiting = wait(container)!;
-        final ended = refuses
-            ? check(waiting).throws<ChatSendNotSent>()
-            : waiting;
+        final refused = check(wait(container)!).throws<ChatSendNotSent>();
         await pumpEventQueue();
         attach(container);
         opens(container);
-        await ended;
+        await refused;
         check(await store.select(store.outboxOps).get()).isEmpty();
         check(container.read(contextAttachmentsProvider)).length.equals(1);
       });
@@ -1036,6 +1022,7 @@ void main() {
       check(container.read(chatMessagesProvider)).deepEquals(other);
     });
 
+    // Neither takes a page attached meanwhile, so it gets as far as Hermes.
     test('a regenerate that gives up, as the Hermes connection changes, shows '
         'the chat as it was', () async {
       final (:container, :hydration) = loading();
@@ -1050,11 +1037,17 @@ void main() {
         answer,
         later,
       ]);
-      (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
-          true;
-      hydration.complete();
+      var asked = false;
+      container.read(hermesConfigProvider.notifier) as _Hermes
+        ..changing = true
+        ..onRefused = () => asked = true;
 
-      await regenerateHistoricalMessageById(container, 'a1');
+      final regenerating = regenerateHistoricalMessageById(container, 'a1');
+      attach(container);
+      hydration.complete();
+      await regenerating;
+      check(asked).isTrue();
+      check(container.read(contextAttachmentsProvider)).length.equals(1);
       check(container.read(chatMessagesProvider))
           .deepEquals([question, answer, later]);
     });
@@ -1069,17 +1062,22 @@ void main() {
         question,
         answer,
       ]);
-      (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
-          true;
-      hydration.complete();
+      var asked = false;
+      container.read(hermesConfigProvider.notifier) as _Hermes
+        ..changing = true
+        ..onRefused = () => asked = true;
 
-      await check(
+      final editing = check(
         resendEditedUserMessage(
           container,
           messageId: 'q1',
           newText: 'Plan the month',
         ),
       ).throws<StateError>();
+      attach(container);
+      hydration.complete();
+      await editing;
+      check(asked).isTrue();
       check(container.read(chatMessagesProvider))
           .deepEquals([question, answer]);
     });
