@@ -135,7 +135,7 @@ Responses:
 | 404, 410 | Subscription is dead. Delete it. |
 | 413 | Body too large. Not retried. |
 | 429 | May be sent again after `Retry-After`, or a growing wait without it, for up to a minute; then dropped. The Open WebUI function does; the Hermes plugin drops it at once. |
-| 5xx | Dropped. Notifications are best effort and are not retried. |
+| 5xx | Dropped. Notifications are best effort and are not retried, except that the Open WebUI function sends a `calendar` push again, with the same `dk`, for up to about 8 minutes and never once the event has begun; the same after a timeout or no connection. |
 
 No VAPID is used in protocol 1. An endpoint is an unguessable capability.
 

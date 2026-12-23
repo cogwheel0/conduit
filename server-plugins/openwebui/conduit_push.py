@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.5.2
+version: 1.5.3
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -484,6 +484,15 @@ MAX_PENDING_SAVE_JOBS = MAX_PENDING_JOBS * 2
 GIVE_UP_AFTER_S = 60
 TEST_GIVE_UP_AFTER_S = 15
 MAX_BACKOFF_S = 8
+# The pauses before a calendar push that failed in passing is sent again: Open
+# WebUI alerts an event's start once, and a phone that doesn't know the event
+# has nothing else to remind it.
+CALENDAR_AGAIN_AFTER_S = (10, 30, 60, 120, 240)
+# How many may wait for that at once, so other notifications keep their places.
+MAX_WAITING_AGAIN = MAX_PENDING_JOBS // 2
+# "blocked" is here for a host that doesn't resolve, which is what a server
+# without a network sees; each try checks the address again.
+_IN_PASSING = ("server_error", "timeout", "network", "blocked")
 NONCE_MEMORY = 4096
 # Warn-once keys for a failed status write: one per kind of failure, cleared
 # when a write succeeds.
@@ -509,13 +518,14 @@ class _Subscription(object):
 
     __slots__ = (
         "sid", "did", "endpoint", "host", "p256dh", "auth", "auth_bytes",
-        "events", "origin", "seen", "nonce", "test_at", "claim", "give_up", "elsewhere",
+        "events", "origin", "seen", "nonce", "test_at", "claim", "give_up", "elsewhere", "begins",
     )
 
     def __init__(self, **fields):
         self.claim = None  # What _claim_nonce gave for its test, if one is being sent.
         self.give_up = None  # The loop time its test is given up at.
         self.elsewhere = False  # The reply it is sent was not asked for from Conduit.
+        self.begins = None  # The loop time the calendar event it is sent begins at.
         for key, value in fields.items():
             setattr(self, key, value)
 
@@ -1143,6 +1153,7 @@ class Event:
         self._loop: Any = None
         self._semaphore: Any = None
         self._test_semaphore: Any = None
+        self._waiting_again = 0
         self._locks: Any = weakref.WeakValueDictionary()
         self._nonces: "OrderedDict[str, object]" = OrderedDict()
         self._ssrf_cache: "OrderedDict[str, Tuple[bool, float]]" = OrderedDict()
@@ -1342,7 +1353,12 @@ class Event:
             group="calendar:" + event_id,
             clean=False,
         )
-        await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
+        begins = asyncio.get_running_loop().time() + start / 1e9 - time.time()
+        for sub in targets:
+            sub.begins = begins
+        # Each on its own: one sent again for minutes must not hold back what
+        # is recorded for the others.
+        await asyncio.gather(*(self._deliver(function_id, {user_id: [(sub, note)]}, valves) for sub in targets))
 
     async def _on_channel(
         self, function_id: str, data: Dict[str, Any], actor: Dict[str, Any], message_id: str, valves: Any
@@ -1622,6 +1638,10 @@ class Event:
         the endpoint asked for, or longer each time, counted from its refusal.
         The waiting ones go one at a time per endpoint, in the order they were
         refused; a test doesn't queue behind them.
+
+        A calendar push that failed in passing is sent again a few times
+        (CALENDAR_AGAIN_AFTER_S), never once its event has begun, and not
+        while too many wait for that. It waits outside that queue.
         """
         test = note["k"] == "test"
         now = asyncio.get_running_loop().time
@@ -1640,17 +1660,31 @@ class Event:
         try:
             async with asyncio.timeout_at(sub.give_up) as deadline:
                 answered, wait = await attempt()
-                if result[1] != "rate_limited":
-                    return result
-                async with contextlib.nullcontext() if test else self._lock("endpoint", sub.endpoint):
-                    backoff = 1
-                    while result[1] == "rate_limited":
-                        again = answered + max(wait, backoff)
-                        if again > deadline.when():
-                            break
+                pauses = iter(() if sub.begins is None else CALENDAR_AGAIN_AFTER_S)
+                while True:
+                    if result[1] == "rate_limited":
+                        async with contextlib.nullcontext() if test else self._lock("endpoint", sub.endpoint):
+                            backoff = 1
+                            while result[1] == "rate_limited":
+                                again = answered + max(wait, backoff)
+                                if again > deadline.when():
+                                    return result
+                                await asyncio.sleep(max(again - now(), 0))
+                                backoff = min(backoff * 2, MAX_BACKOFF_S)
+                                answered, wait = await attempt()
+                    pause = next(pauses, None) if result[1] in _IN_PASSING else None
+                    if pause is None or self._waiting_again >= MAX_WAITING_AGAIN or deadline.expired():
+                        return result
+                    again = answered + pause
+                    if again >= sub.begins:
+                        return result
+                    deadline.reschedule(min(again + GIVE_UP_AFTER_S, sub.begins))
+                    self._waiting_again += 1
+                    try:
                         await asyncio.sleep(max(again - now(), 0))
-                        backoff = min(backoff * 2, MAX_BACKOFF_S)
-                        answered, wait = await attempt()
+                    finally:
+                        self._waiting_again -= 1
+                    answered, wait = await attempt()
         except asyncio.TimeoutError:
             pass  # Out of time: what the last try ended with stands.
         return result

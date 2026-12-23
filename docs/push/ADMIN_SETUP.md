@@ -24,7 +24,7 @@ It sends a notification when:
 | Someone replies in a channel thread | As in Open WebUI's own notifications: the author of the message the reply quotes, or else of the message the thread is under, and anyone it mentions. Only members, and in standard channels only those who still have read access. Model replies don't notify. Version 1.1.0 or newer of the function. |
 | A scheduled task finishes | The task's owner, on devices where they turned on that account's scheduled tasks (off until they do), whoever ran it. Version 1.2.0 or newer of the function. |
 | A scheduled task fails | The same people, under the same switch. The notification names the task and says it failed; the error stays on the server. Version 1.4.0 or newer of the function. |
-| A calendar event's alert comes due | The event's owner, as Open WebUI's own alert, on devices where Calendar Reminders are on for that account. Only the title and start are sent. Version 1.5.0 or newer of the function. |
+| A calendar event's alert comes due | The event's owner, as Open WebUI's own alert, on devices where Calendar Reminders are on for that account. Only the title and start are sent. If the push endpoint fails for a moment, it is tried again for up to about 8 minutes, but never once the event has begun (version 1.5.3). Version 1.5.0 or newer of the function. |
 
 An account archived on Open WebUI 0.14.1 gets none of them from then on, read
 again as each notification leaves (one already sent is not recalled): version
@@ -147,7 +147,9 @@ limit the next
 reply, channel message or calendar alert is dropped, and the function logs
 `conduit push: too many notifications in flight, dropped one`. Scheduled tasks
 may take only half of it, and go to each person one run at a time; a task whose
-owner has no device subscribed to it takes nothing. A device's test may go past
+owner has no device subscribed to it takes nothing. A calendar alert waiting to
+be tried again keeps its place, but at most 500 of them wait for that at once
+(version 1.5.3). A device's test may go past
 the limit, up to 2000, and doesn't wait behind other notifications.
 
 Endpoints must be `https`. Unless allowed above, each endpoint must pass Open
@@ -199,14 +201,22 @@ recover. The values are:
 | `blocked` | The endpoint is on a private address, its host doesn't resolve, or Open WebUI's URL check rejected it. See `allow_private_endpoints` and `extra_allowed_hosts`. |
 | `invalid` | The stored subscription is malformed. The function removes it, when it can take its lock (see above); Conduit registers the device again. |
 | `gone` | The endpoint answered 404 or 410: the app was uninstalled or its push token changed. The function removes it, when it can take its lock (see above). |
-| `timeout`, `network` | The endpoint couldn't be reached in `timeout_s` seconds, or for a test in 15 at most. Check outbound HTTPS and proxies. |
+| `timeout`, `network` | The endpoint couldn't be reached in `timeout_s` seconds, or for a test in 15 at most. Check outbound HTTPS and proxies. A calendar alert is tried again (see below). |
 | `rate_limited` | The endpoint answered 429, and kept doing so for a minute (15 seconds for a test) or asked for a longer wait than that. |
-| `server_error`, `too_large`, `rejected` | The endpoint answered 5xx, 413 or another 4xx. Notifications are best effort and these aren't retried. |
+| `server_error`, `too_large`, `rejected` | The endpoint answered 5xx, 413 or another 4xx. Notifications are best effort and these aren't retried, except a calendar alert after 5xx (see below). |
 
 The minute of trying again needs version 1.5.2 or newer; older ones drop a push
 answered 429 at once. From the same version on, a device's status stays the one
 its test ended with for an hour after that test. Of other notifications, only
 `gone` is recorded over it.
+
+From version 1.5.3 on, a calendar alert that ends in `server_error`, `timeout`,
+`network` or `blocked` (which also stands for a host that doesn't resolve) is
+tried again after 10 and 30 seconds, then 1, 2 and 4 minutes. It stops once one
+gets through or the event begins. The status is recorded at the end. Open WebUI
+announces each alert only once, so without this a short failure would lose it.
+Waiting alerts are kept in memory only: a server restart loses them. Nothing
+else is tried again this way.
 
 If nothing arrives at all, check that the function is switched on and that its
 id is `conduit_push`.

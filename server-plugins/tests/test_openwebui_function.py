@@ -501,7 +501,7 @@ def test_frontmatter_becomes_the_manifest():
         "license", "description", "conduit_protocol",
     }
     assert manifest["title"] == "Conduit Push"
-    assert manifest["version"] == "1.5.2"
+    assert manifest["version"] == "1.5.3"
     assert manifest["required_open_webui_version"] == "0.11.0"
     assert manifest["conduit_protocol"] == "1"
     assert manifest["license"] == "GPL-3.0"
@@ -744,6 +744,159 @@ def test_a_calendar_alert_reaches_its_owners_devices_that_list_calendar(world, f
         # The title, and nothing of the description or the place.
         assert payload["t"] == "Design review" and payload["b"] == ""
         assert "Q3" not in json.dumps(payload) and "Room" not in json.dumps(payload)
+
+
+# When a calendar push that failed is sent again, in seconds from its first try.
+REPEATS = [0, 10, 40, 100, 220, 460]
+
+
+def in_seconds(seconds):
+    return int((time.time() + seconds) * 1_000_000_000)
+
+
+def tries(world, device, *outcomes):
+    """Answers as `answers` does, and returns when each try was made."""
+    made, answer = [], answers(*outcomes)
+
+    def respond():
+        made.append(round(world.clock))
+        return answer()
+
+    world.responses[device.endpoint] = respond
+    return made
+
+
+@pytest.mark.parametrize("failure, err", [
+    (503, "server_error"), (OSError("no route"), "network"), (asyncio.TimeoutError(), "timeout"),
+])
+def test_a_failed_calendar_push_is_sent_again_and_then_given_up(world, fn, failure, err):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    made = tries(world, phone, failure)
+    dispatch(fn, **alerted(start=in_seconds(900)))
+    assert made == REPEATS
+    assert world.status("u1")[phone.sid]["err"] == err
+
+    # One that gets through ends it, and is the same notification to the device.
+    world.posts.clear()
+    start = in_seconds(900)
+    tries(world, phone, failure, failure, 201)
+    dispatch(fn, **alerted(start=start))
+    assert [phone.open(post)["dk"] for post in world.posts] == [f"calendar:ev1:{start}"] * 3
+    assert len({post.headers["Topic"] for post in world.posts}) == 1
+    assert world.status("u1")[phone.sid]["err"] is None
+
+
+@pytest.mark.parametrize("begins, expected", [(105, 4), (100, 3), (15, 2), (0, 1), (-5, 1)])
+def test_a_calendar_push_is_not_sent_again_once_the_event_has_begun(world, fn, begins, expected):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    made = tries(world, phone, 503)
+    dispatch(fn, **alerted(start=in_seconds(begins)))
+    assert made == REPEATS[:expected]
+    assert world.clock == made[-1]  # Its result isn't kept back until the event begins.
+
+
+def test_a_repeated_calendar_push_is_cut_off_as_the_event_begins(world, fn):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+
+    def slow_from_now_on():
+        world.takes[phone.endpoint] = 60
+        return 503
+
+    world.responses[phone.endpoint] = slow_from_now_on
+    dispatch(fn, **alerted(start=in_seconds(12)), admin={"timeout_s": 30})
+    assert len(world.posts) == 2 and 11 < world.clock <= 12
+    assert world.status("u1")[phone.sid]["err"] == "server_error"
+
+
+@pytest.mark.parametrize("answer", [201, 400, 413, 410])
+def test_a_calendar_push_that_was_answered_for_good_is_not_sent_again(world, fn, answer):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    made = tries(world, phone, answer)
+    dispatch(fn, **alerted(start=in_seconds(900)))
+    assert made == [0]
+
+
+def test_only_calendar_pushes_are_sent_again_after_a_failure(world, fn):
+    phone = Device(origin="any")
+    automation_world(world, phone, events=("reply", "cron"))
+    world.responses[phone.endpoint] = 503
+    dispatch(fn, **finished())
+    dispatch(fn, **ran())
+    assert len(world.posts) == 2 and world.clock == 0
+
+
+def test_a_calendar_push_is_sent_again_once_the_endpoints_name_resolves(world, fn):
+    # What a server that lost its network sees first.
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    world.dns["relay.example"] = []
+
+    async def run():
+        await handle(fn, **alerted(start=in_seconds(900)))
+        await asyncio.sleep(50)
+        assert world.posts == []
+        del world.dns["relay.example"]
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert len(world.posts) == 1 and world.clock == 100
+
+
+def test_a_calendar_push_waiting_to_be_sent_again_holds_nothing_up(world, fn):
+    phone, tablet = Device(origin="any"), Device(events=["calendar"])
+    phone.entry["events"] = ["calendar", "reply"]
+    world.subscribe("u1", phone, tablet)
+    tries(world, phone, 503, 429, 201)
+
+    async def run():
+        await handle(fn, **alerted(start=in_seconds(900)))
+        await posts(world, 2)
+        await asyncio.sleep(1)
+        # The other device's result is there; this one's isn't yet.
+        assert list(world.status("u1")) == [tablet.sid]
+        await handle(fn, **finished())  # Refused once, and in line for its second try.
+        await posts(world, 4)
+        assert world.clock < 5
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert [phone.open(post)["k"] for post in world.posts_to(phone)] == ["calendar", "reply", "reply", "calendar"]
+
+
+def test_a_repeated_calendar_push_that_is_rate_limited_is_given_up_after_a_minute(world, fn):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+    made = tries(world, phone, 503, 429)
+    dispatch(fn, **alerted(start=in_seconds(900)))
+    assert made[1] == 10 and 10 < made[-1] <= 70
+    assert world.status("u1")[phone.sid]["err"] == "rate_limited"
+
+
+def test_calendar_pushes_to_send_again_leave_room_for_others(world, fn, plugin, monkeypatch):
+    monkeypatch.setattr(plugin, "MAX_PENDING_JOBS", 4)
+    monkeypatch.setattr(plugin, "MAX_WAITING_AGAIN", 2, raising=False)
+    phone = Device(origin="any")
+    phone.entry["events"] = ["calendar", "reply"]
+    world.subscribe("u1", phone)
+    made = tries(world, phone, 503)
+
+    async def run():
+        for i in range(4):
+            event = alerted(start=in_seconds(900 + i))
+            await handle(fn, **event)
+        await posts(world, 4)
+        await asyncio.sleep(1)
+        assert len(fn._tasks) == 2
+        await handle(fn, **finished())
+        await posts(world, 5)
+        await fn._wait_idle()
+
+    asyncio.run(run())
+    assert made.count(0) == 4 and made.count(10) == 2
 
 
 def test_an_archived_account_gets_no_reply_task_or_calendar_push(world, fn):
@@ -2032,6 +2185,21 @@ def test_a_push_is_not_sent_again_to_a_device_that_changed_its_mind(world, fn, c
 
     world.responses[phone.endpoint] = refuses
     dispatch(fn, **finished())
+    assert [post.url for post in world.posts] == [phone.endpoint]
+
+
+@pytest.mark.parametrize("change", [change for change in CHANGES if change != "Conduit only"])
+def test_a_calendar_push_is_not_sent_again_to_a_device_that_changed_its_mind(world, fn, change):
+    phone = Device(events=["calendar"])
+    world.subscribe("u1", phone)
+
+    def fails():
+        changed = CHANGES[change]
+        world.subscribe("u1", raw=[] if changed is None else [{**phone.entry, **changed}])
+        return 503
+
+    world.responses[phone.endpoint] = fails
+    dispatch(fn, **alerted(start=in_seconds(900)))
     assert [post.url for post in world.posts] == [phone.endpoint]
 
 
