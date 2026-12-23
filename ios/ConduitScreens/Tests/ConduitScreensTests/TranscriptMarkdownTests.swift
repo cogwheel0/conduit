@@ -114,44 +114,39 @@ final class TranscriptMarkdownTests: XCTestCase {
     XCTAssertEqual(spans, ["$x$", "$x$"])
   }
 
-  /// Dollars in a link's address are the address's: not lifted, so the
-  /// link goes where it says, in an autolink and in an inline link alike.
-  func testDollarsInALinksAddressStayInIt() throws {
-    for markdown in ["See <https://example.invalid/$x$/guide> now", "See [the guide](https://example.invalid/$x$/guide) now"] {
-      let (text, spans) = try marked(markdown)
-      XCTAssertEqual(spans, [], markdown)
-      var links: [String] = []
-      text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, _ in
-        if let url = value as? URL { links.append(url.absoluteString) } else if let link = value as? String { links.append(link) }
+  /// Dollars and private-use characters in a link's address are the
+  /// address's: the link goes where it says, in an autolink and in an inline
+  /// link alike, and the words and the formula around it keep theirs.
+  func testALinksAddressStaysAsWritten() throws {
+    for held in ["$x$", "\u{E000}0\u{E001}"] {
+      let address = "https://example.invalid/\(held)/guide"
+      for link in ["<\(address)>", "[the guide](\(address))"] {
+        let (text, spans) = try marked("Mark \u{E000}0\u{E001}, see \(link) and $y$")
+        XCTAssertEqual(spans, ["$y$"], link)
+        XCTAssertTrue(text.string.hasPrefix("Mark \u{E000}0\u{E001}, see "), text.string)
+        var links: [String] = []
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, _ in
+          if let url = value as? URL { links.append(url.absoluteString) } else if let link = value as? String { links.append(link) }
+        }
+        XCTAssertEqual(links.map { $0.removingPercentEncoding }, [address], link)
       }
-      XCTAssertEqual(links.count, 1, markdown)
-      let link = links.first?.removingPercentEncoding ?? ""
-      XCTAssertEqual(link, "https://example.invalid/$x$/guide", markdown)
-    }
-  }
-
-  /// A private-use character in a link's address is the address's too, in
-  /// an autolink and in an inline link, and the words around it keep theirs.
-  func testAPrivateUseCharacterInALinksAddressStaysInIt() throws {
-    let address = "https://example.invalid/\u{E000}0\u{E001}/guide"
-    for link in ["<\(address)>", "[the guide](\(address))"] {
-      let (text, spans) = try marked("Mark \u{E000}0\u{E001}, see \(link) and $y$")
-      XCTAssertEqual(spans, ["$y$"], link)
-      XCTAssertTrue(text.string.hasPrefix("Mark \u{E000}0\u{E001}, see "), text.string)
-      var links: [String] = []
-      text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, _ in
-        if let url = value as? URL { links.append(url.absoluteString.removingPercentEncoding ?? "") }
-      }
-      XCTAssertEqual(links, [address], link)
     }
   }
 
   /// A private-use character written as an entity reaches the parsed text
-  /// without having been in the markdown: a formula after it is still one.
-  func testAPrivateUseCharacterFromAnEntityHidesNoFormula() throws {
-    let (text, spans) = try marked("Mark &#xE000; and $y$")
-    XCTAssertEqual(spans, ["$y$"])
-    XCTAssertEqual(text.string, "Mark \u{E000} and $y$")
+  /// without having been in the markdown: it is text, never a formula's
+  /// place, whichever characters mark those.
+  func testPrivateUseCharactersFromEntitiesAreText() throws {
+    for (written, shown) in [
+      ("&#xE000;", "\u{E000}"),
+      ("&#xE000;0&#xE001;", "\u{E000}0\u{E001}"),
+      ("&#57344;0&#X0e001;", "\u{E000}0\u{E001}"),
+      ("\u{E000} &#xE001;0&#xE002;", "\u{E000} \u{E001}0\u{E002}"),
+    ] {
+      let (text, spans) = try marked("Mark \(written) and $y$")
+      XCTAssertEqual(spans, ["$y$"], written)
+      XCTAssertEqual(text.string, "Mark \(shown) and $y$", written)
+    }
   }
 
   /// The core's cases: what the producer writes, lifted back out exactly.

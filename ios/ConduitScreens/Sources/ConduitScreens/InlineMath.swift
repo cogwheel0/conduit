@@ -34,8 +34,9 @@ enum InlineMath {
 
   /// Markdown with each formula a token, `open` and the formula's index and
   /// `close`, and the TeX each stands for. The two are private-use
-  /// characters the markdown does not hold, so everything else in it,
-  /// links' addresses too, stays as written.
+  /// characters the markdown holds neither as written nor as an entity, so
+  /// everything else in it, links' addresses too, stays as written, and
+  /// each pair in the parsed text is a token.
   struct Lifted {
     var text: String
     var tex: [String] = []
@@ -63,8 +64,8 @@ enum InlineMath {
   static func lift(_ markdown: String) -> Lifted {
     var lifted = Lifted(text: markdown)
     guard markdown.contains("$") else { return lifted }
-    let unused = (0xE000...0xF8FF).lazy.compactMap(Unicode.Scalar.init)
-      .filter { !markdown.unicodeScalars.contains($0) }.prefix(2)
+    let held = privateUse(in: markdown)
+    let unused = (0xE000...0xF8FF).lazy.filter { !held.contains($0) }.compactMap(Unicode.Scalar.init).prefix(2)
     guard let open = unused.first, let close = unused.dropFirst().first else { return lifted }
     (lifted.open, lifted.close) = (open, close)
     var out: [String] = []
@@ -99,6 +100,36 @@ enum InlineMath {
     flush()
     lifted.text = out.joined(separator: "\n")
     return lifted
+  }
+
+  /// The private-use characters `markdown` holds, as written or as numeric
+  /// entities (`&#xE000;`), which the parser decodes. No named entity is
+  /// one. Read once, however many there are: the text is a model's.
+  private static func privateUse(in markdown: String) -> Set<UInt32> {
+    var held: Set<UInt32> = []
+    func note(_ value: UInt32) {
+      if (0xE000...0xF8FF).contains(value) { held.insert(value) }
+    }
+    var scalars = markdown.unicodeScalars.makeIterator()
+    var next = scalars.next()
+    while let scalar = next {
+      next = scalars.next()
+      note(scalar.value)
+      guard scalar == "&", next == "#" else { continue }
+      next = scalars.next()
+      var radix: UInt32 = 10
+      if next == "x" || next == "X" {
+        radix = 16
+        next = scalars.next()
+      }
+      var value: UInt32 = 0
+      while let digit = next.flatMap({ Character($0).hexDigitValue }), digit < radix {
+        value = min(value * radix + UInt32(digit), 0x110000)
+        next = scalars.next()
+      }
+      note(value)
+    }
+    return held
   }
 
   /// A fence opening on `line`: its character and run.
@@ -370,8 +401,7 @@ enum InlineMath {
     return result as String
   }
 
-  /// The tokens in parsed text, and the formula each stands for. An entity
-  /// (`&#xE000;`) can put a marker there that is no token: it is text.
+  /// The tokens in parsed text, and the formula each stands for.
   private static func tokens(in string: String, _ lifted: Lifted) -> [(NSRange, Int)] {
     guard !lifted.tex.isEmpty else { return [] }
     let text = string as NSString
