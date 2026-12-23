@@ -76,7 +76,7 @@ Conversation _chat(String id) => withChatStorageProvenance(
 
 /// The real chat page under the real drawer, as the shell route builds it.
 class _Rig {
-  _Rig(this.tester, this.container, this.drawer, this.exits, this.handlesBack);
+  _Rig(this.tester, this.container, this.drawer, this.exits);
 
   final WidgetTester tester;
   final ProviderContainer container;
@@ -84,12 +84,6 @@ class _Rig {
   final List<String> exits;
 
   bool get listOpen => drawer.currentState!.isOpen;
-
-  /// What the app told Android about handling back, in order. Android shows
-  /// the home screen behind the gesture only after false.
-  final List<bool> handlesBack;
-
-  bool get leavesBackToAndroid => !handlesBack.last;
 
   /// Opens [chat] the way the list does.
   Future<void> switchTo(Conversation chat) async {
@@ -126,17 +120,11 @@ void main() {
     debugChatBackIsAndroidOverride = android;
     addTearDown(() => debugChatBackIsAndroidOverride = null);
 
-    // The app reports back handling to Android only once it is running.
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final exits = <String>[];
-    final handlesBack = <bool>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
         if (call.method == 'SystemNavigator.pop') exits.add('exit');
-        if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
-          handlesBack.add(call.arguments as bool);
-        }
         return null;
       },
     );
@@ -210,7 +198,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    return _Rig(tester, container, drawer, exits, handlesBack);
+    return _Rig(tester, container, drawer, exits);
   }
 
   testWidgets('back on the chat the app opened into leaves the app', (
@@ -219,13 +207,11 @@ void main() {
     final rig = await mount(tester);
 
     // The first back clears the composer focused on start.
-    expect(rig.leavesBackToAndroid, isFalse);
     await rig.back();
     expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
     expect(rig.exits, isEmpty);
 
     // The scope left holding focus is not an input, so back gets through.
-    expect(rig.leavesBackToAndroid, isTrue);
     await rig.back();
     expect(rig.listOpen, isFalse);
     expect(rig.exits, ['exit']);
@@ -236,7 +222,6 @@ void main() {
   ) async {
     final rig = await mount(tester);
     await rig.switchTo(_chat('older'));
-    expect(rig.leavesBackToAndroid, isFalse);
 
     await rig.back();
     expect(rig.listOpen, isTrue);
@@ -244,7 +229,6 @@ void main() {
 
     // Back on the list leaves rather than closing it onto the same chat,
     // which the next back would open the list over again.
-    expect(rig.leavesBackToAndroid, isTrue);
     await rig.back();
     expect(rig.listOpen, isTrue);
     expect(rig.exits, ['exit']);
@@ -257,10 +241,8 @@ void main() {
     await rig.switchTo(_chat('older'));
     rig.drawer.currentState!.open();
     await rig.settle();
-    expect(rig.leavesBackToAndroid, isTrue);
     rig.drawer.currentState!.close();
     await rig.settle();
-    expect(rig.leavesBackToAndroid, isFalse);
 
     await rig.back();
 
@@ -273,7 +255,6 @@ void main() {
     await rig.switchTo(_chat('older'));
     startNewChat(rig.container);
     await rig.settle();
-    expect(rig.leavesBackToAndroid, isTrue);
 
     await rig.back();
 
@@ -316,7 +297,6 @@ void main() {
     final rig = await mount(tester, size: const Size(1200, 900));
     await rig.switchTo(_chat('older'));
     expect(rig.listOpen, isTrue);
-    expect(rig.leavesBackToAndroid, isTrue);
 
     await rig.back();
 

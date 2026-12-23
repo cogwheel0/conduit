@@ -21,8 +21,7 @@ bool get chatBackIsAndroid =>
 ///
 /// Back first clears input focus, then pops a pushed route. Otherwise
 /// [openChatList] may show the list the page came from (#852). When it does
-/// not, back leaves the app, as [ChatBackScope] normally lets Android do by
-/// itself.
+/// not, back leaves the app.
 void handleChatBackNavigation({
   required bool hasInputFocus,
   required VoidCallback dismissInputFocus,
@@ -70,75 +69,6 @@ bool openChatListForBack(BuildContext context) {
   return true;
 }
 
-/// Holds back on a page under the chat list only while the app has a use for
-/// it, and runs [onBack] then.
-///
-/// Otherwise back leaves the app, and Android has to know that before the
-/// gesture starts to show the home screen behind it.
-class ChatBackScope extends ConsumerStatefulWidget {
-  const ChatBackScope({
-    super.key,
-    required this.leadsToPage,
-    required this.opensList,
-    required this.onBack,
-    required this.child,
-  });
-
-  /// Whether back leads to another page, whatever the chat list shows.
-  final bool leadsToPage;
-
-  /// Whether back opens the chat list when it is not showing.
-  final bool opensList;
-
-  final VoidCallback onBack;
-  final Widget child;
-
-  @override
-  ConsumerState<ChatBackScope> createState() => _ChatBackScopeState();
-}
-
-class _ChatBackScopeState extends ConsumerState<ChatBackScope> {
-  bool _focusHoldsBack = false;
-
-  bool _readFocus() => backClearsInputFocus(composerHasFocus: false);
-
-  void _onFocusChanged() {
-    final holds = _readFocus();
-    if (holds != _focusHoldsBack) setState(() => _focusHoldsBack = holds);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _focusHoldsBack = _readFocus();
-    FocusManager.instance.addListener(_onFocusChanged);
-  }
-
-  @override
-  void dispose() {
-    FocusManager.instance.removeListener(_onFocusChanged);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final listCanOpen =
-        widget.opensList && SidebarDrawerOpenScope.maybeOf(context) == false;
-    return PopScope(
-      canPop:
-          chatBackIsAndroid &&
-          !_focusHoldsBack &&
-          !ref.watch(composerHasFocusProvider) &&
-          !widget.leadsToPage &&
-          !listCanOpen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) widget.onBack();
-      },
-      child: widget.child,
-    );
-  }
-}
-
 /// Android back on a page the chat list leads to, such as a channel or a
 /// folder: back opens the list, and back with the list showing leaves the
 /// app (#852). With the sliding sidebar it goes back to the page before,
@@ -158,10 +88,10 @@ class ChatListBackScope extends ConsumerWidget {
     if (!chatBackIsAndroid) return child;
     final fallback = this.fallback;
     final goesBack = fallback != null && sidebarPagesGoBack(ref);
-    return ChatBackScope(
-      leadsToPage: goesBack,
-      opensList: true,
-      onBack: () {
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
         handleChatBackNavigation(
           // The composer's attachment panel closes on this same back.
           hasInputFocus: backClearsInputFocus(

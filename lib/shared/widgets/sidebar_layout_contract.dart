@@ -61,22 +61,6 @@ class SidebarDrawerControllerScope extends InheritedWidget {
       !identical(controller, oldWidget.controller);
 }
 
-/// Whether the sidebar drawer is open, for descendants that rebuild when that
-/// changes.
-class SidebarDrawerOpenScope extends InheritedNotifier<ValueNotifier<bool>> {
-  const SidebarDrawerOpenScope({
-    super.key,
-    required ValueNotifier<bool> open,
-    required super.child,
-  }) : super(notifier: open);
-
-  /// Null without a drawer.
-  static bool? maybeOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<SidebarDrawerOpenScope>()
-      ?.notifier
-      ?.value;
-}
-
 /// Shared breakpoint for the persistent tablet sidebar presentation.
 bool usesPersistentTabletSidebar(BuildContext context) {
   final size = MediaQuery.maybeSizeOf(context);
