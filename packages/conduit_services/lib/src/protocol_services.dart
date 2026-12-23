@@ -357,6 +357,7 @@ final class ProtocolServices {
       container,
       scopeOf: (chatId) => turns.scopeOf(chatId),
       openChat: turns.openChat,
+      temporary: temporary,
     );
     chats.chatSettings = chatSettings;
     _valves = ValvesService(container);

@@ -18,8 +18,9 @@ final class TemporaryChats {
   final Map<String, List<ChatMessage>> _transcripts =
       <String, List<ChatMessage>>{};
 
-  /// The folder each is in, which its requests name.
-  final Map<String, String> _folders = <String, String>{};
+  /// The chat each transcript is of, without its messages: its own settings,
+  /// its folder, its model and which backend it is.
+  final Map<String, Conversation> _chats = <String, Conversation>{};
 
   /// Ids deleted in this process. An answer still running, or a chat scope
   /// still lingering, would otherwise write a deleted chat back.
@@ -44,10 +45,20 @@ final class TemporaryChats {
   List<ChatMessage> transcript(String chatId) =>
       List<ChatMessage>.unmodifiable(_transcripts[chatId] ?? const []);
 
+  /// The chat [chatId] as its scope last held it, with what was said in it;
+  /// null for one no scope has held.
+  Conversation? conversation(String chatId) =>
+      _chats[chatId]?.copyWith(messages: transcript(chatId));
+
+  /// Keeps [params] as [chatId]'s own settings, changed while no scope holds
+  /// the chat.
+  void setParams(String chatId, Map<String, dynamic> params) {
+    final chat = _chats[chatId];
+    if (chat != null) _chats[chatId] = chat.copyWith(chatParams: params);
+  }
+
   /// Whether [chatId] was deleted: it is not written or answered again.
   bool isDeleted(String chatId) => _deleted.contains(chatId);
-
-  String? folderOf(String chatId) => _folders[chatId];
 
   void start(String chatId) {
     if (isDeleted(chatId)) return;
@@ -59,20 +70,17 @@ final class TemporaryChats {
     _transcripts.putIfAbsent(chatId, () => []).add(message);
   }
 
-  /// Replaces the transcript with [messages]: the chat's scope held the
-  /// conversation while it answered, and this is what remains of it after,
-  /// with the folder it is in now: none once that folder was deleted.
+  /// Replaces the transcript with [messages], and what is kept of the chat
+  /// with [chat]: the chat's scope held the conversation while it answered, and
+  /// this is what remains of it after, with the folder it is in now: none once
+  /// that folder was deleted.
   void replace(
     String chatId,
     List<ChatMessage> messages, {
-    required String? folderId,
+    required Conversation? chat,
   }) {
     if (isDeleted(chatId)) return;
-    if (folderId == null) {
-      _folders.remove(chatId);
-    } else {
-      _folders[chatId] = folderId;
-    }
+    if (chat != null) _chats[chatId] = chat.copyWith(messages: const []);
     _transcripts[chatId] = <ChatMessage>[
       for (final message in messages) message.copyWith(isStreaming: false),
     ];
@@ -80,7 +88,7 @@ final class TemporaryChats {
 
   void forget(String chatId) {
     _transcripts.remove(chatId);
-    _folders.remove(chatId);
+    _chats.remove(chatId);
   }
 
   /// Forgets [chatId] for good: the user deleted it.
@@ -93,6 +101,6 @@ final class TemporaryChats {
   /// one in use, and the next must not read or continue them.
   void clear() {
     _transcripts.clear();
-    _folders.clear();
+    _chats.clear();
   }
 }

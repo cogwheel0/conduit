@@ -2578,7 +2578,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         temporary.replace(
           chatId(),
           session.scope.messages,
-          folderId: session.scope.conversation?.folderId,
+          chat: session.scope.conversation,
         );
         _announce(chatId());
       } else if (account.isCurrent) {
@@ -4826,7 +4826,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         temporary.replace(
           chatId,
           session.scope.messages,
-          folderId: session.scope.conversation?.folderId,
+          chat: session.scope.conversation,
         );
       }
       _announce(chatId);
@@ -5618,24 +5618,31 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The conversation [chatId] names, as a scope opens it.
   Future<Conversation> _conversation(String chatId) async {
     if (temporary.contains(chatId)) {
-      final kept = temporary.folderOf(chatId);
+      final kept = temporary.conversation(chatId)?.folderId;
       final folder = await folderOfAccount(_container, kept);
       // It may have been deleted meanwhile.
       _refuseDeleted(chatId);
       final messages = temporary.transcript(chatId);
       final now = DateTime.now();
-      return Conversation(
-        id: chatId,
+      final chat =
+          temporary.conversation(chatId) ??
+          Conversation(
+            id: chatId,
+            title: '',
+            createdAt: now,
+            updatedAt: now,
+            messages: messages,
+          );
+      return chat.copyWith(
         // Without it the core takes the chat for the account's, and closes
         // it when none is signed in: the next message would start another.
         metadata: <String, dynamic>{
+          for (final MapEntry(:key, :value) in chat.metadata.entries)
+            if (key != 'backend') key: value,
           if (_temporaryOwner(messages) == ChatOwner.device)
             'backend': kDirectTransport,
         },
         title: messages.isEmpty ? '' : messages.first.content.split('\n').first,
-        createdAt: now,
-        updatedAt: now,
-        messages: messages,
         // Kept while nobody can say: what uses it asks again.
         folderId: folder.known ? folder.id : kept,
       );
@@ -5814,7 +5821,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           temporary.replace(
             conversation.id,
             session.scope.messages,
-            folderId: conversation.folderId,
+            chat: conversation,
           );
         }
       }

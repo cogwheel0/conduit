@@ -127,6 +127,7 @@ void main() {
         runtime.container,
         scopeOf: turns.scopeOf,
         openChat: turns.openChat,
+        temporary: turns.temporary,
       );
       owui = await FakeOwuiAuthServer.start(
         users: const {
@@ -302,6 +303,60 @@ void main() {
         const ChatSettingsQuery(chatId: chatId, openChat: true),
       );
       check(stored.chatId).equals(chatId);
+    });
+
+    test('a temporary chat keeps its own settings once its scope has closed', () async {
+      final started = await turns.send(
+        const SendTurn(
+          model: 'harbor-model',
+          text: 'Hello',
+          temporary: true,
+          chatParams: <String, dynamic>{
+            'system': 'Answer in French.',
+            'temperature': 0.25,
+          },
+        ),
+      );
+      final chatId = started.chatId;
+      Future<void> closed() async {
+        await turns.settled(chatId);
+        // As its linger does.
+        turns.forgetIdle(chatId);
+        check(turns.hasScope(chatId)).isFalse();
+      }
+
+      await closed();
+      await turns.send(
+        SendTurn(model: 'harbor-model', text: 'And tea?', chatId: chatId),
+      );
+      Map<String, dynamic> asked() => owui.chats.completions.last;
+      check(asked()['chat_id']).equals(chatId);
+      check((asked()['params'] as Map)['temperature']).equals(0.25);
+      check((asked()['messages'] as List).first as Map)
+          .deepEquals({'role': 'system', 'content': 'Answer in French.'});
+
+      // Read and changed while no scope holds it.
+      await closed();
+      final read = await settings.get(ChatSettingsQuery(chatId: chatId));
+      check(read.systemPrompt.text).equals('Answer in French.');
+      await settings.save(
+        ChatSettingsEdit(
+          chatId: chatId,
+          fields: const <ChatSettingFieldEdit>[
+            ChatSettingFieldEdit(
+              key: 'system',
+              mode: ChatSettingMode.custom,
+              text: 'Answer in Danish.',
+            ),
+          ],
+        ),
+      );
+      await turns.send(
+        SendTurn(model: 'harbor-model', text: 'And milk?', chatId: chatId),
+      );
+      check((asked()['messages'] as List).first as Map)
+          .deepEquals({'role': 'system', 'content': 'Answer in Danish.'});
+      check((asked()['params'] as Map)['temperature']).equals(0.25);
     });
 
     test('a window\'s chat saved with no model has its settings', () async {

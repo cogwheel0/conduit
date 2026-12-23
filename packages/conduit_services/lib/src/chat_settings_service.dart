@@ -32,6 +32,7 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'models_service.dart' show currentModel;
 import 'settled.dart';
+import 'temporary_chats.dart';
 
 /// The container a chat with a live turn scope runs in, else null.
 typedef ChatScopeLookup = ProviderContainer? Function(String chatId);
@@ -53,8 +54,10 @@ final class ChatSettingsService {
     this._container, {
     ChatScopeLookup? scopeOf,
     OpenChat Function()? openChat,
+    TemporaryChats? temporary,
   }) : _scopeOf = scopeOf,
-       _appChat = openChat;
+       _appChat = openChat,
+       _temporary = temporary;
 
   final ProviderContainer _container;
   final ChatScopeLookup? _scopeOf;
@@ -62,6 +65,10 @@ final class ChatSettingsService {
   /// The chat the app's own interface has open (`chats.open`); null on a
   /// host with none.
   final OpenChat Function()? _appChat;
+
+  /// The temporary chats, stored nowhere: read, and changed, here while no
+  /// scope holds them.
+  final TemporaryChats? _temporary;
 
   Future<ChatSettingsState> get(ChatSettingsQuery query) async {
     if (query.accountDefaults) return _defaults(const []);
@@ -311,12 +318,16 @@ final class ChatSettingsService {
     required List<String> remove,
   }) async {
     try {
-      return await saveOpenWebUiChatSettings(
+      final saved = await saveOpenWebUiChatSettings(
         open.ref,
         conversation: open.conversation,
         set: set,
         remove: remove,
       );
+      if (open.conversation?.id case final id?) {
+        _temporary?.setParams(id, saved);
+      }
+      return saved;
     } on OpenWebUiChatSettingsException catch (error) {
       throw _failure(error.reason);
     }
@@ -466,6 +477,7 @@ final class ChatSettingsService {
   ) async {
     final active = scope?.read(activeConversationProvider);
     if (active != null && active.id == chatId) return active;
+    if (_temporary?.conversation(chatId) case final kept?) return kept;
     try {
       return await readSettled(
         _container,
