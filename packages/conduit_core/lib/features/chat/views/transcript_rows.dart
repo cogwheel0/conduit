@@ -509,11 +509,10 @@ enum AssistantErrorWording {
   /// Its server is set to Always use Tailscale, which this build lacks.
   tailscaleAlwaysNotInBuild,
 
-  /// Files Hermes was not given here ([FileRefusalReason.attachedElsewhere]).
-  fileRefusalAttachedElsewhere,
-
-  /// Files that Regenerate cannot send ([FileRefusalReason.notRegenerated]).
-  fileRefusalNotRegenerated,
+  /// A file or an image of the message was not taken: said by its
+  /// [FileRefusal] (`fileRefusalOfStoredText`), one of the `fileRefusal…`
+  /// strings.
+  fileRefused,
 
   /// The error's own content, as it is.
   serverText,
@@ -548,13 +547,8 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   if (isTailscaleNotInBuildError(content)) {
     return AssistantErrorWording.tailscaleAlwaysNotInBuild;
   }
-  switch (fileRefusalOfStoredText(content)) {
-    case FileRefusalReason.attachedElsewhere:
-      return AssistantErrorWording.fileRefusalAttachedElsewhere;
-    case FileRefusalReason.notRegenerated:
-      return AssistantErrorWording.fileRefusalNotRegenerated;
-    case _:
-      break;
+  if (fileRefusalOfStoredText(content) != null) {
+    return AssistantErrorWording.fileRefused;
   }
   switch (error.relay) {
     case TetherRelayFailure.interrupted:

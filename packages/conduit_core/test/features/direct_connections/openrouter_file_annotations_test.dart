@@ -6,6 +6,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/direct_connections/services/openrouter_file_annotations.dart';
+import 'package:conduit_core/services/file_refusal.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -425,7 +426,13 @@ void main() {
         directDocumentVerificationKey: key,
         openRouterProfile: profile,
       ),
-      throwsA(isA<DirectChatInputException>()),
+      throwsA(
+        isA<DirectFileRefusedException>().having(
+          (error) => error.refusal,
+          'refusal',
+          const FileRefusal(FileRefusalReason.tooMuchChatPdfText),
+        ),
+      ),
     );
   });
 
