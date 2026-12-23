@@ -10489,5 +10489,15 @@
   "tailscaleAlwaysNotConnected": "Ten serwer ma zawsze używać Tailscale, a Tailscale nie jest połączony.",
   "tailscaleAlwaysNotInBuild": "Ten serwer ma zawsze używać Tailscale, który nie jest dołączony do tej kompilacji.",
   "tailscaleAlwaysNoRoute": "Ten serwer ma zawsze używać Tailscale, ale Tailscale nie ma trasy do jego adresu.",
-  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale."
+  "tailscaleAlwaysNote": "Conduit łączy się z tym serwerem tylko przez Tailscale. Dopóki Tailscale nie jest połączony, nie łączy się wcale.",
+  "toolSignInNotSetUp": "Logowanie do tego narzędzia nie jest poprawnie skonfigurowane na serwerze. Zwróć się do administratora.",
+  "toolSignInMessageSentWithout": "{tool} wymaga zalogowania, więc wiadomość została wysłana bez tego narzędzia.",
+  "@toolSignInMessageSentWithout": {
+    "description": "Status line in an answer: Open WebUI could not reach this tool because the user isn't signed in to it, and answered without it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  }
 }

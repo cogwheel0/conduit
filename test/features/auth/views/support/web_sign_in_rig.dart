@@ -116,6 +116,9 @@ final class WebSignInRig {
   final storage = _MockStorage();
   final api = _MockApi();
 
+  /// The web view built last: what the page asked of it.
+  PlatformInAppWebViewWidgetCreationParams? lastWebView;
+
   /// How many web views were built.
   int webViewsBuilt = 0;
 
@@ -202,6 +205,7 @@ final class _FakeWebViews extends InAppWebViewPlatform {
     PlatformInAppWebViewWidgetCreationParams params,
   ) {
     rig.webViewsBuilt++;
+    rig.lastWebView = params;
     rig.markWhenBuilt.add(rig.markOnDisk);
     return _WebView(params);
   }
