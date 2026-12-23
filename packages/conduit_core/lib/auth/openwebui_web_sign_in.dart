@@ -378,6 +378,11 @@ enum OpenWebUiWebSignInFailure {
   /// The sign-in proxy in front of the server turned the request away: the
   /// account keeps no session for it, or one that has run out.
   proxySignInRequired,
+
+  /// The same, while an earlier sign-out is unfinished on this device: what
+  /// it left could not be cleared now either, and no proxy cookie is sent
+  /// until it is. Signing in at the proxy would not help.
+  signOutUnfinished,
 }
 
 final class OpenWebUiWebSignInException implements Exception {

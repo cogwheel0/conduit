@@ -33,6 +33,9 @@ final class FakeSignInProxy implements HttpClientAdapter {
   /// `/api/config` reaches the server whatever the session.
   var letsConfigThrough = false;
 
+  /// Lets every request through: no proxy in front of the server at all.
+  var open = false;
+
   /// Each request the proxy turned away, as `METHOD /path`.
   final turnedAway = <String>[];
 
@@ -43,7 +46,8 @@ final class FakeSignInProxy implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     final sent = '${options.headers['Cookie'] ?? ''}'.split('; ');
-    if ((letsConfigThrough && options.uri.path == '/api/config') ||
+    if (open ||
+        (letsConfigThrough && options.uri.path == '/api/config') ||
         (answers == null && sent.contains('$cookie=$live'))) {
       return server.fetch(options, requestStream, cancelFuture);
     }

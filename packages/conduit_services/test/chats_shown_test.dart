@@ -40,6 +40,7 @@ void main() {
       ],
     );
     final chats = ChatsService(container);
+    final channels = ChannelsService(container);
     final pipe = StreamChannelController<String>(sync: true);
     session = RpcSession(
       sessionId: 'w1',
@@ -51,7 +52,7 @@ void main() {
         requestStop: (_) => fail('nothing here should stop the daemon'),
       ),
       events: EventBus(),
-      services: () => CoreServices(chats: chats),
+      services: () => CoreServices(chats: chats, channels: channels),
     );
     unawaited(session.listen());
     client = json_rpc.Peer(pipe.foreign);
@@ -96,5 +97,15 @@ void main() {
 
     await session.close();
     expect(container.read(shownChatsProvider), isEmpty);
+  });
+
+  test('the channel a window has in front goes with the window', () async {
+    await client.sendRequest(
+      ConduitMethods.channelsFocus,
+      const ChannelFocus(id: 'c1').toJson(),
+    );
+    expect(container.read(shownChannelsProvider).values, ['c1']);
+    await session.close();
+    expect(container.read(shownChannelsProvider), isEmpty);
   });
 }
