@@ -20,11 +20,17 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -119,18 +125,27 @@ final class _RecordingSyncEngine extends SyncEngine {
   }
 }
 
+const _hermesConfig = HermesConfig(
+  enabled: true,
+  baseUrl: 'https://hermes.example.test',
+  apiKey: 'key',
+);
+
 /// Hermes, whose saved secrets are read once [hydration] completes: an edit
 /// for it waits until then, and is refused, since nothing sets it up.
 class _Hermes extends HermesConfigController {
-  _Hermes(this.hydration);
+  _Hermes(this.hydration, this.answers);
 
   final Future<void> hydration;
+  final bool answers;
 
   @override
-  HermesConfig build() => const HermesConfig();
+  HermesConfig build() => answers ? _hermesConfig : const HermesConfig();
 
   @override
   Future<void> waitForSecretsHydration() => hydration;
+
+  void connectTo(String id) => state = HermesConfig(connectionId: id);
 }
 
 class _Epoch extends Notifier<Object> {
@@ -143,7 +158,10 @@ class _Epoch extends Notifier<Object> {
 /// Shows a bubble for every user message in the transcript, as the chat page
 /// does, so resending an edit unmounts the bubble that started it.
 class _Transcript extends ConsumerWidget {
-  const _Transcript();
+  const _Transcript({this.reusesRows = false});
+
+  /// Whether a message of the same id in another chat takes over the row.
+  final bool reusesRows;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -153,7 +171,7 @@ class _Transcript extends ConsumerWidget {
       children: [
         for (final message in messages.where((m) => m.role == 'user'))
           UserMessageBubble(
-            key: ValueKey('$chatId/${message.id}'),
+            key: ValueKey(reusesRows ? message.id : '$chatId/${message.id}'),
             message: message,
             isUser: true,
             onDelete: () {},
@@ -166,7 +184,14 @@ class _Transcript extends ConsumerWidget {
 /// The chat `chat`, its question edited and saved, while the send still waits
 /// for [hydration].
 class _Edited {
-  _Edited(this.tester);
+  _Edited(this.tester, {this.answers = false, this.libreChat = false});
+
+  /// Whether a LibreChat account is in charge, its session [session].
+  final bool libreChat;
+  final session = NotifierProvider<_Epoch, Object>(_Epoch.new);
+
+  /// Whether Hermes is set up once [hydration] completes, instead of refusing.
+  final bool answers;
 
   final WidgetTester tester;
   final hydration = Completer<void>();
@@ -175,19 +200,45 @@ class _Edited {
     overrides: [
       activeConversationProvider.overrideWith(_ActiveConversation.new),
       selectedModelProvider.overrideWithValue(hermesSyntheticModel()),
-      hermesConfigProvider.overrideWith(() => _Hermes(hydration.future)),
-      hermesApiServiceProvider.overrideWithValue(null),
+      hermesConfigProvider.overrideWith(() => _Hermes(hydration.future, answers)),
+      hermesApiServiceProvider.overrideWithValue(
+        answers ? HermesApiService(config: _hermesConfig) : null,
+      ),
       openWebUiAuthSessionEpochProvider.overrideWith(
         (ref) => ref.watch(epoch),
       ),
       reviewerModeProvider.overrideWithValue(false),
       apiServiceProvider.overrideWithValue(null),
       socketServiceProvider.overrideWithValue(null),
+      if (libreChat) ...[
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        activeLibreChatAccountProvider.overrideWithValue(null),
+        libreChatSessionHandleProvider.overrideWith((ref) {
+          ref.watch(session);
+          final handle = LibreChatSessionHandle(
+            session: const LibreChatSession(
+              accessToken: 'synthetic-access',
+              user: LibreChatUser(id: 'lc-user'),
+            ),
+            store: InMemoryLibreChatSessionStore(),
+            renew: (current) async => current,
+          );
+          ref.onDispose(handle.dispose);
+          return handle;
+        }),
+      ],
     ],
   );
 
-  static Future<_Edited> waiting(WidgetTester tester) async {
-    final edited = _Edited(tester);
+  static Future<_Edited> waiting(
+    WidgetTester tester, {
+    bool reusesRows = false,
+    bool answers = false,
+    bool libreChat = false,
+  }) async {
+    final edited = _Edited(tester, answers: answers, libreChat: libreChat);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: edited.container,
@@ -195,21 +246,39 @@ class _Edited {
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(body: _Transcript()),
+          home: Scaffold(body: _Transcript(reusesRows: reusesRows)),
         ),
       ),
     );
     await edited.open('chat');
+    await edited.edit();
+    await tester.enterText(find.byType(AdaptiveTextField), 'Edited');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    return edited;
+  }
+
+  /// Chooses Edit in the message's menu.
+  Future<void> edit() async {
     await tester
         .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
         .actions
         .first
         .onSelected();
     await tester.pump();
-    await tester.enterText(find.byType(AdaptiveTextField), 'Edited');
-    await tester.tap(find.text('Save'));
-    await tester.pump();
-    return edited;
+  }
+
+  Future<void> refuse() async {
+    hydration.complete();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+  }
+
+  Future<void> close() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump(const Duration(seconds: 10));
   }
 
   Future<void> open(String? id) async {
@@ -390,7 +459,6 @@ void main() {
           tester.element(find.byType(_Transcript)),
         )!;
         check(find.text(l10n.errorMessage).evaluate()).isNotEmpty();
-        check(container.read(unsentEditsProvider)).isEmpty();
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
         await tester.pump(const Duration(seconds: 10));
@@ -473,15 +541,126 @@ void main() {
       await edited.open(open == 'chat' ? null : 'chat');
       await edited.open('chat');
       await tester.pump();
-      // Shown once: what was typed stays while its bubble does.
-      check(edited.editor()).equals(open == 'chat' ? null : back);
-      check(edited.container.read(unsentEditsProvider)).isEmpty();
+      check(edited.editor()).equals(back);
 
       await tester.pumpWidget(const SizedBox.shrink());
       edited.container.dispose();
       await tester.pump(const Duration(seconds: 10));
     });
   }
+
+  testWidgets('a row a fork reuses shows the refused edit back in its chat '
+      'only', (tester) async {
+    final edited = await _Edited.waiting(tester, reusesRows: true);
+    await edited.open('fork');
+    await tester.pump();
+    check(edited.editor()).isNull();
+    await edited.refuse();
+    check(edited.editor()).isNull();
+
+    for (final (id, words) in [
+      ('chat', 'Edited'),
+      ('fork', null),
+      ('chat', 'Edited'),
+    ]) {
+      await edited.open(id);
+      await tester.pump();
+      check(because: id, edited.editor()).equals(words);
+    }
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider)).isEmpty();
+    await edited.close();
+  });
+
+  // As accepting the offer to switch to another gateway does.
+  testWidgets('an edit keeps its words when another Hermes connection is to '
+      'answer it', (tester) async {
+    final edited = await _Edited.waiting(tester);
+    (edited.container.read(hermesConfigProvider.notifier) as _Hermes)
+        .connectTo('other');
+    await tester.pump();
+    await edited.refuse();
+    check(edited.editor()).equals('Edited');
+    check(edited.container.read(unsentEditsProvider).single.refusal)
+        .isNotNull();
+    await edited.close();
+  });
+
+  testWidgets('what is typed in one chat does not show in its fork',
+      (tester) async {
+    final edited = await _Edited.waiting(tester, reusesRows: true);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await edited.edit();
+    await tester.enterText(find.byType(AdaptiveTextField), 'Half typed');
+    await edited.open('fork');
+    await tester.pump();
+    check(edited.editor()).isNull();
+    await edited.refuse();
+    await edited.close();
+  });
+
+  testWidgets('an edit refused in a LibreChat session is gone with it',
+      (tester) async {
+    final edited = await _Edited.waiting(tester, libreChat: true);
+    await edited.refuse();
+    check(edited.editor()).equals('Edited');
+    edited.container.read(edited.session.notifier).another();
+    await tester.pump();
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider)).isEmpty();
+    check(edited.editor()).isNull();
+    await edited.close();
+  });
+
+  testWidgets('an edit on its way is not saved again, and keeps its words',
+      (tester) async {
+    final edited = await _Edited.waiting(tester);
+    await tester.enterText(find.byType(AdaptiveTextField), 'Edited twice');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider).map((edit) => edit.words))
+        .deepEquals(['Edited']);
+
+    // Left and opened again, the message is edited from those words.
+    await edited.open(null);
+    await edited.open('chat');
+    await edited.edit();
+    check(edited.editor()).equals('Edited');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider)).length.equals(1);
+
+    await edited.refuse();
+    check(edited.editor()).equals('Edited');
+    // Refused, it can be saved again.
+    await tester.enterText(find.byType(AdaptiveTextField), 'Edited again');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider).map((edit) => edit.words))
+        .deepEquals(['Edited again']);
+    await tester.pump();
+    await edited.close();
+  });
+
+  testWidgets('a cancelled edit is not sent, and its end leaves a later '
+      'editor alone', (tester) async {
+    final edited = await _Edited.waiting(tester, answers: true);
+    var cut = false;
+    edited.container.listen(
+      chatMessagesProvider,
+      (_, messages) => cut |= messages.isEmpty,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await edited.edit();
+    await tester.enterText(find.byType(AdaptiveTextField), 'Later words');
+    await edited.refuse();
+    check(cut).isFalse();
+    check(edited.editor()).equals('Later words');
+    await edited.close();
+  });
 
   // Whatever refuses it: here, that no model is selected.
   testWidgets('an edit that is not sent keeps its editor open with its words',

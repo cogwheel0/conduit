@@ -1,6 +1,10 @@
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatSessionHandleProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show openWebUiAuthSessionEpochProvider;
+    show activeConversationProvider, openWebUiAuthSessionEpochProvider;
+import 'package:conduit_core/providers/backend_mode_providers.dart'
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// An edit of a message from its Save until the chat has it for good. Its
@@ -17,10 +21,27 @@ final class UnsentEdit {
 
   /// What refused it; null while its send still waits.
   Object? refusal;
+
+  /// The user was told of the refusal.
+  bool told = false;
+
+  /// The user gave it up: a send still waiting goes nowhere.
+  bool cancelled = false;
 }
 
-/// The edits that were not taken yet. A refused one waits here for its
-/// message to show, which opens it for editing with its words.
+/// The edit held for a message of the chat that is open, by the message's id,
+/// and what refused it. Null in any other chat, account or session.
+final unsentEditProvider = Provider.autoDispose
+    .family<({UnsentEdit edit, Object? refusal})?, String>((ref, messageId) {
+      if (ref.watch(unsentEditsProvider).isEmpty) return null;
+      ref.watch(activeConversationProvider);
+      final edit = ref.read(unsentEditsProvider.notifier)._heldFor(messageId);
+      return edit == null ? null : (edit: edit, refusal: edit.refusal);
+    });
+
+/// The edits that were not taken yet. A refused one stays until it is saved
+/// again or cancelled: its message shows it in its editor meanwhile, and the
+/// same message of a fork does not.
 final unsentEditsProvider = NotifierProvider<UnsentEdits, List<UnsentEdit>>(
   UnsentEdits.new,
 );
@@ -30,15 +51,24 @@ class UnsentEdits extends Notifier<List<UnsentEdit>> {
   List<UnsentEdit> build() {
     // Another session's words are nobody's here.
     ref.watch(openWebUiAuthSessionEpochProvider);
+    if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
+      ref.watch(libreChatSessionHandleProvider);
+    }
     return const [];
   }
 
-  /// [messageId]'s edit to [words] in the chat that is open, in place of an
-  /// earlier one.
-  UnsentEdit begin(String messageId, String words) {
-    end(messageId);
+  /// Holds [messageId]'s edit to [words] in the chat that is open, in place
+  /// of a refused one. Null while an earlier one is on its way: sent too, it
+  /// would find its message gone, and its words with it.
+  UnsentEdit? begin(String messageId, String words) {
+    final held = _heldFor(messageId);
+    if (held != null && held.refusal == null) return null;
     final edit = UnsentEdit._(messageId, words, captureChatSendOwner(ref));
-    state = [...state, edit];
+    state = [
+      for (final other in state)
+        if (other != held) other,
+      edit,
+    ];
     return edit;
   }
 
@@ -49,23 +79,22 @@ class UnsentEdits extends Notifier<List<UnsentEdit>> {
     state = [...state];
   }
 
-  /// The refused edit of [messageId] in the chat that is open.
-  UnsentEdit? refused(String messageId) => state
-      .where((edit) => edit.refusal != null && _isOf(edit, messageId))
-      .firstOrNull;
-
-  /// The chat has it, or its words are in the message's editor.
+  /// The chat has it.
   void done(UnsentEdit edit) => state = [...state]..remove(edit);
 
   /// The user gave up [messageId]'s edit in the chat that is open.
-  void end(String messageId) {
-    if (!state.any((edit) => _isOf(edit, messageId))) return;
-    state = [
-      for (final edit in state)
-        if (!_isOf(edit, messageId)) edit,
-    ];
+  void cancel(String messageId) {
+    final edit = _heldFor(messageId);
+    if (edit == null) return;
+    edit.cancelled = true;
+    done(edit);
   }
 
-  bool _isOf(UnsentEdit edit, String messageId) =>
-      edit.messageId == messageId && chatSendOwnerIsCurrent(ref, edit._owner);
+  UnsentEdit? _heldFor(String messageId) => state
+      .where(
+        (edit) =>
+            edit.messageId == messageId &&
+            chatSendChatIsOpen(ref, edit._owner),
+      )
+      .firstOrNull;
 }

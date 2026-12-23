@@ -633,8 +633,14 @@ void main() {
     open('full');
     final first = await turns.send(SendTurn(model: model, text: 'wren'));
     subscribeWindow(events, turns, 'full', <String>[first.chatId]);
-    await until(() => ended('full', first.assistantMessageId));
-    await until(() => turns.activeChatIds.isEmpty);
+    Future<void> answered(String messageId) => heard(
+      'full',
+      (envelope) =>
+          envelope.event == ConduitEvents.turnCompleted &&
+          envelope.payload['messageId'] == messageId,
+    );
+    await answered(first.assistantMessageId);
+    await turns.settled(first.chatId);
     final started = of('full', ConduitEvents.turnStarted).length;
     // Held: the chat stays open, and is read as its page shows it.
     final scope = await turns.holdScope(first.chatId);
@@ -665,10 +671,66 @@ void main() {
 
     await makeRoom();
     final taken = await turns.edit(edit);
-    await until(() => ended('full', taken.assistantMessageId));
+    await answered(taken.assistantMessageId);
     expect(
       scope.read(chatMessagesProvider).map((m) => m.content),
       <String>['rook', 'Answer to: rook'],
+    );
+  });
+
+  test('Stop ends an edit whose answer shows before the chat has taken it',
+      () async {
+    open('stopped-edit');
+    final first = await turns.send(SendTurn(model: model, text: 'wren'));
+    subscribeWindow(events, turns, 'stopped-edit', <String>[first.chatId]);
+    await heard(
+      'stopped-edit',
+      (envelope) => envelope.event == ConduitEvents.turnCompleted,
+    );
+    await turns.settled(first.chatId);
+    final scope = await turns.holdScope(first.chatId);
+    addTearDown(() => turns.releaseScope(first.chatId));
+    // The device's store is busy: the edit waits to be stored.
+    final database = runtime.container.read(directLocalDatabaseProvider);
+    final free = Completer<void>();
+    final held = Completer<void>();
+    final busy = database.transaction(() async {
+      held.complete();
+      await free.future;
+    });
+    addTearDown(() => free.isCompleted ? null : free.complete());
+    await held.future;
+    final shown = Completer<void>();
+    scope.listen(chatMessagesProvider, (_, messages) {
+      if (messages.any((m) => m.content == 'rook') && !shown.isCompleted) {
+        shown.complete();
+      }
+    });
+    final edit = turns.edit(
+      EditTurn(
+        chatId: first.chatId,
+        messageId: first.userMessageId,
+        text: 'rook',
+      ),
+    );
+    unawaited(edit.then((_) {}, onError: (Object _) {}));
+    await shown.future;
+    final stopping = turns.stop(first.chatId);
+    await pumpEventQueue();
+    free.complete();
+    await busy;
+    await stopping;
+    final accepted = await edit;
+    final end = await heard(
+      'stopped-edit',
+      (envelope) =>
+          envelope.event == ConduitEvents.turnCompleted &&
+          envelope.payload['messageId'] == accepted.assistantMessageId,
+    );
+    expect(TurnCompleted.fromJson(end.payload).text, isEmpty);
+    expect(
+      scope.read(chatMessagesProvider).map((m) => m.content),
+      <String>['rook', ''],
     );
   });
 

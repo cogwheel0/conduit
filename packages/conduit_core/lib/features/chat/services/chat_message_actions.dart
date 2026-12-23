@@ -345,6 +345,10 @@ Future<bool> resendEditedUserMessage(
 
   ChatSendPlaceholderHandle? pendingSend;
   List<ChatMessage>? cut;
+  // Who the transcript is cut for, and the store the send writes to, whichever
+  // account is in charge once it fails.
+  ChatSendOwner? cutFor;
+  ChatDatabaseRepository? stores;
   try {
     final active = ref.read(activeConversationProvider) as Conversation?;
     if (isNativeHermesConversation(active)) {
@@ -392,6 +396,8 @@ Future<bool> resendEditedUserMessage(
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);
     cut = ref.read(chatMessagesProvider) as List<ChatMessage>;
+    cutFor = captureChatSendOwner(ref);
+    stores = _chatStoresOrNull(ref);
     final toolIds = ref.read(selectedToolIdsProvider) as List<String>;
     await durableSend(
       ref,
@@ -408,13 +414,18 @@ Future<bool> resendEditedUserMessage(
       mayBeHeld: false,
     );
     requireEditTaken(ref, cut);
+    // Open WebUI's own send ends in its answer's error and does not throw.
+    final failure = told ? null : pendingSend?.failure;
+    if (failure != null && await _isUnstored(stores, openChat, pendingSend!)) {
+      Error.throwWithStackTrace(failure, StackTrace.current);
+    }
     taken();
     return true;
   } catch (error) {
     if (closed()) rethrow;
     final sent = pendingSend;
     final refused =
-        !told && (sent == null || await _isUnstored(ref, openChat, sent));
+        !told && (sent == null || await _isUnstored(stores, openChat, sent));
     if (closed()) rethrow;
     if (!refused) {
       recoverFailedChatSend(ref, error, sent);
@@ -425,52 +436,70 @@ Future<bool> resendEditedUserMessage(
     // and what followed it are shown again.
     discardUncommittedChatSend(ref, sent);
     final current = ref.read(activeConversationProvider) as Conversation?;
+    final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
     if (cut != null &&
+        cutFor != null &&
+        chatSendAccountIsCurrent(ref, cutFor) &&
         (isSameStoredConversation(openChat, current) ||
             isActiveConversationInPlaceRemap(ref, openChat?.id, current?.id)) &&
-        _sameMessageIds(
-          ref.read(chatMessagesProvider) as List<ChatMessage>,
-          cut,
-        )) {
+        _sameMessageIds(page, cut)) {
       (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
-          .setMessages(messages);
+          .setMessages([
+            // One changed since is newer than what was cut.
+            for (final (index, message) in page.indexed)
+              _sameButMetadata(message, cut[index]) ? messages[index] : message,
+            ...messages.sublist(cut.length),
+          ]);
     }
     rethrow;
   }
 }
 
-/// Whether the store that keeps [chat] on this device has no copy of the
-/// question [sent] put on the page. False for a chat it keeps no copy of, and
-/// when the store cannot say.
+/// The stores chats are kept in now, or null while they cannot be opened:
+/// what the send does without them is the send's to say.
+ChatDatabaseRepository? _chatStoresOrNull(dynamic ref) {
+  try {
+    return ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Whether the store of [stores] that keeps [chat] has no copy of the question
+/// [sent] put on the page, or cannot say: words sent twice can be taken back,
+/// lost ones cannot. False for a chat the device keeps no copy of.
 Future<bool> _isUnstored(
-  dynamic ref,
+  ChatDatabaseRepository? stores,
   Conversation? chat,
   ChatSendPlaceholderHandle sent,
 ) async {
   final questionId = sent.userMessageId;
-  if (chat == null || questionId == null || isTemporaryChat(chat.id)) {
-    return false;
-  }
+  if (chat == null || questionId == null) return false;
+  // A stored chat not on its server yet has a temporary one's id: only the
+  // store it was read from tells them apart.
   final storage =
       chatStorageKindOf(chat) ??
-      (conversationUsesOpenWebUiStorage(chat)
+      (!isTemporaryChat(chat.id) && conversationUsesOpenWebUiStorage(chat)
           ? ChatStorageKind.openWebUi
           : null);
   if (storage == null) return false;
+  if (stores == null) return true;
   try {
-    final repository =
-        ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
-    final keptIn = await repository.resolveCurrentChatIdForMessage(
-      repository.locationFor(storage),
+    final keptIn = await stores.resolveCurrentChatIdForMessage(
+      stores.locationFor(storage),
       recordedChatId: chat.id,
       messageId: questionId,
       expectedRole: 'user',
     );
     return keptIn == null;
   } catch (_) {
-    return false;
+    return true;
   }
 }
+
+/// The send itself links the message it answers to its question.
+bool _sameButMetadata(ChatMessage left, ChatMessage right) =>
+    left.copyWith(metadata: null) == right.copyWith(metadata: null);
 
 bool _sameMessageIds(List<ChatMessage> left, List<ChatMessage> right) {
   if (left.length != right.length) return false;

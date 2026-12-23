@@ -116,6 +116,10 @@ final class ChatSendPlaceholderHandle {
     _ownerConversationId = ownerConversationId;
   }
 
+  /// What failed the send, also one that ends in its answer's error rather
+  /// than throwing it, whichever chat is open by then.
+  Object? failure;
+
   void _followOpenWebUiRemap(
     ActiveConversationInPlaceRemap? remap,
     Conversation? active,
@@ -199,6 +203,7 @@ void recoverFailedChatSend(
   Object error,
   ChatSendPlaceholderHandle? handle,
 ) {
+  handle?.failure ??= error;
   if (handle == null || !handle.ownsActiveChat(ref)) return;
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;

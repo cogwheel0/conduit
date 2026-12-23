@@ -3105,12 +3105,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (session == null || turn == null || turn.finished) {
       // A send whose answer comes through the address, not yet started:
       // dropped now, not once the server answers (with no socket, only
-      // when the whole reply is written).
+      // when the whole reply is written). An edit too: its answer may show
+      // before the chat has taken it.
       final pending = session?.pending;
       if (session != null &&
           pending != null &&
           !pending.started.isCompleted &&
-          (pending.continues || _answersThroughAddress(session))) {
+          (pending.continues ||
+              pending.startsOnceTaken ||
+              _answersThroughAddress(session))) {
         await _dropSend(session, pending);
         return;
       }
