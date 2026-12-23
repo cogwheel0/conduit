@@ -93,6 +93,51 @@ void main() {
       container.read(channelsListProvider).value!.single.unreadCount,
     ).equals(0);
   });
+
+  test('an edit changes a channel\'s row and the open channel, and nothing the '
+      'server\'s answer to it leaves out', () async {
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWithValue(null),
+        channelsListProvider.overrideWith(_Listed.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    final listed = (await container.read(channelsListProvider.future)).single;
+    // Its maker, who may only read it.
+    final open = listed.copyWith(
+      userId: 'me',
+      writeAccess: false,
+      isManager: true,
+      userCount: 4,
+    );
+    container.read(activeChannelProvider.notifier).set(open);
+
+    // routers/channels.py, update_channel_by_id: the stored row alone.
+    container
+        .read(channelsListProvider.notifier)
+        .applyEditResponse(
+          Channel.fromJson({
+            'id': listed.id,
+            'name': 'tide-tables',
+            'description': 'Highs and lows',
+            'user_id': 'me',
+            'is_private': true,
+            'updated_at': 9,
+          }),
+        );
+
+    Channel edited(Channel channel) => channel.copyWith(
+      name: 'tide-tables',
+      description: 'Highs and lows',
+      isPrivate: true,
+      updatedAt: 9,
+    );
+    check(
+      container.read(channelsListProvider).value!.single,
+    ).equals(edited(listed));
+    check(container.read(activeChannelProvider)).equals(edited(open));
+  });
 }
 
 class _Listed extends ChannelsList {

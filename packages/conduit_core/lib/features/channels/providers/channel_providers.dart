@@ -132,6 +132,23 @@ class ChannelsList extends _$ChannelsList {
     state = AsyncValue.data(next);
   }
 
+  /// Applies the server's answer to an edit to the channel's row and to the
+  /// open channel.
+  void applyEditResponse(Channel response) {
+    for (final channel in state.value ?? const <Channel>[]) {
+      if (channel.id == response.id) {
+        updateChannel(channel.withEditResponse(response));
+        break;
+      }
+    }
+    final active = ref.read(activeChannelProvider);
+    if (active?.id == response.id) {
+      ref
+          .read(activeChannelProvider.notifier)
+          .set(active!.withEditResponse(response));
+    }
+  }
+
   /// Sets whether [channelId] notifies the signed-in user for every message
   /// or for mentions only, and applies the value the server stored to the
   /// list and to the open channel. Mirrors Open WebUI's ChannelMenu.svelte.

@@ -38,7 +38,10 @@ sealed class Channel with _$Channel {
     // Response-only fields
     // (from ChannelResponse / ChannelFullResponse).
     @Default(false) @JsonKey(name: 'is_manager') bool isManager,
-    @Default(false) @JsonKey(name: 'write_access') bool writeAccess,
+
+    /// Whether the signed-in user may post here. Null when the answer does
+    /// not say, as in the channel list and the answer to an edit.
+    @JsonKey(name: 'write_access') bool? writeAccess,
     @JsonKey(name: 'user_count') int? userCount,
 
     @JsonKey(name: 'last_read_at') int? lastReadAt,
@@ -60,6 +63,16 @@ sealed class Channel with _$Channel {
 
   factory Channel.fromJson(Map<String, dynamic> json) =>
       _$ChannelFromJson(json);
+
+  /// Applies the server's answer to an edit. It is the stored row alone, so
+  /// only what an edit changes is taken from it: what the user may do here,
+  /// the members and the unread count stay.
+  Channel withEditResponse(Channel response) => copyWith(
+    name: response.name,
+    description: response.description,
+    isPrivate: response.isPrivate,
+    updatedAt: response.updatedAt ?? updatedAt,
+  );
 
   /// Whether this is a direct-message channel.
   bool get isDm => type == 'dm';

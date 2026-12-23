@@ -365,6 +365,31 @@ void main() {
     expect(expand, findsOneWidget);
   });
 
+  testWidgets('a thread, like its channel, shows that it is read-only where the '
+      'user may only read', (tester) async {
+    await _pump(
+      tester,
+      channel: Future.value({
+        'id': 'dm-1',
+        'name': 'harbour',
+        'write_access': false,
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(_notice, findsOneWidget);
+    expect(find.byType(ModernChatInput), findsNothing);
+
+    await tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+        .actions
+        .singleWhere((action) => action.label == 'Thread')
+        .onSelected();
+    await tester.pumpAndSettle();
+    final thread = find.byType(ThreadPanel);
+    expect(find.descendant(of: thread, matching: _notice), findsOneWidget);
+    expect(find.byType(ModernChatInput), findsNothing);
+  });
+
   testWidgets('a reply taken while another thread shows leaves its own thread, '
       'and only what was typed behind it stays there', (tester) async {
     ChannelMessage parent(String id) =>

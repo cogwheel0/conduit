@@ -32,6 +32,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
 import 'channel_app_content.dart';
+import 'channel_composer.dart';
 import 'channel_message_content.dart';
 import 'channel_message_reactions.dart';
 
@@ -170,6 +171,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
     final threadAsync = ref.watch(
       threadMessagesProvider(widget.channelId, widget.parentMessage.id),
     );
+    final accepts = channelAcceptsPostsHere(ref.watch, widget.channelId);
     // Private app replies in this thread, as Open WebUI's thread view keeps
     // them apart from the channel's.
     final appRepliesProvider = channelAppRepliesProvider(
@@ -276,27 +278,33 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
                           left: false,
                           right: false,
                           minimum: const EdgeInsets.only(bottom: Spacing.sm),
-                          child: ProviderScope(
-                            overrides: [
-                              composerDraftContextProvider.overrideWithValue(
-                                ephemeralComposerDraftContext(
-                                  scope: 'thread:${widget.channelId}',
-                                  chatId: widget.parentMessage.id,
-                                  session: (
-                                    ref.watch(apiServiceProvider),
-                                    ref.watch(openWebUiAuthSessionEpochProvider),
+                          child: accepts == false
+                              ? const ChannelReadOnlyNotice()
+                              : ProviderScope(
+                                  overrides: [
+                                    composerDraftContextProvider
+                                        .overrideWithValue(
+                                          ephemeralComposerDraftContext(
+                                            scope: 'thread:${widget.channelId}',
+                                            chatId: widget.parentMessage.id,
+                                            session: (
+                                              ref.watch(apiServiceProvider),
+                                              ref.watch(
+                                                openWebUiAuthSessionEpochProvider,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                  ],
+                                  child: ModernChatInput(
+                                    onSendMessage: _sendReply,
+                                    onPostDraft: _sendReply,
+                                    placeholder: l10n.replyInputPlaceholder,
+                                    overflowButtonBuilder:
+                                        widget.overflowButtonBuilder,
+                                    bottomPadding: 0,
                                   ),
                                 ),
-                              ),
-                            ],
-                            child: ModernChatInput(
-                              onSendMessage: _sendReply,
-                              onPostDraft: _sendReply,
-                              placeholder: l10n.replyInputPlaceholder,
-                              overflowButtonBuilder: widget.overflowButtonBuilder,
-                              bottomPadding: 0,
-                            ),
-                          ),
                         ),
                       ),
                     ),
