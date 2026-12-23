@@ -23,7 +23,6 @@ class ToolsList extends _$ToolsList {
     // This build's own Ref: [ref] reads the provider's current one, so after
     // an await only this one tells whether Riverpod retired the build.
     final buildRef = ref;
-    bool current() => buildRef.mounted;
     final isAuthenticated = ref.watch(isAuthenticatedProvider2);
     if (!isAuthenticated) {
       return const <Tool>[];
@@ -41,20 +40,19 @@ class ToolsList extends _$ToolsList {
     if (toolsService != null && cacheOwnership == null) {
       return const <Tool>[];
     }
-    final cacheRead = _loads.sinceNow(current: current);
-    final cached = await storage.getLocalTools();
     // A retired build runs on, but reads, publishes and saves nothing more:
     // the build that replaced it does.
+    bool current() =>
+        buildRef.mounted &&
+        (cacheOwnership == null ||
+            openWebUiCacheOwnershipIsCurrent(ref, cacheOwnership));
+    final start = _loads.sinceNow(current: current);
+    final cached = _withoutDeleted(await storage.getLocalTools(), start);
     if (!current()) return const <Tool>[];
-    if (cacheOwnership != null &&
-        !openWebUiCacheOwnershipIsCurrent(ref, cacheOwnership)) {
-      return const <Tool>[];
-    }
+    // What the server listed meanwhile is newer than what the device kept.
+    if (start.isAnswered) return state.value ?? cached;
     if (cached.isNotEmpty) {
-      // A read of the server that started while the cache was read is newer
-      // than what the cache holds, once it has a result.
-      if (cacheRead.isSuperseded) return state.value ?? cached;
-      if (cacheRead.isNewest) _scheduleWarmRefresh(toolsService);
+      if (start.isNewest) _scheduleWarmRefresh(toolsService);
       return cached;
     }
 
@@ -65,10 +63,12 @@ class ToolsList extends _$ToolsList {
     final load = _loads.start(current: current);
     final result = await AsyncValue.guard(() => _read(toolsService, load));
     load.finish();
-    // A later read may still list them.
-    if (result.hasError) await _loads.settled();
-    if (load.isSuperseded) return state.value ?? const <Tool>[];
-    return result.requireValue ?? const <Tool>[];
+    if (result.hasError && !await start.answered()) {
+      Error.throwWithStackTrace(result.error!, result.stackTrace!);
+    }
+    return start.isAnswered && current()
+        ? state.value ?? const <Tool>[]
+        : const <Tool>[];
   }
 
   /// Goes by results: a read that has one is not dropped for a later one that
@@ -77,10 +77,14 @@ class ToolsList extends _$ToolsList {
 
   /// Reads the list again. A read already under way is not joined: it may
   /// have asked before the server's list changed. The list that is there, or
-  /// on its way, stays when it can't be read.
-  Future<void> refresh() async {
+  /// on its way, stays when it can't be read. Completes once a list that was
+  /// read is on the device, for the next start without a connection. Answers
+  /// whether one was read: the list then holds it, or a later one.
+  Future<bool> refresh() async {
     try {
-      await readFromServer();
+      if (await readFromServer() == null) return false;
+      await _loads.written;
+      return true;
     } catch (error, stackTrace) {
       DebugLogger.error(
         'refresh-failed',
@@ -88,6 +92,7 @@ class ToolsList extends _$ToolsList {
         error: error,
         stackTrace: stackTrace,
       );
+      return false;
     }
   }
 
@@ -95,7 +100,7 @@ class ToolsList extends _$ToolsList {
   /// this read's own list, or its own failure, whatever other reads do. Null
   /// when the account changed meanwhile.
   Future<List<Tool>?> readFromServer() async {
-    final load = _loads.start();
+    final load = _loads.start(current: _sameAccount());
     try {
       if (!ref.read(isAuthenticatedProvider2)) {
         state = const AsyncData<List<Tool>>(<Tool>[]);
@@ -106,6 +111,54 @@ class ToolsList extends _$ToolsList {
     } finally {
       load.finish();
     }
+  }
+
+  /// The tools deleted on the server, each with where the reads stood then.
+  final _deleted = <String, ListLoad>{};
+
+  /// Takes tool [id], which the server just deleted, out of the list and off
+  /// the device, also when the list can't be read again. A read that began
+  /// before may still list it, and gives it up too.
+  Future<void> removeDeleted(String id) async {
+    final deletion = _deleted[id] = _loads.sinceNow(current: _sameAccount());
+    final tools = state.value;
+    if (tools != null && tools.any((tool) => tool.id == id)) {
+      state = AsyncData<List<Tool>>(_withoutDeleted(tools, deletion));
+    }
+    final storage = ref.read(optimizedStorageServiceProvider);
+    _save(deletion, () async {
+      final kept = await storage.getLocalTools();
+      if (!kept.any((tool) => tool.id == id) || !deletion.isCurrent) return;
+      await storage.saveLocalTools(_withoutDeleted(kept, deletion));
+    });
+    await _loads.written;
+  }
+
+  /// [tools], as [load] read them, without those deleted since it began.
+  List<Tool> _withoutDeleted(List<Tool> tools, ListLoad load) {
+    bool gone(Tool tool) {
+      final deletion = _deleted[tool.id];
+      return deletion != null &&
+          deletion.isCurrent &&
+          !load.isAfter(deletion);
+    }
+
+    return tools.any(gone)
+        ? [
+            for (final tool in tools)
+              if (!gone(tool)) tool,
+          ]
+        : tools;
+  }
+
+  /// Whether the account signed in now still is, asked later.
+  bool Function() _sameAccount() {
+    final toolsService = ref.read(toolsServiceProvider);
+    final ownership = toolsService == null
+        ? null
+        : _captureOwnership(toolsService);
+    return () =>
+        ownership != null && openWebUiCacheOwnershipIsCurrent(ref, ownership);
   }
 
   void _scheduleWarmRefresh(ToolsService? service) {
@@ -119,32 +172,33 @@ class ToolsList extends _$ToolsList {
   }
 
   /// Reads the list, and shows and keeps it unless a later read has one.
+  /// Null when the account changed meanwhile.
   Future<List<Tool>?> _read(ToolsService service, ListLoad load) async {
-    final ownership = _captureOwnership(service);
-    if (ownership == null) return null;
+    if (!load.isCurrent) return null;
     final tools = await service.getTools();
-    if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return null;
-    if (load.isSuperseded) return tools;
+    if (!load.isCurrent) return null;
+    if (!load.isSuperseded) _publish(tools, load);
+    return tools;
+  }
+
+  void _publish(List<Tool> read, ListLoad load) {
+    final tools = _withoutDeleted(read, load);
     load.gotResult();
     state = AsyncData<List<Tool>>(tools);
     final storage = ref.read(optimizedStorageServiceProvider);
-    unawaited(
-      load
-          .write(() async {
-            if (!openWebUiCacheOwnershipIsCurrent(ref, ownership)) return;
-            await storage.saveLocalTools(tools);
-          }, unlessSuperseded: true)
-          .onError((error, stackTrace) {
-            DebugLogger.error(
-              'save-failed',
-              scope: 'tools',
-              error: error,
-              stackTrace: stackTrace,
-            );
-          }),
-    );
-    return tools;
+    _save(load, () => storage.saveLocalTools(tools));
   }
+
+  void _save(ListLoad load, Future<void> Function() save) => unawaited(
+    load.write(save, unlessSuperseded: true).onError((error, stackTrace) {
+      DebugLogger.error(
+        'save-failed',
+        scope: 'tools',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }),
+  );
 
   OpenWebUiCacheOwnershipSnapshot? _captureOwnership(ToolsService service) {
     return captureOpenWebUiCacheOwnership(
