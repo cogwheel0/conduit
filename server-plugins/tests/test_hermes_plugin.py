@@ -1160,6 +1160,25 @@ def test_an_answer_stops_a_push_that_is_still_going_round_the_devices(env, later
     assert later.pending == {}
 
 
+def test_a_watch_that_ends_while_a_push_is_sent_again_stops_it_before_the_next_device(env, later):
+    devices = [Device(name, events=["waiting"]) for name in ("one", "two")]
+    for device in devices:
+        env.subscribe(device)
+    env.relay.status = 503
+    assert env.op({"op": "watch", "session_id": "api-1", "ttl": 3600})["ok"]
+    _ask(env, platform="api_server", session="api-1")
+    later.run_due(env)
+    env.relay.requests.clear()
+    # A voice call begins while the first of them is being sent to.
+    for device in devices:
+        env.relay.meanwhile[device.endpoint] = lambda: env.op({"op": "unwatch", "session_id": "api-1"})
+    later.run_due(env)
+    assert len(env.relay.requests) == 1
+    later.run_out(env)
+    assert len(env.relay.requests) == 1
+    assert env.hooks._prompts == {}
+
+
 def test_tries_end_with_the_watch_but_not_because_it_cannot_be_read(env, later, unreadable):
     device = Device("wants", events=["waiting"])
     env.subscribe(device)
@@ -1327,8 +1346,8 @@ def test_pending_prompts_and_their_timers_stay_bounded_under_a_burst(env, later,
 
 
 def test_waiting_pushes_never_take_a_replys_place(env, later, monkeypatch):
-    # Waiting pushes queue on their own small lane: a full one drops a waiting
-    # push, and a reply still goes out.
+    # Waiting pushes queue on their own small lane: with that full, a reply
+    # still goes out.
     lane = env.hooks.Dispatcher(workers=0, maxsize=2)
     monkeypatch.setattr(env.hooks, "waiting_dispatcher", lane)
     device = Device("wants", events=["reply", "waiting"])
@@ -1490,7 +1509,7 @@ def test_prompts_in_chats_not_known_to_be_watched_hold_few_places(env, later, un
 
 
 def test_prompts_nobody_watched_never_take_a_place_on_the_waiting_lane(env, later, monkeypatch):
-    # The lane's one worker is busy: a full queue would drop a prompt that
+    # The lane's one worker is busy: a full queue would hold up a prompt that
     # comes due next.
     lane = env.hooks.Dispatcher(workers=0, maxsize=8)
     monkeypatch.setattr(env.hooks, "waiting_dispatcher", lane)
@@ -2332,7 +2351,7 @@ def test_a_prompt_that_comes_due_after_the_unwatch_pushes_nothing(env, later):
 
 
 def test_a_prompt_due_before_the_unwatch_still_pushes_from_a_busy_lane(env, later, monkeypatch):
-    # Decided as it came due, and carried through the lane: only an answer still drops it.
+    # A first push is decided as its prompt comes due: a later unwatch doesn't take it back.
     held = _HeldDispatcher()
     monkeypatch.setattr(env.hooks, "waiting_dispatcher", held)
     device = Device("wants", events=["waiting"])

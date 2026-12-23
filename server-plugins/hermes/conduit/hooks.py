@@ -25,18 +25,18 @@ still open after ``WAITING_GRACE_SECONDS`` pushes ``waiting`` to the devices
 that asked for that kind, with the chat's title and none of the prompt's text.
 
 Whether a reply pushes is decided against the watches read once as its turn ends, and a prompt's
-against those read as it comes due; the send threads only walk the lineage against that set. So an
-``unwatch`` (a voice call, whose replies are heard) or a ``watch`` landing while a push waits for a
-send thread doesn't change it. What can't be decided yet is looked at again until one deadline, and
-then dropped: a reply only while ``state.db`` can't be read, never for a watch that comes after its
-turn; a prompt while no watch covers it, since it stays true for as long as it is open.
+first push against those read as it comes due. So an ``unwatch`` (a voice call, whose replies are
+heard) or a ``watch`` landing while that push waits for a send thread doesn't change it. What can't
+be decided yet is looked at again until one deadline, and then dropped: a reply only while
+``state.db`` can't be read, never for a watch that comes after its turn; a prompt while no watch
+covers it, since it stays true for as long as it is open.
 
 Sending happens on daemon threads behind bounded queues, so a slow relay never holds up a turn and
 nothing here can raise into Hermes. A reply is sent once. A prompt is worth more, since the run stands
 still until it is answered: it is kept until it settles or every device that wants it has accepted its
 push, and a push that failed in passing is sent again, with the same dedup key, for up to
-``PROMPT_NEWS_SECONDS`` after the prompt opened. Each new try asks again whether the chat is watched
-and the device wants the kind.
+``PROMPT_NEWS_SECONDS`` after the prompt opened. Each new try asks again which devices still want
+the kind and, before each of them, whether the chat is still watched.
 """
 
 from __future__ import annotations
@@ -576,8 +576,11 @@ def _send_waiting(request_id: str, session_id: str, again: Optional[Dict[str, _A
     left = {} if again is None else {sid: wait for sid, wait in again.items() if wait.at > now}
     title = session_title(prompt.home, session_id)
     push = sender.waiting_payload(session_id, request_id, title, prompt.opened_at)
-    answers = sender.attempt(
-        prompt.home, push, only=due, now=time.time(), still=lambda: _is_news(request_id, prompt))
+
+    def still() -> bool:
+        return _is_news(request_id, prompt) and (again is None or not _watch_ended(prompt))
+
+    answers = sender.attempt(prompt.home, push, only=due, now=time.time(), still=still)
     now, given_up = time.monotonic(), 0
     for answer in answers:
         if answer.again is None:
