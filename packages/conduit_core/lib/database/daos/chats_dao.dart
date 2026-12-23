@@ -21,7 +21,9 @@ import '../mappers/chat_blob_mapper.dart';
 import '../mappers/conversation_assembler.dart';
 import '../tables/chats.dart';
 import '../tables/messages.dart';
+import 'chat_envelope_changes.dart';
 import 'chats_dao_bulk_scope.dart';
+import 'folders_dao.dart';
 import 'outbox_dao.dart';
 import 'server_chat_bulk_scope.dart';
 
@@ -177,7 +179,8 @@ typedef AllReadBoundary = ({
 });
 
 @DriftAccessor(tables: [Chats, Messages])
-class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
+class ChatsDao extends DatabaseAccessor<AppDatabase>
+    with _$ChatsDaoMixin, ChatEnvelopeChanges {
   ChatsDao(super.db);
 
   final _taskEventVersions = <String, int>{};
@@ -238,25 +241,6 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     noteEnvelopeChanged(chatId);
   }
 
-  int _envelopeClock = 0;
-  final _envelopeChangedAt = <String, int>{};
-
-  /// Advances whenever this device changes a chat's envelope
-  /// ([updateEnvelope], [updateEnvelopeWithOutbox], [noteEnvelopeChanged]) or
-  /// a push of it lands ([notePushLanded]). A reader of the server's pins and
-  /// archives takes it before its first request, and writes nothing over a
-  /// chat [envelopeChangedSince] then: what it read may predate that change.
-  int get localEnvelopeClock => _envelopeClock;
-
-  /// This device changed chat [chatId]'s pin or archive on the server without
-  /// writing its row, as conduitd does.
-  void noteEnvelopeChanged(String chatId) {
-    _envelopeChangedAt[chatId] = ++_envelopeClock;
-  }
-
-  bool envelopeChangedSince(String chatId, int since) =>
-      (_envelopeChangedAt[chatId] ?? 0) > since;
-
   final _landedMessageDeletes = <String, Set<String>>{};
 
   /// The newest messages of chat [chatId] whose delete has landed on the
@@ -294,14 +278,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _localTurnVersions[chatId] = localTurnVersion(chatId) + 1;
   }
 
-  int _observationClock = 0;
   final _latestShareLinks = <String, ({int at, String? link})>{};
-
-  /// Starts a read of a chat on the server, and says when, for
-  /// [mergeServerChat] to order it by. Open WebUI keeps the chat's date when
-  /// its share link or folder changes, so nothing in the copies tells which
-  /// is newer.
-  int beginServerRead() => ++_observationClock;
 
   /// The link to store for chat [chatId] from a copy read at [readAt] with
   /// [read] in it: the latest one known, whether this device wrote it or a
@@ -325,22 +302,24 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     _latestShareLinks[chatId] = (at: readAt, link: link);
   }
 
-  final _foldersSetHere = <String, ({int at, String? folderId})>{};
-
-  /// This device put chat [chatId] in [folderId] on the server, by moving it
-  /// or by deleting its folder (null): a copy read before says nothing of
-  /// the chat's folder. Called in the chat's lock, once the server took it.
-  void noteFolderSetHere(String chatId, String? folderId) =>
-      _foldersSetHere[chatId] = (at: ++_observationClock, folderId: folderId);
-
-  /// [server], read at [readAt], in the folder to store: its own, or, when it
-  /// was read before this device last set it or does not say when, the one
-  /// stored.
-  Future<ChatRows> _inFolderKept(ChatRows server, int? readAt) async {
-    final set = _foldersSetHere[server.chat.id];
-    if (set == null || (readAt != null && readAt >= set.at)) return server;
-    final stored = await getChat(server.chat.id);
-    return server.inFolder(stored == null ? set.folderId : stored.folderId);
+  /// [server], read at [readAt], with the pin, archive and folder to store:
+  /// its own, or, for each this device last set after that, [stored]'s. A
+  /// folder set here also stays when [readAt] is not known, and is never one
+  /// deleted here.
+  ChatRows _envelopeKept(ChatRows server, int? readAt, ChatRow? stored) {
+    final ChatRowData(:id, :pinned, :archived, :folderId) = server.chat;
+    final set = folderSetAfterRead(id, readAt);
+    return server.withEnvelope(
+      pinned: stored != null && pinnedAfterRead(id, readAt)
+          ? stored.pinned
+          : pinned,
+      archived: stored != null && archivedAfterRead(id, readAt)
+          ? stored.archived
+          : archived,
+      folderId: stored != null && set != null
+          ? stored.folderId
+          : _foldersDao.folderToStore(set == null ? folderId : set.folderId),
+    );
   }
 
   int _titleClock = 0;
@@ -522,6 +501,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       final folder =
           folderId.present &&
           !edits.folder &&
+          _foldersDao.folderToStore(folderId.value) == folderId.value &&
           folderId.value != existing.folderId;
       final owner = ownerId != null && existing.userId == null;
       if (!pin && !archive && !folder && !owner) return false;
@@ -759,8 +739,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   /// draft ([_settleDroppedTurns]), so nothing waits behind a request no row
   /// shows.
   ///
-  /// [readAt] is what [beginServerRead] gave before [server] was asked for;
-  /// without it, [shareId] is stored only for a chat whose link this device
+  /// [readAt] is what [beginServerRead] gave before [server] was asked for:
+  /// a chat deleted here since is not stored again, and a pin or archive made
+  /// here since stays. Without it, [shareId] is stored only for a chat whose link this device
   /// has not changed, and the copy's folder only for one whose
   /// folder it has not set.
   Future<ChatMergeWriteResult> mergeServerChat({
@@ -776,10 +757,18 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   }) async {
     String? link;
     final result = await transaction(() async {
+      final stored = await getChat(server.chat.id);
+      if (stored == null && deletedAfterRead(server.chat.id, readAt)) {
+        return const ChatMergeWriteResult(
+          outcome: MergeOutcome.noRemoteChange,
+          mustPush: false,
+          deletedHere: true,
+        );
+      }
       link = _latestShareLink(server.chat.id, readAt, shareId);
       final queued = await _queuedTurnWords(server.chat.id);
       final merged = await _mergeServerChatRows(
-        server: await _inFolderKept(server, readAt),
+        server: _envelopeKept(server, readAt, stored),
         shareId: link,
         userId: userId,
         meta: meta,
@@ -791,7 +780,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       await _settleDroppedTurns(server.chat.id, queued);
       return merged;
     });
-    if (!result.staleRead) _noteShareLinkRead(server.chat.id, readAt, link);
+    if (result.stored) _noteShareLinkRead(server.chat.id, readAt, link);
     return result;
   }
 
@@ -1829,6 +1818,9 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     bool activityOnlyIfPresent = false,
   }) {
     return transaction(() async {
+      if (folderId.present) {
+        folderId = Value(_foldersDao.folderToStore(folderId.value));
+      }
       final existing = await getChat(id);
       if (existing == null) {
         await into(chats).insert(
@@ -1901,10 +1893,14 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     Value<String?> shareId = const Value.absent(),
     bool keepTitleWrittenHere = false,
   }) async {
-    noteEnvelopeChanged(chatId);
+    noteEnvelopeChanged(
+      chatId,
+      pinned: pinned.present,
+      archived: archived.present,
+    );
     if (shareId.present) {
       _latestShareLinks[chatId] = (
-        at: ++_observationClock,
+        at: beginServerRead(),
         link: shareId.value,
       );
     }
@@ -2010,6 +2006,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   // Local mutations enqueue in the same transaction as their row writes.
   // Callers hold the chat lock. A DAO must never acquire it recursively.
   OutboxDao get _outboxDao => attachedDatabase.outboxDao;
+  FoldersDao get _foldersDao => attachedDatabase.foldersDao;
 
   /// Inserts or replaces a complete on-device chat without creating outbox
   /// work. This is the durable write seam for direct-provider conversations
@@ -2100,7 +2097,11 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     Value<int> updatedAt = const Value.absent(),
     required bool enqueue,
   }) {
-    noteEnvelopeChanged(chatId);
+    noteEnvelopeChanged(
+      chatId,
+      pinned: pinned.present,
+      archived: archived.present,
+    );
     return transaction(() async {
       final row = await getChat(chatId);
       if (row == null || row.deleted) return;
@@ -2816,7 +2817,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
   Future<int> clearServerWideShareLinks(String accountId) {
     // The latest known of each, so an older read landing after one that found
     // a link made elsewhere since does not undo it.
-    final at = ++_observationClock;
+    final at = beginServerRead();
     _latestShareLinks.updateAll((_, _) => (at: at, link: null));
     return customUpdate(
       'UPDATE chats SET share_id = NULL '
@@ -3946,6 +3947,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
 
   /// Row delete; FK cascades messages; one tx.
   Future<void> hardDelete(String chatId) {
+    noteEnvelopeChanged(chatId, deleted: true);
     return transaction(() async {
       await (delete(chats)..where((t) => t.id.equals(chatId))).go();
       await _deleteChatRemapMetadata(chatId);

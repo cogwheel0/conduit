@@ -60,6 +60,10 @@ Future<List<DirectConnectionProfile>> _directProfiles(
 /// `capabilities` is a free-form map on the server's side and gains keys
 /// without warning, so this reports the ones that are true rather than
 /// mapping them onto a fixed struct that would silently drop the rest.
+///
+/// A window says from these fields where a model runs, so what makes one
+/// this device's own (its connection, Apple's `apple_*` names) is told only
+/// of a model the app itself made: a server controls its models' metadata.
 ModelSummary Function(core.Model) _summarizer(
   ProviderContainer container, {
   List<DirectConnectionProfile>? profiles,
@@ -71,6 +75,7 @@ ModelSummary Function(core.Model) _summarizer(
       const <DirectConnectionProfile>[];
   return (model) {
     final binding = registry.ollamaForPicker(model, resolvedProfiles);
+    final apple = isAppleFoundationModel(model);
     return ModelSummary(
       id: model.id,
       name: model.name,
@@ -78,9 +83,11 @@ ModelSummary Function(core.Model) _summarizer(
       capabilities: <String>[
         for (final entry
             in (model.capabilities ?? const <String, dynamic>{}).entries)
-          if (entry.value == true) entry.key,
+          if (entry.value == true &&
+              (apple || !entry.key.startsWith('apple_')))
+            entry.key,
       ]..sort(),
-      connection: model.metadata?['direct'] == true
+      connection: isLocallyMintedDirectModel(model)
           ? (model.metadata?['directProfileName'] as String?)
           : null,
       ollama: binding == null
@@ -107,7 +114,7 @@ ModelSummary Function(core.Model) _summarizer(
 /// The models.dev logo the core picks for a direct model, by id; none
 /// for the server's own models, which have their own pictures.
 String? _logo(core.Model model) {
-  if (model.metadata?['direct'] != true) return null;
+  if (!isLocallyMintedDirectModel(model)) return null;
   final url = directModelLogoAvatarUrl(model);
   return url?.substring(kModelLogoUrlScheme.length);
 }

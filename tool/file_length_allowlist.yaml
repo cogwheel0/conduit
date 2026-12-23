@@ -53,7 +53,6 @@ files:
   desktop/crates/app/src/views/sidebar_model.rs: 3530
   desktop/crates/app/src/views/tasks/editor.rs: 2169
   desktop/crates/app/src/views/tasks/mod.rs: 1932
-  desktop/crates/app/src/views/terminal/console.rs: 1608
   desktop/crates/app/src/views/workspace/knowledge.rs: 1967
   desktop/crates/app/src/views/workspace/mod.rs: 2192
   desktop/crates/app/src/views/workspace/model.rs: 1997
@@ -98,7 +97,6 @@ files:
   lib/shared/widgets/markdown/markdown_compile_service.dart: 2343
   lib/shared/widgets/markdown/markdown_config.dart: 3522
   lib/shared/widgets/markdown/renderer/block_renderer.dart: 1815
-  lib/shared/widgets/markdown/renderer/pdf_inline_view.dart: 1501
   packages/conduit_core/lib/auth/auth_state_manager.dart: 5853
   packages/conduit_core/lib/database/daos/chats_dao.dart: 4147
   packages/conduit_core/lib/features/chat/providers/chat_comparison_controller.dart: 1926

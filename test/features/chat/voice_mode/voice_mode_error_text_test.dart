@@ -1,4 +1,5 @@
 import 'package:checks/checks.dart';
+import 'package:conduit/features/chat/voice_call/presentation/voice_call_launcher.dart';
 import 'package:conduit/features/chat/voice_mode/voice_mode_error_text.dart';
 import 'package:conduit/l10n/app_localizations_de.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
@@ -13,7 +14,12 @@ void main() {
     ChatVoiceModeError? kind,
     String? message, {
     bool german = false,
-  }) => voiceModeErrorText(german ? de : en, kind: kind, message: message);
+  }) => voiceModeErrorText(
+    german ? de : en,
+    kind: kind,
+    message: message,
+    refusal: null,
+  );
 
   group('voiceModeErrorText', () {
     test('says each known failure in the language of the app', () {
@@ -28,6 +34,8 @@ void main() {
       check(text(ChatVoiceModeError.noSpeech, 'raw'))
           .equals(en.voiceCallNoSpeech);
       check(text(ChatVoiceModeError.onDeviceSttPowerSave, 'raw'))
+          .equals(en.voiceCallPowerSaveBlockedNoServer);
+      check(text(ChatVoiceModeError.onDeviceSttPowerSaveUseServer, 'raw'))
           .equals(en.voiceCallPowerSaveBlocked);
 
       check(text(ChatVoiceModeError.microphoneDenied, 'raw', german: true))
@@ -35,7 +43,13 @@ void main() {
       check(text(ChatVoiceModeError.timeout, 'raw', german: true))
           .equals(de.voiceCallStartTimeout);
       check(text(ChatVoiceModeError.onDeviceSttPowerSave, 'raw', german: true))
-          .equals(de.voiceCallPowerSaveBlocked);
+          .equals(de.voiceCallPowerSaveBlockedNoServer);
+      check(
+        voiceCallStartErrorText(
+          de,
+          VoiceCallStartException.refused(VoiceCallRefusal.signInRequired),
+        ),
+      ).equals(de.voiceCallSignInRequired);
       check(de.voiceCallStartTimeout)
           .not((it) => it.equals(en.voiceCallStartTimeout));
       check(de.voiceCallPowerSaveBlocked)

@@ -4,7 +4,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart'
     show isTailscaleHeld;
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart'
-    show kTimedDeferral;
+    show kTimedDeferral, kUntimedDeferral;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -264,19 +264,24 @@ QueuedCompletionDto queuedCompletionDto(
   bool reasoningEffortRejected = false,
   String? alwaysRefused,
 }) {
-  // `offline` alone, a Tailscale hold or a timed wait is the outbox's own
+  // `offline` alone, a Tailscale hold or another wait is the outbox's own
   // mark, not a server's words.
   final raw = display.lastError?.trim();
   // Stripped before trimming: a refusal with no words ends in a prefix's
   // own space.
   final error =
-      raw == 'offline' || raw == kTimedDeferral || isTailscaleHeld(raw)
+      display.settingsUnread ||
+          raw == 'offline' ||
+          raw == kTimedDeferral ||
+          (raw?.startsWith(kUntimedDeferral) ?? false) ||
+          isTailscaleHeld(raw)
       ? null
       : display.lastError?.trimLeft().replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
     failed: display.showsFailed,
     offline: display.isOffline,
     error: error == null || error.isEmpty ? null : error,
+    errorType: display.settingsUnread ? 'settingsUnread' : null,
     reasoningEffortRejected: reasoningEffortRejected,
     parentGone: display.parentGone,
     alwaysRefused: display.showsFailed ? null : alwaysRefused,

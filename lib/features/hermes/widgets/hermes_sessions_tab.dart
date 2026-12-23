@@ -32,6 +32,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import 'hermes_bot_tile.dart';
 import 'hermes_jobs_sheet.dart';
+import 'hermes_list_look.dart';
 import 'hermes_rooms_section.dart';
 import 'hermes_session_tile.dart';
 
@@ -135,7 +136,9 @@ class _HermesSessionsTabState extends ConsumerState<HermesSessionsTab>
           ..._botSlivers(context, ref.watch(hermesBotsProvider).asData?.value),
           const HermesRoomsSection(),
           if (showJobs)
-            const SliverToBoxAdapter(child: _ScheduledAgentsTile()),
+            const SliverToBoxAdapter(
+              child: HermesJobsLook(child: _ScheduledAgentsTile()),
+            ),
           ..._sessionSlivers(context, sessionsAsync),
         ],
         SliverToBoxAdapter(
@@ -440,7 +443,6 @@ class _ScheduledAgentsTile extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final summary = hermesSchedulesSummary(
       jobs,
-      loading: jobsAsync.isLoading,
       failed: jobsAsync.hasError,
     );
     final subtitle = switch (summary.kind) {

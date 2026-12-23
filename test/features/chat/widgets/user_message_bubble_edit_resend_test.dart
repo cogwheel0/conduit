@@ -12,6 +12,7 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -270,4 +271,69 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1));
     },
   );
+
+  // Whatever refuses it: here, that no model is selected.
+  testWidgets('an edit that is not sent keeps its editor open with its words',
+      (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        activeConversationProvider.overrideWith(_ActiveConversation.new),
+        selectedModelProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    final question = ChatMessage(
+      id: 'user-1',
+      role: 'user',
+      content: 'Original prompt',
+      timestamp: DateTime.utc(2026, 9, 30),
+    );
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(
+            Conversation(
+              id: 'device-chat',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026, 9, 30),
+              updatedAt: DateTime.utc(2026, 9, 30),
+              messages: [question],
+            ),
+            ChatStorageKind.directLocal,
+          ),
+        );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: _Transcript()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
+        .actions
+        .first
+        .onSelected();
+    await tester.pump();
+    await tester.enterText(find.byType(AdaptiveTextField), 'Edited prompt');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    check(container.read(chatMessagesProvider).map((m) => m.content))
+        .deepEquals(['Original prompt']);
+    check(find.text('Edited prompt').evaluate()).length.equals(1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump(const Duration(seconds: 10));
+  });
 }

@@ -1,0 +1,5 @@
+{
+  "accountId": "librechat:0f1e",
+  "tailscaleRouting": "always",
+  "force": false
+}

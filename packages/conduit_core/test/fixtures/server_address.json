@@ -1,0 +1,12 @@
+{
+  "about": "Shared cases for an address Open WebUI gives without its host, in full (the core's joinServerAddress). Each case gives the server's address, the path as the server gives it, and the full address. The server doesn't know the path it is served under and never writes it, so a path that seems to hold it is joined like any other. Every address is invented.",
+  "cases": [
+    {"name": "a server at the root", "server": "https://owui.example.test", "path": "/static/logo.png", "url": "https://owui.example.test/static/logo.png"},
+    {"name": "a server at the root of a port, with a slash", "server": "http://owui.example.test:8080/", "path": "/static/logo.png", "url": "http://owui.example.test:8080/static/logo.png"},
+    {"name": "a server under a path", "server": "https://owui.example.test/webui", "path": "/static/logo.png", "url": "https://owui.example.test/webui/static/logo.png"},
+    {"name": "a server under a longer path, with a slash", "server": "https://owui.example.test/apps/webui/", "path": "/static/logo.png", "url": "https://owui.example.test/apps/webui/static/logo.png"},
+    {"name": "a query stays", "server": "https://owui.example.test/webui", "path": "/static/logo.png?v=2", "url": "https://owui.example.test/webui/static/logo.png?v=2"},
+    {"name": "a server under /api, where every route seems to hold its path", "server": "https://owui.example.test/api", "path": "/api/v1/users/u1/profile/image", "url": "https://owui.example.test/api/api/v1/users/u1/profile/image"},
+    {"name": "a path that seems to hold the server's", "server": "https://owui.example.test/webui", "path": "/webui/static/logo.png", "url": "https://owui.example.test/webui/webui/static/logo.png"}
+  ]
+}

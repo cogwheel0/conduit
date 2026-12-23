@@ -8,7 +8,6 @@ import 'package:flutter/services.dart';
 import '../theme/conduit_button_styles.dart';
 import '../theme/conduit_input_styles.dart';
 import '../theme/theme_extensions.dart';
-import '../services/brand_service.dart';
 import '../services/enhanced_accessibility_service.dart';
 import '../../core/services/haptic_service.dart';
 
@@ -1315,30 +1314,6 @@ class ConduitEmptyState extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class ConduitAvatar extends StatelessWidget {
-  final double size;
-  final IconData? icon;
-  final String? text;
-  final bool isCompact;
-
-  const ConduitAvatar({
-    super.key,
-    this.size = 32,
-    this.icon,
-    this.text,
-    this.isCompact = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return BrandService.createBrandAvatar(
-      size: isCompact ? size * 0.8 : size,
-      fallbackText: text,
-      context: context,
     );
   }
 }

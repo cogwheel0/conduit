@@ -674,6 +674,10 @@ class SocketService {
   /// Told when Open WebUI answers a join: whether it took it.
   void Function(String chatId, bool joined)? chatJoinedHandler;
 
+  /// Told when the sign-in is answered: the server then has this connection
+  /// in its channels' rooms.
+  void Function()? roomsJoinedHandler;
+
   /// Told when the connection goes: its joins went with it, and the next
   /// connection makes them again once signed in.
   void Function()? chatJoinsLostHandler;
@@ -950,7 +954,7 @@ class SocketService {
         base = '${u.scheme}://${u.host}${u.path.isEmpty ? '' : u.path}';
       }
     } catch (_) {}
-    final path = '/ws/socket.io';
+    final (:address, :path) = openWebUiSocketAddress(base);
 
     final usePollingFallback = _forcePollingFallback;
     final effectiveWebsocketOnly = _triesWebsocketFirst && !usePollingFallback;
@@ -1003,7 +1007,7 @@ class SocketService {
     }
 
     try {
-      _socket = _socketFactory(base, builder, serverConfig);
+      _socket = _socketFactory(address, builder, serverConfig);
       _bindCoreSocketHandlers();
       _bindDynamicSocketHandlers(_socket);
       _setAutomaticReconnection(_mayMaintainTransport);

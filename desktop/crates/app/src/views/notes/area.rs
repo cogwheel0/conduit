@@ -376,6 +376,8 @@ impl NotesArea {
             .aria_label(SharedString::from(pane.read(cx).shown_title(cx)))
             .flex_1()
             .min_w_0()
+            // In a low window the text scrolls; its footer is never pushed out.
+            .min_h_0()
             .size_full()
             .child(pane.clone())
             .into_any_element()
@@ -394,6 +396,7 @@ impl Render for NotesArea {
                 let r = cx.conduit().roles;
                 div()
                     .size_full()
+                    .min_h_0()
                     .flex()
                     .child(
                         div()

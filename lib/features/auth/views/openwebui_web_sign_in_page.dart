@@ -7,6 +7,7 @@ import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/webview_origin.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -19,6 +20,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
+import 'proxy_auth_page.dart';
 
 /// SSO, a trusted header or a sign-in proxy on Open WebUI 0.14.2 and later,
 /// through the server's own page: the core asks the server for a sign-in
@@ -26,6 +28,11 @@ import '../../../shared/widgets/platform_ui/platform_ui.dart';
 /// wiped before and after, and hands the navigation the core's rule calls
 /// the callback back to the core, which trades its code for a session the
 /// app renews. Nothing here reads a token, a cookie or the page's text.
+///
+/// When a sign-in proxy in front of the server turns the request away, the
+/// proxy's own page ([ProxyAuthPage]) opens first, in this page's store, and
+/// the sign-in begins again with the cookies it left. They stay in memory
+/// until the core has signed in.
 class OpenWebUiWebSignInPage extends ConsumerStatefulWidget {
   const OpenWebUiWebSignInPage({
     super.key,
@@ -55,6 +62,10 @@ class _OpenWebUiWebSignInPageState
   bool _finishing = false;
   int _attempt = 0;
   TailscaleWebViewGate? _gate;
+
+  /// The connection the core began this sign-in through: at another address
+  /// than the page was opened with once the app moved to it.
+  late ServerConfig _server = widget.serverConfig;
 
   /// Whether this page's window is marked open
   /// ([WebViewCookieHelper.openSignInWindow]).
@@ -130,7 +141,20 @@ class _OpenWebUiWebSignInPageState
     if (_ownsStore) unawaited(_wipeStore());
   }
 
-  Future<void> _start() async {
+  /// Marks the store on disk before a window of this sign-in, the proxy's
+  /// included, puts anything in it, so an app that stops while one is open
+  /// still purges it. Unmarked (false), nothing may load.
+  Future<bool> _markWindow() async {
+    if (_windowOpen) return true;
+    final opened = await WebViewCookieHelper.openSignInWindow();
+    if (opened && !mounted) WebViewCookieHelper.closeSignInWindow();
+    _windowOpen = opened && mounted;
+    return opened;
+  }
+
+  /// Starts the sign-in; with [atProxy], what the proxy's page just left,
+  /// goes through it.
+  Future<void> _start({OpenWebUiProxySignIn? atProxy}) async {
     // Left (a Retry tapped while the page animates away): nothing starts.
     if (!mounted || _left) return;
     final attempt = ++_attempt;
@@ -147,44 +171,44 @@ class _OpenWebUiWebSignInPageState
       _loading = true;
       _finishing = false;
     });
-    final server = widget.serverConfig;
-    final gate = _gate ??= TailscaleWebViewGate(
-      server.url,
-      server.tailscaleRouting,
-    );
-    // A fresh store: the sign-in is always the user's own, now. A page the
-    // Tailscale rule must cover never loads without it.
-    final ready =
-        isWebViewSupported &&
-        await WebViewCookieHelper.ensurePendingLogoutDataCleared() &&
-        await _wipeStore() &&
-        await gate.ready();
+    // A fresh store: the sign-in is always the user's own, now.
+    if (!isWebViewSupported) return _fail(null);
+    final cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared();
     if (!mounted || attempt != _attempt) return;
-    if (!ready) return _fail(null);
+    if (!cleared) return _fail(OpenWebUiWebSignInFailure.signOutUnfinished);
+    final wiped = await _wipeStore();
+    if (!mounted || attempt != _attempt) return;
+    if (!wiped) return _fail(null);
     // The request begun and not yet shown: ended on every way out but one,
     // the web view showing it ([_started] then ends it when left).
     String? begun;
     try {
       final started = await _manager.beginOpenWebUiWebSignIn(
-        accountId: server.id,
+        accountId: _server.id,
+        atProxy: atProxy,
       );
       begun = started.callbackPrefix;
       void cancel() => _manager.cancelOpenWebUiWebSignIn(
         callbackPrefix: started.callbackPrefix,
       );
       if (!mounted || attempt != _attempt) return cancel();
-      // Marked on disk before the window puts anything in the store, so an
-      // app that stops while it is open still purges it. Unmarked, it does
-      // not load.
-      if (!_windowOpen) {
-        final opened = await WebViewCookieHelper.openSignInWindow();
-        if (opened && !mounted) WebViewCookieHelper.closeSignInWindow();
-        _windowOpen = opened && mounted;
-        if (!opened) {
-          cancel();
-          if (mounted && attempt == _attempt) _fail(null);
-          return;
-        }
+      final server = started.server;
+      if (server.url != _server.url) {
+        _gate?.dispose();
+        _gate = null;
+      }
+      _server = server;
+      final gate = _gate ??= TailscaleWebViewGate(
+        server.url,
+        server.tailscaleRouting,
+      );
+      // A page the Tailscale rule must cover never loads without it.
+      final covered = await gate.ready();
+      if (!mounted || attempt != _attempt) return cancel();
+      if (!covered || !await _markWindow()) {
+        cancel();
+        if (mounted && attempt == _attempt) _fail(null);
+        return;
       }
       if (!mounted || attempt != _attempt) return cancel();
       // The sign-in proxy's session the account already holds, for the
@@ -207,6 +231,11 @@ class _OpenWebUiWebSignInPageState
           onUnsupported != null) {
         return onUnsupported();
       }
+      // Once for each start: turned away with fresh cookies too, the page
+      // says so, and Retry opens the proxy again.
+      if (error.server case final server? when atProxy == null) {
+        return _signInAtProxy(server, attempt);
+      }
       _fail(error.failure);
     } catch (error) {
       DebugLogger.error(
@@ -221,6 +250,33 @@ class _OpenWebUiWebSignInPageState
     }
   }
 
+  /// Opens the sign-in page of the proxy that turned [server]'s request away
+  /// over this one, and goes on with what it leaves. Not awaited: a router
+  /// refresh leaves a push's future unanswered, so the page answers through
+  /// its config.
+  Future<void> _signInAtProxy(ServerConfig server, int attempt) async {
+    final marked = await _markWindow();
+    if (!mounted || attempt != _attempt) return;
+    if (!marked) return _fail(null);
+    unawaited(
+      context.pushNamed<ProxyAuthResult>(
+        RouteNames.proxyAuth,
+        extra: ProxyAuthConfig(
+          serverConfig: server,
+          storeIsOpeners: true,
+          onFinished: (result) {
+            if (!mounted || _left || attempt != _attempt) return;
+            final cookies = result?.cookies ?? const <String, String>{};
+            if (result == null || !result.success || cookies.isEmpty) {
+              return _fail(OpenWebUiWebSignInFailure.proxySignInRequired);
+            }
+            unawaited(_start(atProxy: (server: server, cookies: cookies)));
+          },
+        ),
+      ),
+    );
+  }
+
   void _fail(OpenWebUiWebSignInFailure? failure) {
     // Left: leaving wiped the store, and a page opened since may own it.
     if (!mounted || _left) return;
@@ -231,9 +287,14 @@ class _OpenWebUiWebSignInPageState
       _started = null;
       _loading = false;
       _finishing = false;
-      _error = failure == OpenWebUiWebSignInFailure.disabled
-          ? l10n.openWebUiAppSessionsDisabled
-          : l10n.webSignInNotFinished;
+      _error = switch (failure) {
+        OpenWebUiWebSignInFailure.disabled => l10n.openWebUiAppSessionsDisabled,
+        // Left without a session, or on a page that was no sign-in at all.
+        OpenWebUiWebSignInFailure.proxySignInRequired => l10n.proxyAuthFailed,
+        OpenWebUiWebSignInFailure.signOutUnfinished =>
+          l10n.earlierSignInNotCleared,
+        _ => l10n.webSignInNotFinished,
+      };
     });
   }
 
@@ -246,7 +307,7 @@ class _OpenWebUiWebSignInPageState
     switch (classifyWebSignInNavigation(
       url,
       callbackPrefix: started.callbackPrefix,
-      serverUrls: [widget.serverConfig.url],
+      serverUrls: [_server.url],
     )) {
       case WebSignInNavigation.callback:
         unawaited(_complete(url));
@@ -460,7 +521,7 @@ class _OpenWebUiWebSignInPageState
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: Spacing.xl),
-            ConduitButton(text: l10n.retry, onPressed: _start),
+            ConduitButton(text: l10n.retry, onPressed: () => _start()),
             const SizedBox(height: Spacing.md),
             ConduitButton(
               text: l10n.back,
@@ -478,8 +539,9 @@ class _OpenWebUiWebSignInPageState
 /// with: its identity is what tells this page's own web view from an older
 /// one, and a record has none the language promises.
 final class _ShownSignIn {
-  _ShownSignIn(({Uri approvalUrl, String callbackPrefix}) started)
-    : approvalUrl = started.approvalUrl,
+  _ShownSignIn(
+    ({Uri approvalUrl, String callbackPrefix, ServerConfig server}) started,
+  ) : approvalUrl = started.approvalUrl,
       callbackPrefix = started.callbackPrefix;
 
   final Uri approvalUrl;

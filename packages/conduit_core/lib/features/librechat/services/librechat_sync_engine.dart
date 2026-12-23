@@ -14,6 +14,7 @@ import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/outbox_wake.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -45,6 +46,7 @@ final class LibreChatSyncEngine {
     SyncClock? clock,
     Backoff? backoff,
     bool Function()? isOnline,
+    OutboxRetryGate? retryGate,
     bool Function(String conversationId)? isGenerating,
     Future<void> Function()? Function()? holdDatabase,
     RequestCompletionRunner? completion,
@@ -58,6 +60,16 @@ final class LibreChatSyncEngine {
        _isGenerating = isGenerating ?? _neverGenerating,
        _holdDatabase = holdDatabase {
     _adapter = LibreChatChatAdapter(this);
+    _wake = OutboxWake(
+      clock: _clock,
+      gate: retryGate,
+      // A running pass takes what is due beside a long reply.
+      drain: ({required retries}) =>
+          (_drainer.isDraining
+                  ? _drainer.drain(retries: retries)
+                  : _drainFor(retries: retries))
+              .ignore(),
+    );
     _drainer = OutboxDrainer(
       db: db,
       clock: _clock,
@@ -66,6 +78,9 @@ final class LibreChatSyncEngine {
       completion: completion ?? const _NoCompletionRunner(),
       adapters: [_adapter],
       terminalClassifier: _terminalStatus,
+      onWait: ({timed, retry}) {
+        if (!_closed) _wake.set(timed: timed, retry: retry);
+      },
       testGate: testGate,
     );
   }
@@ -116,10 +131,14 @@ final class LibreChatSyncEngine {
   );
   late final LibreChatChatAdapter _adapter;
   late final OutboxDrainer _drainer;
+  late final OutboxWake _wake;
   Future<PullResult>? _pull;
   bool _pullAgain = false;
   Future<void>? _drain;
   bool _drainAgain = false;
+
+  /// Whether the next pass tries again what failed ([OutboxDrainer.drain]).
+  bool _drainRetries = true;
 
   /// Another engine's drain on [db] that this engine's drain still waits
   /// for ([_drainsByDatabase]); null once it has ended.
@@ -153,6 +172,7 @@ final class LibreChatSyncEngine {
   /// still out is not cut off here; closing [api]'s client does that.
   Future<void> close() async {
     _closed = true;
+    _wake.cancel();
     // A fetch asked of a closed engine still runs ([pullChat]).
     while (_running.isNotEmpty) {
       await Future.wait<void>(_running.toList());
@@ -436,9 +456,12 @@ final class LibreChatSyncEngine {
   ///
   /// Completes once the work queued when it was called has run: a call made
   /// while a drain runs joins it, and one more pass follows.
-  Future<void> drain() {
+  Future<void> drain() => _drainFor(retries: true);
+
+  Future<void> _drainFor({required bool retries}) {
     if (_closed) return Future<void>.value();
     final running = _drain;
+    _drainRetries = retries || (running != null && _drainRetries);
     if (running != null) {
       _drainAgain = true;
       return running;
@@ -467,7 +490,7 @@ final class LibreChatSyncEngine {
       }
       do {
         _drainAgain = false;
-        await _drainer.drain();
+        await _drainer.drain(retries: _drainRetries);
       } while (_drainAgain && !_closed);
     } finally {
       // Cleared as the loop ends, before the release yields, so a call from

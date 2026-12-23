@@ -286,6 +286,7 @@ class NativeSttBridge internal constructor(
         }
         if (prepared == null) {
             if (platformRecognizerAvailable(allowOnlineFallback)) {
+                var startingRecognizer = false
                 try {
                     val onDevice = usesSystemOnDeviceRecognizer(allowOnlineFallback)
                     val ignoresAudio = onDevice in platformRecognizersIgnoringAudio
@@ -317,6 +318,7 @@ class NativeSttBridge internal constructor(
                             },
                         )
                     }
+                    startingRecognizer = true
                     startPlatformRecognizer(
                         localeId,
                         emitPartialResults,
@@ -325,6 +327,7 @@ class NativeSttBridge internal constructor(
                         languageSwitch,
                         endStillCaptions = voiceCall
                     )
+                    startingRecognizer = false
                     pcmSource?.start(scope)
                     val engineName = if (usePlatformLanguageSwitch) {
                         "android_speech_auto"
@@ -340,7 +343,18 @@ class NativeSttBridge internal constructor(
                     languageSwitch?.recognizer?.takeIf { it !== activePlatformRecognizer }
                         ?.let { runCatching { it.destroy() } }
                     result.success(
-                        unavailable(error.message ?: "Speech recognition failed to start")
+                        unavailable(
+                            error.message ?: "Speech recognition failed to start",
+                            // Not the microphone's failure or a refused permission, and
+                            // the default recognizer isn't the device's own.
+                            code = if (startingRecognizer && !allowOnlineFallback && error !is SecurityException) {
+                                platformErrorCode(AndroidSpeechRecognizer.ERROR_CLIENT, false)
+                                    .takeIf { it == NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE }
+                                    ?: "ANDROID_SPEECH_START_FAILED"
+                            } else {
+                                null
+                            },
+                        )
                     )
                 }
             } else {
@@ -884,15 +898,20 @@ class NativeSttBridge internal constructor(
         platformStopRequested = true
         platformRestartJob?.cancel()
         platformRestartJob = null
-        val powerManager =
-            activity.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val code = NativeSttLanguagePolicy.platformErrorCode(
-            error = error,
-            usesOnDeviceRecognizer = usesSystemOnDeviceRecognizer(platformAllowOnlineFallback),
-            isPowerSaveMode = powerManager?.isPowerSaveMode == true
-        )
+        val code = platformErrorCode(error, platformAllowOnlineFallback)
         emitError(code, platformSpeechErrorMessage(error), platformEngineName)
         emitDone(platformEngineName)
+    }
+
+    /** [error]'s code, or Power saving's while that may be what stopped an on-device recognizer. */
+    private fun platformErrorCode(error: Int, allowOnlineFallback: Boolean): String {
+        val powerManager =
+            activity.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return NativeSttLanguagePolicy.platformErrorCode(
+            error = error,
+            usesOnDeviceRecognizer = usesSystemOnDeviceRecognizer(allowOnlineFallback),
+            isPowerSaveMode = powerManager?.isPowerSaveMode == true
+        )
     }
 
     private fun recoverUnsupportedPlatformLanguage(): Boolean {
@@ -1354,8 +1373,8 @@ class NativeSttBridge internal constructor(
         return mapOf("available" to true, "engine" to engine)
     }
 
-    private fun unavailable(reason: String): Map<String, Any?> {
-        return mapOf("available" to false, "reason" to reason)
+    private fun unavailable(reason: String, code: String? = null): Map<String, Any?> {
+        return mapOf("available" to false, "reason" to reason, "code" to code)
     }
 
     private fun emitStatus(message: String, engine: String) {

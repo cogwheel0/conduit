@@ -320,7 +320,8 @@ void main() {
   // 3. Archived variant metadata
   // =========================================================================
   group('Archived variant metadata', () {
-    test('archived variant metadata is set before replay', () async {
+    test('the answer is hidden while its replay prepares, and shown again '
+        'when that fails', () async {
       final container = _regenContainer(
         initialMessages: [
           _userMsg(),
@@ -328,20 +329,20 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      final before = container.read(chatMessagesProvider);
+      final shown = <ChatMessage>[];
+      container.listen(
+        chatMessagesProvider,
+        (_, messages) => shown.add(messages.last),
+      );
 
       final regenerate = container.read(regenerateLastMessageProvider);
+      await check(regenerate()).throws<Object>();
 
-      try {
-        await regenerate();
-      } catch (_) {}
-
-      // The last assistant message should have archivedVariant: true
-      final messages = container.read(chatMessagesProvider);
-      final lastAssistant = messages.lastWhere((m) => m.role == 'assistant');
-      check(lastAssistant.metadata).isNotNull();
-      check(lastAssistant.metadata!['archivedVariant']).equals(true);
-      // Should also be marked non-streaming
-      check(lastAssistant.isStreaming).equals(false);
+      check(shown.first.id).equals('asst-old');
+      check(shown.first.metadata?['archivedVariant']).equals(true);
+      check(shown.first.isStreaming).isFalse();
+      check(container.read(chatMessagesProvider)).deepEquals(before);
     });
   });
 

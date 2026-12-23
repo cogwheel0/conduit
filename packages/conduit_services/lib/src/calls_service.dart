@@ -83,8 +83,13 @@ final class CallsService {
   };
 
   /// Starts a call in [request]'s chat, or in a new one. Answers at once,
-  /// starting; `calls.changed` follows it.
-  Future<CallState> start(CallStart request) async {
+  /// starting; `calls.changed` follows it. [modelNow] finds the model for a
+  /// request that names none, once the call is starting, so End can end it;
+  /// one asked for in the app's open chat has its own ([TurnAsked]).
+  Future<CallState> start(
+    CallStart request, {
+    Future<String?> Function()? modelNow,
+  }) async {
     if (_disposed) {
       throw const RpcError(
         code: ConduitErrorCodes.shuttingDown,
@@ -97,6 +102,10 @@ final class CallsService {
         debugMessage: 'a call is already on',
       );
     }
+    // Whose call it is, and in which chat, before the first wait.
+    late final int call;
+    bool wanted() => _call == call && _state.phase == CallPhase.starting;
+    final asked = _turns.ask(request.chatId, wanted: wanted);
     // The call owns the speaker: a reading stops.
     try {
       await _speech?.stop();
@@ -107,7 +116,7 @@ final class CallsService {
         data: {'error': error.toString()},
       );
     }
-    final call = ++_call;
+    call = ++_call;
     _publish(
       CallState(
         phase: CallPhase.starting,
@@ -118,17 +127,23 @@ final class CallsService {
     );
     final CallScopeHold hold;
     try {
+      asked.account.require('the call\'s model is looked up');
+      final model =
+          request.model ?? (asked.inAppChat ? null : await modelNow?.call());
+      if (!wanted()) return _state;
       hold = await _turns.holdForCall(
         chatId: request.chatId,
-        model: request.model,
+        model: model,
+        asked: asked,
         folderId: request.folderId,
         temporary: request.temporary,
       );
     } on Object {
-      if (_call == call) _publish(CallState(call: call));
+      if (!wanted()) return _state;
+      _publish(CallState(call: call));
       rethrow;
     }
-    if (_call != call || _state.phase != CallPhase.starting) {
+    if (!wanted()) {
       // Ended while the chat opened.
       hold.release();
       return _state;
@@ -340,7 +355,7 @@ final class CallsService {
         startedAtMs:
             snapshot.startedAt?.millisecondsSinceEpoch ?? _state.startedAtMs,
         errorKind: _errorKindOf(snapshot.errorKind),
-        error: snapshot.errorMessage,
+        error: snapshot.refusal == null ? snapshot.errorMessage : null,
         notice: _noticeOf(snapshot.notice),
         noticeCount: snapshot.noticeCount,
         refusal: switch (snapshot.refusal) {
@@ -470,6 +485,9 @@ final class CallsService {
         ChatVoiceModeError.timeout => CallErrorKind.timeout,
         ChatVoiceModeError.noSpeech => CallErrorKind.noSpeech,
         ChatVoiceModeError.onDeviceSttPowerSave ||
+        ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
+        ChatVoiceModeError.onDeviceSttFailed ||
+        ChatVoiceModeError.onDeviceSttFailedUseServer ||
         ChatVoiceModeError.speechRecognitionDenied => CallErrorKind.other,
         ChatVoiceModeError.message => CallErrorKind.message,
         ChatVoiceModeError.other => CallErrorKind.other,

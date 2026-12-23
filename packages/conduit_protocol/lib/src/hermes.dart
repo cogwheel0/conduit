@@ -236,8 +236,7 @@ abstract class HermesRef with _$HermesRef {
 }
 
 /// Params naming a scheduled job by id, for an action on the connection
-/// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.stop`,
-/// `hermes.jobs.runs`).
+/// in use (`hermes.runJob`, `hermes.deleteJob`, `hermes.jobs.runs`).
 @freezed
 abstract class HermesJobRef with _$HermesJobRef {
   const factory HermesJobRef({
@@ -251,6 +250,25 @@ abstract class HermesJobRef with _$HermesJobRef {
 
   factory HermesJobRef.fromJson(Map<String, dynamic> json) =>
       _$HermesJobRefFromJson(json);
+}
+
+/// Params of `hermes.jobs.stop`.
+@freezed
+abstract class HermesJobStop with _$HermesJobStop {
+  const factory HermesJobStop({
+    required String id,
+
+    /// The run to stop: the pressed row's [HermesJobDto.runId]. Once it has
+    /// ended, a later run is left alone. Null when the row had none:
+    /// whichever run is live is stopped.
+    String? run,
+
+    /// As [HermesJobRef.connection].
+    String? connection,
+  }) = _HermesJobStop;
+
+  factory HermesJobStop.fromJson(Map<String, dynamic> json) =>
+      _$HermesJobStopFromJson(json);
 }
 
 /// Params of `hermes.signIn`: the connection the sign-in is for.
@@ -549,9 +567,8 @@ enum HermesCadenceKind {
   monthly,
 }
 
-/// A Hermes job's schedule, read (the core's `HermesCadence`): what
-/// [HermesJobDto.scheduleText] says in English, for the window to word in
-/// its own language.
+/// A Hermes job's schedule, read (the core's `HermesCadence`), for the
+/// window to word in its own language.
 @freezed
 abstract class HermesCadenceDto with _$HermesCadenceDto {
   const factory HermesCadenceDto({
@@ -589,11 +606,8 @@ abstract class HermesJobDto with _$HermesJobDto {
     /// Cron, or Hermes's own words for it (`every 1h`).
     @Default('') String schedule,
 
-    /// The schedule in words, when it could be read.
-    String? scheduleText,
-
-    /// [scheduleText] as data, when core read the schedule: the window
-    /// words it in its own language (the English is the fallback).
+    /// [schedule] as data, when core could read it; else it is shown as
+    /// written.
     HermesCadenceDto? cadence,
     @Default(true) bool enabled,
     String? lastStatus,
@@ -619,6 +633,10 @@ abstract class HermesJobDto with _$HermesJobDto {
 
     /// A run is in flight, or a Run Now is waiting for its run.
     @Default(false) bool running,
+
+    /// The run in flight, by the id a Stop names ([HermesJobStop.run]). Null
+    /// when none is, or a Run Now's is not listed yet.
+    String? runId,
 
     /// A Stop was sent and the run has not ended yet.
     @Default(false) bool stopping,
@@ -658,9 +676,10 @@ abstract class HermesJobs with _$HermesJobs {
     /// editor saves to from then on.
     String? savedId,
 
-    /// The change this answers was made, but the jobs could not be read
-    /// again after it: [jobs] is not the list (keep the one shown and read
-    /// it again). [savedId] still names what the change wrote.
+    /// The jobs could not be read. [jobs] are the rows last answered, with
+    /// the run just started or stopped marked; empty, keep the ones shown.
+    /// After a change, which was made all the same ([savedId] still names
+    /// what it wrote), read them again; a poll's next one does.
     @Default(false) bool listFailed,
   }) = _HermesJobs;
 

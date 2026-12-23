@@ -3,8 +3,13 @@ import 'dart:io';
 // ignore: implementation_imports
 import 'package:cached_network_image_ce/src/cache/default_cache_manager.dart'
     as cached_network_image_ce;
+import 'package:cached_network_image_ce/cached_network_image.dart'
+    show BaseCacheManager, CachedNetworkImageProvider, FileInfo;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit/core/network/self_signed_image_cache_manager_factory_io.dart';
+import 'package:conduit/shared/widgets/jovial_svg_image.dart';
+import 'package:conduit/shared/widgets/markdown/renderer/pdf_inline_view.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -138,7 +143,95 @@ void main() {
       await defaultManager.dispose();
     }
   });
+
+  // Open WebUI answers a picture's address with a redirect to the one its
+  // owner gave, on any site.
+  test('every loader leaves the server\'s own headers behind when a picture '
+      'is on another site', () async {
+    final overrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = overrides);
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(paths, (_) async => tempDir.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    final defaultManager = CachedNetworkImageProvider.defaultCacheManager;
+    installDefaultImageCacheManager();
+    addTearDown(() async {
+      await CachedNetworkImageProvider.defaultCacheManager.dispose();
+      CachedNetworkImageProvider.defaultCacheManager = defaultManager;
+    });
+
+    final atHome = <String?>[];
+    final elsewhere = <String?>[];
+    Future<String> site(
+      List<String?> asked,
+      void Function(HttpResponse response) answer,
+    ) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) {
+        asked.add(request.headers.value('X-Proxy-Key'));
+        answer(request.response);
+        request.response.close();
+      });
+      return 'http://127.0.0.1:${server.port}';
+    }
+
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    final away = await site(elsewhere, (response) => response.write(svg));
+    final home = await site(
+      atHome,
+      (response) => response
+        ..statusCode = HttpStatus.found
+        ..headers.set(HttpHeaders.locationHeader, '$away/picture'),
+    );
+    final server = _server(
+      id: 'home',
+      url: home,
+      allowSelfSignedCertificates: true,
+    );
+    final own = buildSelfSignedImageCacheManager(
+      server,
+      cacheDirectoryProvider: () async => tempDir,
+    )!;
+    addTearDown(own.dispose);
+    final pdf = PdfHttpFileService(server);
+    addTearDown(pdf.close);
+    Future<void> cached(BaseCacheManager manager, String url, Headers headers) =>
+        manager
+            .getFileStream(url, headers: headers)
+            .firstWhere((response) => response is FileInfo);
+
+    final loaders = <String, Future<void> Function(String url, Headers headers)>{
+      'the default picture cache': (url, headers) => cached(
+        CachedNetworkImageProvider.defaultCacheManager,
+        url,
+        headers,
+      ),
+      'the picture cache of a server with its own certificate settings':
+          (url, headers) => cached(own, url, headers),
+      'an SVG': (url, headers) async =>
+          await JovialSvgImage.network(url, headers: headers).loader(),
+      'a PDF': (url, headers) async {
+        final file = await pdf.get(url, headers: headers);
+        await file.content.drain<void>();
+      },
+    };
+    for (final MapEntry(key: name, value: load) in loaders.entries) {
+      atHome.clear();
+      elsewhere.clear();
+      await load('$home/${loaders.keys.toList().indexOf(name)}', const {
+        'X-Proxy-Key': 'synthetic',
+      });
+      expect(atHome, ['synthetic'], reason: name);
+      expect(elsewhere, [null], reason: name);
+    }
+  });
 }
+
+typedef Headers = Map<String, String>;
 
 ServerConfig _server({
   required String id,

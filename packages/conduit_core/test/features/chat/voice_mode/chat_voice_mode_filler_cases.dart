@@ -87,6 +87,16 @@ void _fillerSoundTests() {
     check(call.state.phase).equals(ChatVoiceModePhase.speaking);
     check(call.stopGenerationCalls).equals(0);
 
+    // Also when each ends its listen, and more often than silences may.
+    call.input.willUseNativeLocalSttOverride = true;
+    for (var i = 0; i < 6; i++) {
+      await call.input.completeCurrent('Ah.', finalResult: i.isEven);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      check(because: 'cough $i', call.input.isListening).isTrue();
+    }
+    check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+    check(call.stopGenerationCalls).equals(0);
+
     await call.input.completeCurrent('Um, stop there', close: false);
     await _until(() => call.userMessages.length == 2);
     check(call.userMessages.last).equals('Um, stop there');

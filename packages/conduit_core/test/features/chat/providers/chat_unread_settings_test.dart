@@ -7,16 +7,20 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show isAuthenticatedProvider2;
+    show currentUserProvider2, isAuthenticatedProvider2;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show kSettingsUnreadMessage;
 import 'package:conduit_core/services/location_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -49,6 +53,7 @@ class _Server implements HttpClientAdapter {
 
   final List<Future<Object?> Function()> settings;
   int settingsReads = 0;
+  final secondRead = Completer<void>();
   final completions = <Map<String, dynamic>>[];
   final asked = Completer<void>();
 
@@ -69,7 +74,9 @@ class _Server implements HttpClientAdapter {
   ) async {
     switch (options.path) {
       case '/api/v1/users/user/settings':
-        return _json(await settings[settingsReads++]());
+        final read = settings[settingsReads++];
+        if (settingsReads == 2) secondRead.complete();
+        return _json(await read());
       case '/api/chat/completions':
         completions.add(
           jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
@@ -154,6 +161,19 @@ class _Quiet extends SyncEngine {
   Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {}
 }
 
+/// The account signed in.
+class _Account extends Notifier<User> {
+  @override
+  User build() => _user('user-1');
+
+  void change(String id) => state = _user(id);
+
+  static User _user(String id) =>
+      User(id: id, username: id, email: '$id@example.com', role: 'user');
+}
+
+final _account = NotifierProvider<_Account, User>(_Account.new);
+
 ChatMessage _message(String id, String role, String content, {bool? running}) =>
     ChatMessage(
       id: id,
@@ -182,6 +202,39 @@ Conversation _chat(List<ChatMessage> messages) => withChatStorageProvenance(
   ChatStorageKind.openWebUi,
 );
 
+/// Asks two models at once, in the open chat when [live].
+Future<void> _compare(
+  ProviderContainer container,
+  List<String> tools, {
+  String? terminal,
+  bool live = false,
+}) => runComparisonCompletion(
+  container,
+  chatId: _chatId,
+  group: const ComparisonGroupSnapshot(
+    userMessageId: 'question-1',
+    slots: [
+      ComparisonSlotSnapshot(
+        assistantMessageId: _answerId,
+        model: 'model-1',
+        modelIdx: 0,
+      ),
+      ComparisonSlotSnapshot(
+        assistantMessageId: _otherAnswerId,
+        model: 'model-2',
+        modelIdx: 1,
+      ),
+    ],
+  ),
+  messages: _waiting,
+  conversation: _chat(_waiting),
+  live: live,
+  toolIds: tools,
+  terminalId: terminal,
+  recoveryAttempts: 1,
+  recoveryDelay: Duration.zero,
+);
+
 /// Each way a turn asks the server for an answer: the transcript it starts
 /// from, what it runs, and what it asks for with every task switched on.
 final _turns =
@@ -189,82 +242,102 @@ final _turns =
       ({
         String name,
         List<ChatMessage> messages,
-        Future<void> Function(ProviderContainer container) run,
+        Future<void> Function(
+          ProviderContainer container,
+          List<String> tools, {
+          String? terminal,
+        })
+        run,
         Map<String, bool> tasks,
+        // Whether a refusal is said on the answer, not only to the caller.
+        bool onAnswer,
       })
     >[
       (
         name: 'a queued answer',
         messages: _waiting,
-        run: (container) => runQueuedCompletion(
+        run: (container, tools, {terminal}) => runQueuedCompletion(
           container,
           chatId: _chatId,
           assistantMessageId: _answerId,
           model: 'model-1',
+          toolIds: tools,
+          terminalId: terminal,
         ),
         tasks: _allOn,
+        onAnswer: false,
       ),
       (
         name: 'an answer in a chat that is not open',
         messages: _waiting,
-        run: (container) => runHeadlessCompletion(
+        run: (container, tools, {terminal}) => runHeadlessCompletion(
           container,
           chatId: _chatId,
           assistantMessageId: _answerId,
           messages: _waiting,
           conversation: _chat(_waiting),
           model: 'model-1',
+          toolIds: tools,
+          terminalId: terminal,
         ),
         tasks: _allOn,
+        onAnswer: false,
       ),
       (
         name: 'a comparison',
         messages: _waiting,
-        run: (container) => runComparisonCompletion(
-          container,
-          chatId: _chatId,
-          group: const ComparisonGroupSnapshot(
-            userMessageId: 'question-1',
-            slots: [
-              ComparisonSlotSnapshot(
-                assistantMessageId: _answerId,
-                model: 'model-1',
-                modelIdx: 0,
-              ),
-              ComparisonSlotSnapshot(
-                assistantMessageId: _otherAnswerId,
-                model: 'model-2',
-                modelIdx: 1,
-              ),
-            ],
-          ),
-          messages: _waiting,
-          conversation: _chat(_waiting),
-          live: false,
-          recoveryAttempts: 1,
-          recoveryDelay: Duration.zero,
-        ),
+        run: _compare,
         tasks: _allOn,
+        onAnswer: false,
       ),
       (
         name: 'Regenerate',
         messages: _finished,
-        run: (container) => container.read(regenerateLastMessageProvider)(),
+        run: (container, tools, {terminal}) =>
+            container.read(regenerateLastMessageProvider)(),
         tasks: _allOn,
+        onAnswer: true,
       ),
       (
         name: 'Continue',
         messages: _finished,
-        run: (container) => continueOpenWebUiAnswer(container, _answerId),
+        run: (container, tools, {terminal}) =>
+            continueOpenWebUiAnswer(container, _answerId),
         tasks: const {'follow_up_generation': true},
+        onAnswer: false,
       ),
       (
         name: 'a message sent in the open chat',
         messages: _finished,
-        run: (container) => sendMessageWithContainer(container, 'And?', null),
+        run: (container, tools, {terminal}) =>
+            sendMessageWithContainer(container, 'And?', null, tools),
         tasks: const {'follow_up_generation': true},
+        onAnswer: true,
       ),
     ];
+
+/// A tool server of the account's own, picked in the composer.
+const _picked = ['direct_server:weather'];
+
+/// A terminal of the account's own, picked by its address.
+const _terminal = 'https://terminal.example';
+final _withTool = {
+  'ui': {
+    'toolServers': [
+      {
+        'url': 'https://tools.example',
+        'spec_type': 'json',
+        'spec': jsonEncode({
+          'openapi': '3.1.0',
+          'info': {'title': 'Weather', 'version': '1'},
+          'paths': <String, dynamic>{},
+        }),
+        'config': {'enable': true},
+        'info': {'id': 'weather', 'name': 'Weather'},
+      },
+    ],
+  },
+};
 
 Future<Object?> _unreachable() async => throw StateError('unreachable');
 
@@ -288,19 +361,12 @@ void main() {
 
   tearDown(() => db.close());
 
-  /// The tasks [turn] asks for on [server]. With [atTheLast], that runs once
-  /// everything but the request itself is prepared, and the request waits for
-  /// it, as it does for a Stop under way in its chat.
-  Future<Object?> tasksOf(
-    ({
-      String name,
-      List<ChatMessage> messages,
-      Future<void> Function(ProviderContainer container) run,
-      Map<String, bool> tasks,
-    })
-    turn,
+  /// The app with [messages] open, on [server].
+  Future<ProviderContainer> open(
+    List<ChatMessage> messages,
     _Server server, {
-    Future<void> Function()? atTheLast,
+    String? terminal,
+    Model model = const Model(id: 'model-1', name: 'Model 1'),
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -308,49 +374,73 @@ void main() {
     );
     api.dio.httpClientAdapter = server;
     api.dio.interceptors.clear();
-    final location = _Location();
     final container = ProviderContainer(
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         activeServerProvider.overrideWith((ref) async => _server),
-        activeConversationProvider.overrideWith(
-          () => _Active(_chat(turn.messages)),
-        ),
+        activeConversationProvider.overrideWith(() => _Active(_chat(messages))),
         chatMessagesProvider.overrideWith(_Messages.new),
         // The composer's switches read the settings too, for themselves.
         rawUserSettingsProvider.overrideWith((ref) async => const {}),
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
-        selectedModelProvider.overrideWithValue(
-          const Model(id: 'model-1', name: 'Model 1'),
-        ),
+        currentUserProvider2.overrideWith((ref) => ref.watch(_account)),
+        selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
         socketServiceProvider.overrideWithValue(_Socket()),
-        locationServiceProvider.overrideWithValue(location),
+        locationServiceProvider.overrideWithValue(_Location()),
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
-        selectedTerminalIdProvider.overrideWithValue(null),
+        selectedTerminalIdProvider.overrideWithValue(terminal),
         syncEngineProvider.overrideWith(_Quiet.new),
       ],
     );
     addTearDown(container.dispose);
     await container.read(activeServerProvider.future);
-    container.read(chatMessagesProvider.notifier).setMessages(turn.messages);
+    container.read(chatMessagesProvider.notifier).setMessages(messages);
+    return container;
+  }
+
+  /// The tasks [turn] asks for on [server]. With [atTheLast], that runs once
+  /// everything but the request itself is prepared, and the request waits for
+  /// it, as it does for a Stop under way in its chat.
+  Future<Object?> tasksOf(
+    ({
+      String name,
+      List<ChatMessage> messages,
+      Future<void> Function(
+        ProviderContainer container,
+        List<String> tools, {
+        String? terminal,
+      })
+      run,
+      Map<String, bool> tasks,
+      bool onAnswer,
+    })
+    turn,
+    _Server server, {
+    Future<void> Function()? atTheLast,
+  }) async {
+    final container = await open(turn.messages, server);
 
     if (atTheLast != null) {
+      final location = container.read(locationServiceProvider) as _Location;
       unawaited(
-        api.holdingChatCompletions(_chatId, () async {
-          await location.asked.future;
-          await pumpEventQueue();
-          check(server.completions).isEmpty();
-          await atTheLast();
-          await pumpEventQueue();
-        }),
+        container.read(apiServiceProvider)!.holdingChatCompletions(
+          _chatId,
+          () async {
+            await location.asked.future;
+            await pumpEventQueue();
+            check(server.completions).isEmpty();
+            await atTheLast();
+            await pumpEventQueue();
+          },
+        ),
       );
     }
 
     // How the answer lands is not what is asked here, but a turn that ends
     // before it asked for one fails the test.
-    await Future.any([server.asked.future, turn.run(container)]);
+    await Future.any([server.asked.future, turn.run(container, const [])]);
     await pumpEventQueue();
     return server.completions.single['background_tasks'];
   }
@@ -385,6 +475,158 @@ void main() {
         );
         check(tasks).isA<Map<String, dynamic>>().deepEquals(turn.tasks);
       });
+
+      for (final (what, tools, terminal) in [
+        ('tool', _picked, null),
+        ('terminal', const <String>[], _terminal),
+      ]) {
+        test('keeps a personal $what and does not go out without it', () async {
+          final server = _Server([_unreachable, _unreachable]);
+          final container = await open(
+            turn.messages,
+            server,
+            terminal: terminal,
+          );
+          container.read(selectedToolIdsProvider.notifier).set(tools);
+
+          Object? refusal;
+          try {
+            await turn.run(container, tools, terminal: terminal);
+          } catch (error) {
+            refusal = error;
+          }
+
+          check(container.read(selectedToolIdsProvider)).deepEquals(tools);
+          check(container.read(personalSelectionNoticeProvider)).isEmpty();
+          check(server.completions).isEmpty();
+          check(container.read(chatMessagesProvider).last.error?.content)
+              .equals(turn.onAnswer ? kSettingsUnreadMessage : null);
+          if (refusal != null || !turn.onAnswer) {
+            check(chatErrorContentForException(refusal!))
+                .equals(kSettingsUnreadMessage);
+          }
+        });
+      }
+
+      test('waits for the second read with a personal tool', () async {
+        final read = Completer<Object?>();
+        final server = _Server([_unreachable, () => read.future]);
+        final container = await open(turn.messages, server);
+        container.read(selectedToolIdsProvider.notifier).set(_picked);
+
+        final run = turn.run(container, _picked);
+        await server.secondRead.future;
+        await pumpEventQueue();
+        check(server.completions).isEmpty();
+
+        read.complete(_withTool);
+        await Future.any([server.asked.future, run]);
+        await pumpEventQueue();
+        check(server.completions.single['tool_servers'])
+            .isA<List<dynamic>>()
+            .single
+            .isA<Map<String, dynamic>>()['url']
+            .equals('https://tools.example');
+        check(container.read(selectedToolIdsProvider)).deepEquals(_picked);
+        check(container.read(personalSelectionNoticeProvider)).isEmpty();
+      });
+    });
+  }
+
+  test("a terminal of the server's own does not need the settings", () async {
+    final server = _Server([_unreachable, _unreachable]);
+    final container = await open(_waiting, server, terminal: 'terminal-1');
+
+    await Future.any([
+      server.asked.future,
+      _turns.first.run(container, const [], terminal: 'terminal-1'),
+    ]);
+    check(server.completions).length.equals(1);
+  });
+
+  // The other turns are given their terminal, these read the picker.
+  for (final turn in _turns.skip(3)) {
+    test('${turn.name} does not wait for a terminal its model cannot use',
+        () async {
+      final server = _Server([_unreachable, () => Completer<Object?>().future]);
+      final container = await open(
+        turn.messages,
+        server,
+        terminal: _terminal,
+        model: const Model(
+          id: 'model-1',
+          name: 'Model 1',
+          metadata: {
+            'info': {
+              'meta': {
+                'capabilities': {'terminal': false},
+              },
+            },
+          },
+        ),
+      );
+
+      turn.run(container, const []).ignore();
+      await server.asked.future;
+      await pumpEventQueue();
+      check(server.settingsReads).equals(2);
+    });
+  }
+
+  // The turns that keep a copy of the settings for messages sent offline.
+  for (final turn in _turns.take(3)) {
+    test('${turn.name} keeps no settings read as the account changed',
+        () async {
+      late ProviderContainer container;
+      final server = _Server([
+        () async {
+          container.read(_account.notifier).change('user-2');
+          return {
+            'ui': {'system': "The other account's prompt."},
+          };
+        },
+      ]);
+      container = await open(turn.messages, server);
+
+      await check(turn.run(container, const [])).throws<Object>();
+      check(server.completions).isEmpty();
+      final kept = container.read(openWebUiUserSettingsCacheProvider);
+      for (final user in ['user-1', 'user-2']) {
+        check(kept.recall('${_server.id}\u0000$user')).isNull();
+      }
+    });
+  }
+
+  for (final (name, messages, run, inOpenChat) in [
+    for (final turn in _turns)
+      (
+        turn.name,
+        turn.messages,
+        turn.run,
+        turn.name != 'an answer in a chat that is not open' &&
+            turn.name != 'a comparison',
+      ),
+    (
+      'a comparison in the open chat',
+      [..._waiting, _message(_otherAnswerId, 'assistant', '', running: true)],
+      (ProviderContainer container, List<String> tools, {String? terminal}) =>
+          _compare(container, tools, terminal: terminal, live: true),
+      true,
+    ),
+  ]) {
+    test('$name ${inOpenChat ? 'switches off' : 'leaves alone the pick of'} '
+        'a tool server that was removed', () async {
+      final server = _Server([() async => const <String, dynamic>{}]);
+      final container = await open(messages, server);
+      container.read(selectedToolIdsProvider.notifier).set(_picked);
+
+      await Future.any([server.asked.future, run(container, _picked)]);
+      await pumpEventQueue();
+      check(server.completions).length.equals(1);
+      check(container.read(selectedToolIdsProvider))
+          .deepEquals(inOpenChat ? const [] : _picked);
+      check(container.read(personalSelectionNoticeProvider).isEmpty)
+          .equals(!inOpenChat);
     });
   }
 

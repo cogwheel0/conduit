@@ -63,8 +63,10 @@ final rawUserSettingsProvider = FutureProvider<Map<String, dynamic>>((
   try {
     return await api.getUserSettings();
   } catch (e) {
+    // Kept as a failure, which Riverpod reads again, not as an account that
+    // has set nothing.
     DebugLogger.error('raw-user-settings-failed', scope: 'settings', error: e);
-    return const <String, dynamic>{};
+    rethrow;
   }
 });
 
@@ -152,9 +154,22 @@ class PersonalizationSettings extends _$PersonalizationSettings {
     }
 
     final serverId = api.serverConfig.id;
+    // The account that saves it, whoever is signed in once it is saved.
+    final ownerKey = openWebUiSettingsOwnerKey(ref, api);
+    final kept = ref.read(openWebUiUserSettingsCacheProvider);
     // Saved but not read back: the rest stays as shown until a read.
     final updated =
-        await api.updateUserSystemPrompt(systemPrompt) ??
+        await api.updateUserSystemPrompt(
+          systemPrompt,
+          // A turn that can't read the settings goes by these.
+          onStored: ({required before, required prompt}) {
+            if (ownerKey == null) return;
+            kept.rememberPromptEdit(ownerKey, before: before, prompt: prompt);
+          },
+          onReadBack: (settings) {
+            if (ownerKey != null) kept.remember(ownerKey, settings);
+          },
+        ) ??
         (_currentSettingsForServer(serverId) ?? const ServerUserSettings())
             .copyWith(systemPrompt: normalizeServerSettingText(systemPrompt));
     if (!ref.mounted) {
