@@ -145,7 +145,9 @@ void main() {
       'settings before it working', () async {
     final gate = await _Gate.start();
     final before = serviceFor(gate.url);
-    await open(gate, before).ready;
+    final first = open(gate, before);
+    await first.ready;
+    addTearDown(first.sink.close);
 
     check(
       () => open(
@@ -154,8 +156,54 @@ void main() {
       ),
     ).throws<StateError>();
 
-    await open(gate, before).ready;
+    final second = open(gate, before);
+    await second.ready;
+    addTearDown(second.sink.close);
     check(gate.asked).length.equals(2);
+  });
+
+  test('a handshake no server answers ends with the app, whatever was opened '
+      'since', () async {
+    final stalled = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(stalled.close);
+    var asked = 0;
+    final gone = <Future<void>>[];
+    final allAsked = Completer<void>();
+    stalled.listen((socket) {
+      addTearDown(socket.destroy);
+      final done = Completer<void>();
+      gone.add(done.future);
+      socket.listen(
+        (_) {
+          if (++asked == 3) allAsked.complete();
+        },
+        onError: (Object _) {},
+        onDone: done.complete,
+      );
+    });
+    final failed = [
+      for (final (kind, gate) in [
+        (TerminalServerKind.system, 'one'),
+        (TerminalServerKind.system, 'two'),
+        (TerminalServerKind.direct, 'none'),
+      ])
+        check(
+          container.read(terminalChannelConnectorProvider)(
+            Uri.parse('ws://127.0.0.1:${stalled.port}/api/terminals/t1'),
+            kind: kind,
+            service: serviceFor(
+              'http://127.0.0.1:${stalled.port}',
+              headers: {'X-Gate-Secret': gate},
+            ),
+          ).ready,
+        ).throws<WebSocketChannelException>(),
+    ];
+    await allAsked.future;
+
+    container.dispose();
+
+    await Future.wait(failed);
+    await Future.wait(gone);
   });
 
   test("a terminal's socket goes by the server's certificate settings",

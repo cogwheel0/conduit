@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
-import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
@@ -12,7 +11,6 @@ import 'package:conduit_core/network/no_redirect_web_socket.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesOnlyModeProvider;
 import 'package:conduit_core/models/folder.dart';
-import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
@@ -424,34 +422,35 @@ final terminalBrowserRefreshTokenProvider =
 final terminalChannelConnectorProvider = Provider<TerminalChannelConnector>((
   ref,
 ) {
-  final directClient = HttpClient();
-  (ServerConfig, HttpClient)? kept;
+  // One client per handshake, which ends with it: none is shared, so none
+  // is replaced under a socket still opening.
+  final opening = <HttpClient>{};
   ref.onDispose(() {
-    directClient.close(force: true);
-    kept?.$2.close(force: true);
+    for (final client in opening) {
+      client.close(force: true);
+    }
   });
-
-  HttpClient clientFor(ServerConfig config) {
-    if (kept case (final of, final client) when of == config) return client;
-    // Throws on a certificate it cannot read: the client kept stays usable.
-    final client = ServerTlsHttpClientFactory.createHttpClient(config)
-      ..userAgent = ConduitUserAgent.value;
-    kept?.$2.close();
-    kept = (config, client);
-    return client;
-  }
 
   return (uri, {required kind, required service}) {
     final direct = kind == TerminalServerKind.direct;
-    return IOWebSocketChannel.connect(
+    final client = direct
+        ? HttpClient()
+        : (ServerTlsHttpClientFactory.createHttpClient(service.api.serverConfig)
+            ..userAgent = ConduitUserAgent.value);
+    opening.add(client);
+    // Never follows a redirect, which would take the headers, and the
+    // credential in the socket's first frame, to another host.
+    final channel = connectNoRedirectWebSocket(
       uri,
-      headers: direct ? null : service.systemSocketHeaders,
-      // A redirect would take the headers, and the credential in the
-      // socket's first frame, to another host.
-      customClient: noRedirectWebSocketClient(
-        direct ? directClient : clientFor(service.api.serverConfig),
-      ),
+      direct ? const {} : service.systemSocketHeaders,
+      httpClient: client,
+      connectTimeout: const Duration(seconds: 30),
+      // The terminal and its watchers keep their sockets alive themselves.
+      pingInterval: null,
     );
+    void opened([Object? _]) => opening.remove(client);
+    channel.ready.then(opened, onError: opened);
+    return channel;
   };
 });
 
