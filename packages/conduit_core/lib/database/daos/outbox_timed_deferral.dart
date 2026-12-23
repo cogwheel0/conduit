@@ -1,3 +1,4 @@
+import 'package:conduit_core/database/app_database.dart';
 import 'package:drift/drift.dart';
 
 import 'outbox_dao.dart';
@@ -12,6 +13,10 @@ const String kTimedDeferral = 'deferred for a time';
 /// reply in its chat say. However it fared before, it is not one to be tried
 /// again at a time of its own.
 const String kUntimedDeferral = 'deferred: ';
+
+/// Whether [op] was tried or put off before, and not for a time of its own.
+bool isTriedAgain(OutboxOp op) =>
+    op.lastError != null && op.lastError != kTimedDeferral;
 
 extension OutboxTimedDeferral on OutboxDao {
   /// When the first op put off with [kTimedDeferral] is due, or null when none

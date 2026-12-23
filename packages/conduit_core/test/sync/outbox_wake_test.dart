@@ -379,21 +379,57 @@ void main() {
     });
   }
 
-  wakeTest('in the background an answer is looked for again, and what failed '
-      'is not tried beside it', (db, open) async {
-    await send(db);
+  wakeTest('an answer is looked for again as it comes due while a long reply '
+      'runs in another chat', (db, open) async {
+    await send(db, 'chat-slow');
     await send(db, 'chat-later');
-    final failed = _Runner(1), later = _Runner(1, _Later());
-    final app = open(_ByChat({'chat-heron': failed, 'chat-later': later}));
-    await app.engine.drainOutbox();
-    app.lifecycle.emit(AppLifecyclePhase.paused);
-    await _seconds(60);
-    check(later.at.length).equals(2);
-    check(failed.ran.length).equals(1);
-    app.lifecycle.emit(AppLifecyclePhase.resumed);
-    await _seconds(1);
-    check(failed.ran.length).equals(2);
+    final later = _Runner(1, _Later());
+    final slow = _Slow(later);
+    final drained = open(slow).engine.drainOutbox();
+    await _seconds(22);
+    check(later.at).deepEquals([0, 20]);
+    slow.over.complete();
+    await drained;
   });
+
+  for (final restarted in [false, true]) {
+    wakeTest('in the background an answer is looked for again, and what failed '
+        'is not tried beside it'
+        '${restarted ? ', though due before the engine was built anew' : ''}', (
+      db,
+      open,
+    ) async {
+      await send(db);
+      await send(db, 'chat-later');
+      // One try behind it, and so due after the answer is looked for.
+      await db.outboxDao.markFailedRetryable(
+        await send(db, 'chat-egret'),
+        error: '502',
+        nextAttemptAt: _TestClock().nowEpochSeconds(),
+      );
+      final failed = _Runner(1), later = _Runner(1, _Later());
+      final app = open(
+        _ByChat({
+          'chat-heron': failed,
+          'chat-later': later,
+          'chat-egret': _Runner(1),
+        }),
+      );
+      await app.engine.drainOutbox();
+      app.lifecycle.emit(AppLifecyclePhase.paused);
+      await _seconds(17);
+      if (restarted) {
+        app.container.invalidate(syncEngineProvider);
+        app.container.read(syncEngineProvider);
+      }
+      await _seconds(43);
+      check(later.at.length).equals(2);
+      check(failed.ran.length).equals(1);
+      app.lifecycle.emit(AppLifecyclePhase.resumed);
+      await _seconds(1);
+      check(failed.ran.length).equals(2);
+    });
+  }
 
   wakeTest('one that failed once and now waits for another reply is not asked '
       'after, after a restart either', (db, open) async {

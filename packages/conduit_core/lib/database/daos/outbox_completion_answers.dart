@@ -120,7 +120,8 @@ extension OutboxCompletionTries on OutboxDao {
       }
       var all = true;
       for (final id in answers) {
-        all = all && await finished(id);
+        // Asked of each: it stores what it finds.
+        if (!await finished(id)) all = false;
       }
       if (!all) continue;
       await markDone(op.seq);

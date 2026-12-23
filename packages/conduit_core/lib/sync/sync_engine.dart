@@ -609,18 +609,18 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   @override
   Future<void> drainOutbox() => _drainOutbox();
 
-  Future<void> _drainOutbox({bool retries = true}) => _whileOpen(() async {
-    if (!_refreshBoundDependencies()) return;
-    if (_inert) return;
-    await _migrateLegacyTaskQueueIfNeeded();
-    final drainer = _ensureDrainer();
-    if (drainer == null) return;
-    try {
-      await drainer.drain(retries: retries);
-    } finally {
-      _clearStaleDrainerIfIdle(drainer);
-    }
-  });
+  Future<void> _drainOutbox({bool retries = true, bool freed = false}) =>
+      _whileOpen(() async {
+        if (!_refreshBoundDependencies() || _inert) return;
+        await _migrateLegacyTaskQueueIfNeeded();
+        final drainer = _ensureDrainer();
+        if (drainer == null) return;
+        try {
+          await drainer.drain(retries: retries, freed: freed);
+        } finally {
+          _clearStaleDrainerIfIdle(drainer);
+        }
+      });
 
   /// Single debounced entry point (RFC §7.6). 300 ms debounce; single-flight:
   /// a call during a running cycle sets a rerun flag (storms collapse to <= 1
@@ -709,7 +709,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
         debugLabel: 'pull.normalizeChatRows',
       ),
       onProgress: onProgress,
-      onAnswered: () => drainOutbox().ignore(),
+      onAnswered: () => _drainOutbox(freed: true).ignore(),
       fetchMemo: _pullFetchMemo,
       readerAccountId: () =>
           ref.mounted &&

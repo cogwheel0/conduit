@@ -251,13 +251,14 @@ class _App {
     String? session = 'session-1',
     bool queue = false,
     String question = 'q1',
+    String chat = _chat,
   }) async {
-    await engine.pullChatNow(_chat);
+    await engine.pullChatNow(chat);
     web.reads = 0;
     MessageRowData row(String id, String? parent, Map<String, Object?> rest) =>
         MessageRowData(
           id: id,
-          chatId: _chat,
+          chatId: chat,
           parentId: parent,
           role: rest['role']! as String,
           content: rest['content']! as String,
@@ -267,7 +268,7 @@ class _App {
           payload: {'id': id, 'parentId': parent, 'timestamp': 2, ...rest},
         );
     await db.chatsDao.appendMessagesWithUpdateOp(
-      chatId: _chat,
+      chatId: chat,
       messages: [
         row(question, null, {
           'role': 'user',
@@ -747,6 +748,50 @@ void main() {
       check(web.answersAsked).deepEquals(['a1', 'b1']);
     });
   }
+
+  secondTry('what waited behind an answer a pull brings goes at once, while a '
+      'long reply runs in another chat', (app, web) async {
+    await app.send(['a1']);
+    await _park(app);
+    await app.send(['b1'], question: 'q2');
+    web.server.seedChat(
+      id: 'chat-owl',
+      blob: const {
+        'title': 'Owls',
+        'history': {'messages': <String, dynamic>{}, 'currentId': null},
+      },
+      createdAt: 1,
+      updatedAt: 1,
+    );
+    final reply = web.holdReply = Completer<void>();
+    unawaited(app.send(['o1'], question: 'q3', chat: 'chat-owl'));
+    await Future<void>.delayed(const Duration(minutes: 1));
+    check(web.answersAsked).deepEquals(['a1', 'o1']);
+    web.holdReply = null;
+
+    web.write('a1', finished);
+    await app.engine.pullChatNow(_chat);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    check(web.answersAsked).deepEquals(['a1', 'o1', 'b1']);
+    reply.complete();
+    await Future<void>.delayed(const Duration(seconds: 1));
+  });
+
+  secondTry('a finished answer of a comparison is stored though the one before '
+      'it is not finished', (app, web) async {
+    await app.send(['a1', 'a2']);
+    await _park(app);
+    await Future<void>.delayed(const Duration(minutes: 1));
+    web
+      ..write('a1', begun)
+      ..write('a2', {...begun, 'content': 'White'});
+    await app.engine.pullChatNow(_chat);
+    web.write('a2', {'done': true, 'content': 'White ones.'});
+    await app.engine.requestPull(reason: 'test');
+    check(await app.text('a2')).equals('White ones.');
+    check((await app.ops()).map((op) => op.status))
+        .contains(OutboxStatus.failed);
+  });
 
   secondTry('a comparison of which another answer has started by the last read '
       'is not made again', (app, web) async {
