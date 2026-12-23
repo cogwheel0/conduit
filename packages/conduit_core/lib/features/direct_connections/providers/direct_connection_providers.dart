@@ -550,7 +550,7 @@ class DirectConnectionProfilesController
 
   /// Direct profiles live in their own secure-storage document with their own
   /// credentials. The Open WebUI incomplete-logout fence
-  /// ([incompleteLogoutFenceProvider]) guards Open WebUI token/cookie
+  /// ([deviceConnectionsHeldProvider]) guards Open WebUI token/cookie
   /// restoration, so an ordinary failed Open WebUI sign-out must not hide
   /// Direct profiles or block Direct setup.
   ///
@@ -562,7 +562,7 @@ class DirectConnectionProfilesController
   /// session.
   @override
   Future<List<DirectConnectionProfile>> build() {
-    final logoutFenceActive = ref.watch(incompleteLogoutFenceProvider);
+    final logoutFenceActive = ref.watch(deviceConnectionsHeldProvider);
     final incompleteClearPersisted =
         PreferencesStore.getBool(PreferenceKeys.incompleteAppDataClear) ??
         false;

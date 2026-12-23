@@ -1082,6 +1082,7 @@
   "ldapNotEnabled": "此伺服器未啟用 LDAP 驗證",
   "openWebUiAppSessionsDisabled": "此伺服器不允許從 App 登入。管理員可以透過 ENABLE_BEARER_SESSIONS=true 開啟。",
   "webSignInNotFinished": "登入未完成。請再試一次。",
+  "earlierSignInNotCleared": "Conduit 無法清除此裝置上先前的登入資訊。請再試一次，或重新啟動 Conduit。",
   "openWebUiPastedTokenRetired": "此伺服器不再接受貼上的權杖。請選擇其他登入方式。",
   "ssoPlatformNotSupported": "此平台不支援 SSO 驗證。請改用憑據或 LDAP 驗證。",
   "continueWithProvider": "使用 {provider} 繼續",

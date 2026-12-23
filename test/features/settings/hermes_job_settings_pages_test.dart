@@ -92,8 +92,16 @@ final class _Jobs extends HermesJobsController {
   Future<HermesJobStopResult> Function() onStop = () async =>
       const HermesJobStopResult(cancelled: true, executionId: 'exec-1');
 
+  /// While set, the list cannot be read.
+  bool unread = false;
+
   @override
-  Future<List<HermesJob>> build() async => jobs;
+  Future<List<HermesJob>> build() {
+    builds++;
+    return reading(() async => unread ? throw Exception('unread') : jobs);
+  }
+
+  int builds = 0;
 
   @override
   Future<HermesJobStopResult> stopRun(String id, {String? run}) async {
@@ -169,6 +177,7 @@ final class _Jobs extends HermesJobsController {
   @override
   Future<List<HermesJob>?> refreshQuietly() async {
     refreshes++;
+    if (unread) return null;
     final fresh = [...jobs];
     state = AsyncData(fresh);
     return fresh;
@@ -311,6 +320,8 @@ Future<_Rig> _pump(
   _Jobs jobs, {
   bool desktop = true,
   List<String>? runReads,
+  // While it says so, no run history can be read.
+  bool Function()? runsUnread,
   PushState? push,
   FakePushCoordinator? pushCoordinator,
   bool scheduledKind = true,
@@ -339,6 +350,7 @@ Future<_Rig> _pump(
       ),
       hermesJobRunsProvider.overrideWith((ref, jobId) async {
         runReads?.add(jobId);
+        if (runsUnread?.call() ?? false) throw Exception('unread');
         return const [];
       }),
       settingsSurfaceProvider.overrideWith(_GatedSurface.new),
@@ -454,6 +466,47 @@ void main() {
       );
       await rig.frames();
       check(rig.notice).equals(_l10n.hermesJobStopped);
+      rig.leave();
+    });
+
+    for (final later in [false, true]) {
+      testWidgets('a list that cannot be read ${later ? 'later' : 'after it'} '
+          'offers Stop again', (tester) async {
+        final jobs = _Jobs([_job(status: 'running')]);
+        final rig = await _pump(tester, jobs);
+        jobs.unread = !later;
+        await rig.change(_stop);
+        if (later) {
+          check(rig.listRow.subtitle!).contains(_l10n.hermesJobStopping);
+          jobs.unread = true;
+          await tester.pump(const Duration(seconds: 3));
+          await rig.frames();
+        }
+
+        check(rig.listRow.subtitle!)
+          ..contains(_l10n.hermesJobRunning)
+          ..not((it) => it.contains(_l10n.hermesJobStopping));
+        check(rig.listActions).contains(_stop);
+        rig.leave();
+      });
+    }
+
+    testWidgets('a list that cannot be read keeps a Stop Hermes has not '
+        'answered', (tester) async {
+      final jobs = _Jobs([_job(status: 'running')]);
+      final cancel = Completer<HermesJobStopResult>();
+      jobs.onStop = () => cancel.future;
+      final rig = await _pump(tester, jobs);
+      rig.start(_stop);
+      await rig.frames();
+      jobs.unread = true;
+      await tester.pump(const Duration(seconds: 3));
+      await rig.frames();
+
+      check(rig.listRow.subtitle!).contains(_l10n.hermesJobStopping);
+      check(jobs.stops).length.equals(1);
+      cancel.complete(const HermesJobStopResult(cancelled: false));
+      await rig.frames();
       rig.leave();
     });
 
@@ -761,6 +814,126 @@ void main() {
           .not((it) => it.contains(_l10n.hermesJobRunning));
       rig.leave();
     });
+  });
+
+  for (final (how, desktop) in [
+    ('while the page stays open', true),
+    ('as the page is opened again', false),
+  ]) {
+    testWidgets('a list that could not be read is read again $how', (
+      tester,
+    ) async {
+      final jobs = _Jobs([_job()])..unread = true;
+      final rig = await _pump(tester, jobs, desktop: desktop);
+      check(
+        rig.rows(hermesJobsPageId).map((row) => row.title),
+      ).contains(_l10n.hermesJobLoadFailed);
+
+      jobs.unread = false;
+      if (desktop) {
+        await tester.pump(const Duration(seconds: 16));
+        await rig.frames();
+      } else {
+        rig.module.pageLeft(hermesJobsPageId);
+        await rig.open(hermesJobsPageId);
+      }
+      check(rig.row(hermesJobsPageId, hermesJobPageId('job-1'))).isNotNull();
+      rig.leave();
+    });
+  }
+
+  testWidgets('rows from before a reload that failed are read again as the '
+      'page is opened', (tester) async {
+    final jobs = _Jobs([_job()]);
+    final rig = await _pump(tester, jobs, desktop: false);
+    // Settings stays open on another page.
+    rig.container.listen(settingsPageModulesProvider, (_, _) {});
+    rig.module.pageLeft(hermesJobsPageId);
+    // Deleted, and the list after it could not be read.
+    jobs
+      ..unread = true
+      ..jobs = [];
+    rig.container.invalidate(hermesJobsProvider);
+    await rig.frames();
+    jobs.unread = false;
+
+    await rig.open(hermesJobsPageId);
+    await rig.frames();
+    check(rig.row(hermesJobsPageId, hermesJobPageId('job-1'))).isNull();
+    rig.leave();
+  });
+
+  testWidgets('a list that could not be read is left alone once the pages are '
+      'left, though the app still follows it', (tester) async {
+    final jobs = _Jobs([_job()])..unread = true;
+    final rig = await _pump(tester, jobs, desktop: false);
+    // The settings controller listens for as long as the app runs.
+    rig.container.listen(settingsPageModulesProvider, (_, _) {});
+    await tester.pump(const Duration(seconds: 16));
+    final looked = jobs.builds;
+    check(looked).isGreaterThan(1);
+
+    rig.leave();
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(minutes: 1));
+    check(jobs.builds).equals(looked);
+  });
+
+  testWidgets('an open history that could not be read is read again with the '
+      'list', (tester) async {
+    final jobs = _Jobs([_job()]);
+    var unread = true;
+    final reads = <String>[];
+    final rig = await _pump(
+      tester,
+      jobs,
+      runReads: reads,
+      runsUnread: () => unread,
+    );
+    final page = hermesJobPageId('job-1');
+    await rig.open(page);
+    await rig.frames();
+    Iterable<String> titles() => rig.rows(page).map((row) => row.title);
+    check(titles()).contains(_l10n.hermesJobRunsLoadFailed);
+
+    // The gateway still gone: the list fails, and the history is not asked.
+    jobs.unread = true;
+    final asked = reads.length;
+    await tester.pump(const Duration(seconds: 16));
+    await rig.frames();
+    check(reads).length.equals(asked);
+
+    jobs.unread = false;
+    unread = false;
+    await tester.pump(const Duration(seconds: 16));
+    await rig.frames();
+    check(titles()).not((it) => it.contains(_l10n.hermesJobRunsLoadFailed));
+    check(reads).length.equals(asked + 1);
+    await tester.pump(const Duration(seconds: 16));
+    check(reads).length.equals(asked + 1);
+    rig.leave();
+  });
+
+  testWidgets('the history of a job deleted elsewhere is no longer asked '
+      'for', (tester) async {
+    final jobs = _Jobs([_job()]);
+    final reads = <String>[];
+    final rig = await _pump(
+      tester,
+      jobs,
+      runReads: reads,
+      runsUnread: () => true,
+    );
+    await rig.open(hermesJobPageId('job-1'));
+    await rig.frames();
+    final asked = reads.length;
+
+    jobs.jobs = [];
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pump(const Duration(seconds: 16));
+    await rig.frames();
+    check(reads).length.equals(asked);
+    rig.leave();
   });
 
   testWidgets('Run Now holds the job until its run ends, then says it '
