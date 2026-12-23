@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -87,7 +89,10 @@ class _Server extends ApiService {
       Future<void>.delayed(Duration(seconds: seconds), change);
 
   @override
-  Future<List<String>> getTaskIdsByChat(String chatId) async {
+  Future<List<String>> getChatTaskIdsRaw(
+    String chatId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
     await Future<void>.delayed(takes);
     final runs = runningIn.containsKey(chatId) ? runningIn[chatId] : running;
     if (runs == null) throw StateError('no task list');
