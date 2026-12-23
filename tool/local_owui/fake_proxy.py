@@ -117,15 +117,20 @@ def respond(conn, status, reason, headers=(), body=b''):
 def read_body(conn, headers, rest):
     """Reads what is left of a request's body. Closed with some of it unread,
     the connection is reset and the client can lose the answer. A client that
-    asked first (Expect: 100-continue) has sent none, and waits for ours."""
+    asked first (Expect: 100-continue) has sent none, and waits for ours. One
+    that stalls is answered after two seconds all the same."""
     if header(headers, 'expect'):
         return
     left = int(header(headers, 'content-length') or 0) - len(rest)
-    while left > 0:
-        chunk = conn.recv(min(left, 65536))
-        if not chunk:
-            return
-        left -= len(chunk)
+    conn.settimeout(2)
+    try:
+        while left > 0:
+            chunk = conn.recv(min(left, 65536))
+            if not chunk:
+                return
+            left -= len(chunk)
+    except socket.timeout:
+        pass
 
 
 def pipe(src, dst):

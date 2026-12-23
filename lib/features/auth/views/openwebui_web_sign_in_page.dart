@@ -63,8 +63,8 @@ class _OpenWebUiWebSignInPageState
   int _attempt = 0;
   TailscaleWebViewGate? _gate;
 
-  /// The account at the address this sign-in goes to: another one than the
-  /// page was opened with once the app moved to it and its proxy asked.
+  /// The connection the core began this sign-in through: at another address
+  /// than the page was opened with once the app moved to it.
   late ServerConfig _server = widget.serverConfig;
 
   /// Whether this page's window is marked open
@@ -171,24 +171,11 @@ class _OpenWebUiWebSignInPageState
       _loading = true;
       _finishing = false;
     });
-    if (atProxy != null && atProxy.server.url != _server.url) {
-      _gate?.dispose();
-      _gate = null;
-    }
-    final server = _server = atProxy == null
-        ? _server
-        : withFreshProxyCookies(atProxy.server, atProxy.cookies);
-    final gate = _gate ??= TailscaleWebViewGate(
-      server.url,
-      server.tailscaleRouting,
-    );
-    // A fresh store: the sign-in is always the user's own, now. A page the
-    // Tailscale rule must cover never loads without it.
+    // A fresh store: the sign-in is always the user's own, now.
     final ready =
         isWebViewSupported &&
         await WebViewCookieHelper.ensurePendingLogoutDataCleared() &&
-        await _wipeStore() &&
-        await gate.ready();
+        await _wipeStore();
     if (!mounted || attempt != _attempt) return;
     if (!ready) return _fail(null);
     // The request begun and not yet shown: ended on every way out but one,
@@ -196,7 +183,7 @@ class _OpenWebUiWebSignInPageState
     String? begun;
     try {
       final started = await _manager.beginOpenWebUiWebSignIn(
-        accountId: server.id,
+        accountId: _server.id,
         atProxy: atProxy,
       );
       begun = started.callbackPrefix;
@@ -204,7 +191,20 @@ class _OpenWebUiWebSignInPageState
         callbackPrefix: started.callbackPrefix,
       );
       if (!mounted || attempt != _attempt) return cancel();
-      if (!await _markWindow()) {
+      final server = started.server;
+      if (server.url != _server.url) {
+        _gate?.dispose();
+        _gate = null;
+      }
+      _server = server;
+      final gate = _gate ??= TailscaleWebViewGate(
+        server.url,
+        server.tailscaleRouting,
+      );
+      // A page the Tailscale rule must cover never loads without it.
+      final covered = await gate.ready();
+      if (!mounted || attempt != _attempt) return cancel();
+      if (!covered || !await _markWindow()) {
         cancel();
         if (mounted && attempt == _attempt) _fail(null);
         return;
@@ -536,8 +536,9 @@ class _OpenWebUiWebSignInPageState
 /// with: its identity is what tells this page's own web view from an older
 /// one, and a record has none the language promises.
 final class _ShownSignIn {
-  _ShownSignIn(({Uri approvalUrl, String callbackPrefix}) started)
-    : approvalUrl = started.approvalUrl,
+  _ShownSignIn(
+    ({Uri approvalUrl, String callbackPrefix, ServerConfig server}) started,
+  ) : approvalUrl = started.approvalUrl,
       callbackPrefix = started.callbackPrefix;
 
   final Uri approvalUrl;

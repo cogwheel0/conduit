@@ -75,13 +75,13 @@ OpenWebUiWebSignInFailure? _webSignInFailureFrom(Object error) {
 /// WebUI: a redirect to somewhere else, a web page in place of the answer, or
 /// a refusal without the `detail` Open WebUI gives with each of its own. A
 /// page that says the server is broken or the address is wrong (404, 5xx) is
-/// not, nor is a redirect that asks the same of another scheme or host: that
-/// address has moved (http to https).
+/// not, nor is a redirect to the same path, a trailing slash aside: that
+/// address is written another way (http to https).
 bool _turnedAwayByProxy(Object error) {
   final response = error is DioException ? error.response : null;
   final status = response?.statusCode;
   if (response == null || status == null) return false;
-  if (status >= 300 && status < 400) return !_movedAddress(response);
+  if (status >= 300 && status < 400) return _redirectsElsewhere(response);
   final page = answeredWithWebPage(response.headers);
   if (status == 200) return page;
   final data = response.data;
@@ -89,12 +89,12 @@ bool _turnedAwayByProxy(Object error) {
       (page || !(data is Map && data.containsKey('detail')));
 }
 
-bool _movedAddress(Response<dynamic> redirect) {
+bool _redirectsElsewhere(Response<dynamic> redirect) {
   final asked = redirect.requestOptions.uri;
   final location = Uri.tryParse(redirect.headers.value('location') ?? '');
   return location != null &&
-      location.hasAuthority &&
-      sameUrlPath(asked, location);
+      location.toString().isNotEmpty &&
+      !sameUrlPath(asked, asked.resolveUri(location));
 }
 
 extension OpenWebUiNativeSessionSignIn on AuthStateManager {
@@ -437,8 +437,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// [atProxy], all the cookies that left for it: this sign-in goes through
   /// them, and the account keeps them only once it is signed in
   /// ([withFreshProxyCookies]). An account reached at another address by
-  /// then goes on without them.
-  Future<({Uri approvalUrl, String callbackPrefix})> beginOpenWebUiWebSignIn({
+  /// then goes on without them. The answer's `server` is the connection the
+  /// sign-in goes through, its cookies included: the window's is the same.
+  Future<({Uri approvalUrl, String callbackPrefix, ServerConfig server})>
+  beginOpenWebUiWebSignIn({
     String? accountId,
     String? provider,
     OpenWebUiProxySignIn? atProxy,
@@ -554,6 +556,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           provider: provider,
         ),
         callbackPrefix: request.callbackPrefix,
+        server: through,
       );
     } catch (_) {
       if (made != null && identical(_webSignIns[this], made)) {

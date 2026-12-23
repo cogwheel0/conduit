@@ -60,6 +60,9 @@ final class WebSignInRig {
         response: Response<void>(
           requestOptions: request,
           statusCode: sessionRequest as int,
+          headers: Headers.fromMap({
+            'location': ['https://proxy.example/sign-in'],
+          }),
         ),
       );
     });

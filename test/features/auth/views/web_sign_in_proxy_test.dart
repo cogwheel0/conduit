@@ -164,4 +164,23 @@ void main() {
     check(rig.clientCookies.last).equals('proxy_session=fresh');
     check(rig.windowCookiesFor).deepEquals({'home.example'});
   });
+
+  testWidgets('moved to another address while the proxy\'s page was open, its '
+      'window goes there, with what the account keeps for it', (tester) async {
+    final (rig, opened) = await open(tester);
+    await wait(tester);
+    final away = server.copyWith(url: 'https://away.example');
+    when(rig.storage.getServerConfigsStrict).thenAnswer((_) async => [away]);
+
+    rig.sessionRequest = 'request-1';
+    await answer(
+      tester,
+      opened.single,
+      const ProxyAuthResult.success(cookies: {'proxy_session': 'fresh'}),
+    );
+    check(rig.clientCookies.last).equals('proxy_session=old');
+    check(rig.windowCookies).deepEquals({'proxy_session': 'old'});
+    check(rig.windowCookiesFor).deepEquals({'away.example'});
+    check(rig.webViewsBuilt).isGreaterThan(0);
+  });
 }

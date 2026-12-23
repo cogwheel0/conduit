@@ -27,6 +27,9 @@ final class FakeSignInProxy implements HttpClientAdapter {
   /// does.
   ({int status, bool page})? answers;
 
+  /// Where such a redirect goes instead; empty for one that says nowhere.
+  String? redirectsTo;
+
   /// `/api/config` reaches the server whatever the session.
   var letsConfigThrough = false;
 
@@ -52,8 +55,10 @@ final class FakeSignInProxy implements HttpClientAdapter {
         headers: {
           if (answer.page)
             Headers.contentTypeHeader: ['text/html; charset=utf-8'],
-          if (answer.status case >= 300 && < 400)
-            'location': ['${options.uri.replace(host: 'moved.example')}'],
+          if (answer.status >= 300 && answer.status < 400 && redirectsTo != '')
+            'location': [
+              redirectsTo ?? '${options.uri.replace(host: 'moved.example')}',
+            ],
         },
       );
     }

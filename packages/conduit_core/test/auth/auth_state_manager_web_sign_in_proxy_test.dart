@@ -179,12 +179,12 @@ void main() {
         .beginOpenWebUiWebSignIn(atProxy: (server: at, cookies: fresh));
     device.commitFailsAfterShown = true;
 
-    try {
-      check(await process.auth.completeOpenWebUiWebSignIn(approved()))
-          .isFalse();
-    } catch (_) {
-      // Told either way: what matters is what is left.
-    }
+    // Told either way, as a false or a throw.
+    check(
+      await process.auth
+          .completeOpenWebUiWebSignIn(approved())
+          .then((committed) => committed, onError: (Object _) => false),
+    ).isFalse();
 
     check(process.current.isAuthenticated).isFalse();
     check(await cookies()).deepEquals(untouched);
@@ -339,6 +339,29 @@ void main() {
       } catch (error) {
         failure = error is OpenWebUiWebSignInException ? error.failure : error;
       }
+      check(failure).isNotNull();
+      check(
+        failure,
+      ).not((it) => it.equals(OpenWebUiWebSignInFailure.proxySignInRequired));
+    });
+  }
+
+  for (final (what, status, to) in [
+    ('to the same path with a slash', 307, '/api/v1/auths/sessions/requests/'),
+    ('to nowhere', 302, ''),
+    ('that is none', 304, ''),
+  ]) {
+    test('a redirect $what is not a proxy asking for its sign-in', () async {
+      final process = await started();
+      proxy
+        ..answers = (status: status, page: false)
+        ..redirectsTo = to
+        ..letsConfigThrough = true;
+      final failure = await process.auth.beginOpenWebUiWebSignIn().then<Object?>(
+        (_) => null,
+        onError: (Object error) =>
+            error is OpenWebUiWebSignInException ? error.failure : error,
+      );
       check(failure).isNotNull();
       check(
         failure,
