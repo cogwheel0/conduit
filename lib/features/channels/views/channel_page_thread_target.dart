@@ -138,13 +138,13 @@ extension _ChannelThreadTarget on _ChannelPageState {
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     try {
-      final json = await api.getChannelMessage(channelId, parentId);
-      if (json == null ||
+      final root = await readThreadRoot(api, channelId, parentId);
+      if (root == null ||
           generation != _threadTargetGeneration ||
           !_ownsChannelRequest(api, authSessionEpoch, channelId)) {
         return;
       }
-      _openThread(ChannelMessage.fromJson(json));
+      _openThread(root);
     } catch (error) {
       DebugLogger.warning(
         'thread-open-failed',
