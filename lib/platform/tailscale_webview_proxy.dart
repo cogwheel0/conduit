@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math';
 
+import 'package:collection/collection.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_overrides_sync.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -53,6 +54,19 @@ final class WebViewProxySync<T> {
   /// The version whose apply last finished; [_installed] is its answer.
   int _answered = -1;
 
+  /// What the last apply was given ([_ruleOf]).
+  Object? _made;
+
+  /// Whether the newest rule asked for, in force or on its way, is the one
+  /// [state] makes now: a change to it may not have asked for its rule yet.
+  bool isFor(T state) => const DeepCollectionEquality().equals(
+    _hasNext ? _ruleOf(_next) : _made,
+    _ruleOf(state),
+  );
+
+  static Object? _ruleOf(Object? state) =>
+      state is TailscaleRouter ? _webViewRule(state) : state;
+
   void request(T state) {
     _version++;
     _next = state;
@@ -80,6 +94,7 @@ final class WebViewProxySync<T> {
         // and tried once more, as nothing else may ask again. Should it
         // finish while still the newest, it says what is in force.
         final version = _version;
+        _made = _ruleOf(state);
         final applying = _apply(state, () => _version == version);
         unawaited(
           applying.then((inForce) {
@@ -144,48 +159,60 @@ final class TailscaleWebViewGate {
     _ready = () async {
       await active.waitForWebViewRule();
       proxy.request(active);
-      return _mayLoad(proxy, active, url, routing);
+      return _mayLoad(proxy, active, Uri.tryParse(url.trim()), routing);
     };
   }
 
   /// Completes once an embed may load, right after a cold start too, when the
   /// rule still refuses every host or doesn't know the tailnet: as [ready],
-  /// for an embed of the page at [url], or of a page of the app's own. A rule
+  /// for an embed of [page], as it will be loaded, or without one of a page of
+  /// the app's own. It also waits for a list a retry may still read. A rule
   /// already in force is not set again, which could stop other embeds loading.
-  static Future<bool> embedReady([String url = '']) async {
+  ///
+  /// A page of the app's own may ask for any host. Where no rule can be set
+  /// (iOS 16, an old Android web view) it is held for as long as an unread
+  /// list may hold a server set to Always; once that is read, nothing here
+  /// can keep it from one.
+  static Future<bool> embedReady([Uri? page]) async {
     final proxy = debugEmbedRule?.sync ?? _platformSync;
     if (proxy == null) return true;
     final router = debugEmbedRule?.router ?? TailscaleRouter.instance;
-    if (!router.webViewRuleKnown) {
-      await router.waitForWebViewRule();
-      proxy.request(router);
+    await router.waitForSettledWebViewRule(limit: kTailscaleNodeWait);
+    if (!proxy.isFor(router)) proxy.request(router);
+    if (page != null) {
+      return _mayLoad(proxy, router, page, ServerTailscaleRouting.auto);
     }
-    return _mayLoad(proxy, router, url, ServerTailscaleRouting.auto);
+    if (router.webViewsHeldBack && !await _inForce(proxy)) {
+      await router.waitForSettledWebViewRule();
+      if (!proxy.isFor(router)) proxy.request(router);
+    }
+    await _inForce(proxy);
+    return true;
   }
 
   @visibleForTesting
   static ({TailscaleRouter router, WebViewProxySync<TailscaleRouter> sync})?
   debugEmbedRule;
 
+  /// Whether the newest rule is in force. A platform that never acknowledges
+  /// it is not waited on for ever: a page that needs the rule then stays shut.
+  static Future<bool> _inForce(WebViewProxySync<TailscaleRouter> proxy) =>
+      proxy.applied.timeout(kTailscaleNodeWait, onTimeout: () => false);
+
   static Future<bool> _mayLoad(
     WebViewProxySync<TailscaleRouter> proxy,
     TailscaleRouter active,
-    String url,
+    Uri? page,
     ServerTailscaleRouting routing,
   ) async {
-    // A platform that never acknowledges the rule is not waited on for
-    // ever: its page then stays shut if it needs the rule.
-    final applied = proxy.applied.timeout(
-      kTailscaleNodeWait,
-      onTimeout: () => false,
-    );
-    if (await applied) return true;
-    final page = Uri.tryParse(url);
-    if (page == null || page.host.isEmpty) return true;
+    if (await _inForce(proxy)) return true;
+    // An address that can't be read is not known to need no rule.
+    if (page == null || !page.hasScheme || page.host.isEmpty) return false;
     // A web view's rule is by host: one the rule covers needs it, even
     // for a page whose own server goes direct (another server on the
-    // host set to Always), as the page could go on to that server.
-    return active.decide(page, explicitOverride: routing, waited: true)
+    // host set to Always), as the page could go on to that server. What is
+    // still unread is not waited past: it is no yes either.
+    return active.decide(page, explicitOverride: routing, waited: false)
             is TailscaleDirectRoute &&
         !_ruleCovers(active, tailscaleHostKey(page.host));
   }
@@ -268,6 +295,24 @@ webViewRuleDomains(TailscaleRouter router) {
           androidBypassed: excluded,
           excluded: excluded,
         );
+}
+
+/// All that the rule for [router] is made from, to tell one from another.
+Object _webViewRule(TailscaleRouter router) {
+  final status = router.status;
+  final rule = webViewRuleDomains(router);
+  return [
+    if (router.config.enabled && status.hasProxyReady) ...[
+      status.proxyPort,
+      status.proxyUsername,
+      status.proxyPassword,
+    ],
+    router.webViewsHeldBack,
+    rule.match,
+    rule.androidProxied,
+    rule.androidBypassed,
+    rule.excluded,
+  ];
 }
 
 /// Applies the rule for [router]; answers whether it is in force. Each

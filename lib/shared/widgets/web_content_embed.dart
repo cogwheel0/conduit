@@ -529,9 +529,7 @@ class _WebContentFrameState extends State<WebContentFrame> {
 
     if (!reuseCurrentRequestId) _loadRequestId += 1;
     final requestId = _loadRequestId;
-    final mayLoad = await TailscaleWebViewGate.embedReady(
-      _isRemoteUrl ? widget.source : '',
-    );
+    final mayLoad = await TailscaleWebViewGate.embedReady(_resolvedRemoteUri);
     if (!mounted || requestId != _loadRequestId) return;
     if (!mayLoad) {
       _loadScheduled = false;

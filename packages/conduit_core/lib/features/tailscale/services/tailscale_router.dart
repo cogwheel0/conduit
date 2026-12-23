@@ -136,6 +136,10 @@ final class TailscaleRouter {
   /// whether inbuilt Tailscale is on, which decides about the tailnet's names.
   bool get webViewRuleKnown => _overridesLoaded && _switchKnown;
 
+  /// Whether that rule holds no host back for a list that failed to read
+  /// ([webViewsHeldBack]) and that a retry may still read.
+  bool get webViewRuleSettled => webViewRuleKnown && !_heldBack;
+
   /// Whether a saved-server list that may hold a server set to Always is
   /// unread: failed, or still loading. A request that names no routing is
   /// then refused once it has waited ([decide]).
@@ -340,21 +344,28 @@ final class TailscaleRouter {
 
   /// Completes once a web view rule holds what is saved ([webViewRuleKnown]),
   /// or after [kTailscaleNodeWait]: then what is known is all there is.
-  Future<void> waitForWebViewRule() async {
-    if (webViewRuleKnown) return;
-    final read = Completer<void>();
-    void check() {
-      if (webViewRuleKnown && !read.isCompleted) read.complete();
-    }
+  Future<void> waitForWebViewRule() =>
+      _waitUntil(() => webViewRuleKnown, limit: kTailscaleNodeWait);
 
-    final changes = _changes.stream.listen((_) => check());
-    final timer = Timer(kTailscaleNodeWait, () {
-      if (!read.isCompleted) read.complete();
+  /// Completes once [webViewRuleSettled], or after [limit] when there is one.
+  Future<void> waitForSettledWebViewRule({Duration? limit}) =>
+      _waitUntil(() => webViewRuleSettled, limit: limit);
+
+  Future<void> _waitUntil(bool Function() met, {Duration? limit}) async {
+    if (met()) return;
+    final done = Completer<void>();
+    final changes = _changes.stream.listen((_) {
+      if (met() && !done.isCompleted) done.complete();
     });
+    final timer = limit == null
+        ? null
+        : Timer(limit, () {
+            if (!done.isCompleted) done.complete();
+          });
     try {
-      await read.future;
+      await done.future;
     } finally {
-      timer.cancel();
+      timer?.cancel();
       unawaited(changes.cancel());
     }
   }
@@ -807,15 +818,18 @@ final class TailscaleRouter {
     }.toList();
   }
 
+  /// Whether a web view rule made now refuses the tailnet: the switch is on,
+  /// or not read yet, which is not off.
+  bool get _tailnetRefused =>
+      (_config.enabled || !_switchKnown) &&
+      _status.state != TailscaleConnectionState.unavailable;
+
   /// Domains a web view must not reach while the node is not ready: servers
   /// saved as Always, and the tailnet's while inbuilt Tailscale is on. Given
   /// with [webViewExcludedDomains], which keeps Direct only hosts out; empty
   /// when nothing needs the node.
   List<String> webViewRefusedDomains() {
-    final switchOn =
-        _config.enabled &&
-        _status.state != TailscaleConnectionState.unavailable;
-    return switchOn ? webViewMatchDomains() : alwaysHosts.toList();
+    return _tailnetRefused ? webViewMatchDomains() : alwaysHosts.toList();
   }
 
   /// [webViewRefusedDomains] for a proxy that cannot also exclude hosts
@@ -826,12 +840,9 @@ final class TailscaleRouter {
   /// only server's address is cut out of them, as its name is out of the
   /// wildcards.
   List<String> webViewRefusedProxiedDomains() {
-    final switchOn =
-        _config.enabled &&
-        _status.state != TailscaleConnectionState.unavailable;
     return [
       ..._withoutDirectOnly(webViewRefusedDomains()),
-      if (switchOn)
+      if (_tailnetRefused)
         ...addressRangesWithout(
           kTailscaleAddressRanges,
           directOnlyHosts.where(_addressHosts.contains),
@@ -1131,6 +1142,7 @@ final class _NodeWaitingHttpClient implements HttpClient {
       );
     });
   }
+
   String Function(Uri url)? _findProxy;
 
   /// Opens [url] with [open], after waiting while the rule says pending.
@@ -1318,6 +1330,7 @@ final class _NodeWaitingHttpClient implements HttpClient {
     _connectionFactory = f;
     _inner.connectionFactory = _connects || f != null ? _connect : null;
   }
+
   @override
   set authenticateProxy(
     Future<bool> Function(String host, int port, String scheme, String? realm)?
@@ -1337,11 +1350,13 @@ final class _NodeWaitingHttpClient implements HttpClient {
     _badCertificateCallback = callback;
     _inner.badCertificateCallback = callback;
   }
+
   @override
   set keyLog(Function(String line)? callback) {
     _keyLog = callback;
     _inner.keyLog = callback;
   }
+
   @override
   void close({bool force = false}) {
     _closed = true;

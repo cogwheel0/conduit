@@ -551,6 +551,15 @@ void main() {
         status: const TailscaleStatus(),
       );
     check(router.webViewRefusedDomains()).isEmpty();
+
+    // A switch not read yet, or that failed to read, is not off.
+    router.updateState(
+      config: const TailscaleConfig(),
+      status: const TailscaleStatus(),
+      configLoaded: false,
+    );
+    check(router.webViewRefusedDomains()).contains('*.ts.net');
+    check(router.webViewRefusedProxiedDomains()).contains('100.64.0.0/10');
   });
 
   // The app sends a server saved as Direct only on a Tailscale address

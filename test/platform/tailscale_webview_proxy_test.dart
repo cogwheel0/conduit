@@ -347,14 +347,134 @@ void main() {
     );
     addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
     expect(
-      await TailscaleWebViewGate.embedReady('https://ai.internal.lan/app'),
+      await TailscaleWebViewGate.embedReady(
+        Uri.parse('https://ai.internal.lan/app'),
+      ),
       isFalse,
     );
     expect(
-      await TailscaleWebViewGate.embedReady('https://example.com/'),
+      await TailscaleWebViewGate.embedReady(Uri.parse('https://example.com/')),
       isTrue,
     );
+    // An address it can't tell a server from is no yes.
+    for (final unread in ['', '//ai.internal.lan/app', 'ai.internal.lan']) {
+      expect(await TailscaleWebViewGate.embedReady(Uri.parse(unread)), isFalse);
+    }
     expect(await TailscaleWebViewGate.embedReady(), isTrue);
+  });
+
+  group('an embed', () {
+    const always = [
+      (url: 'https://ai.internal.lan', routing: ServerTailscaleRouting.always),
+    ];
+
+    /// A router with the servers and the switch read, and the rules made from
+    /// it by a system that takes them or not.
+    (TailscaleRouter, List<List<String>>) embeds({bool takesRules = true}) {
+      final router = TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        );
+      final rules = <List<String>>[];
+      TailscaleWebViewGate.debugEmbedRule = (
+        router: router,
+        sync: WebViewProxySync<TailscaleRouter>((router, _) async {
+          rules.add(webViewRuleDomains(router).match);
+          return takesRules;
+        }),
+      );
+      addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+      return (router, rules);
+    }
+
+    bool? Function() ask(FakeAsync time, [String? page]) {
+      bool? ready;
+      final uri = page == null ? null : Uri.parse(page);
+      unawaited(TailscaleWebViewGate.embedReady(uri).then((it) => ready = it));
+      time.flushMicrotasks();
+      return () => ready;
+    }
+
+    test('does not take an older rule for the one of what is saved now', () {
+      fakeAsync((time) {
+        final (router, rules) = embeds();
+        expect(ask(time)(), isTrue);
+        expect(rules, [isEmpty]);
+
+        // Changed, and nothing has asked for its rule yet.
+        router.setServerOverrides(always);
+        expect(ask(time)(), isTrue);
+        expect(rules, [
+          isEmpty,
+          ['ai.internal.lan'],
+        ]);
+      });
+    });
+
+    test('takes a switch it could not read for on', () {
+      for (final takesRules in [true, false]) {
+        fakeAsync((time) {
+          final (router, rules) = embeds(takesRules: takesRules);
+          router.updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+            configLoaded: false,
+          );
+          final pages = {
+            for (final page in [
+              'https://nas.tail1234.ts.net/',
+              'https://100.64.1.5/',
+              'https://example.com/',
+            ])
+              page: ask(time, page),
+          };
+          time.elapse(kTailscaleNodeWait);
+          expect(rules, [contains('*.ts.net')]);
+          expect(pages.values.map((ready) => ready()), [
+            takesRules,
+            takesRules,
+            true,
+          ]);
+        });
+      }
+    });
+
+    test('waits for a list that failed to read and is read again', () {
+      fakeAsync((time) {
+        final (router, rules) = embeds();
+        router.setServerOverrides(const [], heldBack: true);
+        final ready = ask(time, 'https://example.com/');
+        time.elapse(kTailscaleNodeWait ~/ 2);
+        expect(ready(), isNull);
+        router.setServerOverrides(always);
+        time.flushMicrotasks();
+        expect(ready(), isTrue);
+        expect(rules, [
+          ['ai.internal.lan'],
+        ]);
+
+        // Never read: it loads under the rule that refuses every host.
+        router.setServerOverrides(const [], heldBack: true);
+        final late = ask(time, 'https://example.com/');
+        time.elapse(kTailscaleNodeWait);
+        expect(late(), isTrue);
+      });
+    });
+
+    test('of the app\'s own is held where no rule can be set, while an unread '
+        'list may hold an Always server', () {
+      fakeAsync((time) {
+        final (router, _) = embeds(takesRules: false);
+        router.setServerOverrides(const [], heldBack: true);
+        final ready = ask(time);
+        time.elapse(kTailscaleNodeWait * 3);
+        expect(ready(), isNull);
+        router.setServerOverrides(always);
+        time.flushMicrotasks();
+        expect(ready(), isTrue);
+      });
+    });
   });
 
   group('a sign-in page gate', () {
