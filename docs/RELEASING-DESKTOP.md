@@ -241,11 +241,13 @@ in turn when that file is missing. No secret is read, and no release or tag
 is made or changed. It is the cheapest way to find out whether the runner
 images (Xcode 26+, Windows Server 2025, Ubuntu 22.04), the disk and the time
 limits hold before a real tag. `desktop.yml`'s bundle job runs the Mac's
-rehearsal on every push to `main` that touches the desktop app, and on a
+rehearsal every two hours on `main` when the packages changed, and on a
 pull request into `main` that changes the packaging (see
 [BUILDING-DESKTOP.md](BUILDING-DESKTOP.md) for which); a stacked pull
-request skips it unless it has the `full-ci` label. Its Windows and Linux
-package and install-smoke jobs run on the same paths, whatever the base.
+request skips it unless it has the `full-ci` label. The Windows and Linux
+package and install-smoke jobs run with it, and on such a stacked pull
+request without it. A release uses nothing those runs made: it builds every
+file itself.
 
 ## Secrets and variables
 
@@ -491,8 +493,9 @@ publishing ones against synthetic feeds and keys. On macOS it also
 checks `verify_feed` against feeds the pinned Sparkle's `sign_update`
 signs, and runs `appcast.sh` through its `generate_appcast` for a
 release, a bridge release and the release after it. On a pull request
-that changes neither `desktop/packaging` nor `desktop.yml`, it mounts no
-real disk image (`--without-disk-images`) and its output says so.
+that changes neither `desktop/packaging` nor `desktop.yml`, and has no
+`full-ci` label, it mounts no real disk image (`--without-disk-images`)
+and its output says so.
 
 For Windows and Linux, `build.ps1` and `package.sh` check the install
 folder (complete, no test harness, the notices made for that OS), the
