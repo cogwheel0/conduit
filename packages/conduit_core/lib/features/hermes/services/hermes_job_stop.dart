@@ -18,12 +18,12 @@ Future<HermesJobStopResult> stopShownHermesJobRun(
   HermesDesktopApiService service,
   String id, {
   required String? run,
-  required Future<List<HermesJob>> Function() readJobs,
+  required Future<List<HermesJob>?> Function() readJobs,
 }) async {
   if (run != null) {
     try {
       final jobs = await readJobs().timeout(kHermesStopListWait);
-      final job = jobs.where((job) => job.id == id).firstOrNull;
+      final job = jobs?.where((job) => job.id == id).firstOrNull;
       // Hermes lists a job without any run when its run ledger fails it.
       final told = job?.latestExecution != null || job?.liveExecution != null;
       if (told && job?.liveRunId != run) {

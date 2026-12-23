@@ -225,7 +225,7 @@ void main() {
       expect((row.runId, row.running, row.stopping), ('run-2', true, false));
 
       // A Stop now is for that one.
-      expect((await stop(run: row.runId)).jobs.single.stopping, isTrue);
+      await stop(run: row.runId);
       expect(cancelled, ['run-2']);
     });
   }
@@ -255,37 +255,47 @@ void main() {
     },
   );
 
-  for (final (:how, :after, :said) in [
-    (how: 'cancelled', after: ('run-1', 'cancelled'), said: ['stopped']),
-    (how: 'finished', after: ('run-1', 'completed'), said: <String>[]),
-    (how: 'gone from the list', after: ('run-2', 'running'), said: <String>[]),
-    (how: 'without any run listed', after: null, said: <String>[]),
-  ]) {
-    test('a Stop whose answer a switch of connection lost waits for its run, '
-        'and says $said once that is $how', () async {
-      execution = run('run-1', 'running');
-      await admin.jobs();
-      final cancel = hold('POST /api/cron/jobs/$_job/cancel');
-      final stopping = expectLater(stop(run: 'run-1'), throwsA(anything));
-      await cancel.arrived.future;
-      use(other);
-      await admin.jobs();
-      await stopping;
+  test('a switch of connection leaves its Stop and its rows behind', () async {
+    execution = run('run-1', 'running');
+    await admin.jobs();
+    final held = hold('POST /api/cron/jobs/$_job/cancel');
+    final stopping = expectLater(stop(run: 'run-1'), throwsA(anything));
+    await held.arrived.future;
+    use(other);
+    final others = await admin.jobs();
+    expect([...others.jobs, ...others.notices], isEmpty);
+    await stopping;
 
-      // Hermes may have the Stop, or not: a run still going tells neither.
-      use(gateway);
-      final back = await admin.jobs();
-      expect(back.notices, isEmpty);
-      final row = back.jobs.single;
-      expect((row.running, row.stopping), (true, false));
+    // Rows from before could not say whether a run is going.
+    refused = true;
+    use(gateway);
+    await expectLater(admin.jobs(), throwsA(anything));
 
-      execution = after == null ? null : run(after.$1, after.$2);
-      expect(kinds(await admin.jobs()), said);
-      // Settled: a list that shows it later says nothing more.
-      execution = run('run-1', 'cancelled');
-      expect((await admin.jobs()).notices, isEmpty);
-    });
-  }
+    refused = false;
+    execution = run('run-1', 'cancelled');
+    final back = await admin.jobs();
+    expect(back.notices, isEmpty);
+    final row = back.jobs.single;
+    expect((row.running, row.stopping), (false, false));
+  });
+
+  test('a Run Now whose answer went with its client is going until a list '
+      'says otherwise', () async {
+    await admin.jobs();
+    await runNow();
+    refused = true;
+    container.invalidate(hermesApiServiceProvider);
+    container.read(hermesApiServiceProvider);
+    await pumpEventQueue();
+    final unread = await stop();
+    expect(unread.writable, isTrue);
+    expect(unread.jobs.single.running, isTrue);
+
+    refused = false;
+    final read = await admin.jobs();
+    expect(read.jobs.single.running, isFalse);
+    expect(kinds(read), isNot(contains('runFailed')));
+  });
 
   test('a client built again for the same connection keeps the rows', () async {
     execution = run('run-1', 'running');
@@ -297,7 +307,7 @@ void main() {
     final stopping = await stop(run: 'run-1');
 
     expect(cancelled, ['run-1']);
-    expect(stopping.jobs.map((j) => (j.id, j.stopping)), [(_job, true)]);
+    expect(stopping.jobs.map((j) => (j.id, j.running)), [(_job, true)]);
   });
 
   test('a Stop is sent when the list cannot say which run is live', () async {
@@ -308,11 +318,24 @@ void main() {
     final stopping = await stop(run: 'run-1');
 
     expect(cancelled, ['run-1']);
-    expect(stopping.jobs.single.stopping, isTrue);
+    final row = stopping.jobs.single;
+    expect((row.running, row.stopping), (true, false));
+  });
+
+  test('Stopping stays while the list shows the run going, and ends with a '
+      'list that cannot be read', () async {
+    execution = run('run-1', 'running');
+    await admin.jobs();
+    expect((await stop(run: 'run-1')).jobs.single.stopping, isTrue);
+    expect((await admin.jobs()).jobs.single.stopping, isTrue);
+
+    listFails = true;
+    final row = (await admin.jobs()).jobs.single;
+    expect((row.running, row.stopping), (true, false));
   });
 
   test('a Stop of a run just started is sent though the list cannot be '
-      'read, and says how it ended only once one is', () async {
+      'read, and the list read later says how it ended', () async {
     await admin.jobs();
     // The rows known are from before the run.
     listFails = true;
@@ -323,41 +346,12 @@ void main() {
 
     expect(cancelled, ['run-1']);
     expect(stopping.notices, isEmpty);
-    expect(stopping.jobs.single.stopping, isTrue);
+    expect(stopping.jobs.single.running, isTrue);
 
     execution = run('run-1', 'cancelled');
     listFails = false;
-    final read = await admin.jobs();
-    expect(kinds(read), ['stopped']);
-    expect(read.jobs.single.stopping, isFalse);
+    final row = (await admin.jobs()).jobs.single;
+    // The Run Now is still unanswered; the run is over.
+    expect((row.runId, row.stopping), (null, false));
   });
-
-  for (final (:first, :refuses) in [
-    (first: 'fails', refuses: false),
-    (first: 'is refused', refuses: true),
-  ]) {
-    test('a Stop still waiting when another connection comes into use is shown '
-        'once its own is back, though the first read there $first, and settled '
-        'by the next', () async {
-      execution = run('run-1', 'running');
-      await admin.jobs();
-      expect((await stop(run: 'run-1')).jobs.single.stopping, isTrue);
-
-      use(other);
-      final others = await admin.jobs();
-      expect(others.jobs, isEmpty);
-      expect(others.notices, isEmpty);
-
-      execution = run('run-1', 'cancelled');
-      listFails = !refuses;
-      refused = refuses;
-      use(gateway);
-      final back = await admin.jobs();
-      expect(back.jobs.map((j) => (j.id, j.stopping)), [(_job, true)]);
-      expect(back.notices, isEmpty);
-
-      listFails = refused = false;
-      expect(kinds(await admin.jobs()), ['stopped']);
-    });
-  }
 }

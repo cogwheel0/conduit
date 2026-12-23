@@ -4155,49 +4155,49 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
       ref.read(hermesApiServiceProvider) ??
       (throw StateError('Hermes is not configured'));
 
-  /// The quiet refresh in flight and the connection it reads. A rebuild
-  /// for another connection keeps this notifier, so a request still pending
-  /// for the previous one must not be shared with the new one.
+  /// The quiet refresh in flight, and the connection it reads: this notifier
+  /// outlives a switch, and the next connection must not share it.
   (HermesBackendService, int, Future<List<HermesJob>>)? _refreshing;
 
-  /// Reloads the list in place, without a loading state, for watching a live
-  /// run. A failure keeps the current list; each call notes a refusal.
+  /// Reloads the list in place, without a loading state, to watch a live run.
+  /// A failure keeps the list and answers null; each call notes a refusal.
   Future<List<HermesJob>?> refreshQuietly() async {
     final service = ref.read(hermesApiServiceProvider);
     if (service == null) return null;
     try {
-      final (:jobs, :taken) = await _readLive(service);
-      return taken ? jobs : null;
+      return await _readNewest(service);
     } catch (error) {
       if (tailscaleRefusalIn(error) case final refusal?) witnessed(refusal);
       return null;
     }
   }
 
-  /// The one way a list read beside the one shown replaces it: only while
-  /// nothing newer did ([_generation]). Overlapping calls share one request.
-  Future<({List<HermesJob> jobs, bool taken})> _readLive(
-    HermesBackendService service,
-  ) async {
-    final generation = _generation;
-    final pending = switch (_refreshing) {
-      (final asked, final at, final jobs)
-          when identical(asked, service) && at == generation =>
-        jobs,
-      _ => _load(service, live: true),
-    };
-    _refreshing = (service, generation, pending);
-    try {
-      final jobs = await pending;
-      final taken =
-          ref.mounted &&
-          identical(ref.read(hermesApiServiceProvider), service) &&
-          generation == _generation;
-      if (taken) state = AsyncData(jobs);
-      return (jobs: jobs, taken: taken);
-    } finally {
-      if (identical(_refreshing?.$3, pending)) _refreshing = null;
+  /// The one way a list read beside the one shown replaces it: one that comes
+  /// after something newer ([_generation]) is read again, never used. Calls
+  /// that overlap share a request. Null once [service] is not in use.
+  Future<List<HermesJob>?> _readNewest(HermesBackendService service) async {
+    bool inUse() =>
+        ref.mounted && identical(ref.read(hermesApiServiceProvider), service);
+    while (inUse()) {
+      final generation = _generation;
+      final pending = switch (_refreshing) {
+        (final asked, final at, final jobs)
+            when identical(asked, service) && at == generation =>
+          jobs,
+        _ => _load(service, live: true),
+      };
+      _refreshing = (service, generation, pending);
+      try {
+        final jobs = await pending;
+        if (inUse() && generation == _generation) {
+          state = AsyncData(jobs);
+          return jobs;
+        }
+      } finally {
+        if (identical(_refreshing?.$3, pending)) _refreshing = null;
+      }
     }
+    return null;
   }
 
   /// Job [id] as the gateway holds it now: read again for a change that
@@ -4287,7 +4287,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
         service,
         id,
         run: run,
-        readJobs: () async => (await _readLive(service)).jobs,
+        readJobs: () => _readNewest(service),
       ),
     );
     ref.invalidate(hermesJobRunsProvider(id));

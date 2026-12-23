@@ -1548,23 +1548,23 @@ impl HermesAdminStore {
         }
         let call = rpc.call::<methods::HermesJobs>(&NoParams);
         let ticket = self.ask_jobs();
-        let asked = self.generation;
-        self.reads_out.of(asked).jobs += 1;
+        self.reads_out.of(ticket.generation).jobs += 1;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 // Asked before a reset or a switch, it is not this one's.
-                if s.generation == asked {
-                    s.reads_out.of(asked).jobs -= 1;
+                if !s.is_current(ticket.generation) {
+                    return;
                 }
+                s.reads_out.of(ticket.generation).jobs -= 1;
                 match result {
-                    Ok(jobs) => {
-                        s.answer_jobs(ticket, jobs, cx);
-                    }
-                    Err(_) if !s.is_current(ticket.generation) => {}
+                    Ok(jobs) => _ = s.answer_jobs(ticket, jobs, cx),
                     Err(e) => {
-                        // A failed poll keeps the list shown; a first read says so.
-                        if !matches!(s.jobs, Some(Loaded::Ready(_))) {
+                        // A failed poll keeps the list, not knowing if a stopped run
+                        // goes on; a first read says so.
+                        if let Some(Loaded::Ready(list)) = &mut s.jobs {
+                            list.jobs.iter_mut().for_each(|j| j.stopping = false);
+                        } else {
                             s.jobs = Some(Loaded::Failed(e.to_string()));
                         }
                         s.changed(cx);

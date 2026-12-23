@@ -10,35 +10,29 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'hermes_admin_service.dart' show hermesCadenceDto;
 
-/// What the changes made on one Hermes gateway told of its jobs' runs, kept
-/// until a list that was read says otherwise: a read that failed or was
-/// refused changes nothing here.
+/// What is known of the runs of one Hermes gateway's jobs, for as long as it
+/// is the one in use.
 final class HermesJobRuns {
+  HermesJobRuns(this.gateway);
+
+  /// Its identity: a client built again for it is no other gateway.
+  final String gateway;
+
+  /// The jobs last read, and whether they may be changed; null before the
+  /// first list.
+  List<HermesJob>? rows;
+  bool? writable;
+
+  /// Jobs whose Run Now Hermes has not answered yet (it answers when the
+  /// run ends); true once that answer was lost, and only a list can tell.
+  final Map<String, bool> pending = <String, bool>{};
+
   /// Jobs with a Stop sent, to the run each targets: null until Hermes
   /// answers the Stop, empty when it named no run.
   final Map<String, String?> stopping = <String, String?>{};
 
-  /// Jobs with a Stop whose answer a switch of connection lost, to the run
-  /// it was for: Hermes may have it or not, so only a list can tell.
-  final Map<String, String> unanswered = <String, String>{};
-
-  /// Jobs whose Run Now Hermes has not answered yet (it answers when the
-  /// run ends).
-  final Set<String> pending = <String>{};
-
   /// What the next list says once.
   final List<HermesJobNotice> _notices = <HermesJobNotice>[];
-
-  /// The jobs last read, to draw when a read fails. Nothing is decided by
-  /// them: a window says which run its row showed.
-  List<HermesJob> rows = const <HermesJob>[];
-
-  /// Whether nothing here waits for this gateway to be in use again.
-  bool get isSettled =>
-      stopping.isEmpty &&
-      unanswered.isEmpty &&
-      pending.isEmpty &&
-      _notices.isEmpty;
 
   void say(String jobId, String kind) =>
       _notices.add(HermesJobNotice(jobId: jobId, kind: kind));
@@ -49,39 +43,33 @@ final class HermesJobRuns {
     return notices;
   }
 
-  /// Settles each Stop by the run it targeted, never by "some run is
-  /// live", as the phone's page does. [jobs] is a list just read: one from
-  /// before the run would read as its end.
-  void settle(List<HermesJob> jobs) {
-    for (final MapEntry(key: id, value: execution) in Map<String, String?>.of(
-      stopping,
-    ).entries) {
-      if (execution == null) continue;
-      final outcome = hermesJobStopOutcome(_find(jobs, id), execution);
-      if (outcome == HermesJobStopOutcome.pending) continue;
-      stopping.remove(id);
+  /// [jobs] were read. Settles each Stop by the run it targeted, never by
+  /// "some run is live", as the phone's page does.
+  void read(List<HermesJob> jobs) {
+    rows = jobs;
+    pending.removeWhere((_, lost) => lost);
+    stopping.removeWhere((id, execution) {
+      if (execution == null) return false;
+      final job = jobs.where((job) => job.id == id).firstOrNull;
+      final outcome = hermesJobStopOutcome(job, execution);
+      if (outcome == HermesJobStopOutcome.pending) return false;
       say(
         id,
         outcome == HermesJobStopOutcome.cancelled
             ? 'stopped'
             : 'finishedBeforeStop',
       );
-    }
-    unanswered.removeWhere((id, run) {
-      final job = _find(jobs, id);
-      final shown = [
-        job?.liveExecution,
-        job?.latestExecution,
-      ].nonNulls.where((execution) => execution.id == run).firstOrNull;
-      if (shown?.inFlight ?? false) return false;
-      if (shown?.status == 'cancelled') say(id, 'stopped');
       return true;
     });
   }
 
+  /// The list could not be read: whether a stopped run goes on is not known,
+  /// so Stop is there again for it.
+  void unread() => stopping.clear();
+
   /// [job] as the window draws it, with what is known of its run.
   HermesJobDto dto(HermesJob job, delivery.HermesDeliveryOptions? options) {
-    final running = job.runInFlight || pending.contains(job.id);
+    final running = job.runInFlight || pending.containsKey(job.id);
     return HermesJobDto(
       id: job.id,
       name: job.name,
@@ -123,9 +111,6 @@ final class HermesJobRuns {
     HermesJobCatchUp.runOnce => 'runOnce',
     HermesJobCatchUp.skip => 'skip',
   };
-
-  static HermesJob? _find(List<HermesJob> jobs, String id) =>
-      jobs.where((job) => job.id == id).firstOrNull;
 }
 
 HermesDeliveryTargetDto hermesDeliveryTargetDto(HermesDeliveryOption option) =>

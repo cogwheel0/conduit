@@ -1019,6 +1019,33 @@ mod tests {
         assert_eq!(daemon.calls::<methods::HermesJobs>().len(), reads + 1);
     }
 
+    /// While the list cannot be read, whether a stopped run goes on is not
+    /// known: its row offers Stop again.
+    #[gpui_kit::test]
+    fn a_refused_list_offers_stop_again(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = bench(cx);
+        use_connection(&stores, vcx, "a");
+        vcx.run_until_parked();
+        let stopping: conduit_protocol::HermesJobs = serde_json::from_value(json!({"jobs": [{
+            "id": "j1", "name": "Morning watering", "running": true, "stopping": true,
+        }]}))
+        .unwrap();
+        // Nothing answers the list here: every read of it fails.
+        stores.hermes_admin.update(vcx, |a, cx| {
+            a.adopt_jobs(stopping, cx);
+            a.refresh_jobs(cx);
+        });
+        vcx.run_until_parked();
+        stores.hermes_admin.read_with(vcx, |a, _| {
+            let row = a
+                .jobs
+                .as_ref()
+                .and_then(crate::stores::hermes_admin::Loaded::ready)
+                .map(|j| (j.jobs[0].running, j.jobs[0].stopping));
+            assert_eq!(row, Some((true, false)));
+        });
+    }
+
     /// Run Now answered for the last connection leaves the busy mark of the
     /// same job's Run Now on the connection in use.
     #[gpui_kit::test]

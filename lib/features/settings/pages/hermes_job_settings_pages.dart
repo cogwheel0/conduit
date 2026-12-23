@@ -1493,6 +1493,13 @@ class HermesJobSettingsPages extends SettingsPageModule {
     // A reply from a connection since left says nothing about this one; a
     // client replaced on the same connection (a token refresh) still does.
     bool switched() => visit != _connectionVisit;
+    // The run its page shows as Stop is pressed.
+    final run = _ref
+        .read(hermesJobsProvider)
+        .value
+        ?.where((job) => job.id == jobId)
+        .firstOrNull
+        ?.liveRunId;
     _stopping[jobId] = null;
     _notice = null;
     _syncPolling();
@@ -1501,12 +1508,17 @@ class HermesJobSettingsPages extends SettingsPageModule {
     // rows were drawn would stop the other connection's run.
     if (switched()) return;
     try {
-      final result = await notifier.stopRun(jobId);
+      final result = await notifier.stopRun(jobId, run: run);
       if (switched()) return;
       if (result.beforeStart) {
         // Its Run Now was withdrawn unsent: nothing ran to wait for.
         _stopping.remove(jobId);
         _notice = l10n.hermesJobStopped;
+        return;
+      }
+      if (result.endedBefore) {
+        _stopping.remove(jobId);
+        _notice = l10n.hermesJobFinishedBeforeStop;
         return;
       }
       if (!result.cancelled) {
