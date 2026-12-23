@@ -182,6 +182,21 @@ final class TailscaleRouter {
     _rebuild();
   }
 
+  /// This router as it would be with [entries] saved instead: the same node,
+  /// settings and unread lists, now. It is asked and let go, never kept, and
+  /// changes nothing here.
+  TailscaleRouter withSaved(
+    Iterable<({String url, ServerTailscaleRouting routing})> entries,
+  ) => TailscaleRouter()
+    ..updateState(config: _config, status: _status, configLoaded: _configLoaded)
+    ..setServerOverrides(
+      entries,
+      complete: _overridesLoaded,
+      heldBack: _heldBack,
+    )
+    .._drafts.addAll(_drafts)
+    .._directDrafts.addAll(_directDrafts);
+
   /// The saved servers' entries, as [setServerOverrides] last gave them.
   List<({String url, ServerTailscaleRouting routing})> _saved = const [];
 
@@ -332,8 +347,10 @@ final class TailscaleRouter {
   /// or nowhere. An [explicitOverride] of Always or Direct only is the asking
   /// connection's own route. Automatic follows the route saved for the
   /// address, the one every client of it takes (sockets, images and web
-  /// views too), so a draft set back to Automatic is tried on that route
-  /// until it is saved.
+  /// views too). Only the check of an address about to be saved asks a router
+  /// that counts it as saved already ([withSaved]): an address going from
+  /// Always to Automatic is then checked as Automatic, unless another saved
+  /// connection keeps it at Always.
   ///
   /// A request that needs the node (Always, or a tailnet address while
   /// inbuilt Tailscale is on) is refused while the node is not ready, never
@@ -762,15 +779,18 @@ final class TailscaleRouter {
   }
 }
 
-/// Applies [TailscaleRouter] proxy routing and loopback credentials onto [client].
+/// Applies [TailscaleRouter] proxy routing and loopback credentials onto
+/// [client]. [routerFor], when given, is asked for the router that routes
+/// each request ([TailscaleRouter.withSaved]).
 void applyTailscaleProxyToHttpClient(
   HttpClient client, {
   TailscaleRouter? router,
+  TailscaleRouter Function()? routerFor,
   ServerTailscaleRouting? explicitOverride,
 }) {
   final activeRouter = router ?? TailscaleRouter.instance;
-  client.findProxy = (Uri uri) =>
-      activeRouter.findProxyForUri(uri, explicitOverride: explicitOverride);
+  client.findProxy = (Uri uri) => (routerFor?.call() ?? activeRouter)
+      .findProxyForUri(uri, explicitOverride: explicitOverride);
   client.authenticateProxy =
       (String host, int port, String scheme, String? realm) async {
         final creds = activeRouter.credentialsForProxy(host, port);

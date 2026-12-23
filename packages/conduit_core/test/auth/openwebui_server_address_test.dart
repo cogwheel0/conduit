@@ -5,6 +5,7 @@ import 'package:conduit_core/auth/openwebui_address_check.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -1346,6 +1347,7 @@ void main() {
           url: 'https://chat.example',
           customHeaders: {'Cookie': 'proxy=1'},
         ),
+        route: (routing: ServerTailscaleRouting.auto, routerFor: null),
       );
       addTearDown(api.dispose);
       check(api.cookieCustomHeaderSuppressed).isFalse();

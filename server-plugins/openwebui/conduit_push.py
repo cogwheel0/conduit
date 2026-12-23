@@ -2,7 +2,7 @@
 title: Conduit Push
 author: cogwheel0
 author_url: https://github.com/cogwheel0/conduit
-version: 1.5.1
+version: 1.5.3
 required_open_webui_version: 0.11.0
 license: GPL-3.0
 description: End-to-end encrypted push notifications for the Conduit app. Each notification is encrypted on this server to a key that only exists on the user's device.
@@ -32,11 +32,14 @@ conduit_protocol: 1
 # library. Edit those two, then run the build.
 
 import asyncio
+import contextlib
 import contextvars
+import email.utils
 import functools
 import ipaddress
 import json
 import logging
+import math
 import re
 import socket
 import sys
@@ -468,7 +471,29 @@ _CALENDAR_ALERT = ("calendar.alert_triggered", "calendar.alert")
 STALE_AFTER_S = 30 * 24 * 3600
 TEST_MAX_AGE_S = 3600
 SEND_CONCURRENCY = 16
+# Device tests have their own turns, so a busy channel can't hold one up.
+TEST_CONCURRENCY = 4
 MAX_PENDING_JOBS = 1000
+# Scheduled tasks may take only so many of the places, and saves by the app,
+# which start device tests, go past the cap.
+MAX_PENDING_TASK_JOBS = MAX_PENDING_JOBS // 2
+MAX_PENDING_SAVE_JOBS = MAX_PENDING_JOBS * 2
+# When a push is given up: its turns, requests and pauses together, from its
+# first turn, or for a test from the save that asked for it. Conduit waits 20
+# seconds for a test, and then reads its status: what is left is for storing it.
+GIVE_UP_AFTER_S = 60
+TEST_GIVE_UP_AFTER_S = 10
+MAX_BACKOFF_S = 8
+# The pauses before a calendar push that failed in passing is sent again: Open
+# WebUI alerts an event's start once, and a phone that doesn't know the event
+# has nothing else to remind it.
+CALENDAR_AGAIN_AFTER_S = (10, 30, 60, 120, 240)
+# How many may be at that at once, waiting or being sent, so other
+# notifications keep their places.
+MAX_SENDING_AGAIN = MAX_PENDING_JOBS // 2
+# "blocked" is here for a host that doesn't resolve, which is what a server
+# without a network sees; each try checks the address again.
+_IN_PASSING = ("server_error", "timeout", "network", "blocked")
 NONCE_MEMORY = 4096
 # Warn-once keys for a failed status write: one per kind of failure, cleared
 # when a write succeeds.
@@ -494,10 +519,17 @@ class _Subscription(object):
 
     __slots__ = (
         "sid", "did", "endpoint", "host", "p256dh", "auth", "auth_bytes",
-        "events", "origin", "seen", "nonce", "test_at",
+        "events", "origin", "seen", "nonce", "test_at", "claim", "give_up", "elsewhere", "until",
     )
 
     def __init__(self, **fields):
+        self.claim = None  # What _claim_nonce gave for its test, if one is being sent.
+        self.give_up = None  # The loop time its test is given up at.
+        self.elsewhere = False  # The reply it is sent was not asked for from Conduit.
+        # The loop time its calendar push may be tried until: its event's start,
+        # or GIVE_UP_AFTER_S from its first try, whichever is later. One set for
+        # the start itself always leaves just after it.
+        self.until = None
         for key, value in fields.items():
             setattr(self, key, value)
 
@@ -675,6 +707,13 @@ def _select(
     return [sub for _, sub in chosen], keep, invalid
 
 
+def _wants(sub: _Subscription, kind: str, from_conduit: bool = True) -> bool:
+    """Whether a device asked for this kind of push. A test is always wanted."""
+    if kind in ("reply", "reply_failed") and sub.origin != "any" and not from_conduit:
+        return False
+    return kind == "test" or kind in sub.events
+
+
 class _ParseCache(object):
     """_parse_subscription by stored entry, so a second pass over a fresh read
     of the same list only parses the entries that changed in between."""
@@ -711,25 +750,59 @@ def _merge_commit(
 
     Drops the entries _select drops and those whose (sid, endpoint) answered
     404 or 410, forgets the status of devices that are gone, and records the
-    new statuses. Returns whether anything changed.
+    new statuses. What a test ended with, which Conduit reads to say why it
+    failed, is replaced by another push only after an hour, or once the device
+    is gone, and is kept that long when it is what removed the device. Of tests
+    that overlap, only the one the device asked for last is recorded. Returns
+    whether anything changed.
+
+    A push still out when a test removed its device says nothing new about it.
+    "invalid" is no push's result but a malformed registration's: it stands
+    over a test before it, and without that one's nonce, which isn't the one
+    asked for. A test of a device registered well since is newer than it.
     """
+
+    def tested(entry: Any) -> bool:
+        return _attr(entry, "test") is True and abs(now - _int(_attr(entry, "at"))) <= TEST_MAX_AGE_S
+
     raw_list = _parse_list(stored.get("subscriptions"))
     status = _parse_dict(stored.get("status"))
     changed = False
+    registered: Set[str] = set()
+    before: Set[str] = set()  # Who was registered as this began.
+    asked: Dict[str, _Subscription] = {}
     if raw_list is not None:
-        _, keep, _ = _select(raw_list, now, cap, parse)
+        subs, keep, _ = _select(raw_list, now, cap, parse)
+        asked = {sub.sid: sub for sub in subs if sub.nonce}
+        before = {sub.sid for sub in subs}
         kept = [raw for index, raw in enumerate(raw_list) if index in keep and _send_key(raw) not in dead]
         if len(kept) != len(raw_list):
             stored["subscriptions"] = _dumps(kept)
             changed = True
-        live = {sid for sid in (_attr(raw, "sid") for raw in kept) if isinstance(sid, str)} | set(statuses)
+        registered = {sid for sid in (_attr(raw, "sid") for raw in kept) if isinstance(sid, str)}
+        live = registered | set(statuses)
+        live |= {sid for sid, entry in status.items() if _attr(entry, "err") == "gone" and tested(entry)}
         for sid in [sid for sid in status if sid not in live]:
             del status[sid]
             changed = True
     for sid, entry in statuses.items():
         previous = status.get(sid) if isinstance(status.get(sid), dict) else {}
+        if tested(previous):
+            if sid in registered and "nonce" not in entry:
+                continue
+            stands = entry.get("err") == "invalid" and _int(entry.get("at")) >= _int(previous.get("at"))
+            if sid not in before and previous.get("err") == "gone" and not stands:
+                continue
         entry = dict(entry)
-        if "nonce" not in entry and isinstance(previous.get("nonce"), str):
+        last = asked.get(sid)
+        if entry.get("test") and last is not None and last.nonce != entry["nonce"]:
+            if (sid, last.endpoint) not in dead:
+                continue
+            # It removes the device, and with it the test asked for last,
+            # which is then held back: this is why.
+            entry["nonce"] = last.nonce
+        malformed = entry.get("err") == "invalid" and sid not in registered
+        if "nonce" not in entry and isinstance(previous.get("nonce"), str) and not malformed:
             entry["nonce"] = previous["nonce"]
         if not previous or _status_key(previous) != _status_key(entry):
             status[sid] = entry
@@ -839,25 +912,30 @@ def _literal_address(host: Any) -> Any:
         return None
 
 
-def _check_public_endpoint(url: str) -> bool:
+def _check_public_endpoint(url: str) -> Optional[bool]:
     """Whether an endpoint passes Open WebUI's URL check (which also applies its
-    filter list) and every address its host resolves to is public.
+    filter list) and every address its host resolves to is public, or None when
+    its host can't be resolved now.
 
-    It resolves DNS, so it runs in a worker thread. A host that doesn't resolve
-    is blocked.
+    It resolves DNS, so it runs in a worker thread, and before Open WebUI's
+    check, which refuses a host it can't resolve like one it doesn't allow.
     """
     try:
         from open_webui.retrieval.web.utils import validate_url
     except Exception:
         validate_url = None
     try:
-        if validate_url is not None and not validate_url(url):
-            return False
         host = urllib.parse.urlsplit(url).hostname
         literal = _literal_address(host)
         if literal is not None:
-            return _is_public_address(literal)
-        addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)}
+            addresses = {literal}
+        else:
+            try:
+                addresses = {info[4][0] for info in socket.getaddrinfo(host, 443, 0, socket.SOCK_STREAM)}
+            except socket.gaierror:
+                return None
+        if validate_url is not None and not validate_url(url):
+            return False
         return bool(addresses) and all(_is_public_address(a) for a in addresses)
     except Exception:
         return False
@@ -926,7 +1004,25 @@ def _session_ssl() -> Any:
     return AIOHTTP_CLIENT_SESSION_SSL
 
 
-async def _post(session: Any, url: str, body: bytes, headers: Dict[str, str], timeout_s: float) -> int:
+def _retry_after(response: Any) -> float:
+    """The seconds a response's Retry-After asks for, as a number or a date, or
+    0 when it asks for nothing that can be read."""
+    value = _text((getattr(response, "headers", None) or {}).get("Retry-After")).strip()
+    if value.isascii() and value.isdigit():
+        digits = value.lstrip("0") or "0"
+        return int(digits) if len(digits) < 10 else math.inf
+    try:
+        # A date with no zone reads as UTC, as every HTTP date is.
+        date = email.utils.mktime_tz(email.utils.parsedate_tz(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return max(date - time.time(), 0)
+
+
+async def _post(
+    session: Any, url: str, body: bytes, headers: Dict[str, str], timeout_s: float
+) -> Tuple[int, float]:
+    """Posts one push. Returns (HTTP status, Retry-After in seconds or 0)."""
     import aiohttp
 
     options: Dict[str, Any] = {
@@ -939,7 +1035,7 @@ async def _post(session: Any, url: str, body: bytes, headers: Dict[str, str], ti
     if ssl is not None:
         options["ssl"] = ssl
     async with session.post(url, **options) as response:
-        return int(response.status)
+        return int(response.status), _retry_after(response)
 
 
 class _Sessions(object):
@@ -1090,22 +1186,24 @@ class Event:
 
     def __init__(self):
         self.valves = self.Valves()
-        self._tasks: Set[asyncio.Task] = set()
+        self._tasks: Dict[asyncio.Task, str] = {}  # Each with its label.
         self._loop: Any = None
         self._semaphore: Any = None
+        self._test_semaphore: Any = None
+        self._sending_again = 0
         self._locks: Any = weakref.WeakValueDictionary()
-        self._nonces: "OrderedDict[str, bool]" = OrderedDict()
+        self._nonces: "OrderedDict[str, object]" = OrderedDict()
         self._ssrf_cache: "OrderedDict[str, Tuple[bool, float]]" = OrderedDict()
         self._warned: Set[str] = set()
 
     async def event(self, event, __event_name__=None, __request__=None, __id__=None, **kwargs):
-        """Called by Open WebUI for every event. Returns at once; sends run in the background."""
+        """Called by Open WebUI for every event, in a task of its own. Sends run in the background."""
         try:
-            self._dispatch(event, __event_name__, __request__, __id__)
+            await self._dispatch(event, __event_name__, __request__, __id__)
         except Exception as error:
             log.warning("conduit push: could not handle an event (%s)", type(error).__name__)
 
-    def _dispatch(self, event: Any, name: Any, request: Any, function_id: Any) -> None:
+    async def _dispatch(self, event: Any, name: Any, request: Any, function_id: Any) -> None:
         if not isinstance(event, dict):
             return
         name = name or event.get("event")
@@ -1127,30 +1225,37 @@ class Event:
             kind = "cron" if name == _TASK_FINISHED else "cron_failed"
             run_id = _text(data.get("run_id")) or _text(event.get("id"))
             if _text(subject.get("id")) and run_id:
-                self._spawn("task", self._on_task(function_id, kind, data, subject["id"], run_id, valves))
+                # Looked up before it takes a slot: a burst of runs nobody
+                # subscribed to must not push out other notifications.
+                await self._on_task(function_id, kind, data, subject["id"], run_id, valves)
         elif name in _CALENDAR_ALERT:
             self._spawn("calendar", self._on_calendar(function_id, data, valves))
         elif name == "message.created":
             if data.get("channel_id") and _text(subject.get("id")):
                 self._spawn("channel", self._on_channel(function_id, data, actor, subject["id"], valves))
         elif subject.get("id") == function_id and data.get("scope") == "user" and _text(actor.get("id")):
-            self._spawn("subscribe", self._on_valves_updated(function_id, actor["id"], valves))
+            self._spawn("subscribe", self._on_valves_updated(function_id, actor["id"], valves), MAX_PENDING_SAVE_JOBS)
 
     def _bind_loop(self) -> None:
         loop = asyncio.get_running_loop()
         if self._loop is not loop:
             self._loop = loop
             self._semaphore = asyncio.Semaphore(SEND_CONCURRENCY)
+            self._test_semaphore = asyncio.Semaphore(TEST_CONCURRENCY)
             self._locks = weakref.WeakValueDictionary()
 
-    def _spawn(self, label: str, job: Any) -> None:
-        if len(self._tasks) >= MAX_PENDING_JOBS:
+    def _spawn(self, label: str, job: Any, limit: Optional[int] = None) -> None:
+        limit = MAX_PENDING_JOBS if limit is None else limit
+        full = len(self._tasks) >= limit
+        if label == "task":
+            full = full or list(self._tasks.values()).count(label) >= MAX_PENDING_TASK_JOBS
+        if full:
             job.close()
             log.warning("conduit push: too many notifications in flight, dropped one")
             return
         task = asyncio.ensure_future(self._guard(label, job))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._tasks[task] = label
+        task.add_done_callback(lambda done: self._tasks.pop(done, None))
 
     async def _guard(self, label: str, job: Any) -> None:
         try:
@@ -1170,25 +1275,32 @@ class Event:
             self._warned.add(key)
             log.warning(message)
 
-    def _user_lock(self, user_id: str) -> asyncio.Lock:
-        lock = self._locks.get(user_id)
+    def _lock(self, what: str, key: str) -> asyncio.Lock:
+        lock = self._locks.get((what, key))
         if lock is None:
             lock = asyncio.Lock()
-            self._locks[user_id] = lock
+            self._locks[(what, key)] = lock
         return lock
 
     @staticmethod
     def _nonce_key(user_id: str, sid: str, nonce: Any) -> str:
         return user_id + "|" + sid + "|" + _text(nonce)
 
-    def _claim_nonce(self, user_id: str, sid: str, nonce: str) -> bool:
-        key = self._nonce_key(user_id, sid, nonce)
+    def _claim_nonce(self, user_id: str, sub: _Subscription) -> bool:
+        key = self._nonce_key(user_id, sub.sid, sub.nonce)
         if key in self._nonces:
             return False
-        self._nonces[key] = True
+        sub.claim = self._nonces[key] = object()
         while len(self._nonces) > NONCE_MEMORY:
             self._nonces.popitem(last=False)
         return True
+
+    def _release_nonce(self, user_id: str, sub: _Subscription) -> None:
+        """Gives a test back that wasn't sent. A claim made for it since, once
+        this one was forgotten (NONCE_MEMORY), stays."""
+        key = self._nonce_key(user_id, sub.sid, sub.nonce)
+        if sub.claim is not None and self._nonces.get(key) is sub.claim:
+            del self._nonces[key]
 
     # Events
 
@@ -1200,13 +1312,11 @@ class Event:
         if not await _eligible(user_id):
             return
         stored = await _read_user_valves(function_id, user_id)
-        targets = [
-            sub
-            for sub in self._usable(stored, valves)
-            if kind in sub.events and (sub.origin == "any" or from_conduit)
-        ]
+        targets = [sub for sub in self._usable(stored, valves) if _wants(sub, kind, from_conduit)]
         if not targets:
             return
+        for sub in targets:
+            sub.elsewhere = not from_conduit
         if kind == "reply":
             title, body = _text(data.get("title")), _preview(data.get("message"))
         else:
@@ -1234,7 +1344,7 @@ class Event:
         if not user_id or not await _eligible(user_id):
             return
         stored = await _read_user_valves(function_id, user_id)
-        targets = [sub for sub in self._usable(stored, valves) if kind in sub.events]
+        targets = [sub for sub in self._usable(stored, valves) if _wants(sub, kind)]
         if not targets:
             return
         note = cp.build(
@@ -1247,7 +1357,16 @@ class Event:
             group="cron:" + automation_id,
             clean=False,
         )
-        await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
+        self._spawn(
+            "task",
+            self._deliver_task(function_id, user_id, [(sub, note) for sub in targets], valves),
+        )
+
+    async def _deliver_task(self, function_id: str, user_id: str, jobs: List[Any], valves: Any) -> None:
+        # One run at a time per person: the endpoints' rate limits are shared
+        # by every kind, and a burst of runs must leave room for a reply.
+        async with self._lock("task", user_id):
+            await self._deliver(function_id, {user_id: jobs}, valves)
 
     async def _on_calendar(self, function_id: str, data: Dict[str, Any], valves: Any) -> None:
         # The event's owner, as Open WebUI's own inbox alerts. The title only:
@@ -1258,7 +1377,7 @@ class Event:
         if not await _eligible(user_id):
             return
         stored = await _read_user_valves(function_id, user_id)
-        targets = [sub for sub in self._usable(stored, valves) if "calendar" in sub.events]
+        targets = [sub for sub in self._usable(stored, valves) if _wants(sub, "calendar")]
         if not targets:
             return
         note = cp.build(
@@ -1271,7 +1390,12 @@ class Event:
             group="calendar:" + event_id,
             clean=False,
         )
-        await self._deliver(function_id, {user_id: [(sub, note) for sub in targets]}, valves)
+        begins = asyncio.get_running_loop().time() + start / 1e9 - time.time()
+        for sub in targets:
+            sub.until = begins
+        # Each on its own: one sent again for minutes must not hold back what
+        # is recorded for the others.
+        await asyncio.gather(*(self._deliver(function_id, {user_id: [(sub, note)]}, valves) for sub in targets))
 
     async def _on_channel(
         self, function_id: str, data: Dict[str, Any], actor: Dict[str, Any], message_id: str, valves: Any
@@ -1355,7 +1479,7 @@ class Event:
         stored = await self._read_many_user_valves(function_id, recipients)
         work = {}
         for uid in recipients:
-            jobs = [(sub, note) for sub in self._usable(stored.get(uid), valves) if "channel" in sub.events]
+            jobs = [(sub, note) for sub in self._usable(stored.get(uid), valves) if _wants(sub, "channel")]
             if jobs:
                 work[uid] = jobs
         if work:
@@ -1363,6 +1487,7 @@ class Event:
 
     async def _on_valves_updated(self, function_id: str, user_id: str, valves: Any) -> None:
         """A user saved this function's valves, normally Conduit subscribing a device."""
+        give_up = asyncio.get_running_loop().time() + TEST_GIVE_UP_AFTER_S
         stored = await _read_user_valves(function_id, user_id)
         if stored is None:
             return
@@ -1373,19 +1498,27 @@ class Event:
         now = int(time.time())
         subs, _, invalid = _select(raw_list, now, valves.max_subscriptions_per_user)
         notes = {sid: {"code": None, "at": now, "err": "invalid"} for sid in invalid}
-        jobs = []
+        jobs, others = [], []
         for sub in subs:
             pending = sub.nonce and not (sub.test_at and now - sub.test_at > TEST_MAX_AGE_S)
             handled = _attr(status.get(sub.sid), "nonce") == sub.nonce
             if pending and not handled:
-                if self._claim_nonce(user_id, sub.sid, sub.nonce):
+                if self._claim_nonce(user_id, sub):
                     test = cp.build(
                         "test", SOURCE, ids={}, title="", body="", dedup_key="test:" + sub.nonce, nonce=sub.nonce
                     )
+                    sub.give_up = give_up
                     jobs.append((sub, test))
-            elif not self._trusted(sub, valves) and not await self._endpoint_is_public(sub.endpoint):
+            else:
+                others.append(sub)
+        if jobs:
+            # First, so a slow look-up of another device's host can't use up its time.
+            await self._deliver(function_id, {user_id: jobs}, valves)
+        for sub in others:
+            if not self._trusted(sub, valves) and not await self._endpoint_is_public(sub.endpoint):
                 notes[sub.sid] = {"code": None, "at": now, "err": "blocked"}
-        await self._deliver(function_id, {user_id: jobs}, valves, notes={user_id: notes})
+        if notes or not jobs:
+            await self._deliver(function_id, {user_id: []}, valves, notes={user_id: notes})
 
     # Loading
 
@@ -1468,6 +1601,8 @@ class Event:
         if cached is not None and cached[1] > now:
             return cached[0]
         allowed = await asyncio.to_thread(_check_public_endpoint, url)
+        if allowed is None:
+            return False  # Not an answer about the endpoint, so not remembered.
         self._ssrf_cache[url] = (allowed, now + (SSRF_OK_TTL_S if allowed else SSRF_BLOCKED_TTL_S))
         self._ssrf_cache.move_to_end(url)
         while len(self._ssrf_cache) > SSRF_CACHE_SIZE:
@@ -1505,33 +1640,26 @@ class Event:
         sessions: _Sessions,
         notes: Optional[Dict[str, Dict[str, Any]]],
     ) -> None:
-        # A send can wait its turn for a while (SEND_CONCURRENCY at a time, each
-        # up to timeout_s), so the account is read again when its first send
-        # gets one, and its other devices go by the same answer.
-        checked: List[Any] = []
-
-        async def still_eligible() -> bool:
-            if not checked:
-                checked.append(asyncio.ensure_future(_eligible(user_id)))
-            return await checked[0]
-
         results = await asyncio.gather(
-            *(self._send(sessions, sub, note, valves, still_eligible) for sub, note in jobs)
+            *(self._send(sessions, function_id, user_id, sub, note, valves) for sub, note in jobs)
         )
-        if any(err == "archived" for _, err in results):
-            # Nothing is recorded for the account, so a test it held back is
-            # left to the next save with its nonce, and checked again then.
-            for sub, note in jobs:
-                if note.get("k") == "test":
-                    self._nonces.pop(self._nonce_key(user_id, sub.sid, note.get("n")), None)
+        for (sub, _), (_, err) in zip(jobs, results):
+            # Nothing is recorded for a device whose push was held back, so its
+            # test is left to the next save with its nonce, and checked again then.
+            if err == "held":
+                self._release_nonce(user_id, sub)
+        if jobs and all(err == "held" for _, err in results):
             return
         now = int(time.time())
         statuses = dict(notes or {})
         dead: Set[Tuple[str, str]] = set()
         for (sub, note), (code, err) in zip(jobs, results):
+            if err == "held":
+                continue
             entry = {"code": code, "at": now, "err": err}
             if note.get("k") == "test":
                 entry["nonce"] = note.get("n")
+                entry["test"] = True
             statuses[sub.sid] = entry
             if err == "gone":
                 dead.add((sub.sid, sub.endpoint))
@@ -1541,31 +1669,136 @@ class Event:
         await self._commit(function_id, user_id, valves, statuses, dead)
 
     async def _send(
-        self, sessions: _Sessions, sub: _Subscription, note: Dict[str, Any], valves: Any, eligible: Any
+        self, sessions: _Sessions, function_id: str, user_id: str, sub: _Subscription, note: Dict[str, Any], valves: Any
     ) -> Tuple[Optional[int], Optional[str]]:
-        """Encrypts and posts one notification. Returns (HTTP status, error category)."""
-        async with self._semaphore:
-            if not await eligible():
-                return None, "archived"
+        """Sends one notification. Returns (HTTP status, error category).
+
+        A calendar push that failed in passing, or ran out of time, is sent
+        again a few times (CALENDAR_AGAIN_AFTER_S), until its time is up
+        (`until`), unless too many are at that already. Each time is a push
+        of its own (_send_in_time), and it waits outside every queue.
+        """
+        now = asyncio.get_running_loop().time
+        give_up = sub.give_up
+        pauses = iter(() if sub.until is None else CALENDAR_AGAIN_AFTER_S)
+        again = False
+        try:
+            while True:
+                result = await self._send_in_time(sessions, function_id, user_id, sub, note, valves, give_up)
+                pause = next(pauses, None) if result[1] in _IN_PASSING else None
+                if pause is None or now() + pause >= sub.until:
+                    return result
+                if not again:
+                    if self._sending_again >= MAX_SENDING_AGAIN:
+                        return result
+                    again = True
+                    self._sending_again += 1
+                await asyncio.sleep(pause)
+                give_up = min(now() + GIVE_UP_AFTER_S, sub.until)
+        finally:
+            if again:
+                self._sending_again -= 1
+
+    async def _send_in_time(
+        self,
+        sessions: _Sessions,
+        function_id: str,
+        user_id: str,
+        sub: _Subscription,
+        note: Dict[str, Any],
+        valves: Any,
+        give_up: Optional[float],
+    ) -> Tuple[Optional[int], Optional[str]]:
+        """Sends one notification until it is given up: at `give_up`, or
+        GIVE_UP_AFTER_S from its first turn.
+
+        One answered 429 is tried again until then: after the time the
+        endpoint asked for, or longer each time, counted from its refusal.
+        The waiting ones go one at a time per endpoint, in the order they were
+        refused; a test doesn't queue behind them.
+        """
+        test = note["k"] == "test"
+        now = asyncio.get_running_loop().time
+        result: Tuple[Optional[int], Optional[str]] = (None, "timeout")
+
+        async def attempt() -> Tuple[float, float]:
+            """Tries once. Returns when it was answered and the wait asked for."""
+            nonlocal result
+            async with self._test_semaphore if test else self._semaphore:
+                if deadline.when() is None:
+                    minute = now() + GIVE_UP_AFTER_S
+                    deadline.reschedule(minute)
+                    if sub.until is not None:
+                        sub.until = max(sub.until, minute)
+                code, err, wait = await self._attempt(sessions, function_id, user_id, sub, note, valves)
+            result = code, err
+            return now(), wait
+
+        try:
+            async with asyncio.timeout_at(give_up) as deadline:
+                answered, wait = await attempt()
+                if result[1] != "rate_limited":
+                    return result
+                async with contextlib.nullcontext() if test else self._lock("endpoint", sub.endpoint):
+                    backoff = 1
+                    while result[1] == "rate_limited":
+                        again = answered + max(wait, backoff)
+                        if again > deadline.when():
+                            break
+                        await asyncio.sleep(max(again - now(), 0))
+                        backoff = min(backoff * 2, MAX_BACKOFF_S)
+                        answered, wait = await attempt()
+        except asyncio.TimeoutError:
+            pass  # Out of time: what the last try ended with stands.
+        return result
+
+    async def _as_it_is_now(
+        self, function_id: str, user_id: str, sub: _Subscription, kind: str, valves: Any
+    ) -> Optional[_Subscription]:
+        """The stored subscription a push was made for, read again, or None when
+        the push must not leave: the account is archived or can't be read, or
+        the device is gone, has another endpoint or no longer wants this kind."""
+        try:
+            stored = (await self._read_many_user_valves(function_id, [user_id])).get(user_id)
+        except Exception:
+            return None
+        for current in self._usable(stored, valves):
+            if (current.sid, current.endpoint) == (sub.sid, sub.endpoint):
+                return current if _wants(current, kind, not sub.elsewhere) else None
+        return None
+
+    async def _attempt(
+        self, sessions: _Sessions, function_id: str, user_id: str, sub: _Subscription, note: Dict[str, Any], valves: Any
+    ) -> Tuple[Optional[int], Optional[str], float]:
+        """Encrypts and posts a notification once. Returns (HTTP status, error
+        category, seconds the endpoint asked to wait).
+
+        It can have waited a while for its turn or for another try, so it goes
+        by the account and the subscription as they are right before it leaves.
+        """
+        try:
+            trusted = self._trusted(sub, valves)
+            public = trusted or await self._endpoint_is_public(sub.endpoint)
+            current = await self._as_it_is_now(function_id, user_id, sub, note["k"], valves)
+            if current is None:
+                return None, "held", 0
+            if not public:
+                return None, "blocked", 0
             try:
-                trusted = self._trusted(sub, valves)
-                if not trusted and not await self._endpoint_is_public(sub.endpoint):
-                    return None, "blocked"
-                try:
-                    body = cp.seal(note, {"p256dh": sub.p256dh, "auth": sub.auth})
-                except Exception:
-                    return None, "encrypt"
-                headers = webpush.headers(note["k"], sub.auth_bytes, note["dk"])
-                status = await _post(sessions.get(trusted), sub.endpoint, body, headers, valves.timeout_s)
-            except asyncio.CancelledError:
-                raise
-            except asyncio.TimeoutError:
-                return None, "timeout"
-            except ValueError:
-                return None, "blocked"  # The connector refused an address that isn't public.
+                body = cp.seal(note, {"p256dh": current.p256dh, "auth": current.auth})
             except Exception:
-                return None, "network"
-            return status, _classify(status)
+                return None, "encrypt", 0
+            headers = webpush.headers(note["k"], current.auth_bytes, note["dk"])
+            status, wait = await _post(sessions.get(trusted), sub.endpoint, body, headers, valves.timeout_s)
+        except asyncio.CancelledError:
+            raise
+        except asyncio.TimeoutError:
+            return None, "timeout", 0
+        except ValueError:
+            return None, "blocked", 0  # The connector refused an address that isn't public.
+        except Exception:
+            return None, "network", 0
+        return status, _classify(status), wait
 
     async def _commit(
         self,
@@ -1597,7 +1830,7 @@ class Event:
         now = int(time.time())
         cap = valves.max_subscriptions_per_user
         parse = _ParseCache()
-        async with self._user_lock(user_id):
+        async with self._lock("valves", user_id):
             stored = await _read_user_valves(function_id, user_id)
             if stored is None or not _merge_commit(stored, now, cap, statuses, dead, parse):
                 return

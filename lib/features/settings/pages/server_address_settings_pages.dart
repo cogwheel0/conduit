@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart';
 import 'package:conduit_core/features/push/models/push_target.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleControllerProvider;
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -28,6 +31,7 @@ import '../settings_controller.dart';
 import '../settings_page_module.dart';
 import '../settings_pages.dart';
 import 'push_page_ids.dart';
+import 'tailscale_routing_options.dart';
 
 /// Prefix of the page of one saved Open WebUI server: its accounts and the
 /// addresses it is reached at. The server's URI-encoded id follows.
@@ -250,6 +254,8 @@ NativeSheetDetailConfig buildServerAddressPage(
     if (draft.hasCertificate || draft.hasPrivateKey) l10n.mutualTlsSectionTitle,
     if (draft.headers.isNotEmpty)
       '${l10n.customHeaders} (${draft.headers.length})',
+    if (draft.tailscaleRouting != ServerTailscaleRouting.auto)
+      l10n.tailscaleServerRoutingLabel,
   ];
   return NativeSheetDetailConfig(
     id: pageId,
@@ -336,13 +342,15 @@ NativeSheetDetailConfig buildServerAddressPage(
 }
 
 /// An address's Advanced page: an unverified certificate trusted or not,
-/// a client certificate with its key and the key's password, and the
-/// headers sent with every request, each removed from its menu.
+/// whether it is reached through inbuilt Tailscale, a client certificate
+/// with its key and the key's password, and the headers sent with every
+/// request, each removed from its menu.
 @visibleForTesting
 NativeSheetDetailConfig buildServerAddressAdvancedPage(
   AppLocalizations l10n, {
   required String editorKey,
   required ServerAddressDraft draft,
+  bool tailscaleInBuild = true,
   String? notice,
 }) {
   final pageId = '$serverAddressAdvancedPagePrefix$editorKey';
@@ -376,7 +384,23 @@ NativeSheetDetailConfig buildServerAddressAdvancedPage(
             kind: NativeSheetItemKind.toggle,
             value: draft.allowSelfSigned,
           ),
+          NativeSheetItemConfig(
+            id: serverAddressRowId('tailscale-routing', editorKey),
+            title: l10n.tailscaleServerRoutingLabel,
+            sfSymbol: 'network',
+            kind: NativeSheetItemKind.segment,
+            value: draft.tailscaleRouting.storageValue,
+            options: tailscaleServerRoutingOptions(
+              l10n,
+              tailscaleInBuild: tailscaleInBuild,
+            ),
+          ),
         ],
+        footer: tailscaleServerRoutingFooter(
+          l10n,
+          routing: draft.tailscaleRouting,
+          tailscaleInBuild: tailscaleInBuild,
+        ),
       ),
       NativeSheetSectionConfig(
         title: l10n.mutualTlsSectionTitle,
@@ -565,6 +589,9 @@ class ServerAddressSettingsPages extends SettingsPageModule {
   final Map<String, String> _notices = {};
 
   SettingsSurface get _surface => _ref.read(settingsSurfaceProvider);
+
+  bool get _tailscaleInBuild =>
+      _ref.read(tailscaleControllerProvider).status.nativeAvailable;
 
   @override
   bool ownsPage(String detailId) =>
@@ -826,6 +853,7 @@ class ServerAddressSettingsPages extends SettingsPageModule {
             l10n,
             editorKey: key,
             draft: editor.draft,
+            tailscaleInBuild: _tailscaleInBuild,
           ),
           buildServerAddressHeaderPage(l10n, editorKey: key),
         ],
@@ -855,6 +883,7 @@ class ServerAddressSettingsPages extends SettingsPageModule {
       l10n,
       editorKey: key,
       draft: editor.draft,
+      tailscaleInBuild: _tailscaleInBuild,
       notice: editor.advancedNotice,
     ),
     detailSheets: [buildServerAddressHeaderPage(l10n, editorKey: key)],
@@ -922,6 +951,9 @@ class ServerAddressSettingsPages extends SettingsPageModule {
         draft.url = value;
       case 'self-signed' when value is bool:
         draft.allowSelfSigned = value;
+      case 'tailscale-routing' when value is String:
+        draft.tailscaleRouting = ServerTailscaleRouting.fromStorage(value);
+        await _applyAdvanced(l10n, key, editor);
       case 'key-password' when value is String:
         draft.privateKeyPassword = value;
       case 'pick-certificate':
@@ -966,6 +998,7 @@ class ServerAddressSettingsPages extends SettingsPageModule {
     // Changed on the Advanced page or one it opened.
     if (const {
       'self-signed',
+      'tailscale-routing',
       'key-password',
       'pick-certificate',
       'pick-key',

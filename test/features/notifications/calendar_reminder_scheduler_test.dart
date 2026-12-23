@@ -6,6 +6,7 @@ import 'package:conduit/features/notifications/services/local_notification_servi
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/calendar/calendar_reminder_scheduler.dart';
 import 'package:conduit_core/auth/auth_state.dart' show AuthStatus;
+import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show authStatusProvider;
 import 'package:conduit_core/features/calendar/calendar_reminders.dart';
@@ -21,8 +22,10 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +35,12 @@ import 'package:mocktail/mocktail.dart';
 final _now = DateTime.utc(2026, 11, 13, 12);
 
 void main() {
+  // Throttled, a log line starts a timer of its own once enough was logged,
+  // which the cases below would count as a retry.
+  final throttled = debugPrint;
+  setUp(() => debugPrint = debugPrintSynchronously);
+  tearDown(() => debugPrint = throttled);
+
   group('calendarReminderText', () {
     setUpAll(() => initializeDateFormatting('en'));
 
@@ -193,50 +202,110 @@ void main() {
         1,
       ),
     ]) {
-      test('a sign-in that could not be read, $label', () {
-        fakeAsync((async) {
-          final container = ProviderContainer(
-            overrides: [
-              settledActiveAccountIdProvider.overrideWith(_Account.new),
-              apiServiceProvider.overrideWithValue(null),
-              authStatusProvider.overrideWithValue(AuthStatus.tokenExpired),
-              optimizedStorageServiceProvider.overrideWithValue(
-                storageReading(reads),
-              ),
-            ],
-          );
-          addTearDown(container.dispose);
-          final outcomes = <bool>[];
-          late final CalendarSignInFollowUp followUp;
-          final sync = Provider<void Function()>(
-            (ref) =>
-                () => unawaited(
-                  calendarAgendaOf(
-                    ref,
-                    'acct-a',
-                    _now,
-                    _now,
-                    signInFollowUp: followUp,
-                  ).then<void>(
-                    (_) {},
-                    onError: (Object e) => outcomes.add(calendarReadRefused(e)),
-                  ),
+      for (final refusing in [false, true]) {
+        test('a sign-in that could not be read, '
+            '${refusing ? 'the calendar refusing the token, ' : ''}$label', () {
+          fakeAsync((async) {
+            final container = ProviderContainer(
+              overrides: [
+                settledActiveAccountIdProvider.overrideWith(_Account.new),
+                apiServiceProvider.overrideWithValue(
+                  refusing ? _LiveApi(refuses: true) : null,
                 ),
-          );
-          followUp = CalendarSignInFollowUp(() => container.read(sync)());
-          container.read(sync)();
+                authStatusProvider.overrideWithValue(
+                  refusing
+                      ? AuthStatus.authenticated
+                      : AuthStatus.tokenExpired,
+                ),
+                optimizedStorageServiceProvider.overrideWithValue(
+                  storageReading(reads),
+                ),
+              ],
+            );
+            addTearDown(container.dispose);
+            final outcomes = <bool>[];
+            late final CalendarSignInFollowUp followUp;
+            final sync = Provider<Future<void> Function()>(
+              (ref) =>
+                  () =>
+                      calendarAgendaOf(
+                        ref,
+                        'acct-a',
+                        _now,
+                        _now,
+                        signInFollowUp: followUp,
+                      ).then<void>(
+                        (_) {},
+                        onError: (Object e) =>
+                            outcomes.add(calendarReadRefused(e)),
+                      ),
+            );
+            followUp = CalendarSignInFollowUp(() => container.read(sync)());
+            unawaited(container.read(sync)());
 
-          async.elapse(const Duration(hours: 1));
-          for (var i = 0; i < later; i++) {
-            check(async.pendingTimers).isEmpty();
-            container.read(sync)();
             async.elapse(const Duration(hours: 1));
-          }
-          check(outcomes).deepEquals(refused);
-          check(async.pendingTimers).isEmpty();
+            for (var i = 0; i < later; i++) {
+              check(async.pendingTimers).isEmpty();
+              unawaited(container.read(sync)());
+              async.elapse(const Duration(hours: 1));
+            }
+            check(outcomes).deepEquals(refused);
+            check(async.pendingTimers).isEmpty();
+          });
         });
-      });
+      }
     }
+
+    test('a calendar that answers ends the round', () {
+      fakeAsync((async) {
+        final live = _LiveApi(refuses: true);
+        final container = ProviderContainer(
+          overrides: [
+            settledActiveAccountIdProvider.overrideWith(_Account.new),
+            apiServiceProvider.overrideWithValue(live),
+            authStatusProvider.overrideWithValue(AuthStatus.authenticated),
+            optimizedStorageServiceProvider.overrideWithValue(
+              storageReading([fails]),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final followUp = CalendarSignInFollowUp(() async {});
+        final sync = Provider<Future<void> Function()>(
+          (ref) =>
+              () => calendarAgendaOf(
+                ref,
+                'acct-a',
+                _now,
+                _now,
+                signInFollowUp: followUp,
+              ).then<void>((_) {}, onError: (Object _) {}),
+        );
+        unawaited(container.read(sync)());
+        async.flushMicrotasks();
+        check(async.pendingTimers).length.equals(1);
+
+        live.refuses = false;
+        unawaited(container.read(sync)());
+        async.flushMicrotasks();
+        check(async.pendingTimers).isEmpty();
+      });
+    });
+
+    test('a follow-up that ends without reading the sign-in leaves the next '
+        'failure its own', () {
+      fakeAsync((async) {
+        var syncs = 0;
+        final followUp = CalendarSignInFollowUp(() async {
+          syncs++;
+        }, delays: const [Duration(seconds: 30)]);
+        for (var failure = 1; failure <= 2; failure++) {
+          followUp.failed();
+          async.elapse(const Duration(minutes: 1));
+          check(syncs).equals(failure);
+        }
+      });
+    });
   });
 
   group('calendar reminders of the active account', () {
@@ -249,6 +318,15 @@ void main() {
     Map<String, String>? saved() => const {'username': 'u', 'password': 'p'};
     Map<String, String>? none() => null;
     Map<String, String>? fails() => throw StateError('keychain locked');
+    Map<String, String> token(String type, String token) => {
+      'username': 'u',
+      'password': token,
+      'authType': type,
+    };
+    Map<String, String>? refused() => token(AuthTypes.token, 'token-a');
+    Map<String, String>? newer() => token(AuthTypes.token, 'token-b');
+    // Its identity provider's refresh token renews it.
+    Map<String, String>? renewed() => token(AuthTypes.ssoBrowser, 'token-a');
 
     /// One sync of the real scheduler over one scheduled reminder, as the
     /// app wires it: what became of the reminder.
@@ -298,7 +376,7 @@ void main() {
           text: (reminder) => (title: reminder.title, body: ''),
         ),
       );
-      followUp = CalendarSignInFollowUp(() {});
+      followUp = CalendarSignInFollowUp(() async {});
       addTearDown(followUp.dispose);
       unawaited(container.read(scheduler).sync());
       async.flushMicrotasks();
@@ -307,7 +385,7 @@ void main() {
         reading.complete();
         async.flushMicrotasks();
       }
-      if (live is _LiveApi && live.reads > 0) return 'synced';
+      if (live is _LiveApi && !live.refuses && live.reads > 0) return 'synced';
       if (port.cancelled.isNotEmpty) return 'cancelled';
       if (async.pendingTimers.isNotEmpty) return 'retry';
       return 'kept';
@@ -353,6 +431,41 @@ void main() {
       }
     }
 
+    // The live client's token was refused: only a session known to have
+    // ended for good cancels.
+    for (final (status, signIn, label, expected) in [
+      (AuthStatus.tokenExpired, saved, 'saved', 'kept'),
+      (AuthStatus.tokenExpired, fails, 'read failed', 'retry'),
+      (AuthStatus.tokenExpired, none, 'missing', 'cancelled'),
+      (AuthStatus.credentialError, saved, 'saved', 'cancelled'),
+      // The renewal failed, and may work next time.
+      (AuthStatus.authenticated, saved, 'saved', 'kept'),
+      (AuthStatus.error, saved, 'saved', 'kept'),
+      // Nothing is left to sign in with, whatever the status says so far.
+      (AuthStatus.authenticated, none, 'missing', 'cancelled'),
+      (AuthStatus.error, none, 'missing', 'cancelled'),
+      (AuthStatus.authenticated, refused, 'the refused token', 'cancelled'),
+      (AuthStatus.authenticated, newer, 'another token', 'kept'),
+      (AuthStatus.authenticated, renewed, 'renewable', 'kept'),
+      // Not known: the read failed, or a sign-in is under way.
+      (AuthStatus.authenticated, fails, 'read failed', 'retry'),
+      (AuthStatus.loading, none, 'missing', 'kept'),
+    ]) {
+      test('a refused token, ${status.name}, sign-in $label: $expected', () {
+        fakeAsync((async) {
+          check(
+            syncOnce(
+              async,
+              live: _LiveApi(refuses: true),
+              status: status,
+              signIn: signIn,
+              access: true,
+            ),
+          ).equals(expected);
+        });
+      });
+    }
+
     test('a sign-in found gone after another account became active cancels '
         'nothing', () {
       fakeAsync((async) {
@@ -384,7 +497,7 @@ final class _Account extends SettledActiveAccountId {
 
 /// The live client of `acct-a`, with an empty agenda.
 final class _LiveApi extends ApiService {
-  _LiveApi()
+  _LiveApi({this.refuses = false})
     : super(
         serverConfig: const ServerConfig(
           id: 'acct-a',
@@ -395,6 +508,7 @@ final class _LiveApi extends ApiService {
         authToken: 'token-a',
       );
 
+  bool refuses;
   int reads = 0;
 
   @override
@@ -405,6 +519,14 @@ final class _LiveApi extends ApiService {
     required ApiAuthSnapshot authSnapshot,
   }) async {
     reads++;
+    if (refuses) {
+      final options = RequestOptions(path: '/api/v1/calendar/events');
+      throw DioException.badResponse(
+        statusCode: 401,
+        requestOptions: options,
+        response: Response(requestOptions: options, statusCode: 401),
+      );
+    }
     return const [];
   }
 }

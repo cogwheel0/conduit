@@ -26,6 +26,13 @@ final _registry = OpenWebUiRegistry(
   ],
 );
 
+const _from = ServerConfig(
+  id: 'ada',
+  name: 'Home',
+  url: 'https://chat.example.com',
+  customHeaders: {'X-Team': 'blue', 'cookie': 'proxy=ada'},
+);
+
 /// A JWT whose `exp` is [expiresAt], unsigned: only its claims are read.
 String _jwt(DateTime expiresAt) {
   String part(Map<String, Object> claims) =>
@@ -331,5 +338,42 @@ void main() {
       ).isEmpty();
       check(kept(draft(proxyUrl), accountIds: ['cy'])).isEmpty();
     });
+  });
+
+  test('a connection\'s captured cookie goes on only to where it was '
+      'captured', () {
+    Map<String, String> sent(
+      String url, {
+      ServerConfig? from = _from,
+      Map<String, String> typed = const {'X-Team': 'red'},
+      String? key,
+    }) => withSessionHeadersOf(
+      from,
+      ServerConfig(
+        id: 'draft',
+        name: 'Draft',
+        url: url,
+        customHeaders: typed,
+        mtlsPrivateKeyPem: key,
+      ),
+    ).customHeaders;
+
+    for (final url in ['https://chat.example.com/', 'HTTPS://Chat.Example.com']) {
+      check(because: url, sent(url))
+          .deepEquals({'X-Team': 'red', 'cookie': 'proxy=ada'});
+    }
+    for (final url in [
+      'https://other.example.com',
+      'https://chat.example.com:8443',
+      'http://chat.example.com',
+      'https://chat.example.com.other.example',
+    ]) {
+      check(because: url, sent(url)).deepEquals({'X-Team': 'red'});
+    }
+    const url = 'https://chat.example.com';
+    check(sent(url, key: 'key')).deepEquals({'X-Team': 'red'});
+    check(sent(url, from: null)).deepEquals({'X-Team': 'red'});
+    check(sent(url, typed: const {'Cookie': 'proxy=fresh'}))
+        .deepEquals({'Cookie': 'proxy=fresh'});
   });
 }
