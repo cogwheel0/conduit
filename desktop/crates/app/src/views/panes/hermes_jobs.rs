@@ -356,7 +356,9 @@ fn card(
         .and_then(|c| cadence_text(c, l))
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| job.schedule.clone());
-    let raw = (schedule != job.schedule).then(|| job.schedule.clone());
+    // Cron beside its words; an interval (`every 120m`) says no more than they.
+    let cron = !job.schedule.trim_start().starts_with("every ");
+    let raw = (cron && schedule != job.schedule).then(|| job.schedule.clone());
     let toggle = {
         let stores = stores.clone();
         let id = id.clone();
