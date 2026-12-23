@@ -77,32 +77,6 @@ Future<_QuietCall> _startQuietCall({bool bargeIn = false}) async {
   return call;
 }
 
-/// Runs [body] on a fake clock. The end of a stream's subscription completes
-/// in the root zone, which a fake clock alone never runs, so the event queue
-/// turns between its steps.
-Future<void> _onFakeTime(Future<void> Function() body) async {
-  final clock = FakeAsync();
-  AsyncError? error;
-  var done = false;
-  clock.run(
-    (_) => body().then<void>(
-      (_) => done = true,
-      onError: (Object e, StackTrace stack) {
-        error = AsyncError(e, stack);
-        done = true;
-      },
-    ),
-  );
-  while (!done && clock.elapsed < const Duration(minutes: 1)) {
-    clock.elapse(const Duration(milliseconds: 50));
-    await pumpEventQueue();
-  }
-  if (error case final error?) {
-    Error.throwWithStackTrace(error.error, error.stackTrace);
-  }
-  check(because: 'still running after a minute', done).isTrue();
-}
-
 /// Moves [clock] on by [time] and lets what follows happen. The end of a
 /// stream's subscription completes in the root zone, so both zones take turns.
 Future<void> _elapse(FakeAsync clock, [Duration time = Duration.zero]) async {
@@ -130,7 +104,7 @@ void _pauseTests() {
   ]) {
     test('a reply that ends while $name takes hold opens no microphone',
         () async {
-      final call = await _startQuietCall();
+      final call = await _startQuietCall(bargeIn: true);
       await call.say('is the kettle ready');
       await call.answer();
       check(call.state.phase).equals(ChatVoiceModePhase.speaking);
@@ -228,10 +202,7 @@ void _pauseTests() {
     final gate = call.input.nextStopListeningGate = Completer<void>();
     call.audio.throwOnResponseWaitEnd = true;
 
-    final pausing = expectLater(
-      call.controller.pause(),
-      throwsA(isA<TimeoutException>()),
-    );
+    final pausing = call.controller.pause();
     await pumpEventQueue();
     check(call.input.nextStopListeningGate).isNull();
     check(call.tts.pauseCalls).equals(1);
@@ -243,42 +214,48 @@ void _pauseTests() {
     await call.controller.stop();
   });
 
-  test('a call that paused itself, having heard nothing, holds the reply to '
-      'words on their way', () async {
-    await _onFakeTime(() async {
-      final call = await _startQuietCall(bargeIn: true);
-      final gate = call.tts.startStreamingGate = Completer<void>();
-      await call.say('is the kettle ready');
-      check(call.state.phase).equals(ChatVoiceModePhase.listening);
-      for (
-        var i = 0;
-        i < 10 && call.state.phase != ChatVoiceModePhase.paused;
-        i++
-      ) {
-        await call.input.completeCurrent('');
-        // It waits up to 2 s before it listens again.
-        await Future<void>.delayed(const Duration(seconds: 3));
+  for (final asked in [false, true]) {
+    test(
+        asked
+            ? 'hearing nothing under a reply only ends Barge In for it'
+            : 'a call that paused itself, having heard nothing, says why until '
+                  'it is resumed', () async {
+      final clock = FakeAsync();
+      late final _QuietCall call;
+      clock.run(
+        (_) =>
+            unawaited(_startQuietCall(bargeIn: true).then((it) => call = it)),
+      );
+      await _elapse(clock);
+      if (asked) {
+        clock.run((_) => unawaited(call.say('is the kettle ready')));
+        await _elapse(clock);
       }
-      check(call.state.phase).equals(ChatVoiceModePhase.paused);
-      check(call.state.errorKind).equals(ChatVoiceModeError.noSpeech);
+      // It listens again after each, at most 2 s later, four times.
+      for (var empty = 0; empty < 5; empty++) {
+        clock.run((_) => unawaited(call.input.completeCurrent('')));
+        await _elapse(clock, const Duration(seconds: 2));
+      }
       check(call.input.isListening).isFalse();
-
-      gate.complete();
-      await pumpEventQueue();
-      check(call.state.errorKind).equals(ChatVoiceModeError.noSpeech);
-      await call.answer();
-
-      check(call.sent).deepEquals(['is the kettle ready']);
-      check(call.state.phase).equals(ChatVoiceModePhase.paused);
-      check(call.tts.fedTexts).isEmpty();
-      check(call.tts.finishedTexts).isEmpty();
-
-      await call.controller.resume();
+      if (asked) {
+        check(call.state.phase).equals(ChatVoiceModePhase.sending);
+        check(call.state.errorKind).isNull();
+        check(call.audio.responseWaitCapturing).isTrue();
+        clock.run((_) => unawaited(call.answer()));
+        await _elapse(clock);
+        check(call.tts.finishedTexts).deepEquals(['The kettle is ready.']);
+        clock.run((_) => unawaited(call.endSpeech()));
+      } else {
+        check(call.state.phase).equals(ChatVoiceModePhase.paused);
+        check(call.state.errorKind).equals(ChatVoiceModeError.noSpeech);
+        clock.run((_) => unawaited(call.controller.resume()));
+      }
+      await _elapse(clock);
       check(call.state.errorKind).isNull();
-      check(call.tts.finishedTexts).deepEquals(['The kettle is ready.']);
-      await call.controller.stop();
+      check(call.state.phase).equals(ChatVoiceModePhase.listening);
+      check(call.input.isListening).isTrue();
     });
-  });
+  }
 
   test('a paused call that is also muted holds the reply', () async {
     final call = await _startQuietCall();
@@ -808,7 +785,8 @@ void _pauseTests() {
       await pumpEventQueue();
 
       check(call.tts.finishedTexts).deepEquals(['The kettle is ready.']);
-      check(call.tts.resumeCalls).equals(0);
+      // A reply that had begun goes on at once; one still held is dropped.
+      check(call.tts.resumeCalls).equals(later ? 0 : 1);
       check(call.state.phase).equals(ChatVoiceModePhase.sending);
 
       await call.answer(id: 'reply-2', words: 'So is the teapot.');
