@@ -39,6 +39,8 @@ final class _Tools extends ToolsList {
   Future<List<Tool>> build() async => [
     for (final id in ['t1', 't2', 't3', 't4']) Tool(id: id, name: id),
   ];
+
+  void show(List<Tool> tools) => state = AsyncData(tools);
 }
 
 final class _SwitchableModel extends SelectedModel {
@@ -103,6 +105,21 @@ void main() {
     await _settle();
     // c has no defaults: only the user's own pick remains.
     check(container.read(selectedToolIdsProvider)).deepEquals(['t3']);
+  });
+
+  test('a default tool the user is not signed in to is asked for all the same: '
+      'the server says in the answer that it went without it', () async {
+    const ferry = 'server:mcp:ferry';
+    container.read(modelToolsAutoSelectionProvider);
+    (container.read(toolsListProvider.notifier) as _Tools).show(const [
+      Tool(id: ferry, name: 'Ferry desk', needsSignIn: true),
+    ]);
+    choose(_model('a', toolIds: [ferry]));
+    await _settle();
+    final asked = extractToolIdsForApiForTest(
+      container.read(selectedToolIdsProvider),
+    );
+    check(asked).deepEquals([ferry]);
   });
 
   test('web search turned on in a chat stays through a switch of model, and '
