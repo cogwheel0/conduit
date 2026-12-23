@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/adaptive_glass.dart';
 import '../../../shared/utils/ui_utils.dart';
@@ -758,15 +759,18 @@ class _KaraokeResponseBar extends StatelessWidget {
     final adjustedEnd = snapshot.spokenWordEnd == null
         ? null
         : snapshot.spokenWordEnd! - leadingTrim;
-    final baseStyle = AppTypography.bodyMediumStyle.copyWith(
-      color: theme.textPrimary.withValues(alpha: Alpha.strong),
-      fontWeight: FontWeight.w500,
-      height: 1.25,
-    );
+    final boldText = MediaQuery.boldTextOf(context);
+    final baseStyle = AppTypography.bodyMediumStyle
+        .copyWith(
+          color: theme.textPrimary.withValues(alpha: Alpha.strong),
+          fontWeight: FontWeight.w500,
+          height: 1.25,
+        )
+        .withBoldText(boldText);
     final highlightStyle = baseStyle.copyWith(
       color: theme.buttonPrimaryText,
       backgroundColor: theme.buttonPrimary,
-      fontWeight: FontWeight.w800,
+      fontWeight: boldTextWeight(FontWeight.w800, boldText: boldText),
     );
 
     return Semantics(

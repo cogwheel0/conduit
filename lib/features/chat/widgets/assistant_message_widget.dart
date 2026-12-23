@@ -14,6 +14,7 @@ import '../../../core/utils/model_logos.dart'
 
 import 'package:share_plus/share_plus.dart';
 
+import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/markdown/streaming_markdown_widget.dart';
 import '../../../shared/widgets/markdown/renderer/markdown_style.dart';
@@ -1054,14 +1055,16 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final ws = ttsState.wordStartInSentence;
     final we = ttsState.wordEndInSentence;
 
+    final boldText = MediaQuery.boldTextOf(context);
     final baseStyle =
-        Theme.of(context).textTheme.bodyMedium
-            ?.copyWith(color: theme.textPrimary) ??
-        AppTypography.bodyMediumStyle.copyWith(color: theme.textPrimary);
+        (Theme.of(context).textTheme.bodyMedium ??
+                AppTypography.bodyMediumStyle)
+            .copyWith(color: theme.textPrimary)
+            .withBoldText(boldText);
     final highlightStyle = baseStyle.copyWith(
       backgroundColor: theme.buttonPrimary.withValues(alpha: 0.25),
       color: theme.textPrimary,
-      fontWeight: FontWeight.w600,
+      fontWeight: boldTextWeight(FontWeight.w600, boldText: boldText),
     );
 
     InlineSpan buildSpans() {

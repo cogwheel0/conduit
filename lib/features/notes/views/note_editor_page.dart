@@ -51,6 +51,7 @@ import '../widgets/note_pages_sheet.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/conduit_input_styles.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../navigation/utils/sidebar_page_back.dart';
@@ -90,10 +91,15 @@ import '../widgets/note_floating_actions.dart';
 FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
   final theme = context.conduitTheme;
   final fallback = FleatherThemeData.fallback(context);
-  final base = AppTypography.bodyLargeStyle.copyWith(
-    color: theme.textPrimary,
-    height: 1.8,
-  );
+  // The editor draws its lines as raw rich text, which Bold Text never
+  // reaches. Fleather's headings are lighter than its body, so under Bold
+  // Text they take the heaviest weight rather than a mapped one.
+  final boldText = MediaQuery.boldTextOf(context);
+  TextStyle heading(TextStyle style) =>
+      boldText ? style.copyWith(fontWeight: FontWeight.w900) : style;
+  final base = AppTypography.bodyLargeStyle
+      .copyWith(color: theme.textPrimary, height: 1.8)
+      .withBoldText(boldText);
 
   TextStyle blockStyle(TextStyle source, {Color? color}) {
     return base
@@ -101,6 +107,7 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
         .copyWith(
           color: color ?? theme.textPrimary,
           fontFamily: AppTypography.fontFamily,
+          fontWeight: boldText ? base.fontWeight : null,
         );
   }
 
@@ -129,12 +136,30 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
       style: base,
       spacing: const VerticalSpacing(top: 0, bottom: 6),
     ),
-    heading1: themedBlock(fallback.heading1),
-    heading2: themedBlock(fallback.heading2),
-    heading3: themedBlock(fallback.heading3),
-    heading4: themedBlock(fallback.heading4),
-    heading5: themedBlock(fallback.heading5),
-    heading6: themedBlock(fallback.heading6),
+    heading1: themedBlock(
+      fallback.heading1,
+      style: heading(blockStyle(fallback.heading1.style)),
+    ),
+    heading2: themedBlock(
+      fallback.heading2,
+      style: heading(blockStyle(fallback.heading2.style)),
+    ),
+    heading3: themedBlock(
+      fallback.heading3,
+      style: heading(blockStyle(fallback.heading3.style)),
+    ),
+    heading4: themedBlock(
+      fallback.heading4,
+      style: heading(blockStyle(fallback.heading4.style)),
+    ),
+    heading5: themedBlock(
+      fallback.heading5,
+      style: heading(blockStyle(fallback.heading5.style)),
+    ),
+    heading6: themedBlock(
+      fallback.heading6,
+      style: heading(blockStyle(fallback.heading6.style)),
+    ),
     lists: themedBlock(fallback.lists, style: base),
     quote: themedBlock(
       fallback.quote,
@@ -147,10 +172,12 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
     ),
     code: themedBlock(
       fallback.code,
-      style: fallback.code.style.copyWith(
-        color: theme.codeText,
-        fontFamily: AppTypography.monospaceFontFamily,
-      ),
+      style: fallback.code.style
+          .copyWith(
+            color: theme.codeText,
+            fontFamily: AppTypography.monospaceFontFamily,
+          )
+          .withBoldText(boldText),
       decoration: BoxDecoration(
         color: theme.codeBackground,
         border: Border.all(color: theme.codeBorder),
@@ -160,9 +187,9 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
     ),
     inlineCode: InlineCodeThemeData(
       style: inlineCodeStyle(fallback.inlineCode.style),
-      heading1: inlineCodeStyle(fallback.inlineCode.heading1),
-      heading2: inlineCodeStyle(fallback.inlineCode.heading2),
-      heading3: inlineCodeStyle(fallback.inlineCode.heading3),
+      heading1: heading(inlineCodeStyle(fallback.inlineCode.heading1)),
+      heading2: heading(inlineCodeStyle(fallback.inlineCode.heading2)),
+      heading3: heading(inlineCodeStyle(fallback.inlineCode.heading3)),
       backgroundColor: theme.codeBackground,
       radius: fallback.inlineCode.radius,
     ),
@@ -171,7 +198,7 @@ FleatherThemeData buildNoteEditorFleatherTheme(BuildContext context) {
       thickness: fallback.horizontalRule.thickness,
       color: theme.dividerColor,
     ),
-    bold: const TextStyle(fontWeight: FontWeight.bold),
+    bold: const TextStyle(fontWeight: FontWeight.bold).withBoldText(boldText),
     italic: const TextStyle(fontStyle: FontStyle.italic),
     link: TextStyle(
       color: theme.buttonPrimary,

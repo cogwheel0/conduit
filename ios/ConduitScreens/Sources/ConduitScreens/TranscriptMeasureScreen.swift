@@ -809,6 +809,13 @@
       }
     }
 
+    private static var codeFont: UIFont {
+      let code = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+      return UIFontMetrics(forTextStyle: .body).scaledFont(
+        for: UIAccessibility.isBoldTextEnabled
+          ? .monospacedSystemFont(ofSize: code.pointSize, weight: BoldText.regular) : code)
+    }
+
     override init(frame: CGRect) {
       super.init(frame: frame)
       backgroundColor = .secondarySystemBackground
@@ -816,8 +823,7 @@
       layer.cornerCurve = .continuous
       layer.borderWidth = 1 / UIScreen.main.scale
       layer.borderColor = UIColor.separator.cgColor
-      body.font = UIFontMetrics(forTextStyle: .body).scaledFont(
-        for: .monospacedSystemFont(ofSize: 13, weight: .regular))
+      body.font = Self.codeFont
       body.adjustsFontForContentSizeCategory = true
       body.numberOfLines = 0
       body.lineBreakMode = .byClipping
@@ -888,6 +894,7 @@
       super.traitCollectionDidChange(previous)
       asideButton.setNeedsUpdateConfiguration()
       copyButton.setNeedsUpdateConfiguration()
+      if previous?.legibilityWeight != traitCollection.legibilityWeight { body.font = Self.codeFont }
     }
 
     /// Each button answers within 44 points of its middle, though the

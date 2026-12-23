@@ -214,15 +214,7 @@
 
     override init(frame: CGRect) {
       super.init(frame: frame)
-      // The subheadline style's size in a fixed width, scaled with Dynamic
-      // Type from its standard size.
-      let standard = UIFont.preferredFont(
-        forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
-      if let fixed = standard.fontDescriptor.withDesign(.monospaced) {
-        let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: UIFont(descriptor: fixed, size: 0))
-        whole.font = font
-        long.font = font
-      }
+      setFont()
       long.isEditable = false
       long.dataDetectorTypes = []
       long.backgroundColor = .clear
@@ -262,6 +254,21 @@
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      if previous?.legibilityWeight != traitCollection.legibilityWeight { setFont() }
+    }
+
+    /// The subheadline style's size in a fixed width, scaled with Dynamic
+    /// Type from its standard size.
+    private func setFont() {
+      let standard = UIFont.preferredFont(
+        forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+      let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: standard.monospaced())
+      whole.font = font
+      long.font = font
+    }
 
     func show(_ output: String) {
       let isLong = ServerWrittenRows.outputScrollsLazily(output)
@@ -371,12 +378,15 @@
   extension UIFont {
     /// This text style's font in another face, following the text size.
     func styled(_ traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
-      fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? self
+      let font = fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? self
+      guard UIAccessibility.isBoldTextEnabled else { return font }
+      return font.weighted(traits.contains(.traitBold) ? BoldText.emphasis : BoldText.regular)
     }
 
     /// This text style's font, monospaced, following the text size.
     func monospaced() -> UIFont {
-      fontDescriptor.withDesign(.monospaced).map { UIFont(descriptor: $0, size: 0) } ?? self
+      let font = fontDescriptor.withDesign(.monospaced).map { UIFont(descriptor: $0, size: 0) } ?? self
+      return UIAccessibility.isBoldTextEnabled ? font.weighted(BoldText.regular) : font
     }
   }
 #endif
