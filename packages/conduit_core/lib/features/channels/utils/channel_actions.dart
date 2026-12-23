@@ -83,3 +83,37 @@ bool? channelAcceptsPosts(
   if (title.isEmpty) return null;
   return (name: title, description: description?.trim());
 }
+
+/// Saves an edit of channel [id] on its server and returns the server's
+/// answer. A field that still says what [shown], the channel as the form or
+/// the list had it, says was not changed, and keeps what the server has.
+///
+/// Open WebUI stores the whole form, so a field left out is emptied. Without
+/// `is_private` a private group is no longer marked private; before 0.8.0,
+/// without `access_control` everyone may read and post in a standard channel.
+/// The channel is therefore read just before, and nothing is sent when it
+/// can't be.
+Future<Map<String, dynamic>> editChannel(
+  ApiService api,
+  String id, {
+  required Channel? shown,
+  required String name,
+  required String description,
+  bool? isPrivate,
+}) async {
+  final account = api.captureAuthSnapshot();
+  final stored = await api.getChannel(id, authSnapshot: account);
+  T? kept<T>(T? edited, T? before, String field) =>
+      edited == null || edited == before ? stored[field] as T? : edited;
+  return api.updateChannel(
+    id,
+    // As the forms send them ([channelEditFields]).
+    name: kept(name, shown?.name.trim(), 'name'),
+    description: kept(description, shown?.description.trim(), 'description'),
+    isPrivate: kept(isPrivate, shown?.isPrivate, 'is_private'),
+    data: stored['data'] as Map<String, dynamic>?,
+    meta: stored['meta'] as Map<String, dynamic>?,
+    accessControl: stored['access_control'] as Map<String, dynamic>?,
+    authSnapshot: account,
+  );
+}

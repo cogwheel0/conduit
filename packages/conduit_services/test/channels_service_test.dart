@@ -2,6 +2,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -17,6 +19,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -117,6 +120,52 @@ void main() {
       },
     },
   };
+
+  // The Mac leaves the description out when its form shows none.
+  for (final (sent, description, kept) in [
+    ('as it was', 'Sow and swap', 'Sow and swap'),
+    ('cleared', null, ''),
+  ]) {
+    test(
+      'a rename with the description $sent keeps the rest of the channel',
+      () async {
+        final server = _EditedChannel();
+        final api = ApiService(
+          serverConfig: _server,
+          workerManager: WorkerManager(),
+          authToken: 'token-a',
+        )..dio.httpClientAdapter = server;
+        addTearDown(api.dispose);
+        container.updateOverrides([
+          socketServiceProvider.overrideWithValue(socket),
+          apiServiceProvider.overrideWithValue(api),
+          settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          currentUserProvider2.overrideWithValue(null),
+          channelsListProvider.overrideWith(_Listed.new),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
+        ]);
+        await container.read(channelsListProvider.future);
+        (container.read(channelsListProvider.notifier) as _Listed).publish(
+          AsyncData([Channel.fromJson(_EditedChannel.stored)]),
+        );
+
+        await channels.save(
+          ChannelEdit(id: 'c1', name: 'seed-swap', description: description),
+        );
+
+        expect(server.edits, [
+          {
+            'name': 'seed-swap',
+            'description': kept,
+            'is_private': true,
+            'data': {'season': 'spring'},
+            'meta': {'colour': 'teal'},
+          },
+        ]);
+      },
+    );
+  }
 
   test('the list titles a direct message by the others in it', () async {
     final list = await channels.list();
@@ -407,6 +456,41 @@ const _server = ServerConfig(
   name: 'Home server',
   url: 'https://home.invalid',
 );
+
+/// A server with one private group, which keeps each edit's body.
+final class _EditedChannel implements HttpClientAdapter {
+  static const stored = <String, dynamic>{
+    'id': 'c1',
+    'name': 'garden-club',
+    'description': 'Sow and swap',
+    'type': 'group',
+    'user_id': 'me',
+    'is_private': true,
+    'data': {'season': 'spring'},
+    'meta': {'colour': 'teal'},
+  };
+
+  final edits = <Object?>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (options.method == 'POST') edits.add(options.data);
+    return ResponseBody.fromString(
+      jsonEncode(stored),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 /// The server's channel answers, each held until the test completes it.
 final class _Api extends ApiService {

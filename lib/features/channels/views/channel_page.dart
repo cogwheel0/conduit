@@ -46,6 +46,7 @@ import 'package:conduit_core/features/channels/providers/channel_app_replies.dar
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_posts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/channel_socket_handler.dart';
@@ -1117,8 +1118,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     }
 
     try {
-      final json = await api.updateChannel(
+      final json = await editChannel(
+        api,
         channel.id,
+        shown: channel,
         name: result.name,
         description: result.description,
       );
