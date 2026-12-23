@@ -14,6 +14,7 @@ import 'package:conduit_core/features/tailscale/providers/tailscale_providers.da
 import 'package:conduit_core/models/server_config.dart';
 
 import 'package:conduit_core/network/conduit_user_agent.dart';
+import 'package:conduit_core/network/server_origin.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show isCredentialSafeRedirectTarget;
 
@@ -411,7 +412,9 @@ class ConnectivityService {
 
     try {
       final start = DateTime.now();
-      final healthUri = baseUri.resolve('/health');
+      final healthUri = baseUri.replace(
+        path: '${serverPathPrefix(baseUri)}/health',
+      );
       final cancelToken = CancelToken();
       final deadlineTimer = Timer(_probeDeadline, () {
         if (!cancelToken.isCancelled) {

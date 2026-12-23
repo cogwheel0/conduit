@@ -13,13 +13,13 @@ void main() {
       check(url).equals('https://example.com/s/abc123');
     });
 
-    test('preserves server port and removes base path/query', () {
+    test('keeps the server\'s port and path, and no query', () {
       final url = buildChatShareUrl(
         serverUrl: 'http://localhost:3000/api?x=1',
         shareId: 'chat share',
       );
 
-      check(url).equals('http://localhost:3000/s/chat%20share');
+      check(url).equals('http://localhost:3000/api/s/chat%20share');
     });
 
     test('rejects empty share ids', () {

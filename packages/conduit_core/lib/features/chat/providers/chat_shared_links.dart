@@ -27,8 +27,8 @@ final class SharedChatLink {
       server.replace(path: '${server.path}/s/${Uri.encodeComponent(shareId)}');
 
   /// Whether this link is on the server at [serverUrl]: the same scheme,
-  /// host and port, and the server's path (Conduit writes its links at the
-  /// origin, so a link with no path is on a server under one too).
+  /// host and port, and the server's path (Conduit wrote its links at the
+  /// origin once, so a link with no path is on a server under one too).
   bool isOn(String serverUrl) {
     final other = Uri.tryParse(serverUrl.trim());
     if (other == null || !other.hasScheme || other.host.isEmpty) return false;
