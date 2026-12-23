@@ -478,6 +478,9 @@ final class CallsService {
         ChatVoiceModeError.timeout => CallErrorKind.timeout,
         ChatVoiceModeError.noSpeech => CallErrorKind.noSpeech,
         ChatVoiceModeError.onDeviceSttPowerSave ||
+        ChatVoiceModeError.onDeviceSttPowerSaveUseServer ||
+        ChatVoiceModeError.onDeviceSttFailed ||
+        ChatVoiceModeError.onDeviceSttFailedUseServer ||
         ChatVoiceModeError.speechRecognitionDenied => CallErrorKind.other,
         ChatVoiceModeError.message => CallErrorKind.message,
         ChatVoiceModeError.other => CallErrorKind.other,

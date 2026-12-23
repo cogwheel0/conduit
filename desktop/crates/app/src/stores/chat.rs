@@ -73,6 +73,7 @@ pub use code_runs::{CodeBlockAt, CodeRun, RunOutput};
 mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
+mod queue_read;
 pub use answer_group::{AnswerGroup, hover_moves};
 
 /// The events an open chat follows (`turn.*` scoped to its id;
@@ -918,13 +919,12 @@ pub struct ChatStore {
     /// True while a `chats.loadOlder` RPC is in flight.
     loading_older: bool,
     generation: u64,
-    /// Events were lost, and the queue not read since.
-    events_lost: bool,
-    /// No reply runs in the chat after a gap in the events, so the one shown
-    /// streaming ended in it: the next stored copy takes its place.
-    end_was_lost: bool,
-    /// The stored reply still streaming the daemon was last asked about.
-    reply_asked_about: Option<String>,
+    /// What [`Self::queue`] was last asked about (`stored_reply`); `None`
+    /// after a read that failed.
+    queue_about: Option<Option<(String, bool)>>,
+    /// How often [`Self::queue`] was told: a read that fails takes back
+    /// nothing told since it was asked.
+    queue_told: u64,
     /// The read (its [`Self::generation`]) whose stored copy is shown.
     shown_read: u64,
     /// Answers that finished here, with the read asked for as each ended:
@@ -1071,9 +1071,8 @@ impl ChatStore {
             remote_has_older: false,
             loading_older: false,
             generation: 0,
-            events_lost: false,
-            end_was_lost: false,
-            reply_asked_about: None,
+            queue_about: None,
+            queue_told: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
             stored_rev: 0,
@@ -1403,51 +1402,12 @@ impl ChatStore {
             && (self.queue.answering || self.answer_queued())
     }
 
-    /// `queue.get`: the chat's queue as the daemon has it now.
-    pub fn refresh_queue(&mut self, cx: &mut Context<Self>) {
-        if self.temporary {
-            return;
-        }
-        let call = self.rpc.call::<methods::QueueGet>(&ChatRef {
-            id: self.chat_id.clone(),
-        });
-        self._queue = Some(
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                if let Ok(queue) = call.await {
-                    let _ = this.update(cx, |s, cx| {
-                        s.set_queue(queue, cx);
-                        if std::mem::take(&mut s.events_lost)
-                            && !s.queue.answering
-                            && s.live.as_ref().is_some_and(|l| l.heard && l.streaming())
-                        {
-                            s.end_was_lost = true;
-                            s.fetch(cx);
-                        }
-                    });
-                }
-            }),
-        );
-    }
-
-    /// Asks the daemon whose a stored reply still streaming is, once for each:
-    /// it follows none here, so no `queue.changed` says.
-    fn ask_whose_reply(&mut self, cx: &mut Context<Self>) {
-        let reply = self
-            .messages()
-            .last()
-            .filter(|m| m.streaming)
-            .map(|m| m.id.clone());
-        if reply == self.reply_asked_about {
-            return;
-        }
-        self.reply_asked_about = reply;
-        if self.reply_asked_about.is_some() && !self.writes() {
-            self.refresh_queue(cx);
-        }
-    }
-
     fn set_queue(&mut self, queue: QueueState, cx: &mut Context<Self>) {
-        if queue.chat_id == self.chat_id && queue != self.queue {
+        if queue.chat_id != self.chat_id {
+            return;
+        }
+        self.queue_told += 1;
+        if queue != self.queue {
             self.queue = queue;
             cx.notify();
         }
@@ -1645,8 +1605,7 @@ impl ChatStore {
                     if self.settle() {
                         self.fetch_again(cx);
                     }
-                    self.end_was_lost = false;
-                    self.ask_whose_reply(cx);
+                    self.follow_stored_reply(cx);
                 }
                 // A temporary chat is not stored until the daemon has it in
                 // memory; only a chat that is neither pending nor live is
@@ -1714,9 +1673,7 @@ impl ChatStore {
             }
         });
         if let Some(live) = &self.live
-            && (!live.streaming()
-                || (!live.heard && stored_queued(messages, &live.message_id))
-                || self.end_was_lost)
+            && (!live.streaming() || (!live.heard && stored_queued(messages, &live.message_id)))
             && stored_has_answer(messages, &live.message_id, stale)
         {
             if live.behind < BEHIND_TRIES && stored_behind(messages, &live.message_id, &live.text) {
@@ -1743,10 +1700,8 @@ impl ChatStore {
         // A comparison's other answers settle once the stored copy has each
         // (they are versions of the first answer there).
         if self.live.is_none() {
-            self.companions.retain(|c| {
-                (c.streaming() && !self.end_was_lost)
-                    || !stored_has_answer(messages, &c.message_id, None)
-            });
+            self.companions
+                .retain(|c| c.streaming() || !stored_has_answer(messages, &c.message_id, None));
         }
         // A finished merge, once the stored copy shows it (or it failed).
         if let Some(merge) = &self.merge
@@ -2043,7 +1998,6 @@ impl ChatStore {
                 }
                 self.expected.insert(e.message_id.clone());
                 let generation = self.generation;
-                self.end_was_lost = false;
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
                 live.heard = true;
@@ -2067,6 +2021,7 @@ impl ChatStore {
                     .enumerate()
                     .map(|(i, id)| LiveTurn {
                         model: hints.get(i + 1).cloned(),
+                        since: generation,
                         ..LiveTurn::new(id.clone())
                     })
                     .collect();
@@ -2380,12 +2335,8 @@ impl ChatStore {
         self.hermes.update(cx, |h, cx| h.on_reconnected(cx));
     }
 
-    /// Events were lost: what they told is read again. Until it is, nothing
-    /// is known of whose reply runs, so a failed read leaves its Stop.
+    /// Events were lost: what they told is read again.
     pub fn on_gap(&mut self, cx: &mut Context<Self>) {
-        self.events_lost = true;
-        self.queue.answering = false;
-        self.queue.stop = false;
         self.fetch(cx);
         self.refresh_queue(cx);
     }
@@ -6948,6 +6899,7 @@ mod tests {
     }
 
     mod answer_group;
+    mod queue_read;
     mod told_failures;
 
     /// What Auto-Copy Response copies and Auto-Playback Response reads: an
