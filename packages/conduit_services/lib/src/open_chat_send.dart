@@ -4,6 +4,15 @@ part of 'turns_service.dart';
 // turns.send in the app's open chat -- the app composer's tray
 // ---------------------------------------------------------------------------
 
+/// The app's open chat as a turn was asked for in it, with the model it used
+/// then: the turn may go on in it though the app leaves it.
+final class AppChatAsked {
+  AppChatAsked._(this._chat, this._modelOnceLeft);
+
+  final Conversation _chat;
+  final FutureOr<Model?> Function() _modelOnceLeft;
+}
+
 /// What a send in the app's open chat (`SendTurn.openChat`) may take from
 /// the app composer's tray, and how it takes it.
 extension OpenChatSend on TurnsService {
@@ -57,11 +66,22 @@ extension OpenChatSend on TurnsService {
     return _container.read(activeConversationProvider);
   }
 
-  /// Whether a turn in [chatId] runs in the app's open chat.
-  bool runsInAppChat(String? chatId) => _openIfNamed(chatId) != null;
+  /// The app's open chat, if it is [chatId], as a turn is asked for in it.
+  AppChatAsked? askedInAppChat(String? chatId) {
+    final chat = _openIfNamed(chatId);
+    return chat == null
+        ? null
+        : AppChatAsked._(chat, chatModelOnceLeft(_container, chat));
+  }
 
-  /// The model [chat], the app's open one, sends with ([chatTurnModel]).
-  Future<Model?> _appChatModel(Conversation chat) async {
+  /// The model a turn asked for in the app's open chat runs with
+  /// ([chatTurnModel]). Once the app has left that chat it is refused, or
+  /// where it [mayLeave] runs with what the chat used as it was asked for.
+  Future<Model?> _appChatModel(
+    AppChatAsked asked, {
+    required bool mayLeave,
+  }) async {
+    final chat = asked._chat;
     try {
       try {
         return await chatTurnModel(_container, chat);
@@ -72,25 +92,23 @@ extension OpenChatSend on TurnsService {
         return await chatTurnModel(_container, chat);
       }
     } on ChatBackendNotReadyException catch (error) {
-      final gone = error.reason == ChatBackendNotReady.modelUnavailable;
-      throw RpcError(
-        code: gone
-            ? ConduitErrorCodes.notFound
-            : ConduitErrorCodes.unauthenticated,
-        args: <String, String>{
-          if (gone)
-            'model': chat.model ?? ''
-          else
-            'backend': isLibreChatConversation(chat) ? 'libreChat' : 'hermes',
-        },
-        debugMessage: 'the chat has no model to send with',
-      );
+      throw backendRefusal(error.reason, model: chat.model ?? '');
     } on ChatSendNotSent {
+      if (mayLeave) return _leftChatModel(asked);
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
         args: <String, String>{'reason': 'closed'},
         debugMessage: 'the app has another chat open',
       );
+    }
+  }
+
+  Future<Model?> _leftChatModel(AppChatAsked asked) async {
+    try {
+      return await asked._modelOnceLeft() ??
+          await currentModel(_container, forChat: (asked._chat.id,));
+    } on ChatBackendNotReadyException catch (error) {
+      throw backendRefusal(error.reason, model: asked._chat.model ?? '');
     }
   }
 

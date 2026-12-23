@@ -127,6 +127,7 @@ import 'hermes_cards_service.dart';
 import 'hermes_connection.dart' show HermesConnectionKey;
 import 'direct_files_service.dart';
 import 'hermes_files_service.dart';
+import 'model_refusals.dart';
 import 'hermes_service.dart';
 import 'block_parser_worker.dart';
 import 'librechat_pauses.dart';
@@ -1299,7 +1300,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       request.compareModels.isNotEmpty
           ? request.compareModels.first
           : request.model,
-      appChat: _openIfNamed(request.chatId),
+      appChat: askedInAppChat(request.chatId),
       // A send that only names the chat goes on in it, should the app leave.
       mayLeave: !request.openChat,
     );
@@ -1852,7 +1853,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         request.model ??
             column ??
             (session.root ? null : await selectedNow?.call()),
-        appChat: session.root ? _openIfNamed(session.chatId) : null,
+        appChat: session.root ? askedInAppChat(session.chatId) : null,
       );
       if (!modelCanRegenerateIn(
         _actOn(session).read(activeConversationProvider),
@@ -2070,7 +2071,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       }
       final model = await _resolveModel(
         request.model ?? (session.root ? null : await selectedNow?.call()),
-        appChat: session.root ? _openIfNamed(session.chatId) : null,
+        appChat: session.root ? askedInAppChat(session.chatId) : null,
       );
       await _requireBackendFor(model);
       if (session.root) _refuseWhileAppComposerHolds(_actOn(session));
@@ -3341,16 +3342,22 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   /// The scope a voice call runs in: [chatId]'s, or a new chat's (with
   /// [folderId], temporary when [temporary]), with [model] chosen. Held, so
-  /// it outlives any turn, until the hold's `release`.
+  /// it outlives any turn, until the hold's `release`. [appChat] is
+  /// [askedInAppChat] as the call was asked for.
   Future<CallScopeHold> holdForCall({
     String? chatId,
     String? model,
+    AppChatAsked? appChat,
     String? folderId,
     bool temporary = false,
   }) async {
     final account = AccountScope.capture(_container);
     if (_moved(chatId) case final moved?) chatId = await moved;
-    final chosen = await _resolveModel(model, appChat: _openIfNamed(chatId));
+    final chosen = await _resolveModel(
+      model,
+      appChat: appChat ?? askedInAppChat(chatId),
+      mayLeave: true,
+    );
     account.require('the call\'s model was read');
     await _requireBackendFor(chosen);
     final session = await _sessionFor(chatId, account: account);
@@ -6206,43 +6213,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         await config.ensureSessionKey();
       }
     }
-    switch (chatBackendNotReady(_container, model)) {
-      case null:
-        return;
-      case ChatBackendNotReady.hermesNotConfigured ||
-          ChatBackendNotReady.hermesTurnedOff:
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthenticated,
-          args: <String, String>{'backend': 'hermes'},
-          debugMessage: 'Hermes is not configured',
-        );
-      case ChatBackendNotReady.hermesAwaitsSignIn:
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthenticated,
-          args: <String, String>{'backend': 'hermes'},
-          debugMessage: 'sign in to Hermes first',
-        );
-      case ChatBackendNotReady.libreChatSignedOut:
-        throw const RpcError(
-          code: ConduitErrorCodes.unauthenticated,
-          args: <String, String>{'backend': 'libreChat'},
-          debugMessage: 'sign in to LibreChat first',
-        );
-      case ChatBackendNotReady.openWebUiSignedOut:
-        throw _openWebUiSignedOut;
-      // As [_resolveModel] refuses a named one.
-      case ChatBackendNotReady.modelUnavailable:
-        throw RpcError(
-          code: ConduitErrorCodes.notFound,
-          args: <String, String>{'model': model.id},
-          debugMessage: 'that model is not available',
-        );
+    if (chatBackendNotReady(_container, model) case final reason?) {
+      throw backendRefusal(reason, model: model.id);
     }
   }
 
-  static const _openWebUiSignedOut = RpcError(
-    code: ConduitErrorCodes.unauthenticated,
-    debugMessage: 'sign in before sending a turn',
+  static final _openWebUiSignedOut = backendRefusal(
+    ChatBackendNotReady.openWebUiSignedOut,
+    model: '',
   );
 
   /// The signed-in server, or the error that says why there is none.

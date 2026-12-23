@@ -35,6 +35,8 @@ import 'package:conduit_core/features/direct_connections/services/model_logo_cat
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesFastTierSelectionProvider;
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show libreChatSessionHandleProvider;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart'
     show libreChatModelSection;
 import 'package:conduit_core/features/settings_pages/chats_settings_pages.dart'
@@ -69,6 +71,7 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
+import 'model_refusals.dart';
 import 'settled.dart';
 
 part 'models_service_current.dart';
@@ -109,8 +112,8 @@ typedef _Resolved = ({
   core.Model? shown,
   String? runs,
 
-  /// The chat's model, where it is gone and none may take its place.
-  String? refused,
+  /// Why a turn has none to run on, where that is known.
+  RpcError? refusal,
   _Pick? record,
   List<core.Model> listed,
   Conversation? conversation,
@@ -988,13 +991,7 @@ final class ModelsService {
   Future<String> modelFor(String? chatId, {bool temporary = false}) async {
     final account = AccountScope.capture(_container);
     final answer = await _resolve(chatId, account, temporary: temporary);
-    if (answer.refused case final gone?) {
-      throw RpcError(
-        code: ConduitErrorCodes.notFound,
-        args: <String, String>{'model': gone},
-        debugMessage: 'that model is not available',
-      );
-    }
+    if (answer.refusal case final refusal?) throw refusal;
     final runs = answer.runs;
     if (runs == null) {
       throw const RpcError(
@@ -1093,7 +1090,7 @@ final class ModelsService {
             return (
               shown: hermes,
               runs: hermes?.id,
-              refused: null,
+              refusal: null,
               record: read.pick,
               listed: models,
               conversation: null,
@@ -1152,7 +1149,7 @@ final class ModelsService {
                 : own != null
                 ? own.runs
                 : savedAgent ?? runFallback?.id,
-            refused: own?.refused,
+            refusal: own?.refusal,
             record: read.pick,
             listed: models,
             conversation: read.chat ?? conversation,

@@ -66,11 +66,12 @@ extension on ModelsService {
 
   /// The model of [chatId] (null: New Chat), which has its own, by the core's
   /// rule, with [pick] made in it. Once gone, the account's selection may
-  /// stand in for it, else the default, where the rule takes either. One that
-  /// cannot be found out now, or whose backend is off or signed out, still
-  /// names its own model for a turn, which then says why it cannot go. The
-  /// list ([wait] false) does not wait for one on its way.
-  Future<({core.Model? model, String? runs, String? refused})> _ownModel(
+  /// stand in for it, else the default, where the rule takes either. With
+  /// none a turn is refused, for the reason told here and nowhere else; only
+  /// one that Open WebUI or a connection cannot be asked about now still
+  /// names its own, as a message written offline does. The list ([wait]
+  /// false) does not wait for one on its way.
+  Future<({core.Model? model, String? runs, RpcError? refusal})> _ownModel(
     String? chatId,
     _ModelInputs read,
     core.Model? pick,
@@ -90,7 +91,7 @@ extension on ModelsService {
         standIn: (model: standIns.first),
       )) {
         case UsesModel(:final model):
-          return (model: model, runs: model?.id, refused: null);
+          return (model: model, runs: model?.id, refusal: null);
         case NoModel() when !gone:
           gone = true;
           final listed = read.listed ?? const <core.Model>[];
@@ -108,13 +109,14 @@ extension on ModelsService {
         case NoModel() when standIns.length > 1:
           standIns.removeAt(0);
         case NoModel():
-          final off = _backendOff(pick, read.chat);
-          // Said to be gone only where another can be picked.
-          final others = read.listed?.isNotEmpty ?? false;
           return (
             model: null,
-            runs: off ? id : null,
-            refused: !off && others ? id : null,
+            runs: null,
+            refusal: backendRefusal(
+              _backendOff(pick, read.chat) ??
+                  ChatBackendNotReady.modelUnavailable,
+              model: id,
+            ),
           );
         case FindingModel(:final loading) when loading && !wait:
           left = 0;
@@ -133,23 +135,34 @@ extension on ModelsService {
           if (!account.isCurrent) left = 0;
       }
     }
-    return (model: null, runs: id, refused: null);
+    final reason =
+        _backendOff(pick, read.chat) ??
+        (_serviceOf(pick, read.chat).isLibreChat
+            ? ChatBackendNotReady.modelsUnread
+            : null);
+    return (
+      model: null,
+      runs: reason == null ? id : null,
+      refusal: reason == null ? null : backendRefusal(reason, model: id),
+    );
   }
 
-  /// Whether the Hermes gateway or LibreChat account [chat] answers on
-  /// ([pick]'s, when one was made in it) is off or signed out: its models are
-  /// not listed then, and not gone.
-  bool _backendOff(core.Model? pick, Conversation? chat) {
-    final id = chat?.model?.trim() ?? '';
-    final service = pick != null
-        ? ModelService.of(pick)
-        : ModelService.saved(id, chat);
-    if (!service.isHermes && !service.isLibreChat) return false;
-    final reason = chatBackendNotReady(
-      _container,
-      pick ?? core.Model(id: id, name: ''),
-      conversation: pick == null ? chat : null,
-    );
-    return reason != null && reason != ChatBackendNotReady.modelUnavailable;
+  /// What [chat] answers on: [pick]'s service, when one was made in it.
+  ModelService _serviceOf(core.Model? pick, Conversation? chat) => pick != null
+      ? ModelService.of(pick)
+      : ModelService.saved(chat?.model?.trim() ?? '', chat);
+
+  /// How the Hermes gateway or LibreChat account [chat] answers on is off or
+  /// signed out: its models are not listed then, and not gone.
+  ChatBackendNotReady? _backendOff(core.Model? pick, Conversation? chat) {
+    final service = _serviceOf(pick, chat);
+    if (service.isLibreChat) {
+      return _container.read(libreChatSessionHandleProvider) == null
+          ? ChatBackendNotReady.libreChatSignedOut
+          : null;
+    }
+    return service.isHermes
+        ? chatBackendNotReady(_container, hermesSyntheticModel())
+        : null;
   }
 }

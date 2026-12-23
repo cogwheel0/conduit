@@ -518,27 +518,44 @@ void main() {
     );
   }
 
-  test('a call in a window\'s chat whose Direct model is gone is refused', () async {
-    final chatId = await glazeChatOpenInApp(
-      savedModels: [DirectModelId.encode('gone', 'sample')],
-      answeredDirect: true,
-    );
-    runtime.container.read(activeConversationProvider.notifier).clear();
-    final client = await windowClient();
-    await expectLater(
-      client.sendRequest(
-        ConduitMethods.callsStart,
-        CallStart(chatId: chatId).toJson(),
-      ),
-      throwsA(
-        isA<json_rpc.RpcException>().having(
-          (error) => RpcError.fromException(error).code,
-          'code',
-          ConduitErrorCodes.notFound,
+  for (final leavesLate in [false, true]) {
+    test('a call in a chat whose Direct model is gone is refused'
+        '${leavesLate ? ', though the app leaves it as the call starts' : ''}',
+        () async {
+      final chatId = await glazeChatOpenInApp(
+        savedModels: [DirectModelId.encode('gone', 'sample')],
+        answeredDirect: true,
+      );
+      void leave() =>
+          runtime.container.read(activeConversationProvider.notifier).clear();
+      if (leavesLate) {
+        addTearDown(
+          events.tap((event, _, payload) {
+            if (event == ConduitEvents.callsChanged &&
+                CallState.fromJson(payload).phase == CallPhase.starting) {
+              leave();
+            }
+          }),
+        );
+      } else {
+        leave();
+      }
+      final client = await windowClient();
+      await expectLater(
+        client.sendRequest(
+          ConduitMethods.callsStart,
+          CallStart(chatId: chatId).toJson(),
         ),
-      ),
-    );
-  });
+        throwsA(
+          isA<json_rpc.RpcException>().having(
+            (error) => RpcError.fromException(error).code,
+            'code',
+            ConduitErrorCodes.notFound,
+          ),
+        ),
+      );
+    });
+  }
 
   group('composer.setTemporary', () {
     test('turns the app composer\'s switch on and off for its new chat', () {

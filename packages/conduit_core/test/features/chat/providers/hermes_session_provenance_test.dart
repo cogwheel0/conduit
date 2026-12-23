@@ -1222,6 +1222,18 @@ void main() {
       container.read(activeConversationProvider.notifier).set(here);
       container.read(chatMessagesProvider.notifier).setMessages(const []);
       check(await modelOf(elsewhere)).isA<NoModel>();
+
+      // Nor does a chat of another store that shares its id speak for it.
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              _openWebUiConversation(elsewhere.id, const []),
+              ChatStorageKind.directLocal,
+            ),
+          );
+      container.read(chatMessagesProvider.notifier).setMessages(const []);
+      check(await modelOf(elsewhere)).isA<NoModel>();
     });
 
     test('does not ask for an unknown or already active connection', () async {

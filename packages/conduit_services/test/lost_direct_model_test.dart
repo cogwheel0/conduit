@@ -5,6 +5,10 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart'
+    show kHermesModelIdPrefix;
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
@@ -93,6 +97,12 @@ LibreChatSessionHandle _signedIn() {
   return handle;
 }
 
+final class _HermesOff extends HermesConfigController {
+  @override
+  HermesConfig build() =>
+      const HermesConfig(baseUrl: 'https://hermes.example', apiKey: 'synthetic');
+}
+
 final class _OpenChat extends ActiveConversationNotifier {
   @override
   Conversation? build() => null;
@@ -146,6 +156,14 @@ void main() {
       (it) => it
         ..has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound)
         ..has((e) => e.args['model'], 'model').equals(localId),
+    );
+
+    // Nor is the reason lost with nothing else to pick.
+    listed.show([]);
+    await check(models.modelFor('chat')).throws<RpcError>(
+      (it) => it
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.notFound)
+        ..has((e) => e.args, 'args').deepEquals({'model': localId}),
     );
 
     listed.show([cloud, mint('local')]);
@@ -323,14 +341,31 @@ void main() {
     });
   }
 
-  for (final (name, session, catalog, refusal) in [
-    ('could not be read', true, false, null),
-    ('was read without it', true, true, ConduitErrorCodes.notFound),
-    ('is of an account signed out', false, true, null),
+  for (final (name, session, catalog, code, args) in [
+    (
+      'could not be read: refused for now',
+      true,
+      false,
+      ConduitErrorCodes.serverError,
+      {'reason': 'modelsUnread'},
+    ),
+    (
+      'was read without it: refused as gone',
+      true,
+      true,
+      ConduitErrorCodes.notFound,
+      {'model': 'librechat:Sample:retired'},
+    ),
+    (
+      'is of an account signed out: asked to sign in there',
+      false,
+      true,
+      ConduitErrorCodes.unauthenticated,
+      {'backend': 'libreChat'},
+    ),
   ]) {
-    test('a LibreChat chat whose model is not listed, where the catalog $name, '
-        '${refusal == null ? 'keeps its model' : 'is refused as gone'}, with '
-        'no default to stand in', () async {
+    test('a LibreChat chat whose model is not listed, with no default to '
+        'stand in, where the catalog $name', () async {
       const saved = 'librechat:Sample:retired';
       final registry = DirectModelRegistry();
       final cloud = registry.replaceProfileModels(
@@ -386,17 +421,47 @@ void main() {
           .read(libreChatModelCatalogProvider.future)
           .then((_) {}, onError: (Object _) {});
 
-      if (refusal == null) {
-        check(await models.modelFor('lc-chat')).equals(saved);
-      } else {
-        await check(models.modelFor('lc-chat')).throws<RpcError>(
-          (it) => it
-            ..has((e) => e.code, 'code').equals(refusal)
-            ..has((e) => e.args['model'], 'model').equals(saved),
-        );
-      }
+      await check(models.modelFor('lc-chat')).throws<RpcError>(
+        (it) => it
+          ..has((e) => e.code, 'code').equals(code)
+          ..has((e) => e.args, 'args').deepEquals(args),
+      );
     });
   }
+
+  test('a chat on a Hermes model, with Hermes turned off, says so', () async {
+    const harbor = core.Model(id: 'harbor', name: 'Harbor');
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(null),
+        openWebUiAccountAvailableProvider.overrideWithValue(false),
+        hermesConfigProvider.overrideWith(_HermesOff.new),
+        modelsProvider.overrideWith(() => _Listed([harbor])),
+        directModelDiscoveryProvider.overrideWith(_Discovery.new),
+        defaultModelProvider.overrideWith((ref) async => harbor),
+        loadConversationProvider.overrideWith(
+          (ref, id) async => Conversation(
+            id: id,
+            title: 'Harbour',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: '${kHermesModelIdPrefix}ferry',
+          ),
+        ),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+    container.listen(modelsProvider, (_, _) {});
+    final models = ModelsService(container);
+    addTearDown(models.dispose);
+    await check(models.modelFor('chat')).throws<RpcError>(
+      (it) => it
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.unauthenticated)
+        ..has((e) => e.args, 'args').deepEquals({'backend': 'hermes'}),
+    );
+  });
 
   group('beside the app\'s open chat', () {
     const own = core.Model(id: 'own', name: 'Own');

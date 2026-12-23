@@ -84,10 +84,12 @@ final class CallsService {
 
   /// Starts a call in [request]'s chat, or in a new one. Answers at once,
   /// starting; `calls.changed` follows it. [modelNow] finds the model for a
-  /// request that names none, once the call is starting, so End can end it.
+  /// request that names none, once the call is starting, so End can end it;
+  /// one asked for in the app's open chat ([appChat]) has its own.
   Future<CallState> start(
     CallStart request, {
     Future<String?> Function()? modelNow,
+    AppChatAsked? appChat,
   }) async {
     if (_disposed) {
       throw const RpcError(
@@ -128,6 +130,7 @@ final class CallsService {
       hold = await _turns.holdForCall(
         chatId: request.chatId,
         model: model,
+        appChat: appChat,
         folderId: request.folderId,
         temporary: request.temporary,
       );

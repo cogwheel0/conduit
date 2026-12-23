@@ -1798,10 +1798,11 @@ class RpcSession {
     // As a turn that names no model: its own chat's, but for the app's open
     // chat, whose model the turns service reads.
     _on(ConduitMethodSpecs.callsStart, (p) async {
-      final inAppChat = _turns?.runsInAppChat(p.chatId) ?? false;
+      final appChat = _turns?.askedInAppChat(p.chatId);
       return _need(_calls).start(
         p,
-        modelNow: inAppChat
+        appChat: appChat,
+        modelNow: appChat != null
             ? null
             : () async =>
                   _models?.modelFor(p.chatId, temporary: p.temporary),

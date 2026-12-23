@@ -675,7 +675,7 @@ HermesConnectionProfile? _hermesConnectionOwningMixedChatSession(
   if (conversation == null || isNativeHermesConversation(conversation)) {
     return null;
   }
-  final messages = conversation.id == open?.id
+  final messages = isSameStoredConversation(conversation, open)
       ? ref.read(chatMessagesProvider) as List<ChatMessage>
       : conversation.messages;
   // Metadata is server-controlled, so it only nominates candidates; the

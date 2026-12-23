@@ -9,25 +9,14 @@ extension _TurnModels on TurnsService {
   /// failing that the core's [modelForUnpickedSend], as on mobile.
   ///
   /// [appChat]: the app's open chat, when the turn runs in it. A turn there
-  /// that names no model runs on that chat's own.
+  /// that names no model runs on that chat's own, and goes on in it, where it
+  /// [mayLeave], once the app has left it.
   Future<Model> _resolveModel(
     String? requested, {
-    Conversation? appChat,
+    AppChatAsked? appChat,
     bool mayLeave = false,
   }) async {
     final account = AccountScope.capture(_container);
-    // What the open chat uses as the turn is asked for, should the app leave
-    // it: the pick made in it goes with it.
-    final saved = appChat?.model?.trim() ?? '';
-    final own = !mayLeave || appChat == null
-        ? null
-        : _container
-                  .read(isManualModelSelectionProvider.notifier)
-                  .pickIn(appChat)
-                  ?.id ??
-              (saved.isNotEmpty
-                  ? saved
-                  : _container.read(selectedModelProvider)?.id);
     List<Model> models;
     try {
       // Awaited, not read: a turn sent before anything loaded the list
@@ -82,19 +71,9 @@ extension _TurnModels on TurnsService {
       }
       return Model(id: id, name: id);
     }
-    final Model? current;
-    try {
-      current = appChat != null
-          ? await _appChatModel(appChat)
-          : await currentModel(_container, forChat: (null,));
-    } on RpcError catch (error) {
-      if (!mayLeave || error.args['reason'] != 'closed') rethrow;
-      final left =
-          own ??
-          (await currentModel(_container, forChat: (appChat?.id,)))?.id;
-      if (left == null) rethrow;
-      return _resolveModel(left);
-    }
+    final current = appChat != null
+        ? await _appChatModel(appChat, mayLeave: mayLeave)
+        : await currentModel(_container, forChat: (null,));
     if (current != null) return current;
     Model? unpicked;
     try {

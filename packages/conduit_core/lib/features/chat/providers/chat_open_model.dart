@@ -370,16 +370,57 @@ FutureOr<Model?> chatTurnModel(
 }) {
   final owner = askedAs ?? captureChatMutationOwner(ref, chat);
   final ChatModelRead read = ref.read;
-  Model? use(Model? model) {
-    if (!identical(read(selectedModelProvider), model)) {
-      read(selectedModelProvider.notifier).show(model);
-    }
-    return model;
-  }
+  return _askChatModel(
+    ref,
+    chat,
+    () {
+      _requireChatStillOpen(ref, owner);
+      return chatModelNow(read, chat);
+    },
+    (model) {
+      if (!identical(read(selectedModelProvider), model)) {
+        read(selectedModelProvider.notifier).show(model);
+      }
+      return model;
+    },
+  );
+}
 
+/// The model of [chat], the open one, for a turn asked for in it now that
+/// goes on in it should the app leave: what is picked, saved or shown there
+/// now is taken, and the answer asks the same rule with it, whichever chat
+/// is open by then. Throws as [chatTurnModel] does, but for the leaving.
+FutureOr<Model?> Function() chatModelOnceLeft(dynamic ref, Conversation chat) {
+  final ChatModelRead read = ref.read;
+  final known = _knownIn(read, chat);
+  final selected = read(selectedModelProvider);
+  final id = known?.id ?? _savedModelId(chat);
+  // An agent runs on its own terminal, whichever is selected by then.
+  if (isTerminalAgentModelId(id)) {
+    final agent =
+        known ??
+        (selected?.id == id
+            ? selected
+            : Model(id: id, name: terminalAgentDisplayName(id) ?? id));
+    return () => agent;
+  }
+  return () => _askChatModel(
+    ref,
+    chat,
+    () => chatModelOf(read, chat, known: known, selected: selected),
+    (model) => model,
+  );
+}
+
+/// Asks [now] until it says which model [chat] sends with, and has it [use]d.
+FutureOr<Model?> _askChatModel(
+  dynamic ref,
+  Conversation? chat,
+  ChatModel Function() now,
+  Model? Function(Model? model) use,
+) {
   FutureOr<Model?> ask(int left) {
-    _requireChatStillOpen(ref, owner);
-    switch (chatModelNow(read, chat)) {
+    switch (now()) {
       case UsesModel(:final model):
         return use(model);
       case FindingModel(:final shown?) when left == 0:
@@ -396,8 +437,15 @@ FutureOr<Model?> chatTurnModel(
           }
           return await ask(next);
         }();
-      case FindingModel() || NoModel():
-        throw ChatBackendNotReadyException(_whyNoModel(ref, chat));
+      case final none:
+        final reason = _whyNoModel(ref, chat);
+        throw ChatBackendNotReadyException(
+          none is FindingModel &&
+                  reason == ChatBackendNotReady.modelUnavailable &&
+                  isLibreChatConversation(chat)
+              ? ChatBackendNotReady.modelsUnread
+              : reason,
+        );
     }
   }
 

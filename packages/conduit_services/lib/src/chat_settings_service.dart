@@ -483,10 +483,11 @@ final class ChatSettingsService {
 
   /// The model [chat], a window's that shows none, was saved with: known by
   /// its id once it is gone, as the chat keeps its settings. Never the
-  /// account's selection, which may be another service's.
+  /// account's selection, which may be another service's, unless it was
+  /// saved with none and runs on that.
   Future<core.Model?> _savedModel(Conversation chat) async {
     final id = chat.model?.trim() ?? '';
-    if (id.isEmpty) return null;
+    if (id.isEmpty) return currentModel(_container, forChat: (chat.id,));
     final account = AccountScope.capture(_container);
     try {
       final found = await modelForId(

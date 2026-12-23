@@ -211,7 +211,7 @@ final class ComposerService {
         (query.modelId != null && model?.id != query.modelId) ||
         gatewayMoved();
     AttachmentRoute? route;
-    if (!unknown && (model == null || showsNone)) {
+    if (!unknown && model == null) {
       // No model in the one read: the route never reads a newer selection,
       // which the limits below would not be read for.
       route = const AttachmentRoute(
