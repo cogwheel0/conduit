@@ -22,7 +22,7 @@ Future<_DirectConversationOwner?> _persistDirectTurnStart(
   final active = expectedConversation;
   final storedActive = active != null && chatStorageKindOf(active) != null;
   final isTemporary = active == null
-      ? startsTemporary
+      ? startsTemporary || _chatsAreKeptTemporary(ref)
       : isTemporaryChat(active.id) && !storedActive;
   final now = ref.read(syncClockProvider).nowEpochSeconds();
   // A turn without words is named by its files. A server image joins the

@@ -76,12 +76,18 @@ final _comparisonModelAvailable = Provider.autoDispose.family<bool, Model>(
       ref.watch(directModelRegistryProvider).resolve(model) == null,
 );
 
+/// Whether a comparison is not for the chat on show, [active], or the new one
+/// when null: its answers are kept side by side in a stored chat.
+bool _comparisonWouldBeTemporary(
+  T Function<T>(ProviderListenable<T>) read,
+  Conversation? active,
+) => active == null ? _newChatIsTemporary(read) : isTemporaryChat(active.id);
+
 final comparisonRuntimeAvailableProvider = Provider<bool>((ref) {
   final model = ref.watch(selectedModelProvider);
   final active = ref.watch(activeConversationProvider);
   return model != null &&
-      !ref.watch(temporaryChatEnabledProvider) &&
-      !isTemporaryChat(active?.id) &&
+      !_comparisonWouldBeTemporary(ref.watch, active) &&
       (active == null || conversationUsesOpenWebUiStorage(active)) &&
       ref.watch(_comparisonModelAvailable(model));
 });
@@ -164,7 +170,6 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   /// As for [durableSend].
   List<FileUploadState>? attachmentStates,
 }) => _whileNewChatSettingsTaken(ref, () async {
-  final asked = captureChatSendOwner(ref);
   final activeAtSendStart = ref.read(activeConversationProvider);
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -196,7 +201,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   final directRegistry = ref.read(directModelRegistryProvider);
   if (db == null ||
       ref.read(reviewerModeProvider) ||
-      asked.temporary ||
+      _comparisonWouldBeTemporary(ref.read, activeAtSendStart) ||
       (activeAtSendStart != null &&
           !conversationUsesOpenWebUiStorage(activeAtSendStart)) ||
       models.any(
@@ -335,6 +340,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     requireSourceContext: () =>
         _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
   );
+  _refuseComparisonKeptTemporary(ref, activeAtSendStart);
   final durableFiles = <Map<String, dynamic>>[
     ...durableAttachmentFiles,
     ...contextFiles,
@@ -478,6 +484,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
 
     var activeConversation = activeAtSendStart as Conversation?;
     if (activeConversation == null) {
+      _refuseComparisonKeptTemporary(ref, null);
       final pendingFolderId = draftFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
@@ -500,11 +507,9 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         updatedAt: now,
       );
       final contentHash = createChatContentHash(rows);
-      final localConversation = Conversation(
+      final localConversation = _newStoredConversation(
         id: localId,
         title: title,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
         model: primaryModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,

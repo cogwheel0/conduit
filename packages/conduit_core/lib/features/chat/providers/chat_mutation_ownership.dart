@@ -102,7 +102,8 @@ ChatMutationOwnerToken captureChatMutationOwner(
 /// [temporary] and [folderId] are what the message was sent as: the chat it
 /// goes on in decides, or for a new one the switch and the folder on show. A
 /// send uses these and never asks again: what changes later is the next
-/// message's.
+/// message's. Only a server that turns out to keep every chat temporary
+/// ([_chatsAreKeptTemporary]) still makes an unstored one so.
 typedef ChatSendOwner = ({
   Object? api,
   Object? authSessionEpoch,
@@ -124,8 +125,8 @@ ChatSendOwner captureChatSendOwner(dynamic ref) {
     chat: captureChatMutationOwner(ref, chat),
     tray: ref.read(contextAttachmentsProvider),
     temporary: chat == null
-        ? _newChatIsTemporary(ref)
-        : isTemporaryChat(chat.id),
+        ? _newChatIsTemporary(ref.read)
+        : isUnstoredChat(chat),
     folderId: chat == null
         ? ref.read(pendingFolderIdProvider) as String?
         : chat.folderId,
@@ -135,11 +136,25 @@ ChatSendOwner captureChatSendOwner(dynamic ref) {
 /// Whether a new chat sent now is a temporary one: the switch is on, or the
 /// account's server makes every chat temporary, however the switch was left.
 /// LibreChat's chats are not that server's.
-bool _newChatIsTemporary(dynamic ref) {
-  if (ref.read(temporaryChatEnabledProvider) as bool) return true;
-  final model = ref.read(selectedModelProvider) as Model?;
+bool _newChatIsTemporary(T Function<T>(ProviderListenable<T>) read) {
+  if (read(temporaryChatEnabledProvider)) return true;
+  final model = read(selectedModelProvider);
   if (model != null && isLibreChatModel(model)) return false;
-  return ref.read(temporaryChatEnforcedProvider) as bool;
+  return read(temporaryChatEnforcedProvider);
+}
+
+/// Whether the account's server makes every chat temporary, as its rights say
+/// now: they can arrive while a send waits. Not for a LibreChat send.
+bool _chatsAreKeptTemporary(dynamic ref) =>
+    ref.read(temporaryChatEnforcedProvider) as bool;
+
+/// Refuses a comparison that would start a chat ([active] is null) such a
+/// server does not keep.
+void _refuseComparisonKeptTemporary(dynamic ref, Conversation? active) {
+  if (active != null || !_chatsAreKeptTemporary(ref)) return;
+  throw const ComparisonAdmissionException(
+    ComparisonAdmissionFailure.unavailable,
+  );
 }
 
 /// Whether the composer's tray still holds the notes and pages [owner] named.

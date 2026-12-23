@@ -19,6 +19,9 @@ Future<void> _sendMessageInternal(
   List<ChatContextAttachment>? ownContext,
   PreparedHermesTurn? preparedTurn,
   ChatSendOwner? askedBy,
+
+  /// This message as the caller has shown it: it goes on under the same ids.
+  ChatSendPlaceholderHandle? shown,
 ]) async {
   final asked = askedBy ?? captureChatSendOwner(ref);
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
@@ -34,7 +37,7 @@ Future<void> _sendMessageInternal(
       ref,
       ref.read(activeConversationProvider),
     );
-    final preparing = prepareChatTurnBackend(ref);
+    final preparing = prepareChatTurnBackend(ref, temporary: asked.temporary);
     if (preparing != null) {
       await preparing;
       _requireChatStillOpen(ref, owner);
@@ -341,8 +344,9 @@ Future<void> _sendMessageInternal(
 
   // Create OpenWebUI-shaped user/assistant messages. Files will be updated
   // after fetching server info.
-  final userMessageId = const Uuid().v4();
-  final String assistantMessageId = const Uuid().v4();
+  final userMessageId = shown?.userMessageId ?? const Uuid().v4();
+  final String assistantMessageId =
+      shown?.assistantMessageId ?? const Uuid().v4();
   var userMessage = _withUserVoice(
     ChatMessage(
       id: userMessageId,
@@ -406,12 +410,14 @@ Future<void> _sendMessageInternal(
     ref.read(chatMessagesProvider) as List<ChatMessage>,
     growable: false,
   );
-  final sendHandle = ChatSendPlaceholderHandle._(
-    userMessageId: userMessageId,
-    assistantMessageId: assistantMessageId,
-    mutationOwner: sendMutationOwner,
-  );
-  onAssistantPlaceholderCreated?.call(sendHandle);
+  final sendHandle =
+      shown ??
+      ChatSendPlaceholderHandle._(
+        userMessageId: userMessageId,
+        assistantMessageId: assistantMessageId,
+        mutationOwner: sendMutationOwner,
+      );
+  if (shown == null) onAssistantPlaceholderCreated?.call(sendHandle);
   if (voiceReply != null) {
     // The voice already answered: the turn is stored as it was said, and no
     // model runs. Chats this path holds only in memory keep it there.
@@ -1101,7 +1107,7 @@ Future<void> _sendMessageInternal(
 
   if (activeConversation == null) {
     final pendingFolderId = newChatFolderId;
-    if (startsTemporary) {
+    if (startsTemporary || _chatsAreKeptTemporary(ref)) {
       // Temporary chat: use local ID, skip server creation entirely. The id
       // names the socket session the request below is sent from, so on Open
       // WebUI 0.13, which refuses a new temporary chat from any other, the

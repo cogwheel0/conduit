@@ -736,6 +736,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       await requireChatBackendReady(
         container,
         container.read(selectedModelProvider),
+        temporary: owner.temporary,
       );
       if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
         return null;

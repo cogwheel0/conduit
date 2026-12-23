@@ -80,6 +80,7 @@ void main() {
       bool empty = false,
       _CreatingApi? withApi,
       Map<String, dynamic> chatParams = const {},
+      bool foldersFail = false,
     }) {
       api = withApi ?? _CreatingApi();
       final container = ProviderContainer(
@@ -87,7 +88,7 @@ void main() {
           ...openWebUiStorageOpenOverrides(),
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
           apiServiceProvider.overrideWithValue(api),
-          foldersProvider.overrideWith(_Folders.new),
+          foldersProvider.overrideWith(() => _Folders(fails: foldersFail)),
           chatMessagesProvider.overrideWith(_SeededMessages.new),
           activeConversationProvider.overrideWith(
             () => _SeededActive(
@@ -133,6 +134,16 @@ void main() {
       check(await saveTemporaryChat(ref))
           .equals(TemporaryChatSaveOutcome.saved);
       check(api.created.single.folderId).isNull();
+    });
+
+    test('a chat is not saved outside its folder while the folders cannot be '
+        'read', () async {
+      final ref = container(folderId: 'folder-1', foldersFail: true);
+
+      check(await saveTemporaryChat(ref)).equals(TemporaryChatSaveOutcome.failed);
+      check(api.created).isEmpty();
+      check(ref.read(activeConversationProvider)!.id).equals('local:temp-1');
+      check(ref.read(activeConversationProvider)!.folderId).equals('folder-1');
     });
 
     test('the settings a temporary chat was sent with follow it to the server chat', () async {
@@ -222,10 +233,13 @@ void main() {
 }
 
 class _Folders extends Folders {
+  _Folders({this.fails = false});
+  final bool fails;
+
   @override
-  Future<List<Folder>> build() async => const [
-    Folder(id: 'folder-1', name: 'Work'),
-  ];
+  Future<List<Folder>> build() async => fails
+      ? throw StateError('no folders')
+      : const [Folder(id: 'folder-1', name: 'Work')];
 }
 
 class _SeededMessages extends ChatMessagesNotifier {

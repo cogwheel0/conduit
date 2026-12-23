@@ -139,6 +139,7 @@ Future<void>? requireChatBackendReady(
   Model? model, {
   Conversation? conversation,
   bool openChatDecides = false,
+  bool? temporary,
 }) {
   if (model == null) return null;
   void check() {
@@ -168,6 +169,7 @@ Future<void>? requireChatBackendReady(
     ref,
     model,
     conversation: conversation,
+    temporary: temporary,
     shows: !openChatDecides,
   );
 }

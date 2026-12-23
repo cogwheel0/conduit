@@ -82,8 +82,11 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     final List<ChatMessage> messages = (await readCompleteActiveChatHistory(
       ref,
     )).messages;
-    final folderId = await folderOfAccount(ref, source.folderId);
+    final folder = await folderOfAccount(ref, source.folderId);
     if (messages.isEmpty || !owns()) return TemporaryChatSaveOutcome.skipped;
+    // Saved outside its folder it would look done. The chat stays open, to be
+    // saved once the folders can be read.
+    if (!folder.known) return TemporaryChatSaveOutcome.failed;
 
     final Model? selectedModel = ref.read(selectedModelProvider);
     final Conversation created = await api.createConversation(
@@ -91,7 +94,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
       messages: messages,
       model: selectedModel?.id ?? '',
       systemPrompt: source.systemPrompt,
-      folderId: folderId,
+      folderId: folder.id,
       chatParams: source.chatParams.isEmpty ? null : source.chatParams,
     );
     if (!owns()) return TemporaryChatSaveOutcome.skipped;

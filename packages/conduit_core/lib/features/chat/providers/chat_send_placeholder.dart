@@ -369,7 +369,8 @@ AttachmentRoute attachmentRouteForChat(
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
-/// [ChatAdmissionNotDurableException] instead of running without one.
+/// [ChatAdmissionNotDurableException] instead of running without one. Only a
+/// server found meanwhile to keep every chat temporary makes it run without.
 ///
 /// [onCommitted] runs once the message is the send's for good: with
 /// [onAdmissionCommitted] on the outbox route, and on any other once the
@@ -458,8 +459,11 @@ Future<void> durableSend(
   final sentStates =
       attachmentStates ??
       ref.read(attachedFilesProvider) as List<FileUploadState>;
-  Future<void> inlineSend() {
-    if (onAdmissionCommitted != null) {
+  // Set once the server is found to keep every chat temporary, which this
+  // send was not asked as: it is one from then on.
+  var enforcedLate = false;
+  Future<void> inlineSend({ChatSendPlaceholderHandle? shown}) {
+    if (onAdmissionCommitted != null && !enforcedLate) {
       throw const ChatAdmissionNotDurableException();
     }
     return _sendMessageInternal(
@@ -485,11 +489,13 @@ Future<void> durableSend(
       contextAttachments,
       preparedHermesTurn,
       asked,
+      shown,
     );
   }
 
   final voiceReply = voice?.reply;
 
+  _requireChatStillOpen(ref, asked.chat);
   final activeAtSendStart = ref.read(activeConversationProvider);
   _refuseHermesFilesOutsideHermesChats(
     ref,
@@ -525,7 +531,10 @@ Future<void> durableSend(
   // it here rather than as an error answer in the chat
   // ([prepareChatTurnBackend]). An edit has asked already, before its cut.
   if (!backendPrepared) {
-    final prepared = prepareChatTurnBackend(ref);
+    final prepared = prepareChatTurnBackend(
+      ref,
+      temporary: asked.temporary,
+    );
     if (prepared != null) {
       await prepared;
       _requireChatStillOpen(ref, sendMutationOwner);
@@ -562,11 +571,16 @@ Future<void> durableSend(
     );
   }
 
+  bool becomesTemporary() =>
+      activeAtSendStart == null &&
+      !asked.temporary &&
+      _chatsAreKeptTemporary(ref);
+  enforcedLate = becomesTemporary();
   final route = chatSendRoute(
     chatSendRouteFactsFor(
       ref,
       chat: activeAtSendStart,
-      temporary: asked.temporary,
+      temporary: asked.temporary || enforcedLate,
     ),
   );
 
@@ -590,7 +604,7 @@ Future<void> durableSend(
         ref,
         selectedModel,
         conversation: activeAtSendStart,
-        temporary: asked.temporary,
+        temporary: asked.temporary || enforcedLate,
       );
     }
     await inlineSend();
@@ -766,6 +780,13 @@ Future<void> durableSend(
 
     if (activeConversation == null) {
       // ---- NEW local chat ----
+      if (becomesTemporary()) {
+        // The same message, on screen already, goes the other way instead.
+        enforcedLate = true;
+        discardUncommittedChatSend(ref, sendHandle);
+        await databaseLease?.release();
+        return await inlineSend(shown: sendHandle);
+      }
       final pendingFolderId = storageFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
@@ -796,11 +817,9 @@ Future<void> durableSend(
 
       // Set the active conversation to the local id BEFORE persisting so the
       // runner / remap consumer see a stable id.
-      final localConversation = Conversation(
+      final localConversation = _newStoredConversation(
         id: localId,
         title: title,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
         model: selectedModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,
@@ -974,6 +993,29 @@ Future<void> durableSend(
     await databaseLease?.release();
   }
 });
+
+/// A chat a send makes and stores here, before its server has it: marked with
+/// its store from the start, since its id reads as a temporary chat's.
+Conversation _newStoredConversation({
+  required String id,
+  required String title,
+  required String model,
+  required List<ChatMessage> messages,
+  required String? folderId,
+  required Map<String, dynamic> chatParams,
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: title,
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+    model: model,
+    messages: messages,
+    folderId: folderId,
+    chatParams: chatParams,
+  ),
+  ChatStorageKind.openWebUi,
+);
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

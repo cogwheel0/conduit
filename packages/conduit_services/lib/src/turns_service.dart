@@ -643,12 +643,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ?.copyWith(messages: _container.read(chatMessagesProvider));
   }
 
-  /// A chat the app has not stored yet carries a `local:` id too: only the
-  /// app's temporary chat switch tells the two apart, as its own page does.
+  /// The chat tells, as on the app's own page: its temporary switch is the
+  /// next new chat's.
   @override
   bool appChatTemporary(String chatId) =>
       chatId == _appChatId() &&
-      _container.read(temporaryChatEnabledProvider) &&
       TemporaryChats.isUnstored(_container.read(activeConversationProvider));
 
   @override
@@ -1309,6 +1308,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       await _accountStoreFor(request, model, account, appAsked);
     }
     account.require('the backend was ready');
+    // Another blank draft has no chat id either: it is not the one asked for.
+    if (appAsked != null) _requireAppDraft(appAsked);
     final session = await _sessionFor(
       request.chatId,
       account: account,
@@ -5617,6 +5618,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The conversation [chatId] names, as a scope opens it.
   Future<Conversation> _conversation(String chatId) async {
     if (temporary.contains(chatId)) {
+      final kept = temporary.folderOf(chatId);
+      final folder = await folderOfAccount(_container, kept);
       final messages = temporary.transcript(chatId);
       final now = DateTime.now();
       return Conversation(
@@ -5625,7 +5628,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         createdAt: now,
         updatedAt: now,
         messages: messages,
-        folderId: temporary.folderOf(chatId),
+        // Kept while nobody can say: what uses it asks again.
+        folderId: folder.known ? folder.id : kept,
       );
     }
     if (hermesSessionOf(chatId) case final sessionId?) {
@@ -6135,6 +6139,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// Refuses a send for the app's open chat once that is not [chatId].
   void _requireAppChat(String? chatId) {
     if (chatId == _appChatId()) return;
+    throw const RpcError(
+      code: ConduitErrorCodes.conflict,
+      args: <String, String>{'reason': 'closed'},
+      debugMessage: 'the app has another chat open',
+    );
+  }
+
+  void _requireAppDraft(ChatSendOwner asked) {
+    if (chatMutationTokenStillActive(_container, asked.chat)) return;
     throw const RpcError(
       code: ConduitErrorCodes.conflict,
       args: <String, String>{'reason': 'closed'},

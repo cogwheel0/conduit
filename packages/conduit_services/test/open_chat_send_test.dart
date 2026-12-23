@@ -674,6 +674,7 @@ void main() {
       final accepted = await sending;
 
       check(isTemporaryChat(accepted.chatId)).isTrue();
+      check(turns.appChatTemporary(accepted.chatId)).isTrue();
       final stored = await app
           .read(appDatabaseProvider)!
           .chatsDao

@@ -1,7 +1,7 @@
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
-    show isNativeHermesConversation;
+    show isHermesSessionConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -33,7 +33,7 @@ final class TemporaryChats {
       conversation != null &&
       isTemporaryChat(conversation.id) &&
       chatStorageKindOf(conversation) != ChatStorageKind.openWebUi &&
-      !isNativeHermesConversation(conversation);
+      !isHermesSessionConversation(conversation);
 
   bool contains(String chatId) => _transcripts.containsKey(chatId);
 

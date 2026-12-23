@@ -153,7 +153,7 @@ extension OpenChatSend on TurnsService {
     final bar = chatBarActions(
       chat: chat,
       hasMessages: app.read(hasChatMessagesProvider),
-      temporary: app.read(temporaryChatEnabledProvider),
+      temporary: openChatIsTemporary(app.read),
       temporaryChatEnforced: app.read(temporaryChatEnforcedProvider),
       hermes:
           (model != null && isHermesModel(model)) ||
