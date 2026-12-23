@@ -570,6 +570,43 @@ void main() {
       });
     }
 
+    // The page that got the token was opened before the clean-up, and Retry
+    // hands over the same config again.
+    for (final (what, now, works) in [
+      ('is taken by the same server', account, true),
+      (
+        'is refused by one moved since',
+        account.copyWith(url: 'https://moved.example'),
+        false,
+      ),
+    ]) {
+      test('takes the old proxy cookie with it, and a token got before that '
+          '$what', () async {
+        await unfinished();
+        await device.restart();
+        // A server from before 0.14.2, which knows [tokenNew].
+        final process = await device.start();
+        check(device.markerSet).isTrue();
+        await device.storage.saveServerConfigs([now, other]);
+        device.webView.purgeSucceeds = true;
+        process.container
+          ..invalidate(serverConfigsProvider)
+          ..invalidate(activeServerProvider);
+        await process.container.read(activeServerProvider.future);
+        for (var attempt = 0; attempt < 2; attempt++) {
+          final signedIn = await process.auth
+              .loginWithApiKey(
+                tokenNew,
+                authType: 'sso',
+                expectedServerConfig: account,
+              )
+              .then((it) => it, onError: (Object _) => false);
+          check((await cookies())['a']).isNull();
+          check(signedIn).equals(works);
+        }
+      });
+    }
+
     // [open] is the host's own word, where the way in takes one. The others
     // end only as a newer attempt begins, here one that asks for no clean-up
     // while they wait behind another sign-in's.

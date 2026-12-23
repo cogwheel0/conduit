@@ -1305,6 +1305,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   Future<void> _goBack() async {
     if (_goingBack) return;
     _goingBack = true;
+    _attempts.callOff();
     try {
       await _leave();
     } finally {

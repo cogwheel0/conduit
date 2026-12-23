@@ -22,6 +22,10 @@ final class SignInAttempts {
     return () => mine != null && identical(_now, mine);
   }
 
+  /// Ends the sign-in the page is on, before the page knows whether it can be
+  /// left: it may stay, and begin another.
+  void callOff() => _now = null;
+
   /// The page is left: no sign-in of it is current any more.
   void leave() {
     _left = true;

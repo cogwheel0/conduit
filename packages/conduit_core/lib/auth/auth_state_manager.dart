@@ -3135,21 +3135,16 @@ class AuthStateManager extends _$AuthStateManager {
         throw Exception('Invalid token format');
       }
       final storage = ref.read(optimizedStorageServiceProvider);
-      final expectedOwnership = expectedServerConfig == null
-          ? null
-          : await storage.captureServerSessionOwnership(
-              validatedConfig: expectedServerConfig,
-              requireActive: true,
-            );
       final ownership = await _captureLoginServerOwnership(
         storage,
         api,
         requireActive: true,
       );
+      // Apart from a proxy's cookie, which the clean-up above takes away.
       if (expectedServerConfig != null &&
-          (expectedOwnership == null ||
-              expectedOwnership.revision != ownership.revision ||
-              expectedOwnership.serverConfig.id != ownership.serverConfig.id)) {
+          (expectedServerConfig.id != ownership.serverConfig.id ||
+              !OpenWebUiEndpoint.fromConfig(ownership.serverConfig)
+                  .carries(expectedServerConfig))) {
         throw Exception(
           'SSO server configuration changed before token validation. Please retry.',
         );

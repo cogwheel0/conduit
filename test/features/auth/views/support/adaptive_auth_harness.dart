@@ -201,6 +201,10 @@ class AdaptiveAuthHarness {
   /// When set, reading the account in use waits for it.
   Completer<void>? activeServerHeld;
 
+  /// When set, whether an added account can be dropped is known only once it
+  /// ends, as while something else holds storage's lock.
+  Future<void>? abandonableHeld;
+
   /// The device storage, for a test to see what was saved.
   OptimizedStorageService get storage => _storage;
   final _MockOptimizedStorageService _storage = _MockOptimizedStorageService();
@@ -333,7 +337,10 @@ class AdaptiveAuthHarness {
         // Answered here, not read from the mocked storage: a read that fails
         // keeps the connection page from leaving an addition.
         pendingSignInAbandonableProvider.overrideWith(
-          (_) async => abandonablePendingSignIn,
+          (_) async {
+            await abandonableHeld;
+            return abandonablePendingSignIn;
+          },
         ),
         if (replyBeingWritten) ...[
           accountChangeReplyGuardProvider.overrideWithValue(() => true),

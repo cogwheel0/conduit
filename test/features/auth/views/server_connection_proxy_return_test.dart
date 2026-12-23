@@ -269,11 +269,15 @@ void main() {
   }
 
   // Storage holds its lock: the page is told only when it gives up waiting.
-  for (final leaves in [false, true]) {
+  for (final (leaves, from) in [
+    (false, Routes.serverConnection),
+    (true, Routes.serverConnection),
+    // Back waits here too: for whether the added account can be dropped.
+    (true, Routes.addServer),
+  ]) {
     testWidgets('the clean-up of an earlier sign-out waits for storage as '
-        'Connect is pressed: ${leaves ? 'leaving the page, still animating '
-        'away, calls it off' : 'the page says why it stops'}, and no server is '
-        'asked', (tester) async {
+        'Connect is pressed on $from: ${leaves ? 'Back calls it off at once' :
+        'the page says why it stops'}, and no server is asked', (tester) async {
       final proxy = _SignInProxy();
       final previousOverrides = HttpOverrides.current;
       HttpOverrides.global = proxy;
@@ -281,10 +285,10 @@ void main() {
       final harness = AdaptiveAuthHarness(server: server);
       addTearDown(harness.dispose);
       final answers = Completer<void>();
-      harness.signOutUnfinished(clears: true, answers: answers.future);
-      await tester.pumpWidget(
-        harness.build(initialLocation: Routes.serverConnection),
-      );
+      harness
+        ..signOutUnfinished(clears: true, answers: answers.future)
+        ..abandonableHeld = answers.future;
+      await tester.pumpWidget(harness.build(initialLocation: from));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.descendant(
