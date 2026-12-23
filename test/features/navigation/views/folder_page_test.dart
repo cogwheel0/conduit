@@ -1108,6 +1108,7 @@ void main() {
       final sentFiles = container
           .read(mediaUploadControllerProvider)
           .captureSentAttachments();
+      container.read(temporaryChatEnabledProvider.notifier).set(true);
       await tester.enterText(find.byType(TextField), 'Folder rejected draft');
       ChatSendPlaceholderHandle? committed;
       var ended = false;
@@ -1137,6 +1138,7 @@ void main() {
       if (late) {
         expect(find.byType(FolderPage), findsOneWidget);
         expect(find.text('Folder rejected draft'), findsOneWidget);
+        expect(container.read(temporaryChatEnabledProvider), isTrue);
       }
       expect(container.read(attachedFilesProvider), [same(photo)]);
 

@@ -13,10 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show
-        ChatSendNotSent,
-        LibreChatReplyRunningException,
-        chatMessagesProvider;
+    show LibreChatReplyRunningException, chatMessagesProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/conduit_input_styles.dart';
@@ -63,11 +60,6 @@ class _UserFilePartitions {
       localReferenceFiles.isNotEmpty ||
       nonImageFiles.isNotEmpty;
 }
-
-/// The words of edits that were not sent, by message: the transcript was cut
-/// for the send and shown again, and with it went the bubble they were typed
-/// in. The message's next bubble opens its editor with them.
-final _unsentEditsProvider = Provider<Map<String, String>>((_) => {});
 
 class UserMessageBubble extends ConsumerStatefulWidget {
   final dynamic message;
@@ -119,10 +111,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   @override
   void initState() {
     super.initState();
-    final unsent = ref.read(_unsentEditsProvider).remove(widget.message?.id);
-    _isEditing = unsent != null;
     _editController = TextEditingController(
-      text: unsent ?? widget.message?.content ?? '',
+      text: widget.message?.content ?? '',
     );
   }
 
@@ -1228,7 +1218,6 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     final container = ProviderScope.containerOf(context, listen: false);
     final messageId = widget.message.id?.toString() ?? '';
     var failed = messageId.isNotEmpty;
-    var refused = false;
     try {
       if (!failed) return;
       // Core re-sends the edit: Hermes replays it, anything else truncates
@@ -1253,7 +1242,6 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         );
       }
     } catch (error, stackTrace) {
-      refused = error is ChatSendNotSent;
       DebugLogger.error(
         'inline-edit-failed',
         scope: 'chat/edit',
@@ -1269,17 +1257,13 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       }
     } finally {
       // Whatever failed: while the transcript still shows the message as it
-      // was, nothing went out, and the words stay in its editor. A refusal
-      // says so itself, also once another chat is open.
+      // was, nothing went out, and the words stay in its editor.
       final unsent =
-          refused ||
           failed &&
-              container
-                  .read(chatMessagesProvider)
-                  .any((it) => it.id == messageId && it.content == oldText);
-      if (unsent && !mounted) {
-        container.read(_unsentEditsProvider)[messageId] = newText;
-      } else if (!unsent && mounted) {
+          container
+              .read(chatMessagesProvider)
+              .any((it) => it.id == messageId && it.content == oldText);
+      if (mounted && !unsent) {
         setState(() {
           _isEditing = false;
         });

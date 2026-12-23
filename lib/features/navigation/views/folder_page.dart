@@ -669,9 +669,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         pathParameters: {'id': widget.folderId},
       );
 
+  /// Waits out a page over this one: whether the user is on this one then.
+  Future<bool> _isBack() => untilUncovered().then((_) => _isShowing);
+
   Future<void> _goToChat() async {
-    await untilUncovered();
-    if (!_isShowing) return;
+    if (!await _isBack()) return;
     ConduitHaptics.selectionClick();
     NavigationService.router.go(Routes.chat);
   }
@@ -717,15 +719,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final draft = _composerResetNonce;
     final selection = container.read(conversationSelectionProvider).generation;
     chat.ChatSendPlaceholderHandle? pendingSend;
-    // Never over a page the user went to while the files were read.
-    Future<bool> maySay() async {
-      await untilUncovered();
-      return _isShowing;
-    }
+    bool? temporary;
 
     try {
-      final hasModel = await _ensureSelectedModel(container);
-      if (!hasModel || !chat.chatSendOwnerIsCurrent(container, owner)) {
+      if (!await _ensureSelectedModel(container) ||
+          !chat.chatSendOwnerIsCurrent(container, owner)) {
         return null;
       }
       // Asked here, before the folder's draft gives way to a new chat: a
@@ -737,7 +735,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       if (!mounted || !chat.chatSendOwnerIsCurrent(container, owner)) {
         return null;
       }
-
       var retiredSentFiles = false;
       void retireSentFilesOnce() {
         if (retiredSentFiles) return;
@@ -772,11 +769,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         states: files.attachments,
       );
       chat.refuseContextNotTaken(container, chat: null);
+      temporary = container.read(temporaryChatEnabledProvider);
       container.read(temporaryChatEnabledProvider.notifier).startNewChat();
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
       container.read(activeConversationProvider.notifier).clear();
       container.read(chat.chatMessagesProvider.notifier).clearMessages();
-
       final selectedModel = container.read(selectedModelProvider);
       final directBinding = selectedModel == null
           ? null
@@ -798,9 +795,8 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
       var admissionConfirmed = false;
 
-      // A new local chat in this folder; the outbox drives its answer. The
-      // page and its draft give way once the chat shows the message: a send
-      // refused before that leaves the words in the field they are in.
+      // The page and its draft give way once the chat shows the message: a
+      // send refused before that leaves the words in the field they are in.
       await chat.durableSend(
         container,
         text,
@@ -838,24 +834,24 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       }
       return pendingSend;
     } on ChatBackendNotReadyException catch (error) {
-      if (await maySay() && mounted) {
+      if (await _isBack() && mounted) {
         showChatBackendNotReady(context, error.reason);
       }
       return null;
     } on HermesFilesRefusedException catch (error) {
       // Refused before anything was written: files taken for Hermes go to
       // Hermes or nowhere.
-      if (await maySay() && mounted) {
+      if (await _isBack() && mounted) {
         showHermesFilesRefused(context, error.reason);
       }
       return null;
     } on ChatContextNotTakenException {
-      if (await maySay() && mounted) showChatContextNotTaken(context);
+      if (await _isBack() && mounted) showChatContextNotTaken(context);
       return null;
     } catch (e, stackTrace) {
       final refusal = pendingSend == null ? fileRefusalOf(e) : null;
       if (refusal != null) {
-        if (await maySay() && mounted) showSendFileRefused(context, refusal);
+        if (await _isBack() && mounted) showSendFileRefused(context, refusal);
         return null;
       }
       // Finishes the optimistic placeholder so it does not stay streaming.
@@ -868,6 +864,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       chat.recoverFailedChatSend(container, e, pendingSend);
       return null;
     } finally {
+      // Refused, the draft stays with this page, and its switch as it was.
+      if (temporary != null && pendingSend == null && _isShowing) {
+        container.read(temporaryChatEnabledProvider.notifier).set(temporary);
+      }
       unawaited(media.releaseSentAttachments(files));
       if (mounted) {
         setState(() => _isSendingComposerMessage = false);

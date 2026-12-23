@@ -17,6 +17,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -1081,6 +1082,92 @@ void main() {
       check(container.read(chatMessagesProvider))
           .deepEquals([question, answer]);
     });
+
+    // One page attached before the edit, one while it waits where it does.
+    // Nothing here answers, so each edit ends in an error of its backend's own.
+    for (final (what, storage, model) in <(
+      String,
+      ChatStorageKind,
+      Model Function(DirectModelRegistry),
+    )>[
+      ('LibreChat', ChatStorageKind.libreChat, (_) => _libreChatModel),
+      (
+        'a Hermes model',
+        ChatStorageKind.openWebUi,
+        (_) => hermesSyntheticModel(),
+      ),
+      (
+        'a Direct connection of the device',
+        ChatStorageKind.directLocal,
+        (registry) => _directModel(registry, DirectModelSource.device),
+      ),
+    ]) {
+      test('an edit answered by $what, which takes no pages, is not refused '
+          'for one, and leaves it attached', () async {
+        final hydration = Completer<void>();
+        final registry = DirectModelRegistry();
+        final picked = model(registry);
+        final container = containerWith(
+          hermes: _apiKeyHermes,
+          hermesService: _hermesService(),
+          hermesHydration: hydration,
+          libreChat: _libreChatSession(),
+          registry: registry,
+          extra: [
+            openWebUiDatabaseAccessProvider.overrideWith(
+              _OpenDatabaseAccess.new,
+            ),
+            appDatabaseProvider.overrideWithValue(database),
+            socketServiceProvider.overrideWithValue(null),
+            libreChatStreamClientProvider.overrideWithValue(null),
+            directConnectionProfilesProvider.overrideWithBuild((_, _) async {
+              await hydration.future;
+              return [_profile];
+            }),
+            directProviderAdapterRegistryProvider.overrideWithValue(
+              DirectProviderAdapterRegistry(const []),
+            ),
+            selectedModelProvider.overrideWith(() => _Selected(picked)),
+            syncEngineProvider.overrideWith(_NoDrainSync.new),
+          ],
+        )..listen(chatMessagesProvider, (_, _) {});
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              withChatStorageProvenance(
+                Conversation(
+                  id: 'chat-week',
+                  title: 'Week',
+                  createdAt: DateTime.utc(2026, 11, 2),
+                  updatedAt: DateTime.utc(2026, 11, 2),
+                  messages: [question, answer],
+                ),
+                storage,
+              ),
+            );
+        container.read(chatMessagesProvider.notifier).setMessages([
+          question,
+          answer,
+        ]);
+        (container.read(hermesConfigProvider.notifier) as _Hermes).changing =
+            true;
+        attach(container);
+        Object? refused;
+        final editing = resendEditedUserMessage(
+          container,
+          messageId: 'q1',
+          newText: 'Plan the month',
+        ).then<void>((_) {}, onError: (Object error) => refused = error);
+        attach(container);
+        hydration.complete();
+        await editing;
+
+        check(refused).isNotNull()
+          ..not((it) => it.isA<ChatSendNotSent>())
+          ..not((it) => it.isA<ChatContextNotTakenException>());
+        check(container.read(contextAttachmentsProvider)).length.equals(2);
+      });
+    }
 
     // Its send ends without an error, as the replays above do.
     for (final (name, id) in [

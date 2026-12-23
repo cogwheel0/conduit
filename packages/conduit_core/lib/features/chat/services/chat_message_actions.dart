@@ -8,6 +8,8 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show chatSendTakesContext;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -337,16 +339,18 @@ Future<bool> resendEditedUserMessage(
       );
       return true;
     }
-    // Sent again it takes the composer's notes and pages, as any send does but
-    // a LibreChat one: refused before the transcript is cut.
-    if (!isLibreChatConversation(active) &&
-        !chatSendTrayIsCurrent(ref, asked)) {
-      throw ChatSendNotSent('Not sent: what it takes along changed.');
-    }
     // Nothing could send it: refused before the transcript is cut.
     final selected = ref.read(selectedModelProvider) as Model?;
     if (selected == null) {
       throw StateError('No model is selected to send the edit with.');
+    }
+    // Sent again it takes the composer's notes and pages where a send does:
+    // refused before the transcript is cut. Elsewhere it leaves them be.
+    final takesContext = chatSendTakesContext(
+      chatSendRouteFactsFor(ref, chat: active),
+    );
+    if (takesContext && !chatSendTrayIsCurrent(ref, asked)) {
+      throw ChatSendNotSent('Not sent: what it takes along changed.');
     }
     final resent = isLibreChatConversation(active)
         ? reattachLibreChatFiles(ref, original)
@@ -377,6 +381,7 @@ Future<bool> resendEditedUserMessage(
       text,
       resent,
       attachmentStates: states,
+      contextAttachments: takesContext ? null : const [],
       toolIds: toolIds.isNotEmpty ? toolIds : null,
       onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
       backendPrepared: true,
