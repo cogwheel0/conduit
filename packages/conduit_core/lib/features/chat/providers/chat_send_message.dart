@@ -763,6 +763,9 @@ Future<void> _sendMessageInternal(
                 false)) {
           continue;
         }
+        final name = directShownFileName(
+          directAttachmentFacts[attachment]?.name,
+        );
         final resolved = await _awaitDirectPreflightOrCancellation(
           registry: registry,
           reservation: reservation,
@@ -775,11 +778,12 @@ Future<void> _sendMessageInternal(
             cancelToken: preflightCancelToken,
             requireSourceContext: () =>
                 _requireDirectOwnerSourceAuthSession(ref, runOwner),
+            name: name,
           ),
         );
         if (resolved == null) {
-          throw const DirectChatInputException(
-            'This direct model does not support this attachment.',
+          throw DirectFileRefusedException(
+            FileRefusal(FileRefusalReason.fileUnreadable, name: name),
           );
         }
       }
@@ -1002,12 +1006,17 @@ Future<void> _sendMessageInternal(
 
   // Now do async work in parallel: user settings + server file info
   String? userSystemPrompt;
+  _TurnUserSettings? turnUserSettings;
   Map<String, dynamic>? userSettingsData;
   final serverFiles = <Map<String, dynamic>>[];
 
   if (!reviewerMode && api != null) {
     // Fetch user settings and server file info in parallel
-    final settingsFuture = api.getUserSettings().catchError((_) => null);
+    final settingsFuture = _TurnUserSettings.read(
+      ref,
+      session: ref.read(openWebUiAuthSessionEpochProvider) as Object,
+      first: () => api.getUserSettings(),
+    );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
         final fileInfo = await api.getFileInfo(fileId);
@@ -1051,7 +1060,8 @@ Future<void> _sendMessageInternal(
 
     // Wait for all async work to complete in parallel
     final fileInfoResults = await Future.wait(fileInfoFutures);
-    userSettingsData = await settingsFuture;
+    turnUserSettings = await settingsFuture;
+    userSettingsData = turnUserSettings.values;
 
     if (userSettingsData != null) {
       userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
@@ -1455,10 +1465,11 @@ Future<void> _sendMessageInternal(
       } catch (_) {}
     }
 
-    final bgTasks = _buildOpenWebUiBackgroundTasks(
-      userSettings: userSettingsData,
-      shouldGenerateTitle: shouldGenerateTitle,
-    );
+    Map<String, dynamic> bgTasks() =>
+        turnUserSettings?.backgroundTasks(
+          shouldGenerateTitle: shouldGenerateTitle,
+        ) ??
+        const <String, dynamic>{};
 
     // Determine if we need background task flow (tools/tool servers or web search)
     final bool isBackgroundToolsFlowPre =
@@ -1634,7 +1645,7 @@ Future<void> _sendMessageInternal(
             isBackgroundWebSearchPre ||
             imageGenerationEnabled ||
             codeInterpreterEnabled ||
-            bgTasks.isNotEmpty;
+            (turnUserSettings?.asksForTasks ?? false);
 
         final attached = await dispatchChatTransport(
           ref: ref,

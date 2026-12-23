@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:file_picker/file_picker.dart';
@@ -12,6 +13,7 @@ import 'package:path/path.dart' as path;
 
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/services/share_staging_cleanup.dart'
     show cleanupTerminalAttachmentFile;
@@ -273,7 +275,7 @@ Future<LocalAttachment> compressPickedImage(LocalAttachment picked) async {
 }
 
 /// The largest image the composer attaches, as Open WebUI's client.
-const _maxPickedImageBytes = 20 * 1024 * 1024;
+const maxPickedImageBytes = 20 * 1024 * 1024;
 
 /// Takes what a picker picked into the composer, as the standard page's
 /// Files, Photos and Camera do: photos converted first when
@@ -316,7 +318,7 @@ Future<bool> acceptPickedAttachments(
   final sizes = <LocalAttachment, int>{};
   for (final attachment in attachments) {
     final size = await attachment.file.length();
-    if (attachment.isImage && size > _maxPickedImageBytes) return refuse();
+    if (attachment.isImage && size > maxPickedImageBytes) return refuse();
     sizes[attachment] = size;
   }
   if (!owns()) return refuse();
@@ -346,9 +348,39 @@ Future<bool> acceptPickedAttachments(
   return true;
 }
 
-class FileAttachmentService {
-  final ImagePicker _imagePicker = ImagePicker();
+/// Opens a photo picker or the camera; nothing else in the app does. [from]
+/// is the message box to bring its photo back to should Android close the app
+/// behind it, and null where that is not done.
+Future<T> openPhotoPicker<T>(
+  Future<T> Function(ImagePicker picker) open, {
+  PendingPhotoPick? from,
+}) async {
+  final picker = ImagePicker();
+  if (defaultTargetPlatform != TargetPlatform.android) return open(picker);
+  // What an earlier picker left is no one's now, least of all this one's.
+  await picker.retrieveLostData();
+  await PendingPhotoPick.note(from);
+  try {
+    return await open(picker);
+  } finally {
+    // Left behind, it is replaced before the next picker opens.
+    await PendingPhotoPick.note(null).catchError((Object _) {});
+  }
+}
 
+/// What the photo picker kept for an app Android had closed behind it, as
+/// picked; the plugin forgets it once asked. Null when it has nothing: it was
+/// cancelled, or is still copying, which the plugin does not tell apart.
+Future<List<LocalAttachment>?> retrieveLostPhotos() async {
+  final lost = await ImagePicker().retrieveLostData();
+  if (lost.isEmpty) return null;
+  return [
+    for (final photo in lost.files ?? const <XFile>[])
+      _localAttachmentFromXFile(photo, fallbackPrefix: 'photo'),
+  ];
+}
+
+class FileAttachmentService {
   FileAttachmentService();
 
   // Pick files from device
@@ -400,10 +432,10 @@ class FileAttachmentService {
   }
 
   // Pick images from gallery. On iOS this opens PHPicker in multi-select mode.
-  Future<List<LocalAttachment>> pickImages() async {
+  Future<List<LocalAttachment>> pickImages({PendingPhotoPick? from}) async {
     if (Platform.isAndroid || Platform.isIOS) {
       try {
-        return await _pickImagesWithImagePicker();
+        return await _pickImagesWithImagePicker(from);
       } catch (e) {
         DebugLogger.log(
           'ImagePicker multi image failed: $e',
@@ -463,8 +495,8 @@ class FileAttachmentService {
 
   Future<LocalAttachment?> _pickImageWithImagePicker() async {
     try {
-      final XFile? image = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
+      final image = await openPhotoPicker(
+        (picker) => picker.pickImage(source: ImageSource.gallery),
       );
 
       if (image == null) return null;
@@ -476,9 +508,14 @@ class FileAttachmentService {
     }
   }
 
-  Future<List<LocalAttachment>> _pickImagesWithImagePicker() async {
+  Future<List<LocalAttachment>> _pickImagesWithImagePicker(
+    PendingPhotoPick? from,
+  ) async {
     try {
-      final images = await _imagePicker.pickMultiImage();
+      final images = await openPhotoPicker(
+        (picker) => picker.pickMultiImage(),
+        from: from,
+      );
       return await Future.wait(
         images.map(
           (image) => compressPickedImage(
@@ -492,10 +529,11 @@ class FileAttachmentService {
   }
 
   // Take photo from camera
-  Future<LocalAttachment?> takePhoto() async {
+  Future<LocalAttachment?> takePhoto({PendingPhotoPick? from}) async {
     try {
-      final XFile? photo = await _imagePicker.pickImage(
-        source: ImageSource.camera,
+      final photo = await openPhotoPicker(
+        (picker) => picker.pickImage(source: ImageSource.camera),
+        from: from,
       );
 
       if (photo == null) return null;
@@ -639,8 +677,6 @@ class FileAttachmentService {
 
 // Mock file attachment service for reviewer mode
 class MockFileAttachmentService {
-  final ImagePicker _imagePicker = ImagePicker();
-
   Future<List<LocalAttachment>> pickFiles({
     bool allowMultiple = true,
     List<String>? allowedExtensions,
@@ -674,8 +710,8 @@ class MockFileAttachmentService {
 
   Future<LocalAttachment?> pickImage() async {
     try {
-      final XFile? image = await _imagePicker.pickImage(
-        source: ImageSource.gallery,
+      final image = await openPhotoPicker(
+        (picker) => picker.pickImage(source: ImageSource.gallery),
       );
       if (image == null) return null;
       return await compressPickedImage(
@@ -686,9 +722,12 @@ class MockFileAttachmentService {
     }
   }
 
-  Future<List<LocalAttachment>> pickImages() async {
+  Future<List<LocalAttachment>> pickImages({PendingPhotoPick? from}) async {
     try {
-      final images = await _imagePicker.pickMultiImage();
+      final images = await openPhotoPicker(
+        (picker) => picker.pickMultiImage(),
+        from: from,
+      );
       return await Future.wait(
         images.map(
           (image) => compressPickedImage(
@@ -701,10 +740,11 @@ class MockFileAttachmentService {
     }
   }
 
-  Future<LocalAttachment?> takePhoto() async {
+  Future<LocalAttachment?> takePhoto({PendingPhotoPick? from}) async {
     try {
-      final XFile? photo = await _imagePicker.pickImage(
-        source: ImageSource.camera,
+      final photo = await openPhotoPicker(
+        (picker) => picker.pickImage(source: ImageSource.camera),
+        from: from,
       );
       if (photo == null) return null;
       return await compressPickedImage(
