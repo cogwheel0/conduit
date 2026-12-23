@@ -1254,6 +1254,10 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     moderator: true,
   ),
   'channelFocus': const ChannelFocus(id: 'c1'),
+  'channelLinkRef': const ChannelLinkRef(
+    url: 'https://garden.example.test/channels/c1?thread=m1',
+  ),
+  'channelLinkTarget': const ChannelLinkTarget(channelId: 'c1', threadId: 'm1'),
   'channelMute': const ChannelMute(id: 'c1', muted: true),
   'channelMentionQuery': const ChannelMentionQuery(
     channelId: 'c1',

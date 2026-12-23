@@ -1,0 +1,274 @@
+{
+  "about": "Shared cases for a link in a message to a channel, or a thread in it, on the account's own Open WebUI server (the core's openWebUiChannelLink). Each case gives the link as the message holds it, the saved addresses of the account's server, and the ids of the channel and of the message whose thread opens; no channel for a link that is opened as any other. Every address and id is invented.",
+  "cases": [
+    {
+      "name": "a channel's path, as the web writes it",
+      "link": "/channels/c-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "a thread",
+      "link": "/channels/c-42?thread=m_7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": "m_7"
+    },
+    {
+      "name": "a message in a thread, as search links it: only the thread is read",
+      "link": "/channels/c-42?thread=m-7&message=m-9",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
+      "name": "the thread after the message, as the activity list links it",
+      "link": "/channels/c-42?message=m-9&thread=m-7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
+      "name": "a message alone, which the web ignores",
+      "link": "/channels/c-42?message=m-9",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "the server's full address, with spaces around it",
+      "link": " https://owui.example.test/channels/c-42?thread=m-7 ",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
+      "name": "a slash at the end, and a fragment",
+      "link": "https://owui.example.test/channels/c-42/?thread=m-7#top",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
+      "name": "a path on a server below a base path",
+      "link": "/channels/c-42?thread=m-7",
+      "servers": [
+        "https://owui.example.test:8443/webui/"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
+      "name": "the full address with a base path",
+      "link": "https://owui.example.test:8443/webui/channels/c-42?thread=m-7",
+      "servers": [
+        "https://owui.example.test:8443/webui/"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
+      "name": "another saved address of the same server",
+      "link": "https://owui.example.test/channels/c-42",
+      "servers": [
+        "http://192.0.2.10:3000",
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "a thread id that is no id opens the channel",
+      "link": "/channels/c-42?thread=..%2Fusers",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "a query that is not UTF-8 opens the channel",
+      "link": "/channels/c-42?thread=%FF",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "a parameter that only ends in thread",
+      "link": "/channels/c-42?rethread=m-7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "outside the base path",
+      "link": "https://owui.example.test:8443/channels/c-42",
+      "servers": [
+        "https://owui.example.test:8443/webui/"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "a path that holds the base path, which the server never writes",
+      "link": "/webui/channels/c-42",
+      "servers": [
+        "https://owui.example.test:8443/webui/"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "another host",
+      "link": "https://chat.example.test/channels/c-42?thread=m-7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "another scheme",
+      "link": "http://owui.example.test/channels/c-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "another port",
+      "link": "https://owui.example.test:8443/channels/c-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "a user name before the server",
+      "link": "https://me@owui.example.test/channels/c-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "another host with no scheme",
+      "link": "//chat.example.test/channels/c-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "a backslash that a browser reads as a slash",
+      "link": "/\\chat.example.test/channels/c-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "the app's own scheme",
+      "link": "conduit://channels/c-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "the encrypted chat of a channel",
+      "link": "/channels/c-42/encrypted",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "the API's route",
+      "link": "/api/v1/channels/c-42",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "no id",
+      "link": "/channels/",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "dots in place of an id",
+      "link": "/channels/../admin",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "an encoded slash in the id",
+      "link": "/channels/..%2Fadmin",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "an id over 128 characters",
+      "link": "/channels/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "a path with no server",
+      "link": "/channels/c-42",
+      "servers": [],
+      "channel": null,
+      "thread": null
+    },
+    {
+      "name": "a path with an empty address",
+      "link": "/channels/c-42",
+      "servers": [
+        ""
+      ],
+      "channel": null,
+      "thread": null
+    }
+  ]
+}

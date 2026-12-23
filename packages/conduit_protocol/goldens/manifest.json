@@ -192,6 +192,8 @@
   "channelEdit": "ChannelEdit",
   "channelFileDto": "ChannelFileDto",
   "channelFocus": "ChannelFocus",
+  "channelLinkRef": "ChannelLinkRef",
+  "channelLinkTarget": "ChannelLinkTarget",
   "channelList": "ChannelList",
   "channelListCreate": "ChannelList",
   "channelMemberChange": "ChannelMemberChange",
