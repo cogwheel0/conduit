@@ -21,7 +21,13 @@ final class TailscaleNetworkFeed {
     _subscription = _networks.listen(
       (networks) {
         _latest = networks;
-        _send(networks);
+        try {
+          _send(networks);
+        } catch (error, stackTrace) {
+          if (first.isCompleted) rethrow;
+          first.completeError(error, stackTrace);
+          return;
+        }
         if (!first.isCompleted) first.complete();
       },
       onError: (Object error, StackTrace stackTrace) {
