@@ -75,6 +75,27 @@ void main() {
     });
   });
 
+  test('messages are blocked with notifications off or their channel '
+      'blocked, not another channel', () {
+    AndroidNotificationChannel channel(String id, Importance importance) =>
+        AndroidNotificationChannel(id, id, importance: importance);
+    bool blocked(bool? enabled, List<AndroidNotificationChannel>? channels) =>
+        LocalNotificationService.messagesBlocked(
+          enabled: enabled,
+          channels: channels,
+        );
+    check(blocked(false, null)).isTrue();
+    check(blocked(true, [channel('conduit_messages', Importance.none)]))
+        .isTrue();
+    check(
+      blocked(true, [
+        channel('conduit_messages', Importance.low),
+        channel('conduit_calendar', Importance.none),
+      ]),
+    ).isFalse();
+    check(blocked(null, null)).isFalse();
+  });
+
   group('notificationDisplayTitle', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
 

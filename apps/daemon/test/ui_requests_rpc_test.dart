@@ -65,7 +65,7 @@ void main() {
     await callTyped<HandshakeResponse>(
       peer,
       ConduitMethods.systemHandshake,
-      params: const HandshakeRequest(
+      params: HandshakeRequest(
         protocolVersion: kConduitProtocolVersion,
         clientName: 'test',
         clientVersion: '0.0.0',
@@ -158,7 +158,7 @@ void main() {
     await callTyped<HandshakeResponse>(
       lateWindow,
       ConduitMethods.systemHandshake,
-      params: const HandshakeRequest(
+      params: HandshakeRequest(
         protocolVersion: kConduitProtocolVersion,
         clientName: 'test',
         clientVersion: '0.0.0',

@@ -140,13 +140,23 @@ mixin _UserSettingsApi on _ApiServiceBase {
 
   /// Each of these writes returns the settings in effect after it, or null
   /// when it was saved but they could not be read back.
-  Future<ServerUserSettings?> updateUserSystemPrompt(String? systemPrompt) {
+  ///
+  /// [onStored] is told as soon as the prompt is stored, before it is read
+  /// back, with the account's own one [before]; [onReadBack] is given the
+  /// settings then in effect.
+  Future<ServerUserSettings?> updateUserSystemPrompt(
+    String? systemPrompt, {
+    void Function({required String? before, required String? prompt})?
+    onStored,
+    void Function(Map<String, dynamic> settings)? onReadBack,
+  }) {
     final authSnapshot = captureAuthSnapshot();
     return serializeUserSettingsMutation(() async {
       final settings = _deepCloneJsonMap(
         await getRawUserSettings(authSnapshot: authSnapshot),
       );
       final ui = _coerceJsonMap(settings['ui']) ?? <String, dynamic>{};
+      final before = systemPromptFromSettings(settings);
       final trimmed = normalizeServerSettingText(systemPrompt);
 
       if (trimmed == null || trimmed.isEmpty) {
@@ -162,9 +172,10 @@ mixin _UserSettingsApi on _ApiServiceBase {
       settings['ui'] = ui;
       _traceApi('Updating user system prompt');
       await _postUserSettings(settings, authSnapshot: authSnapshot);
-      return _serverUserSettingsOrNull(
-        await _settingsInEffectAfterWrite(authSnapshot),
-      );
+      onStored?.call(before: before, prompt: trimmed);
+      final inEffect = await _settingsInEffectAfterWrite(authSnapshot);
+      if (inEffect != null) onReadBack?.call(inEffect);
+      return _serverUserSettingsOrNull(inEffect);
     });
   }
 

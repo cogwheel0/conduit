@@ -76,7 +76,15 @@ abstract class LibreChatServerDto with _$LibreChatServerDto {
 /// Params for `librechat.probe`.
 @freezed
 abstract class LibreChatProbe with _$LibreChatProbe {
-  const factory LibreChatProbe({required String url}) = _LibreChatProbe;
+  const factory LibreChatProbe({
+    required String url,
+
+    /// Inbuilt Tailscale routing for a server with no account here yet:
+    /// `auto`, `always`, or `never`; null is `auto`. The check goes by it. A
+    /// saved server keeps its own, whatever this says: `librechat.setRouting`
+    /// changes that.
+    String? tailscaleRouting,
+  }) = _LibreChatProbe;
 
   factory LibreChatProbe.fromJson(Map<String, dynamic> json) =>
       _$LibreChatProbeFromJson(json);
@@ -104,6 +112,10 @@ abstract class LibreChatSignIn with _$LibreChatSignIn {
     required String url,
     required String email,
     required String password,
+
+    /// As [LibreChatProbe.tailscaleRouting]: every request of this sign-in
+    /// goes by it, a code's too, and the account is saved with it.
+    String? tailscaleRouting,
 
     /// Put the account in charge even while an answer is being written in
     /// the account it replaces, stopping it.
@@ -140,6 +152,9 @@ abstract class LibreChatSsoStart with _$LibreChatSsoStart {
 
     /// A [LibreChatSsoProviderDto.kind].
     required String provider,
+
+    /// As [LibreChatSignIn.tailscaleRouting], the completion included.
+    String? tailscaleRouting,
   }) = _LibreChatSsoStart;
 
   factory LibreChatSsoStart.fromJson(Map<String, dynamic> json) =>
@@ -196,6 +211,53 @@ abstract class LibreChatSsoCompletion with _$LibreChatSsoCompletion {
 
   factory LibreChatSsoCompletion.fromJson(Map<String, dynamic> json) =>
       _$LibreChatSsoCompletionFromJson(json);
+}
+
+/// Params for `librechat.setRouting`.
+@freezed
+abstract class LibreChatSetRouting with _$LibreChatSetRouting {
+  const factory LibreChatSetRouting({
+    /// An account on the server; every account on it follows.
+    required String accountId,
+
+    /// `auto`, `always`, or `never`.
+    required String tailscaleRouting,
+
+    /// Save it even while an answer is being written through the server,
+    /// stopping it.
+    @Default(false) bool force,
+  }) = _LibreChatSetRouting;
+
+  factory LibreChatSetRouting.fromJson(Map<String, dynamic> json) =>
+      _$LibreChatSetRoutingFromJson(json);
+}
+
+/// What `librechat.setRouting` came to. A server set to Always that
+/// Tailscale cannot reach fails the call instead, as `librechat.probe` does.
+@JsonEnum(fieldRename: FieldRename.none)
+enum LibreChatSetRoutingOutcome {
+  saved,
+
+  /// Not saved: an answer is still being written. Ask, then `force`.
+  blockedByActiveReply,
+
+  /// Not saved: nothing answered that way.
+  unreachable,
+
+  /// Not saved: something other than LibreChat answered.
+  notLibreChat,
+}
+
+/// Reply to `librechat.setRouting`: the accounts after it.
+@freezed
+abstract class LibreChatSetRoutingResult with _$LibreChatSetRoutingResult {
+  const factory LibreChatSetRoutingResult({
+    required LibreChatSetRoutingOutcome outcome,
+    required AccountList accounts,
+  }) = _LibreChatSetRoutingResult;
+
+  factory LibreChatSetRoutingResult.fromJson(Map<String, dynamic> json) =>
+      _$LibreChatSetRoutingResultFromJson(json);
 }
 
 /// How a sign-in step went.

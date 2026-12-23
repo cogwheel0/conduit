@@ -47,11 +47,10 @@ void main() {
     letGo();
   });
 
-  // A web view rule covers every web view, and a request is routed for
-  // everything that makes one: a page's draft only adds to what the web
-  // views refuse or send through the node.
-  test('no draft changes how a request is routed, and only Always changes '
-      'the web view rule', () async {
+  // A request is routed for everything that makes one, so a page's draft
+  // changes only the web view rule.
+  test('no draft changes how a request is routed; Always and Direct only '
+      'change the web view rule', () async {
     final router = notReady()
       ..setServerOverrides([
         (url: 'http://ai.internal.lan', routing: ServerTailscaleRouting.always),
@@ -87,7 +86,8 @@ void main() {
     // A request to the draft's own address follows what is saved.
     check(router.decide(Uri.parse('https://draft.internal.lan/')))
         .isA<TailscaleDirectRoute>();
-    check(router.webViewExcludedDomains()).deepEquals(excluded);
+    check(router.webViewExcludedDomains())
+        .deepEquals([...excluded, 'nas.tail1234.ts.net']);
     check(router.webViewRefusedDomains())
         .deepEquals([...refused, 'draft.internal.lan']);
 
@@ -134,6 +134,8 @@ void main() {
       ('http://10.0.0.1:0', null),
       ('http://*.internal.lan', null),
       ('http://a,internal.lan', null),
+      ('http://.internal.lan', null),
+      ('http://a..internal.lan', null),
     ]) {
       final other = router.holdDraft(url, ServerTailscaleRouting.never);
       check(because: url, router.heldBackDirectHosts).deepEquals({
@@ -158,11 +160,85 @@ void main() {
     shielded();
     check(router.heldBackDirectHosts).isEmpty();
 
-    // Not held back, it leaves nothing out: the rule is the usual one.
+    // Not held back, it is left out of the usual rule instead.
     router
       ..setServerOverrides(const [])
       ..holdDraft('https://direct.internal.lan', ServerTailscaleRouting.never);
     check(router.heldBackDirectHosts).isEmpty();
+  });
+
+  test('a draft set to Direct only is left out of the rule as a server saved '
+      'so is, until it is let go; never one a server set to Always is on or '
+      'under', () {
+    const always = [
+      (
+        url: 'https://ai.tail1234.ts.net',
+        routing: ServerTailscaleRouting.always,
+      ),
+      (
+        url: 'https://chat.nas.tail1234.ts.net',
+        routing: ServerTailscaleRouting.always,
+      ),
+    ];
+    for (final host in [
+      'direct.tail1234.ts.net',
+      '100.64.1.2',
+      'ai.tail1234.ts.net',
+      'nas.tail1234.ts.net',
+    ]) {
+      final saved = notReady()
+        ..setServerOverrides([
+          (url: 'https://$host:8443', routing: ServerTailscaleRouting.never),
+          ...always,
+        ]);
+      final router = notReady()..setServerOverrides(always);
+      List<List<String>> rule(TailscaleRouter router) => [
+        router.webViewExcludedDomains(),
+        router.webViewProxiedDomains(),
+        router.webViewRefusedProxiedDomains(),
+      ];
+      final before = rule(router);
+
+      final letGo = router.holdDraft(
+        'https://$host:8443',
+        ServerTailscaleRouting.never,
+      );
+      check(because: host, rule(router)).deepEquals(rule(saved));
+      letGo();
+      check(because: host, rule(router)).deepEquals(before);
+    }
+  });
+
+  test('a host with an empty label is never left out of the rule, saved or '
+      'not: it would name every host under it', () {
+    for (final host in ['.tail1234.ts.net', 'a..tail1234.ts.net']) {
+      const never = ServerTailscaleRouting.never;
+      final saved = notReady()
+        ..setServerOverrides([(url: 'https://$host', routing: never)]);
+      final draft = notReady()..holdDraft('https://$host', never);
+      for (final router in [saved, draft]) {
+        check(because: host, router.webViewExcludedDomains())
+            .deepEquals(notReady().webViewExcludedDomains());
+        check(because: host, router.webViewRefusedProxiedDomains())
+            .deepEquals(notReady().webViewRefusedProxiedDomains());
+      }
+    }
+  });
+
+  // `100.64.1.2..` is a name, whose key reads as the address.
+  test('an address let go of no longer counts as one for a name with its '
+      'key', () {
+    List<String> refused(TailscaleRouter router) {
+      router.setServerOverrides(const [
+        (url: 'https://100.64.1.2..', routing: ServerTailscaleRouting.never),
+      ]);
+      return router.webViewRefusedProxiedDomains();
+    }
+
+    final router = notReady();
+    router.holdDraft('https://100.64.1.2', ServerTailscaleRouting.never)();
+    router.holdDraft('https://100.64.1.2', ServerTailscaleRouting.auto);
+    check(refused(router)).deepEquals(refused(notReady()));
   });
 
   group('waiting for the saved servers', () {

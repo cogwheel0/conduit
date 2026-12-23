@@ -1,4 +1,5 @@
 import 'package:conduit_core/models/user.dart' as models;
+import 'package:conduit_core/network/server_origin.dart';
 import 'package:conduit_core/services/api_service.dart';
 
 String? deriveUserProfileImage(dynamic user) {
@@ -70,23 +71,8 @@ String? resolveUserProfileImageUrl(ApiService? api, String? rawUrl) {
     return 'https:$value';
   }
 
-  if (api == null || api.baseUrl.isEmpty) {
-    return value.startsWith('/') ? value : '/$value';
-  }
-
-  try {
-    final baseUri = Uri.parse(api.baseUrl);
-    final resolved = baseUri.resolve(value);
-    return resolved.toString();
-  } catch (_) {
-    final normalizedBase = api.baseUrl.endsWith('/')
-        ? api.baseUrl.substring(0, api.baseUrl.length - 1)
-        : api.baseUrl;
-    if (value.startsWith('/')) {
-      return '$normalizedBase$value';
-    }
-    return '$normalizedBase/$value';
-  }
+  return joinServerAddress(api?.baseUrl, value) ??
+      (value.startsWith('/') ? value : '/$value');
 }
 
 String? resolveUserAvatarUrlForUser(ApiService? api, dynamic user) {

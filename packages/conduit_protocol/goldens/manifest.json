@@ -636,6 +636,8 @@
   "libreChatProbe": "LibreChatProbe",
   "libreChatProbeResult": "LibreChatProbeResult",
   "libreChatServerDto": "LibreChatServerDto",
+  "libreChatSetRouting": "LibreChatSetRouting",
+  "libreChatSetRoutingResult": "LibreChatSetRoutingResult",
   "libreChatSignIn": "LibreChatSignIn",
   "libreChatSignInResult": "LibreChatSignInResult",
   "libreChatSsoCompletion": "LibreChatSsoCompletion",

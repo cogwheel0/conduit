@@ -1,5 +1,4 @@
 {
-  "protocolVersion": "wire-712025f56705",
   "appOrigin": "app://conduit",
   "subprotocol": "conduit.v1",
   "subprotocolsExample": {
@@ -2596,6 +2595,11 @@
       "name": "librechat.completeSso",
       "params": "LibreChatSsoCompletion",
       "result": "LibreChatSignInResult"
+    },
+    {
+      "name": "librechat.setRouting",
+      "params": "LibreChatSetRouting",
+      "result": "LibreChatSetRoutingResult"
     },
     {
       "name": "librechat.composer",

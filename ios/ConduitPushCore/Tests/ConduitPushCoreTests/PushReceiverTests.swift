@@ -5,6 +5,26 @@ import XCTest
 
 private struct NoDelivery: Error {}
 
+extension PushReceiver {
+  /// Publishes a push that replaces nothing of the app's.
+  fileprivate func publication(_ delivery: PushDelivery, _ show: @escaping () -> Void) -> PushPublication {
+    publication(delivery, removeLocal: { XCTFail("removed \($0)") }, take: { show })
+  }
+
+  fileprivate func publish(_ delivery: PushDelivery, _ show: @escaping () -> Void) -> Bool {
+    publication(delivery, show) == .handedOver
+  }
+}
+
+extension PushExpiryContent {
+  fileprivate func handOver(
+    through receiver: PushReceiver?, waitingAtMost wait: TimeInterval = 0.5, _ show: @escaping (Content) -> Void
+  ) {
+    handOver(
+      through: receiver, waitingAtMost: wait, removeLocal: { XCTFail("removed \($0)") }, take: { show })
+  }
+}
+
 final class PushReceiverTests: XCTestCase {
   private var directory: URL!
   private var storage: MemorySecretStorage!
@@ -22,8 +42,10 @@ final class PushReceiverTests: XCTestCase {
     receiver = PushReceiver(keys: keys, configStore: configStore, ledger: ledger)
   }
 
-  override func tearDownWithError() throws {
-    try? FileManager.default.removeItem(at: directory)
+  private func temporaryDirectory() throws -> URL {
+    let url = try ConduitPushCoreTests.temporaryDirectory()
+    addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+    return url
   }
 
   /// Stores the vector's key under its sid and scope, as the app would.
@@ -247,10 +269,8 @@ final class PushReceiverTests: XCTestCase {
       userInfo(vector), delivery: afterReminder, tapKey: nil, repeated: false)
     XCTAssertNil(listed[PushUserInfoKey.alertsNatively])
 
-    // The take-over is the ledger's once the push was handed to iOS.
+    // The take-over is the ledger's only as the push is handed to iOS.
     XCTAssertEqual(other.entries()[key]?.pushDelivered, false)
-    early.recordTakeOver(beforeReminder)
-    XCTAssertEqual(other.entries()[key]?.pushDelivered, true)
   }
 
   func testACalendarPushWithNoReminderAlertsNativelyInTheForeground() throws {
@@ -271,29 +291,92 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertNil(routed[PushUserInfoKey.alertsNatively])
   }
 
-  func testTheExtensionUndoesAndRecordsBeforeItHandsThePushToIOS() throws {
+  /// A calendar push for a start whose reminder "1234" is still pending.
+  private func takingOver() throws -> (push: PushDelivery, key: String) {
     let vector = try TestVectors.cp1Case("owui_calendar")
     try subscribe(vector)
     let key = vector.app_dedup_key
-    let pending = PushLedger(directory: try temporaryDirectory())
-    let takesOver = PushReceiver(keys: keys, configStore: configStore, ledger: pending)
     XCTAssertTrue(
-      try pending.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(600)))
-    XCTAssertEqual(
-      try delivery(takesOver.receive(userInfo: userInfo(vector))).publishSteps,
-      [.removeLocal("1234"), .recordTakeOver, .publish])
+      try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(600)))
+    return (try delivery(receiver.receive(userInfo: userInfo(vector))), key)
+  }
 
-    // A reminder that already alerted: its copy goes, nothing is recorded.
+  func testAPushTakesAReminderOverInOneStepEndingWithTheHandOver() throws {
+    let (push, key) = try takingOver()
+    var did: [String] = []
+    let taken = { self.ledger.entries()[key]?.pushDelivered == true ? "recorded" : "not recorded" }
+    XCTAssertEqual(
+      receiver.publication(
+        push, removeLocal: { did.append("remove \($0), \(taken())") }, take: { { did.append("show") } }),
+      .handedOver)
+    XCTAssertEqual(did, ["remove 1234, recorded", "show"])
+    // The app's next sync leaves that start to the push.
+    XCTAssertFalse(
+      try ledger.claimReminder(key, localNotificationId: "5", alertsAt: Date().addingTimeInterval(600)))
+  }
+
+  func testAPushOnlyListedInPlaceOfAnAlertedReminderRemovesItsCopy() throws {
+    let vector = try TestVectors.cp1Case("owui_calendar")
+    try subscribe(vector)
     XCTAssertTrue(
-      try ledger.claimReminder(key, localNotificationId: "77", alertsAt: Date().addingTimeInterval(-60)))
+      try ledger.claimReminder(
+        vector.app_dedup_key, localNotificationId: "77", alertsAt: Date().addingTimeInterval(-60)))
+    let push = try delivery(receiver.receive(userInfo: userInfo(vector)))
+    var did: [String] = []
     XCTAssertEqual(
-      try delivery(receiver.receive(userInfo: userInfo(vector))).publishSteps,
-      [.removeLocal("77"), .publish])
+      receiver.publication(push, removeLocal: { did.append($0) }, take: { { did.append("show") } }), .handedOver)
+    XCTAssertEqual(did, ["77", "show"])
+  }
 
-    // Nothing of the app's: only handed over.
-    let reply = try TestVectors.cp1Case("owui_reply")
-    try subscribe(reply)
-    XCTAssertEqual(try delivery(receiver.receive(userInfo: userInfo(reply))).publishSteps, [.publish])
+  // Refused after it was read, for whatever reason: the reminder is neither
+  // removed nor recorded as taken over, so it alerts, and a sync keeps it.
+  func testAPushThatIsNotShownLeavesTheReminderToAlert() throws {
+    let sid = try TestVectors.cp1Case("owui_calendar").sid
+    let refusals: [(PushPublication, () throws -> Void)] = [
+      (.subscriptionRemoved, { try self.ledger.removeSubscription(sid: sid, from: self.keys) }),
+      (.unconfirmed, { self.storage.failsReads = true }),
+    ]
+    for (expected, refuse) in refusals {
+      try setUpWithError()
+      let (push, key) = try takingOver()
+      let before = ledger.entries()
+      try refuse()
+      var did: [String] = []
+      XCTAssertEqual(
+        receiver.publication(push, removeLocal: { did.append($0) }, take: { { did.append("show") } }), expected)
+
+      let expiry = PushExpiryContent("generic")
+      expiry.set("decrypted", from: push, withdrawn: "nothing")
+      expiry.handOver(through: receiver, removeLocal: { did.append($0) }, take: { { did.append($0) } })
+      XCTAssertEqual(did, ["nothing"])
+      XCTAssertEqual(ledger.entries(), before)
+      XCTAssertTrue(
+        try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: Date().addingTimeInterval(600)))
+    }
+  }
+
+  // Time ran out while the push waited for the lock, and iOS got the
+  // withdrawn content: the push, getting the lock after all, shows nothing
+  // and so takes nothing.
+  func testAPushIOSAlreadyHasContentForLeavesTheReminderToAlert() throws {
+    let (push, key) = try takingOver()
+    let before = ledger.entries()
+    var did: [String] = []
+    XCTAssertEqual(
+      receiver.publication(push, removeLocal: { did.append($0) }, take: { nil }), .alreadyHandedOver)
+    XCTAssertEqual(did, [])
+    XCTAssertEqual(ledger.entries(), before)
+    XCTAssertEqual(ledger.entries()[key]?.localNotificationId, "1234")
+  }
+
+  func testAPushHandedOverAsTimeRunsOutTakesTheReminderOverToo() throws {
+    let (push, key) = try takingOver()
+    let expiry = PushExpiryContent("generic")
+    expiry.set("decrypted", from: push, withdrawn: "nothing")
+    var did: [String] = []
+    expiry.handOver(through: receiver, removeLocal: { did.append($0) }, take: { { did.append($0) } })
+    XCTAssertEqual(did, ["1234", "decrypted"])
+    XCTAssertEqual(ledger.entries()[key]?.pushDelivered, true)
   }
 
   func testACalendarPushInTheLastSecondsBeforeItsReminderLeavesItTheAlert() throws {
@@ -307,7 +390,7 @@ final class PushReceiverTests: XCTestCase {
     XCTAssertTrue(try ledger.claimReminder(key, localNotificationId: "1234", alertsAt: now.addingTimeInterval(2)))
 
     let shown = try delivery(receiver.receive(userInfo: userInfo(vector)))
-    receiver.recordTakeOver(shown)
+    XCTAssertTrue(receiver.publish(shown) {})
     // Listed quietly; the pending reminder stays, and so does its claim.
     XCTAssertNil(shown.replacesLocalNotificationId)
     XCTAssertTrue(shown.presentation.quiet)

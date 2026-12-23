@@ -30,10 +30,8 @@ extension on PushCoordinator {
     if (_record(scope).optedOut || _runner(scope).removal != null) {
       return false;
     }
-    if (_isOn(scope)) return true;
-    final status = _status(scope);
-    return (status == PushStatus.settingUp || status == PushStatus.verifying) &&
-        (_setUps[scope]?.allows ?? false);
+    // Not the status: an install that fails beside a setup reports its own.
+    return _isOn(scope) || (_setUps[scope]?.allows ?? false);
   }
 
   /// A setup of [target] begins. While it runs, a turn's reply doesn't count
@@ -386,4 +384,13 @@ extension PushCoordinatorPluginVersions on PushCoordinator {
       }
     }
   }
+}
+
+/// A Hermes job's delivery targets could not be read, so "Notify me" is
+/// not changed for it: writing them back would drop the unread ones.
+final class HermesJobDeliveryUnknown implements Exception {
+  const HermesJobDeliveryUnknown();
+
+  @override
+  String toString() => 'HermesJobDeliveryUnknown';
 }

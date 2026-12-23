@@ -1965,6 +1965,10 @@ abstract final class ConduitMethods {
   /// Finishes single sign-on with the cookies the window captured.
   static const String librechatCompleteSso = 'librechat.completeSso';
 
+  /// Changes whether a saved account's server is reached through inbuilt
+  /// Tailscale, once it has answered that way.
+  static const String librechatSetRouting = 'librechat.setRouting';
+
   /// The tools the composer may offer a LibreChat turn.
   static const String librechatComposer = 'librechat.composer';
 
