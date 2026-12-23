@@ -64,6 +64,9 @@ class _MockSocketService implements SocketService {
   final List<_CapturedChannel> channel = <_CapturedChannel>[];
   final _reconnect = StreamController<void>.broadcast();
 
+  @override
+  void Function()? roomsJoinedHandler;
+
   void emitReconnect() => _reconnect.add(null);
   void disposeController() => _reconnect.close();
 
@@ -138,7 +141,7 @@ class _FakeChannelsList extends ChannelsList {
   Future<List<Channel>> build() async => initial;
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool quiet = false}) async {
     refreshCalls += 1;
   }
 }
@@ -752,6 +755,14 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     check(channels.refreshCalls).equals(before + 1);
+
+    // Once the connection is in its rooms, again, to tell what was read; with
+    // no channel shown there is nothing to tell.
+    socket.roomsJoinedHandler!();
+    check(channels.refreshCalls).equals(before + 1);
+    container.read(newestShownInChannelsProvider)['chan-1'] = 1;
+    socket.roomsJoinedHandler!();
+    check(channels.refreshCalls).equals(before + 2);
   });
 
   test('reconnect also reloads cached channel messages', () async {

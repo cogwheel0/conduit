@@ -1,6 +1,7 @@
 import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/views/openwebui_web_sign_in_page.dart';
 import 'package:conduit/features/auth/views/proxy_auth_result.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
@@ -183,4 +184,31 @@ void main() {
     check(rig.windowCookiesFor).deepEquals({'away.example'});
     check(rig.webViewsBuilt).isGreaterThan(0);
   });
+
+  for (final owed in [true, false]) {
+    testWidgets('${owed ? 'what an earlier sign-in left' : 'its own store'} '
+        'cannot be cleared: it says ${owed ? 'so' : 'the sign-in did not '
+        'finish'}, asks nothing of the server, and Retry goes on once it '
+        'can', (tester) async {
+      final (rig, opened) = await open(
+        tester,
+        given: (rig) {
+          rig.storeStays = true;
+          if (owed) rig.oweClear();
+        },
+      );
+      await wait(tester);
+      final l10n = AppLocalizations.of(tester.element(find.text('Retry')))!;
+      expect(
+        find.text(owed ? l10n.earlierSignInNotCleared : l10n.webSignInNotFinished),
+        findsOneWidget,
+      );
+      check(rig.clientCookies).isEmpty();
+
+      rig.storeStays = false;
+      await tester.tap(find.text('Retry'));
+      await wait(tester);
+      check(opened).length.equals(1);
+    });
+  }
 }

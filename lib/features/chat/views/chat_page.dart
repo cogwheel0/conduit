@@ -1948,7 +1948,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       } catch (_) {
         failed = true;
       }
-      if (!mounted || !chatSendOwnerIsCurrent(ref, owner)) return false;
+      if (!mounted ||
+          !chatSendOwnerIsCurrent(ref, owner) ||
+          contextAttachments == null && !chatSendTrayIsCurrent(ref, owner)) {
+        return false;
+      }
       // A model picked while that waited is the user's choice; the fallback
       // only stands in for none.
       selectedModel = ref.read(selectedModelProvider) ?? fallback;
@@ -2061,6 +2065,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           uploadedFileIds.isNotEmpty ? uploadedFileIds : null,
           toolIds: toolIds.isNotEmpty ? toolIds : null,
           contextAttachments: contextAttachments,
+          askedBy: owner,
           backendPrepared: true,
           attachmentStates: sentFiles?.attachments,
           onAssistantPlaceholderCreated: (handle) {
@@ -2910,7 +2915,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
       final message = error is VoiceCallStartException
-          ? voiceModeErrorText(l10n, kind: error.kind, message: error.message)!
+          ? voiceCallStartErrorText(l10n, error)
           : error is StateError
           ? error.message.toString()
           : l10n.errorMessage;

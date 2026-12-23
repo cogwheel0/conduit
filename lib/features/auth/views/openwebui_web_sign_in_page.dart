@@ -172,12 +172,13 @@ class _OpenWebUiWebSignInPageState
       _finishing = false;
     });
     // A fresh store: the sign-in is always the user's own, now.
-    final ready =
-        isWebViewSupported &&
-        await WebViewCookieHelper.ensurePendingLogoutDataCleared() &&
-        await _wipeStore();
+    if (!isWebViewSupported) return _fail(null);
+    final cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared();
     if (!mounted || attempt != _attempt) return;
-    if (!ready) return _fail(null);
+    if (!cleared) return _fail(OpenWebUiWebSignInFailure.signOutUnfinished);
+    final wiped = await _wipeStore();
+    if (!mounted || attempt != _attempt) return;
+    if (!wiped) return _fail(null);
     // The request begun and not yet shown: ended on every way out but one,
     // the web view showing it ([_started] then ends it when left).
     String? begun;
@@ -290,6 +291,8 @@ class _OpenWebUiWebSignInPageState
         OpenWebUiWebSignInFailure.disabled => l10n.openWebUiAppSessionsDisabled,
         // Left without a session, or on a page that was no sign-in at all.
         OpenWebUiWebSignInFailure.proxySignInRequired => l10n.proxyAuthFailed,
+        OpenWebUiWebSignInFailure.signOutUnfinished =>
+          l10n.earlierSignInNotCleared,
         _ => l10n.webSignInNotFinished,
       };
     });
