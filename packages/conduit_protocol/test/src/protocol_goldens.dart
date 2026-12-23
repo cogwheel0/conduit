@@ -5842,8 +5842,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'libreChatProbe': r'''
 {
-  "url": "chat.example.org",
-  "tailscaleRouting": "never"
+  "url": "x.org",
+  "tailscaleRouting": "auto"
 }''',
 
   'libreChatProbeResult': r'''

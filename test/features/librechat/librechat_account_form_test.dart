@@ -147,7 +147,8 @@ void main() {
     TailscaleServerRoutingSelector selector() => tester.widget(
       find.byKey(const Key('librechat-tailscale-routing')),
     );
-    await pumpForm(tester);
+    final storage = InMemorySecureKeyValueStore();
+    await pumpForm(tester, storage: storage);
     // Behind Advanced Settings, as for Open WebUI.
     check(find.byType(TailscaleServerRoutingSelector).evaluate()).isEmpty();
     final l10n = lookupAppLocalizations(const Locale('en'));
@@ -160,8 +161,12 @@ void main() {
     check(await signIn('dev@example.com', 'devpassword'))
         .equals(ServerTailscaleRouting.never);
 
-    // Another account, with nothing chosen: the server's own setting.
-    await tapKey(tester, 'librechat-change-server');
+    // Another account, with nothing chosen: the server's own setting, shown
+    // as its address is typed.
+    await tester.pumpWidget(const SizedBox());
+    final container = await pumpForm(tester, storage: storage);
+    await container.read(libreChatRegistryProvider.future);
+    await type(tester, 'librechat-server-field', 'chat.example.com');
     await tester.pumpAndSettle();
     check(selector().value).equals(ServerTailscaleRouting.never);
     check(await signIn('ops@example.com', 'opspassword'))

@@ -2762,10 +2762,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
       LibreChatSsoProviderDto(kind: 'github'),
     ],
   ),
-  'libreChatProbe': const LibreChatProbe(
-    url: 'chat.example.org',
-    tailscaleRouting: 'never',
-  ),
+  'libreChatProbe': const LibreChatProbe(url: 'x.org', tailscaleRouting: 'auto'),
   'libreChatProbeResult': const LibreChatProbeResult(
     outcome: LibreChatProbeOutcome.found,
     server: LibreChatServerDto(
