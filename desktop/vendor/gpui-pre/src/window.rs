@@ -5929,8 +5929,21 @@ impl Window {
         if self.last_input_modality != old_modality {
             self.refresh();
         }
-        // Conduit patch: a modifier held for a click or the wheel is not a tap.
-        if matches!(event, PlatformInput::MouseDown(_) | PlatformInput::Scroll(_)) {
+        // Conduit patch: a modifier held for a click, a drag (begun before it
+        // too), the wheel or a touch is not a tap.
+        if matches!(
+            &event,
+            PlatformInput::MouseDown(_)
+                | PlatformInput::MouseUp(_)
+                | PlatformInput::MouseMove(MouseMoveEvent {
+                    pressed_button: Some(_),
+                    ..
+                })
+                | PlatformInput::FileDrop(_)
+                | PlatformInput::Scroll(_)
+                | PlatformInput::Pinch(_)
+                | PlatformInput::Touch(_)
+        ) {
             self.pending_modifier.saw_other_input = true;
         }
 

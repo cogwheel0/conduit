@@ -503,7 +503,7 @@ fn switching_windows_with_alt_tab_leaves_the_menu_shut(cx: &mut TestAppContext) 
     assert!(opened.is_empty(), "opened ☰: {opened:?}");
 }
 
-/// Alt held for a click or a turn of the wheel is not a tap.
+/// Alt held for a click, a turn of the wheel or part of a drag is not a tap.
 #[gpui_kit::test]
 fn alt_with_the_mouse_leaves_the_menu_shut(cx: &mut TestAppContext) {
     let (host, _, vcx) = open_host(ChromeStyle::Windows, Menu::Rows, true, cx);
@@ -522,6 +522,22 @@ fn alt_with_the_mouse_leaves_the_menu_shut(cx: &mut TestAppContext) {
     vcx.simulate_modifiers_change(Modifiers::none());
     draw(vcx);
     assert!(!is_open(&host, vcx), "Alt and the wheel opened ☰");
+    // A drag begun before Alt: dropped with Alt held, or going on after it.
+    let left = gpui_kit::MouseButton::Left;
+    for dropped_first in [true, false] {
+        vcx.simulate_mouse_down(at, left, Modifiers::none());
+        vcx.simulate_modifiers_change(Modifiers::alt());
+        if dropped_first {
+            vcx.simulate_mouse_up(at, left, Modifiers::alt());
+            vcx.simulate_modifiers_change(Modifiers::none());
+        } else {
+            vcx.simulate_mouse_move(point(px(220.), px(200.)), left, Modifiers::alt());
+            vcx.simulate_modifiers_change(Modifiers::none());
+            vcx.simulate_mouse_up(at, left, Modifiers::none());
+        }
+        draw(vcx);
+        assert!(!is_open(&host, vcx), "a drag opened ☰ ({dropped_first})");
+    }
     vcx.simulate_modifiers_change(Modifiers::alt());
     vcx.simulate_modifiers_change(Modifiers::none());
     draw(vcx);

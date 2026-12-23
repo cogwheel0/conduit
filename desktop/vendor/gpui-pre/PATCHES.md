@@ -171,8 +171,8 @@ copied. It is excluded from the workspace, so fmt, clippy and tests skip it.
 
 14. `src/window.rs`, a modifier tapped on its own (`pending_modifier`):
     a change of the window's active state, a modifier that went down while
-    the window was not active, a mouse press and the wheel each mean it was
-    not a tap, as a key already did.
+    the window was not active, a mouse press or release, a drag, the wheel
+    and a touch each mean it was not a tap, as a key already did.
 
     Windows keeps Alt+Tab's Tab to itself, so the window hears of Alt
     alone, and `WM_ACTIVATE` reports a held Alt as newly down before the
