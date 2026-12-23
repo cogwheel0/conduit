@@ -220,9 +220,10 @@ and say which entries applied:
   native function 'sqlite3_initialize'"). `dart tool/<name>.dart`, without
   `run`, is safe, except for the four that start tests or code generation
   themselves: `check_changed.dart`, `run_test_shards.dart`,
-  `sync_codegen.dart` and `setup_worktree.dart`. Without `run` nothing is
-  resolved first, so in a checkout that is not set up only
-  `setup_worktree.dart` works.
+  `sync_codegen.dart` and `setup_worktree.dart`. Let those finish before you
+  start a test, too. Without `run` nothing is resolved first, so a checkout
+  that is not set up needs `setup_worktree.dart` before any tool that uses a
+  package.
 - **Do not run the whole suite** (`dart tool/run_test_shards.dart`, or a
   bare `flutter test`) unless the maintainer asks, or the change is broad: a
   dependency bump, shared test setup, or `test/flutter_test_config.dart`. CI
