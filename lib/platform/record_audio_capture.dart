@@ -24,11 +24,7 @@ class RecordAudioCapture implements AudioCapturePort {
   @override
   Future<bool> hasPermission() async {
     final granted = await _recorder.hasPermission();
-    if (granted) {
-      noteMicrophoneGranted();
-    } else {
-      await noteMicrophoneRefused(android: Platform.isAndroid);
-    }
+    await noteMicrophoneAnswer(granted: granted, android: Platform.isAndroid);
     return granted;
   }
 

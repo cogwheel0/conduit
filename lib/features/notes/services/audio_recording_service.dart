@@ -60,15 +60,14 @@ class RecordNoteAudioRecorder implements NoteAudioRecorder {
   @override
   String get fileExtension => 'm4a';
 
-  /// A refusal is noted, for the overlay to say what can undo it.
+  /// The answer is noted, for the overlay to say what can undo a refusal.
   @override
   Future<bool> hasPermission() async {
     final granted = await _recorder.hasPermission();
-    if (!granted) {
-      await noteMicrophoneRefused(
-        android: defaultTargetPlatform == TargetPlatform.android,
-      );
-    }
+    await noteMicrophoneAnswer(
+      granted: granted,
+      android: defaultTargetPlatform == TargetPlatform.android,
+    );
     return granted;
   }
 

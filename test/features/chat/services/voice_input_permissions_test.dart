@@ -110,7 +110,7 @@ void main() {
         'said', () async {
       microphone(status: PermissionStatus.denied);
       rationale(false);
-      await noteMicrophoneRefused(android: true);
+      await noteMicrophoneAnswer(granted: false, android: true);
       check(await readVoiceInputRefusal(deviceRecognizer: false))
           .equals(VoiceInputRefusal.microphone);
     });
@@ -151,7 +151,7 @@ void main() {
         'asked yet and then granted, it is not', () async {
       microphone(status: PermissionStatus.denied);
       rationale(true);
-      await noteMicrophoneRefused(android: true);
+      await noteMicrophoneAnswer(granted: false, android: true);
       check(await readVoiceInputRefusal(deviceRecognizer: false))
           .equals(VoiceInputRefusal.microphoneThisTime);
 
