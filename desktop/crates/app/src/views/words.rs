@@ -149,6 +149,25 @@ pub fn sign_in_rpc_error(error: &RpcError, l10n: &L10n) -> String {
     sign_in_error(error.code.as_str(), l10n)
 }
 
+/// Why the session of an [`AuthSnapshot`] is kept and not used, from its code
+/// and arguments: its server is set to Always, or another account's sign-out
+/// is unfinished.
+///
+/// [`AuthSnapshot`]: conduit_daemon::protocol::AuthSnapshot
+pub fn session_refused(
+    code: Option<&str>,
+    args: &BTreeMap<String, String>,
+    l10n: &L10n,
+) -> Option<String> {
+    if args
+        .get("reason")
+        .is_some_and(|it| it == "signOutUnfinished")
+    {
+        return Some(l10n.earlier_sign_in_not_cleared());
+    }
+    tailscale_always_coded(code, args, l10n)
+}
+
 /// What is said when an earlier sign-out is unfinished on this computer and
 /// what it left can't be cleared; none for any other error.
 fn sign_out_unfinished(error: &RpcError, l10n: &L10n) -> Option<String> {

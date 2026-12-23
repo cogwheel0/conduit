@@ -109,6 +109,12 @@ const String openWebUiAppSessionsDisabledMessage =
 /// older than its few minutes allow.
 const String openWebUiSignInTooOldMessage = 'openWebUiSignInTooOld';
 
+/// The message of an account that keeps its session but is not restored while
+/// another account's sign-out is unfinished on this device. Read as
+/// [SignInFailure.signOutUnfinished]; a sign-in that fails for the same reason
+/// never has it.
+const String accountHeldMessage = 'accountHeld: signOutUnfinished';
+
 /// The message the manager gives a sign-in Open WebUI refused because an
 /// administrator archived the account.
 const String openWebUiAccountArchivedMessage = 'accountArchived';

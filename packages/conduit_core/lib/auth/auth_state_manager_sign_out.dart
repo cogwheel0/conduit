@@ -58,6 +58,99 @@ final class _EndingSession {
 }
 
 extension _SignOut on AuthStateManager {
+  /// Finishes the sign-out a refresh or a start finds unfinished. True once
+  /// nothing is owed: the account in use is restored as usual. Otherwise none
+  /// is, and the state says why.
+  Future<bool> _recoverUnfinishedSignOut(int attemptRevision) async {
+    final fence = _ref.read(incompleteLogoutFenceProvider.notifier);
+    _updateApiServiceToken(null);
+    _setIncompleteLogoutFenceInMemory(true);
+    try {
+      // Read again under the lock a sign-out holds while the marker is set:
+      // one that cleared it meanwhile finished, and nothing is cleared.
+      final cleared = await _ref
+          .read(optimizedStorageServiceProvider)
+          .clearAuthDataIf(
+            canClear: () =>
+                fence.desiredSuppressed ||
+                AuthStateManager._incompleteSignOutMarkerStored(),
+            only: () => fence.accounts,
+          );
+      if (_authAttemptSuperseded(attemptRevision)) return false;
+      if (!cleared) {
+        _setIncompleteLogoutFenceInMemory(false);
+        return true;
+      }
+      final purged = await _ref.read(cookieJarProvider).completePendingClear();
+      if (_authAttemptSuperseded(attemptRevision)) return false;
+      // The device's storage may never answer: the start must still end. Done
+      // late, the write is still true, and the next refresh goes on from it.
+      if (purged) {
+        await _releaseFinishedSignOut(fence).timeout(_signOutFinishLimit);
+      }
+    } catch (error) {
+      _logAuthenticationFailure('incomplete-logout-recovery-failed', error);
+    }
+    if (_authAttemptSuperseded(attemptRevision)) return false;
+    _invalidateServerProviders();
+    if (!signOutUnfinished) return true;
+    await _showSignOutUnfinished();
+    return false;
+  }
+
+  /// Takes the marker away once nothing is owed.
+  Future<void> _releaseFinishedSignOut(IncompleteLogoutFence fence) async {
+    final accounts = fence.accounts;
+    final clearing = fence.persist(false, publishState: false);
+    final request = fence.requestGeneration;
+    try {
+      await clearing;
+    } catch (_) {
+      // A refused write may have dropped the marker from memory: set again.
+      if (fence.ownsRequest(request)) {
+        await fence.persist(true, accounts: accounts);
+      }
+      rethrow;
+    }
+    if (!_ref.mounted || fence.desiredSuppressed) return;
+    _setIncompleteLogoutFenceInMemory(false);
+    if (_current.status == AuthStatus.unauthenticated) {
+      _update((current) => current.copyWith(clearError: true));
+    }
+  }
+
+  /// Says that nobody is signed in because a sign-out is unfinished. The
+  /// account in use, when it is another one and still has its session, is
+  /// held, not signed out: an error to retry, never a sign-in to fill in.
+  Future<void> _showSignOutUnfinished() async {
+    final attemptRevision = _authAttemptRevision;
+    final accounts = _ref
+        .read(incompleteLogoutFenceProvider.notifier)
+        .accounts;
+    final inUse = PreferencesStore.getString(PreferenceKeys.activeServerId);
+    var held = false;
+    if (accounts != null && inUse != null && !accounts.contains(inUse)) {
+      try {
+        final saved = await _ref
+            .read(optimizedStorageServiceProvider)
+            .savedSessionFor(inUse);
+        held = saved.token?.isNotEmpty ?? false;
+      } catch (error) {
+        _logAuthenticationFailure('held-session-read-failed', error);
+      }
+    }
+    if (_authAttemptSuperseded(attemptRevision)) return;
+    _set(
+      AuthState(
+        status: held ? AuthStatus.error : AuthStatus.unauthenticated,
+        isLoading: false,
+        error: held
+            ? accountHeldMessage
+            : OpenWebUiWebSignInFailure.signOutUnfinished.name,
+      ),
+    );
+  }
+
   /// Signs [accountId]'s session out: off this device first, then at its
   /// server.
   ///
@@ -183,15 +276,20 @@ extension _SignOut on AuthStateManager {
               attemptRevision,
               remotelyRevokedToken: ending.newest,
             ),
-        markIncomplete: () => fence.persist(true, publishState: false),
+        markIncomplete: (accounts) => fence.persist(
+          true,
+          publishState: false,
+          accounts: accounts,
+        ),
         retireMarker: () => fence.persist(false, publishState: false),
         markerFound: AuthStateManager._incompleteSignOutMarkerStored,
+        unfinishedAccounts: () => fence.accounts,
         webViewPurge: webViewDataClear,
       );
     } catch (error) {
       // Storage could not say what it cleared. Fail safe, as a sign-out
       // always has: the marker kept, so a refresh or the next start clears
-      // every saved sign-in rather than restoring this one.
+      // what is left rather than restoring this one.
       cleared = (
         inUse: true,
         token: null,
@@ -199,7 +297,11 @@ extension _SignOut on AuthStateManager {
         othersWiped: const [],
       );
       try {
-        await fence.persist(true, publishState: false);
+        await fence.persist(
+          true,
+          publishState: false,
+          accounts: fence.accounts,
+        );
       } catch (persistError) {
         _logAuthenticationFailure('logout-fence-persist-failed', persistError);
       }
@@ -285,9 +387,14 @@ extension _SignOut on AuthStateManager {
           token: ending.newest,
           newerSessionCommitted: () => false,
           byIdIfNotFound: false,
-          markIncomplete: () => fence.persist(true, publishState: false),
+          markIncomplete: (accounts) => fence.persist(
+          true,
+          publishState: false,
+          accounts: accounts,
+        ),
           retireMarker: () => fence.persist(false, publishState: false),
           markerFound: AuthStateManager._incompleteSignOutMarkerStored,
+        unfinishedAccounts: () => fence.accounts,
         );
         ending.observe(again.token);
         othersWiped.addAll(again.othersWiped);
@@ -295,7 +402,11 @@ extension _SignOut on AuthStateManager {
       } catch (error) {
         revokedCopyError = error;
         try {
-          await fence.persist(true, publishState: false);
+          await fence.persist(
+          true,
+          publishState: false,
+          accounts: fence.accounts,
+        );
         } catch (_) {}
       }
       if (revokedCopyError != null) {
@@ -341,8 +452,9 @@ extension _SignOut on AuthStateManager {
       // client is still dealt with below.
       _publishTokenlessLogout(
         durableAuthDataCleared: false,
-        error: 'Sign out did not finish. Please try again.',
+        error: OpenWebUiWebSignInFailure.signOutUnfinished.name,
       );
+      await _showSignOutUnfinished();
     } else if (!superseded && !cleared.inUse) {
       // Another account was in use by then (a switch already under way when
       // the sign-out began): show it as storage holds it.

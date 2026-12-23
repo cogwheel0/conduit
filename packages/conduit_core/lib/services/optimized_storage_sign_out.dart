@@ -79,9 +79,10 @@ extension _SignOutSession on OptimizedStorageService {
     required String? accountId,
     required String? token,
     required bool Function() newerSessionCommitted,
-    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function(Set<String>? accounts) markIncomplete,
     required Future<bool> Function() retireMarker,
     bool Function()? markerFound,
+    Set<String>? Function()? unfinishedAccounts,
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
@@ -167,12 +168,15 @@ extension _SignOutSession on OptimizedStorageService {
       await handOn([kept]);
     }
 
-    // Every saved sign-in cleared, the sessions it deletes read first: the
-    // device keeps no way to end them after this. All but [ending], which
-    // this sign-out ends itself. Its account is the one in use when none is
-    // named.
+    // What is left of [of]'s sign-ins cleared, or every saved one, the
+    // sessions it deletes read first: the device keeps no way to end them
+    // after this. All but [ending], which this sign-out ends itself. Its
+    // account is the one in use when none is named.
     var collected = false;
-    Future<void> wipe({required String? ending}) async {
+    Future<void> wipe(Set<String>? of, {required String? ending}) async {
+      final only = of != null && await _liveSlotsOwnerUnlocked(of) != null
+          ? of
+          : null;
       if (!collected) {
         collected = true;
         final more = await _appSessionsBesidesUnlocked(
@@ -181,9 +185,11 @@ extension _SignOutSession on OptimizedStorageService {
           signedOut: accountId,
           alsoHeld: inUseVaulted,
         );
-        await handOn(more);
+        await handOn(
+          more.where((it) => only == null || only.contains(it.config.id)),
+        );
       }
-      await _clearAuthDataUnlocked(dropped);
+      await _clearSignedOutUnlocked(only, dropped);
     }
 
     final SignOutSessionResult result;
@@ -198,15 +204,18 @@ extension _SignOutSession on OptimizedStorageService {
           return false;
         }
 
-        // A sign-out that cannot finish ends as one always has: every saved
-        // sign-in cleared, the marker kept.
+        // The accounts holding the session; null while they cannot be told.
+        Set<String>? holders;
+
+        // A sign-out that cannot finish keeps the marker, and clears what is
+        // left of the accounts it names, or every saved sign-in without any.
         Future<SignOutSessionResult> failSafe(
           Object error, {
           String? ended,
         }) async {
           final bearer = ended ?? token;
           try {
-            await wipe(ending: bearer);
+            await wipe(holders, ending: bearer);
           } catch (_) {
             // The marker leaves it to the crash recovery.
           }
@@ -244,7 +253,7 @@ extension _SignOutSession on OptimizedStorageService {
             // preferences held in memory: set it again before the wipe, so
             // what the wipe cannot delete is still recovered at the next
             // start.
-            await twice(markIncomplete);
+            await twice(() => markIncomplete(holders));
             return failSafe(
               StateError('The incomplete sign-out marker was not cleared.'),
               ended: ended,
@@ -298,29 +307,6 @@ extension _SignOutSession on OptimizedStorageService {
           return accountId == null || accountId == inUse ? live : null;
         }
 
-        final unfinishedBefore = markerFound?.call() ?? false;
-        if (!await twice(markIncomplete)) {
-          return failSafe(
-            StateError('The incomplete sign-out marker was not written.'),
-            ended: await newestHeld(),
-          );
-        }
-
-        if (unfinishedBefore) {
-          final ended = await newestHeld();
-          try {
-            await wipe(ending: ended);
-          } catch (error) {
-            return (
-              inUse: true,
-              token: ended,
-              error: error,
-              othersWiped: othersWiped,
-            );
-          }
-          return finish(inUse: true, ended: ended);
-        }
-
         List<ServerConfig>? configs;
         OpenWebUiRegistry? registry;
         String? liveToken;
@@ -344,6 +330,57 @@ extension _SignOutSession on OptimizedStorageService {
         final server =
             serverId ??
             (accountId == null ? null : registry?.account(accountId)?.serverId);
+        if (configs != null && registry != null && liveRead) {
+          holders = await _sessionHoldersUnlocked(
+            accountId: accountId,
+            token: token,
+            server: server,
+            configs: configs,
+            registry: registry,
+            liveToken: liveToken,
+          );
+        }
+
+        final unfinishedBefore = markerFound?.call() ?? false;
+        // One before it that names nobody stands for every account.
+        if (unfinishedBefore && unfinishedAccounts?.call() == null) {
+          holders = null;
+        }
+        if (!await twice(() => markIncomplete(holders))) {
+          return failSafe(
+            StateError('The incomplete sign-out marker was not written.'),
+            ended: await newestHeld(),
+          );
+        }
+
+        if (unfinishedBefore) {
+          final ended = await newestHeld();
+          final owed = unfinishedAccounts?.call();
+          holders = owed;
+          try {
+            await wipe(owed, ending: ended);
+          } catch (error) {
+            return (
+              inUse: true,
+              token: ended,
+              error: error,
+              othersWiped: othersWiped,
+            );
+          }
+          return finish(
+            inUse:
+                owed == null ||
+                owed.contains(
+                  _effectiveActiveServerId(
+                    configs: configs ?? const [],
+                    rawActiveServerId: _rawStoredActiveServerId(
+                      bypassReadSuppression: true,
+                    ),
+                  ),
+                ),
+            ended: ended,
+          );
+        }
 
         if (accountId == null && !hasToken && liveRead) {
           // No account named and no token (no client, and no active id kept

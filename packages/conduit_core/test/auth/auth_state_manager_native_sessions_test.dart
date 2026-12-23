@@ -16,6 +16,7 @@ import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -470,6 +471,12 @@ void main() {
       });
     }
 
+    // Cleared with every account's: one before it, unfinished, names nobody.
+    Future<void> unfinishedOfNobodyNamed() async {
+      await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+      device.webView.purgeSucceeds = false;
+    }
+
     test('a sign-out that cannot finish clears every saved sign-in, and asks '
         'each other account\'s server to end the session it deleted, with '
         'what that account\'s requests carry', () async {
@@ -495,7 +502,7 @@ void main() {
       check(await process.auth.switchToAccount(account.id)).isTrue();
       await process.settled();
 
-      device.webView.purgeSucceeds = false;
+      await unfinishedOfNobodyNamed();
       await process.auth.logout();
       await pumpEventQueue();
 
@@ -533,7 +540,7 @@ void main() {
       await device.secure.write(key: 'auth_token_server_v1:b', value: tokenB);
       await device.secure.write(key: 'auth_token_server_v1:c', value: tokenC);
 
-      device.webView.purgeSucceeds = false;
+      await unfinishedOfNobodyNamed();
       await process.auth.logout();
       await pumpEventQueue();
 
@@ -581,7 +588,7 @@ void main() {
         );
         check(await process.auth.switchToAccount(account.id)).isTrue();
         await process.settled();
-        device.webView.purgeSucceeds = false;
+        await unfinishedOfNobodyNamed();
       });
 
       Future<bool> tokenSignIn(ServerConfig to, String token) async {
@@ -689,7 +696,7 @@ void main() {
       // A's sign-out cannot finish. Where it reads B's token, the read
       // waits until B's rotation has been answered.
       final reading = device.secure.gate('auth_token_server_v1:b');
-      device.webView.purgeSucceeds = false;
+      await unfinishedOfNobodyNamed();
       final signingOut = process.auth.logout();
       await Future.any([reading.reached.future, pumpEventQueue(times: 100)]);
       server.holdRefresh!.complete();

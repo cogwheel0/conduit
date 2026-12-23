@@ -1028,19 +1028,27 @@ final class AuthService {
       _settingsCodes = null;
     }
     final pending = _settingsCodes;
+    // Its session is kept, held back by another account's sign-out.
+    final held =
+        state.status == AuthStatus.error &&
+        state.error == accountHeldMessage;
     return AuthSnapshot(
       phase: _mapPhase(state.status),
       isAuthenticated: signedIn,
       isLoading: state.isLoading,
       // Whether, never what. The token stays in the secure store; every
       // authenticated request is made by this process.
-      hasToken: state.hasValidToken,
+      hasToken: state.hasValidToken || held,
       user: state.user == null ? null : _mapUser(state.user!),
       errorCode: _errorCodeFor(state),
       errorArgs:
           switch (state) {
             AuthState(status: AuthStatus.error, :final error?) =>
-              _alwaysRefusalArgs(classifySignInFailure(error)),
+              held
+                  ? <String, String>{
+                      'reason': SignInFailure.signOutUnfinished.name,
+                    }
+                  : _alwaysRefusalArgs(classifySignInFailure(error)),
             AuthState(status: AuthStatus.credentialError, :final error?)
                 when classifySignInFailure(error) ==
                     SignInFailure.openWebUiAppSessionsDisabled =>
@@ -1052,7 +1060,7 @@ final class AuthService {
       twoStep: signedIn
           ? null
           : _currentTwoStep()?.dto ?? _codesStep(active?.id),
-      canRenewProxy: serverConfigHasProxyCookie(active),
+      canRenewProxy: !held && serverConfigHasProxyCookie(active),
       notice:
           pending != null &&
               pending.accountId == active?.id &&

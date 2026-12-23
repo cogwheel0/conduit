@@ -1040,74 +1040,15 @@ class AuthStateManager extends _$AuthStateManager {
 
       // A logout begins by durably fencing restoration before any remote or
       // local cleanup. If the prior process died mid-sign-out, never restore a
-      // surviving bearer or saved credential. Retry the token/config scrub and
-      // remain explicitly signed out if secure storage is still unavailable.
+      // surviving bearer or saved credential. Retry the token/config scrub, and
+      // restore no account while it still fails.
       final logoutFence = ref.read(incompleteLogoutFenceProvider.notifier);
       if (logoutFence.desiredSuppressed ||
           ref.read(incompleteLogoutFenceProvider) ||
           PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) ==
               true) {
         clearInheritedTransactionalOwnership();
-        _updateApiServiceToken(null);
-        _setIncompleteLogoutFenceInMemory(true);
-        final bool clearedAfterCrash;
-        try {
-          // Read again under the lock a sign-out holds while the marker is
-          // set: one that cleared it meanwhile finished, and this refresh
-          // restores as usual instead of clearing every saved sign-in.
-          clearedAfterCrash = await storage.clearAuthDataIf(
-            canClear: () =>
-                logoutFence.desiredSuppressed ||
-                PreferencesStore.getBool(
-                      PreferenceKeys.incompleteLogoutFence,
-                    ) ==
-                    true,
-          );
-        } catch (error) {
-          if (_authAttemptSuperseded(attemptRevision)) return;
-          _logAuthenticationFailure('incomplete-logout-recovery-failed', error);
-          _set(
-            const AuthState(
-              status: AuthStatus.unauthenticated,
-              isLoading: false,
-              error: 'Sign out did not finish. Please try again.',
-            ),
-          );
-          return;
-        }
-        if (_authAttemptSuperseded(attemptRevision)) return;
-        if (clearedAfterCrash) {
-          final webViewDataCleared = await ref
-              .read(cookieJarProvider)
-              .completePendingClear();
-          if (_authAttemptSuperseded(attemptRevision)) return;
-          if (!webViewDataCleared) {
-            _set(
-              const AuthState(
-                status: AuthStatus.unauthenticated,
-                isLoading: false,
-                error: 'Sign out did not finish. Please try again.',
-              ),
-            );
-            return;
-          }
-
-          const safeState = AuthState(
-            status: AuthStatus.unauthenticated,
-            isLoading: false,
-          );
-          clearInheritedTransactionalOwnership();
-          _set(safeState);
-          _updateApiServiceToken(null);
-          _clearIncompleteLogoutFenceAfterTokenlessCleanup();
-          ref.invalidate(serverConfigsProvider);
-          ref.invalidate(activeServerProvider);
-          ref.invalidate(apiServiceProvider);
-          return;
-        }
-        // A sign-out of this process cleared the marker while this waited:
-        // restore as usual.
-        _setIncompleteLogoutFenceInMemory(false);
+        if (!await _recoverUnfinishedSignOut(attemptRevision)) return;
       }
 
       // A confirmed missing token is the normal signed-out state and should
@@ -3604,6 +3545,11 @@ class AuthStateManager extends _$AuthStateManager {
 
   /// Perform silent auto-login with saved credentials
   Future<bool> silentLogin() async {
+    // Nobody is signed in beside an unfinished sign-out: that goes first.
+    if (signOutUnfinished) {
+      await refresh();
+      return _current.isAuthenticated;
+    }
     // Coalesce concurrent calls (e.g., UI + interceptor retry)
     if (_silentLoginFuture != null) {
       return await _silentLoginFuture!;
@@ -5434,7 +5380,7 @@ class AuthStateManager extends _$AuthStateManager {
           durableAuthDataCleared: completeLocalCleanup,
           error: terminalFailure == null && fullyFenced
               ? null
-              : 'Sign out did not finish. Please try again.',
+              : OpenWebUiWebSignInFailure.signOutUnfinished.name,
         );
       }
     }
@@ -5562,6 +5508,7 @@ class AuthStateManager extends _$AuthStateManager {
 
   void _clearIncompleteLogoutFenceAfterTokenlessCleanup() {
     final fence = ref.read(incompleteLogoutFenceProvider.notifier);
+    final accounts = fence.accounts;
 
     Future<void> restoreFailedClear(
       Object error,
@@ -5580,7 +5527,7 @@ class AuthStateManager extends _$AuthStateManager {
       }
       fence.setSuppressed(true);
       try {
-        await fence.persist(true);
+        await fence.persist(true, accounts: accounts);
       } catch (restoreError, restoreStack) {
         _logAuthenticationFailure(
           'logout-fence-clear-restore-failed',
@@ -5639,6 +5586,7 @@ class AuthStateManager extends _$AuthStateManager {
         fence.desiredSuppressed ||
         ref.read(incompleteLogoutFenceProvider) ||
         PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
+    final accounts = fence.accounts;
     int? fenceClearGeneration;
     if (fenceWasSet) {
       try {
@@ -5666,7 +5614,7 @@ class AuthStateManager extends _$AuthStateManager {
             ref.mounted && _authAttemptRevision != attemptRevision;
         if (!newerFenceRequest && !newerAuthAttempt) {
           try {
-            final restored = await fence.persist(true);
+            final restored = await fence.persist(true, accounts: accounts);
             if (!restored) {
               throw StateError(
                 'Incomplete logout fence could not be restored.',
@@ -5741,7 +5689,7 @@ class AuthStateManager extends _$AuthStateManager {
       if (fenceWasSet &&
           (!ref.mounted || _authAttemptRevision == attemptRevision)) {
         try {
-          final restored = await fence.persist(true);
+          final restored = await fence.persist(true, accounts: accounts);
           if (!restored) {
             throw StateError('Incomplete logout fence could not be restored.');
           }

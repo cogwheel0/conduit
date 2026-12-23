@@ -11,6 +11,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -318,12 +319,12 @@ void main() {
           .isTrue();
       check(process.current.isAuthenticated).isTrue();
       check(device.markerSet).isFalse();
-      // Nothing of the session before: neither its proxy cookie, sent or
-      // kept, nor another account's, which the clean-up clears too.
+      // Nothing of the session before: its proxy cookie is neither sent nor
+      // kept. Another account's stays its own.
       check(server.webSignInCookies).isNotEmpty();
       check(server.webSignInCookies)
           .every((it) => it.equals('proxy_session=second'));
-      check(await cookies()).deepEquals({'a': 'proxy_session=second', 'b': null});
+      check(await cookies()).deepEquals({'a': 'proxy_session=second', 'b': 'proxy_session=other'});
     }
 
     test('is finished by the next sign-in, which goes through the proxy',
@@ -336,8 +337,8 @@ void main() {
     test('takes with it whatever that sign-out could not delete: no old '
         'session or proxy cookie is sent, kept or come back to', () async {
       final process = await unfinished();
-      // What deletes that were refused leave: both accounts' proxy cookies,
-      // the old session's token and the other account's sign-in.
+      // What deletes that were refused leave, the old session's token among
+      // it, beside the other account's sign-in.
       await device.storage.saveServerConfigs([account, other]);
       await device.secure.write(key: 'auth_token_v2', value: tokenA);
       await device.secure.write(key: 'auth_token_server_v1:b', value: tokenB);
@@ -346,7 +347,8 @@ void main() {
       check(process.current.token).not((it) => it.equals(tokenA));
       check(await device.secure.read(key: 'auth_token_v2'))
           .equals(process.current.token);
-      check(await device.secure.read(key: 'auth_token_server_v1:b')).isNull();
+      check(await device.secure.read(key: 'auth_token_server_v1:b'))
+          .equals(tokenB);
     });
 
     test('that a restart could not finish either is finished by the next '
@@ -359,8 +361,8 @@ void main() {
       await signsIn(next);
     });
 
-    /// What deletes that were refused leave: both accounts' proxy cookies
-    /// and sign-ins, the old session's token included.
+    /// What deletes that were refused leave, the old session's token and its
+    /// proxy cookie included, beside the other account's sign-in.
     Future<void> leave() async {
       await device.storage.saveServerConfigs([account, other]);
       String password(String id, String username) => jsonEncode({
@@ -383,13 +385,14 @@ void main() {
         ..sent.clear();
     }
 
-    /// Nothing of either old account is stored, nor was its cookie sent.
+    /// Nothing of the old session is stored, nor was its cookie sent. The
+    /// other account keeps its sign-in, and sent nothing meanwhile.
     Future<void> nothingLeft() async {
       final stored = await device.secure.readAll();
       check(stored['auth_token_v2']).not((it) => it.equals(tokenA));
-      check(stored['auth_token_server_v1:b']).isNull();
-      check(stored['user_credentials_server_v1:b']).isNull();
-      check((await cookies())['b']).isNull();
+      check(stored['auth_token_server_v1:b']).equals(tokenB);
+      check(stored['user_credentials_server_v1:b']).isNotNull();
+      check((await cookies())['b']).equals('proxy_session=other');
       check(proxy.sent.map((it) => it.cookie).toSet())
         ..not((it) => it.contains(kept))
         ..not((it) => it.contains('proxy_session=other'));
@@ -406,6 +409,8 @@ void main() {
           'is no use after a new sign-in, nor after a restart', () async {
         final process = await unfinished();
         await leave();
+        // The mark names nobody, an older version's: every account is cleared.
+        await PreferencesStore.remove(PreferenceKeys.incompleteLogoutAccounts);
         server.users['b@example.test'] = (
           id: 'user-b',
           password: 'invented-password-a',
@@ -454,11 +459,7 @@ void main() {
       check(await process.auth.selectUnauthenticatedServerConfig(added))
           .isTrue();
       await pumpEventQueue();
-      final back = await process.auth.switchToAccount('b');
-      check(back).isFalse();
       await nothingLeft();
-      check(await process.auth.selectUnauthenticatedServerConfig(added))
-          .isTrue();
       await process.container.read(activeServerProvider.future);
       check(await process.auth.login(email, 'invented-password-a')).isTrue();
       check(server.signInCookies.last).equals('proxy_session=second');
@@ -489,9 +490,6 @@ void main() {
         final signedIn = await signIn(process.auth)
             .then<bool>((done) => done, onError: (Object _) => false);
         if (what == 'a password') check(signedIn).isTrue();
-        // Before the switch, which would recover it by itself.
-        await nothingLeft();
-        check(await process.auth.switchToAccount('b')).isFalse();
         await nothingLeft();
       });
     }

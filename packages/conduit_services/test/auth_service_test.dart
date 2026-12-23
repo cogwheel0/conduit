@@ -453,6 +453,21 @@ void main() {
     });
   }
 
+  test('an account held back by another one\'s unfinished sign-out is told as '
+      'one that keeps its session, and why', () async {
+    manager.built = const AuthState(
+      status: AuthStatus.error,
+      error: accountHeldMessage,
+    );
+    container.invalidate(authStateManagerProvider);
+    await container.read(authStateManagerProvider.future);
+    check(await auth.status())
+      ..has((it) => it.isAuthenticated, 'isAuthenticated').isFalse()
+      ..has((it) => it.hasToken, 'hasToken').isTrue()
+      ..has((it) => it.errorArgs, 'errorArgs')
+          .deepEquals({'reason': 'signOutUnfinished'});
+  });
+
   // Open WebUI 0.14.2 and later: refusals the window's words are chosen by.
   for (final (error, code) in [
     (openWebUiAppSessionsDisabledMessage, ConduitErrorCodes.signInDisabled),

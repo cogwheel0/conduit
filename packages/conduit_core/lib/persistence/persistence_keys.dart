@@ -63,6 +63,12 @@ final class PreferenceKeys {
   /// after a process death or incomplete secure-storage cleanup.
   static const String incompleteLogoutFence = 'incomplete_logout_fence_v1';
 
+  /// The accounts the sign-outs [incompleteLogoutFence] is set for are of
+  /// (local ids). Only read while that is set. Absent, every account's saved
+  /// sign-in is cleared.
+  static const String incompleteLogoutAccounts =
+      'incomplete_logout_accounts_v1';
+
   /// Set by earlier builds when a sign-in window's web view store could not
   /// be wiped. Now only read: the phone keeps that debt in a file it syncs
   /// to disk, and an install with this set still owes one full clear, which

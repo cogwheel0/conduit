@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -331,6 +332,22 @@ void main() {
         check(resolveRouteRedirect(Routes.chat, read))
             .equals(Routes.connectionIssue);
       });
+
+      // Held back by another account's unfinished sign-out, it keeps its
+      // session; a sign-in that failed for that reason stays on its form.
+      for (final (error, form) in [
+        (accountHeldMessage, false),
+        (SignInFailure.signOutUnfinished.name, true),
+      ]) {
+        test('"$error" ${form ? 'stays on' : 'is no'} sign-in form', () {
+          final read = _reader(
+            auth: AuthNavigationState.error,
+            authSnapshot: AuthState(status: AuthStatus.error, error: error),
+          );
+          check(resolveRouteRedirect(Routes.authentication, read))
+              .equals(form ? null : Routes.connectionIssue);
+        });
+      }
 
       // The Keychain can refuse a read for a moment.
       test('stays in the sign-in flow when the active server cannot be '

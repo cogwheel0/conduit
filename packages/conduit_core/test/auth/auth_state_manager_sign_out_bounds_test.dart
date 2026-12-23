@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
+import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -200,6 +201,35 @@ void main() {
     );
   });
 
+  test('a start that finishes a sign-out ends within 15 seconds while the mark '
+      'for it cannot be taken away, and the account comes back once that late '
+      'write is done', () {
+    finishesWithinBound(() async {
+      await device.twoAccounts();
+      await const PreferencesOpenWebUiAccountOwnerMarkerStore().write(
+        'a',
+        openWebUiAccountOwnerMarker(token: tokenA, userId: 'user-a')!,
+      );
+      // C's sign-out is the unfinished one; A is in use.
+      await PreferencesStore.put(PreferenceKeys.incompleteLogoutAccounts, [
+        'c',
+      ]);
+      await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
+      final held = preferences.holdRemoval = Completer<void>();
+      final began = clock.now();
+      final process = await device.start();
+      check(clock.now().difference(began))
+          .isLessOrEqual(const Duration(seconds: 15));
+      check(process.current.error).equals(accountHeldMessage);
+
+      held.complete();
+      await pumpEventQueue();
+      await process.auth.refresh();
+      check((await process.settled()).token).equals(tokenA);
+      check(device.markerSet).isFalse();
+    });
+  });
+
   test('a sign-in goes on in bounded time while the web view\'s clean-up for '
       'an earlier sign-out never answers, and nothing that comes of it later '
       'counts', () async {
@@ -329,6 +359,8 @@ void main() {
           ..holdSignOuts = Completer<void>()
           ..holdSignOutsTo = 'b.example'
           ..failSignOutsTo = 'b.example';
+        // An earlier one unfinished, whose is not known: all are cleared.
+        await PreferencesStore.put(PreferenceKeys.incompleteLogoutFence, true);
         device.webView.purgeSucceeds = false;
         await process.auth.logout();
         check(device.storage.isOpenWebUiSessionBeingEnded(serverB, tokenOfB))

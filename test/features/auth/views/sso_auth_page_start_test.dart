@@ -42,7 +42,10 @@ void main() {
     when(rig.storage.getServerConfigsStrict).thenAnswer((_) async => [saved]);
     registerFallbackValue(() => true);
     when(
-      () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+      () => rig.storage.clearAuthDataIf(
+        canClear: any(named: 'canClear'),
+        only: any(named: 'only'),
+      ),
     ).thenAnswer((call) async {
       final clear = (call.namedArguments[#canClear] as bool Function())();
       if (clear) saved = left;
@@ -127,7 +130,10 @@ void main() {
       tester,
       left: opened,
       given: (rig) => when(
-        () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+        () => rig.storage.clearAuthDataIf(
+          canClear: any(named: 'canClear'),
+          only: any(named: 'only'),
+        ),
       ).thenAnswer((call) async {
         // Not at the first start: that one goes on without it.
         if (cleaning == null) throw StateError('refused');
@@ -321,7 +327,10 @@ void main() {
     await signIn(tester, rig);
     await wait(tester);
     verifyNever(
-      () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+      () => rig.storage.clearAuthDataIf(
+        canClear: any(named: 'canClear'),
+        only: any(named: 'only'),
+      ),
     );
     check(actions.askedFor).isEmpty();
     expect(find.text('Retry'), findsOneWidget);

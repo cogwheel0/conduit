@@ -10,6 +10,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/navigation/routes.dart';
@@ -33,46 +34,57 @@ import 'package:material_ui/material_ui.dart';
 import 'support/adaptive_auth_harness.dart';
 import 'support/in_memory_http.dart';
 
-/// A session kept for a server set to Always, whose Retry Tailscale refused.
+/// A session kept and not used, for [_error].
 final class _Refused extends AuthStateManager {
+  _Refused(this._error);
+
+  final String _error;
+
   @override
-  Future<AuthState> build() async => const AuthState(
+  Future<AuthState> build() async => AuthState(
     status: AuthStatus.error,
-    token: 'kept-token',
-    error: kTailscaleNotConnectedMessage,
+    token: _error == accountHeldMessage ? null : 'kept-token',
+    error: _error,
   );
 }
 
 void main() {
-  testWidgets('a kept session refused for a server set to Always says why', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          authStateManagerProvider.overrideWith(_Refused.new),
-          connectivityStatusProvider.overrideWithValue(
-            ConnectivityStatus.online,
+  for (final (why, error, words) in [
+    (
+      'refused for a server set to Always',
+      kTailscaleNotConnectedMessage,
+      "This server is set to always use Tailscale, and Tailscale isn't "
+          'connected.',
+    ),
+    (
+      'held back by an unfinished sign-out',
+      accountHeldMessage,
+      "Conduit couldn't clear an earlier sign-in from this device. Try again, "
+          'or restart Conduit.',
+    ),
+  ]) {
+    testWidgets('a kept session $why says why', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateManagerProvider.overrideWith(() => _Refused(error)),
+            connectivityStatusProvider.overrideWithValue(
+              ConnectivityStatus.online,
+            ),
+            activeServerProvider.overrideWith((ref) async => null),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: ConnectionIssuePage(),
           ),
-          activeServerProvider.overrideWith((ref) async => null),
-        ],
-        child: const MaterialApp(
-          localizationsDelegates: conduitLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: ConnectionIssuePage(),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(
-      find.text(
-        "This server is set to always use Tailscale, and Tailscale isn't "
-        'connected.',
-      ),
-      findsOneWidget,
-    );
-  });
+      expect(find.text(words), findsOneWidget);
+    });
+  }
 
   // The app's router refreshes on any change it follows, and a refresh
   // leaves an awaited push unanswered: the page then never heard back.

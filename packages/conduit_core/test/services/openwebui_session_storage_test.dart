@@ -72,7 +72,7 @@ void main() {
         // Found by its token or not at all, as the sign-out path asks.
         byIdIfNotFound: false,
         newerSessionCommitted: () => false,
-        markIncomplete: () async => true,
+        markIncomplete: (_) async => true,
         retireMarker: () async => true,
       );
 
@@ -107,7 +107,7 @@ void main() {
         accountId: 'a',
         token: captured,
         newerSessionCommitted: () => false,
-        markIncomplete: () async => true,
+        markIncomplete: (_) async => true,
         retireMarker: () async => true,
       );
 
@@ -139,7 +139,7 @@ void main() {
         accountId: 'a',
         token: captured,
         newerSessionCommitted: () => false,
-        markIncomplete: () async => markerWritten,
+        markIncomplete: (_) async => markerWritten,
         retireMarker: () async => true,
         markerFound: () => markerLeft,
       );
@@ -149,7 +149,8 @@ void main() {
     }
   });
 
-  group('a sign-out that cannot finish clears every saved sign-in, and '
+  group('a sign-out beside an unfinished one of accounts not known clears '
+      'every saved sign-in, and '
       'gives back the other sessions it deleted', () {
     const chatA = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
 
@@ -162,8 +163,9 @@ void main() {
       accountId: named ? 'a' : null,
       token: token,
       newerSessionCommitted: () => false,
-      markIncomplete: () async => markerWritten,
+      markIncomplete: (_) async => markerWritten,
       retireMarker: () async => true,
+      markerFound: () => true,
       webViewPurge: Future.value(purged),
     );
 

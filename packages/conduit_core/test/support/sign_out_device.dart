@@ -610,11 +610,14 @@ final class _Storage extends OptimizedStorageService {
   }
 
   @override
-  Future<bool> clearAuthDataIf({required bool Function() canClear}) async {
+  Future<bool> clearAuthDataIf({
+    required bool Function() canClear,
+    Set<String>? Function()? only,
+  }) async {
     final before = _device.beforeNextClear;
     _device.beforeNextClear = null;
     await before?.call();
-    return super.clearAuthDataIf(canClear: canClear);
+    return super.clearAuthDataIf(canClear: canClear, only: only);
   }
 
   @override
@@ -661,9 +664,10 @@ final class _Storage extends OptimizedStorageService {
     required String? accountId,
     required String? token,
     required bool Function() newerSessionCommitted,
-    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function(Set<String>? accounts) markIncomplete,
     required Future<bool> Function() retireMarker,
     bool Function()? markerFound,
+    Set<String>? Function()? unfinishedAccounts,
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
@@ -679,6 +683,7 @@ final class _Storage extends OptimizedStorageService {
       markIncomplete: markIncomplete,
       retireMarker: retireMarker,
       markerFound: markerFound,
+      unfinishedAccounts: unfinishedAccounts,
       serverId: serverId,
       webViewPurge: webViewPurge,
       byIdIfNotFound: byIdIfNotFound,
@@ -788,6 +793,28 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
 
   /// Written as failing while set.
   String? unwritableKey;
+
+  /// Told of each write or delete before it lands.
+  void Function(String write)? beforeWrite;
+
+  final _copy = <String, String>{};
+
+  /// What is stored now.
+  Map<String, String> get stored => Map.of(_copy);
+
+  /// Puts back what was [stored].
+  void restore(Map<String, String> stored) {
+    for (final key in _copy.keys.toList()) {
+      if (!stored.containsKey(key)) unawaited(super.delete(key: key));
+    }
+    for (final MapEntry(:key, :value) in stored.entries) {
+      unawaited(super.write(key: key, value: value));
+    }
+    _copy
+      ..clear()
+      ..addAll(stored);
+  }
+
   String? _gatedKey;
   HeldGate? _gate;
 
@@ -811,6 +838,8 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
   @override
   Future<void> write({required String key, required String? value}) {
     if (key == unwritableKey) throw StateError('keychain locked');
+    beforeWrite?.call('write $key');
+    value == null ? _copy.remove(key) : _copy[key] = value;
     return super.write(key: key, value: value);
   }
 
@@ -824,6 +853,8 @@ final class GatedSecureStore extends InMemorySecureKeyValueStore {
       refusedDeleteKey = null;
       throw StateError('keychain refused $key');
     }
+    beforeWrite?.call('delete $key');
+    _copy.remove(key);
     return super.delete(key: key);
   }
 }

@@ -41,6 +41,7 @@ part 'optimized_storage_account_facts.dart';
 part 'optimized_storage_cache.dart';
 part 'optimized_storage_route_cookies.dart';
 part 'optimized_storage_sign_out.dart';
+part 'optimized_storage_unfinished_sign_out.dart';
 
 typedef OptimizedStorageDatabaseResolver =
     FutureOr<OptimizedStorageDatabaseHandle?> Function();
@@ -5309,17 +5310,19 @@ class OptimizedStorageService {
     );
   }
 
-  /// Clears auth data only if [canClear] still owns the session after waiting
-  /// for every earlier auth mutation. Checking under [_authStateLock] closes
-  /// the race where a logout observes a loading login, then deletes the new
-  /// token immediately after that login commits.
-  Future<bool> clearAuthDataIf({required bool Function() canClear}) async {
+  /// Clears auth data only if [canClear], asked under [_authStateLock], still
+  /// owns the session: a login may have committed while this waited.
+  /// [only] names the accounts to clear, null for all, read then too.
+  Future<bool> clearAuthDataIf({
+    required bool Function() canClear,
+    Set<String>? Function()? only,
+  }) async {
     final dropped = <StoredBrowserSignInSession>[];
     final bool cleared;
     try {
       cleared = await _authStateLock.synchronized(() async {
         if (!canClear()) return false;
-        await _clearAuthDataUnlocked(dropped);
+        await _clearSignedOutUnlocked(only?.call(), dropped);
         return true;
       });
     } finally {
@@ -5411,32 +5414,33 @@ class OptimizedStorageService {
   ///   after the server ended the token, with no newer session to yield to,
   ///   and clears it then.
   /// - the marker of an earlier sign-out still set ([markerFound]): that one
-  ///   could not finish, and every saved sign-in is cleared now, as the next
-  ///   refresh or start would.
+  ///   could not finish, and what it left is cleared now with this session,
+  ///   as the next refresh or start would.
   ///
   /// The marker ([markIncomplete], [retireMarker]) is set before anything is
   /// deleted and cleared once everything succeeded, the purge included, all
   /// in this hold: the crash recovery reads it under the same lock, so a
-  /// refresh never sees it mid-sign-out. Anything else ends as a failed
-  /// sign-out always has:
+  /// refresh never sees it mid-sign-out. It names the accounts that hold the
+  /// session, or none when they cannot be told. Anything else ends with the
+  /// marker kept:
   ///
   /// - a step fails (a delete, a vault read, the marker, the purge, or the
-  ///   purge outlasting [signOutWebViewPurgeLimit]): every saved sign-in is
-  ///   cleared in this hold and the marker kept;
-  /// - whose the live slots are cannot be told (the saved servers or the
-  ///   live token unread, the server unknown): they are deleted, as a
-  ///   sign-out of the account in use deletes them, and so is [accountId]'s
-  ///   own vault, by its id; it stops there with the marker kept, for the
-  ///   next refresh, start or sign-out to clear every saved sign-in.
+  ///   purge outlasting [signOutWebViewPurgeLimit]): what is left of the
+  ///   named accounts is cleared once more, or every saved sign-in when none
+  ///   are named;
+  /// - whose the live slots are cannot be told: they are deleted, and so is
+  ///   [accountId]'s own vault, by its id; the marker names no account, for
+  ///   the next refresh or start to clear every saved sign-in.
   ///
   /// Either way the result carries the error.
   Future<SignOutSessionResult> signOutSession({
     required String? accountId,
     required String? token,
     required bool Function() newerSessionCommitted,
-    required Future<bool> Function() markIncomplete,
+    required Future<bool> Function(Set<String>? accounts) markIncomplete,
     required Future<bool> Function() retireMarker,
     bool Function()? markerFound,
+    Set<String>? Function()? unfinishedAccounts,
     String? serverId,
     Future<bool>? webViewPurge,
     bool byIdIfNotFound = true,
@@ -5447,6 +5451,7 @@ class OptimizedStorageService {
     markIncomplete: markIncomplete,
     retireMarker: retireMarker,
     markerFound: markerFound,
+    unfinishedAccounts: unfinishedAccounts,
     serverId: serverId,
     webViewPurge: webViewPurge,
     byIdIfNotFound: byIdIfNotFound,

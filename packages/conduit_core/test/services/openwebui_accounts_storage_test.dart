@@ -1549,7 +1549,7 @@ void main() {
       token: token,
       webViewPurge: webViewPurge,
       newerSessionCommitted: () => newer,
-      markIncomplete: () async {
+      markIncomplete: (_) async {
         marker.add('set');
         return true;
       },
@@ -1847,7 +1847,7 @@ void main() {
         accountId: 'a',
         token: null,
         newerSessionCommitted: () => false,
-        markIncomplete: () async => false,
+        markIncomplete: (_) async => false,
         retireMarker: () async => true,
       );
 
@@ -1867,7 +1867,7 @@ void main() {
         accountId: 'a',
         token: 'token-a',
         newerSessionCommitted: () => false,
-        markIncomplete: () async => marker = true,
+        markIncomplete: (_) async => marker = true,
         retireMarker: () async {
           marker = false;
           return false;

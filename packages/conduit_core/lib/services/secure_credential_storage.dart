@@ -339,9 +339,9 @@ class SecureCredentialStorage {
   /// every other server's session sitting in the keychain, so "sign out"
   /// would not be true -- and switching back afterwards would silently
   /// resurrect a session the user believed they had ended.
-  Future<void> deleteAllServerTokens() async {
+  Future<void> deleteAllServerTokens({Set<String>? only}) async {
     try {
-      await _deleteAllWithPrefix(_serverTokenPrefix);
+      await _deleteAllWithPrefix(_serverTokenPrefix, only: only);
     } catch (e) {
       DebugLogger.error(
         'delete-server-tokens-failed',
@@ -401,8 +401,9 @@ class SecureCredentialStorage {
   Future<void> deleteServerCredentials(String serverId) =>
       _deleteSignIn(_serverCredentialsKey(serverId));
 
-  Future<void> deleteAllServerCredentials() =>
-      _deleteAllWithPrefix(_serverCredentialsPrefix);
+  /// Every account's, or those of [only].
+  Future<void> deleteAllServerCredentials({Set<String>? only}) =>
+      _deleteAllWithPrefix(_serverCredentialsPrefix, only: only);
 
   /// Deletes [key]'s sign-in. A refusal is none when nothing is left there,
   /// one emptied ([_deleteOrEmpty]) included.
@@ -439,12 +440,15 @@ class SecureCredentialStorage {
 
   /// One key that cannot be deleted does not stop the others: the first
   /// failure is thrown once all were tried.
-  Future<void> _deleteAllWithPrefix(String prefix) async {
+  Future<void> _deleteAllWithPrefix(String prefix, {Set<String>? only}) async {
     final all = await _secureStorage.readAll();
     Object? firstError;
     StackTrace? firstStackTrace;
     for (final MapEntry(:key, :value) in all.entries) {
-      if (!key.startsWith(prefix)) continue;
+      if (!key.startsWith(prefix) ||
+          only?.contains(key.substring(prefix.length)) == false) {
+        continue;
+      }
       try {
         await _deleteOrEmpty(key, value);
       } catch (error, stackTrace) {
@@ -586,13 +590,18 @@ class SecureCredentialStorage {
   /// account id of each as it goes. One that cannot be deleted does not stop
   /// the others: the first failure is thrown once all were tried.
   Future<void> deleteAllBrowserSignInSessions({
+    Set<String>? only,
     void Function(String accountId)? onDeleted,
   }) async {
     final all = await _secureStorage.readAll();
     Object? firstError;
     StackTrace? firstStackTrace;
     for (final MapEntry(:key, :value) in all.entries) {
-      if (!key.startsWith(_browserSignInSessionPrefix)) continue;
+      if (!key.startsWith(_browserSignInSessionPrefix) ||
+          only?.contains(key.substring(_browserSignInSessionPrefix.length)) ==
+              false) {
+        continue;
+      }
       try {
         await _deleteOrEmpty(key, value);
       } catch (error, stackTrace) {

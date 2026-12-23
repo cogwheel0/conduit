@@ -1,4 +1,5 @@
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -371,7 +372,11 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
           .maybeWhen(data: (state) => state, orElse: () => null);
       final hasValidToken = authSnapshot?.hasValidToken ?? false;
       final isAuthFormRoute = isAuthLocation(location);
-      if (!hasValidToken && isAuthFormRoute) {
+      // Held back by another account's unfinished sign-out, the account is
+      // not signed out: no sign-in to fill in.
+      final held =
+          authSnapshot?.error == accountHeldMessage;
+      if (!hasValidToken && isAuthFormRoute && !held) {
         // Keep user on the login/authentication flow to show inline errors
         return null;
       }

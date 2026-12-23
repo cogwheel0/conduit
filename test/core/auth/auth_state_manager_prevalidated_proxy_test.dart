@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
 
 import '../../support/fake_time.dart';
+import 'support/sign_out_clears.dart';
 
 void main() {
   const previousConfig = ServerConfig(
@@ -3848,45 +3849,9 @@ final class _SuccessfulAuthApi extends ApiService {
   }
 }
 
-final class _Storage extends Mock implements OptimizedStorageService {
-  /// The sign-out's clear, as storage's live path makes it: the marker set,
-  /// the account in use cleared unless a newer session owns it (through
-  /// [clearActiveAccountAuthDataIf], which each test stubs), and the marker
-  /// cleared unless that threw.
-  @override
-  Future<SignOutSessionResult> signOutSession({
-    required String? accountId,
-    required String? token,
-    required bool Function() newerSessionCommitted,
-    required Future<bool> Function() markIncomplete,
-    required Future<bool> Function() retireMarker,
-    bool Function()? markerFound,
-    String? serverId,
-    Future<bool>? webViewPurge,
-    bool byIdIfNotFound = true,
-  }) async {
-    await markIncomplete();
-    try {
-      final cleared = await clearActiveAccountAuthDataIf(
-        canClear: () => !newerSessionCommitted(),
-      );
-      await retireMarker();
-      return (inUse: cleared, token: token, error: null, othersWiped: const <Never>[]);
-    } catch (error) {
-      return (inUse: true, token: token, error: error, othersWiped: const <Never>[]);
-    }
-  }
-
-
-  /// The crash recovery's clear, as storage makes it: every saved sign-in
-  /// cleared ([clearAuthData], which each test stubs) while [canClear] says
-  /// the marker is still set.
-  @override
-  Future<bool> clearAuthDataIf({required bool Function() canClear}) {
-    if (!canClear()) return Future.value(false);
-    return clearAuthData().then((_) => true);
-  }
-}
+final class _Storage extends Mock
+    with SignOutClears
+    implements OptimizedStorageService {}
 
 void _routeConditionalAuthClearToLegacyMock(_Storage storage) {
   when(

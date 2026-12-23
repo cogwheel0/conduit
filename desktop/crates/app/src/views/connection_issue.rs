@@ -157,12 +157,14 @@ impl ConnectionIssueView {
             .unwrap_or_default()
     }
 
-    /// The refusal for a server set to Always that the session keeps, in
-    /// words.
+    /// Why the session is kept and not used, in words.
     fn session_refusal(&self, cx: &App) -> Option<String> {
-        self.stores.session.read(cx).auth.as_ref().and_then(|a| {
-            words::tailscale_always_coded(a.error_code.as_deref(), &a.error_args, cx.l10n())
-        })
+        self.stores
+            .session
+            .read(cx)
+            .auth
+            .as_ref()
+            .and_then(|a| words::session_refused(a.error_code.as_deref(), &a.error_args, cx.l10n()))
     }
 
     /// Sign In to Proxy Again failed here: said over the session's state as
@@ -309,7 +311,7 @@ impl ConnectionIssueView {
         match result {
             Ok(snapshot) => {
                 let failed = !snapshot.is_authenticated && !snapshot.is_loading;
-                let refusal = words::tailscale_always_coded(
+                let refusal = words::session_refused(
                     snapshot.error_code.as_deref(),
                     &snapshot.error_args,
                     cx.l10n(),
@@ -573,6 +575,20 @@ mod tests {
         let (view, vcx) =
             cx.add_window_view(move |window, cx| ConnectionIssueView::new(s, window, cx));
         (temp, stores, view, vcx)
+    }
+
+    /// An account held back by another one's unfinished sign-out says that.
+    #[gpui_kit::test]
+    fn an_account_held_by_an_unfinished_sign_out_says_why(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let (_temp, stores, view, vcx) = open(&daemon, cx);
+        let words = vcx.update(|_, cx| cx.l10n().earlier_sign_in_not_cleared());
+        let held = issue(
+            "auth.signInFailed",
+            serde_json::json!({"reason": "signOutUnfinished"}),
+        );
+        stores.session.update(vcx, |s, cx| s.adopt_auth(held, cx));
+        assert_eq!(view.read_with(vcx, |v, cx| v.shown_error(cx)), Some(words));
     }
 
     /// A Retry refused because the server is set to Always use Tailscale

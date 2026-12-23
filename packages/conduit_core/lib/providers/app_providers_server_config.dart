@@ -593,10 +593,11 @@ final deviceConnectionsHeldProvider = Provider<bool>(
 /// (`OptimizedStorageService.signOutSession`). The crash recovery below reads
 /// it only after taking that lock, so a refresh never sees it mid-sign-out.
 /// It is left set when a process died in that hold, or when the sign-out
-/// could not finish: then every saved sign-in is cleared (in the same hold,
-/// or by the next refresh or start), as a failed sign-out always has.
-/// Signing out of every account (Reset) sets it before asking the servers
-/// and wipes everything.
+/// could not finish: then what is left of the signed-out accounts
+/// ([accounts]) is cleared by the next refresh, start or sign-in, and until
+/// that worked no other account is restored. Without [accounts], when storage
+/// cannot tell whose a sign-in is, and after a Reset, every saved sign-in is
+/// cleared. Reset sets it before asking the servers and wipes everything.
 @Riverpod(keepAlive: true)
 final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
   Future<void> _writeTail = Future<void>.value();
@@ -627,10 +628,55 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
     state = suppressed;
   }
 
+  /// The accounts whose sign-out is unfinished, or null for every account:
+  /// none are kept, or a Reset is unfinished too.
+  Set<String>? get accounts {
+    if (PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) !=
+            true ||
+        PreferencesStore.getBool(PreferenceKeys.incompleteAppDataClear) ==
+            true) {
+      return null;
+    }
+    final kept = PreferencesStore.getStringList(
+      PreferenceKeys.incompleteLogoutAccounts,
+    );
+    return kept == null || kept.isEmpty ? null : kept.toSet();
+  }
+
+  /// Before the marker is written, so that a crash in between leaves either
+  /// the right accounts beside it or none. What an earlier marker left behind
+  /// is replaced, never read beside a new one.
+  Future<void> _writeAccounts(Set<String>? of) async {
+    var next = of;
+    if (PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) ==
+        true) {
+      final kept = accounts;
+      next = of == null || kept == null ? null : kept.union(of);
+    }
+    if (next == null &&
+        !PreferencesStore.containsKey(
+          PreferenceKeys.incompleteLogoutAccounts,
+        )) {
+      return;
+    }
+    await PreferencesStore.putChecked(
+      PreferenceKeys.incompleteLogoutAccounts,
+      next?.toList(),
+      bypassAppDataClearBarrier: true,
+    );
+  }
+
   /// Updates the live request boundary first, then makes the fail-safe marker
   /// durable. Callers may recover from a failed preference flush while the
   /// in-memory suppression remains active.
-  Future<bool> persist(bool suppressed, {bool publishState = true}) async {
+  ///
+  /// Setting it names the [accounts] signed out, added to those of a sign-out
+  /// already unfinished. Without them, it stands for every account.
+  Future<bool> persist(
+    bool suppressed, {
+    bool publishState = true,
+    Set<String>? accounts,
+  }) async {
     final generation = ++_writeGeneration;
     // A checked clear is not safe until its write succeeds. Keep both pending
     // intent and (when requested) the live boundary fail-closed while it is
@@ -639,6 +685,7 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
     if (publishState) setSuppressed(true);
     final operation = _writeTail.then<bool>((_) async {
       if (!PreferencesStore.isReady) return false;
+      if (suppressed) await _writeAccounts(accounts);
       final admitted = await PreferencesStore.putCheckedIf(
         PreferenceKeys.incompleteLogoutFence,
         suppressed ? true : null,
@@ -647,6 +694,17 @@ final class IncompleteLogoutFence extends _$IncompleteLogoutFence {
         canWrite: () => suppressed || generation == _writeGeneration,
         bypassAppDataClearBarrier: true,
       );
+      if (!suppressed && admitted) {
+        try {
+          await PreferencesStore.putChecked(
+            PreferenceKeys.incompleteLogoutAccounts,
+            null,
+            bypassAppDataClearBarrier: true,
+          );
+        } catch (_) {
+          // Not read without the marker, and replaced with the next one.
+        }
+      }
       return admitted;
     });
     // A failed write must not poison the queue: later fail-closed writes still

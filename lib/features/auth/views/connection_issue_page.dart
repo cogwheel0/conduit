@@ -55,7 +55,8 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
     final activeServerAsync = ref.watch(activeServerProvider);
     final activeServer = activeServerAsync.asData?.value;
     // A session kept for a server set to Always, refused while Tailscale
-    // isn't connected: say so rather than "couldn't connect".
+    // isn't connected, or held back by another account's unfinished sign-out:
+    // say so rather than "couldn't connect".
     final refused = switch (ref.watch(authStateManagerProvider).asData?.value) {
       AuthState(:final error?) => switch (classifySignInFailure(error)) {
         SignInFailure.tailscaleAlwaysNotConnected =>
@@ -63,6 +64,7 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
         SignInFailure.tailscaleAlwaysNotInBuild =>
           l10n.tailscaleAlwaysNotInBuild,
         SignInFailure.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
+        SignInFailure.signOutUnfinished => l10n.earlierSignInNotCleared,
         _ => null,
       },
       _ => null,
@@ -126,7 +128,9 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
     ServerConfig? activeServer,
   ) {
     final canReauthenticateProxy =
-        isWebViewSupported && serverConfigHasProxyCookie(activeServer);
+        isWebViewSupported &&
+        serverConfigHasProxyCookie(activeServer) &&
+        !ref.read(authStateManagerProvider.notifier).signOutUnfinished;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
