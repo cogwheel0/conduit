@@ -6,6 +6,7 @@ import '../features/visualizations/visualization_call.dart'
     show kRenderVisualizationToolId;
 import '../features/visualizations/visualization_dispatch.dart';
 import '../utils/structured_json.dart';
+import '../utils/undisguised_name.dart';
 import '../utils/unicode_prefix.dart';
 
 /// Typed representation of Open WebUI structured `output` items.
@@ -341,9 +342,7 @@ final class ShownTerminalFile {
     final parts = path
         .split(RegExp(r'[/\\]'))
         .where((part) => part.trim().isNotEmpty);
-    return (parts.isEmpty ? path : parts.last)
-        .replaceAll(RegExp(r'[\x00-\x1f\x7f]+'), ' ')
-        .trim();
+    return undisguisedName(parts.isEmpty ? path : parts.last).trim();
   }
 
   @override

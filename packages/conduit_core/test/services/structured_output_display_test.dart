@@ -166,7 +166,11 @@ void main() {
         '/home/demo/keys.txt': 'keys.txt',
         '/home/demo/../other/a b.txt': 'a b.txt',
         r'C:\Users\demo\tides.csv': 'tides.csv',
-        '/srv/tides\n.html?x=1#y': 'tides .html?x=1#y',
+        // Would read as `reportexe.png`.
+        '/srv/report\u202Egnp.exe': 'report_gnp.exe',
+        '/srv/tides\n.html?x=1#y': 'tides_.html?x=1#y',
+        '/srv/\u2066a\u2069\u200Fb.txt': '_a__b.txt',
+        '/srv/\u05D2\u05D0\u05D5\u05EA.txt': '\u05D2\u05D0\u05D5\u05EA.txt',
       };
       for (final MapEntry(key: path, value: name) in cases.entries) {
         final file = of([onBox(path: path)]).single;
