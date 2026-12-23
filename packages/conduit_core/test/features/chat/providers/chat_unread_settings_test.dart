@@ -612,45 +612,48 @@ void main() {
         ('says it is off', false, false),
         ('says it is on', true, true),
       ]) {
-        test('${sent ? 'takes the location along' : 'leaves the location out'} '
-            'when the read of its settings $how', () {
-          onFakeTime(() async {
-            Map<String, dynamic> shares(bool on) => {
-              'ui': {'system': 'Answer briefly.', 'userLocation': on},
-            };
-            final server = _Server([
-              () => read == null
-                  ? Completer<Object?>().future
-                  : Future.value(shares(read)),
-            ]);
-            final container = await open(turn.messages, server);
-            final cache = container.read(openWebUiUserSettingsCacheProvider);
-            // Too old to go by without a read.
-            withClock(
-              Clock.fixed(clock.now().subtract(const Duration(minutes: 1))),
-              () => cache.remember(
-                openWebUiSettingsOwnerKey(
-                  container,
-                  container.read(apiServiceProvider),
-                )!,
-                shares(true),
-              ),
-            );
+        // The settings page may have read it a moment before.
+        for (final age in const [Duration(minutes: 1), Duration.zero]) {
+          test('${sent ? 'takes the location along' : 'leaves the location out'} '
+              'when the read of its settings $how, with a copy '
+              '${age.inSeconds} seconds old', () {
+            onFakeTime(() async {
+              Map<String, dynamic> shares(bool on) => {
+                'ui': {'system': 'Answer briefly.', 'userLocation': on},
+              };
+              final server = _Server([
+                () => read == null
+                    ? Completer<Object?>().future
+                    : Future.value(shares(read)),
+              ]);
+              final container = await open(turn.messages, server);
+              final cache = container.read(openWebUiUserSettingsCacheProvider);
+              withClock(
+                Clock.fixed(clock.now().subtract(age)),
+                () => cache.remember(
+                  openWebUiSettingsOwnerKey(
+                    container,
+                    container.read(apiServiceProvider),
+                  )!,
+                  shares(true),
+                ),
+              );
 
-            await Future.any([
-              server.asked.future,
-              turn.run(container, const []),
-            ]);
-            final request = server.completions.single;
-            check(jsonEncode(request['messages'])).contains('Answer briefly.');
-            check(request['variables'])
-                .isA<Map<String, dynamic>>()['{{USER_LOCATION}}']
-                .equals(sent ? _place : 'Unknown');
-            check(
-              (container.read(locationServiceProvider) as _Location).lookups,
-            ).equals(sent ? 1 : 0);
+              await Future.any([
+                server.asked.future,
+                turn.run(container, const []),
+              ]);
+              final request = server.completions.single;
+              check(jsonEncode(request['messages'])).contains('Answer briefly.');
+              check(request['variables'])
+                  .isA<Map<String, dynamic>>()['{{USER_LOCATION}}']
+                  .equals(sent ? _place : 'Unknown');
+              check(
+                (container.read(locationServiceProvider) as _Location).lookups,
+              ).equals(sent ? 1 : 0);
+            });
           });
-        });
+        }
       }
 
       for (final before in [false, true]) {

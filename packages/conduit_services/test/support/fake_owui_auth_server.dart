@@ -57,6 +57,10 @@ final class FakeOwuiAuthServer {
   Completer<void>? holdSettings;
   bool Function()? settingsPass;
 
+  /// Whether that read is refused with a 500 now, as [settingsBroken] refuses
+  /// every one.
+  bool Function()? settingsRefused;
+
   /// Whether that read is refused with a 500.
   bool settingsBroken = false;
   bool directConnections = false;
@@ -535,7 +539,9 @@ final class FakeOwuiAuthServer {
       });
     }
     if (path == '/api/v1/users/user/settings' && request.method == 'GET') {
-      if (settingsBroken) return json(<String, dynamic>{}, 500);
+      if (settingsBroken || (settingsRefused?.call() ?? false)) {
+        return json(<String, dynamic>{}, 500);
+      }
       if (holdSettings case final hold?) {
         if (!(settingsPass?.call() ?? false)) {
           if (!settingsAsked.isCompleted) settingsAsked.complete();

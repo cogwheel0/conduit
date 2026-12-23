@@ -192,7 +192,8 @@ typedef OpenWebUiGlobalSettings = ({
 });
 
 /// What a turn gets from [OpenWebUiUserSettingsCache.read]: the settings, and
-/// whether they are only [kept], from a read before the turn's own.
+/// whether they are only [kept], from a read that began before its message was
+/// sent.
 typedef OpenWebUiTurnSettingsRead = ({
   Map<String, dynamic> settings,
   bool kept,
@@ -224,10 +225,6 @@ final class OpenWebUiUserSettingsCache {
 
   static const Duration _lasts = Duration(hours: 1);
 
-  /// How long after its read an answer still serves another turn, so that a
-  /// message reads once for being stored and sent.
-  static const Duration _shared = Duration(seconds: 5);
-
   _SettingsCopy? _copy;
   _SettingsRead? _last;
 
@@ -250,6 +247,14 @@ final class OpenWebUiUserSettingsCache {
   /// The number of a read that begins now, for [remember].
   int begin() => ++_number;
 
+  /// When each message being sent was sent, as a number of the ledger, under
+  /// its (first) answer's id: only a read that began later says what holds for
+  /// it. In memory, as the copy is: after a restart neither is there.
+  final _sent = <String, int>{};
+
+  /// Notes that the message [answerId] answers is sent now.
+  void noteSent(String answerId) => _sent[answerId] = begin();
+
   bool _counts(Object ownerKey, int began) {
     final saves = _saves[ownerKey];
     return began > _cleared &&
@@ -261,6 +266,7 @@ final class OpenWebUiUserSettingsCache {
   void clear() {
     _copy = _last = null;
     _saves.clear();
+    _sent.clear();
     _cleared = begin();
     _tellMoved();
   }
@@ -321,9 +327,13 @@ final class OpenWebUiUserSettingsCache {
     };
   }
 
-  /// The settings a turn of [ownerKey] goes by: from a copy just read, the read
-  /// under way, or a new one ([_SettingsRead]). Null when they can't be had in
-  /// time, and the read's own error when it failed.
+  /// The settings a turn of [ownerKey] goes by: from a copy, the read under way,
+  /// or a new one ([_SettingsRead]). Null when they can't be had in time, and
+  /// the read's own error when it failed.
+  ///
+  /// What a read brought that began after the turn's message was sent
+  /// ([noteSent], by [answerId]; now, when that isn't known) is the turn's own,
+  /// whoever read it. Anything older is only [OpenWebUiTurnSettingsRead.kept].
   ///
   /// Waits 10 seconds at most, or 3 with a copy to go by; both count from the
   /// start of the read, so a second turn does not wait again for a server that
@@ -331,7 +341,8 @@ final class OpenWebUiUserSettingsCache {
   /// anew. A read a save overtook does not count, ended or not, so within the
   /// same time the turn asks once more, when the save is through; it has 10
   /// seconds then if the save took its copy. What a later read brought meanwhile
-  /// serves every turn at once. [fresh] takes no other copy, [brief] (a message
+  /// serves every turn at once. [fresh] takes nothing that is only kept, so it
+  /// joins no older read either; [brief] (a message
   /// being stored) waits 3 seconds without a copy too, on a read no older. Once
   /// the session has ended there is nothing for the turn, and nothing more is
   /// asked.
@@ -340,20 +351,32 @@ final class OpenWebUiUserSettingsCache {
     required Future<Map<String, dynamic>> Function() first,
     required Future<Map<String, dynamic>> Function() again,
     required bool Function() current,
+    String? answerId,
     bool fresh = false,
     bool brief = false,
   }) async {
     final asked = _clock.stopwatch()..start();
-    // One that counted as the turn asked still does when its wait is over.
-    _SettingsCopy? copy([Duration age = _lasts]) =>
-        fresh ? null : _copyFor(ownerKey, age + asked.elapsed);
-    if (copy(_shared) case final just?) {
-      return (settings: just.settings, kept: false);
+    final sent = _sent[answerId] ?? begin();
+    OpenWebUiTurnSettingsRead of(Map<String, dynamic> settings, int began) {
+      final kept = began <= sent;
+      // Sent again, it needs a read of its own.
+      if (!kept && !brief) _sent.remove(answerId);
+      return (settings: settings, kept: kept);
     }
-    OpenWebUiTurnSettingsRead? kept() => switch (copy()) {
-      final copy? => (settings: copy.settings, kept: true),
+
+    // One that counted as the turn asked still does when its wait is over.
+    _SettingsCopy? copy() => switch (_copyFor(
+      ownerKey,
+      _lasts + asked.elapsed,
+    )) {
+      final copy? when !fresh || copy.began > sent => copy,
       _ => null,
     };
+    OpenWebUiTurnSettingsRead? asIs() => switch (copy()) {
+      final copy? => of(copy.settings, copy.began),
+      _ => null,
+    };
+    if (copy() case final copy? when copy.began > sent) return asIs();
     var joinedAt = Duration.zero;
     Duration left() =>
         (brief || copy() != null ? _slow : _late) - joinedAt - asked.elapsed;
@@ -363,7 +386,7 @@ final class OpenWebUiUserSettingsCache {
     bool saving() => (_saves[ownerKey]?.open ?? 0) > 0;
     // What a read later than [read] brought, the settings page's say.
     _SettingsCopy? later(_SettingsRead read) =>
-        switch (_copyFor(ownerKey, _lasts)) {
+        switch (copy()) {
           final copy? when copy.began > read.began => copy,
           _ => null,
         };
@@ -377,7 +400,7 @@ final class OpenWebUiUserSettingsCache {
       // The session ended meanwhile: nothing is asked for it any more.
       if (_cleared != session) return null;
       // Nor while a save is still under way: no answer would count.
-      if (saving()) return kept();
+      if (saving()) return asIs();
       final last = _last;
       read =
           last != null &&
@@ -386,6 +409,8 @@ final class OpenWebUiUserSettingsCache {
               !last.hasEnded &&
               last.age < _late &&
               counts(last) &&
+              later(last) == null &&
+              (!fresh || last.began > sent) &&
               !(brief && copy() == null && last.age >= _slow)
           ? last
           : _last = _SettingsRead(
@@ -414,16 +439,14 @@ final class OpenWebUiUserSettingsCache {
     }
 
     if (_cleared != session) return null;
-    if (later(read) case final copy?) {
-      return (settings: copy.settings, kept: false);
-    }
+    if (later(read) != null) return asIs();
     if (read.answer case final answer? when counts(read)) {
-      return (settings: answer, kept: false);
+      return of(answer, read.began);
     }
     if (copy() == null && read.answer == null && read.error != null) {
       throw read.error!;
     }
-    return kept();
+    return asIs();
   }
 
   static const Duration _slow = Duration(seconds: 3);
@@ -587,12 +610,14 @@ Future<OpenWebUiGlobalSettings?> _captureAdmissionGlobalSettings(
   dynamic ref, {
   required ChatMutationOwnerToken owner,
   required Object? ownerKey,
+  required String answerId,
 }) async {
   final api = owner.openWebUiApi;
   if (api is! ApiService || ownerKey == null) return null;
   final OpenWebUiUserSettingsCache cache = ref.read(
     openWebUiUserSettingsCacheProvider,
   );
+  cache.noteSent(answerId);
   var online = true;
   try {
     online = ref.read(isOnlineProvider) as bool;
@@ -609,6 +634,7 @@ Future<OpenWebUiGlobalSettings?> _captureAdmissionGlobalSettings(
       first: read,
       again: read,
       current: () => openWebUiSettingsOwnerKey(account, api) == ownerKey,
+      answerId: answerId,
       brief: true,
     );
     return answer == null ? null : _globalsIn(answer.settings);

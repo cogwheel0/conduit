@@ -458,6 +458,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       ref,
       owner: sendMutationOwner,
       ownerKey: settingsOwnerKey,
+      answerId: assistantIds.first,
     );
     RequestCompletionPayload completionFor(
       Map<String, dynamic> chatParams, {
@@ -783,6 +784,7 @@ Future<void> runComparisonCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
+    answerId: primary.assistantMessageId,
     stillOwned: requireOwner,
   );
   final userSettingsData = turnUserSettings.values;

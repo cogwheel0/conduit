@@ -714,6 +714,7 @@ Future<void> durableSend(
       ref,
       owner: sendMutationOwner,
       ownerKey: settingsOwnerKey,
+      answerId: assistantMessageId,
     );
     RequestCompletionPayload completionFor(
       Map<String, dynamic> chatParams, {

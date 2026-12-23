@@ -199,7 +199,8 @@ final class _TurnUserSettings {
   /// through the client in use by then. A turn whose [toolIds] or [terminalId]
   /// name a personal connection goes by no copy, which may hold one that was
   /// removed since; nor does any with a terminal of the account's own switched
-  /// on, which goes along unasked.
+  /// on, which goes along unasked. [answerId] tells when the message was sent,
+  /// for a turn that was stored first.
   ///
   /// Throws [ChatSettingsUnread] when they can't be had, or what keeps the
   /// server out of reach ([_outOfReach]), once [stillOwned] has had its say
@@ -211,6 +212,7 @@ final class _TurnUserSettings {
     required Future<Map<String, dynamic>> Function() first,
     Iterable<String> toolIds = const <String>[],
     String? terminalId,
+    String? answerId,
     void Function()? stillOwned,
     bool refusesLater = false,
   }) async {
@@ -237,6 +239,7 @@ final class _TurnUserSettings {
               api.getUserSettings(authSnapshot: authSnapshot),
         ),
         current: () => owner() == ownerKey,
+        answerId: answerId,
         fresh:
             personalConnections &&
             (_namesPersonalConnection(toolIds, terminalId) ||

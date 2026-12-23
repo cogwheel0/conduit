@@ -200,14 +200,10 @@ void main() {
     String chatId = 'chat-kitchen',
   }) async {
     owui.chats.seed(chatId, userId: 'user-ada');
-    // Only a tool server of the account's own has the outbox read them anew.
+    // The outbox reads them only when that was refused as it was admitted.
     owui
-      ..directConnections = atOutbox
-      ..permissions = <String, dynamic>{
-        'features': <String, dynamic>{'direct_tool_servers': atOutbox},
-      }
       ..settingsAsked = Completer<void>()
-      ..settingsPass = atOutbox
+      ..settingsRefused = atOutbox
           ? () => !'${owui.chats.stored[chatId]}'.contains('Milk?')
           : null
       ..holdSettings = Completer<void>();
@@ -216,7 +212,6 @@ void main() {
         chatId: chatId,
         model: 'kettle-model',
         text: 'Milk?',
-        toolIds: [if (atOutbox) 'direct_server:kettle'],
       ),
     )..ignore();
     await clock.during(owui.settingsAsked.future);
@@ -275,6 +270,24 @@ void main() {
       expect(turns.addressAnswering, isFalse);
       await clock.during(held.then((_) {}, onError: (_) {}));
       expect(turns.addressAnswering, isFalse);
+    });
+
+    test('a message is stored and sent on one read of the settings', () async {
+      const chatId = 'chat-kitchen';
+      owui.chats.seed(chatId, userId: 'user-ada');
+      // None is answered once the message is stored.
+      owui
+        ..settingsPass =
+            (() => !'${owui.chats.stored[chatId]}'.contains('Milk?'))
+        ..holdSettings = Completer<void>();
+
+      await clock.during(
+        turns.send(
+          const SendTurn(chatId: chatId, model: 'kettle-model', text: 'Milk?'),
+        ),
+      );
+
+      expect(owui.chats.completions, hasLength(1));
     });
 
     for (final (atOutbox, where) in const [
