@@ -7,8 +7,16 @@ import 'package:conduit_protocol/src/generated/wire_entries.dart';
 import 'package:conduit_protocol/src/protocol_version.dart';
 import 'package:test/test.dart';
 
+import '../tool/generate_rust.dart' show generateRust;
+import '../tool/generate_swift.dart' show generateSwift;
 import '../tool/src/protocol_source.dart';
 import '../tool/src/wire_entries.dart';
+
+/// Takes what a generator says it wrote.
+class _Quiet implements Stdout {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
 
 /// A protocol small enough to read, with one of each thing the wire carries.
 const String _schema = r'''
@@ -105,42 +113,37 @@ void main() {
 
   // A client whose types are old must not have the version of the new ones,
   // or the handshake would let it in.
-  // Both generators are compiled from source, which a busy machine takes long
-  // over.
   test('a run that fails or stops half way leaves old types their old '
-      'version', timeout: const Timeout(Duration(minutes: 3)), () async {
+      'version', () async {
     final repo = Directory.systemTemp.createTempSync('protocol_half_run');
     addTearDown(() => repo.deleteSync(recursive: true));
-    final package = '${repo.path}/packages/conduit_protocol';
-    for (final folder in ['tool', 'tool/src', 'lib/src']) {
-      Directory('$package/$folder').createSync(recursive: true);
-      for (final file in Directory(folder).listSync().whereType<File>()) {
-        file.copySync('$package/${file.path}');
-      }
+    final package = Directory('${repo.path}/packages/conduit_protocol');
+    Directory('${package.path}/lib/src').createSync(recursive: true);
+    for (final file in Directory('lib/src').listSync().whereType<File>()) {
+      file.copySync('${package.path}/${file.path}');
     }
     for (final path in [rustTypes, swiftTypes]) {
       File('${repo.path}/$path').parent.createSync(recursive: true);
       File('../../$path').copySync('${repo.path}/$path');
     }
-    final added = File('$package/lib/src/half_run.dart')
+    final added = File('${package.path}/lib/src/half_run.dart')
       ..writeAsStringSync(
         '@freezed\nabstract class HalfRun with _\$HalfRun {\n'
         '  const factory HalfRun({required String id}) = _HalfRun;\n}\n',
       );
     final entries = wireEntriesOf(ProtocolSource.read(added.parent));
-    Future<int> run(String tool) async {
-      // No PATH, so no rustfmt.
-      final result = await Process.run(
-        Platform.resolvedExecutable,
-        ['--packages=../../.dart_tool/package_config.json', '$package/$tool'],
-        environment: {'PATH': ''},
-      );
-      return result.exitCode;
-    }
-
     String of(String path) => File('${repo.path}/$path').readAsStringSync();
 
-    expect(await run('tool/generate_rust.dart'), isNot(0));
+    await expectLater(
+      IOOverrides.runZoned(
+        () => generateRust(
+          package,
+          format: (_, _) => throw GeneratorError('no rustfmt'),
+        ),
+        stdout: _Quiet.new,
+      ),
+      throwsA(isA<GeneratorError>()),
+    );
     expect(
       of('packages/conduit_protocol/$dartTable') == dartWireEntries(entries),
       isTrue,
@@ -149,7 +152,7 @@ void main() {
       expect(of(path) == File('../../$path').readAsStringSync(), isTrue);
     }
 
-    expect(await run('tool/generate_swift.dart'), 0);
+    IOOverrides.runZoned(() => generateSwift(package), stdout: _Quiet.new);
     expect(of(swiftTypes), contains('struct HalfRun'));
     expect(of(swiftTypes).contains(swiftWireEntries(entries)), isTrue);
     expect(of(rustTypes).contains(rustWireEntries(entries)), isFalse);
