@@ -404,6 +404,13 @@ void main() {
           ),
           LibreChatSignInIssue.tailscaleAlwaysNotInBuild,
         ),
+        (
+          const TailscaleRouteRefused(
+            TailscaleRefusalReason.noRoute,
+            always: true,
+          ),
+          LibreChatSignInIssue.tailscaleAlwaysNoRoute,
+        ),
         // A tailnet address set to Automatic keeps the usual words.
         (
           const TailscaleRouteRefused(TailscaleRefusalReason.off),

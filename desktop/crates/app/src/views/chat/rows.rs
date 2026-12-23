@@ -3730,10 +3730,7 @@ pub fn queued_words(
             l10n.chat_queued_pending_title(),
             l10n.chat_queued_pending_message(),
         ),
-        Q::Always {
-            offline,
-            not_in_build,
-        } => always_words(offline, not_in_build, l10n),
+        Q::Always { offline, reason } => always_words(offline, reason, l10n),
     }
 }
 

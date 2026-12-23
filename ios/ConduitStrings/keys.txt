@@ -166,6 +166,7 @@ more
 readOnly
 temporaryChat
 nativeChatPageStepAside
+chatBackendModelUnavailable
 nativeChatPageSelectText
 nativeChatPageFormula
 nativeChatPageDiagram
@@ -279,6 +280,7 @@ heldReplyStillRunning
 channelSendError
 tailscaleAlwaysNotConnected
 tailscaleAlwaysNotInBuild
+tailscaleAlwaysNoRoute
 tetherRelayInterrupted
 tetherRelayUnavailable
 tetherRelayBusy

@@ -11,6 +11,7 @@ import '../../../services/chat_completion_transport.dart'
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
         isTailscaleNotConnectedError,
+        isTailscaleNoRouteError,
         isTailscaleNotInBuildError,
         isReplyStillRunningError;
 import '../../../utils/model_display_name.dart';
@@ -509,6 +510,10 @@ enum AssistantErrorWording {
   /// Its server is set to Always use Tailscale, which this build lacks.
   tailscaleAlwaysNotInBuild,
 
+  /// Its server is set to Always use Tailscale, which has no route to its
+  /// address.
+  tailscaleAlwaysNoRoute,
+
   /// A file or an image of the message was not taken: said by its
   /// [FileRefusal] (`fileRefusalOfStoredText`), one of the `fileRefusal…`
   /// strings.
@@ -546,6 +551,9 @@ AssistantErrorWording assistantErrorWording(ChatMessageError error) {
   }
   if (isTailscaleNotInBuildError(content)) {
     return AssistantErrorWording.tailscaleAlwaysNotInBuild;
+  }
+  if (isTailscaleNoRouteError(content)) {
+    return AssistantErrorWording.tailscaleAlwaysNoRoute;
   }
   if (fileRefusalOfStoredText(content) != null) {
     return AssistantErrorWording.fileRefused;

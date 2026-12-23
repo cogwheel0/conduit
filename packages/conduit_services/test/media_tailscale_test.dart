@@ -61,6 +61,7 @@ void main() {
             magicDnsSuffix: 'tail1234.ts.net',
             proxyPort: site.port,
             proxyUsername: 'u-session',
+            proxyTailnetUsername: 'u-session-tailnet',
             proxyPassword: 'p-secret',
             peers: const [
               TailscalePeer(

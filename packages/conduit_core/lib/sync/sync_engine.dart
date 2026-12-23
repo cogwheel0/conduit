@@ -6,7 +6,6 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import 'package:conduit_core/database/app_database.dart';
-import 'package:conduit_core/database/daos/outbox_dao.dart' show OutboxStatus;
 
 import 'package:conduit_core/database/database_provider.dart';
 
@@ -25,6 +24,7 @@ import 'package:conduit_core/services/interaction_activity.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
+import 'package:conduit_core/sync/outbox_op_wait.dart';
 import 'package:conduit_core/sync/backoff.dart';
 
 import 'package:conduit_core/sync/chat_adapter.dart';
@@ -575,31 +575,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     if (drained == null || db == null) return;
     final create = await db.outboxDao.liveCreateForChat(chatId);
     if (create == null) return;
-    final tried = Completer<void>();
-    void end([Object? _]) {
-      if (!tried.isCompleted) tried.complete();
-    }
-
-    final watch = db.outboxDao
-        .watchOpBySeq(create.seq)
-        .listen(
-          (op) {
-            // Not its next-attempt time: a re-arm (the connection back, a
-            // manual retry) moves that without trying anything.
-            if (op == null ||
-                op.status == OutboxStatus.failed ||
-                op.attempts != create.attempts) {
-              end();
-            }
-          },
-          onError: end,
-          onDone: end,
-        );
-    try {
-      await Future.any<void>([drained, tried.future]);
-    } finally {
-      unawaited(watch.cancel().catchError((Object _) {}));
-    }
+    await db.outboxDao.untilTried(create, orUntil: drained);
   }
 
   /// Plain outbox drain (no backoff reset). Used by the active-conversation

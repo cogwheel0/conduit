@@ -9,6 +9,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         kHeldReplyUnresolvedMessage,
         kTailscaleNotConnectedMessage,
+        kTailscaleNoRouteMessage,
         kTailscaleNotInBuildMessage;
 import 'package:conduit_core/services/structured_output.dart'
     show parseOpenWebUIStructuredOutput;
@@ -1087,6 +1088,7 @@ void main() {
       for (final (text, type) in [
         (kTailscaleNotConnectedMessage, 'tailscaleAlwaysNotConnected'),
         (kTailscaleNotInBuildMessage, 'tailscaleAlwaysNotInBuild'),
+        (kTailscaleNoRouteMessage, 'tailscaleAlwaysNoRoute'),
       ]) {
         final dtos = MessageBlocks().forMessage(
           answer(content: '').copyWith(error: ChatMessageError(content: text)),
