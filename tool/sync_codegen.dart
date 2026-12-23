@@ -2,8 +2,8 @@
 // only for the workspace packages whose inputs changed since the last sync or
 // whose generated `*.g.dart` / `*.freezed.dart` outputs are missing.
 //
-//   dart run tool/sync_codegen.dart          sync what changed
-//   dart run tool/sync_codegen.dart --list   print what would run without running
+//   dart tool/sync_codegen.dart          sync what changed
+//   dart tool/sync_codegen.dart --list   print what would run without running
 //
 // Safe to run after `git merge origin/main` or switching branches: never skips
 // a package when any declared generated part is missing on disk, when any
@@ -348,7 +348,7 @@ Future<void> main(List<String> args) async {
     if (arg == '--list') {
       list = true;
     } else {
-      stderr.writeln('Usage: dart run tool/sync_codegen.dart [--list]');
+      stderr.writeln('Usage: dart tool/sync_codegen.dart [--list]');
       exitCode = 64;
       return;
     }

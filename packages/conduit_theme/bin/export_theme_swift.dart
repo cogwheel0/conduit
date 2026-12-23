@@ -4,7 +4,7 @@
 //
 // Run from the repository root:
 //
-//   dart run packages/conduit_theme/bin/export_theme_swift.dart
+//   dart packages/conduit_theme/bin/export_theme_swift.dart
 //
 // `--check` exits 1 instead of writing when the file is stale. The package
 // test `theme_swift_test.dart` fails the same way, so CI catches a palette

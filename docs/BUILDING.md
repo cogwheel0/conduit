@@ -108,7 +108,7 @@ LibreChat applies to non-browser clients, and recording stream fixtures.
 
 ```bash
 dart tool/setup_worktree.dart        # once per clone or worktree
-dart run tool/check_changed.dart     # before you push
+dart tool/check_changed.dart     # before you push
 ```
 
 `tool/setup_worktree.dart` fetches the two submodules the build needs if they
@@ -130,7 +130,7 @@ change to shared test setup:
 
 ```bash
 flutter analyze
-dart run tool/run_test_shards.dart
+dart tool/run_test_shards.dart
 ```
 
 `tool/run_test_shards.dart` runs every test file through a few combined
@@ -174,7 +174,7 @@ build holds no native-screen code; from a fastlane lane, before the submit
 step:
 
 ```ruby
-sh("cd \"$(git rev-parse --show-toplevel)\" && dart run tool/check_ios_build_has_no_native_screens.dart build/ios/ipa/conduit.ipa")
+sh("cd \"$(git rev-parse --show-toplevel)\" && dart tool/check_ios_build_has_no_native_screens.dart build/ios/ipa/conduit.ipa")
 ```
 
 It takes an `.ipa`, a `Runner.app` or an `.xcarchive`, lists what it looked
@@ -231,8 +231,8 @@ codegen regenerate. Two helpers validate the result, and CI runs the same
 checks:
 
 ```bash
-dart run tool/validate_arb_locales.dart
-dart run tool/verify_arb_descriptions.dart
+dart tool/validate_arb_locales.dart
+dart tool/verify_arb_descriptions.dart
 ```
 
 Every key in `app_en.arb` needs an `@key` entry with a `description`, and that

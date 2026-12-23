@@ -1,8 +1,8 @@
 // Judges a dump of what one running screen shows and prints its layout and
 // accessibility defects as text, one per line.
 //
-//   dart run tool/screen_check.dart <dump.json>
-//   dart run tool/screen_check.dart flutter-dump <vm-service-url> <dump.json>
+//   dart tool/screen_check.dart <dump.json>
+//   dart tool/screen_check.dart flutter-dump <vm-service-url> <dump.json>
 //
 // Each UI's debug-only probe writes the dump (AGENTS.md's Verifying section
 // says how to take one); `flutter-dump` asks a Flutter debug run for one
@@ -474,9 +474,9 @@ String _hex(List<double> c) =>
 
 const _usage = '''
 Usage:
-  dart run tool/screen_check.dart <dump.json>
+  dart tool/screen_check.dart <dump.json>
       Judges a screen dump and prints one defect per line.
-  dart run tool/screen_check.dart flutter-dump <vm-service-url> <dump.json>
+  dart tool/screen_check.dart flutter-dump <vm-service-url> <dump.json>
       Asks a Flutter debug run for a dump (its VM service URL, as `flutter
       run` prints it) and writes it to <dump.json>.
 

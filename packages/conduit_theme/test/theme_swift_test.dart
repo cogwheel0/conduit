@@ -18,7 +18,7 @@ void main() {
       swiftThemeSource(),
       reason:
           'Generated.swift is stale: run '
-          'dart run packages/conduit_theme/bin/export_theme_swift.dart',
+          'dart packages/conduit_theme/bin/export_theme_swift.dart',
     );
   });
 

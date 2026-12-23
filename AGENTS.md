@@ -71,11 +71,11 @@ Other worktrees, simulators, emulators, and builds probably belong to someone
 else's task.
 
 When a tool, a build step, a simulator, or a doc costs you time, record it in
-one sentence led by a topic: `dart run tool/friction.dart note "ios build: …"`.
+one sentence led by a topic: `dart tool/friction.dart note "ios build: …"`.
 Say what went wrong with the tool, with a short error line at most; never chat
 content, prompts, server addresses, tokens, file contents, or screenshots. The
 tool writes one local file and makes no network call, and
-`dart run tool/friction.dart` shows which notes recur.
+`dart tool/friction.dart` shows which notes recur.
 
 ## A small glossary
 
@@ -200,7 +200,7 @@ and say which entries applied:
 
 ## Verifying
 
-- Before you push, run `dart run tool/check_changed.dart`. It runs CI's fast
+- Before you push, run `dart tool/check_changed.dart`. It runs CI's fast
   checks for what the branch changed: the seam, the package boundaries, the
   ARB checks, the analyzer for each changed package and everything that
   depends on it, the tests beside the changed files, `cargo fmt` and `cargo
@@ -212,10 +212,19 @@ and say which entries applied:
   not what the wire schema gives. It ends by naming the CI jobs it left out.
 - While you iterate, run `flutter test <file>` for the app, or `dart test
   <file>` from a package's own directory.
-- When a test fails and you did not expect it, run `dart run
+- When a test fails and you did not expect it, run `dart
   tool/known_failures.dart <results.json | test>` before debugging: it says
   whether main fails it too, and how often.
-- **Do not run the whole suite** (`dart run tool/run_test_shards.dart`, or a
+- Beside a `dart test`, start no `dart run` and no second `dart test` in the
+  same worktree: the running tests lose their SQLite library ("Couldn't resolve
+  native function 'sqlite3_initialize'"). `dart tool/<name>.dart`, without
+  `run`, is safe, except for the four that start tests or code generation
+  themselves: `check_changed.dart`, `run_test_shards.dart`,
+  `sync_codegen.dart` and `setup_worktree.dart`. Let those finish before you
+  start a test, too. Without `run` nothing is resolved first, so a checkout
+  that is not set up needs `setup_worktree.dart` before any tool that uses a
+  package.
+- **Do not run the whole suite** (`dart tool/run_test_shards.dart`, or a
   bare `flutter test`) unless the maintainer asks, or the change is broad: a
   dependency bump, shared test setup, or `test/flutter_test_config.dart`. CI
   runs it on every pull request.
@@ -239,18 +248,18 @@ and say which entries applied:
 - A user-visible change gets one pass in the real app, on a simulator, an
   emulator, or the Mac, after everything is integrated. The primary agent does
   it once. Subagents do not boot devices or start builds of their own.
-- After a build, run `dart run tool/evidence.dart built <target>` (`ios-sim`,
+- After a build, run `dart tool/evidence.dart built <target>` (`ios-sim`,
   `android-play`, `android-foss` or `mac`), and before driving it run
-  `dart run tool/evidence.dart check <target>`. When it fails, the build is
+  `dart tool/evidence.dart check <target>`. When it fails, the build is
   older than its sources: rebuild with the command it prints instead of
   driving what is there.
 - `check_changed.dart` records its steps in a local ledger. Record a
   real-app pass or another check yourself with
-  `dart run tool/evidence.dart record <target> "<short label>" pass`, where
+  `dart tool/evidence.dart record <target> "<short label>" pass`, where
   the target is a build or `source`; the label never holds output, an
   address or a path.
 - On that pass, dump each screen you changed from the debug build and run
-  `dart run tool/screen_check.dart <dump.json>`, in light and in dark: it
+  `dart tool/screen_check.dart <dump.json>`, in light and in dark: it
   names clipped text, small tap targets, controls under a bar or the
   keyboard, low contrast, and controls VoiceOver cannot name. Its usage text
   says how each UI takes a dump. A dump holds the screen's own text, so it is
@@ -264,7 +273,7 @@ and say which entries applied:
   the top bars clear of a side safe area". No prefixes and no internal names.
 - Body: the problem in a sentence or two, then how you fixed it, then how you
   checked it and what you could not check.
-  `dart run tool/evidence.dart --draft` drafts that last part: what ran on
+  `dart tool/evidence.dart --draft` drafts that last part: what ran on
   these exact sources, what ran only on older ones, and what the change
   reaches that nothing covered. Rerun what is stale before you trust it.
 - UI changes need before and after images. Motion or timing needs a short

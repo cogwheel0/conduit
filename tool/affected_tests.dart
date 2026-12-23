@@ -2,9 +2,9 @@
 // set of changed files, using the static import/export/part graph plus
 // conservative fallbacks for configs, pubspecs, ARBs, and test fixtures.
 //
-//   dart run tool/affected_tests.dart          compare with origin/main
-//   dart run tool/affected_tests.dart <ref>    compare with <ref>
-//   dart run tool/affected_tests.dart --json   machine-readable summary
+//   dart tool/affected_tests.dart          compare with origin/main
+//   dart tool/affected_tests.dart <ref>    compare with <ref>
+//   dart tool/affected_tests.dart --json   machine-readable summary
 import 'dart:convert';
 import 'dart:io';
 
@@ -361,7 +361,7 @@ void main(List<String> args) {
     if (arg == '--json') {
       asJson = true;
     } else if (arg.startsWith('-') || ref != null) {
-      stderr.writeln('Usage: dart run tool/affected_tests.dart [--json] [<ref>]');
+      stderr.writeln('Usage: dart tool/affected_tests.dart [--json] [<ref>]');
       exitCode = 64;
       return;
     } else {

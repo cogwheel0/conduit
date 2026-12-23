@@ -173,8 +173,8 @@ bool syncProtocolVersion(
   if (check) {
     stderr.writeln(
       '${file.path} is stale: the wire schema gives $version. Run '
-      '`dart run tool/dump_goldens.dart`, `dart run tool/generate_rust.dart` '
-      'and `dart run tool/generate_swift.dart` in packages/conduit_protocol.',
+      '`dart tool/dump_goldens.dart`, `dart tool/generate_rust.dart` '
+      'and `dart tool/generate_swift.dart` in packages/conduit_protocol.',
     );
     return false;
   }
