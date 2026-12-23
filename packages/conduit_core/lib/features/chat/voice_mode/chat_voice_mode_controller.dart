@@ -1003,7 +1003,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     ++_token;
     _facts.hangUp();
     _inBackground(_microphone?.close(), 'microphone-close');
-    _inBackground(_speech?.look(), 'speech');
+    _inBackground(_speech?.end(), 'speech');
   }
 
   /// Stops a start under way before it goes further. A realtime voice still
@@ -1036,11 +1036,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   Future<void> pause() {
     return _enqueueThenMicrophone(() async {
       final realtime = _realtime;
-      // The system may have paused the call while this waited its turn; the
-      // person's pause still counts, and outlasts that one.
-      final held = state.isActive && realtime == null && _paused;
-      if (!state.canPause && !held) return;
       if (realtime != null) {
+        if (!state.canPause) return;
         // Stops talking and listening, and holds its answers until resume.
         realtime
           ..setPaused(true)
@@ -1048,7 +1045,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         return;
       }
 
-      _hold();
+      // Whatever the call shows by now: the system may have taken the audio, or
+      // given it back, while the press waited its turn.
+      if (state.isActive) _hold();
     });
   }
 
@@ -1326,15 +1325,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   void _listenForTtsEvents(VoiceModeSpeech tts, int token) {
     unawaited(_ttsSub?.cancel());
-    final speech = _speech;
     _ttsSub = tts.events.listen((event) {
-      if (!_isCurrent(token)) {
-        // Hung up, but not taken down yet: what begins now is quieted.
-        if (event is TtsStarted && _facts.over && identical(speech, _speech)) {
-          _inBackground(speech?.begins(), 'speech');
-        }
-        return;
-      }
+      if (!_isCurrent(token)) return;
 
       switch (event) {
         case TtsStarted():

@@ -687,39 +687,29 @@ void _pauseTests() {
     check(call.state.phase).equals(ChatVoiceModePhase.ended);
   });
 
-  test('hanging up quiets the reply though the call is still busy', () async {
-    final call = await _startQuietCall();
-    await call.say('is the kettle ready');
-    await call.answer();
-    final route = call.audio.speakerphoneGate = Completer<void>();
-    final switching = call.controller.toggleSpeakerphone();
-    await pumpEventQueue();
-    final stopping = call.controller.stop();
-    await pumpEventQueue();
-    check(call.tts.pauseCalls).equals(1);
-    check(call.audio.responseWaitCapturing).isFalse();
-    route.complete();
-    await switching;
-    await stopping;
-  });
-
-  test('speech that begins only after hanging up is quieted too', () async {
-    final call = await _startQuietCall();
-    await call.say('is the kettle ready');
-    final route = call.audio.speakerphoneGate = Completer<void>();
-    final switching = call.controller.toggleSpeakerphone();
-    await pumpEventQueue();
-    final stopping = call.controller.stop();
-    await pumpEventQueue();
-    final pauses = call.tts.pauseCalls;
-    call.tts.emitStarted();
-    await pumpEventQueue();
-    check(call.tts.pauseCalls).equals(pauses + 1);
-    check(call.state.phase).not((it) => it.equals(ChatVoiceModePhase.speaking));
-    route.complete();
-    await switching;
-    await stopping;
-  });
+  for (final begun in [true, false]) {
+    test('hanging up stops a reply that has ${begun ? '' : 'not '}begun, though '
+        'the call is still busy', () async {
+      final call = await _startQuietCall();
+      await call.say('is the kettle ready');
+      if (begun) await call.answer();
+      final route = call.audio.speakerphoneGate = Completer<void>();
+      final switching = call.controller.toggleSpeakerphone();
+      await pumpEventQueue();
+      final stops = call.tts.stopCalls;
+      final given = call.tts.finishedTexts.length;
+      final stopping = call.controller.stop();
+      await pumpEventQueue();
+      check(call.tts.stopCalls).equals(stops + 1);
+      check(call.audio.responseWaitCapturing).isFalse();
+      // Nothing more of the reply reaches the engine.
+      await call.answer(words: 'The kettle is ready, and so is the tea.');
+      check(call.tts.finishedTexts).length.equals(given);
+      route.complete();
+      await switching;
+      await stopping;
+    });
+  }
 
   test('a reply on its way back as the call fails is not resumed', () async {
     final call = await _startQuietCall();
@@ -1189,27 +1179,38 @@ void _pauseTests() {
     check(call.sent).isEmpty();
   });
 
-  test('a pause asked for before the system took the audio outlasts it',
-      () async {
-    final call = await _startQuietCall();
-    final route = call.audio.speakerphoneGate = Completer<void>();
-    final switching = call.controller.toggleSpeakerphone();
-    await pumpEventQueue();
-    final pausing = call.controller.pause();
-    call.audio.interruptionEvents.add(true);
-    await pumpEventQueue();
-    route.complete();
-    await switching;
-    await pausing;
+  for (final heldLonger in [true, false]) {
+    test('a pause asked for before the system took the audio outlasts it, given '
+        'back ${heldLonger ? 'after' : 'before'} its turn', () async {
+      final call = await _startQuietCall();
+      final route = call.audio.speakerphoneGate = Completer<void>();
+      final switching = call.controller.toggleSpeakerphone();
+      await pumpEventQueue();
+      final pausing = call.controller.pause();
+      call.audio.interruptionEvents.add(true);
+      await pumpEventQueue();
+      final opening = Completer<void>();
+      if (!heldLonger) {
+        // The microphone is only about to open again as the pause has its turn.
+        call.input.nextStopListeningGate = opening;
+        call.audio.interruptionEvents.add(false);
+        await pumpEventQueue();
+        check(call.state.phase).equals(ChatVoiceModePhase.starting);
+      }
+      route.complete();
+      await switching;
+      await pausing;
+      opening.complete();
 
-    call.audio.interruptionEvents.add(false);
-    await pumpEventQueue();
-    check(call.state.phase).equals(ChatVoiceModePhase.paused);
-    check(call.input.isListening).isFalse();
-    await call.controller.resume();
-    check(call.state.phase).equals(ChatVoiceModePhase.listening);
-    await call.controller.stop();
-  });
+      if (heldLonger) call.audio.interruptionEvents.add(false);
+      await pumpEventQueue();
+      check(call.state.phase).equals(ChatVoiceModePhase.paused);
+      check(call.input.isListening).isFalse();
+      await call.controller.resume();
+      check(call.state.phase).equals(ChatVoiceModePhase.listening);
+      await call.controller.stop();
+    });
+  }
 
   test('the end of a reply is not taken for words though the microphone was '
       'still opening under it', () async {
