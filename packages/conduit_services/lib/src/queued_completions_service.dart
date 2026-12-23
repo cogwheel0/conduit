@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart'
     show isTailscaleHeld;
+import 'package:conduit_core/database/daos/outbox_timed_deferral.dart'
+    show kTimedDeferral;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
@@ -262,12 +264,13 @@ QueuedCompletionDto queuedCompletionDto(
   bool reasoningEffortRejected = false,
   String? alwaysRefused,
 }) {
-  // `offline` alone, or a Tailscale hold, is the outbox's own mark, not a
-  // server's words.
+  // `offline` alone, a Tailscale hold or a timed wait is the outbox's own
+  // mark, not a server's words.
   final raw = display.lastError?.trim();
   // Stripped before trimming: a refusal with no words ends in a prefix's
   // own space.
-  final error = raw == 'offline' || isTailscaleHeld(raw)
+  final error =
+      raw == 'offline' || raw == kTimedDeferral || isTailscaleHeld(raw)
       ? null
       : display.lastError?.trimLeft().replaceFirst(_refusalPrefix, '').trim();
   return QueuedCompletionDto(
