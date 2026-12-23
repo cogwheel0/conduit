@@ -132,6 +132,9 @@ final class TailscaleRouter {
   /// that names no routing waits ([decide]).
   bool get serversRead => _overridesLoaded;
 
+  /// Whether it is read if inbuilt Tailscale is on. Unread is not off.
+  bool get switchRead => _switchKnown;
+
   /// Whether a saved-server list that may hold a server set to Always is
   /// unread: failed, or still loading. A request that names no routing is
   /// then refused once it has waited ([decide]).
@@ -338,19 +341,28 @@ final class TailscaleRouter {
 
   /// Completes once no saved-server list is loading ([serversRead]), or
   /// after [kTailscaleNodeWait]: then what is known is all there is.
-  Future<void> waitForServers() async {
-    if (_overridesLoaded) return;
-    final read = Completer<void>();
-    void check() {
-      if (_overridesLoaded && !read.isCompleted) read.complete();
+  Future<void> waitForServers() => _waitUntil(() => _overridesLoaded);
+
+  /// Completes once a web view rule holds what is saved, or after
+  /// [kTailscaleNodeWait]: the servers, a list a retry may still read
+  /// included, and whether inbuilt Tailscale is on, which decides about the
+  /// tailnet's names.
+  Future<void> waitForWebViewRule() =>
+      _waitUntil(() => _overridesLoaded && _switchKnown && !_heldBack);
+
+  Future<void> _waitUntil(bool Function() met) async {
+    if (met()) return;
+    final done = Completer<void>();
+    void complete() {
+      if (!done.isCompleted) done.complete();
     }
 
-    final changes = _changes.stream.listen((_) => check());
-    final timer = Timer(kTailscaleNodeWait, () {
-      if (!read.isCompleted) read.complete();
+    final changes = _changes.stream.listen((_) {
+      if (met()) complete();
     });
+    final timer = Timer(kTailscaleNodeWait, complete);
     try {
-      await read.future;
+      await done.future;
     } finally {
       timer.cancel();
       unawaited(changes.cancel());
@@ -826,15 +838,18 @@ final class TailscaleRouter {
     }.toList();
   }
 
+  /// Whether a web view rule made now refuses the tailnet: the switch is on,
+  /// or not read yet, which is not off.
+  bool get _tailnetRefused =>
+      (_config.enabled || !_switchKnown) &&
+      _status.state != TailscaleConnectionState.unavailable;
+
   /// Domains a web view must not reach while the node is not ready: servers
   /// saved as Always, and the tailnet's while inbuilt Tailscale is on. Given
   /// with [webViewExcludedDomains], which keeps Direct only hosts out; empty
   /// when nothing needs the node.
   List<String> webViewRefusedDomains() {
-    final switchOn =
-        _config.enabled &&
-        _status.state != TailscaleConnectionState.unavailable;
-    return switchOn ? webViewMatchDomains() : alwaysHosts.toList();
+    return _tailnetRefused ? webViewMatchDomains() : alwaysHosts.toList();
   }
 
   /// [webViewRefusedDomains] for a proxy that cannot also exclude hosts
@@ -845,12 +860,9 @@ final class TailscaleRouter {
   /// only server's address is cut out of them, as its name is out of the
   /// wildcards.
   List<String> webViewRefusedProxiedDomains() {
-    final switchOn =
-        _config.enabled &&
-        _status.state != TailscaleConnectionState.unavailable;
     return [
       ..._withoutDirectOnly(webViewRefusedDomains()),
-      if (switchOn)
+      if (_tailnetRefused)
         ...addressRangesWithout(
           kTailscaleAddressRanges,
           directOnlyHosts.where(

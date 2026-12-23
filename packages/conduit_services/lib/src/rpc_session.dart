@@ -210,6 +210,7 @@ class RpcSession {
     // the turn that asked them.
     _uiRequests?.onWindowsChanged();
     _handoff?.onWindowsChanged();
+    _channels?.forgetWindow(sessionId);
     // The Hermes chats it watched are no longer shown here.
     _hermesCards?.forgetWindow(sessionId);
     // And the rooms it showed or listed.
@@ -1416,7 +1417,7 @@ class RpcSession {
       (ref) => _requireChannels().open(ref.id),
     );
     _on(ConduitMethodSpecs.channelsFocus, (p) async {
-      await _requireChannels().focus(p.id);
+      await _requireChannels().focus(p.id, window: sessionId);
       return ok;
     });
     _on(
