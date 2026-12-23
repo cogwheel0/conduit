@@ -491,6 +491,68 @@ extension _SignOut on AuthStateManager {
     }
   }
 
+  /// Asks the server to end the session of [accountId], the account in use,
+  /// which is being removed: true once it answered. A renewal of it answered
+  /// from now on ends it itself ([_takeUpUnsavedRenewal]).
+  Future<bool> _endRemovedSession(
+    OptimizedStorageService storage,
+    String accountId,
+  ) async {
+    final api = _ref.read(apiServiceProvider);
+    final snapshot = api?.captureAuthSnapshot();
+    final clientToken = api?.authToken;
+    var config = api?.serverConfig;
+    final ending = _EndingSession(clientToken);
+    // Remembered before anything is awaited, as a sign-out's is.
+    _rememberRemotelyRevokedToken(clientToken);
+    if (ending.newest == null) {
+      try {
+        final saved = await storage.savedSessionFor(accountId);
+        config = saved.config;
+        ending.observe(saved.token);
+      } catch (error) {
+        _logAuthenticationFailure('removal-session-read-failed', error);
+      }
+    }
+    _takeUpUnsavedRenewal(ending, accountId);
+    final ended = ending.newest;
+    if (ended == null || config == null) return false;
+    if (api == null || ended != clientToken) {
+      return _revokeSession(config: config, token: ended);
+    }
+    try {
+      await api.logout(authSnapshot: snapshot).timeout(_signOutServerLimit);
+      return true;
+    } catch (error) {
+      _logAuthenticationFailure('server-logout-failed', error);
+      return false;
+    }
+  }
+
+  /// Asks the server to end the session [accountId], not in use, keeps in
+  /// its vault. Best effort, and as [_endRemovedSession] for its renewals.
+  Future<void> _revokeVaultedSession(
+    OptimizedStorageService storage,
+    String accountId,
+  ) async {
+    try {
+      // The token and where it was kept for, read together: a server edit
+      // between two reads would send the old token to its new address.
+      for (final session in await storage.vaultedSessions(
+        accountIds: {accountId},
+      )) {
+        final ending = _EndingSession(session.token);
+        _takeUpUnsavedRenewal(ending, accountId);
+        await _revokeSession(
+          config: session.config,
+          token: ending.newest ?? session.token,
+        );
+      }
+    } catch (error) {
+      _logAuthenticationFailure('vaulted-session-revoke-failed', error);
+    }
+  }
+
   /// Holds the renewals of every saved account: [accountId]'s (the one in
   /// use when none is named) as any operation on an account holds them, and
   /// the others', which only a sign-out that cannot finish clears, with

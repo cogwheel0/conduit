@@ -6,6 +6,7 @@ import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show AuthFailureKind;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
+import 'package:conduit_core/auth/jwt_claims.dart';
 import 'package:conduit_core/auth/openwebui_native_session.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -545,6 +546,53 @@ void main() {
 
       check(await renewing).isNull();
       check(server.refreshes).isEmpty();
+    });
+  });
+
+  test('an account not in use removed while a renewal of its session waits '
+      'for its answer: the renewal ends the session, on its own server', () {
+    onFakeTime(() async {
+      // Made on fake time: its completers' listeners run there.
+      server = FakeOpenWebUiSessions()
+        ..users[email] = (id: 'user-a', password: password);
+      final process = await signedIn();
+      final session = jwtClaims(process.current.token!)!['sid'] as String;
+      const other = ServerConfig(id: 'b', name: 'B', url: 'https://b.example');
+      server.users['b@example.test'] = (id: 'user-b', password: 'invented-b');
+      check(await process.auth.selectUnauthenticatedServerConfig(other))
+          .isTrue();
+      await process.container.read(activeServerProvider.future);
+      check(
+        await process.auth.login(
+          'b@example.test',
+          'invented-b',
+          rememberCredentials: true,
+        ),
+      ).isTrue();
+      final inUse = jwtClaims(process.current.token!)!['sid'] as String;
+      final ref = process.container.read(Provider<Ref>((ref) => ref));
+      final vaulted = (await device.secure.readAll())[
+          'auth_token_server_v1:${account.id}']!;
+
+      server
+        ..expireAccessTokens()
+        ..holdRefresh = Completer<void>();
+      final renewing = renewVaultedOpenWebUiSession(
+        ref,
+        account.id,
+        config: account,
+        staleToken: vaulted,
+      );
+      await server.refreshAsked.future;
+      check(await process.auth.signOutAccount(account.id)).isTrue();
+      check(server.sessionLive(session)).isTrue();
+
+      server.holdRefresh!.complete();
+      check(await renewing).isNull();
+      await pumpEventQueue();
+      check(server.sessionLive(session)).isFalse();
+      check(server.signOuts.last.host).equals(Uri.parse(account.url).host);
+      check(server.sessionLive(inUse)).isTrue();
     });
   });
 

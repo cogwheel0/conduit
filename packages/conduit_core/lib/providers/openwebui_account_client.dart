@@ -184,6 +184,16 @@ Future<String?> renewVaultedOpenWebUiSession(
         username: vaulted.savedSignIn['username'] ?? '',
       ),
     );
+    // The account was removed meanwhile: nothing else would end this session.
+    if (ref
+        .read(authStateManagerProvider.notifier)
+        .endRenewalOfSignedOut(
+          accountId,
+          config: config,
+          token: renewal.token,
+        )) {
+      return null;
+    }
     if (!saved) {
       // Another renewal of the session saved this rotation first.
       final now = await storage.vaultedSignInFor(accountId);
