@@ -763,6 +763,9 @@ Future<void> _sendMessageInternal(
                 false)) {
           continue;
         }
+        final name = directShownFileName(
+          directAttachmentFacts[attachment]?.name,
+        );
         final resolved = await _awaitDirectPreflightOrCancellation(
           registry: registry,
           reservation: reservation,
@@ -775,11 +778,12 @@ Future<void> _sendMessageInternal(
             cancelToken: preflightCancelToken,
             requireSourceContext: () =>
                 _requireDirectOwnerSourceAuthSession(ref, runOwner),
+            name: name,
           ),
         );
         if (resolved == null) {
-          throw const DirectChatInputException(
-            'This direct model does not support this attachment.',
+          throw DirectFileRefusedException(
+            FileRefusal(FileRefusalReason.fileUnreadable, name: name),
           );
         }
       }

@@ -59,7 +59,7 @@ pub(crate) fn composer_notice(l10n: &crate::l10n::L10n, event: &ComposerEvent) -
             "tooManyDocuments" => l10n.desktop_direct_file_too_many_documents(count(limit)),
             "documentTooLarge" => l10n.desktop_direct_file_document_too_large(name),
             "pdfsTooLarge" => l10n.desktop_direct_file_pdfs_too_large(),
-            "noImages" => l10n.desktop_direct_file_no_images(),
+            "noImages" => l10n.file_refusal_model_reads_no_images(),
             "tooManyImages" => l10n.desktop_direct_file_too_many_images(count(limit)),
             "imagesTooLarge" => l10n.desktop_direct_file_images_too_large(),
             _ => l10n.desktop_attachment_failed(name),

@@ -1,5 +1,24 @@
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_input.dart';
+import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
 import 'package:conduit_core/services/file_refusal.dart';
+
+/// What a [file] in the message box that failed says, beside its name: a
+/// refusal leaves the name out.
+String failedFileText(AppLocalizations l10n, FileUploadState file) {
+  if (file.refusal case FileRefusal(:final reason, :final limit)) {
+    return fileRefusalText(l10n, FileRefusal(reason, limit: limit));
+  }
+  final error = file.error?.trim() ?? '';
+  return switch (error) {
+    // A share, a shortcut or a retry refused for Hermes here.
+    kHermesFilesOnlyInHermesChatsMessage => l10n.hermesFilesOnlyInHermesChats,
+    kDirectModelUnavailableMessage => l10n.chatBackendModelUnavailable,
+    '' => 'Upload failed',
+    _ => error,
+  };
+}
 
 /// What the user is told of [refusal], a file not taken for a message.
 String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
@@ -7,6 +26,7 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
   final limit = refusal.limit ?? 0;
   return switch (refusal.reason) {
     FileRefusalReason.imagesNotTaken => l10n.fileRefusalImagesNotTaken,
+    FileRefusalReason.modelReadsNoImages => l10n.fileRefusalModelReadsNoImages,
     FileRefusalReason.pdfNotTaken => l10n.fileRefusalPdfNotTaken,
     FileRefusalReason.tooManyImages => l10n.fileRefusalTooManyImages(limit),
     FileRefusalReason.tooManyFiles => l10n.fileRefusalTooManyFiles(limit),
@@ -25,6 +45,7 @@ String fileRefusalText(AppLocalizations l10n, FileRefusal refusal) {
     FileRefusalReason.notUtf8 => l10n.fileRefusalNotUtf8(name),
     FileRefusalReason.fileLocked => l10n.fileRefusalFileLocked(name),
     FileRefusalReason.tooMuchText => l10n.fileRefusalTooMuchText,
+    FileRefusalReason.tooMuchChatPdfText => l10n.fileRefusalTooMuchChatPdfText,
     FileRefusalReason.attachedElsewhere => l10n.fileRefusalAttachedElsewhere,
     FileRefusalReason.notRegenerated => l10n.fileRefusalNotRegenerated,
   };

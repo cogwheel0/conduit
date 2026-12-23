@@ -238,7 +238,8 @@ enum DirectFileKind {
   inlineImage,
 }
 
-/// Why a Direct model's message takes a file, with the phone's words.
+/// Why a message to a Direct model does not take a file; a client says it in
+/// words of its own.
 enum DirectAttachmentRefusal {
   unsupportedDocument,
   tooManyDocuments,
@@ -246,26 +247,7 @@ enum DirectAttachmentRefusal {
   pdfsTooLarge,
   noImages,
   tooManyImages,
-  imagesTooLarge;
-
-  /// The message the phone has shown for it (`DirectChatInputException`);
-  /// a client that localizes keys on [name] instead.
-  String message({int? limit}) => switch (this) {
-    unsupportedDocument =>
-      'Direct chats support local UTF-8 text and DOCX documents.',
-    tooManyDocuments =>
-      'Direct chats support up to ${limit ?? kDirectMaxLocalDocuments} '
-          'local documents per message.',
-    documentTooLarge =>
-      'This document exceeds the Direct local-document size limit.',
-    pdfsTooLarge =>
-      'The attached PDFs exceed the Direct attachment size limit.',
-    noImages => 'This direct model does not support image attachments.',
-    tooManyImages =>
-      'Direct chats support up to $limit '
-          '${limit == 1 ? 'image' : 'images'} per message.',
-    imagesTooLarge => 'Direct chat images must be 20 MB or less in total.',
-  };
+  imagesTooLarge,
 }
 
 /// The verdict on one file for a message to a Direct model: how it goes,
