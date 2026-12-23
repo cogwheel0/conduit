@@ -1,6 +1,8 @@
 //! NotePane's dictation and audio recordings, moved out of pane.rs whole.
 
 use super::*;
+use crate::stores::dictation::{Notice, open_settings_label};
+use crate::stores::toasts::Retry;
 
 impl NotePane {
     pub fn toggle_dictation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -98,9 +100,7 @@ impl NotePane {
             let l = this.l(cx);
             match e {
                 RecorderEvent::Saved(path) => this.keep_recording(path.clone(), page.clone(), cx),
-                RecorderEvent::Denied => {
-                    this.toast(NoticeLevel::Error, l.desktop_microphone_unavailable(), cx)
-                }
+                RecorderEvent::Denied => this.say_microphone_denied(cx),
                 RecorderEvent::Failed(e) => {
                     log::warn!("recording: {e}");
                     this.toast(NoticeLevel::Error, l.recording_failed(), cx)
@@ -117,6 +117,31 @@ impl NotePane {
         self.recorder = Some(recorder.clone());
         cx.observe(&recorder, |_, _, cx| cx.notify()).detach();
         cx.notify();
+    }
+
+    /// The microphone is refused: says so, with a button to the OS's
+    /// microphone settings where it has a page to open (not Linux).
+    fn say_microphone_denied(&mut self, cx: &mut Context<Self>) {
+        const ABOUT: &str = "note-microphone";
+        let l = self.l(cx);
+        let text = l.desktop_microphone_unavailable();
+        let Some(url) = Notice::MicrophoneDenied.settings_url() else {
+            return self.stores.toasts.update(cx, |t, cx| {
+                t.show_about(NoticeLevel::Error, ABOUT, text, cx)
+            });
+        };
+        self.stores.toasts.update(cx, |t, cx| {
+            // Pressing Record again says it again, in the same one place.
+            t.dismiss_about(ABOUT, cx);
+            t.show_with_action(
+                NoticeLevel::Error,
+                text,
+                open_settings_label(&l),
+                Retry::new(move |cx| cx.open_url(url)),
+                ABOUT,
+                cx,
+            )
+        });
     }
 
     pub(super) fn keep_recording(
