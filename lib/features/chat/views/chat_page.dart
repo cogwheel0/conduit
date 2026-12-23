@@ -147,6 +147,7 @@ import '../widgets/context_attachment_widget.dart';
 import '../widgets/server_file_picker_sheet.dart';
 import '../services/clipboard_attachment_service.dart';
 import '../services/file_attachment_service.dart';
+import '../services/lost_photo_pick.dart';
 
 import 'package:conduit_core/features/chat/composer/attach_owner.dart';
 import 'package:conduit_core/features/navigation/providers/handed_back_chat.dart'
@@ -2544,19 +2545,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     try {
       DebugLogger.log('Picking image...', scope: 'chat/page');
-      final List<LocalAttachment> attachments;
-      if (fromCamera) {
-        final attachment = await fileService.takePhoto() as LocalAttachment?;
-        if (attachment == null) {
-          DebugLogger.log('No image selected', scope: 'chat/page');
-          return;
-        }
-        attachments = [attachment];
-      } else {
-        attachments = List<LocalAttachment>.from(
-          await fileService.pickImages(),
-        );
-      }
+      final attachments = await pickPhotosForChat(
+        ref.read,
+        fromCamera: fromCamera,
+      );
 
       if (attachments.isEmpty) {
         DebugLogger.log('No images selected', scope: 'chat/page');

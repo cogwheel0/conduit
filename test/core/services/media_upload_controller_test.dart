@@ -18,7 +18,6 @@ import 'package:conduit_core/services/share_staging_cleanup.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
-import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -37,6 +36,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:conduit_core/conduit_core.dart';
 
+import 'direct_refusal_reasons.dart';
+
 AppDatabase? _testUploadDatabase;
 
 AppDatabase _resolveTestUploadDatabase() =>
@@ -52,30 +53,55 @@ void main() {
     });
   });
 
-  test('direct upload stats the actual file before base64 encoding', () async {
-    final directory = await Directory.systemTemp.createTemp(
-      'conduit_direct_media_',
-    );
-    addTearDown(() => directory.delete(recursive: true));
-    final image = File('${directory.path}/oversized.png');
-    await _truncate(image, kDirectMaxDecodedImageBytes + 1);
-    var encodeCalls = 0;
-    final container = _directContainer(
-      encoder: (file) async {
-        encodeCalls++;
-        return 'data:image/png;base64,AQ==';
-      },
-    );
-    addTearDown(container.dispose);
+  for (final beside in [false, true]) {
+    test('direct upload stats the actual file before base64 encoding'
+        '${beside ? ', and beside another image' : ''}', () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'conduit_direct_media_',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final image = File('${directory.path}/oversized.png');
+      await _truncate(image, kDirectMaxDecodedImageBytes + 1);
+      final small = File('${directory.path}/small.gif');
+      await _truncate(small, 1);
+      var encodeCalls = 0;
+      final container = _directContainer(
+        attachments: [
+          if (beside) ...[
+            _pendingImage(image, reportedBytes: 1),
+            _pendingImage(small, reportedBytes: 1),
+          ],
+        ],
+        encoder: (file) async {
+          encodeCalls++;
+          return 'data:image/png;base64,AQ==';
+        },
+      );
+      addTearDown(container.dispose);
 
-    await expectLater(
-      container
-          .read(mediaUploadControllerProvider)
-          .upload(filePath: image.path, fileName: 'oversized.png', fileSize: 1),
-      throwsA(isA<DirectChatInputException>()),
-    );
-    expect(encodeCalls, 0);
-  });
+      await expectLater(
+        container
+            .read(mediaUploadControllerProvider)
+            .upload(
+              filePath: image.path,
+              fileName: 'oversized.png',
+              fileSize: 1,
+            ),
+        throwsA(
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(
+              FileRefusalReason.fileTooLarge,
+              name: 'oversized.png',
+              limit: 20,
+            ),
+          ),
+        ),
+      );
+      expect(encodeCalls, 0);
+    });
+  }
 
   test(
     'a PNG over the Direct limit goes as a JPEG of it when that fits',
@@ -236,10 +262,10 @@ void main() {
               fileSize: 1,
             ),
         throwsA(
-          isA<DirectChatInputException>().having(
-            (error) => error.message,
-            'message',
-            contains('up to 2 images per message'),
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(FileRefusalReason.tooManyImages, limit: 2),
           ),
         ),
       );
@@ -294,7 +320,15 @@ void main() {
         otherImageBytes: 5,
         maxDecodedImageBytes: 10,
       ),
-      throwsA(isA<DirectChatInputException>()),
+      _refusedFor(FileRefusalReason.tooLargeTogether),
+    );
+    expect(
+      () => validatePreparedDirectImageDataUrl(
+        'data:image/png;base64,AQIDBAUG',
+        otherImageBytes: 5,
+        maxDecodedImageBytes: 5,
+      ),
+      _refusedFor(FileRefusalReason.fileTooLarge),
     );
     expect(
       validatePreparedDirectImageDataUrl(
@@ -3297,12 +3331,10 @@ void main() {
         await expectLater(
           upload,
           throwsA(
-            isA<DirectChatInputException>().having(
-              (error) => error.message,
+            isA<DirectFileRefusedException>().having(
+              (error) => error.refusal.reason,
               name,
-              DirectAttachmentRefusal.values
-                  .byName(refusal)
-                  .message(limit: verdict['limit'] as int?),
+              directRefusalReasons[refusal],
             ),
           ),
           reason: name,
@@ -3344,10 +3376,10 @@ void main() {
           .read(mediaUploadControllerProvider)
           .upload(filePath: document.path, fileName: 'notes.pdf', fileSize: 1),
       throwsA(
-        isA<DirectChatInputException>().having(
-          (error) => error.message,
-          'message',
-          contains('UTF-8 text'),
+        isA<DirectFileRefusedException>().having(
+          (error) => error.refusal,
+          'refusal',
+          const FileRefusal(FileRefusalReason.fileUnsupported, name: 'notes.pdf'),
         ),
       ),
     );
@@ -3476,10 +3508,10 @@ void main() {
           .read(mediaUploadControllerProvider)
           .upload(filePath: third.path, fileName: 'third.pdf', fileSize: 1),
       throwsA(
-        isA<DirectChatInputException>().having(
-          (error) => error.message,
-          'message',
-          contains('attached PDFs exceed'),
+        isA<DirectFileRefusedException>().having(
+          (error) => error.refusal,
+          'refusal',
+          const FileRefusal(FileRefusalReason.tooLargeTogether, limit: 16),
         ),
       ),
     );
@@ -4097,19 +4129,30 @@ void main() {
 
     // As a JPEG, a GIF would lose its animation and a WebP its
     // transparency, so one over the limit is refused instead.
-    for (final name in ['animation.gif', 'sticker.webp']) {
-      test('$name over the limit is refused, not made a JPEG', () async {
+    // Beside another too: without that one it is still over.
+    for (final (name, beside) in [
+      ('animation.gif', false),
+      ('sticker.webp', false),
+      ('animation.gif', true),
+    ]) {
+      test('$name over the limit${beside ? ', beside a small image,' : ''} is '
+          'refused, not made a JPEG', () async {
         final directory = await Directory.systemTemp.createTemp(
           'conduit_hermes_media_',
         );
         addTearDown(() => directory.delete(recursive: true));
         final image = File('${directory.path}/$name');
         await _truncate(image, kHermesApiServerMaxImageBytes + 1);
+        final small = File('${directory.path}/small.gif');
+        await _truncate(small, 1);
         var conversions = 0;
         var encodeCalls = 0;
         final container = await _hermesContainer(
           capabilities: const HermesCapabilities(inputImages: true),
-          attachments: [_pendingImage(image, reportedBytes: 1)],
+          attachments: [
+            _pendingImage(image, reportedBytes: 1),
+            if (beside) _pendingImage(small, reportedBytes: 1),
+          ],
           converter: (filePath) async {
             conversions++;
             return null;
@@ -4166,7 +4209,13 @@ void main() {
         container
             .read(mediaUploadControllerProvider)
             .upload(filePath: first.path, fileName: 'first.png', fileSize: 1),
-        throwsA(isA<HermesChatInputException>()),
+        throwsA(
+          isA<HermesChatInputException>().having(
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(FileRefusalReason.tooLargeTogether, limit: 6),
+          ),
+        ),
       );
 
       expect(encodeCalls, 0);
@@ -4387,6 +4436,14 @@ void main() {
     });
   });
 }
+
+Matcher _refusedFor(FileRefusalReason reason) => throwsA(
+  isA<DirectFileRefusedException>().having(
+    (error) => error.refusal.reason,
+    'reason',
+    reason,
+  ),
+);
 
 ProviderContainer _directContainer({
   required DirectImageDataUrlEncoder encoder,
