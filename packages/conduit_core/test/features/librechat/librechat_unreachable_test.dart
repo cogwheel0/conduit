@@ -101,7 +101,11 @@ void main() {
       })
       ..on('GET', '/api/agents/chat/status/c1', (request, match) {
         if (!online) throw const SocketException('Network is unreachable');
-        return FakeLibreChatResponse.json({'active': true, 'createdAt': 7});
+        return FakeLibreChatResponse.json({
+          'active': true,
+          'createdAt': 7,
+          'resumeState': resumeState,
+        });
       })
       ..on('GET', '/api/endpoints', (request, match) =>
           FakeLibreChatResponse.json({
@@ -232,8 +236,8 @@ void main() {
   });
 
   /// Opens a chat whose reply still runs, and loses its server before the
-  /// stream says a word.
-  Future<void> openThenOffline() async {
+  /// stream says a word. [saved] is what the history has of the reply.
+  Future<void> openThenOffline({String? saved}) async {
     fake.addConversation(
       'c1',
       messageList: [
@@ -244,6 +248,14 @@ void main() {
           'text': 'Still going?',
           'createdAt': '2026-10-18T10:00:00.000Z',
         },
+        if (saved != null)
+          {
+            'messageId': 'a1',
+            'parentMessageId': 'u1',
+            'isCreatedByUser': false,
+            'text': saved,
+            'createdAt': '2026-10-18T10:00:01.000Z',
+          },
       ],
     );
     lostAtStream = true;
@@ -274,6 +286,21 @@ void main() {
         container.read(activeConversationProvider),
       ),
     ).isFalse();
+  });
+
+  test('a reply the reopened chat has in part is the one shown running, and '
+      'keeps its text when stopped offline', () async {
+    resumeState = {'responseMessageId': 'a1'};
+    await openThenOffline(saved: 'Partial');
+    check(shown()).deepEquals(['u1', 'a1']);
+    check(running()).isTrue();
+
+    container.read(stopGenerationProvider)();
+    final run = container.read(libreChatRunRegistryProvider);
+    await run.forConversation('c1')?.done;
+    check(shown()).deepEquals(['u1', 'a1']);
+    check(running()).isFalse();
+    check(container.read(chatMessagesProvider).last.content).equals('Partial');
   });
 
   test('a question the reopened chat did not have goes above the reply already '

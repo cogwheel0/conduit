@@ -1397,6 +1397,13 @@ Future<void> _followLibreChatGenerationOnOpen(
   final messages = runRef.read(chatMessagesProvider);
   final model = runRef.read(selectedModelProvider);
   final createdAt = status['createdAt'];
+  final snapshot = status['resumeState'];
+  final replyId = snapshot is Map ? snapshot['responseMessageId'] : null;
+  // A reply the history has in part carries on in its own row: Stop must
+  // name that one even if the stream never says a word.
+  final saved = messages
+      .where((message) => message.id == replyId && message.role == 'assistant')
+      .firstOrNull;
   final placeholder = ChatMessage(
     id: const Uuid().v4(),
     role: 'assistant',
@@ -1416,7 +1423,7 @@ Future<void> _followLibreChatGenerationOnOpen(
     streams: streams,
     owner: _LibreChatConversationOwner(active),
     followCreatedAt: createdAt is int ? createdAt : null,
-    assistant: placeholder,
+    assistant: saved?.copyWith(isStreaming: true) ?? placeholder,
     model: model,
   );
 }
