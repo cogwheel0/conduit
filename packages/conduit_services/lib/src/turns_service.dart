@@ -2083,6 +2083,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
               messageId: request.messageId,
               newText: text,
               isStillCurrent: () => !session.scope.isDisposed,
+              isCancelled: () => pending?.dropped ?? false,
               onTaken: () {
                 pending?.taken = true;
                 _project(session);
@@ -2096,6 +2097,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
               code: ConduitErrorCodes.sessionExpired,
               args: <String, String>{'reason': 'account'},
               debugMessage: 'the chat closed before the edit was sent',
+            );
+          } on ChatEditCancelledException {
+            throw const RpcError(
+              code: ConduitErrorCodes.conflict,
+              args: <String, String>{'reason': 'stopped'},
+              debugMessage: 'the edit was stopped before it was sent',
             );
           }
           if (!sent) {

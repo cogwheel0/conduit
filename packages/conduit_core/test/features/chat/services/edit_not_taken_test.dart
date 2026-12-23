@@ -10,6 +10,10 @@ import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -62,14 +66,64 @@ class _Unreachable implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// The drain that follows the stored message fails.
+/// The drain that follows the stored message fails, with [unreadable] after
+/// taking the store's messages away.
 class _NoDrain extends SyncEngine {
+  static bool unreadable = false;
+
   @override
   SyncStatus build() => const SyncStatus();
 
   @override
-  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async =>
-      throw StateError('the drain failed');
+  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
+    if (unreadable) {
+      await expectedDatabase.customStatement(
+        'ALTER TABLE messages RENAME TO lost',
+      );
+    }
+    throw StateError('the drain failed');
+  }
+}
+
+/// The Hermes connection in use.
+final _gateway = NotifierProvider<_Gateway, String?>(_Gateway.new);
+
+class _Gateway extends Notifier<String?> {
+  @override
+  String? build() => 'first';
+
+  void set(String id) => state = id;
+}
+
+/// The model the edit is sent with.
+final _model = NotifierProvider<_Picked, Model>(_Picked.new);
+
+class _Picked extends Notifier<Model> {
+  @override
+  Model build() => const Model(id: 'model-0', name: 'Model 0');
+
+  void pick(Model model) => state = model;
+}
+
+class _Selected extends SelectedModel {
+  @override
+  Model? build() => ref.watch(_model);
+}
+
+const _hermesConfig = HermesConfig(
+  enabled: true,
+  baseUrl: 'https://hermes.example.test',
+  apiKey: 'key',
+  connectionId: 'first',
+  sessionKey: 'session',
+);
+
+class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => _hermesConfig;
+
+  @override
+  Future<void> waitForSecretsHydration() async {}
 }
 
 /// The store of the account in charge.
@@ -147,6 +201,9 @@ void main() {
     container = ProviderContainer(
       overrides: [
         directLocalDatabaseProvider.overrideWithValue(direct),
+        hermesActiveConnectionIdProvider.overrideWith(
+          (ref) => ref.watch(_gateway),
+        ),
         appDatabaseProvider.overrideWith((ref) => ref.watch(_store) ?? db),
         openWebUiAuthSessionEpochProvider.overrideWith(
           (ref) => ref.watch(_store) ?? const Object(),
@@ -159,9 +216,12 @@ void main() {
         apiServiceProvider.overrideWithValue(_Api()),
         socketServiceProvider.overrideWithValue(null),
         syncEngineProvider.overrideWith(_NoDrain.new),
-        selectedModelProvider.overrideWithValue(
-          const Model(id: 'model-0', name: 'Model 0'),
-        ),
+        selectedModelProvider.overrideWith(_Selected.new),
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        hermesApiServiceProvider.overrideWith((ref) {
+          ref.watch(_gateway);
+          return HermesApiService(config: _hermesConfig);
+        }),
       ],
     );
     container.read(openWebUiDatabaseAccessProvider.notifier).open();
@@ -251,6 +311,25 @@ void main() {
     check(container.read(chatMessagesProvider)).deepEquals(before);
   });
 
+  test('a failed edit in a chat Hermes does not keep is taken back, though '
+      'the Hermes connection changed meanwhile', () async {
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON messages '
+      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    var changed = false;
+    container.listen(chatMessagesProvider, (_, messages) {
+      if (changed || !messages.any((m) => m.content == 'Rook?')) return;
+      changed = true;
+      scheduleMicrotask(() => container.read(_gateway.notifier).set('other'));
+    });
+    await check(
+      resendEditedUserMessage(container, messageId: 'm2', newText: 'Rook?'),
+    ).throws<SqliteException>();
+    check(changed).isTrue();
+    check(page()).deepEquals(_shown);
+  });
+
   test('a failed edit leaves what changed meanwhile', () async {
     await db.customStatement(
       'CREATE TRIGGER full BEFORE INSERT ON messages '
@@ -272,7 +351,35 @@ void main() {
     check(page()).deepEquals(['Robin?', 'robin!', 'Wren?', 'wren']);
   });
 
-  test('an edit that is stored is taken once, whatever fails after', () async {
+  for (final unreadable in [false, true]) {
+    test('an edit that is stored is taken once, whatever fails after'
+        '${unreadable ? ', the store too' : ''}', () async {
+      _NoDrain.unreadable = unreadable;
+      addTearDown(() => _NoDrain.unreadable = false);
+      var taken = 0;
+      await check(
+        resendEditedUserMessage(
+          container,
+          messageId: 'm2',
+          newText: 'Rook?',
+          onTaken: () => taken += 1,
+        ),
+      ).throws<StateError>();
+      check(page()).deepEquals(['Robin?', 'robin', 'Rook?', '']);
+      check(container.read(chatMessagesProvider).last.error).isNotNull();
+      check(taken).equals(1);
+    });
+  }
+
+  test('an edit whose Hermes run never starts is not taken', () async {
+    container.read(_model.notifier).pick(hermesSyntheticModel());
+    final before = container.read(chatMessagesProvider);
+    var left = false;
+    container.listen(chatMessagesProvider, (_, messages) {
+      if (left || !messages.any((m) => m.content == 'Rook?')) return;
+      left = true;
+      container.read(_gateway.notifier).set('other');
+    });
     var taken = 0;
     await check(
       resendEditedUserMessage(
@@ -281,9 +388,9 @@ void main() {
         newText: 'Rook?',
         onTaken: () => taken += 1,
       ),
-    ).throws<StateError>();
-    check(page()).deepEquals(['Robin?', 'robin', 'Rook?', '']);
-    check(container.read(chatMessagesProvider).last.error).isNotNull();
-    check(taken).equals(1);
+    ).throws<Object>();
+    check(left).isTrue();
+    check(taken).equals(0);
+    check(container.read(chatMessagesProvider)).deepEquals(before);
   });
 }

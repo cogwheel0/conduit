@@ -129,34 +129,38 @@ bool chatSendTrayIsCurrent(dynamic ref, ChatSendOwner owner) =>
 /// Whether the account, session and chat [owner] named still hold. Once
 /// another has taken over, the send goes nowhere and takes none of its files.
 bool chatSendOwnerIsCurrent(dynamic ref, ChatSendOwner owner) =>
-    chatSendAccountIsCurrent(ref, owner) &&
-    chatMutationTokenStillActive(ref, owner.chat);
-
-/// Whether the chat [owner] named is open, of the same account and session.
-/// Any Hermes connection may answer in a chat Hermes does not keep, so there
-/// it does not matter which one is in use.
-bool chatSendChatIsOpen(dynamic ref, ChatSendOwner owner) =>
-    chatSendOwnerIsCurrent(
-      ref,
-      isNativeHermesConversation(owner.chat.conversation)
-          ? owner
-          : (
-              api: owner.api,
-              authSessionEpoch: owner.authSessionEpoch,
-              libreChatAccountId: owner.libreChatAccountId,
-              hermesConnectionId: _readHermesConnectionId(ref),
-              chat: owner.chat,
-              tray: owner.tray,
-            ),
-    );
-
-/// Whether the account and session [owner] named still hold, whichever chat
-/// is open.
-bool chatSendAccountIsCurrent(dynamic ref, ChatSendOwner owner) =>
     identical(_readApiServiceOrNull(ref), owner.api) &&
     identical(_readOpenWebUiAuthSessionEpoch(ref), owner.authSessionEpoch) &&
     _readPrimaryLibreChatAccountId(ref) == owner.libreChatAccountId &&
-    _readHermesConnectionId(ref) == owner.hermesConnectionId;
+    _readHermesConnectionId(ref) == owner.hermesConnectionId &&
+    chatMutationTokenStillActive(ref, owner.chat);
+
+/// Whether the chat [owner] named is open, of the same account and session.
+bool chatSendChatIsOpen(dynamic ref, ChatSendOwner owner) =>
+    chatSendAccountIsCurrent(ref, owner) &&
+    chatMutationTokenStillActive(ref, owner.chat);
+
+/// Whether what keeps the chat [owner] named still holds, whichever chat is
+/// open: the Open WebUI session, the LibreChat account or the Hermes
+/// connection, each only for a chat of its own. A chat on this device
+/// depends on none of them, whatever answers in it.
+bool chatSendAccountIsCurrent(dynamic ref, ChatSendOwner owner) {
+  final chat = owner.chat.conversation;
+  if (owner.chat.usesOpenWebUiContext &&
+      (!identical(_readApiServiceOrNull(ref), owner.api) ||
+          !identical(
+            _readOpenWebUiAuthSessionEpoch(ref),
+            owner.authSessionEpoch,
+          ))) {
+    return false;
+  }
+  if ((chat == null || isLibreChatConversation(chat)) &&
+      _readPrimaryLibreChatAccountId(ref) != owner.libreChatAccountId) {
+    return false;
+  }
+  return !isNativeHermesConversation(chat) ||
+      _readHermesConnectionId(ref) == owner.hermesConnectionId;
+}
 
 String? _readPrimaryLibreChatAccountId(dynamic ref) {
   try {

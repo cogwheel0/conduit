@@ -116,6 +116,10 @@ final class ChatSendPlaceholderHandle {
     _ownerConversationId = ownerConversationId;
   }
 
+  /// The turn is the chat's for good: its rows are committed on this device,
+  /// or its server has accepted it. Whatever fails after is the answer's.
+  bool accepted = false;
+
   /// What failed the send, also one that ends in its answer's error rather
   /// than throwing it, whichever chat is open by then.
   Object? failure;
@@ -896,6 +900,7 @@ Future<void> durableSend(
 
     // The rows and the outbox operation are committed: the send is admitted,
     // whatever the drain below does. The placeholder above is only optimistic.
+    sendHandle.accepted = true;
     if (onAdmissionCommitted != null) {
       onAdmissionCommitted(
         ChatSendAdmissionReceipt._(

@@ -8,9 +8,6 @@ library;
 
 import 'dart:async';
 
-import 'package:conduit_core/database/chat_database_repository.dart';
-import 'package:conduit_core/database/database_provider.dart'
-    show chatDatabaseRepositoryProvider;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -76,6 +73,14 @@ enum ChatMessageDeleteOutcome {
   /// list entry were restored, except for messages the server had already
   /// deleted, which stay removed; the host should report an error.
   persistFailed,
+}
+
+/// An edit the user gave up before its transcript was cut: nothing was sent.
+final class ChatEditCancelledException implements Exception {
+  const ChatEditCancelledException();
+
+  @override
+  String toString() => 'ChatEditCancelledException: the edit was given up';
 }
 
 /// An edit asked of a view that closed before anything was sent (an account
@@ -281,20 +286,26 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// Returns false when there is nothing to do (blank or unchanged text, or
 /// the message is gone). A failed send rethrows, so the host can report it.
 ///
-/// [onTaken] runs once when the edit is the chat's for good: it is stored,
-/// or, in a chat this device keeps no copy of, shown with its answer. Until
-/// then the words are only the host's, which keeps them. A failure before it
-/// leaves the chat as it was; one after it is the answer's. A native Hermes
-/// chat's edit is reported once its send ends.
+/// [onTaken] runs once when the edit is the chat's for good: the send says so
+/// itself ([ChatSendPlaceholderHandle.accepted]) or its run has started, or,
+/// in a chat kept nowhere but on its page, it is shown. Until then the words
+/// are only the host's, which keeps them. A send that ends without that has
+/// failed and leaves the chat as it was; a failure after it is the answer's.
+/// A native Hermes chat's edit is reported once its send ends.
 ///
 /// [isStillCurrent] is checked once the backend is ready, before the
 /// transcript is cut: a view no longer current is neither read nor written,
 /// and nothing is sent ([ChatViewClosedException]).
+///
+/// [isCancelled] says whether the user gave the edit up (Cancel, Stop). It is
+/// asked at that moment too ([ChatEditCancelledException]), and not after: a
+/// send that is under way ends as a stopped one does.
 Future<bool> resendEditedUserMessage(
   dynamic ref, {
   required String messageId,
   required String newText,
   bool Function()? isStillCurrent,
+  bool Function()? isCancelled,
   void Function()? onTaken,
 }) async {
   var told = false;
@@ -318,18 +329,24 @@ Future<bool> resendEditedUserMessage(
   // chat's connection offer, then the answering backend), so a refusal
   // leaves the transcript as it was.
   bool closed() => isStillCurrent != null && !isStillCurrent();
+  void requireWanted() {
+    if (closed()) throw const ChatViewClosedException();
+    if (isCancelled?.call() ?? false) throw const ChatEditCancelledException();
+  }
+
   final asked = captureChatSendOwner(ref);
   final prepared = prepareChatTurnBackend(ref);
   if (prepared != null) {
     try {
       await prepared;
     } catch (_) {
-      // What the wait met is moot for a view that has gone.
-      if (closed()) throw const ChatViewClosedException();
+      // What the wait met is moot for a view that has gone, or a cancelled
+      // edit.
+      requireWanted();
       rethrow;
     }
   }
-  if (closed()) throw const ChatViewClosedException();
+  requireWanted();
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
   if (nothingToDo(messages)) return false;
   final index = indexOfMessageId(messages, messageId);
@@ -345,10 +362,17 @@ Future<bool> resendEditedUserMessage(
 
   ChatSendPlaceholderHandle? pendingSend;
   List<ChatMessage>? cut;
-  // Who the transcript is cut for, and the store the send writes to, whichever
-  // account is in charge once it fails.
   ChatSendOwner? cutFor;
-  ChatDatabaseRepository? stores;
+  // A chat kept nowhere but on its page has the edit once it is shown there.
+  final pageOnly =
+      openChat == null ||
+      ref.read(reviewerModeProvider) == true ||
+      (chatStorageKindOf(openChat) == null && isTemporaryChat(openChat.id));
+  bool isTaken() {
+    final sent = pendingSend;
+    return told || sent != null && (sent.accepted || pageOnly);
+  }
+
   try {
     final active = ref.read(activeConversationProvider) as Conversation?;
     if (isNativeHermesConversation(active)) {
@@ -397,7 +421,6 @@ Future<bool> resendEditedUserMessage(
         .setMessages(keep);
     cut = ref.read(chatMessagesProvider) as List<ChatMessage>;
     cutFor = captureChatSendOwner(ref);
-    stores = _chatStoresOrNull(ref);
     final toolIds = ref.read(selectedToolIdsProvider) as List<String>;
     await durableSend(
       ref,
@@ -414,20 +437,19 @@ Future<bool> resendEditedUserMessage(
       mayBeHeld: false,
     );
     requireEditTaken(ref, cut);
-    // Open WebUI's own send ends in its answer's error and does not throw.
-    final failure = told ? null : pendingSend?.failure;
-    if (failure != null && await _isUnstored(stores, openChat, pendingSend!)) {
-      Error.throwWithStackTrace(failure, StackTrace.current);
+    // A send can also end without going out, and says so by nothing else.
+    if (!isTaken()) {
+      Error.throwWithStackTrace(
+        pendingSend?.failure ?? ChatSendNotSent('Not sent: it never started.'),
+        StackTrace.current,
+      );
     }
     taken();
     return true;
   } catch (error) {
     if (closed()) rethrow;
     final sent = pendingSend;
-    final refused =
-        !told && (sent == null || await _isUnstored(stores, openChat, sent));
-    if (closed()) rethrow;
-    if (!refused) {
+    if (isTaken()) {
       recoverFailedChatSend(ref, error, sent);
       taken();
       rethrow;
@@ -452,48 +474,6 @@ Future<bool> resendEditedUserMessage(
           ]);
     }
     rethrow;
-  }
-}
-
-/// The stores chats are kept in now, or null while they cannot be opened:
-/// what the send does without them is the send's to say.
-ChatDatabaseRepository? _chatStoresOrNull(dynamic ref) {
-  try {
-    return ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
-  } catch (_) {
-    return null;
-  }
-}
-
-/// Whether the store of [stores] that keeps [chat] has no copy of the question
-/// [sent] put on the page, or cannot say: words sent twice can be taken back,
-/// lost ones cannot. False for a chat the device keeps no copy of.
-Future<bool> _isUnstored(
-  ChatDatabaseRepository? stores,
-  Conversation? chat,
-  ChatSendPlaceholderHandle sent,
-) async {
-  final questionId = sent.userMessageId;
-  if (chat == null || questionId == null) return false;
-  // A stored chat not on its server yet has a temporary one's id: only the
-  // store it was read from tells them apart.
-  final storage =
-      chatStorageKindOf(chat) ??
-      (!isTemporaryChat(chat.id) && conversationUsesOpenWebUiStorage(chat)
-          ? ChatStorageKind.openWebUi
-          : null);
-  if (storage == null) return false;
-  if (stores == null) return true;
-  try {
-    final keptIn = await stores.resolveCurrentChatIdForMessage(
-      stores.locationFor(storage),
-      recordedChatId: chat.id,
-      messageId: questionId,
-      expectedRole: 'user',
-    );
-    return keptIn == null;
-  } catch (_) {
-    return true;
   }
 }
 

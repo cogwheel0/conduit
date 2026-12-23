@@ -445,10 +445,12 @@ void main() {
           ended.complete();
         }
       });
+      // The save goes on in the test's own zone: pumping is what runs it.
       gate.release.complete();
-      await tester.runAsync(() => ended.future);
-      await tester.pump();
-      await tester.pump();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+      check(ended.isCompleted).isTrue();
       if (full) {
         check(container.read(chatMessagesProvider).map((m) => m.content))
             .deepEquals(['Original prompt', 'Original answer']);
@@ -549,29 +551,34 @@ void main() {
     });
   }
 
-  testWidgets('a row a fork reuses shows the refused edit back in its chat '
-      'only', (tester) async {
-    final edited = await _Edited.waiting(tester, reusesRows: true);
-    await edited.open('fork');
-    await tester.pump();
-    check(edited.editor()).isNull();
-    await edited.refuse();
-    check(edited.editor()).isNull();
+  for (final inFork in [true, false]) {
+    testWidgets('a row a fork reuses shows an edit refused '
+        '${inFork ? 'in the fork' : 'before it'} back in its chat only',
+        (tester) async {
+      final edited = await _Edited.waiting(tester, reusesRows: true);
+      if (inFork) {
+        await edited.open('fork');
+        await tester.pump();
+        check(edited.editor()).isNull();
+      }
+      await edited.refuse();
+      check(edited.editor()).equals(inFork ? null : 'Edited');
 
-    for (final (id, words) in [
-      ('chat', 'Edited'),
-      ('fork', null),
-      ('chat', 'Edited'),
-    ]) {
-      await edited.open(id);
+      for (final (id, words) in [
+        if (inFork) ('chat', 'Edited'),
+        ('fork', null),
+        ('chat', 'Edited'),
+      ]) {
+        await edited.open(id);
+        await tester.pump();
+        check(because: id, edited.editor()).equals(words);
+      }
+      await tester.tap(find.text('Cancel'));
       await tester.pump();
-      check(because: id, edited.editor()).equals(words);
-    }
-    await tester.tap(find.text('Cancel'));
-    await tester.pump();
-    check(edited.container.read(unsentEditsProvider)).isEmpty();
-    await edited.close();
-  });
+      check(edited.container.read(unsentEditsProvider)).isEmpty();
+      await edited.close();
+    });
+  }
 
   // As accepting the offer to switch to another gateway does.
   testWidgets('an edit keeps its words when another Hermes connection is to '
@@ -584,6 +591,21 @@ void main() {
     check(edited.editor()).equals('Edited');
     check(edited.container.read(unsentEditsProvider).single.refusal)
         .isNotNull();
+    await edited.close();
+  });
+
+  testWidgets('an edit whose message is gone once it could be sent keeps its '
+      'words', (tester) async {
+    final edited = await _Edited.waiting(tester, answers: true);
+    edited.container.read(chatMessagesProvider.notifier).setMessages(const []);
+    await tester.pump();
+    await edited.refuse();
+    check(edited.container.read(unsentEditsProvider).map((edit) => edit.words))
+        .deepEquals(['Edited']);
+    await edited.open(null);
+    await edited.open('chat');
+    await tester.pump();
+    check(edited.editor()).equals('Edited');
     await edited.close();
   });
 

@@ -16,6 +16,7 @@ import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        ChatSendNotSent,
         ChatSendOwner,
         LibreChatReplyRunningException,
         captureChatSendOwner,
@@ -1329,15 +1330,15 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     try {
       // Core re-sends the edit: Hermes replays it, anything else truncates
       // after the message and sends the new text as a new turn.
-      await resendEditedUserMessage(
+      final taken = await resendEditedUserMessage(
         container,
         messageId: messageId,
         newText: newText,
-        isStillCurrent: () => !edit.cancelled,
+        isCancelled: () => edit.cancelled,
         onTaken: () => edits.done(edit),
       );
-      edits.done(edit);
-    } on ChatViewClosedException {
+      if (!taken) throw ChatSendNotSent('Not sent: its message is not here.');
+    } on ChatEditCancelledException {
       // Cancelled before anything was sent.
     } catch (error, stackTrace) {
       DebugLogger.error(
