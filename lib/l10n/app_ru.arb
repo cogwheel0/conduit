@@ -1424,6 +1424,9 @@
   "channelLeaveConfirm": "Покинуть этот канал?",
   "channelEmptyState": "Каналов пока нет",
   "channelNoMessages": "Сообщений пока нет. Начните разговор!",
+  "channelTypingOne": "{name} печатает…",
+  "channelTypingTwo": "{first} и {second} печатают…",
+  "channelTypingMany": "Несколько человек печатают…",
   "channelMembers": "{count} {count, plural, =1{участник} few{участника} many{участников} other{участников}}",
   "channelMessageReply": "Ответить",
   "channelMessageReact": "Реагировать",
@@ -3845,6 +3848,7 @@
   "directModelTooManyImages": "Эта модель принимает в одном запросе меньше изображений, чем отправил этот чат. Уменьшите «Изображений в запросе» в настройках прямых подключений и повторите попытку. Если уже в этом сообщении больше изображений, чем принимает модель, отправьте его снова с меньшим числом изображений.",
   "directToolLoopNoAnswer": "Модель продолжала использовать инструменты, не давая ответа. Повторите попытку или отключите веб-поиск и инструменты.",
   "heldReplyStillRunning": "Сервер ещё работает над этим ответом. Откройте этот чат позже, чтобы увидеть его.",
+  "settingsUnread": "Не удалось прочитать ваши настройки на сервере, поэтому ответ не запрашивался. Повторите попытку.",
   "directContextLimitOllamaNote": "Для моделей Ollama на вашем собственном сервере выбранный здесь лимит также задаёт размер контекста, с которым Ollama загружает модель. Чем больше контекст, тем больше памяти он использует.",
   "directContextCompactionModelCount": "{count, plural, one{{count} модель} few{{count} модели} many{{count} моделей} other{{count} модели}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4562,6 +4566,7 @@
   "accountsSignOutStopsReply": "Выход остановит его.",
   "accountsSwitchAnyway": "Всё равно переключиться",
   "accountsAddressChangeStopsReply": "Изменение используемого адреса остановит его.",
+  "libreChatConnectionChangeStopsReply": "Изменение способа подключения Conduit к этому серверу остановит ответ.",
   "accountsAddressChangeAnyway": "Всё равно изменить",
   "accountsSignOutAnyway": "Всё равно выйти",
   "accountsServerAddresses": "Адреса",
@@ -4659,6 +4664,12 @@
   "composerAttachPhotos": "Фото",
   "modelPickerAppleOnDeviceSubtitle": "На этом устройстве, работает офлайн",
   "modelPickerApplePccSubtitle": "На частных серверах Apple",
+  "modelPickerHermesSubtitle": "Ваш агент Hermes на собственном сервере",
+  "chatStatusSearchingKnowledge": "Поиск в базе знаний: «{query}»",
+  "chatStatusSearching": "Поиск",
+  "chatStatusQuerying": "Выполнение запросов",
+  "chatStatusSources": "{count, plural, =0{Источники не найдены} one{Найден {count} источник} few{Найдено {count} источника} many{Найдено {count} источников} other{Найдено {count} источника}}",
+  "chatStatusProcessing": "Обработка",
   "accountsSavedServers": "Сохранённые серверы",
   "computerEnabledDescription": "Наблюдайте за рабочим столом и браузером и управляйте ими в чатах.",
   "computerTrackpadHint": "Сдвигайте палец для движения курсора. Касание — щелчок, удержание — перетаскивание; два пальца — прокрутка.",
@@ -5600,6 +5611,18 @@
   },
   "memoryServerOff": "На этом сервере память отключена.",
   "ttsVoiceRequiresNetwork": "Требуется сеть",
+  "onDeviceSpeechNotWorking": "Распознавание речи на устройстве не работает на этом устройстве.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Распознавание речи на устройстве не работает на этом устройстве. В разделе Настройки → Голос переключите «Речь в текст» на «Сервер».",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Режим энергосбережения может блокировать распознавание речи на устройстве. Отключите энергосбережение или переключите распознавание речи на Сервер.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Подключайтесь к приватным серверам через ваш tailnet",
@@ -5670,5 +5693,6 @@
   "commandNoOutput": "Нет вывода",
   "tailscaleAlwaysNotConnected": "Этот сервер настроен всегда использовать Tailscale, а Tailscale не подключён.",
   "tailscaleAlwaysNotInBuild": "Этот сервер настроен всегда использовать Tailscale, который не включён в эту сборку.",
+  "tailscaleAlwaysNoRoute": "Этот сервер настроен всегда использовать Tailscale, но у Tailscale нет маршрута к его адресу.",
   "tailscaleAlwaysNote": "Conduit подключается к этому серверу только через Tailscale. Пока Tailscale не подключён, подключения нет вовсе."
 }

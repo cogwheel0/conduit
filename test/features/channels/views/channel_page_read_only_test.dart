@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:conduit/features/channels/views/channel_page.dart';
+import 'package:conduit/features/channels/widgets/thread_panel.dart';
+import 'package:conduit/features/chat/widgets/mention_text_controller.dart';
 import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -10,12 +14,14 @@ import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/channel_message.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,6 +65,10 @@ class _Api extends ApiService {
 
   final Future<Map<String, dynamic>> channel;
 
+  /// Answers a post; refused when null.
+  Future<Map<String, dynamic>> Function()? onPost;
+  final posted = <({String content, String? replyToId})>[];
+
   @override
   Future<Map<String, dynamic>> getChannel(
     String channelId, {
@@ -74,7 +84,18 @@ class _Api extends ApiService {
     String? parentId,
     Map<String, dynamic>? data,
     Map<String, dynamic>? meta,
-  }) async => throw StateError('refused');
+  }) async {
+    posted.add((content: content, replyToId: replyToId));
+    return await (onPost?.call() ?? (throw StateError('refused')));
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> getMessageThread(
+    String channelId,
+    String messageId, {
+    int skip = 0,
+    int limit = 50,
+  }) async => [];
 
   @override
   Future<List<Map<String, dynamic>>> getChannelMessages(
@@ -101,10 +122,11 @@ class _Listed extends ChannelsList {
   Future<List<Channel>> build() async => channels;
 }
 
-Future<void> _pump(
+Future<_Api> _pump(
   WidgetTester tester, {
   required Future<Map<String, dynamic>> channel,
   List<Channel> listed = const [],
+  Widget home = const ChannelPage(channelId: 'dm-1'),
 }) async {
   final api = _Api(channel);
   final container = ProviderContainer(
@@ -127,11 +149,12 @@ Future<void> _pump(
         theme: AppTheme.light(TweakcnThemes.t3Chat),
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const ChannelPage(channelId: 'dm-1'),
+        home: home,
       ),
     ),
   );
   await tester.pump(const Duration(milliseconds: 1));
+  return api;
 }
 
 Finder get _notice =>
@@ -144,6 +167,38 @@ List<String> _messageActions(WidgetTester tester) => tester
     .toList();
 
 void main() {
+  testWidgets('the page says who is typing', (tester) async {
+    await _pump(tester, channel: Future.value(_dm(birchArchived: false)));
+    await tester.pump(const Duration(milliseconds: 1));
+    final typing = ProviderScope.containerOf(
+      tester.element(find.byType(ChannelPage)),
+    ).read(channelTypingUsersProvider.notifier);
+    final shared = jsonDecode(
+      File(
+        'packages/conduit_core/test/fixtures/channel_typing.json',
+      ).readAsStringSync(),
+    ) as Map<String, dynamic>;
+    for (final raw in shared['cases'] as List<dynamic>) {
+      final wanted = raw as Map<String, dynamic>;
+      typing.clear();
+      for (final name in (wanted['typing'] as List<dynamic>).cast<String>()) {
+        typing.setTyping(name, name);
+      }
+      await tester.pump();
+      final expected = wanted['expected'] as String?;
+      expect(
+        [
+          for (final text in tester.widgetList<Text>(
+            find.textContaining('typing…'),
+          ))
+            text.data,
+        ],
+        [?expected],
+        reason: wanted['name'] as String,
+      );
+    }
+  });
+
   testWidgets('while the channel loads, its list row says it is read-only', (
     tester,
   ) async {
@@ -218,6 +273,180 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Replying to Birch'), findsNothing);
     expectDraft('after cancelling it');
+  });
+
+  testWidgets('a message the server refuses stays in the composer, with its '
+      'mention and its reply; one it takes leaves what was typed since', (
+    tester,
+  ) async {
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    final text =
+        tester.widget<EditableText>(field).controller
+            as MentionTextEditingController;
+    Future<void> send() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    await tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+        .actions
+        .singleWhere((action) => action.label == 'Reply')
+        .onSelected();
+    await tester.enterText(field, '@Tern low tide at six');
+    text.addMention(0, 5, id: 'tern', label: 'Tern');
+    await tester.pump();
+
+    const sent = (content: '<@M:tern|Tern> low tide at six', replyToId: 'm-1');
+    await send();
+    await tester.pumpAndSettle();
+    expect(api.posted, [sent]);
+    expect(text.text, '@Tern low tide at six');
+    expect(find.text('Replying to Birch'), findsOneWidget);
+
+    // Sent again, whole, while the next message is begun behind it.
+    final answer = Completer<Map<String, dynamic>>();
+    api.onPost = () => answer.future;
+    await send();
+    expect(api.posted, [sent, sent]);
+    await tester.enterText(field, '@Tern low tide at six bring boots');
+    answer.complete({
+      'id': 'm-2',
+      'user_id': 'ash',
+      'content': sent.content,
+      'created_at': 2,
+    });
+    await tester.pumpAndSettle();
+    expect(text.text, 'bring boots');
+    expect(find.text('Replying to Birch'), findsNothing);
+  });
+
+  testWidgets('the expanded editor, which holds its own copy of the words, '
+      'cannot be opened while they are being posted', (tester) async {
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    final expand = find.byKey(const ValueKey('composer-expand-button'));
+    Future<void> send() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await tester.enterText(field, 'Low tide\nat six\nby the\nold pier');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(expand, findsOneWidget);
+    final answer = Completer<Map<String, dynamic>>();
+    api.onPost = () => answer.future;
+    await send();
+    expect(api.posted, hasLength(1));
+    expect(expand, findsNothing);
+
+    // Refused: the words are the user's again, and so is the editor.
+    answer.completeError(StateError('refused'));
+    await tester.pumpAndSettle();
+    expect(expand, findsOneWidget);
+  });
+
+  testWidgets('a thread, like its channel, shows that it is read-only where the '
+      'user may only read', (tester) async {
+    await _pump(
+      tester,
+      channel: Future.value({
+        'id': 'dm-1',
+        'name': 'harbour',
+        'write_access': false,
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(_notice, findsOneWidget);
+    expect(find.byType(ModernChatInput), findsNothing);
+
+    await tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
+        .actions
+        .singleWhere((action) => action.label == 'Thread')
+        .onSelected();
+    await tester.pumpAndSettle();
+    final thread = find.byType(ThreadPanel);
+    expect(find.descendant(of: thread, matching: _notice), findsOneWidget);
+    expect(find.byType(ModernChatInput), findsNothing);
+  });
+
+  testWidgets('a reply taken while another thread shows leaves its own thread, '
+      'and only what was typed behind it stays there', (tester) async {
+    ChannelMessage parent(String id) =>
+        ChannelMessage(id: id, channelId: 'dm-1', content: 'Thread $id');
+    final shown = ValueNotifier(parent('a'));
+    addTearDown(shown.dispose);
+    final api = await _pump(
+      tester,
+      channel: Future.value(_dm(birchArchived: false)),
+      home: Scaffold(
+        body: ValueListenableBuilder(
+          valueListenable: shown,
+          builder: (_, message, _) => ThreadPanel(
+            channelId: 'dm-1',
+            parentMessage: message,
+            onClose: () {},
+            onReactionTap: (_, _) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.descendant(
+      of: find.byType(ModernChatInput),
+      matching: find.byType(EditableText),
+    );
+    final text =
+        tester.widget<EditableText>(field).controller
+            as MentionTextEditingController;
+    Future<void> show(String id) async {
+      shown.value = parent(id);
+      await tester.pumpAndSettle();
+    }
+
+    for (final (behind, left) in [('', ''), (' bring boots', 'bring boots')]) {
+      final answer = Completer<Map<String, dynamic>>();
+      api.onPost = () => answer.future;
+      await tester.enterText(field, 'Low tide at six');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      await tester.enterText(field, 'Low tide at six$behind');
+      await show('b');
+      await tester.enterText(field, 'Elsewhere');
+      answer.complete({
+        'id': 'r$left',
+        'user_id': 'ash',
+        'content': 'Low tide at six',
+        'parent_id': 'a',
+        'created_at': 2,
+      });
+      await tester.pumpAndSettle();
+      expect(text.text, 'Elsewhere');
+      await show('a');
+      expect(text.text, left);
+    }
   });
 
   testWidgets('a read-only direct message offers no Reply', (tester) async {

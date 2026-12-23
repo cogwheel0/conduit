@@ -161,6 +161,7 @@ void main() {
         overrides: [
           directLocalDatabaseProvider.overrideWithValue(directDb),
           apiServiceProvider.overrideWithValue(null),
+          activeServerProvider.overrideWith((ref) => null),
           primaryAccountKindProvider.overrideWithValue(
             PrimaryAccountKind.openWebUi,
           ),
@@ -437,6 +438,7 @@ void main() {
           ),
         );
       }
+      await container.read(activeServerProvider.future);
       port.shown.addAll({
         'one': 'direct|chat:direct-local:1',
         'two': 'direct|chat:direct-local:2',

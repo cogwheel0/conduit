@@ -30,7 +30,7 @@ use gpui_kit::{
     Subscription, WeakEntity, Window, div, px,
 };
 
-use crate::l10n::ActiveL10n as _;
+use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sso::web_sign_in::{SsoPath, WebSignInOutcome, run_web_sign_in, sso_path};
 use crate::shell::sso::{SsoOutcome, run_sso};
 use crate::stores::Stores;
@@ -91,6 +91,8 @@ pub struct SignInView {
     pub error: Option<String>,
     /// A neutral line (a proxy let the user through, SSO cancelled).
     pub note: Option<String>,
+    /// Something was typed or tried here for this account.
+    touched: bool,
     /// The account the fields are for ([`sign_in_scope`]).
     scope: (Option<String>, bool),
     _subscriptions: Vec<Subscription>,
@@ -123,6 +125,7 @@ impl SignInView {
             // Typing clears the last error and may turn Sign In on.
             InputEvent::Change => {
                 this.error = None;
+                this.touched = true;
                 cx.notify();
             }
             _ => {}
@@ -160,6 +163,7 @@ impl SignInView {
             sso: false,
             error: None,
             note: None,
+            touched: false,
             _subscriptions: subscriptions,
         }
     }
@@ -181,6 +185,7 @@ impl SignInView {
         }
         self.error = None;
         self.note = None;
+        self.touched = false;
         cx.notify();
     }
 
@@ -209,6 +214,19 @@ impl SignInView {
             Some(s) if active.is_some() && s.active_server_id == active => s.takes_pasted_token,
             _ => true,
         }
+    }
+
+    /// Why the saved sign-in was refused, until something is typed or tried
+    /// here. A notice says it better, and an account being added has none.
+    fn why_opened(&self, cx: &App) -> Option<String> {
+        if self.touched || self.stores.accounts.read(cx).adding() {
+            return None;
+        }
+        let auth = self.stores.session.read(cx).auth.as_ref()?;
+        if auth.is_authenticated || session_notice(&self.stores, cx).is_some() {
+            return None;
+        }
+        Some(refusal(auth.error_code.as_deref()?, auth, cx.l10n()))
     }
 
     /// The active account's server: its display name and address.
@@ -264,6 +282,7 @@ impl SignInView {
             }
         };
         self.busy = true;
+        self.touched = true;
         let scope = self.scope.clone();
         cx.notify();
         cx.spawn_in(
@@ -324,10 +343,7 @@ impl SignInView {
                         String::new()
                     }
                 });
-                self.error = Some(
-                    words::tailscale_always_coded(Some(&code), &snapshot.error_args, &l10n)
-                        .unwrap_or_else(|| words::sign_in_error(&code, &l10n)),
-                );
+                self.error = Some(refusal(&code, &snapshot, &l10n));
                 self.stores
                     .session
                     .update(cx, |s, cx| s.adopt_auth(snapshot, cx));
@@ -365,6 +381,7 @@ impl SignInView {
         self.error = None;
         self.note = None;
         self.busy = true;
+        self.touched = true;
         self.sso = true;
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
@@ -685,6 +702,7 @@ impl SignInView {
             // The server's chip is above the title: no "below".
             l10n.desktop_sign_in_subtitle()
         };
+        let error = self.error.clone().or_else(|| self.why_opened(cx));
         div()
             .id("sign-in")
             .role(Role::Form)
@@ -710,7 +728,8 @@ impl SignInView {
             .when(self.method == Method::Token, |d| {
                 d.child(group_footer(l10n.token_hint(), cx))
             })
-            .when_some(self.error.clone(), |d, e| {
+            // The page's own words for an ended session are not said twice.
+            .when_some(error.filter(|e| *e != subtitle), |d, e| {
                 d.child(form_error("sign-in-error", e, cx))
             })
             .when_some(self.note.clone(), |d, n| d.child(form_note(n, false, cx)))
@@ -813,6 +832,12 @@ fn web_sign_in_error(error: &RpcError, l10n: &crate::l10n::L10n) -> String {
         ErrorCode::SignInFailed => l10n.desktop_web_sign_in_not_finished(),
         _ => words::sign_in_rpc_error(error, l10n),
     }
+}
+
+/// What the page says for `snapshot`'s refusal, `code`.
+fn refusal(code: &str, snapshot: &AuthSnapshot, l10n: &L10n) -> String {
+    words::tailscale_always_coded(Some(code), &snapshot.error_args, l10n)
+        .unwrap_or_else(|| words::sign_in_error(code, l10n))
 }
 
 /// The daemon's word for why the last session ended (`AuthSnapshot.notice`),
@@ -977,5 +1002,64 @@ mod scope_tests {
         view.read_with(vcx, |v, _| {
             assert_eq!(v.error.as_deref(), Some(words.as_str()))
         });
+    }
+    /// #1916: the page says why the saved sign-in was refused as the app
+    /// started, until something is typed; nothing for an account being
+    /// added, over a notice, or for a page opened with no refusal.
+    #[gpui_kit::test]
+    fn the_page_says_why_it_opened_until_something_is_typed(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let accounts = |adding: bool| {
+            let mut accounts = list(vec![account("a", "Avery", true, false)]);
+            accounts.adding_account = adding;
+            accounts
+        };
+        stores
+            .accounts
+            .update(cx, |a, cx| a.adopt(accounts(false), cx));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| SignInView::new(s, window, cx));
+        let refused =
+            |vcx: &mut gpui_kit::VisualTestContext, code: Option<&str>, notice: Option<&str>| {
+                let auth = serde_json::from_value::<AuthSnapshot>(serde_json::json!({
+                    "phase": "credentialError", "isAuthenticated": false, "isLoading": false,
+                    "errorCode": code, "notice": notice,
+                }))
+                .unwrap();
+                stores.session.update(vcx, |s, cx| {
+                    s.auth = Some(auth);
+                    cx.notify();
+                });
+                view.read_with(vcx, |v, cx| v.why_opened(cx))
+            };
+        let archived = vcx.update(|_, cx| cx.l10n().desktop_sign_in_account_archived());
+        assert_eq!(refused(vcx, None, None), None);
+        let code = Some("auth.accountArchived");
+        assert_eq!(refused(vcx, code, None), Some(archived.clone()));
+        assert_eq!(refused(vcx, code, Some("pastedTokenRetired")), None);
+        assert_eq!(refused(vcx, code, None), Some(archived));
+        view.update_in(vcx, |v, window, cx| {
+            v.email.update(cx, |i, cx| {
+                i.set_value("avery", window, cx);
+                cx.emit(InputEvent::Change);
+            });
+        });
+        vcx.run_until_parked();
+        assert_eq!(refused(vcx, code, None), None, "told over what is typed");
+        view.update_in(vcx, |v, window, cx| {
+            v.email.update(cx, |i, cx| i.set_value("", window, cx));
+        });
+        assert_eq!(refused(vcx, code, None), None, "back once it was erased");
+        view.update_in(vcx, |v, window, cx| v.reset(window, cx));
+        stores
+            .accounts
+            .update(vcx, |a, cx| a.adopt(accounts(true), cx));
+        assert_eq!(refused(vcx, code, None), None, "told for a new account");
     }
 }

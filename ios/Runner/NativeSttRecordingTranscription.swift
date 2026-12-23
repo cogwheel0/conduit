@@ -1,6 +1,26 @@
 import Flutter
 import Speech
 
+/// The bridge's answer to a start or to whether one can be made.
+enum NativeSttAvailability {
+  static func available(_ engine: String) -> [String: Any] {
+    ["available": true, "engine": engine]
+  }
+
+  static func unavailable(_ reason: String, code: String? = nil) -> [String: Any] {
+    var answer: [String: Any] = ["available": false, "reason": reason]
+    answer["code"] = code
+    return answer
+  }
+}
+
+/// iOS has a recognizer for the language and cannot offer it at the moment.
+struct NativeSttRecognizerUnavailable: LocalizedError {
+  /// What the core knows this refusal by.
+  let code = "IOS_SPEECH_UNAVAILABLE"
+  var errorDescription: String? { "SFSpeechRecognizer is unavailable" }
+}
+
 /// A saved recording turned into text on this iPhone, for the native STT
 /// channel: whether that can run here, the transcription, and its cancel.
 ///

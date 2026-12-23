@@ -89,12 +89,13 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
-import 'package:flutter/services.dart' show MethodChannel, SystemChannels;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../support/native_platform_views.dart';
+import '../../../support/temporary_folder.dart';
 
 part 'folder_page_hermes_files.dart';
 part 'folder_page_project_api.dart';
@@ -2575,16 +2576,7 @@ void main() {
       testWidgets('picking a model in the picker, even the first one, sends to '
           'that one model', (tester) async {
         // The picker's model icons use the image cache's temporary directory.
-        const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          pathProvider,
-          (call) async => Directory.systemTemp.path,
-        );
-        addTearDown(
-          () => messenger.setMockMethodCallHandler(pathProvider, null),
-        );
+        useTemporaryFolder();
         await openComparing(tester);
 
         await tester.tap(

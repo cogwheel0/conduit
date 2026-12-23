@@ -2,6 +2,8 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -17,6 +19,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -118,6 +121,58 @@ void main() {
     },
   };
 
+  // The Mac leaves the description out when its form shows none.
+  for (final (sent, description, kept) in [
+    ('as it was', 'Sow and swap', 'Sow and swap'),
+    ('cleared', null, ''),
+  ]) {
+    test(
+      'a rename with the description $sent keeps the rest of the channel, '
+      "and lists the server's answer",
+      () async {
+        final server = _EditedChannel();
+        final api = ApiService(
+          serverConfig: _server,
+          workerManager: WorkerManager(),
+          authToken: 'token-a',
+        )..dio.httpClientAdapter = server;
+        addTearDown(api.dispose);
+        container.updateOverrides([
+          socketServiceProvider.overrideWithValue(socket),
+          apiServiceProvider.overrideWithValue(api),
+          settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          currentUserProvider2.overrideWithValue(null),
+          channelsListProvider.overrideWith(_Listed.new),
+          userPermissionsProvider.overrideWith((ref) async => const {}),
+        ]);
+        await container.read(channelsListProvider.future);
+        (container.read(channelsListProvider.notifier) as _Listed).publish(
+          AsyncData([Channel.fromJson(_EditedChannel.stored)]),
+        );
+
+        final list = await channels.save(
+          ChannelEdit(id: 'c1', name: 'seed-swap', description: description),
+        );
+
+        expect(server.edits, [
+          {
+            'name': 'seed-swap',
+            'description': kept,
+            'is_private': true,
+            'data': {'season': 'spring'},
+            'meta': {'colour': 'teal'},
+          },
+        ]);
+        final listed = list.channels.single;
+        expect(listed.name, 'seed-swap-2');
+        expect(listed.description ?? '', kept);
+        // What the answer leaves out stays.
+        expect(listed.unread, 3);
+      },
+    );
+  }
+
   test('the list titles a direct message by the others in it', () async {
     final list = await channels.list();
     expect(list.canCreate, isTrue);
@@ -178,6 +233,129 @@ void main() {
     socket.channel(message('c1', 'm6'));
     await settle();
     expect(unread('c1'), 1);
+  });
+
+  test('messages in front of the user count as shown, behind another window '
+      'they do not', () async {
+    await container.read(channelsListProvider.future);
+    await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+    final list = container.read(channelMessagesProvider('c1').notifier);
+    int? shown() => container.read(newestShownInChannelsProvider)['c1'];
+    void arrives(int at) => list.prependMessage(
+      ChannelMessage(id: 'm$at', channelId: 'c1', createdAt: at),
+    );
+
+    arrives(1);
+    await settle();
+    expect(shown(), isNull);
+    await channels.focus('c1');
+    expect(shown(), 1);
+    arrives(2);
+    await settle();
+    expect(shown(), 2);
+
+    // Loaded behind another window, then brought to the front.
+    await channels.focus(null);
+    arrives(3);
+    await settle();
+    expect(shown(), 2);
+    await channels.focus('c1');
+    expect(shown(), 3);
+
+    // The connection joins its rooms: the list is read again, to tell reads.
+    final listed = container.read(channelsListProvider.notifier) as _Listed;
+    final before = listed.refreshes;
+    socket.roomsJoinedHandler!();
+    expect(listed.refreshes, before + 1);
+
+    await channels.focus(null);
+    arrives(4);
+    await settle();
+    expect(shown(), 3);
+  });
+
+  test('the channel in front goes with the account it was shown for, and stays '
+      'while that account signs in again', () async {
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+    final account =
+        container.read(settledActiveAccountIdProvider.notifier)
+            as _SettledAccount;
+    await container.read(channelsListProvider.future);
+    await channels.focus('c1');
+    account
+      ..settle(null)
+      ..settle('account-robin');
+    expect(onScreen(), ['c1']);
+
+    account.settle('account-wren');
+    expect(onScreen(), isEmpty);
+    await channels.focus('c1');
+    expect(onScreen(), ['c1']);
+  });
+
+  test('the channel in front goes with the window that showed it, and no other '
+      'window\'s', () async {
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+    await container.read(channelsListProvider.future);
+    await channels.focus('c1', window: 'w1');
+    await channels.focus('c2', window: 'w2');
+    channels.forgetWindow('w1');
+    expect(onScreen(), ['c2']);
+    channels.forgetWindow('w2');
+    expect(onScreen(), isEmpty);
+  });
+
+  test('a service that goes takes its channel in front with it, and no other '
+      'one\'s', () async {
+    await container.read(channelsListProvider.future);
+    final other = ChannelsService(container, keepsChannelList: false);
+    addTearDown(other.dispose);
+    await other.focus('c1');
+    await channels.focus('c1');
+    Iterable<String> onScreen() => container.read(shownChannelsProvider).values;
+
+    channels.dispose();
+    expect(onScreen(), ['c1']);
+    other.dispose();
+    expect(onScreen(), isEmpty);
+
+    container
+        .read(channelMessagesProvider('c1').notifier)
+        .prependMessage(
+          const ChannelMessage(id: 'm1', channelId: 'c1', createdAt: 1),
+        );
+    await settle();
+    expect(container.read(newestShownInChannelsProvider), isEmpty);
+  });
+
+  test('Mark as Read on a channel that is not open covers what the list has '
+      'of it, once the connection is back too', () async {
+    await container.read(channelsListProvider.future);
+    final listed = container.read(channelsListProvider.notifier) as _Listed;
+    listed.publish(
+      const AsyncData([
+        Channel(id: 'c1', name: 'garden-club', unreadCount: 2, lastMessageAt: 7),
+      ]),
+    );
+    int? shown() => container.read(newestShownInChannelsProvider)['c1'];
+
+    // Opening it reads it too, but nothing of it has been seen yet.
+    await channels.focus('c1');
+    expect(shown(), isNull);
+    await channels.focus(null);
+
+    await channels.markRead('c1');
+    expect(shown(), 7);
+    expect(unread('c1'), 0);
+
+    // One that came since, counted as it came.
+    final event = message('c1', 'm9');
+    ((event['data'] as Map)['data'] as Map)['created_at'] = 9;
+    socket.channel(event);
+    await settle();
+    expect(unread('c1'), 1);
+    await channels.markRead('c1');
+    expect(shown(), 9);
   });
 
   test('a list a window shows is patched with what changed', () async {
@@ -408,6 +586,49 @@ const _server = ServerConfig(
   url: 'https://home.invalid',
 );
 
+/// A server with one private group, which keeps each edit's body, and
+/// answers it with the stored row alone, under the name it gave the channel.
+final class _EditedChannel implements HttpClientAdapter {
+  static const stored = <String, dynamic>{
+    'id': 'c1',
+    'name': 'garden-club',
+    'description': 'Sow and swap',
+    'type': 'group',
+    'user_id': 'me',
+    'is_private': true,
+    'data': {'season': 'spring'},
+    'meta': {'colour': 'teal'},
+    'unread_count': 3,
+  };
+
+  final edits = <Object?>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    Map<String, dynamic> answer = stored;
+    if (options.method == 'POST') {
+      final edit = options.data as Map<String, dynamic>;
+      edits.add(edit);
+      answer = {...stored, ...edit, 'name': 'seed-swap-2'}
+        ..remove('unread_count');
+    }
+    return ResponseBody.fromString(
+      jsonEncode(answer),
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// The server's channel answers, each held until the test completes it.
 final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
@@ -444,7 +665,12 @@ final class _Api extends ApiService {
 }
 
 class _Listed extends ChannelsList {
+  int refreshes = 0;
+
   void publish(AsyncValue<List<Channel>> next) => state = next;
+
+  @override
+  Future<void> refresh({bool quiet = false}) async => refreshes += 1;
 
   @override
   Future<List<Channel>> build() async => const <Channel>[
@@ -474,6 +700,12 @@ class _Socket implements SocketService {
   final List<SocketAppEventHandler> _app = <SocketAppEventHandler>[];
   final StreamController<void> _reconnects = StreamController<void>.broadcast();
   final List<String> emitted = <String>[];
+
+  @override
+  void Function()? roomsJoinedHandler;
+
+  @override
+  bool get isConnected => true;
 
   void channel(Map<String, dynamic> event) {
     for (final handler in List.of(_channel)) {
@@ -519,4 +751,6 @@ class _Socket implements SocketService {
 class _SettledAccount extends SettledActiveAccountId {
   @override
   String? build() => 'account-robin';
+
+  void settle(String? id) => state = id;
 }

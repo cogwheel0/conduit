@@ -9,9 +9,15 @@ part of 'chat_providers.dart';
 /// Open WebUI's server reads its own first (`POST /api/v1/chats/read`); a
 /// refused one marks nothing here. A LibreChat account's chats and
 /// on-device chats keep their read state here alone.
-/// The notifications are listed before the boundary: one that arrives
-/// between the two is left on a chat that reads as read, never taken from
-/// one that doesn't.
+///
+/// The notifications are listed at the press, before any wait and before the
+/// boundary: one that arrives later may be left on a chat that reads as read,
+/// but is never taken from one that doesn't.
+///
+/// With an Open WebUI account in charge it is that account's alone: it waits
+/// for a client on its way ([OpenWebUiAccountHold]), and fails, with nothing
+/// marked, when none comes. It keeps its place among the account's changes of
+/// read state from the press ([_inReadStateOrder]).
 Future<void> markAllConversationsRead(dynamic ref) async {
   final accountId = _readProvider(ref, settledActiveAccountIdProvider);
   if (_libreChatInCharge(ref)) {
@@ -20,18 +26,62 @@ Future<void> markAllConversationsRead(dynamic ref) async {
     await db.chatsDao.markAllRead(await db.chatsDao.allReadBoundary());
     return;
   }
-  final api = _readProvider(ref, apiServiceProvider);
-  if (api == null) {
-    final db = _readProvider(ref, directLocalDatabaseProvider);
-    final shown = await notificationsDeliveredNow(ref);
-    final boundary = await db.chatsDao.allReadBoundary();
-    final read = await db.chatsDao.markAllRead(boundary);
-    _clearAllRead(ref, read, ChatStorageKind.directLocal, accountId, shown);
-    return;
+  // Not awaited here: this keeps its place in the order from the press.
+  final shown = notificationsDeliveredNow(ref);
+  if (openWebUiAccountGone(ref)) {
+    return _markOnDeviceRead(ref, accountId, shown);
   }
-  // Held for the whole request, as for a mark of unread: a late answer
-  // settles the account it was asked for.
-  final db = _readProvider(ref, appDatabaseProvider);
+  final session = _readProvider(ref, openWebUiAuthSessionEpochProvider);
+  final parked = _openWebUiParked;
+  try {
+    await _inReadStateOrder(
+      ref,
+      (turn) => OpenWebUiAccountHold.during(
+        ref,
+        (account) => _markAccountRead(ref, account, accountId, turn, shown),
+      ),
+    );
+  } on OpenWebUiAccountChangedException {
+    // Pressed before it was known that there is no account. One that was
+    // signed out of or made way for another meanwhile is not that: a switch to
+    // LibreChat parks Open WebUI before it puts LibreChat in charge.
+    if (accountId != null ||
+        !openWebUiAccountGone(ref) ||
+        _libreChatInCharge(ref) ||
+        parked != _openWebUiParked ||
+        !identical(
+          session,
+          _readProvider(ref, openWebUiAuthSessionEpochProvider),
+        )) {
+      rethrow;
+    }
+    await _markOnDeviceRead(ref, accountId, shown);
+  }
+}
+
+bool get _openWebUiParked =>
+    PreferencesStore.getBool(PreferenceKeys.openWebUiParked) ?? false;
+
+Future<void> _markOnDeviceRead(
+  dynamic ref,
+  String? accountId,
+  Future<List<DeliveredNotification>> delivered,
+) async {
+  final db = _readProvider(ref, directLocalDatabaseProvider);
+  final shown = await delivered;
+  final boundary = await db.chatsDao.allReadBoundary();
+  final read = await db.chatsDao.markAllRead(boundary);
+  _clearAllRead(ref, read, ChatStorageKind.directLocal, accountId, shown);
+}
+
+Future<void> _markAccountRead(
+  dynamic ref,
+  OpenWebUiAccountHold account,
+  String? accountId,
+  Future<void> turn,
+  Future<List<DeliveredNotification>> delivered,
+) async {
+  final db = account.database;
   if (db == null) throw StateError('No chat database for this account.');
   // The account's own chats only, as the server reads them: with no
   // signed-in user known yet (a session still loading), nothing is asked.
@@ -39,21 +89,13 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   if (ownerId == null) {
     throw StateError('No signed-in user for this account yet.');
   }
-  final lease = _readProvider(ref, databaseManagerProvider).tryAcquireLease(db);
-  try {
-    final shown = await notificationsDeliveredNow(ref);
-    final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
-    await _inReadStateOrder(
-      ref,
-      db,
-      api,
-      (client) => client.markAllConversationsRead(),
-    );
-    final read = await db.chatsDao.markAllRead(boundary);
-    _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
-  } finally {
-    await lease?.release();
-  }
+  final shown = await delivered;
+  final boundary = await db.chatsDao.allReadBoundary(ownerId: ownerId);
+  await turn;
+  await account.send((api) => api.markAllConversationsRead());
+  if (!account.mayStore) return;
+  final read = await db.chatsDao.markAllRead(boundary);
+  _clearAllRead(ref, read, ChatStorageKind.openWebUi, accountId, shown);
 }
 
 /// Whether Mark All as Read's [error] may pass if asked again: the server

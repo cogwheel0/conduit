@@ -1411,6 +1411,9 @@
   "channelLeaveConfirm": "¿Abandonar este canal?",
   "channelEmptyState": "Aún no hay canales",
   "channelNoMessages": "Aún no hay mensajes. ¡Inicia la conversación!",
+  "channelTypingOne": "{name} está escribiendo…",
+  "channelTypingTwo": "Escribiendo: {first}, {second}…",
+  "channelTypingMany": "Varias personas están escribiendo…",
   "channelMembers": "{count} {count, plural, =1{miembro} other{miembros}}",
   "channelMessageReply": "Responder",
   "channelMessageReact": "Reaccionar",
@@ -3808,6 +3811,7 @@
   "directModelTooManyImages": "Este modelo acepta menos imágenes por solicitud de las que envió este chat. Reduce Imágenes por solicitud en los ajustes de Conexiones directas y vuelve a intentarlo. Si este mensaje por sí solo tiene más imágenes de las que acepta el modelo, envíalo de nuevo con menos.",
   "directToolLoopNoAnswer": "El modelo siguió usando herramientas sin dar una respuesta. Vuelve a intentarlo o desactiva la búsqueda web y las herramientas.",
   "heldReplyStillRunning": "El servidor aún está trabajando en esta respuesta. Vuelve a abrir esta conversación más tarde para verla.",
+  "settingsUnread": "No se pudieron leer tus ajustes en el servidor, así que no se solicitó ninguna respuesta. Inténtalo de nuevo.",
   "directContextLimitOllamaNote": "En los modelos de Ollama de tu propio servidor, el límite que elijas aquí también es la ventana de contexto con la que Ollama carga el modelo. Una ventana más grande usa más memoria.",
   "directContextCompactionModelCount": "{count, plural, =1{1 modelo} other{{count} modelos}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4525,6 +4529,7 @@
   "accountsSignOutStopsReply": "Cerrar sesión la detendrá.",
   "accountsSwitchAnyway": "Cambiar de todos modos",
   "accountsAddressChangeStopsReply": "Cambiar la dirección en uso la detendrá.",
+  "libreChatConnectionChangeStopsReply": "Cambiar cómo se conecta Conduit a este servidor la detendrá.",
   "accountsAddressChangeAnyway": "Cambiar de todos modos",
   "accountsSignOutAnyway": "Cerrar sesión de todos modos",
   "accountsServerAddresses": "Direcciones",
@@ -4622,6 +4627,12 @@
   "composerAttachPhotos": "Fotos",
   "modelPickerAppleOnDeviceSubtitle": "En este dispositivo, sin conexión",
   "modelPickerApplePccSubtitle": "En los servidores privados de Apple",
+  "modelPickerHermesSubtitle": "Tu agente Hermes autohospedado",
+  "chatStatusSearchingKnowledge": "Buscando «{query}» en Conocimiento",
+  "chatStatusSearching": "Buscando",
+  "chatStatusQuerying": "Consultando",
+  "chatStatusSources": "{count, plural, =0{No se encontraron fuentes} one{Se obtuvo {count} fuente} other{Se obtuvieron {count} fuentes}}",
+  "chatStatusProcessing": "Procesando",
   "accountsSavedServers": "Servidores guardados",
   "computerEnabledDescription": "Observa y controla sesiones de escritorio y navegador en los chats.",
   "computerTrackpadHint": "Desliza para mover el cursor. Toca para hacer clic, mantén para arrastrar; desplaza con dos dedos.",
@@ -5563,6 +5574,18 @@
   },
   "memoryServerOff": "Las memorias están desactivadas en este servidor.",
   "ttsVoiceRequiresNetwork": "Requiere red",
+  "onDeviceSpeechNotWorking": "El reconocimiento de voz en el dispositivo no funciona en este dispositivo.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "El reconocimiento de voz en el dispositivo no funciona en este dispositivo. Cambia Voz a texto a Servidor en Ajustes → Voz.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "El modo de ahorro de energía puede estar bloqueando el reconocimiento de voz en el dispositivo. Desactiva el ahorro de energía.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "El modo de ahorro de energía puede estar bloqueando el reconocimiento de voz en el dispositivo. Desactiva el ahorro de energía o cambia Voz a texto a Servidor.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Conéctate a servidores privados mediante tu tailnet",
@@ -5633,5 +5656,6 @@
   "commandNoOutput": "Sin salida",
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
+  "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
   "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto."
 }

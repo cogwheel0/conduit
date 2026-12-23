@@ -438,6 +438,10 @@ List<IosKeyboardAttachmentActionConfig> buildIosKeyboardAttachmentActions({
 class ModernChatInput extends ConsumerStatefulWidget {
   final Function(String) onSendMessage;
 
+  /// Sends the text to a server that has yet to take it, in place of
+  /// [onSendMessage]. The words stay in the input until it answers true.
+  final Future<bool> Function(String text)? onPostDraft;
+
   /// Acknowledges admission before the composer retires its local draft.
   /// [files] are the tray's files the send took when it was asked for: the
   /// message carries exactly these, and the host retires exactly these.
@@ -505,6 +509,7 @@ class ModernChatInput extends ConsumerStatefulWidget {
   const ModernChatInput({
     super.key,
     required this.onSendMessage,
+    this.onPostDraft,
     this.onSendDraft,
     this.onCompareSend,
     this.enabled = true,
@@ -721,6 +726,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
   ChatSendPlaceholderHandle? _draftSendOwner;
 
   bool _sendingDraft = false;
+
+  /// [_postDraft] is out: the expanded editor, which holds a copy of the
+  /// words, is not opened, or it would put them back once they are posted.
+  bool _posting = false;
   final ChatSendFlightDraft _flightDraft = ChatSendFlightDraft();
   ProviderSubscription<ComposerDraftContext>? _draftSubscription;
   StreamSubscription<String>? _voiceStreamSubscription;
@@ -1351,6 +1360,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     final wireText = _outgoingText();
 
+    final post = widget.onPostDraft;
+    if (post != null) {
+      unawaited(_postDraft(wireText, post));
+      return;
+    }
+
     widget.onSendMessage(wireText);
     _controller.clearMentions();
     _controller.clear();
@@ -1832,6 +1847,48 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       files,
       (text, files, onPrepared) => send(text, models, files, onPrepared),
     );
+  }
+
+  /// Posts [wireText] and takes what was posted out of the draft it came
+  /// from, once it was, though the input may show another by then. Words
+  /// typed after it meanwhile stay, and so does a text edited within.
+  Future<void> _postDraft(
+    String wireText,
+    Future<bool> Function(String) post,
+  ) async {
+    if (_sendingDraft || wireText.isEmpty) return;
+    _sendingDraft = true;
+    final origin = ref.read(composerDraftContextProvider);
+    final sent = _controller.text;
+    setState(() => _posting = true);
+    try {
+      if (!await post(wireText) || !mounted) return;
+      final shown = _controller.text;
+      final caret = _controller.selection.extentOffset;
+      // The input changes at once; only its saving takes time, in which it
+      // can come to show another draft.
+      unawaited(
+        _draftBinding?.takeOutSent(
+          origin,
+          (draft) => MentionTextEditingController.draftWithoutSent(draft, sent),
+        ),
+      );
+      final left = _controller.text;
+      if (_isDeactivated || left == shown) return;
+      if (left.isNotEmpty) {
+        // Where it was in the words that stay.
+        _controller.selection = TextSelection.collapsed(
+          offset: (caret - (shown.length - left.length)).clamp(0, left.length),
+        );
+        return;
+      }
+      _focusNode.unfocus();
+      unawaited(_hideAttachmentPanels());
+    } finally {
+      _sendingDraft = false;
+      _posting = false;
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _sendOwnedDraft(
@@ -4494,7 +4551,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                       isActive: isActive,
                     ),
                   ),
-                  if (_showExpandButton && !_expandModalOpen)
+                  if (_showExpandButton && !_expandModalOpen && !_posting)
                     PositionedDirectional(
                       top: Spacing.xs,
                       end: Spacing.xs,
@@ -6323,13 +6380,15 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               final saved = await recording.noteFailure(error);
               if (!mounted || _dictation != run) return;
               setState(() => _isRecording = false);
-              if (!saved) {
-                final l10n = AppLocalizations.of(context)!;
+              final l10n = AppLocalizations.of(context)!;
+              final why = voiceInputFailureText(l10n, error);
+              // A kept recording has its own notice, which does not say why.
+              if (why != null || !saved) {
                 unawaited(
                   _showVoiceRefused(
-                    error is VoiceInputUnavailableException
-                        ? l10n.voiceInputUnavailable
-                        : l10n.errorMessage,
+                    why ?? l10n.errorMessage,
+                    run: run,
+                    duration: Duration(seconds: why == null ? 2 : 6),
                   ),
                 );
               }
@@ -6359,6 +6418,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         _showVoiceRefused(
           AppLocalizations.of(context)?.errorMessage ??
               'Failed to start voice input',
+          run: run,
         ),
       );
       setState(() => _isRecording = false);
@@ -6456,25 +6516,40 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
   // When on-device STT is unavailable we rely on server transcription.
 
-  void _showVoiceUnavailable(String message) {
+  void _showVoiceUnavailable(
+    String message, {
+    Duration duration = const Duration(seconds: 2),
+  }) {
     if (!mounted) return;
     if (widget.nativePage?.composerNotice(message) ?? false) return;
     AdaptiveSnackBar.show(
       context,
       message: message,
       type: AdaptiveSnackBarType.warning,
-      duration: const Duration(seconds: 2),
+      duration: duration,
     );
   }
 
   /// Dictation could not listen: what the person refused the app, with a way
-  /// to its Settings where only they can undo it, or else [otherwise].
-  Future<void> _showVoiceRefused(String otherwise) async {
+  /// to its Settings where only they can undo it, or else [otherwise]. Said
+  /// only while [run] is the last dictation, and the composer still holds
+  /// the chat dictated in: it names what that chat's backend offers.
+  Future<void> _showVoiceRefused(
+    String otherwise, {
+    required ComposerDictation run,
+    Duration duration = const Duration(seconds: 2),
+  }) async {
     final refusal = await _voiceInputService.refusal();
-    if (!mounted) return;
+    if (!mounted ||
+        _dictation != run ||
+        ref.read(composerDraftContextProvider) != run.origin) {
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
     final notice = voiceInputRefusalNotice(l10n, refusal);
-    if (notice == null) return _showVoiceUnavailable(otherwise);
+    if (notice == null) {
+      return _showVoiceUnavailable(otherwise, duration: duration);
+    }
     final (:message, :opensSettings) = notice;
     if (!opensSettings) return _showComposerNotice(message);
     void open() => unawaited(_voiceInputService.openSystemSettings());

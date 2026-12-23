@@ -30,7 +30,8 @@ fn stop_leaves_a_waiting_answer_alone(cx: &mut TestAppContext) {
 }
 
 /// Events were lost, `queue.changed` among them: what there is to stop is
-/// read again with the chat.
+/// read again with the chat. Until it is, the button and a press on it go
+/// by the last answer.
 #[gpui_kit::test]
 fn a_gap_in_the_events_reads_what_there_is_to_stop_again(cx: &mut TestAppContext) {
     let (daemon, stores, pane, vcx) = bench(cx);
@@ -48,10 +49,18 @@ fn a_gap_in_the_events_reads_what_there_is_to_stop_again(cx: &mut TestAppContext
         composer.read_with(vcx, |c, _| c.waits)
     };
     assert!(!waits(vcx));
+    daemon.returns::<methods::TurnsStop>(conduit_protocol::StoppedResult { stopped: true });
     daemon.returns::<methods::QueueGet>(queue(false));
+    let held = daemon.hold::<methods::QueueGet>();
     pane.update(vcx, |p, cx| {
         p.on_connection(&crate::stores::connection::ConnectionEvent::Gap, cx)
     });
+    vcx.run_until_parked();
+    assert!(!waits(vcx), "Stop shows");
+    pane.update(vcx, |p, cx| p.stop(cx));
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::TurnsStop>().len(), 1);
+    drop(held);
     vcx.run_until_parked();
     assert!(waits(vcx));
 }
@@ -90,18 +99,21 @@ fn a_stored_reply_is_stopped_only_where_the_daemon_says_so(cx: &mut TestAppConte
             assert_eq!(s.answer_waits(), waits, "stop: {stop}");
         });
     }
-    // Events lost and the queue not read since: nothing is known, so the
-    // reply keeps its Stop.
+    // Events lost: the last answer stands while the queue is read again.
+    // Once that fails nothing is known, so the reply keeps its Stop.
     let mut queue = crate::stores::chat::empty_queue("chat-a".into());
     (queue.answering, queue.stop) = (true, false);
     store.update(vcx, |s, cx| {
         s.on_event(&conduit_protocol::Event::QueueChanged(queue), cx)
     });
+    daemon.once::<methods::QueueGet>(Err(conduit_daemon::protocol::error("rpc.timeout", "busy")));
     let held = daemon.hold::<methods::QueueGet>();
     store.update(vcx, |s, cx| s.on_gap(cx));
     vcx.run_until_parked();
-    store.read_with(vcx, |s, _| assert!(!s.answer_waits()));
+    store.read_with(vcx, |s, _| assert!(s.answer_waits()));
     drop(held);
+    vcx.run_until_parked();
+    store.read_with(vcx, |s, _| assert!(!s.answer_waits()));
 }
 
 /// The events that end an answer are lost: its stored copy, read after the
@@ -129,6 +141,7 @@ fn a_finished_answer_whose_end_was_lost_is_finished_after_the_gap(cx: &mut TestA
             chat_id: "chat-a".into(),
             message_id: id,
             model: "m".into(),
+            over: vec![],
             companion_ids: vec![],
         };
         s.on_event(&conduit_protocol::Event::TurnStarted(started), cx);

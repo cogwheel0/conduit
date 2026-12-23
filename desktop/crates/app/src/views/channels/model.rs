@@ -14,6 +14,8 @@
 use chrono::{Local, NaiveDate, TimeZone};
 use conduit_protocol::{ChannelAppReplyEvent, ChannelMessageDto};
 
+use crate::l10n::L10n;
+
 /// Within this, a sender's messages share one heading.
 pub const GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
 
@@ -181,9 +183,37 @@ pub fn initials(name: &str) -> String {
     }
 }
 
+/// Who is typing, as the line above the composer; None for nobody. The
+/// phone's rule: `channel_typing.json` holds both to it.
+pub fn typing_text(names: &[String], l: &L10n) -> Option<String> {
+    Some(match names {
+        [] => return None,
+        [one] => l.channel_typing_one(one),
+        [a, b] => l.channel_typing_two(a, b),
+        _ => l.channel_typing_many(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_core_shared_typing_cases() {
+        use crate::shared_cases::{cases, same, str_at, verdict};
+        const FILE: &str = "channel_typing.json";
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let f = case.take(&["typing", "expected"]);
+                let names: Vec<String> = serde_json::from_value(f["typing"].clone()).unwrap();
+                let want = str_at(f, "expected").map(str::to_string);
+                let got = typing_text(&names, &L10n::new("en"));
+                (case.name.clone(), same(got, want))
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+    }
 
     fn message(id: &str, sender: &str, at: i64) -> ChannelMessageDto {
         serde_json::from_value(serde_json::json!({

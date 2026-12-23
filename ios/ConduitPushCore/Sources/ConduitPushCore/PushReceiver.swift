@@ -66,28 +66,8 @@ public enum PushPublication: Equatable {
   /// Its subscription could not be confirmed (the Keychain, the ledger's
   /// lock or its removal list could not be read).
   case unconfirmed
-}
-
-/// What the extension does with a delivery, in order, ending with handing it
-/// to iOS. iOS may end the extension as soon as it has the content, so
-/// nothing a delivery undoes or records may come after that.
-public enum PushPublishStep: Equatable {
-  /// Remove the app's notification under this id, pending or delivered.
-  case removeLocal(String)
-  /// Record the take-over of the app's pending reminder.
-  case recordTakeOver
-  /// Hand the content to iOS.
-  case publish
-}
-
-extension PushDelivery {
-  public var publishSteps: [PushPublishStep] {
-    var steps: [PushPublishStep] = []
-    if let localId = replacesLocalNotificationId { steps.append(.removeLocal(localId)) }
-    if takesOverReminder { steps.append(.recordTakeOver) }
-    steps.append(.publish)
-    return steps
-  }
+  /// iOS already had content for this push: nothing was done.
+  case alreadyHandedOver
 }
 
 public enum PushReceiveOutcome: Equatable {
@@ -217,25 +197,44 @@ public final class PushReceiver {
     }
   }
 
-  /// Hands `delivery`'s content to iOS through `handOver`, only once its
-  /// subscription is confirmed: its key is there and the app has not marked
-  /// it removed. Checked and handed over under the ledger's lock, which the
-  /// app's sign-out takes to mark the removal and delete the key before it
-  /// clears the account's notifications: content handed over here is
-  /// already with iOS when that clearing starts. Anything that can't be read
-  /// (the Keychain, the lock, the marks) leaves it unconfirmed.
+  /// Hands `delivery`'s content to iOS, only once its subscription is
+  /// confirmed: its key is there and the app has not marked it removed.
+  /// Checked and handed over under the ledger's lock, which the app's
+  /// sign-out takes to mark the removal and delete the key before it clears
+  /// the account's notifications: content handed over here is already with
+  /// iOS when that clearing starts. Anything that can't be read (the
+  /// Keychain, the lock, the marks) leaves it unconfirmed.
   /// With `waitingAtMost`, a lock not got by then leaves it unconfirmed.
   ///
-  /// A push not handed over gives back the dedup claim it made afresh, with
-  /// one more try of the lock, never a second wait.
+  /// `take` gives the hand-over itself, once: nil when iOS already has
+  /// content for this push. Only then is the app's notification the push
+  /// replaces touched (`removeLocal`, pending or delivered), and its reminder
+  /// recorded as taken over. So a push that is not shown leaves the reminder
+  /// to alert. iOS may end the extension once it has the content, so both
+  /// come before it. The removal is only asked for: should iOS lose it, the
+  /// reminder alerts too, which is better than neither.
+  ///
+  /// A push not shown gives back the dedup claim it made afresh, with one
+  /// more try of the lock, never a second wait.
   public func publication(
-    _ delivery: PushDelivery, waitingAtMost wait: TimeInterval? = nil, _ handOver: () -> Void
+    _ delivery: PushDelivery, waitingAtMost wait: TimeInterval? = nil,
+    removeLocal: (_ localNotificationId: String) -> Void, take: () -> (() -> Void)?
   ) -> PushPublication {
+    let key = delivery.payload.appDedupKey(scope: delivery.scope)
     let result: PushPublication
     do {
       result = try ledger.whileRemovalsHeld(waitingAtMost: wait) { wasRemoved in
         guard try keys.record(sid: delivery.sid) != nil, !wasRemoved(delivery.sid) else {
           return .subscriptionRemoved
+        }
+        guard let handOver = take() else { return .alreadyHandedOver }
+        if let localId = delivery.replacesLocalNotificationId {
+          if delivery.takesOverReminder {
+            // Unrecorded, a repeat of the push could alert again: no reason
+            // not to show this one.
+            try? ledger.takeOverLocked(key, localNotificationId: localId)
+          }
+          removeLocal(localId)
         }
         handOver()
         return .handedOver
@@ -243,27 +242,14 @@ public final class PushReceiver {
     } catch {
       result = .unconfirmed
     }
-    guard result != .handedOver else { return result }
-    let key = delivery.payload.appDedupKey(scope: delivery.scope)
+    switch result {
+    case .handedOver, .alreadyHandedOver: return result
+    case .subscriptionRemoved, .unconfirmed: break
+    }
     if let claimedAt = delivery.claimedAt {
       try? ledger.releasePushClaim(key, claimedAt: claimedAt, waitingAtMost: wait.map { _ in 0 })
     }
     return result
-  }
-
-  /// Whether [publication] handed `delivery` over.
-  public func publish(
-    _ delivery: PushDelivery, waitingAtMost wait: TimeInterval? = nil, _ handOver: () -> Void
-  ) -> Bool {
-    publication(delivery, waitingAtMost: wait, handOver) == .handedOver
-  }
-
-  /// Records `delivery`'s take-over of the app's pending reminder, once its
-  /// content was handed to iOS: an extension stopped before that leaves the
-  /// reminder owning its start.
-  public func recordTakeOver(_ delivery: PushDelivery) {
-    guard delivery.takesOverReminder, let localId = delivery.replacesLocalNotificationId else { return }
-    try? ledger.takeOver(delivery.payload.appDedupKey(scope: delivery.scope), localNotificationId: localId)
   }
 
   /// The config for text shown without content.
@@ -302,28 +288,30 @@ public final class PushExpiryContent<Content> {
     decrypted = (delivery, withdrawn)
   }
 
-  /// Hands the content to `handOver` now. Decrypted content goes only
-  /// through `receiver` ([PushReceiver.publish]); otherwise the withdrawn
-  /// content does.
+  /// Hands the content to iOS now, through what `take` gives. Decrypted
+  /// content goes only through `receiver` ([PushReceiver.publication]);
+  /// otherwise the withdrawn content does.
   /// The lock is waited for at most `wait`: iOS ends the extension soon
   /// after its time runs out. Answers how decrypted content went, or nil
   /// when there was none.
   @discardableResult
   public func handOver(
     through receiver: PushReceiver?, waitingAtMost wait: TimeInterval = 0.5,
-    _ handOver: (Content) -> Void
+    removeLocal: (_ localNotificationId: String) -> Void, take: () -> ((Content) -> Void)?
   ) -> PushPublication? {
     lock.lock()
     let (content, decrypted) = (self.content, self.decrypted)
     lock.unlock()
     guard let decrypted else {
-      handOver(content)
+      take()?(content)
       return nil
     }
     let result =
-      receiver?.publication(decrypted.delivery, waitingAtMost: wait, { handOver(content) })
+      receiver?.publication(
+        decrypted.delivery, waitingAtMost: wait, removeLocal: removeLocal,
+        take: { take().map { handOver in { handOver(content) } } })
       ?? .unconfirmed
-    if result != .handedOver { handOver(decrypted.withdrawn) }
+    if result != .handedOver { take()?(decrypted.withdrawn) }
     return result
   }
 }

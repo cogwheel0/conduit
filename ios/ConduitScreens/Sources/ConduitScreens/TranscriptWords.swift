@@ -120,6 +120,7 @@ public struct TranscriptWords {
   public func refusal(_ reason: NotSent) -> String {
     switch reason {
     case .noModels: strings.noModelsAvailable
+    case .modelGone: strings.chatBackendModelUnavailable
     case .replyRunning: strings.chatDataControlsResponseRunning
     case .libreChatTemporary: strings.libreChatTemporaryChatOff
     case .trayChanged: strings.nativeChatPageTrayChanged
@@ -132,6 +133,7 @@ public struct TranscriptWords {
     case .notReady, .composerHolds, .chatClosed: strings.nativeChatPageStepAside
     case .failed, .stopped: strings.errorMessage
     case .always(let refusal): refusal.words(strings)
+    case .settingsUnread: strings.settingsUnread
     case .comparison(let reason, let models, let source):
       ComparisonRefusal.words(reason, models: models, source: source, listed: [], strings: strings)
     }
@@ -207,7 +209,7 @@ public struct TranscriptWords {
           ? strings.markdownDetailsGroupPendingTitle(summary: summary)
           : strings.markdownDetailsGroupCompleteTitle(summary: summary)
       }
-      return block.statuses?.last?.description ?? ""
+      return block.statuses?.last.map(status) ?? ""
     case .codeInterpreter: return strings.codeInterpreter
     case .codeExecution:
       let name = block.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -217,6 +219,19 @@ public struct TranscriptWords {
       if block.isError == true { return strings.contextCompactionFailed }
       return block.pending == true ? strings.compactingContext : strings.contextCompacted
     default: return ""
+    }
+  }
+
+  /// A status line: the core's own in the app's language, else the server's
+  /// words.
+  func status(_ line: MessageStatusDto) -> String {
+    switch line.phrase {
+    case .knowledgeSearch: line.query.map { strings.chatStatusSearchingKnowledge(query: $0) } ?? line.description
+    case .searching: strings.chatStatusSearching
+    case .querying: strings.chatStatusQuerying
+    case .sourcesRetrieved: line.count.map { strings.chatStatusSources(count: $0) } ?? line.description
+    case .processing: strings.chatStatusProcessing
+    default: line.description
     }
   }
 
@@ -232,7 +247,7 @@ public struct TranscriptWords {
         return lines.joined(separator: "\n")
       }.joined(separator: "\n\n")
     case .status:
-      return (block.statuses ?? []).map(\.description).joined(separator: "\n")
+      return (block.statuses ?? []).map(status).joined(separator: "\n")
     case .codeInterpreter, .codeExecution:
       var parts = [block.code ?? ""]
       if let output = block.output, !output.isEmpty { parts.append("\(strings.output):\n\(output)") }
@@ -258,8 +273,10 @@ public struct TranscriptWords {
     case "directToolsUnsupported": return strings.directModelToolsUnsupported
     case "heldReplyStillRunning": return strings.heldReplyStillRunning
     case "messageNotSent": return strings.channelSendError
+    case "settingsUnread": return strings.settingsUnread
     case "tailscaleAlwaysNotConnected": return strings.tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": return strings.tailscaleAlwaysNotInBuild
+    case "tailscaleAlwaysNoRoute": return strings.tailscaleAlwaysNoRoute
     case "tetherInterrupted": return strings.tetherRelayInterrupted
     case "tetherUnavailable": return strings.tetherRelayUnavailable
     case "tetherBusy": return strings.tetherRelayBusy
@@ -272,7 +289,8 @@ public struct TranscriptWords {
   }
 
   /// A queued answer's title and line, in Flutter's banner's words: never
-  /// the request's own error text. A waiting one whose server is set to
+  /// the request's own error text, but why it failed when `errorType` names
+  /// it. A waiting one whose server is set to
   /// Always says why it waits. No line once the message it follows is gone,
   /// as the line names Retry.
   public func queued(_ queued: QueuedCompletionDto) -> (title: String, line: String?) {
@@ -282,7 +300,9 @@ public struct TranscriptWords {
       ? strings.chatQueuedFailedTitle : queued.offline ? strings.chatQueuedOfflineTitle : strings.chatQueuedPendingTitle
     let refused = failed ? nil : AlwaysRefusal(reason: queued.alwaysRefused)
     let line =
-      failed
+      queued.failed && queued.errorType == "settingsUnread"
+      ? strings.settingsUnread
+      : failed
       ? strings.chatQueuedFailedMessage
       : refused?.words(strings)
         ?? (queued.offline ? strings.chatQueuedOfflineMessage : strings.chatQueuedPendingMessage)

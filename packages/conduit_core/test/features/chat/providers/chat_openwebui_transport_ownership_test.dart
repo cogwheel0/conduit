@@ -68,7 +68,7 @@ import 'package:conduit_core/features/integrations/providers/personal_connection
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
+    show ApplyInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
@@ -77,6 +77,7 @@ import 'package:test/test.dart';
 import '../../../services/fake_engine_io_server.dart';
 import '../../../support/answers_read_hook.dart';
 import '../../../support/on_fake_time.dart';
+import '../../../support/read_tap.dart';
 
 class _SeededActive extends ActiveConversationNotifier {
   _SeededActive(this.initial);
@@ -1107,30 +1108,6 @@ class _VoiceMetadataApi extends _GatedCompletionApi {
     return [
       {'id': name.toLowerCase(), 'name': name},
     ];
-  }
-}
-
-/// Runs [onRead] once, as the next read of [table] (the outbox unless
-/// named) returns.
-class _ReadTap extends QueryInterceptor {
-  _ReadTap([this.table = 'outbox_ops']);
-
-  final String table;
-  void Function()? onRead;
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    final rows = await executor.runSelect(statement, args);
-    final read = onRead;
-    if (read != null && statement.contains('FROM "$table"')) {
-      onRead = null;
-      read();
-    }
-    return rows;
   }
 }
 
@@ -3232,7 +3209,7 @@ void main() {
 
     test('a 409 whose account was switched while its chat was looked at asks '
         'the new server nothing', () async {
-      final reads = _ReadTap('chats');
+      final reads = ReadTap('chats');
       await db.close();
       db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       await _seedChat(db, chatId, assistantId: assistantId, withHistory: true);
@@ -4334,7 +4311,7 @@ void main() {
 
     test('a copy read straight from the server is read only as the account '
         'that asked for it', () async {
-      final reads = _ReadTap();
+      final reads = ReadTap();
       await db.close();
       db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       await seedTurn();
@@ -6838,17 +6815,19 @@ void main() {
           final api = _VoiceMetadataApi();
           final container = opened(api);
           // The user renames the chat while its title is being generated.
-          final renameSent = Completer<void>();
+          final (renaming, renameSent) = (Completer<void>(), Completer<void>());
           api.answering['title'] = () => unawaited(
             container.read(chatTitleLocksProvider).runExclusive(
               'server-chat',
               () async {
+                renaming.complete();
                 await renameSent.future;
                 api.serverTitle = 'My trip';
               },
             ),
           );
           await say(container);
+          await renaming.future;
           await pumpEventQueue();
           renameSent.complete();
           await made;
@@ -6994,6 +6973,25 @@ void main() {
             });
           });
         }
+
+        test('keeps its first title when its creation failed, and lands later '
+            'than it waits, though other chats were still going out', () {
+          onFakeTime(() async {
+            final api = _VoiceMetadataApi();
+            final engine = _RemappingSyncEngine(db, api, remapOnDrain: false);
+            engine.whileDraining = () async {
+              final id = await engine.localChatId();
+              final create = await db.outboxDao.liveCreateForChat(id);
+              await db.outboxDao.markFailedRetryable(create!.seq,
+                  error: 'unreachable', nextAttemptAt: 0);
+              Timer(const Duration(seconds: 150), engine.landCreation);
+              await older();
+            };
+            await say(opened(api, engine: engine));
+            await made;
+            check(api.renamed).isEmpty();
+          });
+        });
       });
 
       test('an existing chat is admitted with its stored settings and replays them', () async {

@@ -3169,6 +3169,9 @@
   "@channelNoMessages": {
     "description": "Message shown when a channel has no messages"
   },
+  "channelTypingOne": "{name} píše…",
+  "channelTypingTwo": "{first} a {second} píšu…",
+  "channelTypingMany": "Píše niekoľko ľudí…",
   "channelMembers": "{count} {count, plural, =1{člen} few{členovia} other{členov}}",
   "@channelMembers": {
     "description": "Member count display in channel header",
@@ -5945,6 +5948,7 @@
   "directModelTooManyImages": "Tento model prijíma v jednej požiadavke menej obrázkov, než tento chat odoslal. Znížte Obrázky na požiadavku v nastaveniach Priame pripojenia a skúste to znova. Ak samotná táto správa obsahuje viac obrázkov, než model prijíma, odošlite ju znova s menším počtom obrázkov.",
   "directToolLoopNoAnswer": "Model stále používal nástroje bez toho, aby odpovedal. Skúste to znova alebo vypnite vyhľadávanie na webe a nástroje.",
   "heldReplyStillRunning": "Server na tejto odpovedi stále pracuje. Otvorte tento chat neskôr znova, aby ste ju videli.",
+  "settingsUnread": "Vaše nastavenia na serveri sa nepodarilo načítať, preto sa nevyžiadala žiadna odpoveď. Skúste to znova.",
   "directContextLimitOllamaNote": "Pri modeloch Ollama na vašom vlastnom serveri je tu zvolený limit zároveň veľkosťou kontextového okna, s ktorou Ollama model načíta. Väčšie okno spotrebuje viac pamäte.",
   "directContextCompactionModelCount": "{count, plural, one{{count} model} few{{count} modely} many{{count} modelu} other{{count} modelov}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -6662,6 +6666,7 @@
   "accountsSignOutStopsReply": "Odhlásenie ju zastaví.",
   "accountsSwitchAnyway": "Napriek tomu prepnúť",
   "accountsAddressChangeStopsReply": "Zmena používanej adresy ju zastaví.",
+  "libreChatConnectionChangeStopsReply": "Zmena spôsobu, akým sa Conduit pripája k tomuto serveru, ju zastaví.",
   "accountsAddressChangeAnyway": "Napriek tomu zmeniť",
   "accountsSignOutAnyway": "Napriek tomu sa odhlásiť",
   "accountsServerAddresses": "Adresy",
@@ -6759,6 +6764,12 @@
   "composerAttachPhotos": "Fotky",
   "modelPickerAppleOnDeviceSubtitle": "Na tomto zariadení, funguje offline",
   "modelPickerApplePccSubtitle": "Na súkromných serveroch Apple",
+  "modelPickerHermesSubtitle": "Váš agent Hermes na vlastnom serveri",
+  "chatStatusSearchingKnowledge": "Vyhľadávanie v znalostiach: „{query}“",
+  "chatStatusSearching": "Vyhľadávanie",
+  "chatStatusQuerying": "Dopytovanie",
+  "chatStatusSources": "{count, plural, =0{Nenašli sa žiadne zdroje} one{Načítaný {count} zdroj} few{Načítané {count} zdroje} other{Načítaných {count} zdrojov}}",
+  "chatStatusProcessing": "Spracúva sa",
   "accountsSavedServers": "Uložené servery",
   "computerEnabledDescription": "Sledujte a ovládajte plochu a prehliadač v chatoch.",
   "computerTrackpadHint": "Posunutím pohybujte kurzorom. Ťuknutím kliknite, podržaním ťahajte; dvoma prstami posúvajte.",
@@ -7700,6 +7711,18 @@
   },
   "memoryServerOff": "Pamäte sú na tomto serveri vypnuté.",
   "ttsVoiceRequiresNetwork": "Vyžaduje sieť",
+  "onDeviceSpeechNotWorking": "Rozpoznávanie reči v zariadení na tomto zariadení nefunguje.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Rozpoznávanie reči v zariadení na tomto zariadení nefunguje. V časti Nastavenia → Hlas prepnite Reč na text na Server.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "Úsporný režim môže blokovať rozpoznávanie reči v zariadení. Vypnite úsporný režim alebo prepnite prevod reči na text na Server.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Pripojte sa k súkromným serverom cez svoj tailnet",
@@ -7770,5 +7793,6 @@
   "commandNoOutput": "Žiadny výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.",
+  "tailscaleAlwaysNoRoute": "Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec."
 }

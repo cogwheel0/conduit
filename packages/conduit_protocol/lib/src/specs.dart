@@ -2450,9 +2450,9 @@ abstract final class ConduitMethodSpecs {
     params: HermesJobRef.fromJson,
     result: HermesSessions.fromJson,
   );
-  static const hermesJobsStop = ConduitMethodSpec<HermesJobRef, HermesJobs>(
+  static const hermesJobsStop = ConduitMethodSpec<HermesJobStop, HermesJobs>(
     ConduitMethods.hermesJobsStop,
-    params: HermesJobRef.fromJson,
+    params: HermesJobStop.fromJson,
     result: HermesJobs.fromJson,
   );
   static const hermesJobsDelivery =
@@ -2965,6 +2965,12 @@ abstract final class ConduitMethodSpecs {
         ConduitMethods.librechatCompleteSso,
         params: LibreChatSsoCompletion.fromJson,
         result: LibreChatSignInResult.fromJson,
+      );
+  static const librechatSetRouting =
+      ConduitMethodSpec<LibreChatSetRouting, LibreChatSetRoutingResult>(
+        ConduitMethods.librechatSetRouting,
+        params: LibreChatSetRouting.fromJson,
+        result: LibreChatSetRoutingResult.fromJson,
       );
   static const librechatComposer =
       ConduitMethodSpec<LibreChatComposerTarget, LibreChatComposer>(
@@ -3544,6 +3550,7 @@ abstract final class ConduitMethodSpecs {
         librechatVerify,
         librechatSsoStart,
         librechatCompleteSso,
+        librechatSetRouting,
         librechatComposer,
         librechatMemoriesList,
         librechatMemoriesSave,

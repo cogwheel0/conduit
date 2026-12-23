@@ -57,6 +57,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_connection_coordinator.dart';
@@ -4144,61 +4145,56 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
     final raw = service is HermesDesktopApiService
         ? await service.listJobs(live: live)
         : await service.listJobs();
-    final jobs = <HermesJob>[];
-    for (final item in raw) {
-      final job = HermesJob.fromJson(item);
-      if (job != null) jobs.add(job);
-    }
-    return jobs;
+    return raw.map(HermesJob.fromJson).nonNulls.toList();
   }
 
   HermesBackendService get _service =>
       ref.read(hermesApiServiceProvider) ??
       (throw StateError('Hermes is not configured'));
 
-  /// The quiet refresh in flight and the connection it reads. A rebuild
-  /// for another connection keeps this notifier, so a request still pending
-  /// for the previous one must not be shared with the new one.
-  ({
-    HermesBackendService service,
-    int generation,
-    Future<List<HermesJob>> jobs,
-  })?
-  _refreshing;
+  /// The quiet refresh in flight, and the connection it reads: this notifier
+  /// outlives a switch, and the next connection must not share it.
+  (HermesBackendService, int, Future<List<HermesJob>>)? _refreshing;
 
-  /// Reloads the list in place, without a loading state, for watching a run
-  /// that is in flight. Overlapping calls for the same connection share one
-  /// request, whose refusal each notes; a failure keeps the current list.
+  /// Reloads the list in place, without a loading state, to watch a live run.
+  /// A failure keeps the list and answers null; each call notes a refusal.
   Future<List<HermesJob>?> refreshQuietly() async {
     final service = ref.read(hermesApiServiceProvider);
     if (service == null) return null;
-    final shared = _refreshing;
-    final refresh =
-        shared != null &&
-            identical(shared.service, service) &&
-            shared.generation == _generation
-        ? shared
-        : _refreshing = (
-            service: service,
-            generation: _generation,
-            jobs: _load(service, live: true),
-          );
-    final pending = refresh.jobs;
     try {
-      final jobs = await pending;
-      if (!ref.mounted ||
-          !identical(ref.read(hermesApiServiceProvider), service) ||
-          refresh.generation != _generation) {
-        return null;
-      }
-      state = AsyncData(jobs);
-      return jobs;
+      return await _readNewest(service);
     } catch (error) {
       if (tailscaleRefusalIn(error) case final refusal?) witnessed(refusal);
       return null;
-    } finally {
-      if (identical(_refreshing?.jobs, pending)) _refreshing = null;
     }
+  }
+
+  /// The one way a list read beside the one shown replaces it: one that comes
+  /// after something newer ([_generation]) is read again, never used. Calls
+  /// that overlap share a request. Null once [service] is not in use.
+  Future<List<HermesJob>?> _readNewest(HermesBackendService service) async {
+    bool inUse() =>
+        ref.mounted && identical(ref.read(hermesApiServiceProvider), service);
+    while (inUse()) {
+      final generation = _generation;
+      final pending = switch (_refreshing) {
+        (final asked, final at, final jobs)
+            when identical(asked, service) && at == generation =>
+          jobs,
+        _ => _load(service, live: true),
+      };
+      _refreshing = (service, generation, pending);
+      try {
+        final jobs = await pending;
+        if (inUse() && generation == _generation) {
+          state = AsyncData(jobs);
+          return jobs;
+        }
+      } finally {
+        if (identical(_refreshing?.$3, pending)) _refreshing = null;
+      }
+    }
+    return null;
   }
 
   /// Job [id] as the gateway holds it now: read again for a change that
@@ -4276,15 +4272,21 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   }
 
   /// Stops the job's running run. Only the Desktop Gateway can; the API
-  /// server has no cancel route.
-  Future<HermesJobStopResult> stopRun(String id) async {
+  /// server has no cancel route. [run]: see [stopShownHermesJobRun].
+  Future<HermesJobStopResult> stopRun(String id, {String? run}) async {
     final service = _service;
     if (service is! HermesDesktopApiService) {
       throw const HermesJobStopUnsupportedException();
     }
-    // A poll read before the cancel must not settle the Stop with a list
-    // from before it.
-    final result = await _changing(() => service.stopJobRun(id));
+    // A poll read before the cancel must not settle the Stop.
+    final result = await _changing(
+      () => stopShownHermesJobRun(
+        service,
+        id,
+        run: run,
+        readJobs: () => _readNewest(service),
+      ),
+    );
     ref.invalidate(hermesJobRunsProvider(id));
     return result;
   }

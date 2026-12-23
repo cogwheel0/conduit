@@ -26,12 +26,11 @@ bool? channelAcceptsPostsHere(
   userId: read(currentUserProvider2)?.id,
 );
 
-/// The open channel's composer, or the "Read-only" notice in its place on a
-/// direct message whose other members are all archived
-/// ([dmWithOnlyArchivedMembers]). Until either the channel or its list row
-/// has come, the composer takes no input and offers no attachment, unless
-/// the channel could not be read ([lookupFailed]): only a member known to
-/// be archived takes posting away.
+/// The open channel's composer, or the "Read-only" notice in its place where
+/// the user may not post ([channelAcceptsPosts]). Until either the channel or
+/// its list row has come, the composer takes no input and offers no
+/// attachment, unless the channel could not be read ([lookupFailed]): only
+/// what is known takes posting away.
 class ChannelComposer extends ConsumerWidget {
   const ChannelComposer({
     super.key,
@@ -45,7 +44,9 @@ class ChannelComposer extends ConsumerWidget {
   });
 
   final String channelId;
-  final void Function(String) onSendMessage;
+
+  /// Posts the text; the composer keeps it until this answers true.
+  final Future<bool> Function(String) onSendMessage;
   final String placeholder;
   final Widget Function(double size) overflowButtonBuilder;
   final bool lookupFailed;
@@ -58,7 +59,7 @@ class ChannelComposer extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accepts = channelAcceptsPostsHere(ref.watch, channelId);
-    if (accepts == false) return const _ReadOnlyNotice();
+    if (accepts == false) return const ChannelReadOnlyNotice();
     final enabled = accepts ?? lookupFailed;
     final input = RepaintBoundary(
       child: ProviderScope(
@@ -76,6 +77,7 @@ class ChannelComposer extends ConsumerWidget {
         ],
         child: ModernChatInput(
           onSendMessage: onSendMessage,
+          onPostDraft: onSendMessage,
           placeholder: placeholder,
           // The input's own button honours `enabled`; this one would not.
           overflowButtonBuilder: enabled ? overflowButtonBuilder : null,
@@ -141,8 +143,9 @@ class _ReplyBanner extends StatelessWidget {
   }
 }
 
-class _ReadOnlyNotice extends StatelessWidget {
-  const _ReadOnlyNotice();
+/// Stands where a message box would, in a channel and in its threads.
+class ChannelReadOnlyNotice extends StatelessWidget {
+  const ChannelReadOnlyNotice({super.key});
 
   @override
   Widget build(BuildContext context) {

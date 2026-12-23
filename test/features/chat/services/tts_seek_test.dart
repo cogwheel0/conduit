@@ -57,7 +57,7 @@ void main() {
         'One paper square.\n\nAnother paper square.',
         seekable: true,
       );
-      await _until(() => manager.playbackDuration != null);
+      await _until(() => player.clips.length == 2);
       expect(device.rendered, ['One paper square.', 'Another paper square.']);
       expect(device.liveSpeech, 0);
       expect(manager.canSeek, isTrue);
@@ -190,20 +190,22 @@ void main() {
     },
   );
 
-  test('late device prefetch cannot append to a replacement session', () async {
-    final second = Completer<NativeTtsAudio>();
-    device.pendingChunks['Second strip.'] = second;
-    await manager.updateConfig(
-      const TtsConfig(splitOn: TtsManager.splitOnParagraphs),
-    );
-    await manager.speak('First strip.\n\nSecond strip.', seekable: true);
-    await manager.speak('New square.', seekable: true);
-    final audio = await _syntheticAudio();
-    second.complete(audio);
-    await _until(() => !File(audio.path).existsSync());
-    expect(player.clips.map((clip) => clip.tag), [0]);
-    expect(manager.playbackDuration, const Duration(seconds: 20));
-    expect(manager.isPlaying, isTrue);
+  test('late device prefetch cannot append to a replacement session', () {
+    final late = _LateFile();
+    return IOOverrides.runWithIOOverrides(() async {
+      final second = Completer<NativeTtsAudio>();
+      device.pendingChunks['Second strip.'] = second;
+      await manager.updateConfig(
+        const TtsConfig(splitOn: TtsManager.splitOnParagraphs),
+      );
+      await manager.speak('First strip.\n\nSecond strip.', seekable: true);
+      await manager.speak('New square.', seekable: true);
+      second.complete(NativeTtsAudio(late.path, const Duration(seconds: 20)));
+      await late.deleted.future;
+      expect(player.clips.map((clip) => clip.tag), [0]);
+      expect(manager.playbackDuration, const Duration(seconds: 20));
+      expect(manager.isPlaying, isTrue);
+    }, _Files(late));
   });
 
   test(
@@ -218,8 +220,11 @@ void main() {
       final sub = manager.events.listen(events.add);
       addTearDown(sub.cancel);
       await manager.speak('First strip.\n\nSecond strip.', seekable: true);
+      final failed = manager.events.firstWhere((event) => event is TtsError);
       second.completeError(StateError('Synthetic synthesis failure'));
-      await _until(() => events.whereType<TtsError>().isNotEmpty);
+      await failed;
+      await pumpEventQueue();
+      expect(events.whereType<TtsError>(), hasLength(1));
       expect(manager.isPlaying, isFalse);
       expect(manager.canSeek, isFalse);
       expect(player.playing, isFalse);
@@ -355,12 +360,14 @@ void main() {
         await manager.updateConfig(
           const TtsConfig(splitOn: TtsManager.splitOnParagraphs),
         );
+        final failed = manager.events.firstWhere((event) => event is TtsError);
         await manager.speak(
           'First strip.\n\nSecond strip.\n\nThird strip.',
           useServer: true,
           seekable: true,
         );
-        await _until(() => events.whereType<TtsError>().isNotEmpty);
+        await failed;
+        await pumpEventQueue();
         expect(player.playing, isFalse);
         expect(manager.canSeek, isFalse);
         events.clear();
@@ -409,10 +416,7 @@ void main() {
       await manager.resume();
       await manager.pause();
       third.complete(_audio);
-      expect(
-        await seek.timeout(const Duration(seconds: 2)),
-        const Duration(seconds: 50),
-      );
+      expect(await seek, const Duration(seconds: 50));
       expect(fourth.isCompleted, isFalse);
       expect(player.playing, isFalse);
       fourth.complete(_audio);
@@ -442,7 +446,7 @@ void main() {
         await pumpEventQueue();
         player.duration = duration;
         third.complete(_audio);
-        expect(await seek.timeout(const Duration(seconds: 2)), isNull);
+        expect(await seek, isNull);
         await pumpEventQueue();
         expect(player.playing, isTrue);
         expect(manager.canSeek, isFalse);
@@ -609,6 +613,7 @@ class _Device extends NativeTtsService {
     required double volume,
   }) async {
     rendered.add(text);
+    _stepped();
     rates.add(rate);
     final waiting = pendingChunks[text] ?? pending;
     if (waiting != null) return waiting.future;
@@ -643,8 +648,10 @@ class _Player extends NullAudioPlayback {
   @override
   Future<void> addClip(AudioClip clip) async {
     addWaiting = true;
+    _stepped();
     await addGate?.future;
     clips.add(clip);
+    _stepped();
   }
 
   bool failSeek = false;
@@ -710,6 +717,7 @@ class _Player extends NullAudioPlayback {
   @override
   Future<void> play() async {
     playing = true;
+    _stepped();
     states.add(
       const AudioPlaybackState(
         playing: true,
@@ -744,12 +752,35 @@ class _Server extends Fake implements ServerSpeechProvider {
   }) async => await (pending[text]?.future ?? Future.value(_audio));
 }
 
+/// Tells [_until] that a fake took a step.
+final _steps = StreamController<void>.broadcast(sync: true);
+void _stepped() => _steps.add(null);
+
+/// Waits until a fake's step makes [condition] true, then lets the manager
+/// act on that step. The files it writes are real, so no time limit.
 Future<void> _until(bool Function() condition) async {
-  for (var i = 0; i < 200; i++) {
-    if (condition()) return;
-    await Future<void>.delayed(const Duration(milliseconds: 5));
+  if (!condition()) await _steps.stream.firstWhere((_) => condition());
+  await pumpEventQueue();
+}
+
+/// A rendered file that says when it is deleted.
+class _LateFile extends Fake implements File {
+  final deleted = Completer<void>();
+  @override
+  String get path => '/synthetic/late-speech.caf';
+  @override
+  Future<FileSystemEntity> delete({bool recursive = false}) async {
+    deleted.complete();
+    return this;
   }
-  fail('Synthetic operation did not start');
+}
+
+final class _Files extends IOOverrides {
+  _Files(this.late);
+  final _LateFile late;
+  @override
+  File createFile(String path) =>
+      path == late.path ? late : super.createFile(path);
 }
 
 Future<NativeTtsAudio> _syntheticAudio() async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'dart:typed_data';
 import 'package:drift/native.dart';
+import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/voice/voice_events.dart';
 import 'package:conduit_core/voice/voice_routing.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -56,7 +57,12 @@ void main() {
     voice = _DictatingVoiceInput();
     container = ProviderContainer(
       overrides: [
-        if (draftOwner != null) composerDraftContextProvider.overrideWithValue(draftOwner),
+        if (draftOwner != null) ...[
+          _draftOwner.overrideWith(() => _DraftOwner(draftOwner)),
+          composerDraftContextProvider.overrideWith(
+            (ref) => ref.watch(_draftOwner),
+          ),
+        ],
         if (notesOn) notesFeatureEnabledProvider.overrideWith(_NotesOn.new),
         voiceInputServiceProvider.overrideWithValue(service ?? voice),
         voiceInputAvailableProvider.overrideWith((ref) async => true),
@@ -591,6 +597,139 @@ void main() {
     expect(find.byIcon(Icons.mic), findsOneWidget);
   });
 
+  for (final (code, server, said) in const [
+    (
+      'ANDROID_SPEECH_5',
+      true,
+      "On-device speech recognition isn't working on this device. Switch "
+          'Speech to Text to Server in Settings → Voice.',
+    ),
+    (
+      'ANDROID_SPEECH_5',
+      false,
+      "On-device speech recognition isn't working on this device.",
+    ),
+    (
+      'ANDROID_SPEECH_POWER_SAVE',
+      true,
+      'Power saving mode may be blocking on-device speech recognition. Turn '
+          'off Power saving or switch Speech to text to Server.',
+    ),
+    (
+      'ANDROID_SPEECH_POWER_SAVE',
+      false,
+      'Power saving mode may be blocking on-device speech recognition. Turn '
+          'off Power saving.',
+    ),
+  ]) {
+    testWidgets('dictation whose recognizer fails with $code says why, '
+        '${server ? 'also' : 'without a server too,'} when some audio was kept', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final store = ComposerDraftStore(db);
+      final ComposerDraftContext owner = (
+        owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
+        scope: 'new:', chatId: '', store: store, temporary: false,
+      );
+      final service = _FailingRecognizerInput(code, server: server);
+      try {
+        await pump(tester, draftOwner: owner, service: service);
+        await tester.tap(find.byIcon(Icons.mic));
+        await pumpDatabaseOperation(tester, () => service.started);
+        await tester.pumpAndSettle();
+        service.fail();
+        final kept = await pumpDatabaseOperation(tester, () => store.recordings.watch('new:', '').firstWhere((rows) => rows.any((row) => row.byteCount > 0)));
+        expect(kept, hasLength(1));
+        await pumpDatabaseOperation(tester, () => service.stopped);
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.text(said), findsOneWidget);
+        // Long enough to read.
+        await tester.pump(const Duration(seconds: 4));
+        expect(find.text(said), findsOneWidget);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpDatabaseOperation(tester, service.dispose);
+        container.dispose();
+        await pumpDatabaseOperation(tester, db.close);
+      }
+    });
+  }
+
+  // The failure belongs to the chat dictated in, and so does its advice.
+  for (final whileAsking in [false, true]) {
+    testWidgets('dictation that fails says nothing in the chat switched to '
+        'while ${whileAsking ? 'the permissions are read' : 'its recording closes'}', (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      final store = ComposerDraftStore(db);
+      ComposerDraftContext chat(String id) => (
+        owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
+        scope: 'chat:$id', chatId: id, store: store, temporary: false,
+      );
+      final service = _FailingRecognizerInput('ANDROID_SPEECH_5', server: true);
+      final asked = service.refusalGate = Completer<void>();
+      if (!whileAsking) asked.complete();
+      try {
+        await pump(tester, draftOwner: chat('one'), service: service);
+        await tester.tap(find.byIcon(Icons.mic));
+        await pumpDatabaseOperation(tester, () => service.started);
+        await tester.pumpAndSettle();
+        service.fail();
+        if (whileAsking) {
+          await pumpDatabaseOperation(tester, () => service.refusalAsked.future);
+        } else {
+          await tester.pump();
+          expect(service.refusalAsked.isCompleted, isFalse);
+        }
+        container.read(_draftOwner.notifier).show(chat('two'));
+        if (whileAsking) asked.complete();
+        await pumpDatabaseOperation(tester, () => service.stopped);
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.textContaining('On-device speech recognition'), findsNothing);
+        expect(find.byIcon(Icons.mic), findsOneWidget);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpDatabaseOperation(tester, service.dispose);
+        container.dispose();
+        await pumpDatabaseOperation(tester, db.close);
+      }
+    });
+  }
+
+  testWidgets('dictation that fails says nothing once it is tried again in '
+      'the same chat', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final store = ComposerDraftStore(db);
+    final service = _FailingRecognizerInput('ANDROID_SPEECH_5', server: true);
+    final asked = service.refusalGate = Completer<void>();
+    try {
+      await pump(tester, draftOwner: (
+        owner: (backend: 'example', account: 'paper', principal: 'reader', session: null),
+        scope: 'chat:one', chatId: 'one', store: store, temporary: false,
+      ), service: service);
+      await tester.tap(find.byIcon(Icons.mic));
+      await pumpDatabaseOperation(tester, () => service.started);
+      await tester.pumpAndSettle();
+      service.fail();
+      await pumpDatabaseOperation(tester, () => service.refusalAsked.future);
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.mic));
+      await pumpDatabaseOperation(tester, () => service.startedAgain);
+      asked.complete();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.textContaining('On-device speech recognition'), findsNothing);
+      expect(find.byIcon(Icons.mic), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpDatabaseOperation(tester, service.dispose);
+      container.dispose();
+      await pumpDatabaseOperation(tester, db.close);
+    }
+  });
+
   testWidgets('the microphone declined once says so, without Open Settings: '
       'the next press asks again', (tester) async {
     await pump(tester);
@@ -630,6 +769,91 @@ void main() {
     expect(pressed, isTrue);
     expect(voice.settingsOpened, 1);
   });
+}
+
+/// The chat the composer holds, which a test can switch.
+final _draftOwner = NotifierProvider<_DraftOwner, ComposerDraftContext>(
+  () => throw UnimplementedError(),
+);
+
+class _DraftOwner extends Notifier<ComposerDraftContext> {
+  _DraftOwner(this._first);
+
+  final ComposerDraftContext _first;
+
+  @override
+  ComposerDraftContext build() => _first;
+
+  void show(ComposerDraftContext next) => state = next;
+}
+
+class _TakesSpeech extends Fake implements ServerSpeechProvider {
+  @override
+  ServerSpeechSource get source => ServerSpeechSource.direct;
+
+  @override
+  bool get canTranscribe => true;
+}
+
+/// The app's own service, over an Android recognizer that takes some audio
+/// and then fails with [code].
+class _FailingRecognizerInput extends VoiceInputService {
+  _FailingRecognizerInput(String code, {required bool server})
+    : this._(code, _FailingRecognizer(), server);
+  _FailingRecognizerInput._(this.code, this._recognizer, bool server)
+    : super(
+        nativeStt: _recognizer,
+        serverSpeech: () => server ? _TakesSpeech() : null,
+      );
+
+  final String code;
+  final _FailingRecognizer _recognizer;
+
+  Future<void> get started => _recognizer.started.future;
+  Future<void> get startedAgain => _recognizer.startedAgain.future;
+
+  /// Holds the answer about permissions; [refusalAsked] says it was asked.
+  Completer<void>? refusalGate;
+  final refusalAsked = Completer<void>();
+
+  /// Until the failed listen is over, its recording closed.
+  Future<void> get stopped => textStream.drain<void>().catchError((Object _) {});
+
+  void fail() => _recognizer.events
+    ..add(NativeSttEvent(type: 'audio', pcm: Uint8List(640)))
+    ..add(NativeSttEvent(type: 'error', code: code));
+
+  @override
+  PhoneVoiceHost get host => PhoneVoiceHost.android;
+  @override
+  Future<bool> checkPermissions() async => true;
+  @override
+  Future<VoiceInputRefusal?> refusal() async {
+    if (!refusalAsked.isCompleted) refusalAsked.complete();
+    await refusalGate?.future;
+    return null;
+  }
+}
+
+class _FailingRecognizer extends _RefusedRecognizer {
+  _FailingRecognizer() : super(missing: false);
+
+  final events = StreamController<NativeSttEvent>.broadcast();
+  final started = Completer<void>();
+  final startedAgain = Completer<void>();
+
+  @override
+  Future<Stream<NativeSttEvent>> startListening({
+    String? localeId,
+    bool preserveAudioSession = false,
+    bool emitPartialResults = true,
+    bool accumulateResults = true,
+    bool allowOnlineFallback = false,
+    bool emitAudio = false,
+  }) async {
+    (started.isCompleted ? startedAgain : started).complete();
+    return events.stream;
+  }
 }
 
 /// The app's own service, over a recognizer iOS refuses, or with none.

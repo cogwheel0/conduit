@@ -531,6 +531,7 @@ void main() {
         state: TailscaleConnectionState.connected,
         proxyPort: proxy.port,
         proxyUsername: 'u',
+        proxyTailnetUsername: 'u-tailnet',
         proxyPassword: 'p',
       ),
     );
@@ -563,6 +564,7 @@ void main() {
       state: TailscaleConnectionState.connected,
       proxyPort: proxy.port,
       proxyUsername: 'u',
+      proxyTailnetUsername: 'u-tailnet',
       proxyPassword: 'p',
     );
     final on = (await admin.connections()).connection;
@@ -617,8 +619,11 @@ void main() {
     await admin.jobs();
     // Home's change is made; the list after it is still out.
     first.holdJobList = Completer<void>();
-    final toggled = admin.setJobEnabled(
-      HermesJobToggle(id: 'j-home', enabled: false, connection: home),
+    final toggled = expectLater(
+      admin.setJobEnabled(
+        HermesJobToggle(id: 'j-home', enabled: false, connection: home),
+      ),
+      throwsA(isA<RpcError>()),
     );
     await first.jobListAsked.future;
 
@@ -631,18 +636,17 @@ void main() {
       'schedule': '0 9 * * *',
       'enabled': true,
     };
-    // Home's read goes on to Studio's first list, which will fail.
+    // A Stop on Studio queues its notice, and waits on a list that will
+    // fail; Home's read ends meanwhile.
     second
       ..holdJobList = Completer<void>()
       ..refuseJobList = true;
-    first.holdJobList!.complete();
-    await second.jobListAsked.future;
-    // A Stop on Studio queues its notice, and waits on that list too.
     final stopped = admin.stopJob('j-studio', connection: studio);
-    await pumpEventQueue();
+    await second.jobListAsked.future;
+    first.holdJobList!.complete();
+    await toggled;
 
     second.holdJobList!.complete();
-    await expectLater(toggled, throwsA(isA<RpcError>()));
     expect((await stopped).notices.map((n) => (n.jobId, n.kind)), [
       ('j-studio', 'stopUnsupported'),
     ]);

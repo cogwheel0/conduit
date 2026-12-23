@@ -1410,6 +1410,9 @@
   "channelLeaveConfirm": "Dit kanaal verlaten?",
   "channelEmptyState": "Nog geen kanalen",
   "channelNoMessages": "Nog geen berichten. Begin het gesprek!",
+  "channelTypingOne": "{name} is aan het typen…",
+  "channelTypingTwo": "{first} en {second} zijn aan het typen…",
+  "channelTypingMany": "Meerdere mensen zijn aan het typen…",
   "channelMembers": "{count} {count, plural, =1{lid} other{leden}}",
   "channelMessageReply": "Beantwoorden",
   "channelMessageReact": "Reageren",
@@ -3807,6 +3810,7 @@
   "directModelTooManyImages": "Dit model accepteert minder afbeeldingen per verzoek dan deze chat heeft verstuurd. Verlaag Afbeeldingen per verzoek in de instellingen voor Directe verbindingen en probeer het opnieuw. Als dit bericht alleen al meer afbeeldingen heeft dan het model accepteert, verstuur het dan opnieuw met minder afbeeldingen.",
   "directToolLoopNoAnswer": "Het model bleef hulpmiddelen gebruiken zonder antwoord te geven. Probeer het opnieuw of zet webzoeken en hulpmiddelen uit.",
   "heldReplyStillRunning": "De server werkt nog aan dit antwoord. Open deze chat later opnieuw om het te zien.",
+  "settingsUnread": "Je instellingen op de server konden niet worden gelezen, dus er is geen antwoord opgevraagd. Probeer het opnieuw.",
   "directContextLimitOllamaNote": "Voor Ollama-modellen op je eigen server is een hier gekozen limiet ook het contextvenster waarmee Ollama het model laadt. Een groter venster gebruikt meer geheugen.",
   "directContextCompactionModelCount": "{count, plural, =1{1 model} other{{count} modellen}}",
   "@directContextCompactionModelCount": {"placeholders": {"count": {"type": "int", "example": "42"}}},
@@ -4524,6 +4528,7 @@
   "accountsSignOutStopsReply": "Als je uitlogt, wordt het gestopt.",
   "accountsSwitchAnyway": "Toch wisselen",
   "accountsAddressChangeStopsReply": "Als je het gebruikte adres wijzigt, wordt het gestopt.",
+  "libreChatConnectionChangeStopsReply": "Als je wijzigt hoe Conduit verbinding maakt met deze server, wordt het gestopt.",
   "accountsAddressChangeAnyway": "Toch wijzigen",
   "accountsSignOutAnyway": "Toch uitloggen",
   "accountsServerAddresses": "Adressen",
@@ -4621,6 +4626,12 @@
   "composerAttachPhotos": "Foto's",
   "modelPickerAppleOnDeviceSubtitle": "Op dit apparaat, ook offline",
   "modelPickerApplePccSubtitle": "Op de privéservers van Apple",
+  "modelPickerHermesSubtitle": "Je zelfgehoste Hermes-agent",
+  "chatStatusSearchingKnowledge": "Kennis doorzoeken op ‘{query}’",
+  "chatStatusSearching": "Zoeken",
+  "chatStatusQuerying": "Bevragen",
+  "chatStatusSources": "{count, plural, =0{Geen bronnen gevonden} one{{count} bron opgehaald} other{{count} bronnen opgehaald}}",
+  "chatStatusProcessing": "Bezig met verwerken",
   "accountsSavedServers": "Opgeslagen servers",
   "computerEnabledDescription": "Bekijk en bedien desktop- en browsersessies in chats.",
   "computerTrackpadHint": "Veeg om de cursor te bewegen. Tik om te klikken, houd vast om te slepen; scroll met twee vingers.",
@@ -5562,6 +5573,18 @@
   },
   "memoryServerOff": "Herinneringen staan uit op deze server.",
   "ttsVoiceRequiresNetwork": "Vereist netwerk",
+  "onDeviceSpeechNotWorking": "Spraakherkenning op het apparaat werkt niet op dit apparaat.",
+  "@onDeviceSpeechNotWorking": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails before it hears any words, in a chat whose server cannot take speech, or that has none."
+  },
+  "onDeviceSpeechNotWorkingUseServer": "Spraakherkenning op het apparaat werkt niet op dit apparaat. Zet Spraak naar tekst op Server in Instellingen → Stem.",
+  "@onDeviceSpeechNotWorkingUseServer": {
+    "description": "The same error as onDeviceSpeechNotWorking, in a chat whose server could take the speech instead. Begins with that sentence. Speech to Text (sttSettings), Server (sttEngineServer) and Voice (voice) are the names shown in Settings."
+  },
+  "voiceCallPowerSaveBlockedNoServer": "De energiebesparingsmodus blokkeert mogelijk spraakherkenning op het apparaat. Zet energiebesparing uit.",
+  "@voiceCallPowerSaveBlockedNoServer": {
+    "description": "Error in a voice call or dictation when Android's own speech recognizer fails while Power saving is on, in a chat whose server cannot take speech, or that has none. The same words as voiceCallPowerSaveBlocked without the advice to switch to Server."
+  },
   "voiceCallPowerSaveBlocked": "De energiebesparingsmodus blokkeert mogelijk spraakherkenning op het apparaat. Zet energiebesparing uit of schakel spraak-naar-tekst over op Server.",
   "tailscaleTitle": "Tailscale",
   "tailscaleSubtitle": "Verbind met privéservers via je tailnet",
@@ -5632,5 +5655,6 @@
   "commandNoOutput": "Geen uitvoer",
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
+  "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",
   "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding."
 }
