@@ -443,7 +443,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   IdRemapper? get remapperForTesting => _ensureRemapper();
 
   @visibleForTesting
-  bool get hasCachedDrainerForTesting => _drainer != null;
+  OutboxDrainer? get drainerForTesting => _drainer;
 
   @visibleForTesting
   bool get hasCachedRemapperForTesting => _remapper != null;
