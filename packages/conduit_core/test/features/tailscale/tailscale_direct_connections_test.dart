@@ -5,11 +5,13 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_direct_connections.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 
 void main() {
@@ -174,4 +176,32 @@ void main() {
     final request = await own.getUrl(at(server, '/whole'));
     await (await request.close()).drain<void>();
   });
+
+  test('a connection the system answers for with an error is over, and does '
+      'not keep a new one from being made', () async {
+    final open = TailscaleDirectConnections();
+    Future<ConnectionTask<Socket>> connect(String host) => open.open(
+      Uri.http(host),
+      () async => ConnectionTask.fromSocket(Future.value(_GoneSocket()), () {}),
+    );
+    await (await connect('first.example')).socket;
+    await (await connect('second.example')).socket;
+    check(open.where((_) => true)).isEmpty();
+  });
+}
+
+/// A socket whose peer is gone, asked before Dart has noticed: Linux answers
+/// with this error, macOS as if it were there.
+final class _GoneSocket extends Stream<Uint8List> implements Socket {
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw const OSError('Transport endpoint is not connected', 107);
+
+  @override
+  StreamSubscription<Uint8List> listen(
+    void Function(Uint8List event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => throw UnimplementedError();
 }

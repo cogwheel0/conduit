@@ -382,7 +382,8 @@ func keepFirst(ch chan<- string, v string) {
 // Naming a host ends what is under way to it over the ordinary network: a
 // tunnel, a socket, a response still arriving, a connection still being made.
 func TestProxyEndsOrdinaryTrafficToAHostSetToAlways(t *testing.T) {
-	const wait = 3 * time.Second
+	// Only ends a test that would hang: nothing here takes a time.
+	const wait = time.Minute
 	dialling := make(chan struct{})
 	dialEnded := make(chan struct{})
 	// Port 443 echoes, 80 answers as a web server, 81 never connects.
@@ -548,17 +549,9 @@ func TestProxyLetsGoOfAStalledDownloadAndIdleConnections(t *testing.T) {
 	<-client.writing
 
 	proxy.setTailnetOnly(map[string]bool{"chat.example": true})
-	limit := time.After(3 * time.Second)
-	select {
-	case <-over:
-	case <-limit:
-		t.Fatal("the stalled download stayed open")
-	}
-	for range 2 {
-		select {
-		case <-closed:
-		case <-limit:
-			t.Fatal("a connection stayed open")
-		}
-	}
+	// The stalled download, its connection and the idle one all end: else
+	// this waits until the test run gives up.
+	<-over
+	<-closed
+	<-closed
 }

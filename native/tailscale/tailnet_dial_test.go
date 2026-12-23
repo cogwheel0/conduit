@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -17,7 +18,7 @@ import (
 // A node whose tailnet holds 100.64.0.0/10 and a subnet router's 10.77.0.0/24.
 func newTestTailnetDialer(connected *[]string) *tailnetDialer {
 	names := map[string][]string{
-		"nas":              {"100.64.0.7"},
+		"nas":              {"10.77.0.7"},
 		"files.internal":   {"10.77.0.5"},
 		"both.example":     {"203.0.113.9", "10.77.0.6"},
 		"public.example":   {"203.0.113.9", "2001:db8::9"},
@@ -31,6 +32,8 @@ func newTestTailnetDialer(connected *[]string) *tailnetDialer {
 		return netip.MustParsePrefix("100.64.0.0/10").Contains(ip) ||
 			netip.MustParsePrefix("10.77.0.0/24").Contains(ip)
 	}
+	// The tailnet answers for its own devices without a lookup.
+	own := map[string]netip.Addr{"nas": netip.MustParseAddr("100.64.0.7")}
 	lookup := func(_ context.Context, _, host string) ([]netip.Addr, error) {
 		if host == "slow.example" {
 			return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
@@ -45,19 +48,22 @@ func newTestTailnetDialer(connected *[]string) *tailnetDialer {
 		}
 		return ips, nil
 	}
+	resolve := notingLookup(lookup)
 	d := &tailnetDialer{
-		lookup: lookup,
 		plan: func(ctx context.Context, network, addr string) (netip.AddrPort, bool, error) {
-			host, port, _ := net.SplitHostPort(addr)
+			host, portText, _ := net.SplitHostPort(addr)
+			port, _ := strconv.ParseUint(portText, 10, 16)
 			ip, err := netip.ParseAddr(host)
-			if err != nil {
-				ips, err := lookup(ctx, network, host)
+			if device, ok := own[host]; ok {
+				ip = device
+			} else if err != nil {
+				found, err := resolve(ctx, network, host, uint16(port))
 				if err != nil {
 					return netip.AddrPort{}, false, err
 				}
-				ip = ips[0]
+				ip = found[0].Addr()
 			}
-			return netip.MustParseAddrPort(net.JoinHostPort(ip.String(), port)), routed(ip), nil
+			return netip.AddrPortFrom(ip, uint16(port)), routed(ip), nil
 		},
 		connect: func(_ context.Context, dst netip.AddrPort) (net.Conn, error) {
 			*connected = append(*connected, dst.String())
@@ -127,14 +133,11 @@ func TestTailnetDialerTriesEveryRoutedAddress(t *testing.T) {
 	}
 }
 
-// A device's short name may also be another machine's in a search domain,
-// which the lookup answers with. Only the device is meant, up or not.
+// A device's short name may also be another machine's in a search domain.
+// Only the device is meant, up or not, and no other resolver hears of it.
 func TestTailnetDialerReachesNoOtherMachineOfTheName(t *testing.T) {
 	connected := []string{}
 	d := newTestTailnetDialer(&connected)
-	d.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("10.77.0.7")}, nil
-	}
 	connect := d.connect
 	d.connect = func(ctx context.Context, dst netip.AddrPort) (net.Conn, error) {
 		if dst.Addr() == netip.MustParseAddr("100.64.0.7") {
@@ -144,18 +147,6 @@ func TestTailnetDialerReachesNoOtherMachineOfTheName(t *testing.T) {
 	}
 	if _, err := d.dial(context.Background(), "tcp", "nas:80"); err == nil || len(connected) > 0 {
 		t.Fatalf("err %v, connected %v; want an error and nothing", err, connected)
-	}
-}
-
-// The other addresses are a bonus: a routed first one is enough.
-func TestTailnetDialerNeedsNoSecondLookup(t *testing.T) {
-	connected := []string{}
-	d := newTestTailnetDialer(&connected)
-	d.lookup = func(context.Context, string, string) ([]netip.Addr, error) {
-		return nil, errors.New("server misbehaving")
-	}
-	if _, err := d.dial(context.Background(), "tcp", "files.internal:443"); err != nil || len(connected) != 1 {
-		t.Errorf("err %v, connected %v", err, connected)
 	}
 }
 

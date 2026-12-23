@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"slices"
 	"sync/atomic"
 	"time"
 
@@ -25,20 +24,43 @@ type tailnetDialer struct {
 	// running says whether the routes are known: before, no address has one.
 	running atomic.Bool
 	// plan resolves addr as the node does and says whether it is reached
-	// over the tailnet. It answers for the first address of a name.
+	// over the tailnet. It answers for the first address of a name; one that
+	// was looked up leaves them all in its context ([notingLookup]).
 	plan    func(ctx context.Context, network, addr string) (netip.AddrPort, bool, error)
-	lookup  func(ctx context.Context, network, host string) ([]netip.Addr, error)
 	connect func(ctx context.Context, dst netip.AddrPort) (net.Conn, error)
 }
 
 // newTailnetDialer needs a started server.
 func newTailnetDialer(srv *tsnet.Server) *tailnetDialer {
 	dialer := srv.Sys().Dialer.Get()
+	// tsnet sets the same lookup. It is asked only for names the tailnet does
+	// not know itself, so a device's stays with it.
+	dialer.SetUserDialResolver(notingLookup(srv.LookupIP))
 	return &tailnetDialer{
-		plan:   dialer.UserDialPlan,
-		lookup: srv.LookupIP,
+		plan: dialer.UserDialPlan,
 		// The node's own network stack: it has no way to the device's.
 		connect: dialer.NetstackDialTCP,
+	}
+}
+
+type lookedUpKey struct{}
+
+// notingLookup is lookup as the node's dialer takes it, which keeps the
+// addresses it found in the *[]netip.AddrPort the context has, if any.
+func notingLookup(lookup func(ctx context.Context, network, host string) ([]netip.Addr, error)) func(ctx context.Context, network, host string, port uint16) ([]netip.AddrPort, error) {
+	return func(ctx context.Context, network, host string, port uint16) ([]netip.AddrPort, error) {
+		ips, err := lookup(ctx, network, host)
+		if err != nil {
+			return nil, err
+		}
+		found := make([]netip.AddrPort, 0, len(ips))
+		for _, ip := range ips {
+			found = append(found, netip.AddrPortFrom(ip.Unmap(), port))
+		}
+		if noted, ok := ctx.Value(lookedUpKey{}).(*[]netip.AddrPort); ok {
+			*noted = found
+		}
+		return found, nil
 	}
 }
 
@@ -48,46 +70,19 @@ func (d *tailnetDialer) routes(ctx context.Context, addr string) ([]netip.AddrPo
 	if !d.running.Load() {
 		return nil, errNodeNotRunning
 	}
-	dst, viaTailnet, err := d.plan(ctx, "tcp", addr)
+	var found []netip.AddrPort
+	dst, viaTailnet, err := d.plan(context.WithValue(ctx, lookedUpKey{}, &found), "tcp", addr)
 	if err != nil {
 		return nil, noRouteIfNotFound(err)
-	}
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, err
 	}
 	var routed []netip.AddrPort
 	if viaTailnet {
 		routed = append(routed, dst)
 	}
-	if _, err := netip.ParseAddr(host); err == nil {
-		if !viaTailnet {
-			return nil, errNoTailnetRoute
-		}
-		return routed, nil
-	}
-	// Another address of the name may have a route, or answer when the first
-	// doesn't. With a first one at hand, they are not waited for long.
-	if viaTailnet {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-	}
-	ips, err := d.lookup(ctx, "ip", host)
-	if err != nil {
-		if viaTailnet {
-			return routed, nil
-		}
-		return nil, noRouteIfNotFound(err)
-	}
-	if !slices.ContainsFunc(ips, func(ip netip.Addr) bool { return ip.Unmap() == dst.Addr().Unmap() }) {
-		// Another answer: a device's short name may be another machine's in a
-		// search domain. The one planned is meant, up or not.
-		ips = nil
-	}
+	// Another address of a name that was looked up may have a route, or
+	// answer when the first doesn't.
 	var unplanned error
-	for _, ip := range ips {
-		other := netip.AddrPortFrom(ip.Unmap(), dst.Port())
+	for _, other := range found {
 		if other == dst {
 			continue
 		}

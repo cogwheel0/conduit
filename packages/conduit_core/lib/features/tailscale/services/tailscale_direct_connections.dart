@@ -43,14 +43,15 @@ final class TailscaleDirectConnection {
   Socket? _socket;
   bool _ended = false;
 
-  /// A socket's `done` does not complete each time it closes; one that is
-  /// closed has no peer.
+  /// A socket's `done` does not complete each time it closes. Its own address
+  /// is kept until it does, and is not asked of the system, which answers
+  /// differently on each. No error may reach the connection that is opened.
   bool get _isOver {
     if (_ended) return true;
     try {
-      _socket?.remotePort;
+      _socket?.address;
       return false;
-    } on SocketException {
+    } catch (_) {
       return true;
     }
   }
