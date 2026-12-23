@@ -88,6 +88,13 @@ final class _Runtime implements TailscaleRuntimePort {
   Future<TailscaleStatus?> refreshStatus() async => null;
 
   @override
+  Future<TailscaleRouteAnswer> routeTo(String host, int port) async =>
+      TailscaleRouteAnswer.tailnet;
+
+  @override
+  void setTailnetOnlyHosts(Set<String>? hosts) {}
+
+  @override
   Future<void> logout() async {}
 
   @override

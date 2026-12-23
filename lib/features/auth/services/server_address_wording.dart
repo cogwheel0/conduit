@@ -45,6 +45,7 @@ String serverAddressProblemText(
     l10n.tailscaleAlwaysNotConnected,
   ServerAddressProblem.tailscaleAlwaysNotInBuild =>
     l10n.tailscaleAlwaysNotInBuild,
+  ServerAddressProblem.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
   ServerAddressProblem.notOpenWebUi => l10n.serverNotOpenWebUI,
   ServerAddressProblem.serverUnavailable => l10n.serverErrorUnavailable,
   ServerAddressProblem.serverError => l10n.serverErrorGeneric,

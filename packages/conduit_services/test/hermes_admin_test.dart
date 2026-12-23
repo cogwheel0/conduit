@@ -531,6 +531,7 @@ void main() {
         state: TailscaleConnectionState.connected,
         proxyPort: proxy.port,
         proxyUsername: 'u',
+        proxyTailnetUsername: 'u-tailnet',
         proxyPassword: 'p',
       ),
     );
@@ -563,6 +564,7 @@ void main() {
       state: TailscaleConnectionState.connected,
       proxyPort: proxy.port,
       proxyUsername: 'u',
+      proxyTailnetUsername: 'u-tailnet',
       proxyPassword: 'p',
     );
     final on = (await admin.connections()).connection;

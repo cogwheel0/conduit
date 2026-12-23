@@ -194,6 +194,7 @@ class _HermesSettingsPageState extends ConsumerState<HermesSettingsPage> {
         unreachable: l10n.couldNotConnectGeneric,
         tailscaleAlwaysNotConnected: l10n.tailscaleAlwaysNotConnected,
         tailscaleAlwaysNotInBuild: l10n.tailscaleAlwaysNotInBuild,
+        tailscaleAlwaysNoRoute: l10n.tailscaleAlwaysNoRoute,
         persistenceFailed: l10n.directConnectionSaveFailed,
         activationFailed: l10n.hermesOnboardingFailed,
       );

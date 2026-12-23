@@ -163,7 +163,7 @@ final class TailscaleService {
       return TailscaleWebViewProxyDto(
         enabled: true,
         port: ready ? status.proxyPort : kRefusingLoopbackPort,
-        username: ready ? status.proxyUsername ?? '' : '',
+        username: ready ? status.proxyTailnetUsername ?? '' : '',
         password: ready ? status.proxyPassword ?? '' : '',
       );
     }
@@ -255,7 +255,10 @@ final class TailscaleService {
       enabled: true,
       host: '127.0.0.1',
       port: status.proxyPort,
-      username: status.proxyUsername ?? '',
+      // The node knows the saved servers set to Always by host, not this one.
+      username:
+          (draftAlways ? status.proxyTailnetUsername : status.proxyUsername) ??
+          '',
       password: status.proxyPassword ?? '',
       matchDomains: matchDomains.toList(growable: false),
       excludedDomains: excluded.toList(growable: false),

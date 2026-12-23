@@ -27,7 +27,7 @@ write_xcconfig() {
     echo '// Written by native/tailscale/ensure_ios.sh. Not tracked.'
     if [ "${2:-}" = stale ]; then echo 'CONDUIT_TAILSCALE_STALE = YES'; fi
     if [ "$1" = link ]; then
-      local common='-lconduit_tailscale -framework Network -framework SystemConfiguration -lresolv -Wl,-u,_conduit_ts_start -Wl,-u,_conduit_ts_status -Wl,-u,_conduit_ts_logout -Wl,-u,_conduit_ts_stop -Wl,-u,_conduit_ts_free_string -Wl,-u,_conduit_ts_version'
+      local common='-lconduit_tailscale -framework Network -framework SystemConfiguration -lresolv -Wl,-u,_conduit_ts_start -Wl,-u,_conduit_ts_status -Wl,-u,_conduit_ts_logout -Wl,-u,_conduit_ts_stop -Wl,-u,_conduit_ts_free_string -Wl,-u,_conduit_ts_version -Wl,-u,_conduit_ts_check_route -Wl,-u,_conduit_ts_set_tailnet_only'
       echo "CONDUIT_TAILSCALE_LDFLAGS[sdk=iphoneos*] = -L\"\$(PROJECT_DIR)/Frameworks/ConduitTailscale.xcframework/ios-arm64\" $common"
       echo "CONDUIT_TAILSCALE_LDFLAGS[sdk=iphonesimulator*] = -L\"\$(PROJECT_DIR)/Frameworks/ConduitTailscale.xcframework/ios-arm64-simulator\" $common"
     fi

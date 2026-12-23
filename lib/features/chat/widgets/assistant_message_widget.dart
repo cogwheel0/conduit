@@ -1732,6 +1732,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? l10n.chatQueuedFailedMessage
         : refused == TailscaleRefusalReason.notInBuild
         ? l10n.tailscaleAlwaysNotInBuild
+        : refused == TailscaleRefusalReason.noRoute
+        ? l10n.tailscaleAlwaysNoRoute
         : refused != null
         ? l10n.tailscaleAlwaysNotConnected
         : info.isOffline

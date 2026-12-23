@@ -30,9 +30,21 @@ func newFakeLocalClient(t *testing.T, h http.Handler) *local.Client {
 	}
 }
 
+// newProxyDialing is a proxy that knows of no server set to Always: every
+// request goes through dial.
+func newProxyDialing(dial dialContextFunc) (*localTailscaleProxy, error) {
+	proxy, err := newLocalTailscaleProxy(dial, func(context.Context, string, string) (net.Conn, error) {
+		return nil, errNoTailnetRoute
+	})
+	if err == nil {
+		proxy.setTailnetOnly([]string{})
+	}
+	return proxy, err
+}
+
 func newTestProxy(t *testing.T) *localTailscaleProxy {
 	t.Helper()
-	proxy, err := newLocalTailscaleProxy(func(context.Context, string, string) (net.Conn, error) {
+	proxy, err := newProxyDialing(func(context.Context, string, string) (net.Conn, error) {
 		return nil, net.ErrClosed
 	})
 	if err != nil {
@@ -212,7 +224,7 @@ func TestCloseReturnsOnlyAfterTheStatusWatcherExits(t *testing.T) {
 	lc := newFakeLocalClient(t, mux)
 	t.Cleanup(func() { close(stop) })
 	rec := &statusRecorder{}
-	n := runConduitNode(&tsnet.Server{}, newMemoryStateStore(nil, nil), newTestProxy(t), lc, rec.emit, "")
+	n := runConduitNode(&tsnet.Server{}, newMemoryStateStore(nil, nil), newTestProxy(t), nil, lc, rec.emit, "")
 
 	// The watcher is blocked reading the bus.
 	recv(t, watching)

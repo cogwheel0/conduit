@@ -5,6 +5,7 @@ import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_address_ranges.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_host_key.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_routes.dart';
 
 export 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 
@@ -36,8 +37,8 @@ final class TailscaleProxyRoute extends TailscaleRouteDecision {
 }
 
 /// A request that must go through inbuilt Tailscale while the node is not
-/// ready: it is not sent at all. [pending] says waiting for the node may
-/// still let it through.
+/// ready, or has no route to its address: it is not sent at all. [pending]
+/// says waiting for the node may still let it through.
 final class TailscaleRefusedRoute extends TailscaleRouteDecision {
   const TailscaleRefusedRoute(
     this.reason, {
@@ -56,7 +57,9 @@ final class TailscaleRefusedRoute extends TailscaleRouteDecision {
 /// embedded `tsnet` loopback proxy, honoring global routing mode, smart
 /// Tailscale host detection, and per-server overrides.
 final class TailscaleRouter {
-  TailscaleRouter();
+  TailscaleRouter() : _routes = TailscaleRoutes();
+
+  TailscaleRouter._sharing(this._routes);
 
   /// Process-wide singleton read by [TailscaleHttpOverrides] and
   /// `ServerTlsHttpClientFactory`.
@@ -70,6 +73,50 @@ final class TailscaleRouter {
 
   /// Whether the switch is known: read from storage, or turned on since.
   bool get _switchKnown => _configLoaded || _config.enabled;
+
+  final TailscaleRoutes _routes;
+
+  /// Tells the node's proxy the hosts it reaches over the tailnet or not at
+  /// all, whoever asks; null for every host.
+  void Function(Set<String>? hosts)? _tellTailnetOnly;
+
+  /// The node [askNode] asks for routes, and [tellTailnetOnly] tells the
+  /// hosts of servers set to Always. A web view's requests carry one set of
+  /// credentials for every host, so the proxy knows those by host.
+  void attachNode({
+    required Future<TailscaleRouteAnswer> Function(String host, int port)
+    askNode,
+    required void Function(Set<String>? hosts) tellTailnetOnly,
+  }) {
+    _routes.askNode = askNode;
+    _tellTailnetOnly = tellTailnetOnly;
+    _tellHosts();
+  }
+
+  /// Before a rule that sends a web view to the node names them.
+  void _tellHosts() => _tellTailnetOnly?.call(
+    _heldBack || !_overridesLoaded ? null : alwaysHosts,
+  );
+
+  /// The hosts of servers set to Always the node last had no route to.
+  Set<String> get hostsWithoutRoute => _routes.without;
+
+  /// Asks the node whether the tailnet reaches [uri], for [decide] to refuse
+  /// a server set to Always it does not.
+  Future<void> askForRoute(Uri uri) async {
+    if (await _routes.ask(uri.host, uri.port)) _changes.add(null);
+  }
+
+  Future<void> _askForRoutesAgain() async {
+    if (await _routes.askAgain()) _changes.add(null);
+  }
+
+  /// Whether [findProxy]'s answer sends a request to the node's proxy for the
+  /// tailnet only.
+  bool _isTailnetOnly(String directive) {
+    final username = _status.proxyTailnetUsername;
+    return username != null && directive.startsWith('PROXY $username:');
+  }
 
   /// Whether no saved-server list is still loading.
   bool _overridesLoaded = true;
@@ -97,6 +144,7 @@ final class TailscaleRouter {
     if (_overridesLoaded && !_heldBack) return;
     _overridesLoaded = true;
     _heldBack = false;
+    _tellHosts();
     _changes.add(null);
   }
 
@@ -138,9 +186,13 @@ final class TailscaleRouter {
     required TailscaleStatus status,
     bool configLoaded = true,
   }) {
+    final routesMayDiffer = status != _status;
     _config = config;
     _status = status;
     _configLoaded = configLoaded;
+    if (routesMayDiffer && status.hasProxyReady) {
+      unawaited(_askForRoutesAgain());
+    }
     final hosts = <String>{};
     final addresses = <String>{};
     for (final peer in status.peers) {
@@ -187,7 +239,7 @@ final class TailscaleRouter {
   /// changes nothing here.
   TailscaleRouter withSaved(
     Iterable<({String url, ServerTailscaleRouting routing})> entries,
-  ) => TailscaleRouter()
+  ) => TailscaleRouter._sharing(_routes)
     ..updateState(config: _config, status: _status, configLoaded: _configLoaded)
     ..setServerOverrides(
       entries,
@@ -238,7 +290,11 @@ final class TailscaleRouter {
     if (drafts == null) return () {};
     final hold = Object();
     drafts[hold] = tailscaleHostKey(uri.host);
-    return () => drafts.remove(hold);
+    _tellHosts();
+    return () {
+      drafts.remove(hold);
+      _tellHosts();
+    };
   }
 
   /// While [webViewsHeldBack], the hosts a web view rule may leave out,
@@ -307,6 +363,7 @@ final class TailscaleRouter {
         _hostsWithAlways.add(host);
       }
     }
+    _tellHosts();
     _changes.add(null);
   }
 
@@ -327,11 +384,14 @@ final class TailscaleRouter {
     _directDrafts.clear();
     _peerHosts = const <String>{};
     _peerAddresses = const <String>{};
+    _routes.clear();
+    _tellHosts();
   }
 
   /// Why a request to [uri] naming [routing] is refused now, when that is
-  /// its server being set to Always while the node is not ready: what a
-  /// screen says instead of waiting for the server. Null when it is not
+  /// its server being set to Always while the node is not ready, or had no
+  /// route to it when last asked: what a screen says instead of waiting for
+  /// the server. Null when it is not
   /// refused, or refused for anything else (a tailnet address set to
   /// Automatic, a refusal still pending).
   TailscaleRefusalReason? alwaysRefusalFor(
@@ -358,6 +418,12 @@ final class TailscaleRouter {
   /// starting or the settings are unread; once [waited] for, Always and a
   /// tailnet address with the switch on stay refused, and a tailnet address
   /// whose switch never became known goes direct, as when it is off.
+  ///
+  /// Through a ready node, a server set to Always is reached over the tailnet
+  /// or refused: the node hands an address it has no route to to the
+  /// ordinary network otherwise (#1864). The waiting client asks for the
+  /// route first ([askForRoute]), so the refusal says why; the proxy refuses
+  /// one that was not asked for.
   ///
   /// A request that names no routing waits while a saved-server list is
   /// still loading, since a server in it may be set to Always, and decides
@@ -447,14 +513,24 @@ final class TailscaleRouter {
     }
     if (!needsNode) return direct;
 
+    final always = routing == ServerTailscaleRouting.always;
     if (_config.enabled && _status.hasProxyReady) {
-      return _proxyDecision();
+      if (always && _routes.lacks(uri.host)) {
+        return const TailscaleRefusedRoute(
+          TailscaleRefusalReason.noRoute,
+          always: true,
+        );
+      }
+      // Held back, this may be a server set to Always in a list not read.
+      return _proxyDecision(
+        tailnetOnly: always || (explicit == null && _heldBack),
+      );
     }
     final reason = _notReadyReason();
     return TailscaleRefusedRoute(
       reason,
       pending: !hasWaited && reason == TailscaleRefusalReason.starting,
-      always: routing == ServerTailscaleRouting.always,
+      always: always,
     );
   }
 
@@ -691,10 +767,13 @@ final class TailscaleRouter {
     return host == name || host.endsWith('.$name');
   }
 
-  TailscaleProxyRoute _proxyDecision() => TailscaleProxyRoute(
+  TailscaleProxyRoute _proxyDecision({required bool tailnetOnly}) =>
+      TailscaleProxyRoute(
     host: '127.0.0.1',
     port: _status.proxyPort,
-    username: _status.proxyUsername!,
+    username: tailnetOnly
+        ? _status.proxyTailnetUsername!
+        : _status.proxyUsername!,
     password: _status.proxyPassword!,
   );
 
@@ -880,8 +959,27 @@ final class _NodeWaitingHttpClient implements HttpClient {
     Uri url,
     Future<HttpClientRequest> Function() open,
   ) async {
-    if (!await _waitedForNode(url)) return open();
+    final waited = await _waitedForNode(url);
+    if (_needsRoute(url)) {
+      await _router.askForRoute(url);
+      if (_forceClosed) throw StateError('Client is closed');
+    }
+    if (!waited) return open();
     return runZoned(open, zoneValues: {_waitedZoneKey: true});
+  }
+
+  /// Whether the rule sends [url] over the tailnet or not at all: asked for
+  /// anew each time, one refused before included.
+  bool _needsRoute(Uri url) {
+    final rule = _findProxy;
+    if (rule == null) return false;
+    try {
+      return _router._isTailnetOnly(rule(url));
+    } on TailscaleRouteRefused catch (refusal) {
+      return refusal.reason == TailscaleRefusalReason.noRoute;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// The waits under way, each woken by a change or by [close].

@@ -32,6 +32,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
         isTailscaleNotConnectedError,
+        isTailscaleNoRouteError,
         isTailscaleNotInBuildError;
 import 'package:conduit_core/services/structured_output.dart'
     show OutputCompactionStage, displayedChatFiles, outputCompactions;
@@ -850,6 +851,7 @@ List<ChangedFileDto> changedFileDtos(List<HermesDiffFile> files) =>
 String? tailscaleAlwaysErrorType(String? text) {
   if (isTailscaleNotConnectedError(text)) return 'tailscaleAlwaysNotConnected';
   if (isTailscaleNotInBuildError(text)) return 'tailscaleAlwaysNotInBuild';
+  if (isTailscaleNoRouteError(text)) return 'tailscaleAlwaysNoRoute';
   return null;
 }
 

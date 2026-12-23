@@ -5633,5 +5633,6 @@
   "commandNoOutput": "无输出",
   "tailscaleAlwaysNotConnected": "此服务器设置为始终使用 Tailscale，但 Tailscale 未连接。",
   "tailscaleAlwaysNotInBuild": "此服务器设置为始终使用 Tailscale，但此构建未包含 Tailscale。",
+  "tailscaleAlwaysNoRoute": "此服务器设置为始终使用 Tailscale，但 Tailscale 没有到其地址的路由。",
   "tailscaleAlwaysNote": "Conduit 仅通过 Tailscale 连接此服务器。Tailscale 未连接时，完全不会连接。"
 }

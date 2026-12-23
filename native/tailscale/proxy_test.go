@@ -17,7 +17,7 @@ import (
 )
 
 func TestLocalTailscaleProxyAuthRequired(t *testing.T) {
-	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, addr string) (net.Conn, error) {
+	proxy, err := newProxyDialing(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	})
 	if err != nil {
@@ -66,7 +66,7 @@ func TestLocalTailscaleProxyHTTPForwardAndStripsProxyAuth(t *testing.T) {
 	}
 
 	dialedAddr := make(chan string, 1)
-	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, addr string) (net.Conn, error) {
+	proxy, err := newProxyDialing(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		keepFirst(dialedAddr, addr)
 		return (&net.Dialer{}).DialContext(ctx, network, upstreamURL.Host)
 	})
@@ -164,7 +164,7 @@ func TestLocalTailscaleProxyUpgradeEndsWhenTheClientDrops(t *testing.T) {
 	defer upstream.Close()
 	upstreamURL, _ := url.Parse(upstream.URL)
 
-	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, addr string) (net.Conn, error) {
+	proxy, err := newProxyDialing(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, upstreamURL.Host)
 	})
 	if err != nil {
@@ -214,7 +214,7 @@ func TestLocalTailscaleProxyConnectTunnel(t *testing.T) {
 	}()
 
 	dialedTarget := make(chan string, 1)
-	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, addr string) (net.Conn, error) {
+	proxy, err := newProxyDialing(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		keepFirst(dialedTarget, addr)
 		return (&net.Dialer{}).DialContext(ctx, network, echoLn.Addr().String())
 	})
@@ -288,7 +288,7 @@ func TestLocalTailscaleProxyCloseEndsOpenTunnels(t *testing.T) {
 		close(upstreamEnded)
 	}()
 
-	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, _ string) (net.Conn, error) {
+	proxy, err := newProxyDialing(func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, upstreamLn.Addr().String())
 	})
 	if err != nil {
@@ -345,7 +345,7 @@ func TestLocalTailscaleProxyAbortsAResponseWhoseUpstreamBodyBreaks(t *testing.T)
 	defer upstream.Close()
 	upstreamURL, _ := url.Parse(upstream.URL)
 
-	proxy, err := newLocalTailscaleProxy(func(ctx context.Context, network, _ string) (net.Conn, error) {
+	proxy, err := newProxyDialing(func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, upstreamURL.Host)
 	})
 	if err != nil {
