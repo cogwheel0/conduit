@@ -8539,6 +8539,7 @@
   "accountsSignOutStopsReply": "Wylogowanie ją zatrzyma.",
   "accountsSwitchAnyway": "Przełącz mimo to",
   "accountsAddressChangeStopsReply": "Zmiana używanego adresu ją zatrzyma.",
+  "libreChatConnectionChangeStopsReply": "Zmiana sposobu, w jaki Conduit łączy się z tym serwerem, ją zatrzyma.",
   "accountsAddressChangeAnyway": "Zmień mimo to",
   "accountsSignOutAnyway": "Wyloguj się mimo to",
   "accountsServerAddresses": "Adresy",
