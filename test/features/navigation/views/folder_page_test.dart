@@ -1591,7 +1591,15 @@ void main() {
   });
 
   group('project settings', () {
-    const modelA = Model(id: 'm-a', name: 'Model A');
+    const modelA = Model(
+      id: 'm-a',
+      name: 'Model A',
+      metadata: {
+        'meta': {
+          'capabilities': {'vision': false},
+        },
+      },
+    );
     const modelB = Model(id: 'm-b', name: 'Model B');
     const readOnlyMessage =
         "This shared folder is read-only, so its project settings can't be changed.";

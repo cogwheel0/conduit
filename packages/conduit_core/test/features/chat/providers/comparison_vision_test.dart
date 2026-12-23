@@ -96,9 +96,16 @@ void main() {
   };
 
   // As Open WebUI reads it: `info.meta.capabilities.vision ?? true`.
-  for (final (name, entry, takesImages, marked) in [
-    ('switched on, and no word from the provider', vision(true), true, true),
-    ('not set', const <String, dynamic>{}, true, false),
+  // [opened] is the model as the comparison's sheet opened with it.
+  for (final (name, entry, takesImages, marked, opened) in [
+    (
+      'switched on, and no word from the provider',
+      vision(true),
+      true,
+      true,
+      null,
+    ),
+    ('not set', const <String, dynamic>{}, true, false, null),
     (
       'not among the capabilities set',
       const {
@@ -110,13 +117,39 @@ void main() {
       },
       true,
       false,
+      null,
     ),
-    ('switched off', vision(false), false, false),
+    (
+      'not set, though the provider says both that it sees and that not',
+      const {
+        'capabilities': {'vision': false},
+        'architecture': seesImages,
+      },
+      true,
+      true,
+      null,
+    ),
+    ('switched off', vision(false), false, false, null),
     (
       'switched off, though the provider says it sees',
       {...vision(false), 'architecture': seesImages},
       false,
       false,
+      null,
+    ),
+    (
+      'switched off since the sheet opened',
+      vision(false),
+      false,
+      false,
+      vision(true),
+    ),
+    (
+      'switched on since the sheet opened',
+      vision(true),
+      true,
+      true,
+      vision(false),
     ),
   ]) {
     test(
@@ -136,6 +169,10 @@ void main() {
         final models = await server.getModels();
         // The picker's mark; the other model has its provider's word alone.
         check(models.map(modelIsMarkedMultimodal)).deepEquals([marked, true]);
+        final chosen = [
+          Model.fromJson({'id': 'asked', 'name': 'Asked', ...opened ?? entry}),
+          models.last,
+        ];
         final container = ProviderContainer(
           overrides: [
             ...openWebUiStorageOpenOverrides(database: db),
@@ -165,7 +202,7 @@ void main() {
         try {
           await durableCompareSend(container, 'Which bird?', const [
             'data:image/png;base64,iVBORw0KGgo=',
-          ], models: models);
+          ], models: chosen);
         } on ComparisonAdmissionException catch (error) {
           check(error.reason)
               .equals(ComparisonAdmissionFailure.visionUnsupported);

@@ -454,23 +454,29 @@ class CodeInterpreterEnabledNotifier extends Notifier<bool> {
   void clear() => state = false;
 }
 
-bool? _explicitModelCapability(Model model, String capability) {
-  bool? readCapability(Object? rawCapabilities) {
-    if (rawCapabilities is! Map) return null;
-    final value = rawCapabilities[capability];
-    return value is bool ? value : null;
-  }
-
-  final metadata = model.metadata;
-  final info = metadata?['info'];
-  final infoMeta = info is Map ? info['meta'] : null;
-  final meta = metadata?['meta'];
-
-  return readCapability(infoMeta is Map ? infoMeta['capabilities'] : null) ??
-      readCapability(meta is Map ? meta['capabilities'] : null) ??
-      readCapability(metadata?['capabilities']) ??
-      readCapability(model.capabilities);
+bool? _readCapability(Object? capabilities, String capability) {
+  if (capabilities is! Map) return null;
+  final value = capabilities[capability];
+  return value is bool ? value : null;
 }
+
+/// What an Open WebUI admin set for [capability], the only thing Open WebUI
+/// itself reads it from.
+bool? _adminModelCapability(Model model, String capability) {
+  final info = model.metadata?['info'];
+  final infoMeta = info is Map ? info['meta'] : null;
+  final meta = model.metadata?['meta'];
+  return _readCapability(
+        infoMeta is Map ? infoMeta['capabilities'] : null,
+        capability,
+      ) ??
+      _readCapability(meta is Map ? meta['capabilities'] : null, capability);
+}
+
+bool? _explicitModelCapability(Model model, String capability) =>
+    _adminModelCapability(model, capability) ??
+    _readCapability(model.metadata?['capabilities'], capability) ??
+    _readCapability(model.capabilities, capability);
 
 class VisionCapableModelsNotifier extends Notifier<List<String>> {
   @override
@@ -503,9 +509,26 @@ bool modelTakesImages(
     return model.isMultimodal == true &&
         read(directModelRegistryProvider).resolve(model) != null;
   }
-  // Match OpenWebUI: omitted capability metadata is permissive for
-  // compatibility, but an explicit false must disable image input.
-  return _explicitModelCapability(model, 'vision') != false;
+  // Match OpenWebUI: a setting the admin left out is permissive, whatever the
+  // provider says of the model, but an explicit false disables image input.
+  return _adminModelCapability(model, 'vision') != false;
+}
+
+/// The ids of [models], of Open WebUI, that take no images, as the server
+/// lists them now: the setting may have changed since they were chosen.
+List<String> modelsRefusingImages(
+  T Function<T>(ProviderListenable<T> provider) read,
+  Iterable<Model> models,
+) {
+  final current = read(modelsProvider).asData?.value;
+  return [
+    for (final model in models)
+      if (!modelTakesImages(
+        read,
+        current?.where((m) => m.id == model.id).firstOrNull ?? model,
+      ))
+        model.id,
+  ];
 }
 
 /// Whether a picker marks [model] as one that takes images: what its Open
@@ -515,7 +538,9 @@ bool modelIsMarkedMultimodal(Model model) {
   if (isLocallyMintedDirectModel(model) || hasReservedDirectIdentity(model)) {
     return model.isMultimodal;
   }
-  return _explicitModelCapability(model, 'vision') ?? model.isMultimodal;
+  return _adminModelCapability(model, 'vision') ??
+      (model.isMultimodal ||
+          _explicitModelCapability(model, 'vision') == true);
 }
 
 class FileUploadCapableModelsNotifier extends Notifier<List<String>> {

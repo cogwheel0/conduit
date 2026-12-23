@@ -350,10 +350,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   final hasImage =
       carriesImage || durableFiles.any((file) => file['type'] == 'image');
   if (hasImage) {
-    final blind = [
-      for (final model in models)
-        if (!modelTakesImages(ref.read, model)) model.id,
-    ];
+    final blind = modelsRefusingImages(ref.read, models);
     if (blind.isNotEmpty) {
       throw ComparisonAdmissionException(
         ComparisonAdmissionFailure.visionUnsupported,
