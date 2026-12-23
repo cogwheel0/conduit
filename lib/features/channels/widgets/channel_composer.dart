@@ -45,7 +45,9 @@ class ChannelComposer extends ConsumerWidget {
   });
 
   final String channelId;
-  final void Function(String) onSendMessage;
+
+  /// Posts the text; the composer keeps it until this answers true.
+  final Future<bool> Function(String) onSendMessage;
   final String placeholder;
   final Widget Function(double size) overflowButtonBuilder;
   final bool lookupFailed;
@@ -76,6 +78,7 @@ class ChannelComposer extends ConsumerWidget {
         ],
         child: ModernChatInput(
           onSendMessage: onSendMessage,
+          onPostDraft: onSendMessage,
           placeholder: placeholder,
           // The input's own button honours `enabled`; this one would not.
           overflowButtonBuilder: enabled ? overflowButtonBuilder : null,

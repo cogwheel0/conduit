@@ -29,7 +29,7 @@ jobs:
             uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Fetch third_party submodules
             run: git submodule update --init --recursive --depth 1 third_party/katex third_party/mermaid
 
@@ -110,15 +110,15 @@ jobs:
             with:
               distribution: 'temurin'
               java-version: '21'
-          - name: Setup Gradle and caching
+          - name: Setup Gradle
             uses: gradle/actions/setup-gradle@v3
             with:
-              cache-read-only: false
+              cache-disabled: true
           - name: Set Up Flutter
             uses: subosito/flutter-action@v2
             with:
               channel: 'stable'
-              cache: true
+              pub-cache: true
           - name: Set Up Go
             uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with:
@@ -223,8 +223,6 @@ jobs:
             uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
             with:
               channel: 'stable'
-              cache: false
-              pub-cache: true
           - name: Set Up Go
             uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
             with:
@@ -262,16 +260,6 @@ jobs:
           # The Runner scheme's pre-action runs this too; here its log shows.
           - name: Build the Tailscale library
             run: native/tailscale/ensure_ios.sh
-
-        #5 Cache Xcode DerivedData
-      - name: Cache Xcode DerivedData
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/Library/Developer/Xcode/DerivedData
-          key: ${{ runner.os }}-xcode-${{ hashFiles('ios/Runner.xcodeproj/project.pbxproj', 'pubspec.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-xcode-
 
       - name: Build iOS App
         env:

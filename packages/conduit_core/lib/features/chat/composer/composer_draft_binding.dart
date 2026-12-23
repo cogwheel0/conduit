@@ -455,6 +455,31 @@ class ComposerDraftBinding {
     return true;
   }
 
+  /// Takes what was sent out of [origin]'s draft, whichever draft the input
+  /// shows now: [without] is that draft without it.
+  Future<void> takeOutSent(
+    ComposerDraftContext origin,
+    String Function(String snapshot) without,
+  ) async {
+    if (_disposed) return;
+    final key = composerDraftKey(origin);
+    final current = _context;
+    if (current != null && composerDraftKey(current) == key) {
+      final shown = _controller.snapshotDraft();
+      final left = without(shown);
+      if (left == shown || !_restore(left)) return;
+      _revision++;
+      _edited = true;
+      _prefill = null;
+      await _save();
+      return;
+    }
+    final kept = _memory[key];
+    if (kept == null) return;
+    final left = _memory[key] = without(kept);
+    if (!origin.temporary) await _write(origin, left);
+  }
+
   Future<void> markSent(
     ComposerDraftContext origin,
     String sentSnapshot,
