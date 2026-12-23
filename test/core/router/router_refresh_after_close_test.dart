@@ -7,10 +7,10 @@ import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
-import 'package:conduit/platform/flutter_secure_key_value_store.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
-import 'package:conduit_core/conduit_core.dart' show InMemoryKeyValueStore;
+import 'package:conduit_core/conduit_core.dart'
+    show InMemoryKeyValueStore, InMemorySecureKeyValueStore;
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
@@ -22,7 +22,6 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/secure_credential_storage.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -98,13 +97,15 @@ Future<ProviderContainer> _pump(
 ) async {
   PreferencesStore.debugOverride(InMemoryKeyValueStore(<String, Object?>{}));
   addTearDown(PreferencesStore.debugReset);
-  FlutterSecureStorage.setMockInitialValues({
-    'direct_connection_profiles_v1': DirectConnectionProfilesDocument(profiles)
-        .encode(),
-  });
   final container = ProviderContainer(
     overrides: [
-      secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
+      secureStorageProvider.overrideWithValue(
+        InMemorySecureKeyValueStore({
+          'direct_connection_profiles_v1': DirectConnectionProfilesDocument(
+            profiles,
+          ).encode(),
+        }),
+      ),
       reviewerModeProvider.overrideWithValue(false),
       preferredBackendProvider.overrideWith(_DirectPreferred.new),
       hermesConfigProvider.overrideWith(_NoHermes.new),
