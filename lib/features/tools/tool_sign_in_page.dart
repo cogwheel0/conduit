@@ -4,8 +4,11 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
 import 'package:conduit_core/auth/webview_origin.dart';
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/error/api_error_handler.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart'
     show ServerTailscaleRouting;
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show whenAlwaysRefused;
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tools/tool_sign_in.dart';
@@ -29,7 +32,6 @@ import '../../shared/utils/platform_page_route.dart';
 import '../../shared/widgets/conduit_components.dart';
 import '../../shared/widgets/connection_components.dart';
 import '../../shared/widgets/platform_ui/platform_ui.dart';
-import '../auth/utils/sign_in_failure_messages.dart';
 import '../auth/views/openwebui_web_sign_in_page.dart'
     show signInWebViewUserAgent;
 
@@ -54,13 +56,19 @@ Future<void> _signInThenSwitchOn(
   Tool tool,
 ) async {
   final chat = container.read(chatPicksSessionProvider);
+  final session = container.read(openWebUiAuthSessionEpochProvider);
   FocusManager.instance.primaryFocus?.unfocus();
   final signedIn = await Navigator.of(context, rootNavigator: true).push<bool>(
     buildPlatformPageRoute<bool>(
       builder: (_) => ToolSignInPage(tool: tool),
     ),
   );
-  if (!identical(container.read(chatPicksSessionProvider), chat)) return;
+  // Another chat, or another session of the account, which closed the page:
+  // the picks there are not this one's.
+  if (!identical(container.read(chatPicksSessionProvider), chat) ||
+      !identical(container.read(openWebUiAuthSessionEpochProvider), session)) {
+    return;
+  }
   final others = [
     for (final id in container.read(selectedToolIdsProvider))
       if (id != tool.id) id,
@@ -191,10 +199,10 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
       _loading = true;
       _finishing = false;
     });
-    final ready = isWebViewSupported && await _takeStore();
-    if (stale()) return;
-    if (!ready) return _fail(null);
     try {
+      final ready = isWebViewSupported && await _takeStore();
+      if (stale()) return;
+      if (!ready) return _fail(null);
       final shown = await _signIns.begin(widget.tool.id);
       if (stale()) {
         _signIns.cancel(shown.attempt);
@@ -240,14 +248,24 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
         DioException(:final response?)
             when answeredWithWebPage(response.headers) =>
           l10n.browserSignInErrorNetwork,
-        // The tools could not be read to see how it went.
-        ApiError(originalError: null) => describeApiError(error, l10n),
-        ApiError(:final originalError) => signInFailureMessage(
-          l10n,
-          originalError.toString(),
-        ),
-        // The server, or Tailscale set to Always, was out of reach.
-        _ => signInFailureMessage(l10n, error.toString()),
+        _ =>
+          whenAlwaysRefused(
+                error,
+                notConnected: l10n.tailscaleAlwaysNotConnected,
+                notInBuild: l10n.tailscaleAlwaysNotInBuild,
+                noRoute: l10n.tailscaleAlwaysNoRoute,
+              ) ??
+              switch (error) {
+                // As a request fails, and as the reading of the tools does.
+                DioException() || ApiError() => describeApiError(
+                  ApiErrorHandler().transformError(
+                    error,
+                    logErrorDetails: false,
+                  ),
+                  l10n,
+                ),
+                _ => l10n.genericSignInFailed,
+              },
       };
     });
   }
@@ -290,7 +308,14 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
       if (attempt == _attempt) _fail(error);
       return;
     }
-    if (mounted && attempt == _attempt) Navigator.of(context).pop(true);
+    if (!mounted || attempt != _attempt) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    final navigator = Navigator.of(context);
+    // A dialog can have opened over the page meanwhile: it is not answered.
+    if (route.isCurrent) return navigator.pop(true);
+    _leave();
+    navigator.removeRoute(route, true);
   }
 
   @override
@@ -385,6 +410,24 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
           data: {
             'origin': webViewOriginForLog(request.url.toString()),
             'errorType': error.type.toString(),
+          },
+        );
+        _fail(null, reached: false);
+      },
+      // A site's 4xx can be its own form or its check for a person.
+      onReceivedHttpError: (_, request, response) {
+        if (request.isForMainFrame != true ||
+            (response.statusCode ?? 0) < 500 ||
+            !current() ||
+            _finishing) {
+          return;
+        }
+        DebugLogger.warning(
+          'tool-sign-in-page-error',
+          scope: 'tools/sign-in',
+          data: {
+            'origin': webViewOriginForLog(request.url.toString()),
+            'status': response.statusCode,
           },
         );
         _fail(null, reached: false);

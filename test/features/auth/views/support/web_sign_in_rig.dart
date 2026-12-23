@@ -6,6 +6,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -162,6 +163,15 @@ final class RefusablePreferences extends InMemoryKeyValueStore {
   RefusablePreferences([super.seed]);
 
   bool refuseWrites = false;
+
+  /// Whether a sign-out is still owed can't be read: it throws.
+  bool breakFence = false;
+
+  @override
+  bool? getBool(String key) =>
+      breakFence && key == PreferenceKeys.incompleteLogoutFence
+      ? throw StateError('unreadable')
+      : super.getBool(key);
 
   @override
   Future<bool> setBool(String key, bool value) async =>

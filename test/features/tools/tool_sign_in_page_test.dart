@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_items.dart';
+import 'package:conduit/features/tools/tool_sign_in_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tools/tool_sign_in.dart';
@@ -13,7 +16,17 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
-import 'package:dio/dio.dart' show DioException, Headers, RequestOptions, Response;
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/tools_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:dio/dio.dart'
+    show
+        DioException,
+        Headers,
+        HttpClientAdapter,
+        RequestOptions,
+        Response,
+        ResponseBody;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -220,10 +233,6 @@ void main() {
         const ToolSignInException(ToolSignInFailure.notFinished),
         l10n.webSignInNotFinished,
       ),
-      (
-        const ApiError.network(originalError: 'SocketException: unreachable'),
-        l10n.unableToConnectServer,
-      ),
       (const ApiError.timeout(), l10n.networkTimeoutError),
       (
         DioException(
@@ -257,6 +266,138 @@ void main() {
     await settle(tester);
     expect(find.text(l10n.toolSignInNotSetUp), findsOneWidget);
     check(selected()).isEmpty();
+  });
+
+  testWidgets('says what kept the server out of reach, as the app\'s client '
+      'fails', (tester) async {
+    final workers = WorkerManager();
+    addTearDown(workers.dispose);
+    final api = ApiService(
+      serverConfig: _server,
+      workerManager: workers,
+      authToken: 'token',
+    );
+    final network = _Network();
+    api.dio.httpClientAdapter = network;
+    final sent = api.captureAuthSnapshot();
+    Future<Object> failureOf(Future<Object?> Function() ask) async {
+      try {
+        await ask();
+      } catch (error) {
+        return error;
+      }
+      throw StateError('it was answered');
+    }
+
+    for (final (failure, text) in [
+      (const SocketException('unreachable'), l10n.networkGenericError),
+      (
+        const TailscaleRouteRefused(
+          TailscaleRefusalReason.needsLogin,
+          always: true,
+        ),
+        l10n.tailscaleAlwaysNotConnected,
+      ),
+      (401, l10n.authSessionExpired),
+    ]) {
+      network.failure = failure;
+      final (begins, lists) = (await tester.runAsync(
+        () async => (
+          await failureOf(
+            () => api.beginToolSignIn('ferry', authSnapshot: sent),
+          ),
+          await failureOf(ToolsService(api).getTools),
+        ),
+      ))!;
+
+      _SignIns.beginFailure = begins;
+      if (find.text(l10n.retry).evaluate().isEmpty) {
+        await switchOn(tester);
+      } else {
+        await tester.tap(find.text(l10n.retry));
+        await settle(tester);
+      }
+      expect(find.text(text), findsOneWidget, reason: 'begun: $failure');
+
+      _SignIns.beginFailure = null;
+      _SignIns.failure = lists;
+      await tester.tap(find.text(l10n.retry));
+      await settle(tester);
+      await navigate('$_callback?code=c&state=s');
+      await settle(tester);
+      expect(find.text(text), findsOneWidget, reason: 'finished: $failure');
+    }
+  });
+
+  testWidgets('a site that is down offers Retry, and one that asks something '
+      'stays', (tester) async {
+    await switchOn(tester);
+    void answered(int status, {bool mainFrame = true}) =>
+        rig.lastWebView!.onReceivedHttpError!(
+          _NoController(),
+          WebResourceRequest(
+            url: WebUri('https://login.example/authorize'),
+            isForMainFrame: mainFrame,
+          ),
+          WebResourceResponse(statusCode: status),
+        );
+    answered(403);
+    answered(503, mainFrame: false);
+    await tester.pump();
+    expect(find.text(l10n.retry), findsNothing);
+    answered(503);
+    await tester.pump();
+    expect(find.text(l10n.browserSignInErrorNetwork), findsOneWidget);
+    expect(find.text(l10n.retry), findsOneWidget);
+  });
+
+  testWidgets('a store that can\'t be made ready offers Retry', (tester) async {
+    rig.preferences.breakFence = true;
+    await switchOn(tester);
+    expect(find.text(l10n.retry), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('done under another dialog, it answers its own page only', (
+    tester,
+  ) async {
+    await switchOn(tester);
+    _SignIns.hold = Completer<void>();
+    await navigate('$_callback?code=c&state=s');
+    final page = tester.element(find.byType(ToolSignInPage));
+    bool? answer;
+    var answered = false;
+    unawaited(
+      showGeneralDialog<bool>(
+        context: page,
+        pageBuilder: (_, _, _) => const Text('Stop the reply?'),
+      ).then((value) {
+        answer = value;
+        answered = true;
+      }),
+    );
+    await settle(tester);
+    _SignIns.hold!.complete();
+    await settle(tester);
+
+    check(answered).isFalse();
+    expect(find.text('Stop the reply?'), findsOneWidget);
+    expect(find.byType(ToolSignInPage), findsNothing);
+    check(selected()).deepEquals([_ferry.id]);
+    Navigator.of(tester.element(find.text('Stop the reply?'))).pop(false);
+    await settle(tester);
+    check(answer).equals(false);
+    expect(find.text('the chat'), findsOneWidget);
+  });
+
+  testWidgets('another session of the account keeps what it has picked', (
+    tester,
+  ) async {
+    await switchOn(tester);
+    container.read(selectedToolIdsProvider.notifier).set([_ferry.id]);
+    container.read(_epoch.notifier).change();
+    await settle(tester);
+    expect(find.text('the chat'), findsOneWidget);
+    check(selected()).deepEquals([_ferry.id]);
   });
 
   testWidgets('another account closes it, and what was begun for the last is '
@@ -315,6 +456,30 @@ void main() {
 final class _Chat extends ChatPicksSession {
   @override
   Object build() => Object();
+}
+
+/// Fails every request with [failure], or answers it with that status.
+final class _Network implements HttpClientAdapter {
+  Object? failure;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => switch (failure) {
+    final int status => ResponseBody.fromString(
+      '{"detail": "no"}',
+      status,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    ),
+    final failure => throw failure!,
+  };
+
+  @override
+  void close({bool force = false}) {}
 }
 
 final class _NoController extends Fake implements InAppWebViewController {}
