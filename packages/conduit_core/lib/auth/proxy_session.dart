@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart' show InterceptorsWrapper;
 
 import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/models/openwebui_registry.dart'
+    show isCapturedSessionHeader;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -119,12 +121,10 @@ Future<ProxySessionPrevalidation> prevalidateProxySession({
   createApi,
 }) async {
   final configWithCookies = serverConfig.copyWith(
-    customHeaders: capture.cookies.isEmpty
-        ? serverConfig.customHeaders
-        : mergeCapturedProxyCookiesIntoHeaders(
-            headers: serverConfig.customHeaders,
-            capturedCookies: capture.cookies,
-          ),
+    customHeaders: withCapturedProxyCookies(
+      serverConfig.customHeaders,
+      capture.cookies,
+    ),
   );
 
   final api = (createApi ?? _defaultCreateApi)(
@@ -237,21 +237,19 @@ Map<String, String> cookiesFromHeaders(Map<String, String> headers) {
   return cookies;
 }
 
-/// Merges proxy cookies into headers without leaving alternate-cased Cookie
-/// fields or duplicate cookie names. Newly captured values are authoritative.
-Map<String, String> mergeCapturedProxyCookiesIntoHeaders({
-  required Map<String, String> headers,
-  required Map<String, String> capturedCookies,
-}) {
-  final mergedHeaders = Map<String, String>.from(headers);
-  final mergedCookies = cookiesFromHeaders(headers);
-
-  mergedHeaders.removeWhere((key, _) => key.toLowerCase() == 'cookie');
-  mergedCookies.addAll(capturedCookies);
-  if (mergedCookies.isNotEmpty) {
-    mergedHeaders['Cookie'] = mergedCookies.entries
-        .map((entry) => '${entry.key}=${entry.value}')
-        .join('; ');
-  }
-  return mergedHeaders;
-}
+/// [headers] with [captured], every cookie a sign-in at the proxy left for the
+/// address, in place of the whole session kept before. A proxy drops cookies
+/// too: one left beside the new ones can be read first. With nothing captured,
+/// [headers] as they are.
+Map<String, String> withCapturedProxyCookies(
+  Map<String, String> headers,
+  Map<String, String> captured,
+) => captured.isEmpty
+    ? headers
+    : {
+        for (final entry in headers.entries)
+          if (!isCapturedSessionHeader(entry.key)) entry.key: entry.value,
+        'Cookie': [
+          for (final cookie in captured.entries) '${cookie.key}=${cookie.value}',
+        ].join('; '),
+      };
