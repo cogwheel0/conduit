@@ -8,6 +8,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
@@ -31,6 +32,8 @@ import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../../../support/on_fake_time.dart';
 
 const _model = Model(id: 'model-1', name: 'Model 1');
 const _other = Model(id: 'model-2', name: 'Model 2');
@@ -390,38 +393,78 @@ void main() {
           .deepEquals(['Any herons?', 'Two.']);
       check(app.container.read(isChatStreamingProvider)).isFalse();
     });
+
+    test(
+      'is asked for in the chat the server made already, its reply lost',
+      () async {
+        final stores = (db, device);
+        // Stores of its own: what waits on the clock below closes on it too.
+        onFakeTime(() async {
+          db = AppDatabase(NativeDatabase.memory());
+          device = AppDatabase(NativeDatabase.memory());
+          final app = await opened(online: true);
+          final create = (await db.outboxDao.liveCreateForChat(localId))!;
+          final chat = (await db.chatsDao.getChat(localId))!;
+          final made = await client.createChat(
+            ChatBlobMapper.rowsToBlob(
+              chatRowsFromDb(chat, await db.messagesDao.getForChat(localId)),
+            )..['id'] = '',
+          );
+          await db.outboxDao.markFailedRetryable(
+            create.seq,
+            error: 'timeout',
+            nextAttemptAt: 0,
+          );
+          await regenerateHistoricalMessageById(
+            app.container,
+            'a1',
+          ).then((_) {}, onError: (Object _) {});
+
+          check(await client.getChatListPage(1)).length.equals(1);
+          check(app.web.answersAskedIn).deepEquals([made['id']]);
+          app.container.dispose();
+          await Future<void>.delayed(Duration.zero);
+          await db.close();
+          await device.close();
+        });
+        (db, device) = stores;
+      },
+    );
   });
 
   for (final restarted in [true, false]) {
-    test('two messages waiting in the chat on screen are both answered once the '
-        'device is online, the app ${restarted ? '' : 'not '}restarted '
-        'between them', () async {
-      var app = start(online: false, answering: server);
-      await durableSend(app.container, 'Any herons?', null);
-      if (restarted) {
-        final localId = app.container.read(activeConversationProvider)!.id;
-        app.container.dispose();
-        app = start(online: false, answering: server);
-        app.container
-            .read(activeConversationProvider.notifier)
-            .set(
-              await app.container.read(
-                loadConversationProvider(localId).future,
-              ),
-            );
+    test(
+      'two messages waiting in the chat on screen are both answered once the '
+      'device is online, the app ${restarted ? '' : 'not '}restarted '
+      'between them',
+      () async {
+        var app = start(online: false, answering: server);
+        await durableSend(app.container, 'Any herons?', null);
+        if (restarted) {
+          final localId = app.container.read(activeConversationProvider)!.id;
+          app.container.dispose();
+          app = start(online: false, answering: server);
+          app.container
+              .read(activeConversationProvider.notifier)
+              .set(
+                await app.container.read(
+                  loadConversationProvider(localId).future,
+                ),
+              );
+          await pumpEventQueue();
+        }
+        await durableSend(app.container, 'And egrets?', null);
+
+        app.goOnline();
+        await app.engine.drainNow();
         await pumpEventQueue();
-      }
-      await durableSend(app.container, 'And egrets?', null);
 
-      app.goOnline();
-      await app.engine.drainNow();
-      await pumpEventQueue();
-
-      check(app.container.read(chatMessagesProvider).map((m) => m.content))
-          .deepEquals(['Any herons?', 'Two.', 'And egrets?', 'Two.']);
-      check(app.container.read(isChatStreamingProvider)).isFalse();
-      check(await db.select(db.outboxOps).get()).isEmpty();
-    });
+        check(app.container.read(chatMessagesProvider).map((m) => m.content))
+            .deepEquals(['Any herons?', 'Two.', 'And egrets?', 'Two.']);
+        check(app.container.read(isChatStreamingProvider)).isFalse();
+        check(await db.select(db.outboxOps).get()).isEmpty();
+      },
+    );
   }
 
   test('a chat whose first message could not be stored is not taken for a '

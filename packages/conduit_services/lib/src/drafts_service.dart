@@ -127,8 +127,15 @@ final class DraftsService {
     final database = _container.read(appDatabaseProvider);
     if (database == null) return false;
     try {
-      final id = await database.composerDraftsDao.resolveChatId('chat', chatId);
-      return await database.chatsDao.getChat(id) != null;
+      // In one transaction, as the chat takes its server's id in one: between
+      // the two reads it would be found under neither.
+      return await database.transaction(() async {
+        final id = await database.composerDraftsDao.resolveChatId(
+          'chat',
+          chatId,
+        );
+        return await database.chatsDao.getChat(id) != null;
+      });
     } on Object {
       // Closed under this read, as an account change does.
       return false;

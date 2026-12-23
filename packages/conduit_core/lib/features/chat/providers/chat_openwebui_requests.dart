@@ -121,14 +121,21 @@ Future<void> _requireServerHasChat(
   final create = await db?.outboxDao.liveCreateForChat(chat.id);
   if (db != null && create != null) {
     final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
-    // With a drain already running, this one returns at once.
-    final drained = engine
-        .drainNowForDatabase(db)
-        .then((_) => engine.untilCreateTried(chat.id))
-        .catchError((Object _) {});
-    await db.outboxDao
-        .untilTried(create, orUntil: drained)
-        .timeout(_chatCreationWait, onTimeout: () {});
+    Future<void> make() async {
+      // One tried before may have made the chat, its reply lost. A pull finds
+      // it then, as on a reconnect; sent again first, it would make a second.
+      if (create.attempts > 0) {
+        await engine.requestPull(reason: 'chat-needed');
+      }
+      // With a drain already running, this one returns at once.
+      final drained = engine
+          .drainNowForDatabase(db)
+          .then((_) => engine.untilCreateTried(chat.id))
+          .catchError((Object _) {});
+      await db.outboxDao.untilTried(create, orUntil: drained);
+    }
+
+    await make().timeout(_chatCreationWait, onTimeout: () {});
   }
   // The open chat took its server id as the server made it.
   final open = ref.read(activeConversationProvider) as Conversation?;

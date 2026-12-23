@@ -9,6 +9,8 @@ import 'package:conduit_core/database/app_database.dart' show AppDatabase;
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart' show NativeDatabase;
 import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -674,7 +676,17 @@ void main() {
 
   test('unsent text in a stored chat the server has not made yet is kept, and '
       'follows the chat once it is made', () async {
-    final db = AppDatabase(NativeDatabase.memory());
+    // Runs once a chat's id was looked up, before what was found is told.
+    Future<void> Function()? onLookedUp;
+    final db = AppDatabase(
+      NativeDatabase.memory().interceptWith(
+        _AfterLookup(() {
+          final run = onLookedUp;
+          onLookedUp = null;
+          return run?.call();
+        }),
+      ),
+    );
     addTearDown(db.close);
     final container = ProviderContainer(
       overrides: [
@@ -716,13 +728,27 @@ void main() {
     expect(saved.stored, isTrue);
     expect((await drafts.get(const DraftRef(chatId: id))).text, 'And egrets?');
 
-    // A window may still name it by the id it had.
-    await IdRemapper(db).remapChat(
-      localId: id,
-      serverId: 'chat-herons',
-      serverCreatedAt: 1,
-      serverUpdatedAt: 1,
+    // It takes the server's id at any moment, and a window may still name it
+    // by the id it had.
+    late final Future<void> moved;
+    final outside = Zone.current;
+    onLookedUp = () {
+      // Not from the zone of the lookup, whose transaction it would join.
+      moved = outside.run(
+        () => IdRemapper(db).remapChat(
+          localId: id,
+          serverId: 'chat-herons',
+          serverCreatedAt: 1,
+          serverUpdatedAt: 1,
+        ),
+      );
+      return pumpEventQueue();
+    };
+    final during = await drafts.save(
+      const DraftSave(chatId: id, text: 'And egrets?'),
     );
+    expect(during.stored, isTrue);
+    await moved;
     expect((await drafts.get(const DraftRef(chatId: id))).text, 'And egrets?');
   });
 
@@ -1120,4 +1146,21 @@ final class _Tools extends ToolsList {
   void read({required bool needed}) => state = AsyncData(_list(needed: needed));
 
   void lose() => state = AsyncError(StateError('unreachable'), StackTrace.empty);
+}
+
+/// Runs [then] after a read of the ids chats took since, before its result.
+final class _AfterLookup extends QueryInterceptor {
+  _AfterLookup(this.then);
+  final Future<void>? Function() then;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    if (statement.contains('sync_meta')) await then();
+    return rows;
+  }
 }
