@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit/features/chat/services/file_attachment_service.dart';
 import 'package:conduit/features/chat/services/lost_photo_pick.dart';
@@ -13,7 +14,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show isLoadingConversationProvider;
+    show isLoadingConversationProvider, startNewChat;
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -435,6 +436,56 @@ void main() {
     });
   }
 
+  test('opens no chat once something outside has started a new one', () async {
+    // A widget that starts the app touches nothing.
+    await closedBehindCamera(chat: harbour);
+    lost = [await photo(30)];
+    final after = run();
+    await loaded(after);
+    final back = after.read(lostPhotoPickProvider);
+
+    startNewChat(after);
+    await settle();
+    check(after.read(activeConversationProvider)).isNull();
+    check(tray(after)).isEmpty();
+
+    open(after, harbour);
+    await back;
+    check(tray(after)).deepEquals(['shore.png']);
+  });
+
+  for (final (name, chat, wait, goesIn) in [
+    ('a new chat', null, const Duration(minutes: 9), true),
+    ('a new chat', null, const Duration(minutes: 11), false),
+    ('its saved chat', harbour, const Duration(hours: 23), true),
+    ('its saved chat', harbour, const Duration(hours: 25), false),
+  ]) {
+    test('${goesIn ? 'goes in' : 'is dropped'} when $name is first shown '
+        'after ${wait.inMinutes} minutes', () async {
+      var now = DateTime.now();
+      final after = await withClock(Clock(() => now), () async {
+        await closedBehindCamera(chat: chat);
+        lost = [await photo(30)];
+        final after = run();
+        await loaded(after);
+        final selected = after.read(selectedModelProvider.notifier);
+        // Another model is chosen as the app is back.
+        selected.set(const Model(id: 'finch', name: 'Finch'));
+        final back = after.read(lostPhotoPickProvider);
+        uses['touches the screen']!();
+        await settle();
+        now = now.add(wait);
+        open(after, chat);
+        selected.set(_heron);
+        await back;
+        return after;
+      });
+      check(tray(after)).deepEquals([if (goesIn) 'shore.png']);
+      check(PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick))
+          .isFalse();
+    });
+  }
+
   test('opens its chat over a start that only comes to the front', () async {
     lifecycle(AppLifecycleState.inactive);
     await closedBehindCamera(chat: harbour);
@@ -548,9 +599,11 @@ void main() {
       uses['touches the screen']!();
       await settle();
 
+      // Nothing is held on to for its box any longer.
       await end(after);
-      open(after, harbour);
       await back;
+      open(after, harbour);
+      await settle();
 
       check(tray(after)).isEmpty();
       check(PreferencesStore.containsKey(PreferenceKeys.pendingPhotoPick))

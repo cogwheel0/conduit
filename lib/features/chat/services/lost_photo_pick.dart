@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/features/chat/composer/composer_availability.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show ComposerDraftRead;
+import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
@@ -53,12 +54,13 @@ final lostPhotoPickProvider = Provider<Future<void>>((ref) async {
   }
 });
 
-/// A [LaunchHold] that ends as the person first uses the app: at a touch, a
-/// key or a screen reader's action, before it takes effect. Leaving the app
-/// ends it too: every way in from outside (a share, a notification, a widget)
-/// begins with that.
+/// Ends [launchHoldProvider]'s hold as the person first uses the app: at a
+/// touch, a key or a screen reader's action, before it takes effect. Leaving
+/// the app ends it too: every way in from outside (a share, a notification, a
+/// widget) begins with that, unless it started the app; a new chat then ends
+/// it.
 LaunchHold _holdUntilUsed(Ref ref) {
-  final hold = LaunchHold();
+  final hold = ref.read(launchHoldProvider);
   final binding = WidgetsBinding.instance;
   void end(Object _) => hold.end();
   bool onKey(KeyEvent _) {
@@ -125,6 +127,7 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
   // Else it goes in when the person shows its message box themselves.
   while (fits && ref.mounted && pick.isNoted) {
     await pick.shown(ref);
+    if (!ref.mounted || !pick.isNoted) break;
     // The list may have been read again since the chat was opened.
     final model = await modelForId(ref.read, pick.modelId);
     final taken = model != null && await modelTakesPictures(ref.read, model);
@@ -150,7 +153,7 @@ Future<void> _bringBack(Ref ref, PendingPhotoPick pick, LaunchHold hold) async {
     // Refused where it belongs, it is not asked again.
     if (attached || pick.isShown(ref.read)) break;
   }
-  if (ref.mounted && pick.isNoted) await PendingPhotoPick.note(null);
+  if (ref.mounted) await pick.drop();
 }
 
 void _logFailure(String event, Object error) => DebugLogger.warning(

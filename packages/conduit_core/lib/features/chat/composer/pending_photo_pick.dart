@@ -12,6 +12,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
     show modelTakesPictures;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
     show modelForId;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -44,6 +45,7 @@ final class PendingPhotoPick {
     required this.storage,
     required this.modelId,
     required this.openedAt,
+    this.waitsFrom,
   });
 
   /// The message box on screen, or null where a restart has none to come
@@ -77,6 +79,10 @@ final class PendingPhotoPick {
   /// A photo older than this is not brought back.
   static const maxAge = Duration(hours: 24);
 
+  /// How long one from a new chat waits, once the app is back, for the next
+  /// new chat with its model: any such chat is its message box.
+  static const newChatWait = Duration(minutes: 10);
+
   final String backend;
   final String account;
   final String principal;
@@ -89,6 +95,16 @@ final class PendingPhotoPick {
   final ChatStorageKind? storage;
   final String modelId;
   final DateTime openedAt;
+
+  /// When the start that brings it back read it ([left]).
+  final DateTime? waitsFrom;
+
+  /// When it is dropped.
+  DateTime get _until {
+    final aged = openedAt.add(maxAge);
+    final waited = chatId.isEmpty ? waitsFrom?.add(newChatWait) : null;
+    return waited != null && waited.isBefore(aged) ? waited : aged;
+  }
 
   static ChatStorageKind? _storageOf(Conversation? chat) =>
       chatStorageKindOf(chat) ??
@@ -113,6 +129,9 @@ final class PendingPhotoPick {
   /// the preferences' own copy no longer shows.
   static bool _mayBeStored = false;
 
+  /// Tells a waiting pick ([shown]) that the note changed.
+  static final _changes = StreamController<void>.broadcast();
+
   /// Notes what the picker about to open is for: [pick], or null when its
   /// photo is not brought back. Every picker does this, so that a photo found
   /// after a restart is always the noted one's.
@@ -127,14 +146,23 @@ final class PendingPhotoPick {
     try {
       await PreferencesStore.putChecked(_key, pick?._record);
       _mayBeStored = pick != null;
+      _changes.add(null);
     } catch (error) {
       _logFailure('pending-photo-not-stored', error);
       if (earlier) rethrow;
     }
   }
 
-  /// Whether the photo is still to go in: no picker has opened since.
-  bool get isNoted => PreferencesStore.getString(_key) == _record;
+  bool get _isStored => PreferencesStore.getString(_key) == _record;
+
+  /// Whether the photo is still to go in: no picker has opened since, and it
+  /// has not waited too long.
+  bool get isNoted => _isStored && !clock.now().isAfter(_until);
+
+  /// Lets go of it for good, unless a later picker's note took its place.
+  Future<void> drop() async {
+    if (_isStored) await note(null);
+  }
 
   /// What the last run left behind; null when there is none, or it is too
   /// old. It stays until the next [note]: Android may close the app again
@@ -156,6 +184,7 @@ final class PendingPhotoPick {
             : ChatStorageKind.values.byName(storage),
         modelId: json['modelId'] as String,
         openedAt: DateTime.fromMicrosecondsSinceEpoch(json['openedAt'] as int),
+        waitsFrom: clock.now(),
       );
       final age = clock.now().difference(pick.openedAt);
       if (!age.isNegative && age <= maxAge) return pick;
@@ -205,7 +234,7 @@ final class PendingPhotoPick {
     // Not [Ref.listen]: a provider that is only read has its listeners
     // paused.
     final watch = ref.container.listen<bool>(_keptProvider(this), (_, kept) {
-      if (!kept && isNoted) unawaited(note(null).catchError((Object _) {}));
+      if (!kept) unawaited(drop().catchError((Object _) {}));
     }, fireImmediately: true);
     ref.onDispose(watch.close);
   }
@@ -215,14 +244,26 @@ final class PendingPhotoPick {
         (ref, pick) => pick._accountKept(ref.watch),
       );
 
-  /// Waits until this message box is shown ([isShown]), whoever opens it: for
-  /// as long as the app runs, if need be.
+  /// Waits until this message box is shown ([isShown]), whoever opens it, or
+  /// the photo is no longer to go in ([isNoted]), or [ref] is disposed.
   Future<void> shown(Ref ref) async {
-    final shown = Completer<void>();
+    final over = Completer<void>();
+    void end() {
+      if (!over.isCompleted) over.complete();
+    }
+
     final watch = ref.container.listen<bool>(_shownProvider(this), (_, now) {
-      if (now && !shown.isCompleted) shown.complete();
+      if (now) end();
     }, fireImmediately: true);
-    await shown.future;
+    final changes = _changes.stream.listen((_) {
+      if (!isNoted) end();
+    });
+    final expiry = Timer(_until.difference(clock.now()), end);
+    final undo = ref.onDispose(end);
+    await over.future;
+    undo();
+    expiry.cancel();
+    unawaited(changes.cancel());
     watch.close();
   }
 
@@ -319,22 +360,5 @@ final class PendingPhotoPick {
     if (!_isBoxWith(ref.read, model)) return;
     ref.read(isManualModelSelectionProvider.notifier).set(true);
     ref.read(selectedModelProvider.notifier).set(model, allowHidden: true);
-  }
-}
-
-/// The app's right, after a start, to open a chat or change the model by
-/// itself, to go on with what the last run began. It lasts until the person
-/// first acts, whatever they do, and does not come back.
-final class LaunchHold {
-  bool _lasts = true;
-  bool get lasts => _lasts;
-
-  /// Undoes a step still under way; called as the hold ends.
-  void Function()? onEnd;
-
-  void end() {
-    if (!_lasts) return;
-    _lasts = false;
-    onEnd?.call();
   }
 }

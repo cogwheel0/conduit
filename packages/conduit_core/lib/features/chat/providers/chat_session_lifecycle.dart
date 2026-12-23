@@ -83,6 +83,7 @@ Future<void> restoreDefaultModelForNewChat(dynamic ref) async {
 
 // Start a new chat (unified function for both "New Chat" button and home screen)
 void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
+  (ref.read(launchHoldProvider) as LaunchHold).end();
   clearHermesTrayForNewChat(ref, next: modelForNewConversation);
   resetHermesForNewChat(ref);
   resetDirectRunsForNewChat(ref);
@@ -120,6 +121,7 @@ void startNewChat(dynamic ref, {Model? modelForNewConversation}) {
 /// this does NOT reset to the default model (which would race past and clobber
 /// the Hermes selection); it resolves and selects the Hermes model explicitly.
 Future<void> startNewHermesChat(dynamic ref) async {
+  (ref.read(launchHoldProvider) as LaunchHold).end();
   _captureComposerTray(ref)();
   resetHermesForNewChat(ref);
   resetDirectRunsForNewChat(ref);

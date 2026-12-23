@@ -7,6 +7,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/composer/launch_hold.dart';
 import 'package:conduit_core/features/chat/composer/pending_photo_pick.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -426,6 +427,35 @@ void main() {
     expect(PendingPhotoPick.left(), isNull);
     full = false;
     await PendingPhotoPick.note(null);
+  });
+
+  test('a wait for a box never shown ends by itself, or with the app', () async {
+    for (final (chat, wait) in [
+      (null, const Duration(minutes: 10)),
+      (_chat('harbour'), const Duration(hours: 24)),
+    ]) {
+      await closedBehindPicker(run(active: chat));
+      final after = run(selected: _finch);
+      final left = PendingPhotoPick.left()!;
+      fakeAsync((async) {
+        var over = 0;
+        Provider<void> waiting() => Provider<void>((ref) {
+          left.shown(ref).then((_) => over++);
+        });
+        final closed = waiting();
+        after
+          ..read(closed)
+          ..read(waiting());
+        async.flushMicrotasks();
+        expect(over, 0);
+
+        after.invalidate(closed);
+        async.elapse(wait - const Duration(minutes: 1));
+        expect(over, 1);
+        async.elapse(const Duration(minutes: 1, seconds: 1));
+        expect(over, 2);
+      });
+    }
   });
 
   test('what was remembered stays for a day', () async {
