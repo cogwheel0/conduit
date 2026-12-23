@@ -3639,6 +3639,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
         );
 
         await _outboxDao.enqueue(kind: OutboxKind.updateChat, chatId: chatId);
+        await _outboxDao.deleteTriedAnswers(chatId, matchingOps);
       }
 
       return removedOps;

@@ -379,18 +379,12 @@ Future<SentTurn> lookForSentTurn(
     );
   }
 
-  Set<String> runsOf(List<Map> begun) => {
-    for (final answer in begun)
-      if (answer['meta']
-          case {'run_id': final String id} || {'task_id': final String id})
-        id,
-  };
   Future<SentTurn> look() async {
     final first = await read();
     if (first.turn case final turn?) return turn;
     final begun = first.begun.isNotEmpty;
     if (!begun && await api.marksAnswersTaken()) return SentTurn.notTaken;
-    final ours = runsOf(first.begun);
+    final ours = _runsOf(first.begun);
     for (var look = 0; look < (begun ? 2 : 1); look++) {
       if (look > 0) await Future<void>.delayed(delay);
       final tasks = await ask(() => _serverTasks(owner, api), wasRead: true);
@@ -403,8 +397,11 @@ Future<SentTurn> lookForSentTurn(
     }
     final last = await read();
     if (last.turn case final turn?) return turn;
-    // A run the looks came too early for.
-    if (!ours.containsAll(runsOf(last.begun))) return SentTurn.taken;
+    // A run the looks came too early for, whether or not its answer names it.
+    if (last.begun.length > first.begun.length ||
+        !ours.containsAll(_runsOf(last.begun))) {
+      return SentTurn.taken;
+    }
     return tried.listed ? SentTurn.notTaken : untold(readable: true);
   }
 
@@ -415,6 +412,51 @@ Future<SentTurn> lookForSentTurn(
     waits.note(owner, answerIds, running: null, given: landed);
   }
   return turn;
+}
+
+/// The runs the answers [begun], as the server gave them, say write them.
+Set<String> _runsOf(Iterable<Map> begun) => {
+  for (final answer in begun)
+    if (answer['meta']
+        case {'run_id': final String id} || {'task_id': final String id})
+      id,
+};
+
+/// Stops what the server still runs for the answers [answerIds], whose request
+/// was cancelled here though the server may have it: one look, in the
+/// background. Open WebUI lets only an administrator stop a run by its id, so
+/// the chat's are stopped, and only when no other reply is among them.
+Future<void> stopCancelledTurn(
+  dynamic ref, {
+  required OpenWebUiCompletionOwner owner,
+  required Set<String> answerIds,
+}) async {
+  final api = owner.api;
+  if (api is! ApiService) return;
+  try {
+    final copy = await api.getChatRaw(
+      owner.chatId,
+      authSnapshot: owner.authSnapshot,
+    );
+    final messages = savedMessages(copy) ?? const {};
+    final ours = _runsOf([
+      for (final id in answerIds)
+        if (messages[id] case final Map answer when answer['done'] == false)
+          answer,
+    ]);
+    if (ours.isEmpty) return;
+    final running = await _serverTasks(owner, api);
+    if (running.isEmpty || !ours.containsAll(running)) return;
+    await api.stopChatTasksRaw(owner.chatId, authSnapshot: owner.authSnapshot);
+  } catch (error, stackTrace) {
+    DebugLogger.error(
+      'cancelled-turn-stop-failed',
+      scope: 'chat/completion',
+      error: error,
+      stackTrace: stackTrace,
+      data: {'chatId': owner.chatId},
+    );
+  }
 }
 
 /// Whether [message], an answer as the server gave it, has ended or holds what

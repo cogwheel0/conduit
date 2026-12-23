@@ -185,6 +185,43 @@ extension OutboxCompletionTries on OutboxDao {
     }
   });
 
+  /// The answers of the request for [answerId] in chat [chatId], when the
+  /// server may have it.
+  Future<Set<String>> triedAnswers(String chatId, String answerId) async {
+    for (final (op, payload) in await _completionOps(chatId)) {
+      final ids = requestCompletionAnswerIds(op.payload);
+      if (ids.contains(answerId) && _triedOf(op, payload) != null) return ids;
+    }
+    return const {};
+  }
+
+  /// Has the server drop the answers [cancelled] requests may have begun there
+  /// and that are gone here: a save that leaves them out does not, and the next
+  /// pull would bring them back.
+  Future<void> deleteTriedAnswers(
+    String chatId,
+    Iterable<OutboxOp> cancelled,
+  ) async {
+    final ids = <String>[];
+    for (final op in cancelled) {
+      final payload = jsonDecode(op.payload);
+      if (payload is! Map<String, dynamic> || _triedOf(op, payload) == null) {
+        continue;
+      }
+      for (final id in requestCompletionAnswerIds(op.payload)) {
+        if (await attachedDatabase.messagesDao.getMessage(chatId, id) == null) {
+          ids.add(id);
+        }
+      }
+    }
+    if (ids.isEmpty) return;
+    await enqueue(
+      kind: OutboxKind.deleteMessages,
+      chatId: chatId,
+      payload: {kDeleteMessagesIdsKey: ids},
+    );
+  }
+
   Future<void> _write(
     OutboxOp op,
     Map<String, dynamic> payload,
