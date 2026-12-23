@@ -342,9 +342,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     var folder = server.chat.folderId;
     if (set != null && (readAt == null || readAt < set.at)) {
       final stored = await getChat(server.chat.id);
-      folder = stored == null ? set.folderId : stored.folderId;
+      if (stored != null) return server.inFolder(stored.folderId);
+      folder = set.folderId;
     }
-    return server.inFolder(_foldersDao.isDeletedHere(folder) ? null : folder);
+    return server.inFolder(_foldersDao.folderToStore(server.chat.id, folder));
   }
 
   int _titleClock = 0;
@@ -526,7 +527,7 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
       final folder =
           folderId.present &&
           !edits.folder &&
-          !_foldersDao.isDeletedHere(folderId.value) &&
+          _foldersDao.folderToStore(chatId, folderId.value) == folderId.value &&
           folderId.value != existing.folderId;
       final owner = ownerId != null && existing.userId == null;
       if (!pin && !archive && !folder && !owner) return false;
@@ -1833,8 +1834,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase> with _$ChatsDaoMixin {
     /// An optimistic list entry has no authority over an existing envelope.
     bool activityOnlyIfPresent = false,
   }) {
-    if (folderId.present && _foldersDao.isDeletedHere(folderId.value)) {
-      folderId = const Value(null);
+    if (folderId.present) {
+      folderId = Value(_foldersDao.folderToStore(id, folderId.value));
     }
     return transaction(() async {
       final existing = await getChat(id);

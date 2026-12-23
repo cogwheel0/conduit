@@ -23,6 +23,10 @@ const Set<String> _typedFolderKeys = <String>{
   'updated_at',
 };
 
+/// The folders held here, and how many deletions this device had made
+/// ([FoldersDao.beforePull]).
+typedef FoldersBeforePull = ({Set<String> ids, int deletions});
+
 /// Folder row accessor (CDT-RFC-001 §6, §7.6).
 @DriftAccessor(tables: [Folders])
 class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
@@ -30,15 +34,36 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
 
   OutboxDao get _outboxDao => attachedDatabase.outboxDao;
 
-  final _deletedHere = <String>{};
+  /// Which deletion made here took each folder, by its number.
+  final _deletedHere = <String, int>{};
+  int _deletions = 0;
+
+  /// The folder kept from each chat because it was deleted here
+  /// ([folderToStore]).
+  final _withheld = <String, String>{};
 
   /// This device deleted [folderIds] on the server, which took their chats
   /// out of them. A copy of a chat read before can still name one, and lands
   /// any time after. Holds until a list asked for later still has the folder
   /// ([replaceServerFolders]).
-  void noteDeletedHere(Set<String> folderIds) => _deletedHere.addAll(folderIds);
+  void noteDeletedHere(Set<String> folderIds) {
+    _deletions++;
+    for (final id in folderIds) {
+      _deletedHere[id] = _deletions;
+    }
+  }
 
-  bool isDeletedHere(String? folderId) => _deletedHere.contains(folderId);
+  /// The folder to store for chat [chatId], said to be in [folderId]: none
+  /// when that was deleted here. Should the server turn out to have it still,
+  /// the chat is put back in it ([replaceServerFolders]).
+  String? folderToStore(String chatId, String? folderId) {
+    if (folderId == null || !_deletedHere.containsKey(folderId)) {
+      _withheld.remove(chatId);
+      return folderId;
+    }
+    _withheld[chatId] = folderId;
+    return null;
+  }
 
   /// WHERE deleted=false ORDER BY name ASC (existing provider sort still
   /// applies downstream).
@@ -56,11 +81,17 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
     )..where((t) => t.id.equals(folderId))).getSingleOrNull();
   }
 
-  /// Only a folder already here when the list was requested can be
-  /// considered deleted because it is missing from that answer.
-  Future<Set<String>> folderIdsBeforePull() async {
+  /// What [replaceServerFolders] needs from just before its list is asked
+  /// for. Only a folder already here then can be considered deleted because
+  /// it is missing from the answer, and only one deleted here before then can
+  /// be considered kept because it is in it.
+  Future<FoldersBeforePull> beforePull() async {
+    final deletions = _deletions;
     final query = selectOnly(folders)..addColumns([folders.id]);
-    return {for (final row in await query.get()) row.read(folders.id)!};
+    return (
+      ids: {for (final row in await query.get()) row.read(folders.id)!},
+      deletions: deletions,
+    );
   }
 
   /// DIRTY-AWARE LWW replace of the full server folder set (RFC §7.6). The
@@ -79,15 +110,16 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   ///     local `is_expanded` while the server has yet to confirm the user
   ///     opening or closing it.
   ///   * a folder deleted here ([noteDeletedHere]) is SKIPPED in a payload
-  ///     asked for while this device still held it ([idsBeforePull]). In a
-  ///     later one the server really has it, and it is stored again.
+  ///     asked for before the deletion ([beforePull]). In a later one the
+  ///     server really has it, and it is stored again, with the chats kept
+  ///     from it since.
   ///   * a local row ABSENT from the payload is purged ONLY when it is neither
   ///     dirty nor deleted (a dirty/absent row is a local-create not yet
   ///     pushed and must survive).
   /// One transaction.
   Future<void> replaceServerFolders(
     List<Map<String, dynamic>> rawFolders, {
-    Set<String>? idsBeforePull,
+    FoldersBeforePull? before,
   }) {
     return transaction(() async {
       // Local rows whose pending state must win over the server payload.
@@ -101,9 +133,10 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
         final id = raw['id'];
         if (id is! String || id.isEmpty) continue;
         serverIds.add(id);
-        if (_deletedHere.contains(id)) {
-          if (idsBeforePull?.contains(id) ?? false) continue;
+        if (_deletedHere[id] case final deletion?) {
+          if (before != null && before.deletions < deletion) continue;
           _deletedHere.remove(id);
+          await _putBackWithheld(id);
         }
         final local = localById[id];
         if (local != null && (local.dirty || local.deleted)) {
@@ -123,12 +156,32 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
       for (final local in localById.values) {
         if (serverIds.contains(local.id)) continue;
         if (local.dirty || local.deleted) continue;
-        if (idsBeforePull != null && !idsBeforePull.contains(local.id)) {
+        if (before != null && !before.ids.contains(local.id)) {
           continue;
         }
         await (delete(folders)..where((t) => t.id.equals(local.id))).go();
       }
     });
+  }
+
+  /// Puts the chats kept from [folderId] in it, but for those moved or
+  /// changed here since. No pull would: the server never touched them.
+  Future<void> _putBackWithheld(String folderId) async {
+    final chatIds = [
+      for (final MapEntry(:key, :value) in _withheld.entries)
+        if (value == folderId) key,
+    ];
+    _withheld.removeWhere((_, folder) => folder == folderId);
+    final chats = attachedDatabase.chats;
+    for (final chatId in chatIds) {
+      await (update(chats)..where(
+            (t) =>
+                t.id.equals(chatId) &
+                t.folderId.isNull() &
+                t.dirty.equals(false),
+          ))
+          .write(ChatsCompanion(folderId: Value(folderId)));
+    }
   }
 
   /// Single-row variant, one tx (server-origin, dirty=false).

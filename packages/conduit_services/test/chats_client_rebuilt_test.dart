@@ -533,6 +533,24 @@ void main() {
     });
   }
 
+  test('a batch whose account changes while the list is read again is refused, '
+      'not answered with the other account\'s chats', () async {
+    engine.whileCycling = () {
+      session = Object();
+      container.invalidate(openWebUiAuthSessionEpochProvider);
+    };
+    await expectLater(
+      chats.bulk(
+        const BulkChats(chatIds: ['chat-a'], action: BulkChatAction.archive),
+      ),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.sessionExpired)
+            .having((e) => e.args, 'args', {'reason': 'account'}),
+      ),
+    );
+  });
+
   test('a title whose account changed while the model wrote it is refused '
       'as one that changed account', () async {
     asked.whileModelWrites = () {

@@ -10,19 +10,22 @@ Future<void> moveOpenWebUiConversation(
 ) async {
   final sync = _readProvider(ref, syncEngineProvider.notifier);
   String? missing;
+  var stored = folderId;
   await _changeOpenWebUiChat<void>(
     ref,
     conversationId,
     request: (api, rawId) => api.moveConversationToFolder(rawId, folderId),
     store: (db, rawId, _) async {
-      db.chatsDao.noteFolderSetHere(rawId, folderId);
+      // The folder may have been deleted here while the move was out.
+      stored = db.foldersDao.folderToStore(rawId, folderId);
+      db.chatsDao.noteFolderSetHere(rawId, stored);
       final rows = await db.chatsDao.updateEnvelope(
         rawId,
-        folderId: Value(folderId),
+        folderId: Value(stored),
       );
       if (rows == 0) missing = rawId;
     },
-    show: (chat, _) => chat.copyWith(folderId: folderId),
+    show: (chat, _) => chat.copyWith(folderId: stored),
     // One only the server holds, as its search finds, is fetched to be shown
     // in the folder: no pull looks at it again for a move.
     afterwards: () async {
