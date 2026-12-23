@@ -6,6 +6,14 @@ use super::*;
 /// How often one question is asked before the next read of the chat asks.
 const TRIES: u8 = 3;
 
+/// One turn of an answer: its id, and the store's read as it started. Each
+/// end reads the chat again, so the next turn under that id has a later one.
+type Turn = (String, u64);
+
+fn turn_of(turn: &LiveTurn) -> Turn {
+    (turn.message_id.clone(), turn.since)
+}
+
 impl ChatStore {
     /// Asks for the chat's queue as the daemon has it now. The last answer
     /// stands until this one comes. A read that fails leaves nothing known
@@ -16,11 +24,12 @@ impl ChatStore {
         }
         let about = self.stored_reply();
         self.queue_about = Some(about.clone());
-        // A turn that starts after this was asked is not in its answer.
-        let running: Vec<String> = (self.live.iter().filter(|l| l.heard))
+        // A turn that starts after this was asked is not in its answer, one
+        // that goes on under the same id included.
+        let running: Vec<Turn> = (self.live.iter().filter(|l| l.heard))
             .chain(&self.companions)
             .filter(|l| l.streaming())
-            .map(|l| l.message_id.clone())
+            .map(turn_of)
             .collect();
         self._queue = Some(cx.spawn(async move |this, cx| {
             for _ in 0..TRIES {
@@ -70,15 +79,16 @@ impl ChatStore {
     /// does: their own end was missed. `queue.stop` alone does not say so
     /// (the newest reply can be another person's), but once an answer after
     /// theirs waits last in the chat, they have ended.
-    fn end_missed(&mut self, running: &[String], cx: &mut Context<Self>) {
+    fn end_missed(&mut self, running: &[Turn], cx: &mut Context<Self>) {
         let another_waits = !self.queue.stop
-            && (self.stored_reply()).is_some_and(|(id, waits)| waits && !running.contains(&id));
+            && (self.stored_reply())
+                .is_some_and(|(id, waits)| waits && !running.iter().any(|r| r.0 == id));
         if self.queue.answering && !another_waits {
             return;
         }
         let mut ended = false;
         for turn in self.live.iter_mut().chain(&mut self.companions) {
-            if turn.streaming() && running.contains(&turn.message_id) {
+            if turn.streaming() && running.contains(&turn_of(turn)) {
                 turn.phase = LivePhase::Completed;
                 ended = true;
             }

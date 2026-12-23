@@ -169,6 +169,34 @@ fn an_answer_still_running_after_a_gap_goes_on(cx: &mut TestAppContext) {
     });
 }
 
+/// Continue Response keeps the answer's id: a question asked while the turn
+/// before it ran says nothing of the one that goes on.
+#[gpui_kit::test]
+fn an_answer_continued_while_the_daemon_was_asked_goes_on(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = running(&daemon, cx);
+    // Stored as finished already, so its end changes nothing to ask about.
+    now(&daemon, answered("Tide", false), facts(true, true));
+    hears(&store, chat_changed(), cx);
+    daemon.returns::<methods::QueueGet>(facts(false, false));
+    let held = daemon.hold::<methods::QueueGet>();
+    gap(&store, cx);
+    hears(&store, completed_turn("a1"), cx);
+    daemon.returns::<methods::TurnsContinue>(SendTurnAccepted {
+        chat_id: "c1".into(),
+        user_message_id: "u1".into(),
+        assistant_message_id: "a1".into(),
+    });
+    store.update(cx, |s, cx| s.continue_response("a1", cx));
+    cx.run_until_parked();
+    hears(&store, turn_started("a1", &[]), cx);
+    held.release();
+    cx.run_until_parked();
+    store.read_with(cx, |s, _| {
+        assert!(s.live.as_ref().is_some_and(LiveTurn::streaming));
+    });
+}
+
 /// Nothing missed: Stop comes with the answer, stays and goes once, and the
 /// daemon is asked twice at most, however many words come.
 #[gpui_kit::test]

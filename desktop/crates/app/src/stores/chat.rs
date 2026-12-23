@@ -2013,6 +2013,7 @@ impl ChatStore {
                     .enumerate()
                     .map(|(i, id)| LiveTurn {
                         model: hints.get(i + 1).cloned(),
+                        since: generation,
                         ..LiveTurn::new(id.clone())
                     })
                     .collect();
