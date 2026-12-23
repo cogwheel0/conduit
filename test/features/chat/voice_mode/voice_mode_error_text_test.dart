@@ -28,6 +28,8 @@ void main() {
       check(text(ChatVoiceModeError.noSpeech, 'raw'))
           .equals(en.voiceCallNoSpeech);
       check(text(ChatVoiceModeError.onDeviceSttPowerSave, 'raw'))
+          .equals(en.voiceCallPowerSaveBlockedNoServer);
+      check(text(ChatVoiceModeError.onDeviceSttPowerSaveUseServer, 'raw'))
           .equals(en.voiceCallPowerSaveBlocked);
 
       check(text(ChatVoiceModeError.microphoneDenied, 'raw', german: true))
@@ -35,7 +37,7 @@ void main() {
       check(text(ChatVoiceModeError.timeout, 'raw', german: true))
           .equals(de.voiceCallStartTimeout);
       check(text(ChatVoiceModeError.onDeviceSttPowerSave, 'raw', german: true))
-          .equals(de.voiceCallPowerSaveBlocked);
+          .equals(de.voiceCallPowerSaveBlockedNoServer);
       check(de.voiceCallStartTimeout)
           .not((it) => it.equals(en.voiceCallStartTimeout));
       check(de.voiceCallPowerSaveBlocked)
