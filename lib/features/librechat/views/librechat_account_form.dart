@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/auth/address_check_client.dart'
+    show refuseSignInPageOfAlways;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_server_routing.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRouteRefused;
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
     show TailscaleRouter;
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -271,12 +275,20 @@ class _LibreChatAccountFormState extends ConsumerState<LibreChatAccountForm> {
     final server = _controller.server;
     final info = _controller.info;
     if (server == null || info == null) return;
+    try {
+      refuseSignInPageOfAlways(
+        ProviderScope.containerOf(context, listen: false),
+        server.baseUrl,
+      );
+    } on TailscaleRouteRefused catch (error) {
+      _controller.reportRefused(error);
+      return;
+    }
     final cookies = await LibreChatSsoPage.open(
       context,
       server: server,
       info: info,
       provider: provider,
-      routerOnceSaved: _routerFor(server),
     );
     if (!mounted) return;
     if (cookies == null) {

@@ -14,6 +14,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_providers.da
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart'
     show LibreChatAuthService, LibreChatSignedIn;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
@@ -316,6 +317,32 @@ void main() {
         (await withTailscaleRefusals(() => bench.service.verify(verify)))
             .outcome,
         LibreChatSignInOutcome.rejected,
+      );
+    });
+
+    test('librechat.ssoStart says why its window stays shut for a server '
+        'saved as Always', () async {
+      bench.fake.startupConfig
+        ..['socialLoginEnabled'] = true
+        ..['openidLoginEnabled'] = true;
+      final router = bench.container.read(tailscaleRouterProvider);
+      addTearDown(router.reset);
+      router
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides([
+          (url: bench.fake.baseUrl, routing: ServerTailscaleRouting.always),
+        ]);
+
+      await expectLater(
+        withTailscaleRefusals(
+          () => bench.service.ssoStart(
+            LibreChatSsoStart(url: bench.fake.baseUrl, provider: 'openid'),
+          ),
+        ),
+        saysWhy(),
       );
     });
 

@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/widgets/auth_grouped_form.dart';
 import 'package:conduit/features/librechat/controllers/librechat_sign_in_controller.dart';
 import 'package:conduit/features/librechat/views/librechat_account_form.dart';
+import 'package:conduit/features/librechat/views/librechat_sso_page.dart';
 import 'package:conduit/features/tailscale/widgets/tailscale_peer_picker.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -14,7 +15,8 @@ import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -171,6 +173,32 @@ void main() {
     check(selector().value).equals(ServerTailscaleRouting.never);
     check(await signIn('ops@example.com', 'opspassword'))
         .equals(ServerTailscaleRouting.never);
+  });
+
+  testWidgets('single sign-on at a server saved as Always says why its page '
+      'stays shut while Tailscale is off', (tester) async {
+    fake.startupConfig
+      ..['socialLoginEnabled'] = true
+      ..['openidLoginEnabled'] = true
+      ..['openidLabel'] = 'Reef ID';
+    final container = await pumpForm(tester);
+    addTearDown(TailscaleRouter.instance.reset);
+    container.read(tailscaleRouterProvider)
+      ..updateState(
+        config: const TailscaleConfig(),
+        status: const TailscaleStatus(),
+      )
+      ..setServerOverrides([
+        (url: fake.baseUrl, routing: ServerTailscaleRouting.always),
+      ]);
+    await probe(tester);
+
+    await tester.tap(find.textContaining('Reef ID'));
+    await tester.pumpAndSettle();
+
+    check(find.byType(LibreChatSsoPage).evaluate()).isEmpty();
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    check(issue(tester)).equals(l10n.tailscaleAlwaysNotConnected);
   });
 
   testWidgets('a sign-in that cannot be saved says so', (tester) async {

@@ -8,8 +8,6 @@ import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/services/librechat_sso.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
-    show TailscaleRouter;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -33,17 +31,12 @@ class LibreChatSsoPage extends StatefulWidget {
     required this.server,
     required this.info,
     required this.provider,
-    this.routerOnceSaved,
     @visibleForTesting this.prepareSession,
   });
 
   final LibreChatServer server;
   final LibreChatServerInfo info;
   final LibreChatSsoProvider provider;
-
-  /// The router with [server]'s routing saved, for a server whose accounts
-  /// here have another ([TailscaleWebViewGate]).
-  final TailscaleRouter Function()? routerOnceSaved;
 
   /// Clears the web view's cookies and website data, reporting whether both
   /// were cleared. Defaults to the platform's.
@@ -55,14 +48,12 @@ class LibreChatSsoPage extends StatefulWidget {
     required LibreChatServer server,
     required LibreChatServerInfo info,
     required LibreChatSsoProvider provider,
-    TailscaleRouter Function()? routerOnceSaved,
   }) => Navigator.of(context).push<LibreChatCookies>(
     PageRouteBuilder<LibreChatCookies>(
       pageBuilder: (_, _, _) => LibreChatSsoPage(
         server: server,
         info: info,
         provider: provider,
-        routerOnceSaved: routerOnceSaved,
       ),
     ),
   );
@@ -105,7 +96,6 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
     _gate = TailscaleWebViewGate(
       widget.server.baseUrl,
       widget.server.tailscaleRouting,
-      routerOnceSaved: widget.routerOnceSaved,
     );
     unawaited(_prepare());
   }

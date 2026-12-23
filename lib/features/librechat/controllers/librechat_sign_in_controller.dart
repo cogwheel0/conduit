@@ -127,6 +127,10 @@ class LibreChatSignInController extends ChangeNotifier {
   void reportSingleSignOnUnfinished() =>
       _report(LibreChatSignInIssue.ssoUnfinished);
 
+  /// Notes that the sign-in page is kept shut ([refuseSignInPageOfAlways]).
+  void reportRefused(Object error) =>
+      _report(_refused(error) ?? LibreChatSignInIssue.failed);
+
   /// Notes that the account signed in to could not be put in use.
   void reportFailed() => _report(LibreChatSignInIssue.failed);
 

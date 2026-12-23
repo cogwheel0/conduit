@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit_core/auth/address_check_client.dart'
+    show refuseSignInPageOfAlways;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show copyLibreChatConversation;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
@@ -367,6 +369,7 @@ final class LibreChatService {
         debugMessage: 'the server offers no such sign-in',
       );
     }
+    refuseSignInPageOfAlways(_container, target.server.baseUrl);
     final base = libreChatSsoBase(
       target.server.baseUrl,
       target.info.serverDomain,
