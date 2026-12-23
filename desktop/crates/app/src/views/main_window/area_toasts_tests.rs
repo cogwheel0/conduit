@@ -198,40 +198,6 @@ fn a_press_on_a_message_does_not_reach_the_terminal(cx: &mut TestAppContext) {
     assert!(!pressed(vcx), "the terminal never heard the release");
 }
 
-/// With the most messages showing, a new one about the same thing as the
-/// oldest pushes it out: it joins below the others, as in the store, and
-/// does not take the place of the one that made room.
-#[gpui_kit::test]
-fn a_message_that_pushes_one_out_is_drawn_last(cx: &mut TestAppContext) {
-    let (stores, view, vcx) = note(cx);
-    // Each as wide as its words: the drawn order, by width.
-    let say = |words: &str, about: &str, vcx: &mut VisualTestContext| {
-        stores.toasts.update(vcx, |t, cx| {
-            let open = crate::stores::toasts::Retry::new(|_| {});
-            t.show_with_action(NoticeLevel::Info, words, "Open", open, about, cx)
-        });
-    };
-    say("Avery in Garden", "channel:garden", vcx);
-    say("Robin in Kiln", "channel:kiln", vcx);
-    say("Sam in Tides", "channel:tides", vcx);
-    drawn(&view, vcx);
-    let newest = "Avery in Garden, again and at greater length than the others";
-    say(newest, "channel:garden", vcx);
-    drawn(&view, vcx);
-    let last = vcx.debug_bounds("toast").expect("the last one drawn");
-    stores.toasts.update(vcx, |t, cx| {
-        assert_eq!(t.toasts.last().unwrap().message, newest);
-        let id = t.toasts.last().unwrap().id;
-        t.dismiss(id, cx)
-    });
-    drawn(&view, vcx);
-    let before_it = vcx.debug_bounds("toast").expect("the others");
-    assert!(
-        last.size.width > before_it.size.width,
-        "the newest was not the last: {last:?}, {before_it:?}"
-    );
-}
-
 /// Over a terminal the message lies on the console, not on the ports under
 /// it: the list, open or closed, stays in sight and takes its own clicks.
 #[gpui_kit::test]

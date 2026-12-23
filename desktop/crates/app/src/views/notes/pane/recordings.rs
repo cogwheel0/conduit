@@ -6,11 +6,6 @@ use crate::stores::toasts::Retry;
 use crate::views::chat::dictation::notice_text;
 use crate::views::settings::Tab;
 
-/// What the messages about the microphone are about ([`Toast::about`]).
-///
-/// [`Toast::about`]: crate::stores::toasts::Toast::about
-const MICROPHONE: &str = "note-microphone";
-
 impl NotePane {
     pub fn toggle_dictation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.editable() {
@@ -152,6 +147,15 @@ impl NotePane {
         self.say_microphone(notice_text(notice, &l), action, cx);
     }
 
+    /// What this note's messages about dictation and recordings are about
+    /// ([`Toast::about`]). The pane's own: another note, or one left with a
+    /// dictation still ending, has its own messages.
+    ///
+    /// [`Toast::about`]: crate::stores::toasts::Toast::about
+    pub(super) fn microphone(cx: &Context<Self>) -> String {
+        format!("note-microphone:{}", cx.entity_id())
+    }
+
     /// Dictation and recordings say one thing at a time.
     fn say_microphone(
         &mut self,
@@ -160,19 +164,21 @@ impl NotePane {
         cx: &mut Context<Self>,
     ) {
         self.unsay_microphone(cx);
+        let about = Self::microphone(cx);
         self.stores.toasts.update(cx, |t, cx| match action {
             Some((label, run)) => {
-                t.show_with_action(NoticeLevel::Error, text, label, run, MICROPHONE, cx)
+                t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
             }
-            None => t.show_about(NoticeLevel::Error, MICROPHONE, text, cx),
+            None => t.show_about(NoticeLevel::Error, about, text, cx),
         });
     }
 
     /// Another start, or the note left: what was said no longer holds.
     pub(super) fn unsay_microphone(&mut self, cx: &mut Context<Self>) {
+        let about = Self::microphone(cx);
         self.stores
             .toasts
-            .update(cx, |t, cx| t.dismiss_about(MICROPHONE, cx));
+            .update(cx, |t, cx| t.dismiss_about(&about, cx));
     }
 
     pub(super) fn keep_recording(
@@ -200,7 +206,7 @@ impl NotePane {
                     }
                     Err(e) => {
                         log::warn!("notes.addRecording: {e}");
-                        this.toast(NoticeLevel::Error, l.desktop_recording_save_failed(), cx);
+                        this.say_microphone(l.desktop_recording_save_failed(), None, cx);
                     }
                 }
                 this.recordings_out = this.recordings_out.saturating_sub(1);

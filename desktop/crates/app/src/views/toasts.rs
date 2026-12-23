@@ -66,7 +66,7 @@ impl Drawn {
     /// and new ones join at the end. A new one about the same thing as one
     /// that is leaving replaced it: it takes its slot, with no fade between,
     /// unless that one only made room ([`ToastStore::pushed_out`]).
-    fn sync(&mut self, live: &[Toast], pushed_out: u64) {
+    fn sync(&mut self, live: &[Toast], pushed_out: &[u64]) {
         for drawn in &mut self.toasts {
             drawn.leaving = !live.iter().any(|t| t.id == drawn.toast.id);
         }
@@ -76,7 +76,7 @@ impl Drawn {
             }
             let replaced = self.toasts.iter_mut().find(|d| {
                 d.leaving
-                    && d.toast.id > pushed_out
+                    && !pushed_out.contains(&d.toast.id)
                     && d.toast.about.is_some()
                     && d.toast.about == toast.about
             });
@@ -160,10 +160,10 @@ fn toast_column(
 ) -> Option<(Div, f32)> {
     let (live, pushed_out) = {
         let store = store.read(cx);
-        (store.toasts.clone(), store.pushed_out)
+        (store.toasts.clone(), store.pushed_out.clone())
     };
     let drawn = window.use_keyed_state(key, cx, |_, _| Drawn::default());
-    drawn.update(cx, |d, _| d.sync(&live, pushed_out));
+    drawn.update(cx, |d, _| d.sync(&live, &pushed_out));
     let mut toasts = vec![];
     for drawn in drawn.read(cx).toasts.clone() {
         let shown = motion::appear(
@@ -350,21 +350,59 @@ mod tests {
                 .map(|t| (t.slot, t.toast.id, t.leaving))
                 .collect()
         };
-        drawn.sync(&[toast(1, Some("microphone")), toast(2, None)], 0);
-        drawn.sync(&[toast(2, None), toast(3, Some("microphone"))], 0);
+        drawn.sync(&[toast(1, Some("microphone")), toast(2, None)], &[]);
+        drawn.sync(&[toast(2, None), toast(3, Some("microphone"))], &[]);
         assert_eq!(shown(&drawn), [(1, 3, false), (2, 2, false)]);
         // Again, before anything moved.
-        drawn.sync(&[toast(2, None), toast(4, Some("microphone"))], 0);
+        drawn.sync(&[toast(2, None), toast(4, Some("microphone"))], &[]);
         assert_eq!(shown(&drawn), [(1, 4, false), (2, 2, false)]);
         // About nothing, or something else: beside the one that leaves.
-        drawn.sync(&[toast(5, None), toast(6, Some("file"))], 0);
+        drawn.sync(&[toast(5, None), toast(6, Some("file"))], &[]);
         assert_eq!(
             shown(&drawn),
             [(1, 4, true), (2, 2, true), (5, 5, false), (6, 6, false)]
         );
         // Two about one thing at once (two notifications of one chat) are two.
-        drawn.sync(&[toast(6, Some("file")), toast(7, Some("file"))], 0);
+        drawn.sync(&[toast(6, Some("file")), toast(7, Some("file"))], &[]);
         assert!(shown(&drawn).ends_with(&[(6, 6, false), (7, 7, false)]));
+    }
+
+    /// One that only made room is not replaced: the new one joins at the
+    /// end, as in the store. One that was replaced is, whatever made room
+    /// before the next frame.
+    #[gpui_kit::test]
+    fn only_a_replaced_toast_gives_its_place(cx: &mut gpui_kit::TestAppContext) {
+        let banner = |t: &mut ToastStore, about: &str, cx: &mut gpui_kit::Context<ToastStore>| {
+            let open = crate::stores::toasts::Retry::new(|_| {});
+            t.show_with_action(NoticeLevel::Info, about, "Open", open, about, cx)
+        };
+        // What comes in one frame, on top of [1 garden, 2 kiln, 3 tides].
+        for (replace_first, shown) in [
+            (false, vec![(1, true), (2, false), (3, false), (4, false)]),
+            (true, vec![(4, false), (2, true), (3, false), (5, false)]),
+        ] {
+            let store = cx.new(|_| ToastStore::new());
+            let mut drawn = Drawn::default();
+            store.update(cx, |t, cx| {
+                for about in ["garden", "kiln", "tides"] {
+                    banner(t, about, cx);
+                }
+                drawn.sync(&t.toasts, &t.pushed_out);
+                if replace_first {
+                    t.show_about(NoticeLevel::Info, "garden", "Newer", cx);
+                    banner(t, "coast", cx);
+                } else {
+                    banner(t, "garden", cx);
+                }
+                drawn.sync(&t.toasts, &t.pushed_out);
+            });
+            let now: Vec<_> = drawn
+                .toasts
+                .iter()
+                .map(|d| (d.toast.id, d.leaving))
+                .collect();
+            assert_eq!(now, shown, "replaced first: {replace_first}");
+        }
     }
 
     /// Green and red are for connection and sync state (the maintainer's

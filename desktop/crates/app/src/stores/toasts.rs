@@ -81,9 +81,9 @@ pub const MAX_TOASTS: usize = 3;
 pub struct ToastStore {
     pub toasts: Vec<Toast>,
     next: u64,
-    /// The newest id a later toast pushed out ([`MAX_TOASTS`]): one that
-    /// made room, not one that was replaced.
-    pub pushed_out: u64,
+    /// The ids of the toasts that made room for a later one
+    /// ([`MAX_TOASTS`]), not of those that were replaced.
+    pub pushed_out: Vec<u64>,
 }
 
 impl ToastStore {
@@ -191,7 +191,7 @@ impl ToastStore {
             about,
         });
         while self.toasts.len() > MAX_TOASTS {
-            self.pushed_out = self.toasts.remove(0).id;
+            self.pushed_out.push(self.toasts.remove(0).id);
         }
         cx.notify();
         let after = if has_action {

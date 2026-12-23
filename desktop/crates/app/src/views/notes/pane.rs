@@ -301,8 +301,10 @@ impl NotePane {
         });
         let dictation = {
             let connection = stores.connection.clone();
+            let about = Self::microphone(cx);
             cx.new(|cx| {
                 let mut d = DictationStore::for_connection(connection, cx);
+                d.silence_about = Some(about);
                 d.set_input(InputOverride::current());
                 d.set_target(
                     Target {
