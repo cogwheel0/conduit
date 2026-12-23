@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -13,6 +14,7 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 import '../support/fake_openwebui_sessions.dart';
@@ -261,6 +263,32 @@ void main() {
           )
           .then((it) => it, onError: (Object _) => false);
       check(signedIn).equals(works);
+    });
+  }
+
+  for (final (what, now, hosts) in [
+    ('unchanged', account, {'a.example'}),
+    (
+      'at another address',
+      account.copyWith(url: 'https://moved.example'),
+      <String>{},
+    ),
+  ]) {
+    test('a token from a window goes only to the address it came from: the '
+        'account is $what', () async {
+      await device.storage.saveServerConfigs([now, other]);
+      await device.storage.setActiveServerId(now.id);
+      final sent = _Sent(server);
+      final process = await device.start(openWebUi: sent);
+      await process.container.read(activeServerProvider.future);
+      await process.auth
+          .loginWithApiKey(
+            tokenNew,
+            authType: 'sso',
+            expectedServerConfig: account,
+          )
+          .then<Object?>((it) => it, onError: (Object error) => error);
+      check(sent.hostsGiven(tokenNew)).deepEquals(hosts);
     });
   }
 
@@ -998,4 +1026,33 @@ void main() {
       );
     },
   );
+}
+
+/// [server], and which hosts each request went to with what in it.
+final class _Sent implements HttpClientAdapter {
+  _Sent(this.server);
+
+  final HttpClientAdapter server;
+  final _requests = <(String host, String said)>[];
+
+  Set<String> hostsGiven(String token) => {
+    for (final (host, said) in _requests)
+      if (said.contains(token)) host,
+  };
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
+    _requests.add((
+      options.uri.host,
+      '${options.uri} ${options.headers} ${options.data}',
+    ));
+    return server.fetch(options, requestStream, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) => server.close(force: force);
 }

@@ -50,6 +50,12 @@ final class WebSignInRig {
     });
     when(storage.getEffectiveActiveServerId).thenAnswer((_) async => server.id);
     when(storage.getServerConfigsStrict).thenAnswer((_) async => [server]);
+    when(storage.getActiveServerId).thenAnswer((_) async => server.id);
+    when(storage.getReviewerMode).thenAnswer((_) async => false);
+    registerFallbackValue(server);
+    when(
+      () => storage.isUncommittedServerConfigCandidate(any()),
+    ).thenReturn(false);
     when(storage.getLocalBackendConfig).thenAnswer((_) async => null);
     when(api.verifyAndGetConfig).thenAnswer((_) async => null);
     when(_sessionRequest).thenAnswer((_) async {
@@ -82,6 +88,17 @@ final class WebSignInRig {
 
   /// While set, the window's store cannot be cleared.
   bool storeStays = false;
+
+  /// While set, clearing the window's store waits for it.
+  Future<void>? storeHeld;
+
+  /// How many times clearing the window's store was begun.
+  int storeClears = 0;
+
+  /// The app reads its saved accounts again.
+  void refreshAccounts() => ProviderScope.containerOf(
+    find.byType(SizedBox).evaluate().first,
+  ).invalidate(serverConfigsProvider);
 
   /// The hosts any were put there for.
   final windowCookiesFor = <String>{};
@@ -228,6 +245,8 @@ final class _Cookies extends PlatformCookieManager {
   Future<bool> deleteAllCookies() async {
     _needsPlugin();
     final rig = _FakeWebViews._live!.rig;
+    rig.storeClears++;
+    await rig.storeHeld;
     if (rig.storeStays) throw StateError('the store stays');
     rig.windowCookies.clear();
     return true;

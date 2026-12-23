@@ -268,19 +268,25 @@ class WebViewCookieHelper {
   ///
   /// Returns true if cookies were cleared, false if not supported or failed.
   /// Checks platform support internally, so safe to call on any platform.
-  static Future<bool> clearCookies() async {
+  /// [wanted] is asked as its turn comes: no longer, nothing is cleared.
+  static Future<bool> clearCookies({bool Function()? wanted}) async {
     // Only supported on mobile platforms
     if (!isWebViewSupported) return false;
 
-    return _serializeDataOperation(_clearCookiesUnlocked);
+    return _serializeDataOperation(
+      () async => (wanted?.call() ?? true) && await _clearCookiesUnlocked(),
+    );
   }
 
   /// Clears persistent website storage without changing the logout marker.
   /// Fresh SSO sessions use this together with verified cookie deletion so a
   /// prior identity cannot survive in local/session storage or IndexedDB.
-  static Future<bool> clearWebsiteData() async {
+  /// [wanted] is asked as for [clearCookies].
+  static Future<bool> clearWebsiteData({bool Function()? wanted}) async {
     if (!isWebViewSupported) return false;
-    return _serializeDataOperation(_clearWebsiteDataUnlocked);
+    return _serializeDataOperation(
+      () async => (wanted?.call() ?? true) && await _clearWebsiteDataUnlocked(),
+    );
   }
 
   static Future<bool> _clearWebsiteDataUnlocked() async {

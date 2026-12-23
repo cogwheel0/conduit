@@ -1,3 +1,4 @@
+import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/views/sso_auth_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
@@ -87,7 +88,6 @@ void main() {
       await rig.preferences.setBool(PreferenceKeys.incompleteLogoutFence, true);
       var saved = kept;
       when(rig.storage.getActiveServerId).thenAnswer((_) async => selected);
-      when(rig.storage.getReviewerMode).thenAnswer((_) async => false);
       when(rig.storage.getServerConfigsStrict).thenAnswer(
         (_) async => [
           saved,
@@ -98,15 +98,11 @@ void main() {
           ),
         ],
       );
-      registerFallbackValue(kept);
-      when(
-        () => rig.storage.isUncommittedServerConfigCandidate(any()),
-      ).thenReturn(false);
       registerFallbackValue(() => true);
       when(
         () => rig.storage.clearAuthDataIf(canClear: any(named: 'canClear')),
       ).thenAnswer((call) async {
-        expect(rig.webViewsBuilt, 0);
+        check(rig.webViewsBuilt).equals(0);
         final clear = (call.namedArguments[#canClear] as bool Function())();
         if (clear) saved = server;
         return clear;
@@ -125,11 +121,9 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(saved, clears ? server : kept);
-      expect(
-        actions.askedFor?.customHeaders,
-        clears ? isEmpty : kept.customHeaders,
-      );
+      check(saved).equals(clears ? server : kept);
+      check(actions.askedFor!.customHeaders)
+          .deepEquals(clears ? const {} : kept.customHeaders);
     });
   }
 

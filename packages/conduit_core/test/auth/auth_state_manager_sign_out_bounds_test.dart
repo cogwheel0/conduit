@@ -114,6 +114,40 @@ void main() {
   });
   }
 
+  test('a token from a window says within 15 seconds that an earlier '
+      'sign-out is unfinished while a delete of it holds storage, and clears '
+      'nothing itself', () {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    late Duration took;
+    finishesWithinBound(() async {
+      await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      final process = await device.start();
+      await process.container.read(activeServerProvider.future);
+      await process.container
+          .read(incompleteLogoutFenceProvider.notifier)
+          .persist(true);
+      device.secure.stalledDeleteKey = 'auth_token_v2';
+      unawaited(device.storage.clearAuthDataIf(canClear: () => true));
+      await pumpEventQueue();
+      var asked = false;
+      device.beforeNextClear = () async => asked = true;
+      final began = clock.now();
+      final said = await process.auth
+          .loginWithApiKey(
+            tokenNew,
+            authType: 'sso',
+            expectedServerConfig: account,
+          )
+          .then<Object?>((it) => it, onError: (Object error) => error);
+      took = clock.now().difference(began);
+      check(classifySignInFailure('$said'))
+          .equals(SignInFailure.signOutUnfinished);
+      check(asked).isFalse();
+    });
+    check(took).isLessOrEqual(const Duration(seconds: 15));
+  });
+
   test('a sign-in says within 15 seconds that an earlier sign-out is '
       'unfinished while the mark for it cannot be taken away, and works once '
       'that late write is done', () {

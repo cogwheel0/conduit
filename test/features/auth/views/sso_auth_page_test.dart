@@ -131,8 +131,8 @@ void main() {
 
     test('reports a failed boundary when cookie clearing fails', () async {
       final ready = await prepareFreshSsoWebViewSession(
-        clearCookies: () async => false,
-        clearWebsiteData: () async => true,
+        clearCookies: ({wanted}) async => false,
+        clearWebsiteData: ({wanted}) async => true,
       );
 
       check(ready).isFalse();
@@ -140,8 +140,8 @@ void main() {
 
     test('reports a ready boundary after verified cookie clearing', () async {
       final ready = await prepareFreshSsoWebViewSession(
-        clearCookies: () async => true,
-        clearWebsiteData: () async => true,
+        clearCookies: ({wanted}) async => true,
+        clearWebsiteData: ({wanted}) async => true,
       );
 
       check(ready).isTrue();
@@ -152,8 +152,8 @@ void main() {
       () async {
         var websiteDataClearCalls = 0;
         final ready = await prepareFreshSsoWebViewSession(
-          clearCookies: () async => true,
-          clearWebsiteData: () async {
+          clearCookies: ({wanted}) async => true,
+          clearWebsiteData: ({wanted}) async {
             websiteDataClearCalls++;
             return false;
           },
