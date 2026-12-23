@@ -44,6 +44,7 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_state.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
+import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
 import 'package:conduit_core/features/chat/voice_mode/voice_mode_ports.dart';
 
@@ -1593,20 +1594,32 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   void _handleTranscriptEvent(VoiceTranscriptEvent event, int token) {
     if (!_isCurrent(token) || state.isMuted) return;
 
-    _currentTranscript = event.text;
+    final ignored = event.isFinal && _ignoresFillerSounds(event.text);
+    final text = ignored ? '' : event.text;
+    _currentTranscript = text;
     if (state.isActive && state.phase != ChatVoiceModePhase.paused) {
-      state = state.copyWith(transcript: event.text);
+      state = state.copyWith(transcript: text);
     }
+    if (ignored) return;
 
     if (event.isFinal) {
       _inBackground(
         _handleFinalTranscript(
-          (text: event.text, stillCaption: event.stillCaption),
+          (text: text, stillCaption: event.stillCaption),
           token,
         ),
         'final-transcript',
       );
     }
+  }
+
+  /// Whether [transcript] is only a sound and no turn. The microphone did
+  /// hear something, so it does not count towards "No speech detected".
+  bool _ignoresFillerSounds(String transcript) {
+    if (!isOnlyFillerSounds(transcript)) return false;
+    _emptyTranscriptRestarts = 0;
+    DebugLogger.info('filler-sounds-ignored', scope: 'chat/voice_mode');
+    return true;
   }
 
   Future<void> _handleFinalTranscript(_FinalTranscript heard, int token) async {
@@ -1641,7 +1654,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final transcript = input.lastCompletedTranscriptSendable
         ? _currentTranscript.trim()
         : '';
-    if (transcript.isEmpty) {
+    if (transcript.isEmpty || _ignoresFillerSounds(transcript)) {
       await _restartAfterEmptyTranscript(token);
       return;
     }
