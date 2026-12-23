@@ -902,28 +902,24 @@ mod tests {
         vcx.run_until_parked();
     }
 
-    /// The cases of the core's test "the raw expression shows beside words
-    /// only" (`hermes_schedule_format_test.dart`), with whether it reads each.
+    /// The cases the core's `hermesScheduleNeedsRawDisplay` runs too.
     #[test]
-    fn the_raw_expression_shows_beside_words_only() {
-        for (schedule, read, raw) in [
-            ("0 9 * * 1-5", true, true),
-            ("", true, false),
-            ("every 120m", true, false),
-            ("Every  2 hours", true, false),
-            ("every\t2h", true, false),
-            (" EVERY 1d ", true, false),
-            ("every soon", false, false),
-            ("5,35 * * * *", false, false),
-            ("  5,35   * * * *  ", false, false),
-        ] {
-            let job: HermesJobDto = serde_json::from_value(json!({
-                "id": "j1", "prompt": "Water", "schedule": schedule,
-                "cadence": read.then(|| json!({"kind": "daily"})),
-            }))
-            .unwrap();
-            assert_eq!(needs_raw(&job), raw, "{schedule:?}");
-        }
+    fn the_core_shared_raw_schedule_cases() {
+        use crate::shared_cases::{bool_at, cases, same, verdict};
+
+        let results = cases("hermes_schedule_raw.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["schedule", "read", "raw"]);
+                let job: HermesJobDto = serde_json::from_value(json!({
+                    "id": "j1", "prompt": "Water", "schedule": f["schedule"],
+                    "cadence": bool_at(f, "read", false).then(|| json!({"kind": "daily"})),
+                }))
+                .unwrap();
+                (case.name.clone(), same(needs_raw(&job), f["raw"] == true))
+            })
+            .collect();
+        verdict("hermes_schedule_raw.json", results, &[]);
     }
 
     /// A Run Now answered after a newer poll does not put back its older

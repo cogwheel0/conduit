@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/utils/hermes_schedule_format.dart';
 import 'package:test/test.dart';
@@ -79,21 +82,21 @@ void main() {
       }
     });
 
-    // The Mac runs these too (`needs_raw` in `panes/hermes_jobs.rs`).
     test('the raw expression shows beside words only', () {
-      const cases = <String, bool>{
-        '0 9 * * 1-5': true,
-        '': false,
-        'every 120m': false,
-        'Every  2 hours': false,
-        'every\t2h': false,
-        ' EVERY 1d ': false,
-        'every soon': false,
-        '5,35 * * * *': false,
-        '  5,35   * * * *  ': false,
-      };
-      for (final MapEntry(:key, :value) in cases.entries) {
-        check(because: key, hermesScheduleNeedsRawDisplay(key)).equals(value);
+      final file = jsonDecode(
+        File('test/fixtures/hermes_schedule_raw.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      for (final {
+            'name': String name,
+            'schedule': String schedule,
+            'read': bool read,
+            'raw': bool raw,
+          }
+          in (file['cases'] as List).cast<Map<String, dynamic>>()) {
+        check(because: name, parseHermesCronSchedule(schedule) != null)
+            .equals(read);
+        check(because: name, hermesScheduleNeedsRawDisplay(schedule))
+            .equals(raw);
       }
     });
   });
