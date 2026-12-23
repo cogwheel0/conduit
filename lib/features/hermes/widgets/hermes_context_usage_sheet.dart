@@ -32,7 +32,7 @@ Future<void> showHermesContextUsageSheet(
     maxHeight: MediaQuery.sizeOf(context).height * 0.9,
   ),
   padding: EdgeInsets.zero,
-  // The sheet draws its own handle so its list scrolls within its height.
+  // The sheet draws its own handle.
   showHandle: false,
   builder: (_) => HermesContextUsageSheet(sessionId: sessionId),
 );

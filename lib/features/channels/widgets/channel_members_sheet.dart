@@ -651,10 +651,9 @@ class _ChannelAddMembersSheetState
 /// The sheet surface for both member sheets.
 ///
 /// The modal route does not move for the keyboard, so the surface is lifted by
-/// the keyboard inset the way [ThemedSheets.showSurface] does it. The surface
-/// also lays its child out with unbounded height, so a list that has to scroll
-/// needs its own bound: three quarters of the screen, or whatever the keyboard
-/// leaves below the status bar once the handle and padding are paid for.
+/// the keyboard inset the way [ThemedSheets.showSurface] does it. Its child
+/// takes at most three quarters of the screen, or whatever the keyboard leaves
+/// below the status bar once the handle and padding are paid for.
 class _KeyboardAwareSheet extends StatelessWidget {
   const _KeyboardAwareSheet({required this.child});
 

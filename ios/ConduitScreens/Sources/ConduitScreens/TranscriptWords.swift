@@ -273,6 +273,7 @@ public struct TranscriptWords {
     case "messageNotSent": return strings.channelSendError
     case "tailscaleAlwaysNotConnected": return strings.tailscaleAlwaysNotConnected
     case "tailscaleAlwaysNotInBuild": return strings.tailscaleAlwaysNotInBuild
+    case "tailscaleAlwaysNoRoute": return strings.tailscaleAlwaysNoRoute
     case "tetherInterrupted": return strings.tetherRelayInterrupted
     case "tetherUnavailable": return strings.tetherRelayUnavailable
     case "tetherBusy": return strings.tetherRelayBusy
