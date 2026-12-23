@@ -10201,6 +10201,7 @@
   "hermesFilesOnlyInHermesChats": "Hermes przyjmuje pliki tylko we własnych czatach.",
   "hermesFilesOnlyForHermesModels": "Pliki dodane dla Hermes trafiają tylko do Hermes. Wybierz model Hermes albo je usuń.",
   "fileRefusalImagesNotTaken": "Ten serwer Hermes nie odczytuje obrazów. Usuń je, aby wysłać wiadomość.",
+  "fileRefusalModelReadsNoImages": "Ten model nie odczytuje obrazów. Usuń obraz lub wybierz model, który je odczytuje.",
   "fileRefusalPdfNotTaken": "Ten serwer Hermes nie odczytuje plików PDF. Załącz zamiast tego plik tekstowy lub DOCX.",
   "fileRefusalTooManyImages": "{count, plural, one{Możesz załączyć 1 obraz.} few{Możesz załączyć maksymalnie {count} obrazy.} many{Możesz załączyć maksymalnie {count} obrazów.} other{Możesz załączyć maksymalnie {count} obrazu.}}",
   "@fileRefusalTooManyImages": {
@@ -10300,6 +10301,7 @@
     }
   },
   "fileRefusalTooMuchText": "Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.",
+  "fileRefusalTooMuchChatPdfText": "Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz.",
   "fileRefusalAttachedElsewhere": "Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.",
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
   "labsTitle": "Laboratorium",
