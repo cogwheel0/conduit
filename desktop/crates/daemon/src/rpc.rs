@@ -259,6 +259,7 @@ impl RpcClient {
             delayed: vec![],
             subscription: None,
             catching_up: None,
+            gap_before_subscription: false,
             next_id: 1,
             state: None,
         };
@@ -451,6 +452,9 @@ struct Connection {
     subscription: Option<Value>,
     /// The subscription sent again for the last gap.
     catching_up: Option<u64>,
+    /// A gap came with no subscription to send again: the next one sent
+    /// catches up.
+    gap_before_subscription: bool,
     next_id: u64,
     state: Option<ConnectionState>,
 }
@@ -749,6 +753,7 @@ impl Connection {
         }
         self.set_state(ConnectionState::Connected(handshake));
         let mut last_seq = 0i64;
+        self.gap_before_subscription = false;
         for v in early {
             if let Some(reply) = self.on_message(v, &mut inflight, &mut last_seq, &mut None)
                 && bounded(self.config.ping_timeout, sink.send(reply))
@@ -798,6 +803,9 @@ impl Connection {
                             return self.lost(inflight, "closed while subscribing".into());
                         }
                         inflight.insert(id, Inflight::Subscribe);
+                        if std::mem::take(&mut self.gap_before_subscription) {
+                            self.catching_up = Some(id);
+                        }
                     }
                     Some(Cmd::Retry) => {}
                     Some(Cmd::Shutdown) | None => {
@@ -990,7 +998,11 @@ impl Connection {
                         }
                         *last_seq = envelope.seq;
                         let _ = self.events.send(ClientEvent::Event(envelope));
-                        if lost && let Some(sub) = self.subscription.clone() {
+                        if lost {
+                            let Some(sub) = self.subscription.clone() else {
+                                self.gap_before_subscription = true;
+                                return None;
+                            };
                             let id = self.id();
                             inflight.insert(id, Inflight::Subscribe);
                             self.catching_up = Some(id);
@@ -1138,6 +1150,7 @@ mod tests {
             delayed: Vec::new(),
             subscription: None,
             catching_up: None,
+            gap_before_subscription: false,
             next_id: 0,
             state: None,
         }

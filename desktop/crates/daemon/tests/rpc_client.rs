@@ -564,6 +564,42 @@ async fn a_gap_before_the_handshake_is_caught_up_too() {
     client.shutdown();
 }
 
+/// Until a window subscribes the daemon sends it every session-wide event,
+/// questions included: a gap among those is caught up by the subscription
+/// that follows.
+#[tokio::test]
+async fn a_gap_before_the_first_subscription_is_caught_up_by_it() {
+    let event = |seq: u64| {
+        json!({"jsonrpc":"2.0","method":"event","params":{
+            "event": "auth.changed", "seq": seq, "payload": {}
+        }})
+    };
+    let standard = standard(|_, _| Reply::Result(json!({})));
+    let handler: Arc<Handler> = Arc::new(move |conn, req| match standard(conn, req) {
+        Reply::Result(r) if req["method"] == "system.handshake" => {
+            Reply::After(vec![event(1), event(3)], r)
+        }
+        other => other,
+    });
+    let fake = FakeDaemon::start("conduit.v1", handler).await;
+    let (client, mut rx) = RpcClient::start(fast_config(), &tokio::runtime::Handle::current());
+    client.set_endpoint(Some(fake.port));
+    let mut subscribed = false;
+    loop {
+        match next_event(&mut rx).await.expect("never caught up") {
+            ClientEvent::Gap { .. } => {
+                client.subscribe(&["auth.changed"], &[]);
+                subscribed = true;
+            }
+            ClientEvent::CaughtUp => break,
+            _ => {}
+        }
+    }
+    assert!(subscribed);
+    assert_eq!(fake.requests("events.subscribe").len(), 1);
+    client.shutdown();
+}
+
 #[tokio::test]
 async fn events_arrive_and_gaps_are_reported() {
     let fake = FakeDaemon::start("conduit.v1", standard(|_, _| Reply::Result(json!({})))).await;
@@ -571,6 +607,8 @@ async fn events_arrive_and_gaps_are_reported() {
     client.subscribe(&["shell.openUrl"], &[]);
     client.set_endpoint(Some(fake.port));
     wait_state(&mut rx, connected).await;
+    // Commands go in order: once this is answered, the subscription has gone.
+    client.call_value("chats.list", Value::Null).await.unwrap();
     let event = |seq: u64| {
         json!({"jsonrpc": "2.0", "method": "event", "params": {
             "event": "shell.openUrl", "seq": seq, "payload": {"url": "https://example.org"}
