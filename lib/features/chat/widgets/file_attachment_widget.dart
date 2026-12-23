@@ -40,6 +40,8 @@ const double _fileAttachmentPreviewWidth =
 const double _fileAttachmentPreviewHeight =
     _fileAttachmentPreviewWidth / _fileAttachmentPreviewAspectRatio;
 
+const double _fileAttachmentFailureMaxHeight = 120;
+
 class FileAttachmentWidget extends ConsumerWidget {
   const FileAttachmentWidget({super.key});
 
@@ -156,10 +158,19 @@ class _FileAttachmentCard extends ConsumerWidget {
           ],
           if (fileState.status == FileUploadStatus.failed) ...[
             const SizedBox(height: Spacing.xs),
-            Text(
-              failedFileText(AppLocalizations.of(context)!, fileState),
-              style: AppTypography.labelSmallStyle.copyWith(
-                color: context.conduitTheme.error,
+            // The message box grows upward: past this height the text scrolls,
+            // so that Remove above it stays on screen.
+            ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxHeight: _fileAttachmentFailureMaxHeight,
+              ),
+              child: SingleChildScrollView(
+                child: Text(
+                  failedFileText(AppLocalizations.of(context)!, fileState),
+                  style: AppTypography.labelSmallStyle.copyWith(
+                    color: context.conduitTheme.error,
+                  ),
+                ),
               ),
             ),
           ],

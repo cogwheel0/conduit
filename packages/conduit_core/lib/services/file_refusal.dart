@@ -50,7 +50,8 @@ enum FileRefusalReason {
   /// They hold more text than a message takes.
   tooMuchText,
 
-  /// The PDFs of the chat's earlier messages hold more text than goes along.
+  /// The chat's earlier messages have more PDFs, or more text in them, than
+  /// goes along.
   tooMuchChatPdfText,
 
   /// Files Hermes was not given here: on another server, or attached for

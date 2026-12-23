@@ -1029,9 +1029,9 @@ abstract base class CoreStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files hold more text than one message takes.
   String get fileRefusalTooMuchText;
 
-  /// This chat holds too much PDF text. Start a new chat, or attach the PDFs you still need again.
+  /// This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need.
   ///
-  /// Shown as an answer's error. The PDFs of the chat's earlier messages hold more text than can be sent again with each new message. Attaching the needed ones again to the next message, or a new chat, helps.
+  /// Shown as an answer's error. The chat's earlier messages have more PDFs, or PDFs with more text, than can be sent again with each new message. Only a new chat helps.
   String get fileRefusalTooMuchChatPdfText;
 
   /// Hermes can't use these files. Remove them, then attach them again from this device.
@@ -1649,7 +1649,7 @@ final class _CoreStringsEn extends CoreStrings {
   String get fileRefusalTooMuchText => 'These files hold too much text. Remove one or attach shorter ones.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'This chat holds too much PDF text. Start a new chat, or attach the PDFs you still need again.';
+  String get fileRefusalTooMuchChatPdfText => 'This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes can\'t use these files. Remove them, then attach them again from this device.';
@@ -2262,7 +2262,7 @@ final class _CoreStringsCs extends CoreStrings {
   String get fileRefusalTooMuchText => 'Tyto soubory obsahují příliš mnoho textu. Odeberte některý nebo přiložte kratší.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'Tento chat obsahuje příliš mnoho textu z PDF. Začněte nový chat nebo znovu přiložte PDF, která ještě potřebujete.';
+  String get fileRefusalTooMuchChatPdfText => 'Tento chat obsahuje příliš mnoho PDF nebo příliš dlouhá PDF. Začněte nový chat a přiložte ta, která ještě potřebujete.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení.';
@@ -2875,7 +2875,7 @@ final class _CoreStringsDe extends CoreStrings {
   String get fileRefusalTooMuchText => 'Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'Dieser Chat enthält zu viel PDF-Text. Beginne einen neuen Chat oder hänge die PDFs, die du noch brauchst, noch einmal an.';
+  String get fileRefusalTooMuchChatPdfText => 'Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.';
@@ -3488,7 +3488,7 @@ final class _CoreStringsEs extends CoreStrings {
   String get fileRefusalTooMuchText => 'Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'Esta conversación tiene demasiado texto de PDF. Inicia una nueva o vuelve a adjuntar los PDF que aún necesites.';
+  String get fileRefusalTooMuchChatPdfText => 'Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.';
@@ -4101,7 +4101,7 @@ final class _CoreStringsFr extends CoreStrings {
   String get fileRefusalTooMuchText => 'Ces fichiers contiennent trop de texte. Retirez-en un ou joignez-en de plus courts.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'Ce chat contient trop de texte issu de PDF. Commencez un nouveau chat ou joignez à nouveau les PDF dont vous avez encore besoin.';
+  String get fileRefusalTooMuchChatPdfText => 'Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.';
@@ -4714,7 +4714,7 @@ final class _CoreStringsIt extends CoreStrings {
   String get fileRefusalTooMuchText => 'Questi file contengono troppo testo. Rimuovine uno o allegane di più brevi.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'Questa chat contiene troppo testo dei PDF. Inizia una nuova chat o allega di nuovo i PDF che ti servono ancora.';
+  String get fileRefusalTooMuchChatPdfText => 'Questa chat contiene troppi PDF o PDF troppo lunghi. Inizia una nuova chat e allega quelli che ti servono ancora.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo.';
@@ -5327,7 +5327,7 @@ final class _CoreStringsJa extends CoreStrings {
   String get fileRefusalTooMuchText => 'ファイルのテキストが多すぎます。1 件削除するか、より短いファイルを添付してください。';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'このチャットには PDF のテキストが多すぎます。新しいチャットを始めるか、まだ必要な PDF をもう一度添付してください。';
+  String get fileRefusalTooMuchChatPdfText => 'このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。';
@@ -5940,7 +5940,7 @@ final class _CoreStringsKo extends CoreStrings {
   String get fileRefusalTooMuchText => '파일에 텍스트가 너무 많습니다. 하나를 제거하거나 더 짧은 파일을 첨부하세요.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => '이 채팅에 PDF 텍스트가 너무 많습니다. 새 채팅을 시작하거나 아직 필요한 PDF를 다시 첨부하세요.';
+  String get fileRefusalTooMuchChatPdfText => '이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요.';
@@ -6553,7 +6553,7 @@ final class _CoreStringsNl extends CoreStrings {
   String get fileRefusalTooMuchText => 'Deze bestanden bevatten te veel tekst. Verwijder er een of voeg kortere toe.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'Deze chat bevat te veel tekst uit pdf\'s. Begin een nieuwe chat of voeg de pdf\'s die je nog nodig hebt opnieuw toe.';
+  String get fileRefusalTooMuchChatPdfText => 'Deze chat bevat te veel of te lange pdf\'s. Begin een nieuwe chat en voeg de pdf\'s toe die je nog nodig hebt.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat.';
@@ -7166,7 +7166,7 @@ final class _CoreStringsPl extends CoreStrings {
   String get fileRefusalTooMuchText => 'Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'Ten czat zawiera za dużo tekstu z plików PDF. Rozpocznij nowy czat lub załącz ponownie pliki PDF, których nadal potrzebujesz.';
+  String get fileRefusalTooMuchChatPdfText => 'Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.';
@@ -7779,7 +7779,7 @@ final class _CoreStringsRu extends CoreStrings {
   String get fileRefusalTooMuchText => 'В этих файлах слишком много текста. Удалите один из них или приложите файлы покороче.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'В этом чате слишком много текста из PDF. Начните новый чат или приложите ещё раз те PDF, которые вам всё ещё нужны.';
+  String get fileRefusalTooMuchChatPdfText => 'В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства.';
@@ -8392,7 +8392,7 @@ final class _CoreStringsSk extends CoreStrings {
   String get fileRefusalTooMuchText => 'Tieto súbory obsahujú príliš veľa textu. Odstráňte niektorý alebo priložte kratšie.';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => 'Tento chat obsahuje príliš veľa textu z PDF. Začnite nový chat alebo znova priložte PDF, ktoré ešte potrebujete.';
+  String get fileRefusalTooMuchChatPdfText => 'Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete.';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia.';
@@ -9005,7 +9005,7 @@ final class _CoreStringsZh extends CoreStrings {
   String get fileRefusalTooMuchText => '这些文件的文本过多。请移除一个，或附加更短的文件。';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => '此对话中的 PDF 文本过多。请开始新对话，或重新附加仍需要的 PDF。';
+  String get fileRefusalTooMuchChatPdfText => '此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。';
@@ -9618,7 +9618,7 @@ final class _CoreStringsZhHant extends CoreStrings {
   String get fileRefusalTooMuchText => '這些檔案的文字過多。請移除一個，或附加較短的檔案。';
 
   @override
-  String get fileRefusalTooMuchChatPdfText => '此對話中的 PDF 文字過多。請開始新對話，或重新附加仍需要的 PDF。';
+  String get fileRefusalTooMuchChatPdfText => '此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。';
 
   @override
   String get fileRefusalAttachedElsewhere => 'Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。';

@@ -12700,9 +12700,9 @@
   "@fileRefusalTooMuchText": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files hold more text than one message takes."
   },
-  "fileRefusalTooMuchChatPdfText": "This chat holds too much PDF text. Start a new chat, or attach the PDFs you still need again.",
+  "fileRefusalTooMuchChatPdfText": "This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need.",
   "@fileRefusalTooMuchChatPdfText": {
-    "description": "Shown as an answer's error. The PDFs of the chat's earlier messages hold more text than can be sent again with each new message. Attaching the needed ones again to the next message, or a new chat, helps."
+    "description": "Shown as an answer's error. The chat's earlier messages have more PDFs, or PDFs with more text, than can be sent again with each new message. Only a new chat helps."
   },
   "fileRefusalAttachedElsewhere": "Hermes can't use these files. Remove them, then attach them again from this device.",
   "@fileRefusalAttachedElsewhere": {

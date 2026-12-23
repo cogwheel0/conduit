@@ -614,7 +614,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Soubor %1$@ nelze přečíst jako text. Uložte ho v kódování UTF-8 a přiložte ho znovu."),
         "fileRefusalFileLocked": .format("Soubor %1$@ je chráněn heslem. Odstraňte heslo a přiložte ho znovu."),
         "fileRefusalTooMuchText": .text("Tyto soubory obsahují příliš mnoho textu. Odeberte některý nebo přiložte kratší."),
-        "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje příliš mnoho textu z PDF. Začněte nový chat nebo znovu přiložte PDF, která ještě potřebujete."),
+        "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje příliš mnoho PDF nebo příliš dlouhá PDF. Začněte nový chat a přiložte ta, která ještě potřebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tyto soubory nemůže použít. Odeberte je a přiložte je znovu z tohoto zařízení."),
         "fileRefusalNotRegenerated": .text("Soubory nelze znovu odeslat pomocí Znovu vygenerovat. Odešlete zprávu znovu i s přiloženými soubory."),
       ])
@@ -1221,7 +1221,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ kann nicht als Text gelesen werden. Speichere die Datei als UTF-8 und hänge sie noch einmal an."),
         "fileRefusalFileLocked": .format("%1$@ ist passwortgeschützt. Entferne das Passwort und hänge die Datei noch einmal an."),
         "fileRefusalTooMuchText": .text("Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an."),
-        "fileRefusalTooMuchChatPdfText": .text("Dieser Chat enthält zu viel PDF-Text. Beginne einen neuen Chat oder hänge die PDFs, die du noch brauchst, noch einmal an."),
+        "fileRefusalTooMuchChatPdfText": .text("Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst."),
         "fileRefusalAttachedElsewhere": .text("Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an."),
         "fileRefusalNotRegenerated": .text("Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut."),
       ])
@@ -1828,7 +1828,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ no se puede leer como texto. Guárdalo en UTF-8 y vuelve a adjuntarlo."),
         "fileRefusalFileLocked": .format("%1$@ está protegido con contraseña. Quita la contraseña y vuelve a adjuntarlo."),
         "fileRefusalTooMuchText": .text("Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos."),
-        "fileRefusalTooMuchChatPdfText": .text("Esta conversación tiene demasiado texto de PDF. Inicia una nueva o vuelve a adjuntar los PDF que aún necesites."),
+        "fileRefusalTooMuchChatPdfText": .text("Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites."),
         "fileRefusalAttachedElsewhere": .text("Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo."),
         "fileRefusalNotRegenerated": .text("Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos."),
       ])
@@ -2435,7 +2435,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Impossible de lire %1$@ comme du texte. Enregistrez-le en UTF-8, puis joignez-le à nouveau."),
         "fileRefusalFileLocked": .format("%1$@ est protégé par un mot de passe. Retirez le mot de passe, puis joignez-le à nouveau."),
         "fileRefusalTooMuchText": .text("Ces fichiers contiennent trop de texte. Retirez-en un ou joignez-en de plus courts."),
-        "fileRefusalTooMuchChatPdfText": .text("Ce chat contient trop de texte issu de PDF. Commencez un nouveau chat ou joignez à nouveau les PDF dont vous avez encore besoin."),
+        "fileRefusalTooMuchChatPdfText": .text("Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin."),
         "fileRefusalAttachedElsewhere": .text("Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil."),
         "fileRefusalNotRegenerated": .text("Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints."),
       ])
@@ -3042,7 +3042,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Impossibile leggere %1$@ come testo. Salvalo in UTF-8, poi allegalo di nuovo."),
         "fileRefusalFileLocked": .format("%1$@ è protetto da password. Rimuovi la password, poi allegalo di nuovo."),
         "fileRefusalTooMuchText": .text("Questi file contengono troppo testo. Rimuovine uno o allegane di più brevi."),
-        "fileRefusalTooMuchChatPdfText": .text("Questa chat contiene troppo testo dei PDF. Inizia una nuova chat o allega di nuovo i PDF che ti servono ancora."),
+        "fileRefusalTooMuchChatPdfText": .text("Questa chat contiene troppi PDF o PDF troppo lunghi. Inizia una nuova chat e allega quelli che ti servono ancora."),
         "fileRefusalAttachedElsewhere": .text("Hermes non può usare questi file. Rimuovili, poi allegali di nuovo da questo dispositivo."),
         "fileRefusalNotRegenerated": .text("Rigenera non può inviare di nuovo i file. Invia di nuovo il messaggio con i file allegati."),
       ])
@@ -3649,7 +3649,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ をテキストとして読み取れません。UTF-8 で保存してから、もう一度添付してください。"),
         "fileRefusalFileLocked": .format("%1$@ はパスワードで保護されています。パスワードを解除してから、もう一度添付してください。"),
         "fileRefusalTooMuchText": .text("ファイルのテキストが多すぎます。1 件削除するか、より短いファイルを添付してください。"),
-        "fileRefusalTooMuchChatPdfText": .text("このチャットには PDF のテキストが多すぎます。新しいチャットを始めるか、まだ必要な PDF をもう一度添付してください。"),
+        "fileRefusalTooMuchChatPdfText": .text("このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。"),
         "fileRefusalAttachedElsewhere": .text("Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。"),
         "fileRefusalNotRegenerated": .text("「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。"),
       ])
@@ -4256,7 +4256,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ 파일을 텍스트로 읽을 수 없습니다. UTF-8로 저장한 후 다시 첨부하세요."),
         "fileRefusalFileLocked": .format("%1$@ 파일은 암호로 보호되어 있습니다. 암호를 해제한 후 다시 첨부하세요."),
         "fileRefusalTooMuchText": .text("파일에 텍스트가 너무 많습니다. 하나를 제거하거나 더 짧은 파일을 첨부하세요."),
-        "fileRefusalTooMuchChatPdfText": .text("이 채팅에 PDF 텍스트가 너무 많습니다. 새 채팅을 시작하거나 아직 필요한 PDF를 다시 첨부하세요."),
+        "fileRefusalTooMuchChatPdfText": .text("이 채팅에 PDF가 너무 많거나 너무 깁니다. 새 채팅을 시작하고 아직 필요한 PDF를 첨부하세요."),
         "fileRefusalAttachedElsewhere": .text("Hermes에서 이 파일을 사용할 수 없습니다. 제거한 후 이 기기에서 다시 첨부하세요."),
         "fileRefusalNotRegenerated": .text("재생성으로는 파일을 다시 보낼 수 없습니다. 파일을 첨부하여 메시지를 다시 보내세요."),
       ])
@@ -4863,7 +4863,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ kan niet als tekst worden gelezen. Sla het op als UTF-8 en voeg het opnieuw toe."),
         "fileRefusalFileLocked": .format("%1$@ is beveiligd met een wachtwoord. Verwijder het wachtwoord en voeg het bestand opnieuw toe."),
         "fileRefusalTooMuchText": .text("Deze bestanden bevatten te veel tekst. Verwijder er een of voeg kortere toe."),
-        "fileRefusalTooMuchChatPdfText": .text("Deze chat bevat te veel tekst uit pdf's. Begin een nieuwe chat of voeg de pdf's die je nog nodig hebt opnieuw toe."),
+        "fileRefusalTooMuchChatPdfText": .text("Deze chat bevat te veel of te lange pdf's. Begin een nieuwe chat en voeg de pdf's toe die je nog nodig hebt."),
         "fileRefusalAttachedElsewhere": .text("Hermes kan deze bestanden niet gebruiken. Verwijder ze en voeg ze opnieuw toe vanaf dit apparaat."),
         "fileRefusalNotRegenerated": .text("Met Opnieuw genereren kunnen bestanden niet opnieuw worden verstuurd. Verstuur je bericht opnieuw met de bestanden erbij."),
       ])
@@ -5470,7 +5470,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Nie można odczytać pliku %1$@ jako tekstu. Zapisz go w kodowaniu UTF-8, a następnie załącz ponownie."),
         "fileRefusalFileLocked": .format("Plik %1$@ jest chroniony hasłem. Usuń hasło, a następnie załącz go ponownie."),
         "fileRefusalTooMuchText": .text("Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze."),
-        "fileRefusalTooMuchChatPdfText": .text("Ten czat zawiera za dużo tekstu z plików PDF. Rozpocznij nowy czat lub załącz ponownie pliki PDF, których nadal potrzebujesz."),
+        "fileRefusalTooMuchChatPdfText": .text("Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz."),
         "fileRefusalAttachedElsewhere": .text("Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia."),
         "fileRefusalNotRegenerated": .text("Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami."),
       ])
@@ -6077,7 +6077,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Не удаётся прочитать файл %1$@ как текст. Сохраните его в UTF-8 и приложите ещё раз."),
         "fileRefusalFileLocked": .format("Файл %1$@ защищён паролем. Снимите пароль и приложите файл ещё раз."),
         "fileRefusalTooMuchText": .text("В этих файлах слишком много текста. Удалите один из них или приложите файлы покороче."),
-        "fileRefusalTooMuchChatPdfText": .text("В этом чате слишком много текста из PDF. Начните новый чат или приложите ещё раз те PDF, которые вам всё ещё нужны."),
+        "fileRefusalTooMuchChatPdfText": .text("В этом чате слишком много PDF или они слишком длинные. Начните новый чат и приложите те, которые вам всё ещё нужны."),
         "fileRefusalAttachedElsewhere": .text("Hermes не может использовать эти файлы. Удалите их и приложите ещё раз с этого устройства."),
         "fileRefusalNotRegenerated": .text("Команда «Регенерировать» не отправляет файлы повторно. Отправьте сообщение ещё раз, приложив файлы."),
       ])
@@ -6684,7 +6684,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("Súbor %1$@ sa nedá prečítať ako text. Uložte ho v kódovaní UTF-8 a priložte ho znova."),
         "fileRefusalFileLocked": .format("Súbor %1$@ je chránený heslom. Odstráňte heslo a priložte ho znova."),
         "fileRefusalTooMuchText": .text("Tieto súbory obsahujú príliš veľa textu. Odstráňte niektorý alebo priložte kratšie."),
-        "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje príliš veľa textu z PDF. Začnite nový chat alebo znova priložte PDF, ktoré ešte potrebujete."),
+        "fileRefusalTooMuchChatPdfText": .text("Tento chat obsahuje príliš veľa PDF alebo príliš dlhé PDF. Začnite nový chat a priložte tie, ktoré ešte potrebujete."),
         "fileRefusalAttachedElsewhere": .text("Hermes tieto súbory nemôže použiť. Odstráňte ich a priložte ich znova z tohto zariadenia."),
         "fileRefusalNotRegenerated": .text("Súbory sa nedajú znova odoslať cez Znova vygenerovať. Odošlite správu znova aj s priloženými súbormi."),
       ])
@@ -7291,7 +7291,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("无法将 %1$@ 作为文本读取。请将其保存为 UTF-8，然后重新附加。"),
         "fileRefusalFileLocked": .format("%1$@ 受密码保护。请移除密码后重新附加。"),
         "fileRefusalTooMuchText": .text("这些文件的文本过多。请移除一个，或附加更短的文件。"),
-        "fileRefusalTooMuchChatPdfText": .text("此对话中的 PDF 文本过多。请开始新对话，或重新附加仍需要的 PDF。"),
+        "fileRefusalTooMuchChatPdfText": .text("此对话中的 PDF 过多或过长。请开始新对话，并附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 无法使用这些文件。请将其移除，然后从此设备重新附加。"),
         "fileRefusalNotRegenerated": .text("“重新生成”无法再次发送文件。请附上文件重新发送消息。"),
       ])
@@ -7898,7 +7898,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("無法將 %1$@ 當作文字讀取。請將其儲存為 UTF-8，然後重新附加。"),
         "fileRefusalFileLocked": .format("%1$@ 受密碼保護。請移除密碼後重新附加。"),
         "fileRefusalTooMuchText": .text("這些檔案的文字過多。請移除一個，或附加較短的檔案。"),
-        "fileRefusalTooMuchChatPdfText": .text("此對話中的 PDF 文字過多。請開始新對話，或重新附加仍需要的 PDF。"),
+        "fileRefusalTooMuchChatPdfText": .text("此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。"),
         "fileRefusalAttachedElsewhere": .text("Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。"),
         "fileRefusalNotRegenerated": .text("「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。"),
       ])
@@ -8505,7 +8505,7 @@ extension ConduitStrings {
         "fileRefusalNotUtf8": .format("%1$@ can't be read as text. Save it as UTF-8, then attach it again."),
         "fileRefusalFileLocked": .format("%1$@ is password protected. Remove the password, then attach it again."),
         "fileRefusalTooMuchText": .text("These files hold too much text. Remove one or attach shorter ones."),
-        "fileRefusalTooMuchChatPdfText": .text("This chat holds too much PDF text. Start a new chat, or attach the PDFs you still need again."),
+        "fileRefusalTooMuchChatPdfText": .text("This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need."),
         "fileRefusalAttachedElsewhere": .text("Hermes can't use these files. Remove them, then attach them again from this device."),
         "fileRefusalNotRegenerated": .text("Files can't be sent again with Regenerate. Send your message again with the files attached."),
       ])
@@ -12192,9 +12192,9 @@ extension ConduitStrings {
   /// Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files hold more text than one message takes.
   public var fileRefusalTooMuchText: String { self.table.text("fileRefusalTooMuchText") }
 
-  /// This chat holds too much PDF text. Start a new chat, or attach the PDFs you still need again.
+  /// This chat holds too many or too long PDFs. Start a new chat and attach the ones you still need.
   ///
-  /// Shown as an answer's error. The PDFs of the chat's earlier messages hold more text than can be sent again with each new message. Attaching the needed ones again to the next message, or a new chat, helps.
+  /// Shown as an answer's error. The chat's earlier messages have more PDFs, or PDFs with more text, than can be sent again with each new message. Only a new chat helps.
   public var fileRefusalTooMuchChatPdfText: String { self.table.text("fileRefusalTooMuchChatPdfText") }
 
   /// Hermes can't use these files. Remove them, then attach them again from this device.

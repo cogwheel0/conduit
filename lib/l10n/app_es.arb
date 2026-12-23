@@ -5522,7 +5522,7 @@
   "fileRefusalNotUtf8": "{name} no se puede leer como texto. Guárdalo en UTF-8 y vuelve a adjuntarlo.",
   "fileRefusalFileLocked": "{name} está protegido con contraseña. Quita la contraseña y vuelve a adjuntarlo.",
   "fileRefusalTooMuchText": "Estos archivos tienen demasiado texto. Quita uno o adjunta otros más cortos.",
-  "fileRefusalTooMuchChatPdfText": "Esta conversación tiene demasiado texto de PDF. Inicia una nueva o vuelve a adjuntar los PDF que aún necesites.",
+  "fileRefusalTooMuchChatPdfText": "Esta conversación tiene demasiados PDF o son demasiado largos. Inicia una nueva y adjunta los que aún necesites.",
   "fileRefusalAttachedElsewhere": "Hermes no puede usar estos archivos. Quítalos y vuelve a adjuntarlos desde este dispositivo.",
   "fileRefusalNotRegenerated": "Regenerar no puede volver a enviar archivos. Envía de nuevo tu mensaje con los archivos adjuntos.",
   "labsTitle": "Laboratorio",

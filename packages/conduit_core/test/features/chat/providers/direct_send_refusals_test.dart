@@ -1,23 +1,26 @@
+@TestOn('vm')
+library;
+
 import 'dart:io';
 
-import 'package:conduit/features/chat/services/file_attachment_service.dart';
-import 'package:conduit/platform/flutter_secure_key_value_store.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/file_refusal.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
 
 final class _NoConversation extends ActiveConversationNotifier {
   @override
@@ -98,7 +101,7 @@ ProviderContainer _container(List<FileUploadState> files, {ApiService? api}) {
   ]).single;
   final container = ProviderContainer(
     overrides: [
-      secureStorageProvider.overrideWithValue(FlutterSecureKeyValueStore()),
+      secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
       activeConversationProvider.overrideWith(_NoConversation.new),
       selectedModelProvider.overrideWithValue(model),
       reviewerModeProvider.overrideWithValue(false),
@@ -138,8 +141,6 @@ Matcher _refused(FileRefusal refusal) => throwsA(
 );
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
-
   test('a PDF too large by itself says so, also beside another', () async {
     final directory = await Directory.systemTemp.createTemp(
       'conduit_direct_refusals_',

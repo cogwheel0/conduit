@@ -5522,7 +5522,7 @@
   "fileRefusalNotUtf8": "{name} kann nicht als Text gelesen werden. Speichere die Datei als UTF-8 und hänge sie noch einmal an.",
   "fileRefusalFileLocked": "{name} ist passwortgeschützt. Entferne das Passwort und hänge die Datei noch einmal an.",
   "fileRefusalTooMuchText": "Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an.",
-  "fileRefusalTooMuchChatPdfText": "Dieser Chat enthält zu viel PDF-Text. Beginne einen neuen Chat oder hänge die PDFs, die du noch brauchst, noch einmal an.",
+  "fileRefusalTooMuchChatPdfText": "Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst.",
   "fileRefusalAttachedElsewhere": "Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.",
   "fileRefusalNotRegenerated": "Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.",
   "labsTitle": "Labor",

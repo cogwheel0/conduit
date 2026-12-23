@@ -7353,7 +7353,7 @@
   "fileRefusalNotUtf8": "{name} をテキストとして読み取れません。UTF-8 で保存してから、もう一度添付してください。",
   "fileRefusalFileLocked": "{name} はパスワードで保護されています。パスワードを解除してから、もう一度添付してください。",
   "fileRefusalTooMuchText": "ファイルのテキストが多すぎます。1 件削除するか、より短いファイルを添付してください。",
-  "fileRefusalTooMuchChatPdfText": "このチャットには PDF のテキストが多すぎます。新しいチャットを始めるか、まだ必要な PDF をもう一度添付してください。",
+  "fileRefusalTooMuchChatPdfText": "このチャットの PDF は数が多すぎるか、長すぎます。新しいチャットを始めて、まだ必要な PDF を添付してください。",
   "fileRefusalAttachedElsewhere": "Hermes はこれらのファイルを使用できません。削除してから、このデバイスでもう一度添付してください。",
   "fileRefusalNotRegenerated": "「再生成」ではファイルを再送信できません。ファイルを添付して、メッセージをもう一度送信してください。",
   "labsTitle": "ラボ",

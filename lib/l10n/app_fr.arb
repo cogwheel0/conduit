@@ -5522,7 +5522,7 @@
   "fileRefusalNotUtf8": "Impossible de lire {name} comme du texte. Enregistrez-le en UTF-8, puis joignez-le à nouveau.",
   "fileRefusalFileLocked": "{name} est protégé par un mot de passe. Retirez le mot de passe, puis joignez-le à nouveau.",
   "fileRefusalTooMuchText": "Ces fichiers contiennent trop de texte. Retirez-en un ou joignez-en de plus courts.",
-  "fileRefusalTooMuchChatPdfText": "Ce chat contient trop de texte issu de PDF. Commencez un nouveau chat ou joignez à nouveau les PDF dont vous avez encore besoin.",
+  "fileRefusalTooMuchChatPdfText": "Ce chat contient des PDF trop nombreux ou trop longs. Commencez un nouveau chat et joignez ceux dont vous avez encore besoin.",
   "fileRefusalAttachedElsewhere": "Hermes ne peut pas utiliser ces fichiers. Retirez-les, puis joignez-les à nouveau depuis cet appareil.",
   "fileRefusalNotRegenerated": "Régénérer ne peut pas renvoyer de fichiers. Envoyez à nouveau votre message avec les fichiers joints.",
   "labsTitle": "Labo",
