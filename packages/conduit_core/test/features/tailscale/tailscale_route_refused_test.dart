@@ -90,6 +90,26 @@ void main() {
     });
   }
 
+  // #1864: refused only because a saved-server list could not be read, by a
+  // server set to Automatic too: Tailscale is not what is wrong.
+  test('a request held back for an unread list says the list is why', () {
+    final router = TailscaleRouter()
+      ..setServerOverrides(const [], heldBack: true);
+    final decision = router.decide(
+      Uri.parse('https://notes.example.com/api'),
+      waited: true,
+    ) as TailscaleRefusedRoute;
+    final refusal = TailscaleRouteRefused(
+      decision.reason,
+      always: decision.always,
+    );
+    check(chatErrorContentForException(refusal)).equals(
+      "Conduit can't connect because it couldn't read your list of saved "
+      "servers: restart Conduit, or set this server's Tailscale routing to "
+      'Direct only.',
+    );
+  });
+
   // #1864: one call's requests can be under way together; a request that
   // goes out to one address is no answer about another's refusal.
   test('a refusal stands until a request to its own address goes out', () {

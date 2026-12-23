@@ -119,6 +119,7 @@ fn the_core_shared_error_wording_cases() {
                     Some("tailscaleAlwaysNoRoute"),
                     l10n.tailscale_always_no_route(),
                 ),
+                "savedServersUnread" => (Some("savedServersUnread"), l10n.saved_servers_unread()),
                 // Read back by its English sentence, so that is held here too.
                 // Only one that names no file and no number has a type.
                 "fileRefused" => [

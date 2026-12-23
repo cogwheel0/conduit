@@ -54,6 +54,8 @@ enum LibreChatSignInIssue {
   /// Not sent: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+  /// Not sent: a list of saved servers could not be read.
+  savedServersUnread,
 }
 
 /// Saves a signed-in session as an account and returns it.
@@ -306,6 +308,7 @@ class LibreChatSignInController extends ChangeNotifier {
     notConnected: LibreChatSignInIssue.tailscaleAlwaysNotConnected,
     notInBuild: LibreChatSignInIssue.tailscaleAlwaysNotInBuild,
     noRoute: LibreChatSignInIssue.tailscaleAlwaysNoRoute,
+    listUnread: LibreChatSignInIssue.savedServersUnread,
   );
 
   void _notify() {

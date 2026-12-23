@@ -29,6 +29,7 @@ String signInFailureMessage(
   SignInFailure.tailscaleAlwaysNotConnected => l10n.tailscaleAlwaysNotConnected,
   SignInFailure.tailscaleAlwaysNotInBuild => l10n.tailscaleAlwaysNotInBuild,
   SignInFailure.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
+  SignInFailure.savedServersUnread => l10n.savedServersUnread,
   SignInFailure.unreachable => l10n.unableToConnectServer,
   SignInFailure.timedOut => l10n.requestTimedOut,
   SignInFailure.failed => l10n.genericSignInFailed,

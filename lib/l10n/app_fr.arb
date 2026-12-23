@@ -5656,5 +5656,6 @@
   "tailscaleAlwaysNotConnected": "Ce serveur est configuré pour toujours utiliser Tailscale, et Tailscale n'est pas connecté.",
   "tailscaleAlwaysNotInBuild": "Ce serveur est configuré pour toujours utiliser Tailscale, qui n'est pas inclus dans cette version.",
   "tailscaleAlwaysNoRoute": "Ce serveur est configuré pour toujours utiliser Tailscale, mais Tailscale n'a aucune route vers son adresse.",
+  "savedServersUnread": "Conduit ne peut pas se connecter, car il n'a pas pu lire votre liste de serveurs enregistrés : redémarrez Conduit ou réglez le Routage Tailscale de ce serveur sur Direct uniquement.",
   "tailscaleAlwaysNote": "Conduit se connecte à ce serveur uniquement via Tailscale. Tant que Tailscale n'est pas connecté, il ne se connecte pas du tout."
 }

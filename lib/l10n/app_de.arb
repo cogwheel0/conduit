@@ -5656,5 +5656,6 @@
   "tailscaleAlwaysNotConnected": "Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden.",
   "tailscaleAlwaysNotInBuild": "Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.",
   "tailscaleAlwaysNoRoute": "Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.",
+  "savedServersUnread": "Conduit kann keine Verbindung herstellen, weil die Liste deiner gespeicherten Server nicht gelesen werden konnte: Starte Conduit neu oder stelle das Tailscale-Routing dieses Servers auf „Nur direkt“.",
   "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht."
 }

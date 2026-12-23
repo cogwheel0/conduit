@@ -7793,5 +7793,6 @@
   "tailscaleAlwaysNotConnected": "Tento server je nastavený tak, aby vždy používal Tailscale, a Tailscale nie je pripojený.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastavený tak, aby vždy používal Tailscale, ktorý však nie je súčasťou tejto zostavy.",
   "tailscaleAlwaysNoRoute": "Tento server je nastavený tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
+  "savedServersUnread": "Conduit sa nemôže pripojiť, pretože sa nepodarilo načítať zoznam uložených serverov: reštartujte Conduit alebo pri tomto serveri nastavte Smerovanie Tailscale na Len priamo.",
   "tailscaleAlwaysNote": "Conduit sa k tomuto serveru pripája iba cez Tailscale. Kým Tailscale nie je pripojený, nepripojí sa vôbec."
 }

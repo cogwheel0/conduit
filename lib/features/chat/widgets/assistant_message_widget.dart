@@ -1732,15 +1732,15 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? l10n.settingsUnread
         : info.showsFailed
         ? l10n.chatQueuedFailedMessage
-        : refused == TailscaleRefusalReason.notInBuild
-        ? l10n.tailscaleAlwaysNotInBuild
-        : refused == TailscaleRefusalReason.noRoute
-        ? l10n.tailscaleAlwaysNoRoute
-        : refused != null
-        ? l10n.tailscaleAlwaysNotConnected
-        : info.isOffline
-        ? l10n.chatQueuedOfflineMessage
-        : l10n.chatQueuedPendingMessage;
+        : switch (refused) {
+            TailscaleRefusalReason.notInBuild => l10n.tailscaleAlwaysNotInBuild,
+            TailscaleRefusalReason.noRoute => l10n.tailscaleAlwaysNoRoute,
+            TailscaleRefusalReason.savedServersUnread =>
+              l10n.savedServersUnread,
+            _? => l10n.tailscaleAlwaysNotConnected,
+            null when info.isOffline => l10n.chatQueuedOfflineMessage,
+            null => l10n.chatQueuedPendingMessage,
+          };
     final icon = info.showsFailed
         ? (Platform.isIOS
               ? CupertinoIcons.exclamationmark_triangle

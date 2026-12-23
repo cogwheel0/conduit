@@ -667,7 +667,8 @@ pub enum QueuedState {
     /// Its turn behind the replies before it.
     Pending,
     /// Waiting, offline or not, for its server, set to always use Tailscale
-    /// while Tailscale can't reach it.
+    /// while Tailscale can't reach it; or because the saved servers couldn't
+    /// be read.
     Always {
         offline: bool,
         reason: crate::views::words::AlwaysReason,
