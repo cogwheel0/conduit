@@ -67,6 +67,9 @@ void _requireNotOnDevice(String conversationId) {
 /// it, while the account is in charge. A request that throws stores and shows
 /// nothing.
 ///
+/// A stored chat the server does not have yet is changed by [unsent] instead,
+/// when given, and nothing is requested.
+///
 /// Gives the server's answer and the id the chat went by.
 Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
   dynamic ref,
@@ -75,6 +78,7 @@ Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
   Future<void> Function(String rawId)? before,
   Future<void> Function(AppDatabase database, String rawId, T answer)? store,
   void Function(String rawId, T answer)? show,
+  Future<T> Function(AppDatabase database, String rawId)? unsent,
 }) async {
   _requireNotLibreChat(conversationId);
   _requireNotOnDevice(conversationId);
@@ -86,6 +90,16 @@ Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
         await account.send((_) async {});
         account.require();
         await before(rawId);
+      }
+      final database = account.database;
+      if (unsent != null &&
+          database != null &&
+          rawId.startsWith('local:') &&
+          await database.chatsDao.getChat(rawId) != null) {
+        account.require();
+        final answer = await unsent(database, rawId);
+        if (account.isCurrent) show?.call(rawId, answer);
+        return (id: rawId, answer: answer);
       }
       final answer = await account.send((api) async {
         try {
@@ -112,6 +126,41 @@ Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
     return _inLockOfChat(locks, account.database, rawId, change);
   });
 }
+
+/// Deletes [messageIds] of Open WebUI chat [conversationId], in order: on the
+/// server, or on this device alone while the server does not have the chat,
+/// with all that is [shown] as deleted.
+/// [onDeleted] is told each the server took. Gives the id the chat went by.
+Future<String> deleteOpenWebUiMessages(
+  dynamic ref,
+  String conversationId,
+  List<String> messageIds, {
+  required Set<String> shown,
+  required void Function(String messageId) onDeleted,
+}) async => (await changeOpenWebUiChatOnServer<String?>(
+  ref,
+  conversationId,
+  (api, rawId) async {
+    for (final id in messageIds) {
+      await api.deleteConversationMessage(rawId, id);
+      onDeleted(id);
+    }
+    return null;
+  },
+  // Its first question names such a chat, and may be gone.
+  unsent: (database, rawId) async {
+    await database.chatsDao.deleteUnsentMessages(
+      rawId,
+      messageIds,
+      shown: shown,
+    );
+    return (await database.chatsDao.getChat(rawId))?.title;
+  },
+  show: (rawId, title) {
+    if (title == null) return;
+    _readProvider(ref, conversationsProvider.notifier).showTitle(rawId, title);
+  },
+)).id;
 
 /// Runs [action] in the lock of the Open WebUI chat [rawId], with the id the
 /// chat has once its turn comes: its creation may have reached the server

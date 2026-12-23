@@ -990,6 +990,7 @@ Future<String?> _deleteStoredConversation(
     conversationId,
     (api, rawId) => api.deleteConversation(rawId),
     before: revoke,
+    unsent: (database, rawId) => database.chatsDao.deleteUnsentChat(rawId),
     store: (database, rawId, _) => database.chatsDao.hardDelete(rawId),
     show: (rawId, _) => _readProvider(ref, conversationsProvider.notifier)
         .removeConversation(

@@ -137,6 +137,10 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
+      await _db.syncMetaDao.noteCreateSent(
+        localId,
+        createChatContentHash(rows),
+      );
       Map<String, dynamic> resp;
       try {
         resp = await client.createChat(blob, folderId: chat.folderId);

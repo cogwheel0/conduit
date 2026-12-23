@@ -8,6 +8,8 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -160,14 +162,29 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   ref.read(conversationsProvider.notifier).recordActivity(updatedConversation);
 
   final api = ref.read(apiServiceProvider);
-  if (api == null || isTemporaryChat(updatedConversation.id)) {
+  // Stored here under an id the server does not know yet.
+  final unsent =
+      isTemporaryChat(updatedConversation.id) &&
+      chatStorageKindOf(updatedConversation) == ChatStorageKind.openWebUi;
+  if (!unsent && (api == null || isTemporaryChat(updatedConversation.id))) {
     return ChatMessageDeleteOutcome.deleted;
   }
   final deletedOnServer = <String>[];
+  var chatId = updatedConversation.id;
   try {
-    for (final id in orderedIds) {
-      await api.deleteConversationMessage(updatedConversation.id, id);
-      deletedOnServer.add(id);
+    if (unsent) {
+      chatId = await deleteOpenWebUiMessages(
+        ref,
+        chatId,
+        orderedIds,
+        shown: removedIds,
+        onDeleted: deletedOnServer.add,
+      );
+    } else {
+      for (final id in orderedIds) {
+        await api.deleteConversationMessage(chatId, id);
+        deletedOnServer.add(id);
+      }
     }
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -198,11 +215,18 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
               : message,
       ];
     }
-    final restoredConversation = deletedOnServer.isEmpty && stoppedIds.isEmpty
-        ? activeConversation
+    // The server may have made the chat meanwhile: it keeps its new id.
+    final open = ref.read(activeConversationProvider) as Conversation?;
+    final moved =
+        unsent &&
+        isActiveConversationInPlaceRemap(ref, activeConversation.id, open?.id);
+    final before = moved ? open! : activeConversation;
+    final restoredConversation =
+        deletedOnServer.isEmpty && stoppedIds.isEmpty && !moved
+        ? before
         : inheritNativeHermesConversationProvenance(
-            activeConversation,
-            activeConversation.copyWith(messages: restoredMessages),
+            before,
+            before.copyWith(messages: restoredMessages),
           );
     messagesNotifier.setMessages(restoredMessages);
     ref.read(activeConversationProvider.notifier).set(restoredConversation);
@@ -214,9 +238,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   // Deleted on the server. A view closed meanwhile (an account change closes
   // its chat's) is not touched: its providers are gone.
   if (isStillCurrent == null || isStillCurrent()) {
-    ref
-        .read(conversationsProvider.notifier)
-        .trustConversation(updatedConversation.id);
+    ref.read(conversationsProvider.notifier).trustConversation(chatId);
   }
   return ChatMessageDeleteOutcome.deleted;
 }
