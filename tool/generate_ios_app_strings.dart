@@ -1,8 +1,7 @@
 // Writes the texts the iPhone shows from its own Swift code (Shortcuts,
 // native sheets, the widget, CarPlay, the share extension) from the app's ARB
 // files: `Localizable.strings` in each language folder of ios/Runner, which
-// the widget and the share extension carry too, and the share extension's name
-// in its `InfoPlist.strings`.
+// the widget and the share extension carry too.
 //
 //   dart run tool/generate_ios_app_strings.dart           # write them
 //   dart run tool/generate_ios_app_strings.dart --check   # exit 1 when stale
@@ -154,23 +153,17 @@ const Map<String, String> iosAppStrings = {
   'share.fileFailed': 'shareImportFailed',
 };
 
-/// The share extension's name in the share sheet.
-const Map<String, String> shareExtensionName = {
-  'CFBundleDisplayName': 'askConduitAction',
-};
-
 const ArbTarget _ios = ArbTarget(
   tool: 'tool/generate_ios_app_strings.dart',
   name: "the iPhone's own code",
 );
 
-/// The files by path in their target's folder, each called [file], for [names]
-/// (Swift's key → ARB key) of [arbs] (ARB locale → the file's JSON).
+/// The files by path in ios/Runner, for [names] (Swift's key → ARB key) of
+/// [arbs] (ARB locale → the file's JSON).
 Map<String, String> generateIosAppStrings(
   Map<String, Map<String, Object?>> arbs,
-  Map<String, String> names, {
-  String file = 'Localizable.strings',
-}) {
+  Map<String, String> names,
+) {
   checkListedKeys(
     arbs,
     names.values.toList(),
@@ -184,7 +177,7 @@ Map<String, String> generateIosAppStrings(
   };
   return {
     for (final locale in orderedLocales(arbs.keys))
-      '${appleLocalization(locale)}.lproj/$file': _file(
+      '${appleLocalization(locale)}.lproj/Localizable.strings': _file(
         entries,
         arbs[locale]!,
         locale,
@@ -257,12 +250,6 @@ void main(List<String> args) {
         iosAppStrings,
       ).entries)
         'ios/Runner/$key': value,
-      for (final MapEntry(:key, :value) in generateIosAppStrings(
-        arbs,
-        shareExtensionName,
-        file: 'InfoPlist.strings',
-      ).entries)
-        'ios/ShareExtension/$key': value,
     };
   } on StringsException catch (error) {
     stderr.writeln('error: $error');
@@ -281,20 +268,15 @@ void main(List<String> args) {
   }
   // Only this tool makes these files there, so one for a language the ARB
   // files lack is left over.
-  for (final (target, name) in [
-    ('ios/Runner', 'Localizable.strings'),
-    ('ios/ShareExtension', 'InfoPlist.strings'),
-  ]) {
-    for (final folder in Directory(
-      '$root/$target',
-    ).listSync().whereType<Directory>()) {
-      final part = folder.uri.pathSegments.lastWhere((it) => it.isNotEmpty);
-      final path = '$target/$part/$name';
-      final file = File('$root/$path');
-      if (files.containsKey(path) || !file.existsSync()) continue;
-      stale.add(path);
-      if (!check) file.deleteSync();
-    }
+  for (final folder in Directory(
+    '$root/ios/Runner',
+  ).listSync().whereType<Directory>()) {
+    final part = folder.uri.pathSegments.lastWhere((it) => it.isNotEmpty);
+    final path = 'ios/Runner/$part/Localizable.strings';
+    final file = File('$root/$path');
+    if (files.containsKey(path) || !file.existsSync()) continue;
+    stale.add(path);
+    if (!check) file.deleteSync();
   }
   if (check) {
     if (stale.isEmpty) return;

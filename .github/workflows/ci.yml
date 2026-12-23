@@ -81,7 +81,7 @@ jobs:
             echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
             echo "daemon_platform=$(touches apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
             echo "web_safety=$(touches packages lib ':(exclude)lib/l10n' ios/Runner third_party .gitmodules pubspec.yaml pubspec.lock tool/check_package_boundaries.dart)"
-            echo "localization=$(touches lib/l10n ios/ConduitStrings 'ios/Runner/*.lproj/Localizable.strings' 'ios/ShareExtension/*.lproj/InfoPlist.strings' packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_ios_app_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
+            echo "localization=$(touches lib/l10n ios/ConduitStrings 'ios/Runner/*.lproj/Localizable.strings' packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_ios_app_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
             echo "server_plugins=$(touches server-plugins push assets/server_plugins)"
             echo "relay=$(touches relay push)"
             echo "swift=$(touches ios/ConduitPushCore push)"
@@ -673,7 +673,7 @@ jobs:
       - name: Fail if the iPhone's Localizable.strings drifted from the ARBs
         run: |
           dart tool/generate_ios_app_strings.dart --check || {
-            echo "::error::ios/Runner/*.lproj/Localizable.strings or ios/ShareExtension/*.lproj/InfoPlist.strings are stale, were edited by hand, or a listed key is missing: change the ARB files, run 'dart run tool/generate_ios_app_strings.dart' and commit what it writes."
+            echo "::error::ios/Runner/*.lproj/Localizable.strings is stale, was edited by hand, or a listed key is missing: change the ARB files, run 'dart run tool/generate_ios_app_strings.dart' and commit what it writes."
             exit 1
           }
       - name: Fail if the core's strings drifted from the ARBs
