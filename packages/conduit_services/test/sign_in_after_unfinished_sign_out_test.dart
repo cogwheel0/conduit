@@ -153,6 +153,31 @@ void main() {
       );
     },
   );
+
+  test('that cannot be finished is why another server with a cookie of its '
+      'own is not added', () async {
+    await leftOn(proxied: false);
+    keychain.refuses = true;
+    final before = await accounts.list();
+    await expectLater(
+      accounts.add(
+        AddAccount(
+          server: ServerDraft(
+            name: 'Other',
+            url: 'https://other.example',
+            customHeaders: const {'Cookie': '_gate=typed'},
+          ),
+          force: true,
+        ),
+      ),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.signInFailed)
+            .having((e) => e.args['reason'], 'reason', 'signOutUnfinished'),
+      ),
+    );
+    expect((await accounts.list()).activeAccountId, before.activeAccountId);
+  });
 }
 
 const _leftover = 'auth_token_server_v1:another';

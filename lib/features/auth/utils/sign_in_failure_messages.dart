@@ -31,5 +31,6 @@ String signInFailureMessage(
   SignInFailure.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
   SignInFailure.unreachable => l10n.unableToConnectServer,
   SignInFailure.timedOut => l10n.requestTimedOut,
+  SignInFailure.signOutUnfinished => l10n.earlierSignInNotCleared,
   SignInFailure.failed => l10n.genericSignInFailed,
 };

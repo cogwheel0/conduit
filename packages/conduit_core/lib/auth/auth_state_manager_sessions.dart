@@ -595,7 +595,8 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// When a sign-in proxy turns the request away it fails with
   /// [OpenWebUiWebSignInFailure.proxySignInRequired]. The host then signs in
   /// at the proxy of the address the refusal names, and begins again with
-  /// [atProxy], all the cookies that left for it: this sign-in goes through
+  /// [atProxy], that refusal and all the cookies left for it: the sign-in,
+  /// unless it was ended since (by a sign-out, say), goes through
   /// them, and the account keeps them only once it is signed in
   /// ([withFreshProxyCookies]). An account reached at another address by
   /// then goes on without them. The answer's `server` is the connection the
@@ -604,11 +605,15 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// An earlier sign-out unfinished on this device is finished first; when it
   /// can't be, a proxy's refusal is
   /// [OpenWebUiWebSignInFailure.signOutUnfinished].
+  ///
+  /// A host whose window may go before this answers says so in [wanted]: it
+  /// knows no callback to cancel yet. Then nothing is cleared or asked for.
   Future<({Uri approvalUrl, String callbackPrefix, ServerConfig server})>
   beginOpenWebUiWebSignIn({
     String? accountId,
     String? provider,
     OpenWebUiProxySignIn? atProxy,
+    bool Function()? wanted,
   }) async {
     final proxyPort = _ref.read(tailscaleControllerProvider.exists)
         ? _ref.read(tailscaleControllerProvider).status.proxyPort
@@ -624,7 +629,9 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // old window's late callback then reaches no newer request).
     OpenWebUiWebSignInRequest? made;
     OpenWebUiWebSignInRequest request() => made!;
-    bool owned() => identical(_webSignIns[this], made) && !request().ended;
+    bool stillWanted() => wanted?.call() ?? true;
+    bool owned() =>
+        identical(_webSignIns[this], made) && !request().ended && stillWanted();
     void stillOwned() {
       if (!owned()) {
         throw const OpenWebUiWebSignInException(
@@ -635,8 +642,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
 
     try {
       final storage = _ref.read(optimizedStorageServiceProvider);
+      final begunAs = atProxy?.refusal.turn ?? turn;
       bool current() =>
-          turn > (_webSignInsEndedUpTo[this] ?? 0) &&
+          stillWanted() &&
+          begunAs > (_webSignInsEndedUpTo[this] ?? 0) &&
           (_webSignIns[this]?.turn ?? 0) <= turn &&
           (_completingWebSignIns[this]?.turn ?? 0) <= turn;
       Future<ServerConfig> eligible() async {
@@ -696,7 +705,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       _completingWebSignIns[this]?.ended = true;
       _webSignIns[this] = request;
       request.server = config;
-      final through = atProxy != null && atProxy.server == config
+      final through = atProxy != null && atProxy.refusal.server == config
           ? withFreshProxyCookies(config, atProxy.cookies)
           : config;
       if (through != config) request.through = through;
@@ -731,7 +740,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
               ? const OpenWebUiWebSignInException(
                   OpenWebUiWebSignInFailure.signOutUnfinished,
                 )
-              : OpenWebUiWebSignInException.atProxy(config);
+              : OpenWebUiWebSignInException.atProxy(config, turn: begunAs);
         }
         final failure = _webSignInFailureFrom(error);
         if (failure == null) rethrow;

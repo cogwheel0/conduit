@@ -166,6 +166,67 @@ void main() {
       await harness.unmount(tester);
     });
   }
+
+  // Change fills the form from the account just signed out of, before what
+  // that sign-out left was cleared.
+  for (final clears in [true, false]) {
+    testWidgets('an earlier sign-out is ${clears ? 'finished' : 'not '
+        'finishable'} as Connect is pressed: the cookie the form remembers is '
+        'forgotten, and the new one is ${clears ? 'kept' : 'refused, and why '
+        'is said'}', (tester) async {
+      debugIsWebViewSupportedOverride = true;
+      addTearDown(() => debugIsWebViewSupportedOverride = null);
+      final proxy = _SignInProxy();
+      final previousOverrides = HttpOverrides.current;
+      HttpOverrides.global = proxy;
+      addTearDown(() => HttpOverrides.global = previousOverrides);
+      final harness = AdaptiveAuthHarness(
+        server: server.copyWith(
+          customHeaders: const {'Cookie': 'proxy_session=old'},
+        ),
+      );
+      addTearDown(harness.dispose);
+      harness.signOutUnfinished(clears: clears);
+      await tester.pumpWidget(
+        harness.build(initialLocation: Routes.serverConnection),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('server-url-field')),
+          matching: find.byType(EditableText),
+        ),
+        server.url,
+      );
+      await tester.pump();
+      final connect = find.byType(ConduitButton).last;
+      await tester.ensureVisible(connect);
+      await tester.tap(connect);
+      await settle(tester);
+      await tester.runAsync(() async {});
+      await settle(tester);
+
+      expect(proxy.asked.toSet(), {null});
+      expect(
+        tester
+            .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
+            .config!
+            .serverConfig
+            .customHeaders,
+        isEmpty,
+      );
+      await tester.tap(find.text('Sign in'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final l10n = lookupAppLocalizations(const Locale('en'));
+      expect(
+        find.text(l10n.earlierSignInNotCleared),
+        clears ? findsNothing : findsOneWidget,
+      );
+      expect(proxy.asked.contains('proxy_session=signed'), clears);
+      await harness.unmount(tester);
+    });
+  }
 }
 
 /// A sign-in proxy every request reaches: each path answers its sign-in

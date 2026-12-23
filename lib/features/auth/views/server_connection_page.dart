@@ -15,6 +15,7 @@ export '../services/server_address_service.dart';
 
 import '../../../platform/webview_cookie_helper.dart';
 
+import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_service.dart';
@@ -581,6 +582,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     ApiService? connectionApi;
     var checkHeaders = const <String, String>{};
     try {
+      await _finishEarlierSignOut();
+      if (!mounted) return;
       final container = ProviderScope.containerOf(context, listen: false);
       final url = await resolveServerAddressInput(
         _urlController.text.trim(),
@@ -789,6 +792,15 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     if (result == null || !result.success) {
       setState(() {
         _connectionError = AppLocalizations.of(context)!.proxyAuthFailed;
+      });
+      return;
+    }
+
+    if (!_editingRoutes &&
+        (result.cookies?.isNotEmpty ?? false) &&
+        ref.read(authStateManagerProvider.notifier).signOutUnfinished) {
+      setState(() {
+        _connectionError = AppLocalizations.of(context)!.earlierSignInNotCleared;
       });
       return;
     }

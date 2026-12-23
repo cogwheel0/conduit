@@ -4,7 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
-import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -64,8 +64,17 @@ void main() {
     check(because: 'still waiting after $bound', done).isTrue();
   }
 
-  test('a sign-in says within 15 seconds that an earlier sign-out is '
-      'unfinished while a delete of it holds storage, and so does the next', () {
+  for (final (what, signIn) in <(String, Future<Object?> Function(AuthStateManager))>[
+    ('through the server\'s page', (auth) => auth.beginOpenWebUiWebSignIn()),
+    ('with a password', (auth) => auth.login('a@example.test', 'invented-a')),
+    (
+      'to another server, chosen',
+      (auth) => auth.selectUnauthenticatedServerConfig(serverC),
+    ),
+  ]) {
+    test('$what: a sign-in says within 15 seconds that an earlier sign-out is '
+        'unfinished while a delete of it holds storage, and so does the '
+        'next', () {
     const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
     final server = FakeOpenWebUiSessions();
     final took = <Duration>[];
@@ -79,12 +88,10 @@ void main() {
       device.secure.stalledDeleteKey = 'auth_token_v2';
       for (var i = 0; i < 2; i++) {
         final began = clock.now();
-        await check(process.auth.beginOpenWebUiWebSignIn())
-            .throws<OpenWebUiWebSignInException>(
-              (e) => e
-                  .has((e) => e.failure, 'failure')
-                  .equals(OpenWebUiWebSignInFailure.signOutUnfinished),
-            );
+        final said = await signIn(process.auth)
+            .then<Object?>((_) => null, onError: (Object error) => error);
+        check(classifySignInFailure('$said'))
+            .equals(SignInFailure.signOutUnfinished);
         took.add(clock.now().difference(began));
       }
     });
@@ -93,6 +100,7 @@ void main() {
     );
     check(server.webSignIns).isEmpty();
   });
+  }
 
   test('a sign-in goes on in bounded time while the web view\'s clean-up for '
       'an earlier sign-out never answers, and nothing that comes of it later '

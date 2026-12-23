@@ -152,6 +152,14 @@ class WebViewCookieHelper {
       PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true ||
       (SignInStoreMark.owed ?? SignInStoreDebt.none) != SignInStoreDebt.none;
 
+  /// Whether an earlier sign-in's data is still owed a clear now, after every
+  /// clean-up asked for before. A sign-in page asks before it uses the store
+  /// itself: what it owes later is its own.
+  static Future<bool> owesEarlierClear() => _serializeDataOperation(() async {
+    await SignInStoreMark.read();
+    return requiresSuccessfulFullClear;
+  });
+
   /// Establishes a successful full-data boundary before a new auth WebView is
   /// created. Ordinary proxy navigation preserves cookies; only a prior failed
   /// or incomplete logout causes this method to purge them.

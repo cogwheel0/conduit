@@ -141,6 +141,10 @@ class _OpenWebUiWebSignInPageState
     if (_ownsStore) unawaited(_wipeStore());
   }
 
+  /// Whether the store owed an earlier sign-in's clean-up when this page came
+  /// to it, and still does; null before it asked.
+  bool? _earlierOwed;
+
   /// Marks the store on disk before a window of this sign-in, the proxy's
   /// included, puts anything in it, so an app that stops while one is open
   /// still purges it. Unmarked (false), nothing may load.
@@ -173,9 +177,18 @@ class _OpenWebUiWebSignInPageState
     });
     // A fresh store: the sign-in is always the user's own, now.
     if (!isWebViewSupported) return _fail(null);
+    final earlier = _earlierOwed ??=
+        await WebViewCookieHelper.owesEarlierClear();
     final cleared = await WebViewCookieHelper.ensurePendingLogoutDataCleared();
     if (!mounted || attempt != _attempt) return;
-    if (!cleared) return _fail(OpenWebUiWebSignInFailure.signOutUnfinished);
+    if (!cleared) {
+      return _fail(
+        earlier || _manager.signOutUnfinished
+            ? OpenWebUiWebSignInFailure.signOutUnfinished
+            : null,
+      );
+    }
+    _earlierOwed = false;
     final wiped = await _wipeStore();
     if (!mounted || attempt != _attempt) return;
     if (!wiped) return _fail(null);
@@ -186,6 +199,7 @@ class _OpenWebUiWebSignInPageState
       final started = await _manager.beginOpenWebUiWebSignIn(
         accountId: _server.id,
         atProxy: atProxy,
+        wanted: () => mounted && attempt == _attempt,
       );
       begun = started.callbackPrefix;
       void cancel() => _manager.cancelOpenWebUiWebSignIn(
@@ -234,7 +248,7 @@ class _OpenWebUiWebSignInPageState
       // Once for each start: turned away with fresh cookies too, the page
       // says so, and Retry opens the proxy again.
       if (error.server case final server? when atProxy == null) {
-        return _signInAtProxy(server, attempt);
+        return _signInAtProxy(server, error, attempt);
       }
       _fail(error.failure);
     } catch (error) {
@@ -254,7 +268,11 @@ class _OpenWebUiWebSignInPageState
   /// over this one, and goes on with what it leaves. Not awaited: a router
   /// refresh leaves a push's future unanswered, so the page answers through
   /// its config.
-  Future<void> _signInAtProxy(ServerConfig server, int attempt) async {
+  Future<void> _signInAtProxy(
+    ServerConfig server,
+    OpenWebUiWebSignInException refusal,
+    int attempt,
+  ) async {
     final marked = await _markWindow();
     if (!mounted || attempt != _attempt) return;
     if (!marked) return _fail(null);
@@ -270,7 +288,7 @@ class _OpenWebUiWebSignInPageState
             if (result == null || !result.success || cookies.isEmpty) {
               return _fail(OpenWebUiWebSignInFailure.proxySignInRequired);
             }
-            unawaited(_start(atProxy: (server: server, cookies: cookies)));
+            unawaited(_start(atProxy: OpenWebUiProxySignIn(refusal, cookies)));
           },
         ),
       ),

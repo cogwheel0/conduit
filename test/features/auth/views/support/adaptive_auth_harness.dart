@@ -5,6 +5,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/browser_auth_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -21,6 +22,7 @@ import 'package:conduit/features/auth/views/server_connection_page.dart';
 import 'package:conduit/features/direct_connections/views/direct_connection_editor_page.dart';
 import 'package:conduit_core/features/direct_connections/controllers/direct_connection_editor_draft.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit/features/direct_connections/services/apple_pcc_adapter.dart';
 import 'package:conduit/features/direct_connections/views/direct_connections_page.dart';
 import 'package:conduit/features/hermes/views/hermes_settings_page.dart';
@@ -207,6 +209,24 @@ class AdaptiveAuthHarness {
 
   late GoRouter router;
   bool _disposed = false;
+
+
+  /// An earlier sign-out is unfinished on the device, and the start could
+  /// not finish it; whether it [clears] when asked again.
+  void signOutUnfinished({required bool clears}) {
+    var asked = 0;
+    registerFallbackValue(() => true);
+    when(
+      () => _storage.clearAuthDataIf(canClear: any(named: 'canClear')),
+    ).thenAnswer((call) async {
+      if (asked++ == 0 || !clears) throw StateError('refused');
+      return (call.namedArguments[#canClear] as bool Function())();
+    });
+    PreferencesStore.debugOverride(
+      InMemoryKeyValueStore({PreferenceKeys.incompleteLogoutFence: true}),
+    );
+    addTearDown(PreferencesStore.debugReset);
+  }
 
   Widget build({required String initialLocation}) {
     PlatformUiCapabilities.debugPlatformOverride = platform;

@@ -217,7 +217,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     if (!mounted) return;
     if (!webViewDataReady) {
       setState(() {
-        _error = AppLocalizations.of(context)!.ssoAuthFailed;
+        _error = AppLocalizations.of(context)!.earlierSignInNotCleared;
         _isLoading = false;
         _shouldRenderWebView = false;
       });
