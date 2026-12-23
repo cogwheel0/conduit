@@ -874,11 +874,6 @@ void main() {
           .read(contextAttachmentsProvider.notifier)
           .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: ''),
     ),
-    (
-      'Temporary Chat is switched on',
-      (container) =>
-          container.read(temporaryChatEnabledProvider.notifier).set(true),
-    ),
   ]) {
     testWidgets('a composer send waiting for a model starts nothing once '
         '$what', (tester) async {

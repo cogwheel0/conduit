@@ -281,16 +281,19 @@ class ChatAdmissionNotDurableException implements Exception {
 /// read from [ref] as [durableSend] reads it: a caller that must act at the
 /// moment its send is admitted reads the route the send will take. [model]
 /// reads another model's facts than the selection's, as a composer asks
-/// before it sends; null reads the selection.
+/// before it sends; null reads the selection. [temporary] is what a send
+/// was sent as ([ChatSendOwner]); null reads the switch.
 ChatSendRouteFacts chatSendRouteFactsFor(
   dynamic ref, {
   required Conversation? chat,
   Model? model,
+  bool? temporary,
 }) {
   model ??= ref.read(selectedModelProvider) as Model?;
   return (
     temporaryChat: isTemporaryChat(chat?.id),
-    temporaryChatEnabled: ref.read(temporaryChatEnabledProvider) as bool,
+    temporaryChatEnabled:
+        temporary ?? ref.read(temporaryChatEnabledProvider) as bool,
     hasDatabase: _readAppDatabaseOrNull(ref) != null,
     reviewerMode: ref.read(reviewerModeProvider) as bool,
     modelSelected: model != null,
@@ -447,6 +450,7 @@ Future<void> durableSend(
       ref,
       model,
       conversation: ref.read(activeConversationProvider),
+      temporary: asked.temporary,
     );
     if (store != null) await store;
   }
@@ -480,6 +484,7 @@ Future<void> durableSend(
       filesModelId,
       contextAttachments,
       preparedHermesTurn,
+      asked,
     );
   }
 
@@ -514,14 +519,17 @@ Future<void> durableSend(
   final draftFolderId = activeAtSendStart == null
       ? ref.read(pendingFolderIdProvider) as String?
       : null;
-  final storageFolderId = pendingFolderIdOverride ?? draftFolderId;
+  final storageFolderId = pendingFolderIdOverride ?? asked.folderId;
 
   // Before anything is written: a backend that cannot take the turn refuses
   // it here rather than as an error answer in the chat
   // ([prepareChatTurnBackend]). An edit has asked already, before its cut.
   if (!backendPrepared) {
     final prepared = prepareChatTurnBackend(ref);
-    if (prepared != null) await prepared;
+    if (prepared != null) {
+      await prepared;
+      _requireChatStillOpen(ref, sendMutationOwner);
+    }
   }
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
 
@@ -534,7 +542,10 @@ Future<void> durableSend(
 
   final db = _readAppDatabaseOrNull(ref);
   final turnModel = chatTurnModel(ref, activeAtSendStart);
-  if (turnModel is Future) await turnModel;
+  if (turnModel is Future) {
+    await turnModel;
+    _requireChatStillOpen(ref, sendMutationOwner);
+  }
   final selectedModel = ref.read(selectedModelProvider);
   final trustedDirectBinding = selectedModel == null
       ? null
@@ -552,7 +563,11 @@ Future<void> durableSend(
   }
 
   final route = chatSendRoute(
-    chatSendRouteFactsFor(ref, chat: activeAtSendStart),
+    chatSendRouteFactsFor(
+      ref,
+      chat: activeAtSendStart,
+      temporary: asked.temporary,
+    ),
   );
 
   // Hermes, LibreChat and Direct turns never touch Open WebUI's outbox.
@@ -571,7 +586,12 @@ Future<void> durableSend(
   if (route != ChatSendRoute.outbox || db == null || selectedModel == null) {
     // Never a chat made on the server alone, for want of the account's store.
     if (selectedModel != null) {
-      requireAccountStore(ref, selectedModel, conversation: activeAtSendStart);
+      requireAccountStore(
+        ref,
+        selectedModel,
+        conversation: activeAtSendStart,
+        temporary: asked.temporary,
+      );
     }
     await inlineSend();
     return;

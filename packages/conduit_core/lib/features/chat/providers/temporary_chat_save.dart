@@ -82,6 +82,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     final List<ChatMessage> messages = (await readCompleteActiveChatHistory(
       ref,
     )).messages;
+    final folderId = await folderOfAccount(ref, source.folderId);
     if (messages.isEmpty || !owns()) return TemporaryChatSaveOutcome.skipped;
 
     final Model? selectedModel = ref.read(selectedModelProvider);
@@ -90,7 +91,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
       messages: messages,
       model: selectedModel?.id ?? '',
       systemPrompt: source.systemPrompt,
-      folderId: source.folderId,
+      folderId: folderId,
       chatParams: source.chatParams.isEmpty ? null : source.chatParams,
     );
     if (!owns()) return TemporaryChatSaveOutcome.skipped;

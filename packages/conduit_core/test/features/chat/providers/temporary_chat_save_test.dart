@@ -6,6 +6,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/temporary_chat_save.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/ports/database_opener.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -86,6 +87,7 @@ void main() {
           ...openWebUiStorageOpenOverrides(),
           databaseOpenerProvider.overrideWithValue(_MemoryDatabaseOpener()),
           apiServiceProvider.overrideWithValue(api),
+          foldersProvider.overrideWith(_Folders.new),
           chatMessagesProvider.overrideWith(_SeededMessages.new),
           activeConversationProvider.overrideWith(
             () => _SeededActive(
@@ -122,6 +124,15 @@ void main() {
       check(active.id).equals('server-chat');
       check(active.messages).length.equals(2);
       check(ref.read(temporaryChatEnabledProvider)).isFalse();
+    });
+
+    // Deleted since, or the folder of the account the chat was started under.
+    test("a folder the account does not have is left out", () async {
+      final ref = container(folderId: 'folder-gone');
+
+      check(await saveTemporaryChat(ref))
+          .equals(TemporaryChatSaveOutcome.saved);
+      check(api.created.single.folderId).isNull();
     });
 
     test('the settings a temporary chat was sent with follow it to the server chat', () async {
@@ -208,6 +219,13 @@ void main() {
       },
     );
   });
+}
+
+class _Folders extends Folders {
+  @override
+  Future<List<Folder>> build() async => const [
+    Folder(id: 'folder-1', name: 'Work'),
+  ];
 }
 
 class _SeededMessages extends ChatMessagesNotifier {

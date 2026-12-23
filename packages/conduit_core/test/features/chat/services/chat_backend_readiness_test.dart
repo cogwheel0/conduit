@@ -694,10 +694,6 @@ void main() {
             .set(const Model(id: 'other-model', name: 'Other model')),
       ),
       (
-        'Temporary is switched',
-        (c) => c.read(temporaryChatEnabledProvider.notifier).set(true),
-      ),
-      (
         'a folder is opened',
         (c) => c.read(pendingFolderIdProvider.notifier).set('folder-1'),
       ),
@@ -762,21 +758,22 @@ void main() {
       });
     }
 
-    test(
-      'asked for as a temporary one is not kept once Temporary is off',
-      () async {
+    for (final temporary in [true, false]) {
+      test('is ${temporary ? 'not kept' : 'kept'} as it was asked for, however '
+          'Temporary is switched meanwhile', () async {
         final container = await signingIn();
-        container.read(temporaryChatEnabledProvider.notifier).set(true);
-        final refused = check(durableSend(container, 'Any herons?', null))
-            .throws<ChatSendNotSent>();
+        final toggle = container.read(temporaryChatEnabledProvider.notifier);
+        toggle.set(temporary);
+        final sent = durableSend(container, 'Any herons?', null);
         await pumpEventQueue();
-        container.read(temporaryChatEnabledProvider.notifier).set(false);
+        toggle.set(!temporary);
         opens(container);
-        await refused;
-        check(await store.select(store.chats).get()).isEmpty();
-        check(await store.select(store.outboxOps).get()).isEmpty();
-      },
-    );
+        await sent;
+        check(await store.select(store.chats).get())
+            .length
+            .equals(temporary ? 0 : 1);
+      });
+    }
 
     for (final during in [false, true]) {
       test('is refused when opening it throws'

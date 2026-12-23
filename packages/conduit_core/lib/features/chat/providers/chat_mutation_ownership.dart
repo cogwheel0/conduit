@@ -98,6 +98,11 @@ ChatMutationOwnerToken captureChatMutationOwner(
 /// Chats tab) and Hermes connection, which change apart from it. With them the
 /// notes and pages in the composer's tray then: a send that takes any takes
 /// those or none ([chatSendTrayIsCurrent]).
+///
+/// [temporary] and [folderId] are what the message was sent as: the chat it
+/// goes on in decides, or for a new one the switch and the folder on show. A
+/// send uses these and never asks again: what changes later is the next
+/// message's.
 typedef ChatSendOwner = ({
   Object? api,
   Object? authSessionEpoch,
@@ -105,19 +110,37 @@ typedef ChatSendOwner = ({
   String? hermesConnectionId,
   ChatMutationOwnerToken chat,
   List<ChatContextAttachment> tray,
+  bool temporary,
+  String? folderId,
 });
 
-ChatSendOwner captureChatSendOwner(dynamic ref) => (
-  api: _readApiServiceOrNull(ref),
-  authSessionEpoch: _readOpenWebUiAuthSessionEpoch(ref),
-  libreChatAccountId: _readPrimaryLibreChatAccountId(ref),
-  hermesConnectionId: _readHermesConnectionId(ref),
-  chat: captureChatMutationOwner(
-    ref,
-    ref.read(activeConversationProvider) as Conversation?,
-  ),
-  tray: ref.read(contextAttachmentsProvider),
-);
+ChatSendOwner captureChatSendOwner(dynamic ref) {
+  final chat = ref.read(activeConversationProvider) as Conversation?;
+  return (
+    api: _readApiServiceOrNull(ref),
+    authSessionEpoch: _readOpenWebUiAuthSessionEpoch(ref),
+    libreChatAccountId: _readPrimaryLibreChatAccountId(ref),
+    hermesConnectionId: _readHermesConnectionId(ref),
+    chat: captureChatMutationOwner(ref, chat),
+    tray: ref.read(contextAttachmentsProvider),
+    temporary: chat == null
+        ? _newChatIsTemporary(ref)
+        : isTemporaryChat(chat.id),
+    folderId: chat == null
+        ? ref.read(pendingFolderIdProvider) as String?
+        : chat.folderId,
+  );
+}
+
+/// Whether a new chat sent now is a temporary one: the switch is on, or the
+/// account's server makes every chat temporary, however the switch was left.
+/// LibreChat's chats are not that server's.
+bool _newChatIsTemporary(dynamic ref) {
+  if (ref.read(temporaryChatEnabledProvider) as bool) return true;
+  final model = ref.read(selectedModelProvider) as Model?;
+  if (model != null && isLibreChatModel(model)) return false;
+  return ref.read(temporaryChatEnforcedProvider) as bool;
+}
 
 /// Whether the composer's tray still holds the notes and pages [owner] named.
 bool chatSendTrayIsCurrent(dynamic ref, ChatSendOwner owner) =>

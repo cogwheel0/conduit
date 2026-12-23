@@ -18,7 +18,9 @@ Future<void> _sendMessageInternal(
   String? filesModelId,
   List<ChatContextAttachment>? ownContext,
   PreparedHermesTurn? preparedTurn,
+  ChatSendOwner? askedBy,
 ]) async {
+  final asked = askedBy ?? captureChatSendOwner(ref);
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
   // Before anything below is captured: switching connections replaces the
   // Hermes runtime and the selected model. Thrown refusals keep the
@@ -62,6 +64,7 @@ Future<void> _sendMessageInternal(
       toolIds: toolIds,
       voice: voice,
       onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+      temporary: asked.temporary,
     );
   }
   if (isLibreChatConversation(libreChatActive)) {
@@ -91,11 +94,8 @@ Future<void> _sendMessageInternal(
               as Map<String, dynamic>,
         )
       : const <String, dynamic>{};
-  // Read once, here: New Chat puts the switch back to its default while this
-  // send still waits, and a chat begun as a temporary one is never stored.
-  final startsTemporary =
-      conversationAtSendStart == null &&
-      ref.read(temporaryChatEnabledProvider) == true;
+  final startsTemporary = conversationAtSendStart == null && asked.temporary;
+  final newChatFolderId = pendingFolderIdOverride ?? asked.folderId;
   final reviewerMode = ref.read(reviewerModeProvider);
   final api = ref.read(apiServiceProvider);
   final Object? directSourceApi = sendMutationOwner.usesOpenWebUiContext
@@ -439,8 +439,7 @@ Future<void> _sendMessageInternal(
           openWebUiAuthSessionEpoch:
               sendMutationOwner.openWebUiAuthSessionEpoch,
           openWebUiSyncEngine: directOpenWebUiSyncEngine,
-          pendingFolderId:
-              pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider),
+          pendingFolderId: newChatFolderId,
           startsTemporary: startsTemporary,
           attachmentNames: directAttachmentNames,
         );
@@ -745,8 +744,7 @@ Future<void> _sendMessageInternal(
         remapEvents: directRemapEvents,
         openWebUiAuthSessionEpoch: sendMutationOwner.openWebUiAuthSessionEpoch,
         openWebUiSyncEngine: directOpenWebUiSyncEngine,
-        pendingFolderId:
-            pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider),
+        pendingFolderId: newChatFolderId,
         startsTemporary: startsTemporary,
         attachmentNames: directAttachmentNames,
       );
@@ -1092,7 +1090,9 @@ Future<void> _sendMessageInternal(
     }
   }
 
-  if (startsTemporary) _requireChatStillOpen(ref, sendMutationOwner);
+  // Left meanwhile, its chat is not the one read here: a temporary message
+  // would start a stored chat, or go into the one opened since.
+  _requireChatStillOpen(ref, sendMutationOwner);
 
   // Check if we need to create a new conversation first
   var activeConversation = ref.read(activeConversationProvider);
@@ -1100,12 +1100,8 @@ Future<void> _sendMessageInternal(
   var mintedTemporaryChat = false;
 
   if (activeConversation == null) {
-    final pendingFolderId =
-        pendingFolderIdOverride ?? ref.read(pendingFolderIdProvider);
-    final isTemporary =
-        startsTemporary || ref.read(temporaryChatEnabledProvider);
-
-    if (isTemporary) {
+    final pendingFolderId = newChatFolderId;
+    if (startsTemporary) {
       // Temporary chat: use local ID, skip server creation entirely. The id
       // names the socket session the request below is sent from, so on Open
       // WebUI 0.13, which refuses a new temporary chat from any other, the
@@ -1275,9 +1271,7 @@ Future<void> _sendMessageInternal(
     return;
   }
 
-  final isTemporary =
-      (activeConversation != null && isTemporaryChat(activeConversation.id)) ||
-      ref.read(temporaryChatEnabledProvider);
+  final isTemporary = isTemporaryChat(activeConversation?.id);
 
   // Get conversation history for context
   final List<ChatMessage> messages = ref.read(chatMessagesProvider);
@@ -1457,6 +1451,7 @@ Future<void> _sendMessageInternal(
       inOpenChat: true,
       admitted: admittedToolServers,
     );
+    final folderId = await _temporaryChatFolderId(ref, activeConversation);
     requireOpenWebUiPreflightOwner();
     final codeInterpreterEnabled =
         codeInterpreterAtSendStart && terminalIdForApi == null;
@@ -1576,7 +1571,7 @@ Future<void> _sendMessageInternal(
           messages: requestMessages,
           model: serverModelId,
           conversationId: submittedOwner?.chatId,
-          folderId: _temporaryChatFolderId(activeConversation),
+          folderId: folderId,
           terminalId: terminalIdForApi,
           toolIds: toolIdsForApi.isNotEmpty ? toolIdsForApi : null,
           filterIds: filterIdsForApi,

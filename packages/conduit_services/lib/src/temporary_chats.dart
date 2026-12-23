@@ -18,7 +18,7 @@ final class TemporaryChats {
   final Map<String, List<ChatMessage>> _transcripts =
       <String, List<ChatMessage>>{};
 
-  /// The folder each was started in, which its requests name.
+  /// The folder each is in, which its requests name.
   final Map<String, String> _folders = <String, String>{};
 
   /// Ids deleted in this process. An answer still running, or a chat scope
@@ -61,10 +61,18 @@ final class TemporaryChats {
 
   /// Replaces the transcript with [messages]: the chat's scope held the
   /// conversation while it answered, and this is what remains of it after,
-  /// with the folder it was started in.
-  void replace(String chatId, List<ChatMessage> messages, {String? folderId}) {
+  /// with the folder it is in now: none once that folder was deleted.
+  void replace(
+    String chatId,
+    List<ChatMessage> messages, {
+    required String? folderId,
+  }) {
     if (isDeleted(chatId)) return;
-    if (folderId != null) _folders[chatId] = folderId;
+    if (folderId == null) {
+      _folders.remove(chatId);
+    } else {
+      _folders[chatId] = folderId;
+    }
     _transcripts[chatId] = <ChatMessage>[
       for (final message in messages) message.copyWith(isStreaming: false),
     ];

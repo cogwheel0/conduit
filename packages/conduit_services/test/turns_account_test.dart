@@ -310,7 +310,11 @@ void main() {
     test('a temporary chat is saved into no account but the one that '
         'asked', () async {
       turns.temporary.start('local:sketch-ideas');
-      turns.temporary.replace('local:sketch-ideas', chat.messages);
+      turns.temporary.replace(
+        'local:sketch-ideas',
+        chat.messages,
+        folderId: null,
+      );
       final saving = turns.saveTemporary('local:sketch-ideas');
       await pumpEventQueue();
       // It waits for the chat to settle (half a second without a change);

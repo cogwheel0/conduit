@@ -1,7 +1,7 @@
 part of 'folder_page_test.dart';
 
 /// What the folder page's Temporary Chat switch shows when Send is pressed is
-/// what the chat is.
+/// what the chat is. Switched while the message waits, it is the next one's.
 void temporaryChatTests() {
   final toggle = find.byKey(const ValueKey<String>('folder-page-temp-button'));
 
@@ -33,13 +33,18 @@ void temporaryChatTests() {
         ),
       );
       addTearDown(() => pumpDatabaseOperation(tester, db.close));
+      final defaultModel = Completer<Model?>();
       final container = _createContainer(
         folders: const [Folder(id: 'work', name: 'Work')],
+        modelPicked: false,
         settings: AppSettings(temporaryChatByDefault: byDefault),
         api: _ProjectApi(null, const {}),
         isAuthenticated: true,
         database: db,
-        extraOverrides: [socketServiceProvider.overrideWithValue(null)],
+        extraOverrides: [
+          socketServiceProvider.overrideWithValue(null),
+          defaultModelProvider.overrideWith((ref) => defaultModel.future),
+        ],
       );
       await show(tester, container);
       // The chat page watches the switch once the folder gives way to it.
@@ -51,21 +56,21 @@ void temporaryChatTests() {
       final composer = tester.widget<ModernChatInput>(
         find.byType(ModernChatInput),
       );
+      final made = Completer<void>();
+      container.listen(activeConversationProvider, (_, chat) {
+        if (chat != null && !made.isCompleted) made.complete();
+      });
       // A temporary send ends with its reply, which nobody writes here.
       unawaited(composer.onSendMessage('Any herons?') as Future<Object?>);
-      for (
-        var i = 0;
-        i < 50 && container.read(activeConversationProvider) == null;
-        i++
-      ) {
-        await tester.pump(const Duration(milliseconds: 100));
-        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      }
+      await tester.tap(toggle);
+      defaultModel.complete(const Model(id: 'model-1', name: 'Model 1'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.runAsync(() => made.future);
       await tester.pumpAndSettle();
 
       final chat = container.read(activeConversationProvider);
       expect(chat?.folderId, 'work');
-      expect(container.read(temporaryChatEnabledProvider), !byDefault);
+      expect(container.read(temporaryChatEnabledProvider), byDefault);
       await tester.runAsync(() async {
         final stored = await db.chatsDao.watchChatList().first;
         final queued = await db.outboxDao.pendingForChat(chat!.id);

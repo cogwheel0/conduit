@@ -372,8 +372,24 @@ void _requireChatStillOpen(dynamic ref, ChatMutationOwnerToken owner) {
 
 /// The folder [chat]'s requests name: a temporary one's own. The server reads
 /// a stored chat's from the chat, and has none for a temporary one.
-String? _temporaryChatFolderId(Conversation? chat) =>
-    isTemporaryChat(chat?.id) ? chat?.folderId : null;
+Future<String?> _temporaryChatFolderId(dynamic ref, Conversation? chat) async =>
+    // A stored chat made offline has a temporary one's id until it is sent.
+    isTemporaryChat(chat?.id) && chatStorageKindOf(chat) == null
+    ? folderOfAccount(ref, chat?.folderId)
+    : null;
+
+/// [folderId] while the account in charge has that folder, else null. A
+/// temporary chat can outlast its folder, and one on a device's own model the
+/// account it was started under.
+Future<String?> folderOfAccount(dynamic ref, String? folderId) async {
+  if (folderId == null || folderId.isEmpty) return null;
+  try {
+    final folders = await ref.read(foldersProvider.future) as List<Folder>;
+    return folders.any((folder) => folder.id == folderId) ? folderId : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 /// The model [chat] sends with, asked until it is known: a model, or null as
 /// for [UsesModel]. What sends asks here with the chat it is for, last before

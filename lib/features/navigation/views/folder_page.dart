@@ -724,7 +724,6 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
     final owner = chat.captureChatSendOwner(container);
     final draft = _composerResetNonce;
     final selection = container.read(conversationSelectionProvider).generation;
-    final temporary = container.read(temporaryChatEnabledProvider);
     chat.ChatSendPlaceholderHandle? pendingSend;
 
     try {
@@ -756,12 +755,10 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
         attachmentStates: files.attachments,
       );
       await untilUncovered();
-      // The user may have gone elsewhere, begun opening a chat, started the
-      // draft again or switched Temporary Chat meanwhile. The message then
-      // stays in the field, unsent.
+      // The user may have gone elsewhere, begun opening a chat or started the
+      // draft again meanwhile. The message then stays in the field, unsent.
       if (!_isShowing ||
           draft != _composerResetNonce ||
-          temporary != container.read(temporaryChatEnabledProvider) ||
           selection !=
               container.read(conversationSelectionProvider).generation ||
           !chat.chatSendOwnerIsCurrent(container, owner) ||
@@ -780,7 +777,11 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
       container.read(pendingFolderIdProvider.notifier).set(widget.folderId);
       container.read(activeConversationProvider.notifier).clear();
       container.read(chat.chatMessagesProvider.notifier).clearMessages();
-      final routeFacts = chat.chatSendRouteFactsFor(container, chat: null);
+      final routeFacts = chat.chatSendRouteFactsFor(
+        container,
+        chat: null,
+        temporary: owner.temporary,
+      );
       final signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
       final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
       var admissionConfirmed = false;

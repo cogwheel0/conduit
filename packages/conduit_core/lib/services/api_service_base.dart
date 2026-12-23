@@ -2030,7 +2030,6 @@ abstract class _ApiServiceBase {
         data['parent_id'] = parentId;
         data['user_message'] = userMessage ?? <String, dynamic>{};
         if (queue) data['queue'] = true;
-        if (folderId != null) data['folder_id'] = folderId;
       case _ChatRequestMetadataFormat.legacyPreV09:
         // OpenWebUI <0.9 expects the full message under `parent_message`,
         // while `parent_id` points at the current user message id.
@@ -2049,6 +2048,9 @@ abstract class _ApiServiceBase {
     if (continuedMessageId != null) {
       data['assistant_message_id'] = continuedMessageId;
     }
+
+    // Only a server known to be 0.9 or newer takes the field out again.
+    if (_runsOutletFiltersInline) data.addAll({'folder_id': ?folderId});
 
     data['background_tasks'] = backgroundTasks ?? <String, dynamic>{};
 

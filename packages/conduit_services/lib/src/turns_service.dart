@@ -1247,6 +1247,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // The account the words are for: every wait below (the model, the
     // rights, the chat) is followed by its check, last as the turn starts.
     final account = AccountScope.capture(_container);
+    // So is what the app's composer showed, such as its temporary switch.
+    final appAsked = request.openChat ? captureChatSendOwner(_container) : null;
     if (_moved(request.chatId) case final moved?) {
       request = request.copyWith(chatId: await moved);
     }
@@ -1303,7 +1305,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
       await _requireChatParamsAccess(model, request, account);
     }
     await _requireBackendFor(model);
-    if (request.chatId == null) await _accountStoreFor(request, model, account);
+    if (request.chatId == null) {
+      await _accountStoreFor(request, model, account, appAsked);
+    }
     account.require('the backend was ready');
     final session = await _sessionFor(
       request.chatId,
@@ -1530,6 +1534,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
               // The core refuses the turn on any other Hermes connection.
               filesHermesConnection: heldFiles?.hermesConnection,
               onAssistantPlaceholderCreated: onPlaceholder,
+              pendingFolderIdOverride: _folderOf(request),
+              askedBy: appAsked,
             );
           }
           trayHandedOver = true;
@@ -1541,6 +1547,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
             toolIds: tools,
             onPlaceholder: onPlaceholder,
             onRefused: undoNewChat,
+            folderId: _folderOf(request),
+            askedBy: appAsked,
           );
         },
       );
@@ -2566,7 +2574,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
       if (session.scope.isDisposed) return count;
       _forgetDeletedEnd(session);
       if (temporary.contains(chatId())) {
-        temporary.replace(chatId(), session.scope.messages);
+        temporary.replace(
+          chatId(),
+          session.scope.messages,
+          folderId: session.scope.conversation?.folderId,
+        );
         _announce(chatId());
       } else if (account.isCurrent) {
         // Deleted; another account in charge since is told nothing of it.
@@ -6130,6 +6142,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
     );
   }
 
+  static String? _folderOf(SendTurn request) =>
+      (request.folderId?.isEmpty ?? true) ? null : request.folderId;
+
   /// Waits for the account's store before a session takes [request]'s new chat
   /// on [model] ([accountStoreForTurn]): made without it, the chat would change
   /// its id under the session.
@@ -6137,12 +6152,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
     SendTurn request,
     Model model,
     AccountScope account,
+    ChatSendOwner? appAsked,
   ) async {
     try {
       await accountStoreForTurn(
         _container,
         model,
-        temporary: request.openChat ? null : request.temporary,
+        temporary: appAsked?.temporary ?? request.temporary,
         openChat: request.openChat,
         shows: request.openChat && request.model == null,
       );

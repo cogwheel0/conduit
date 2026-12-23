@@ -18,7 +18,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedToolIdsProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show modelsProvider, selectedModelProvider;
+    show activeConversationProvider, modelsProvider, selectedModelProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -823,24 +823,38 @@ void main() {
     await until(() => ended('linger', next.assistantMessageId));
   });
 
-  test('a temporary chat stays in the folder it was started in once its scope '
-      'has gone', () async {
-    open('foldered');
-    final chat = await turns.send(
-      SendTurn(
-        model: model,
-        text: 'brief',
-        temporary: true,
-        folderId: 'folder-1',
-      ),
-    );
-    subscribeWindow(events, turns, 'foldered', <String>[chat.chatId]);
-    await until(() => ended('foldered', chat.assistantMessageId));
-    await until(
-      () => runtime.container.read(chatSessionRegistryProvider).scopes.isEmpty,
-    );
-    expect((await turns.readChat(chat.chatId)).folderId, 'folder-1');
-  });
+  for (final deleted in [false, true]) {
+    test('a temporary chat whose folder was ${deleted ? 'deleted has none' : 'kept is still in it'} '
+        'once its scope has gone', () async {
+      open('foldered-$deleted');
+      final chat = await turns.send(
+        SendTurn(
+          model: model,
+          text: 'brief',
+          temporary: true,
+          folderId: 'folder-1',
+        ),
+      );
+      subscribeWindow(events, turns, 'foldered-$deleted', <String>[
+        chat.chatId,
+      ]);
+      await until(() => ended('foldered-$deleted', chat.assistantMessageId));
+      final registry = runtime.container.read(chatSessionRegistryProvider);
+      if (deleted) {
+        // As deleting the folder does with each open chat in it.
+        final scope = registry.scopes.single.container;
+        final shown = scope.read(activeConversationProvider)!;
+        scope
+            .read(activeConversationProvider.notifier)
+            .set(shown.copyWith(folderId: null));
+      }
+      await until(() => registry.scopes.isEmpty);
+      expect(
+        (await turns.readChat(chat.chatId)).folderId,
+        deleted ? isNull : 'folder-1',
+      );
+    });
+  }
 
   test('a temporary chat being saved takes no second save and no turn',
       () async {

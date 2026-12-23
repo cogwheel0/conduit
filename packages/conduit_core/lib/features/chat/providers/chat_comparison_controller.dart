@@ -164,6 +164,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   /// As for [durableSend].
   List<FileUploadState>? attachmentStates,
 }) => _whileNewChatSettingsTaken(ref, () async {
+  final asked = captureChatSendOwner(ref);
   final activeAtSendStart = ref.read(activeConversationProvider);
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
@@ -195,8 +196,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   final directRegistry = ref.read(directModelRegistryProvider);
   if (db == null ||
       ref.read(reviewerModeProvider) ||
-      ref.read(temporaryChatEnabledProvider) ||
-      isTemporaryChat(activeAtSendStart?.id) ||
+      asked.temporary ||
       (activeAtSendStart != null &&
           !conversationUsesOpenWebUiStorage(activeAtSendStart)) ||
       models.any(
@@ -335,14 +335,6 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     requireSourceContext: () =>
         _requireChatMutationOpenWebUiAuthSession(ref, sendMutationOwner),
   );
-  // Temporary Chat may have been switched on while the files were looked up,
-  // before the turn shows: this turn would still be saved, so it is refused
-  // as it would have been at the start.
-  if (ref.read(temporaryChatEnabledProvider)) {
-    throw const ComparisonAdmissionException(
-      ComparisonAdmissionFailure.unavailable,
-    );
-  }
   final durableFiles = <Map<String, dynamic>>[
     ...durableAttachmentFiles,
     ...contextFiles,
