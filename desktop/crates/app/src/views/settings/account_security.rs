@@ -95,6 +95,9 @@ pub struct AccountSecurityPane {
     /// What the last key action came to, told in the key's section (Settings
     /// draws no toasts) until the next one.
     pub key_note: Option<KeyNote>,
+    /// The newest read of the key's status: only its answer frees the key's
+    /// controls, and an older one of the key alone is dropped.
+    key_read: u64,
     /// The API key's value, or its hint, only while it is shown.
     pub key: Option<String>,
     /// What `key` holds.
@@ -300,8 +303,9 @@ impl AccountSecurityPane {
             cx.observe_window_activation(window, |this: &mut Self, window, cx| {
                 if !window.is_window_active() {
                     this.hide_key(cx);
-                } else if this.key_sign_in_first && !this.key_busy {
-                    // Back from the browser, where the line sends for a key.
+                } else if this.key_sign_in_first && !this.key_change_out {
+                    // Back from the browser, where the line sends for a key:
+                    // a read still out may be older than the key.
                     this.read_key_status(cx);
                 }
             }),
@@ -336,6 +340,7 @@ impl AccountSecurityPane {
             load_failed: false,
             key_unread: false,
             key_note: None,
+            key_read: 0,
             key: None,
             key_is: Shown::Key,
             key_busy: false,
@@ -935,11 +940,19 @@ impl AccountSecurityPane {
     fn read(&mut self, part: Part, cx: &mut Context<Self>) {
         let call = self.rpc(cx).call::<methods::ProfileSecurity>(&NoParams);
         let asked = self.key_asked(cx);
+        if matches!(part, Part::All | Part::Key) {
+            self.key_read += 1;
+        }
+        let key_read = self.key_read;
         cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut gpui_kit::AsyncApp| {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     if !s.key_current(&asked, cx) {
+                        return;
+                    }
+                    let newest = key_read == s.key_read;
+                    if part == Part::Key && !newest {
                         return;
                     }
                     if part == Part::TwoStep {
@@ -978,7 +991,7 @@ impl AccountSecurityPane {
                         cx.notify();
                         return;
                     }
-                    if !s.key_change_out {
+                    if newest && !s.key_change_out {
                         s.key_busy = false;
                     }
                     match result {

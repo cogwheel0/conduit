@@ -183,7 +183,7 @@
   "desktopHermesStatus": "Status",
   "desktopHermesUnreachable": "Niet bereikbaar",
   "desktopHermesRefresh": "Vernieuwen",
-  "desktopHermesStatusFailed": "De serverstatus kon niet worden gelezen.",
+  "desktopServerStatusFailed": "De serverstatus kon niet worden gelezen.",
   "desktopHermesReviewSchedules": "Planningen bekijken",
   "desktopHermesScheduledAgentsFooter": "Prompts die de agent volgens een planning uitvoert. Ze staan ook in het Hermes-gedeelte van de navigatiekolom.",
   "desktopHermesSkillsFooter": "Typ / in een Hermes-chat om er een te gebruiken.",

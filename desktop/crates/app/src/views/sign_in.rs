@@ -91,6 +91,8 @@ pub struct SignInView {
     pub error: Option<String>,
     /// A neutral line (a proxy let the user through, SSO cancelled).
     pub note: Option<String>,
+    /// Something was typed or tried here for this account.
+    touched: bool,
     /// The account the fields are for ([`sign_in_scope`]).
     scope: (Option<String>, bool),
     _subscriptions: Vec<Subscription>,
@@ -123,6 +125,7 @@ impl SignInView {
             // Typing clears the last error and may turn Sign In on.
             InputEvent::Change => {
                 this.error = None;
+                this.touched = true;
                 cx.notify();
             }
             _ => {}
@@ -160,6 +163,7 @@ impl SignInView {
             sso: false,
             error: None,
             note: None,
+            touched: false,
             _subscriptions: subscriptions,
         }
     }
@@ -181,6 +185,7 @@ impl SignInView {
         }
         self.error = None;
         self.note = None;
+        self.touched = false;
         cx.notify();
     }
 
@@ -214,12 +219,7 @@ impl SignInView {
     /// Why the saved sign-in was refused, until something is typed or tried
     /// here. A notice says it better, and an account being added has none.
     fn why_opened(&self, cx: &App) -> Option<String> {
-        let untouched = !self.busy
-            && self.note.is_none()
-            && [&self.email, &self.password, &self.token]
-                .iter()
-                .all(|field| field.read(cx).value().is_empty());
-        if !untouched || self.stores.accounts.read(cx).adding() {
+        if self.touched || self.stores.accounts.read(cx).adding() {
             return None;
         }
         let auth = self.stores.session.read(cx).auth.as_ref()?;
@@ -282,6 +282,7 @@ impl SignInView {
             }
         };
         self.busy = true;
+        self.touched = true;
         let scope = self.scope.clone();
         cx.notify();
         cx.spawn_in(
@@ -380,6 +381,7 @@ impl SignInView {
         self.error = None;
         self.note = None;
         self.busy = true;
+        self.touched = true;
         self.sso = true;
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
@@ -1043,9 +1045,17 @@ mod scope_tests {
         assert_eq!(refused(vcx, code, Some("pastedTokenRetired")), None);
         assert_eq!(refused(vcx, code, None), Some(archived));
         view.update_in(vcx, |v, window, cx| {
-            v.email.update(cx, |i, cx| i.set_value("avery", window, cx));
+            v.email.update(cx, |i, cx| {
+                i.set_value("avery", window, cx);
+                cx.emit(InputEvent::Change);
+            });
         });
+        vcx.run_until_parked();
         assert_eq!(refused(vcx, code, None), None, "told over what is typed");
+        view.update_in(vcx, |v, window, cx| {
+            v.email.update(cx, |i, cx| i.set_value("", window, cx));
+        });
+        assert_eq!(refused(vcx, code, None), None, "back once it was erased");
         view.update_in(vcx, |v, window, cx| v.reset(window, cx));
         stores
             .accounts

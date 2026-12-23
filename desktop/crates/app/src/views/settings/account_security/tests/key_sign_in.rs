@@ -131,6 +131,86 @@ fn back_from_the_browser_the_key_made_there_shows(cx: &mut TestAppContext) {
     );
 }
 
+/// Back while the read after the refusal is still out: that one can be older
+/// than the key, so it is read again, and the older answer changes nothing.
+#[gpui_kit::test]
+fn back_from_the_browser_an_older_read_is_not_the_last_word(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ProfileSecurity>(security(false));
+    daemon.on::<methods::ProfileApiKeyCreate>(|_| {
+        Err(conduit_daemon::protocol::error("auth.signInTooOld", "old"))
+    });
+    let (_stores, view, vcx) = pane(&daemon, cx);
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+    let older = daemon.hold_one::<methods::ProfileSecurity>(0);
+    view.update(vcx, |v, cx| v.create_key(cx));
+    vcx.run_until_parked();
+    daemon.returns::<methods::ProfileSecurity>(security(true));
+    vcx.deactivate_window();
+    vcx.run_until_parked();
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+    assert!(shown(vcx, "api-key-held") && !shown(vcx, "key-sign-in-first"));
+    daemon.returns::<methods::ProfileSecurity>(security(false));
+    older.release();
+    vcx.run_until_parked();
+    assert!(
+        shown(vcx, "api-key-held"),
+        "the older read took the key away"
+    );
+    assert!(!view.read_with(vcx, |v, _| v.key_busy));
+}
+
+/// A create whose answer was lost, on a server that then offers no keys: the
+/// warning stays without the controls.
+#[gpui_kit::test]
+fn an_unknown_outcome_is_told_where_keys_are_no_longer_offered(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ProfileSecurity>(security(false));
+    daemon.once::<methods::ProfileApiKeyCreate>(Err(conduit_daemon::protocol::error(
+        "rpc.timeout",
+        "lost",
+    )));
+    let (_stores, view, vcx) = pane(&daemon, cx);
+    let mut gone = security(false);
+    gone.api_key_offered = false;
+    daemon.returns::<methods::ProfileSecurity>(gone);
+    view.update(vcx, |v, cx| v.create_key(cx));
+    vcx.run_until_parked();
+    assert!(shown(vcx, "api-key-outcome") && !shown(vcx, "api-key-row"));
+}
+
+/// Two notes at once are each heard once, however often the pane redraws.
+#[gpui_kit::test]
+fn each_key_note_is_heard_once(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.returns::<methods::ProfileSecurity>(security(true));
+    daemon.returns::<methods::ProfileApiKeyCreate>(ApiKeyCreated {
+        key: Some("demo-key-made".into()),
+        shown_once: true,
+    });
+    let (_stores, view, vcx) = pane(&daemon, cx);
+    vcx.update(|_, cx| conduit_components::announce::AnnouncementLog::install(cx));
+    view.update(vcx, |v, cx| v.create_key(cx));
+    for _ in 0..3 {
+        vcx.run_until_parked();
+        vcx.update(|window, _| window.refresh());
+    }
+    vcx.run_until_parked();
+    let (heard, made, once) = vcx.update(|_, cx| {
+        let l = cx.l10n();
+        (
+            conduit_components::announce::AnnouncementLog::texts(cx),
+            l.desktop_account_api_key_created(),
+            l.desktop_account_api_key_shown_once(),
+        )
+    });
+    for note in [made, once] {
+        assert_eq!(heard.iter().filter(|t| **t == *note).count(), 1, "{note}");
+    }
+}
+
 /// Sign In Again never drops an authenticator replacement under way.
 #[gpui_kit::test]
 fn sign_in_again_waits_for_an_open_replacement(cx: &mut TestAppContext) {
