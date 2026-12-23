@@ -24,6 +24,8 @@ import 'package:conduit_core/features/librechat/providers/librechat_model_provid
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart'
+    show selectedTerminalIdProvider;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -858,21 +860,35 @@ void main() {
     check(selected(app)?.id).equals(localId);
   });
 
-  test('a turn asked for in a chat whose coding agent was left does not go '
-      'back to the agent once the app leaves the chat', () async {
-    const agent = 'agent:north:codex:gpt';
-    final app = await start(signedIn: true);
-    app.discovery.list(const []);
-    await pumpEventQueue();
-    final chat = _chat(agent);
-    open(app, chat);
-    agentTerminalLeft(app.container.read);
-    await pumpEventQueue();
-    final model = chatModelOnceLeft(app.container, chat);
-    open(app, _chat(null, id: 'other'));
-    await pumpEventQueue();
-    check((await model())?.id).equals(_accountDefault.id);
-  });
+  for (final loading in [false, true]) {
+    test('a turn asked for in a chat whose coding agent was left does not go '
+        'back to the agent once the app leaves the chat'
+        '${loading ? ', though the default was still loading' : ''}', () async {
+      const agent = 'agent:north:codex:gpt';
+      final fallback = Completer<Model?>();
+      if (!loading) fallback.complete(_accountDefault);
+      final app = await start(
+        signedIn: true,
+        overrides: [
+          defaultModelProvider.overrideWith((ref) => fallback.future),
+        ],
+      );
+      app.discovery.list(const []);
+      await pumpEventQueue();
+      final chat = _chat(agent);
+      open(app, chat);
+      agentTerminalLeft(app.container.read);
+      await pumpEventQueue();
+      final model = chatModelOnceLeft(app.container, chat);
+      open(app, _chat(null, id: 'other'));
+      // Its terminal selected again, for the other chat, brings nothing back.
+      app.container.read(selectedTerminalIdProvider.notifier).set('north');
+      await pumpEventQueue();
+      final answer = Future.sync(model);
+      if (loading) fallback.complete(_accountDefault);
+      check((await answer)?.id).equals(_accountDefault.id);
+    });
+  }
 
   for (final signedIn in [true, false]) {
     test('a LibreChat chat whose model list could not be read is not told '

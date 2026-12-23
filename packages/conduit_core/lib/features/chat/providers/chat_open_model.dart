@@ -109,7 +109,20 @@ ChatModel chatModelOf(
     known: known,
     shown: selected?.id == id ? selected : null,
   );
-  if (offered != null) return offered;
+  return offered ??
+      _inPlaceOf(read, chat, id, service, selected: selected, standIn: standIn);
+}
+
+/// What [chat] uses where its own model [id] of [service] is not offered: the
+/// default ([standIn], once resolved), if it is of the same service.
+ChatModel _inPlaceOf(
+  ChatModelRead read,
+  Conversation? chat,
+  String id,
+  ModelService service, {
+  required Model? selected,
+  ({Model? model})? standIn,
+}) {
   // Nothing leaves the device in reviewer mode, whose list is a demo's.
   if (read(reviewerModeProvider)) return UsesModel(selected);
   final Model? instead;
@@ -402,12 +415,20 @@ FutureOr<Model?> Function() chatModelOnceLeft(dynamic ref, Conversation chat) {
   if (now is! FindingModel) {
     answer = () => now;
   } else if (known == null && isTerminalAgentModelId(savedId)) {
-    // It runs on its own terminal, which only the open chat selects.
-    final agent = Model(
-      id: savedId,
-      name: terminalAgentDisplayName(savedId) ?? savedId,
-    );
-    answer = () => UsesModel(agent);
+    final service = ModelService.saved(savedId, chat);
+    final shown = selected?.id == savedId ? selected : null;
+    if (offeredNow(read, savedId, service, chat: chat, shown: shown) == null) {
+      // Left or gone: only what takes its place is still looked for.
+      answer = () =>
+          _inPlaceOf(read, chat, savedId, service, selected: selected);
+    } else {
+      // It runs on its own terminal, which only the open chat selects.
+      final agent = Model(
+        id: savedId,
+        name: terminalAgentDisplayName(savedId) ?? savedId,
+      );
+      answer = () => UsesModel(agent);
+    }
   } else {
     answer = () => chatModelOf(read, chat, known: known, selected: selected);
   }
