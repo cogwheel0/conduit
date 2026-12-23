@@ -36,6 +36,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
@@ -395,7 +396,7 @@ void main() {
       await controller.toggleMute();
 
       check(container.read(chatVoiceModeControllerProvider).phase)
-          .equals(ChatVoiceModePhase.listening);
+          .equals(ChatVoiceModePhase.speaking);
       check(input.beginCalls).equals(beginsBeforeUnmute + 1);
       await controller.stop();
     },
@@ -3984,6 +3985,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   Completer<void>? firstStopStreamingGate;
   Completer<void>? resumeGate;
   Completer<void>? startStreamingGate;
+  Completer<void>? nextFinishGate;
   bool _didStart = false;
 
   @override
@@ -4034,6 +4036,9 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   @override
   Future<void> finishStreamingTts({String? finalText}) async {
     finishedTexts.add(finalText);
+    final gate = nextFinishGate;
+    nextFinishGate = null;
+    await gate?.future;
     if (holdCompletion) {
       return;
     }
@@ -4208,7 +4213,9 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   final registeredCallIds = <String>[];
   final responseWaitCallIds = <String?>[];
   int responseWaitEndCalls = 0;
+  bool responseWaitCapturing = false;
   Completer<void>? nextResponseWaitGate;
+  Completer<void>? nextResponseWaitEndGate;
   int _responseWaitRequest = 0;
   bool speakerphoneRouteApplies = true;
   final routeChanges = StreamController<bool>.broadcast();
@@ -4281,13 +4288,18 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     if (request != _responseWaitRequest) {
       throw StateError('response-wait capture was replaced');
     }
+    responseWaitCapturing = true;
   }
 
   @override
   Future<void> endResponseWaitCapture() async {
     responseWaitEndCalls += 1;
+    responseWaitCapturing = false;
     ++_responseWaitRequest;
     if (throwOnResponseWaitEnd) throw TimeoutException('still capturing');
+    final gate = nextResponseWaitEndGate;
+    nextResponseWaitEndGate = null;
+    await gate?.future;
   }
 
   @override
