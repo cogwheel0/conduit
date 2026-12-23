@@ -174,15 +174,17 @@ String? _extractSystemPromptFromSettings(Map<String, dynamic>? settings) =>
 /// The account's settings as one turn has them: all of them, or the turn is
 /// refused. Not read is not the same as not set.
 final class _TurnUserSettings {
-  _TurnUserSettings._(this.values);
+  _TurnUserSettings._(this.values, this._reason);
 
   /// Those the account's turns go by ([OpenWebUiUserSettingsCache.read]), read
   /// with [first], or as [session] (the one signed in now, when none is given)
   /// through the client in use by then. A turn whose [toolIds] or [terminalId]
   /// name a personal connection goes by no copy, which may hold one that was
-  /// removed since.
+  /// removed since; nor does any with a terminal of the account's own switched
+  /// on, which goes along unasked.
   ///
-  /// Throws [ChatSettingsUnread] when they can't be had, once [stillOwned] has
+  /// Throws [ChatSettingsUnread] when they can't be had, or what kept the
+  /// server out of reach, once [stillOwned] has
   /// had its say about a turn nobody waits for any more. With [refusesLater]
   /// the turn calls [require] itself, once its answer has a place to say so.
   static Future<_TurnUserSettings> read(
@@ -202,24 +204,38 @@ final class _TurnUserSettings {
         ? openWebUiSettingsOwnerKey(account, account.read(apiServiceProvider))
         : null;
     final ownerKey = owner();
-    final values = await account
-        .read(openWebUiUserSettingsCacheProvider)
-        .read(
-          ownerKey,
-          first: first,
-          again: () => sendAuthorizedInOpenWebUiSession(
-            account,
-            asked,
-            (api, authSnapshot) =>
-                api.getUserSettings(authSnapshot: authSnapshot),
-          ),
-          current: () => owner() == ownerKey,
-          fresh:
-              _namesPersonalConnection(toolIds, terminalId) &&
-              _personalConnectionsAvailable(ref),
-        );
+    final cache = account.read(openWebUiUserSettingsCacheProvider);
+    Map<String, dynamic>? values;
+    Object? reason;
+    try {
+      values = await cache.read(
+        ownerKey,
+        first: first,
+        again: () => sendAuthorizedInOpenWebUiSession(
+          account,
+          asked,
+          (api, authSnapshot) =>
+              api.getUserSettings(authSnapshot: authSnapshot),
+        ),
+        current: () => owner() == ownerKey,
+        fresh:
+            (_namesPersonalConnection(toolIds, terminalId) ||
+                _filterEnabledDirectTerminalServers(
+                  _extractConfiguredTerminalServers(cache.copyFor(ownerKey)),
+                ).isNotEmpty) &&
+            _personalConnectionsAvailable(ref),
+      );
+    } catch (error) {
+      var online = true;
+      try {
+        online = account.read(isOnlineProvider);
+      } catch (_) {
+        // Connectivity is unresolved: the server is what failed.
+      }
+      if (!online || tailscaleRefusalIn(error) != null) reason = error;
+    }
     if (values == null) stillOwned?.call();
-    final settings = _TurnUserSettings._(values);
+    final settings = _TurnUserSettings._(values, reason);
     if (!refusesLater) settings.require();
     return settings;
   }
@@ -227,8 +243,12 @@ final class _TurnUserSettings {
   /// Null only before a [require] still to come.
   final Map<String, dynamic>? values;
 
+  /// What kept the read from ever reaching the server, Tailscale's refusal or no
+  /// connection: said, and waited out, as for any other request.
+  final Object? _reason;
+
   void require() {
-    if (values == null) throw const ChatSettingsUnread();
+    if (values == null) throw _reason ?? const ChatSettingsUnread();
   }
 
   /// Whether the last [backgroundTasks] asked for any.

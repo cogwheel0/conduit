@@ -21,6 +21,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show kSettingsUnreadMessage;
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/location_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -368,6 +369,7 @@ void main() {
     String? terminal,
     Model model = const Model(id: 'model-1', name: 'Model 1'),
     Conversation? Function(List<ChatMessage>)? active = _chat,
+    bool online = true,
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -395,6 +397,7 @@ void main() {
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
         selectedTerminalIdProvider.overrideWithValue(terminal),
         syncEngineProvider.overrideWith(_Quiet.new),
+        isOnlineProvider.overrideWithValue(online),
       ],
     );
     addTearDown(container.dispose);
@@ -441,7 +444,7 @@ void main() {
   };
 
   /// Gives the account a copy of its settings.
-  void keep(ProviderContainer container) {
+  void keep(ProviderContainer container, {List<Object?>? terminals}) {
     container
         .read(openWebUiUserSettingsCacheProvider)
         .remember(
@@ -449,7 +452,12 @@ void main() {
             container,
             container.read(apiServiceProvider),
           )!,
-          choices(true),
+          {
+            'ui': {
+              ...?choices(true)['ui'] as Map<String, dynamic>?,
+              'terminalServers': ?terminals,
+            },
+          },
         );
   }
 
@@ -483,11 +491,22 @@ void main() {
             .deepEquals(turn.tasks);
       });
 
-      // With a copy, but for the first: a personal connection takes none.
-      for (final (what, tools, terminal, kept) in [
-        ('the settings', const <String>[], null, false),
-        ('a personal tool', _picked, null, true),
-        ('a personal terminal', const <String>[], _terminal, true),
+      // With a copy, but for the first: a personal connection takes none. A
+      // terminal that is switched on goes along with each message, picked or
+      // not.
+      for (final (what, tools, terminal, kept, terminals) in [
+        ('the settings', const <String>[], null, false, null),
+        ('a personal tool', _picked, null, true, null),
+        ('a personal terminal', const <String>[], _terminal, true, null),
+        (
+          'a personal terminal nobody picked',
+          const <String>[],
+          null,
+          true,
+          [
+            {'url': _terminal, 'key': 'synthetic-key', 'enabled': true},
+          ],
+        ),
       ]) {
         test('does not go out without $what, and says so', () async {
           final server = _Server([_unreachable, _unreachable]);
@@ -497,7 +516,7 @@ void main() {
             terminal: terminal,
           );
           container.read(selectedToolIdsProvider.notifier).set(tools);
-          if (kept) keep(container);
+          if (kept) keep(container, terminals: terminals);
 
           Object? refusal;
           try {
@@ -651,6 +670,30 @@ void main() {
     check(await tasksOf(_turns.first, server))
         .isA<Map<String, dynamic>>()
         .isEmpty();
+  });
+
+  // No connection is not the server's doing.
+  test('a turn whose settings could not be asked for without a connection says '
+      'that instead', () async {
+    final noConnection = DioException.connectionError(
+      requestOptions: RequestOptions(),
+      reason: 'unreachable',
+    );
+    Future<Object?> unreachable() async => throw noConnection;
+    for (final online in [true, false]) {
+      final server = _Server([unreachable, unreachable]);
+      final container = await open(_waiting, server, online: online);
+
+      Object? told;
+      try {
+        await _turns.first.run(container, const []);
+      } catch (error) {
+        told = error;
+      }
+      check(server.completions).isEmpty();
+      check(told is ChatSettingsUnread).equals(online);
+      check(told is DioException).equals(!online);
+    }
   });
 
   // It has no chat yet when the settings are asked for.

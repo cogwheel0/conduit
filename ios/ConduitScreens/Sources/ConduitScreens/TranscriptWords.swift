@@ -291,7 +291,7 @@ public struct TranscriptWords {
   /// A queued answer's title and line, in Flutter's banner's words: never
   /// the request's own error text, but why it failed when `errorType` names
   /// it, a waiting one's last try too. A waiting one whose server is set to
-  /// Always says that. No line once the message it follows is gone,
+  /// Always says that (the core's `queuedCard`, held to `queued_card.json`). No line once the message it follows is gone,
   /// as the line names Retry.
   public func queued(_ queued: QueuedCompletionDto) -> (title: String, line: String?) {
     let failed = queued.failed || queued.parentGone
@@ -301,11 +301,11 @@ public struct TranscriptWords {
     let refused = failed ? nil : AlwaysRefusal(reason: queued.alwaysRefused)
     let line =
       refused?.words(strings)
-      ?? (queued.errorType == "settingsUnread"
-        ? strings.settingsUnread
-        : failed
-          ? strings.chatQueuedFailedMessage
-          : queued.offline ? strings.chatQueuedOfflineMessage : strings.chatQueuedPendingMessage)
+      ?? (queued.offline && !failed
+        ? strings.chatQueuedOfflineMessage
+        : queued.errorType == "settingsUnread"
+          ? strings.settingsUnread
+          : failed ? strings.chatQueuedFailedMessage : strings.chatQueuedPendingMessage)
     return (title, queued.parentGone ? nil : line)
   }
 

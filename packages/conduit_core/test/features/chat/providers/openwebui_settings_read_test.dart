@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:dio/dio.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:test/test.dart';
@@ -14,7 +15,12 @@ const _newer = <String, dynamic>{
   'ui': {'system': 'Answer at length.'},
 };
 
-DioException _error(DioExceptionType type, [int? status, String? page]) {
+DioException _error(
+  DioExceptionType type, [
+  int? status,
+  Object? body,
+  List<String> kinds = const ['application/json'],
+]) {
   final request = RequestOptions(path: '/api/v1/users/user/settings');
   return DioException(
     requestOptions: request,
@@ -24,15 +30,32 @@ DioException _error(DioExceptionType type, [int? status, String? page]) {
         : Response(
             requestOptions: request,
             statusCode: status,
-            headers: Headers.fromMap({
-              Headers.contentTypeHeader: [page ?? 'application/json'],
-            }),
+            data: body,
+            headers: Headers.fromMap({Headers.contentTypeHeader: kinds}),
           ),
   );
 }
 
-DioException _refused(int status, [String? page]) =>
-    _error(DioExceptionType.badResponse, status, page);
+DioException _refused(int status, [Object? body, List<String>? kinds]) =>
+    _error(
+      DioExceptionType.badResponse,
+      status,
+      body,
+      kinds ?? const ['application/json'],
+    );
+
+/// FastAPI's own answers for a route it lacks.
+const _notFound = {'detail': 'Not Found'};
+const _notAllowed = {'detail': 'Method Not Allowed'};
+
+final _noRoute = DioException.connectionError(
+  requestOptions: RequestOptions(),
+  reason: 'refused',
+  error: const TailscaleRouteRefused(TailscaleRefusalReason.noRoute),
+);
+
+typedef _Reads =
+    void Function() Function(Map<String, dynamic> settings);
 
 /// A server that answers the reads in turn, and hangs after [answers].
 class _Server {
@@ -92,6 +115,7 @@ void main() {
               fresh: fresh,
               brief: brief,
             )
+            .then((settings) => settings, onError: (_) => null)
             .then(
               (settings) => got = (
                 settings: settings,
@@ -108,6 +132,7 @@ void main() {
     onTime('is waited for 3 seconds with a copy, and by no later turn',
         _Server.new, (time, server, cache, turn) {
       cache.remember(_account, _settings);
+      time.elapse(const Duration(seconds: 6));
       final first = turn();
       time.elapse(const Duration(milliseconds: 2900));
       check(first()).isNull();
@@ -202,10 +227,19 @@ void main() {
 
   // What counts as an answer. Where there is one, the turn goes out.
   for (final (what, error, settings, reads) in [
-    ('404 in JSON: no such settings', _refused(404), const {}, 1),
-    ('405: no such settings', _refused(405, 'text/plain'), const {}, 1),
-    ('404 as a page: a proxy', _refused(404, 'text/html; charset=utf-8'), null, 2),
-    ('200 as a page: a proxy', _refused(200, 'text/html'), null, 2),
+    ('404 of its own: no such settings', _refused(404, _notFound), const {}, 1),
+    ('405 of its own: no such settings', _refused(405, _notAllowed), const {}, 1),
+    (
+      '404 of its own whose kind a proxy said twice',
+      _refused(404, _notFound, ['application/json', 'text/html']),
+      const {},
+      1,
+    ),
+    ('404 in JSON of another', _refused(404, {'error': 'no route'}), null, 2),
+    ('404 without a body', _refused(404), null, 2),
+    ('404 in words', _refused(404, 'Not Found', ['text/plain']), null, 2),
+    ('404 as a page', _refused(404, '<html></html>', ['text/html']), null, 2),
+    ('200 as a page', _refused(200, '<html></html>', ['text/html']), null, 2),
     ('401', _refused(401), null, 2),
     ('500', _refused(500), null, 2),
     ('502', _refused(502), null, 2),
@@ -222,6 +256,44 @@ void main() {
       check(server.reads).equals(reads);
     });
   }
+
+  onTime('a refusal by Tailscale is told as one, not tried again, and only '
+      'without a copy', () => _Server([_noRoute, _noRoute]),
+      (time, server, cache, turn) {
+    Object? told;
+    cache
+        .read(
+          _account,
+          first: server.read,
+          again: server.read,
+          current: () => true,
+        )
+        .then<void>((_) {}, onError: (Object error) => told = error);
+    time.flushMicrotasks();
+    check(tailscaleRefusalIn(told)).isNotNull();
+    check(server.reads).equals(1);
+
+    cache.remember(_account, _settings);
+    time.elapse(const Duration(seconds: 6));
+    check(turn()()?.settings).equals(_settings);
+  });
+
+  // Its account can be gone by then, and with it what tells whose it is.
+  onTime('a read ends also when its answer cannot be kept',
+      () => _Server([_settings]), (time, server, cache, turn) {
+    Map<String, dynamic>? got;
+    cache
+        .read(
+          _account,
+          first: server.read,
+          again: server.read,
+          current: () => throw StateError('gone'),
+        )
+        .then<void>((settings) => got = settings);
+    time.flushMicrotasks();
+    check(got).equals(_settings);
+    check(cache.copyFor(_account)).isNull();
+  });
 
   onTime('an error that comes at once is tried once more',
       () => _Server([_refused(502), _settings]), (time, server, cache, turn) {
@@ -242,6 +314,7 @@ void main() {
     onTime('is not given to another account, nor its read', _Server.new,
         (time, server, cache, turn) {
       cache.remember(_account, _settings);
+      time.elapse(const Duration(seconds: 6));
       turn();
       final other = turn(owner: 'account-2');
       check(server.reads).equals(2);
@@ -249,59 +322,169 @@ void main() {
       check(other()).equals((settings: null, seconds: 10));
     });
 
-    onTime('keeps what was saved while a read was out', _Server.new,
-        (time, server, cache, turn) {
-      cache.remember(_account, _settings);
-      final before = turn();
-      final saved = cache.saving(_account);
-      final during = turn();
-      saved(_newer);
-      final after = turn();
-      check(server.reads).equals(3);
+    // It is one whole answer of the server: the last one asked for after the
+    // account's last save.
+    for (final (what, events, kept) in <(
+      String,
+      void Function(_Reads read, OpenWebUiUserSettingsCache cache),
+      Map<String, dynamic>?,
+    )>[
+      (
+        'another account saves, and nobody knows whether it was stored',
+        (read, cache) {
+          read(_settings)();
+          cache.saving('account-2')();
+        },
+        _settings,
+      ),
+      (
+        'a save is through: what it held does not show which of the '
+            "server's defaults are in effect",
+        (read, cache) {
+          read(_settings)();
+          cache.saving(_account)();
+        },
+        null,
+      ),
+      (
+        'a read from before a save ends after it',
+        (read, cache) {
+          final before = read(_settings);
+          cache.saving(_account)();
+          before();
+        },
+        null,
+      ),
+      (
+        'a read during a save ends before it',
+        (read, cache) {
+          final saved = cache.saving(_account);
+          read(_settings)();
+          saved();
+        },
+        null,
+      ),
+      (
+        'a save ends while a later one is under way',
+        (read, cache) {
+          final saved = cache.saving(_account);
+          final later = cache.saving(_account);
+          saved();
+          read(_settings)();
+          later();
+        },
+        null,
+      ),
+      (
+        'it is read after the save',
+        (read, cache) {
+          read(_settings)();
+          cache.saving(_account)();
+          read(_newer)();
+        },
+        _newer,
+      ),
+      (
+        'the account signs out',
+        (read, cache) {
+          read(_settings)();
+          cache.clear();
+        },
+        null,
+      ),
+      (
+        'the account signs out while a read is out, and a save',
+        (read, cache) {
+          final before = read(_settings);
+          final saved = cache.saving(_account);
+          cache.clear();
+          before();
+          saved();
+        },
+        null,
+      ),
+      (
+        'the account is read again after it signed out',
+        (read, cache) {
+          read(_settings)();
+          cache.clear();
+          read(_newer)();
+        },
+        _newer,
+      ),
+      (
+        'an older read answers after a newer one',
+        (read, cache) {
+          final older = read(_settings);
+          read(_newer)();
+          older();
+        },
+        _newer,
+      ),
+    ]) {
+      test('${kept == null ? 'goes' : 'stays the newest'} when $what', () {
+        final cache = OpenWebUiUserSettingsCache();
+        events((settings) {
+          final began = cache.begin();
+          return () => cache.remember(_account, settings, began: began);
+        }, cache);
+        check(cache.copyFor(_account)).equals(kept);
+      });
+    }
 
-      for (final read in server.hanging) {
-        read.complete(_settings);
-      }
-      time.flushMicrotasks();
-      check(before()?.settings).equals(_settings);
-      check(during()?.settings).equals(_settings);
-      check(after()).isNotNull();
-    });
-
-    onTime('is not put back by a read from before a save', _Server.new,
-        (time, server, cache, turn) {
-      cache.remember(_account, _settings);
-      turn();
-      cache.saving(_account)(_newer);
+    onTime('is what a turn overtaken by a save asks for once more, within the '
+        'same time', _Server.new, (time, server, cache, turn) {
+      final overtaken = turn();
+      time.elapse(const Duration(seconds: 4));
+      cache.saving(_account)();
       server.hanging.single.complete(_settings);
       time.flushMicrotasks();
-      check(cache.copyFor(_account)).isNotNull().deepEquals(_newer);
+      check(overtaken()).isNull();
+      check(server.reads).equals(2);
+
+      final alone = turn();
+      check(server.reads).equals(2);
+      time.elapse(const Duration(seconds: 2));
+      server.hanging.last.complete(_newer);
+      time.flushMicrotasks();
+      check(overtaken()).equals((settings: _newer, seconds: 6));
+      check(alone()).equals((settings: _newer, seconds: 2));
     });
 
-    onTime("takes a save over the server's defaults, and goes when nobody "
-        'knows whether it was stored', _Server.new,
+    onTime('is not asked for a third time, nor past the time', _Server.new,
         (time, server, cache, turn) {
-      cache.remember(_account, const {
-        'ui': {'system': 'Answer briefly.', 'memory': true},
-      });
-      cache.saving(_account)(_newer);
-      check(cache.copyFor(_account)).isNotNull().deepEquals({
-        'ui': {'system': 'Answer at length.', 'memory': true},
-      });
-      cache.saving(_account)(null);
-      check(cache.copyFor(_account)).isNull();
+      final late = turn();
+      time.elapse(const Duration(seconds: 9));
+      cache.saving(_account)();
+      server.hanging.single.complete(_settings);
+      time.elapse(const Duration(seconds: 1));
+      check(server.reads).equals(2);
+      check(late()).equals((settings: null, seconds: 10));
     });
 
-    onTime('is not made of a save alone, and goes when a setting was taken '
-        "away: the server's default may be in effect", _Server.new,
+    onTime('is asked for once the save under way is through', _Server.new,
         (time, server, cache, turn) {
-      cache.saving(_account)(_newer);
-      check(cache.copyFor(_account)).isNull();
-      cache.remember(_account, _settings);
-      cache.saving(_account)(const {
-        'ui': {'system': null},
-      });
-      check(cache.copyFor(_account)).isNull();
+      final saved = cache.saving(_account);
+      final later = cache.saving(_account);
+      final got = turn();
+      saved();
+      time.elapse(const Duration(seconds: 1));
+      check(server.reads).equals(0);
+      later();
+      time.flushMicrotasks();
+      check(server.reads).equals(1);
+      server.hanging.single.complete(_newer);
+      time.flushMicrotasks();
+      check(got()).equals((settings: _newer, seconds: 1));
+    });
+
+    onTime('serves a turn whose own read is older', _Server.new,
+        (time, server, cache, turn) {
+      final overtaken = turn();
+      cache.remember(_account, _newer);
+      server.hanging.single.complete(_settings);
+      time.flushMicrotasks();
+      check(overtaken()?.settings).equals(_newer);
     });
   });
 

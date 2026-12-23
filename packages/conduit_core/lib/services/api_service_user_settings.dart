@@ -24,17 +24,13 @@ mixin _UserSettingsApi on _ApiServiceBase {
   }) async {
     final saved = onUserSettingsSave?.call(authSnapshot);
     try {
-      final response = await _dio.post<dynamic>(
+      return await _dio.post<dynamic>(
         '/api/v1/users/user/settings/update',
         data: settings,
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
-      saved?.call(settings);
-      return response;
-    } on DioException catch (error) {
-      // Without an answer it may have been stored all the same.
-      if (error.response == null) saved?.call(null);
-      rethrow;
+    } finally {
+      saved?.call();
     }
   }
 
@@ -45,10 +41,9 @@ mixin _UserSettingsApi on _ApiServiceBase {
   )?
   onUserSettingsRead;
 
-  /// Told as a save of them begins; what it returns is given the account's own
-  /// settings once stored, or null when nobody knows whether they were.
-  void Function(Map<String, dynamic>? own)? Function(ApiAuthSnapshot? sender)?
-  onUserSettingsSave;
+  /// Told as a save of them begins; what it returns is called as it ends,
+  /// however it went.
+  void Function()? Function(ApiAuthSnapshot? sender)? onUserSettingsSave;
 
   @override
   Future<Map<String, dynamic>> getUserSettings({
@@ -61,7 +56,11 @@ mixin _UserSettingsApi on _ApiServiceBase {
       options: _withAuthSnapshot(Options(), authSnapshot),
     );
     final data = response.data;
-    if (data is Map<String, dynamic>) {
+    // Only the server's own document: a proxy may give its error with a 200
+    // ([ApiErrorInterceptor]).
+    if (data is Map<String, dynamic> &&
+        response.statusCode == 200 &&
+        response.extra['apiError'] == null) {
       read?.call(data);
       return data;
     }

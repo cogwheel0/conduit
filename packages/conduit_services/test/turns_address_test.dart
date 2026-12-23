@@ -189,24 +189,24 @@ void main() {
     addTearDown(turns.dispose);
   }
 
-  /// A send into a chat already on the server, held at its [nth] read of
-  /// the account's settings: the first (0) as it is admitted, the last (3) by
-  /// the outbox as it prepares the request, after the chat's update has gone
-  /// out.
-  Future<Future<SendTurnAccepted>> heldPreparing(
-    int nth, {
+  /// A send into a chat already on the server, held at a read of the account's
+  /// settings: as it is admitted, or [atOutbox], as that prepares the request
+  /// after the chat's update has gone out.
+  Future<Future<SendTurnAccepted>> heldPreparing({
+    required bool atOutbox,
     String chatId = 'chat-kitchen',
   }) async {
     owui.chats.seed(chatId, userId: 'user-ada');
     // Only a tool server of the account's own has the outbox read them anew.
-    final atOutbox = nth > 0;
     owui
       ..directConnections = atOutbox
       ..permissions = <String, dynamic>{
         'features': <String, dynamic>{'direct_tool_servers': atOutbox},
       }
       ..settingsAsked = Completer<void>()
-      ..settingsToPass = nth
+      ..settingsPass = atOutbox
+          ? () => !'${owui.chats.stored[chatId]}'.contains('Milk?')
+          : null
       ..holdSettings = Completer<void>();
     final held = turns.send(
       SendTurn(
@@ -274,14 +274,14 @@ void main() {
       expect(turns.addressAnswering, isFalse);
     });
 
-    for (final (nth, where) in const [
-      (0, 'while its admission reads settings'),
-      (3, 'while the outbox prepares its request'),
+    for (final (atOutbox, where) in const [
+      (false, 'while its admission reads settings'),
+      (true, 'while the outbox prepares its request'),
     ]) {
       test('an address change that reaches a send $where keeps its request '
           'from going out, and does not wait for an answer', () async {
         owui.chats.refuseSockets();
-        final held = await heldPreparing(nth);
+        final held = await heldPreparing(atOutbox: atOutbox);
         owui.chats.holdStream = Completer<void>();
 
         final changing = turns.stopAddressAnswers();
@@ -296,11 +296,11 @@ void main() {
 
     test('an address change leaves alone a reply another window starts in '
         'another chat while it waits', () async {
-      final held = await heldPreparing(0);
+      final held = await heldPreparing(atOutbox: false);
       final changing = turns.stopAddressAnswers();
 
       // The other chat's admission and outbox read settings too.
-      owui.settingsToPass = 3;
+      owui.settingsPass = () => true;
       owui.chats
         ..seed('chat-garden', userId: 'user-ada')
         ..holdStream = Completer<void>();
@@ -767,7 +767,7 @@ void main() {
           'attempt, and its answer ends stopped', () async {
         const chatId = 'chat-kitchen';
         final chats = owui.chats;
-        final held = await heldPreparing(3);
+        final held = await heldPreparing(atOutbox: true);
         chats.dropHeldChats = true;
         if (reads) {
           chats

@@ -209,8 +209,8 @@ void main() {
         });
   });
 
-  test('a save whose read back fails still updates the copy offline turns '
-      'carry, with what the account has stored', () async {
+  test('a save whose read back fails leaves offline turns no copy made up from '
+      'it', () async {
     final cache = container.read(openWebUiUserSettingsCacheProvider);
     final owner = openWebUiSettingsOwnerKey(container, api)!;
     (server.settings['ui'] as Map<String, dynamic>)['system'] =
@@ -232,45 +232,6 @@ void main() {
     );
 
     check(state.saved).isTrue();
-    final cached = cache.recall(owner)!;
-    check(cached.params).deepEquals(<String, dynamic>{
-      'temperature': 0.8,
-      'model_controls': <String, dynamic>{
-        'model-a': <String, dynamic>{'effort': 'low'},
-      },
-    });
-    check(cached.systemPrompt).equals('Answer briefly.');
-  });
-
-  test('a save whose read back fails, with no copy kept yet, keeps the '
-      "account's other defaults and its prompt for offline turns", () async {
-    (server.settings['ui'] as Map<String, dynamic>)['system'] =
-        'Answer briefly.';
-    server.failGetsAfterPost = true;
-
-    await ChatSettingsService(container).save(
-      const ChatSettingsEdit(
-        accountDefaults: true,
-        fields: <ChatSettingFieldEdit>[
-          ChatSettingFieldEdit(
-            key: 'temperature',
-            mode: ChatSettingMode.custom,
-            text: '0.8',
-          ),
-          ChatSettingFieldEdit(key: 'seed', mode: ChatSettingMode.inherit),
-        ],
-      ),
-    );
-
-    final cached = container
-        .read(openWebUiUserSettingsCacheProvider)
-        .recall(openWebUiSettingsOwnerKey(container, api)!)!;
-    check(cached.params).deepEquals(<String, dynamic>{
-      'temperature': 0.8,
-      'model_controls': <String, dynamic>{
-        'model-a': <String, dynamic>{'effort': 'low'},
-      },
-    });
-    check(cached.systemPrompt).equals('Answer briefly.');
+    check(cache.recall(owner)).isNull();
   });
 }

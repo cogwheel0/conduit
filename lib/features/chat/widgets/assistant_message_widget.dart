@@ -46,8 +46,7 @@ import '../providers/text_to_speech_provider.dart';
 import '../services/message_link_opener.dart';
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show TailscaleRefusalReason;
+import 'package:conduit_core/features/chat/views/queued_card.dart';
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 
 import 'enhanced_image_attachment.dart';
@@ -1719,28 +1718,30 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final accentColor = info.showsFailed
         ? errorColor
         : conduitTheme.buttonPrimary;
-    final title = info.showsFailed
-        ? l10n.chatQueuedFailedTitle
-        : info.isOffline
-        ? l10n.chatQueuedOfflineTitle
-        : l10n.chatQueuedPendingTitle;
-    // A waiting answer whose server is set to Always says why it waits.
-    final refused = info.showsFailed
-        ? null
-        : ref.watch(queuedAlwaysRefusalProvider);
-    final message = refused == TailscaleRefusalReason.notInBuild
-        ? l10n.tailscaleAlwaysNotInBuild
-        : refused == TailscaleRefusalReason.noRoute
-        ? l10n.tailscaleAlwaysNoRoute
-        : refused != null
-        ? l10n.tailscaleAlwaysNotConnected
-        : info.settingsUnread
-        ? l10n.settingsUnread
-        : info.showsFailed
-        ? l10n.chatQueuedFailedMessage
-        : info.isOffline
-        ? l10n.chatQueuedOfflineMessage
-        : l10n.chatQueuedPendingMessage;
+    final card = queuedCard(
+      failed: info.showsFailed,
+      parentGone: info.parentGone,
+      offline: info.isOffline,
+      settingsUnread: info.settingsUnread,
+      alwaysRefused: info.showsFailed
+          ? null
+          : ref.watch(queuedAlwaysRefusalProvider),
+    );
+    final title = switch (card.title) {
+      QueuedCardTitle.failed => l10n.chatQueuedFailedTitle,
+      QueuedCardTitle.offline => l10n.chatQueuedOfflineTitle,
+      QueuedCardTitle.pending => l10n.chatQueuedPendingTitle,
+    };
+    final message = switch (card.line) {
+      QueuedCardLine.none => null,
+      QueuedCardLine.tailscaleNotInBuild => l10n.tailscaleAlwaysNotInBuild,
+      QueuedCardLine.tailscaleNoRoute => l10n.tailscaleAlwaysNoRoute,
+      QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
+      QueuedCardLine.settingsUnread => l10n.settingsUnread,
+      QueuedCardLine.failed => l10n.chatQueuedFailedMessage,
+      QueuedCardLine.offline => l10n.chatQueuedOfflineMessage,
+      QueuedCardLine.pending => l10n.chatQueuedPendingMessage,
+    };
     final icon = info.showsFailed
         ? (Platform.isIOS
               ? CupertinoIcons.exclamationmark_triangle
@@ -1778,9 +1779,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    // Its message names Retry, which a request whose parent
-                    // is gone does not offer.
-                    if (!info.parentGone) ...[
+                    if (message != null) ...[
                       const SizedBox(height: 2),
                       Text(
                         message,

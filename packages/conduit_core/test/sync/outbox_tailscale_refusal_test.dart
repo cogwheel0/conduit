@@ -88,6 +88,43 @@ void main() {
     check(await db.outboxDao.pendingForChat('c1')).isEmpty();
   });
 
+  test('nor is one counted whose connection goes as it is tried', () async {
+    await db.chatsDao.upsertServerChat(
+      rows: ChatBlobMapper.blobToRows(
+        chatId: 'c1',
+        title: 'Tide tables',
+        createdAt: 1,
+        updatedAt: 1,
+        blob: const <String, dynamic>{'title': 'Tide tables'},
+      ),
+    );
+    await db.transaction(
+      () => db.outboxDao.enqueue(
+        kind: OutboxKind.requestCompletion,
+        chatId: 'c1',
+        payload: const {
+          'assistantMessageId': 'a1',
+          'model': 'm',
+          'toolIds': <String>[],
+        },
+      ),
+    );
+    var online = true;
+    await OutboxDrainer(
+      db: db,
+      clock: clock,
+      backoff: Backoff(jitter: () => 0.0),
+      isOnline: () => online,
+      completion: _LostConnection(() => online = false),
+      adapters: const [],
+    ).drain();
+
+    check(online).isFalse();
+    final op = (await db.outboxDao.pendingForChat('c1')).single;
+    check(op.attempts).equals(0);
+    check(op.lastError).equals('offline');
+  });
+
   test('Tailscale becoming ready sends what its refusal held, and leaves a '
       'send that failed otherwise to wait out its delay', () async {
     final completion = _PerChatCompletion();
@@ -265,6 +302,24 @@ final class _HeldCompletion implements RequestCompletionRunner {
 
 /// Refuses the first run for chat `held` as Tailscale would, and fails the
 /// first for chat `failed` as an unreachable server would.
+final class _LostConnection implements RequestCompletionRunner {
+  _LostConnection(this.lost);
+
+  final void Function() lost;
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) async {
+    lost();
+    throw DioException.connectionError(
+      requestOptions: RequestOptions(),
+      reason: 'unreachable',
+    );
+  }
+}
+
 final class _PerChatCompletion implements RequestCompletionRunner {
   final List<String> runs = [];
 

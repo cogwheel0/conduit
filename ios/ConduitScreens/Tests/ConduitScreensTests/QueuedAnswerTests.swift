@@ -68,6 +68,41 @@ final class QueuedAnswerTests: XCTestCase {
     XCTAssertEqual(failedAlways.line, "Retry the queued response or cancel it.")
   }
 
+  /// The core's shared cases for what the card says.
+  func testTheCoresSharedCardCases() throws {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("queued_card.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let strings = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let titles = [
+      "failed": strings.chatQueuedFailedTitle, "offline": strings.chatQueuedOfflineTitle,
+      "pending": strings.chatQueuedPendingTitle,
+    ]
+    let lines = [
+      "tailscaleNotInBuild": strings.tailscaleAlwaysNotInBuild,
+      "tailscaleNoRoute": strings.tailscaleAlwaysNoRoute,
+      "tailscaleNotConnected": strings.tailscaleAlwaysNotConnected,
+      "settingsUnread": strings.settingsUnread, "failed": strings.chatQueuedFailedMessage,
+      "offline": strings.chatQueuedOfflineMessage, "pending": strings.chatQueuedPendingMessage,
+    ]
+    for testCase in file["cases"] as! [[String: Any]] {
+      let name = testCase["name"] as! String
+      let waits = testCase["waits"] as! [String: Any]
+      let expected = testCase["expected"] as! [String: String]
+      let card = TranscriptWords(strings).queued(
+        QueuedCompletionDto(
+          failed: waits["failed"] as? Bool ?? false, offline: waits["offline"] as? Bool ?? false,
+          errorType: waits["settingsUnread"] as? Bool == true ? "settingsUnread" : nil,
+          parentGone: waits["parentGone"] as? Bool ?? false, alwaysRefused: waits["alwaysRefused"] as? String))
+      XCTAssertEqual(card.title, try XCTUnwrap(titles[expected["title"]!], name), name)
+      if expected["line"] == "none" {
+        XCTAssertNil(card.line, name)
+      } else {
+        XCTAssertEqual(card.line, try XCTUnwrap(lines[expected["line"]!], name), name)
+      }
+    }
+  }
+
   func testEachButtonSendsItsCall() async {
     let actions = QueuedAnswerActions(client: host) { ("c1", 1) }
     host.answer(Methods.TurnsRetryQueued.self, RetryQueuedResult(), RetryQueuedResult())

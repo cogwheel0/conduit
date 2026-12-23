@@ -121,21 +121,49 @@ fn a_queued_answer_waiting_for_an_always_server_says_why() {
     );
 }
 
-/// An answer waiting for its next try after the account's settings could not
-/// be read says so; without a connection it says that instead.
+/// The core's shared cases for what a queued answer's card says.
 #[test]
-fn a_queued_answer_waiting_for_the_settings_says_why() {
+fn the_core_shared_queued_card_cases() {
+    use crate::shared_cases::{cases, same, str_at, verdict};
     use crate::stores::chat::QueuedState as Q;
     use crate::views::chat::rows::queued_words;
+    const FILE: &str = "transcript/queued_card.json";
     let l10n = crate::l10n::L10n::new("en");
-    let waiting = |offline| conduit_protocol::QueuedCompletionDto {
-        offline,
-        error_type: Some("settingsUnread".into()),
-        ..Default::default()
-    };
-    assert_eq!(
-        queued_words(Q::of(&waiting(false)), &l10n),
-        (l10n.chat_queued_pending_title(), l10n.settings_unread())
-    );
-    assert_eq!(Q::of(&waiting(true)), Q::Offline);
+    let results = cases(FILE)
+        .iter()
+        .map(|case| {
+            let f = case.take(&["waits", "expected"]);
+            let waits = f["waits"].as_object().unwrap();
+            let on = |key: &str| waits.get(key).is_some_and(|v| v == true);
+            let queued = conduit_protocol::QueuedCompletionDto {
+                failed: on("failed"),
+                parent_gone: on("parentGone"),
+                offline: on("offline"),
+                error_type: on("settingsUnread").then(|| "settingsUnread".into()),
+                always_refused: str_at(waits, "alwaysRefused").map(Into::into),
+                ..Default::default()
+            };
+            let expected = f["expected"].as_object().unwrap();
+            let title = match str_at(expected, "title").unwrap() {
+                "failed" => l10n.chat_queued_failed_title(),
+                "offline" => l10n.chat_queued_offline_title(),
+                "pending" => l10n.chat_queued_pending_title(),
+                other => panic!("{other} is new: say what the Mac shows for it"),
+            };
+            let line = match str_at(expected, "line").unwrap() {
+                "none" => String::new(),
+                "tailscaleNotInBuild" => l10n.tailscale_always_not_in_build(),
+                "tailscaleNoRoute" => l10n.tailscale_always_no_route(),
+                "tailscaleNotConnected" => l10n.tailscale_always_not_connected(),
+                "settingsUnread" => l10n.settings_unread(),
+                "failed" => l10n.desktop_queued_failed_message(),
+                "offline" => l10n.chat_queued_offline_message(),
+                "pending" => l10n.chat_queued_pending_message(),
+                other => panic!("{other} is new: say what the Mac shows for it"),
+            };
+            let said = queued_words(Q::of(&queued), &l10n);
+            (case.name.clone(), same(said, (title, line)))
+        })
+        .collect();
+    verdict(FILE, results, &[]);
 }

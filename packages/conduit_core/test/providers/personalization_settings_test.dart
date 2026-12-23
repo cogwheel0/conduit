@@ -31,6 +31,24 @@ const _serverConfig = ServerConfig(
   isActive: true,
 );
 
+final class _ProxyError implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => ResponseBody.fromString(
+    '{"success":false,"error":"upstream unavailable"}',
+    200,
+    headers: {
+      Headers.contentTypeHeader: ['application/json'],
+    },
+  );
+
+  @override
+  void close({bool force = false}) {}
+}
+
 /// PersonalizationSettings over a server with Interface defaults: what each
 /// write stores, and what the provider shows after it.
 void main() {
@@ -57,28 +75,24 @@ void main() {
   });
 
   // What a message sent offline, or while the server is slow, is sent with:
-  // [kept] before the save, [atOnce] when it is stored, [readBack] once the
-  // settings in effect are read again, or [atOnce] still if that fails.
+  // [kept] before the save, [readBack] once the settings in effect are read
+  // again, and until then, or if that fails, nothing made up from the save.
   const prompt = 'Answer briefly.';
   const house = 'Reply in one paragraph.';
   const cool = {'temperature': 0.3};
-  for (final (what, :own, :kept, :saved, :atOnce, :readBack) in [
+  for (final (what, :own, :kept, :saved, :readBack) in [
     (
       'a new prompt',
       own: prompt,
       kept: (params: cool, systemPrompt: prompt),
       saved: ' Answer at length. ',
-      atOnce: (params: cool, systemPrompt: 'Answer at length.'),
       readBack: (params: cool, systemPrompt: 'Answer at length.'),
     ),
-    // Of the rest nothing is known, and a message goes with all or not at all:
-    // it is not made up from the account's own.
     (
       'a new prompt, with nothing kept',
       own: prompt,
       kept: null,
       saved: 'Answer at length.',
-      atOnce: null,
       readBack: (params: cool, systemPrompt: 'Answer at length.'),
     ),
     // Whether the server has one of its own shows once it is read.
@@ -87,7 +101,6 @@ void main() {
       own: prompt,
       kept: (params: cool, systemPrompt: prompt),
       saved: null,
-      atOnce: null,
       readBack: (params: cool, systemPrompt: house),
     ),
     (
@@ -95,7 +108,6 @@ void main() {
       own: prompt,
       kept: null,
       saved: null,
-      atOnce: null,
       readBack: (params: cool, systemPrompt: house),
     ),
     (
@@ -103,7 +115,6 @@ void main() {
       own: null,
       kept: (params: cool, systemPrompt: house),
       saved: '',
-      atOnce: null,
       readBack: (params: cool, systemPrompt: house),
     ),
   ]) {
@@ -185,11 +196,26 @@ void main() {
             .read(personalizationSettingsProvider.notifier)
             .setSystemPrompt(saved);
         check(stored).isTrue();
-        goesBy(meanwhile, atOnce);
-        goesBy(cache.recall(owner), fails ? atOnce : readBack);
+        goesBy(meanwhile, null);
+        goesBy(cache.recall(owner), fails ? null : readBack);
       });
     }
   }
+
+  test("a proxy's error with a 200 is no answer to a read of the settings",
+      () async {
+    final api = ApiService(
+      serverConfig: _serverConfig,
+      workerManager: WorkerManager(),
+      authToken: 'account-a',
+    )..dio.httpClientAdapter = _ProxyError();
+    addTearDown(api.dispose);
+    var told = false;
+    api.onUserSettingsRead = (_) =>
+        (_) => told = true;
+    await check(api.getUserSettings()).throws<DioException>();
+    check(told).isFalse();
+  });
 
   group('PersonalizationSettings with server Interface defaults', () {
     setUp(() {

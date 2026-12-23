@@ -321,13 +321,11 @@ void main() {
       error: unread,
       nextAttemptAt: 0,
     );
-    await settle();
     expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(errorType: 'settingsUnread'),
     });
     // Without a connection that is what it waits for.
     container.read(_online.notifier).set(false);
-    await settle();
     expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(offline: true),
     });
@@ -337,11 +335,9 @@ void main() {
       nowEpochSeconds: 1,
       busyChatIds: const <String>{},
     );
-    await settle();
     expect(await queued.forChat('c1'), isEmpty);
 
     await db.outboxDao.markParked(seq, error: unread);
-    await settle();
     expect(await queued.forChat('c1'), <String, QueuedCompletionDto>{
       'a1': const QueuedCompletionDto(
         failed: true,
