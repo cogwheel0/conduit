@@ -2018,58 +2018,38 @@ void main() {
   test('tracks the spoken assistant chunk and word progress', () async {
     final input = _FakeVoiceInputService();
     final tts = _FakeTextToSpeechService()..holdCompletion = true;
-    final audioSession = _FakeChatVoiceAudioSessionCoordinator();
-    final container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(),
-        authNavigationStateProvider.overrideWithValue(
-          AuthNavigationState.authenticated,
-        ),
-        selectedModelProvider.overrideWithValue(_model),
-        appSettingsProvider.overrideWithValue(const AppSettings()),
-        reviewerModeProvider.overrideWithValue(true),
-        voiceModeInputProvider.overrideWithValue(input),
-        voiceModeSpeechProvider.overrideWithValue(tts),
-        voiceCallKitProvider.overrideWithValue(_UnavailableCallKitService()),
-        chatVoiceModeBackgroundCoordinatorProvider.overrideWithValue(
-          _FakeChatVoiceBackgroundCoordinator(),
-        ),
-        voiceAudioSessionProvider.overrideWithValue(audioSession),
-      ],
-    );
+    final container = _callContainer(input, null, tts, _sendUnanswered);
     addTearDown(container.dispose);
 
     final controller = container.read(chatVoiceModeControllerProvider.notifier);
 
     await controller.start(startNewConversation: false);
     await input.completeCurrent('show karaoke progress');
-    // Text streamed into the chunk being spoken clears its progress.
-    await _until(() => tts.finishedTexts.isNotEmpty);
+    await pumpEventQueue();
+    container.read(chatMessagesProvider.notifier).addMessage(
+          ChatMessage(
+            id: 'reply',
+            role: 'assistant',
+            content: 'The first sentence. And the second.',
+            timestamp: DateTime.utc(2026),
+          ),
+        );
+    await pumpEventQueue();
+    check(tts.finishedTexts).length.equals(1);
 
     tts.emitChunkStarted(0);
-    await _until(
-      () => container
-          .read(chatVoiceModeControllerProvider)
-          .spokenResponse
-          .trim()
-          .isNotEmpty,
-    );
+    await pumpEventQueue();
+    check(container.read(chatVoiceModeControllerProvider).spokenResponse)
+        .equals('The first sentence.');
 
-    final spoken = container
-        .read(chatVoiceModeControllerProvider)
-        .spokenResponse;
-    final word = RegExp(r'\S+').firstMatch(spoken)!;
-    tts.emitWordProgress(word.start, word.end);
-    await _until(
-      () =>
-          container.read(chatVoiceModeControllerProvider).spokenWordStart ==
-          word.start,
-    );
+    tts.emitWordProgress(4, 9);
+    await pumpEventQueue();
 
     final snapshot = container.read(chatVoiceModeControllerProvider);
     check(snapshot.phase).equals(ChatVoiceModePhase.speaking);
-    check(snapshot.spokenResponse).equals(spoken);
-    check(snapshot.spokenWordEnd).equals(word.end);
+    check(snapshot.spokenResponse).equals('The first sentence.');
+    check(snapshot.spokenWordStart).equals(4);
+    check(snapshot.spokenWordEnd).equals(9);
 
     await controller.stop();
   });
