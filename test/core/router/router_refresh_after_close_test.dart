@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/router/app_router.dart';
+import 'package:conduit/core/utils/native_sheet_utils.dart'
+    show nativeAccountsDetailId;
 import 'package:conduit/features/settings/pages/direct_connection_page_ids.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';
@@ -17,6 +19,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -45,11 +48,30 @@ final class _SignedOut extends AuthStateManager {
       const AuthState(status: AuthStatus.unauthenticated);
 }
 
+final class _OpenWebUiPreferred extends PreferredBackendController {
+  @override
+  PreferredBackend build() => PreferredBackend.owui;
+}
+
+final class _SignedIn extends AuthStateManager {
+  @override
+  Future<AuthState> build() async =>
+      const AuthState(status: AuthStatus.authenticated, token: 'token');
+
+  void leave() =>
+      state = const AsyncData(AuthState(status: AuthStatus.unauthenticated));
+}
+
+const _server = ServerConfig(
+  id: 'openwebui',
+  name: 'Open WebUI',
+  url: 'https://openwebui.example',
+  isActive: true,
+);
+
 /// The app root as far as Settings needs it: it attaches the controller.
 final class _App extends ConsumerStatefulWidget {
-  const _App(this.router);
-
-  final GoRouter router;
+  const _App();
 
   @override
   ConsumerState<_App> createState() => _AppState();
@@ -64,7 +86,9 @@ final class _AppState extends ConsumerState<_App> {
 
   @override
   Widget build(BuildContext context) => MaterialApp.router(
-    routerConfig: widget.router,
+    // Watched, as the app does: unwatched, it would not follow what the
+    // redirects depend on.
+    routerConfig: ref.watch(goRouterProvider),
     localizationsDelegates: conduitLocalizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
   );
@@ -89,12 +113,13 @@ List<String> _open(WidgetTester tester) => [
     page.detailId,
 ];
 
-/// The app's router and Settings pages, on Direct Connections, with
-/// [profiles] kept on this device.
+/// The app's router and Settings pages, on Direct Connections with
+/// [profiles] kept on this device; or, [signedIn] to Open WebUI, on Accounts.
 Future<ProviderContainer> _pump(
   WidgetTester tester,
-  List<DirectConnectionProfile> profiles,
-) async {
+  List<DirectConnectionProfile> profiles, {
+  bool signedIn = false,
+}) async {
   PreferencesStore.debugOverride(InMemoryKeyValueStore(<String, Object?>{}));
   addTearDown(PreferencesStore.debugReset);
   final container = ProviderContainer(
@@ -107,10 +132,16 @@ Future<ProviderContainer> _pump(
         }),
       ),
       reviewerModeProvider.overrideWithValue(false),
-      preferredBackendProvider.overrideWith(_DirectPreferred.new),
+      preferredBackendProvider.overrideWith(
+        signedIn ? _OpenWebUiPreferred.new : _DirectPreferred.new,
+      ),
       hermesConfigProvider.overrideWith(_NoHermes.new),
-      authStateManagerProvider.overrideWith(_SignedOut.new),
-      activeServerProvider.overrideWith((ref) async => null),
+      authStateManagerProvider.overrideWith(
+        signedIn ? _SignedIn.new : _SignedOut.new,
+      ),
+      activeServerProvider.overrideWith(
+        (ref) async => signedIn ? _server : null,
+      ),
       directMcpServersProvider.overrideWithBuild((ref, _) async => const []),
     ],
     retry: (_, _) => null,
@@ -118,17 +149,20 @@ Future<ProviderContainer> _pump(
   await container.read(directConnectionProfilesProvider.future);
   await container.read(authStateManagerProvider.future);
   await container.read(activeServerProvider.future);
-  final router = container.read(goRouterProvider)..go(Routes.directConnections);
+  final router = container.read(goRouterProvider)
+    ..go(signedIn ? Routes.accounts : Routes.directConnections);
   addTearDown(() {
     NavigationService.detachRouter();
     router.dispose();
     container.dispose();
   });
   await tester.pumpWidget(
-    UncontrolledProviderScope(container: container, child: _App(router)),
+    UncontrolledProviderScope(container: container, child: const _App()),
   );
   await tester.pumpAndSettle();
-  check(_open(tester)).deepEquals([directConnectionsPageId]);
+  check(
+    _open(tester),
+  ).deepEquals([signedIn ? nativeAccountsDetailId : directConnectionsPageId]);
   return container;
 }
 
@@ -195,5 +229,26 @@ void main() {
     check(container.read(directConnectionProfilesProvider).requireValue).length
         .equals(1);
     check(_open(tester)).deepEquals([directConnectionsPageId]);
+  });
+
+  testWidgets('signing out leads away from a page of Settings and the one '
+      'under it', (tester) async {
+    final container = await _pump(tester, const [], signedIn: true);
+    _openPage(directMcpPageId(null));
+    await tester.pumpAndSettle();
+    check(_open(tester))
+        .deepEquals([nativeAccountsDetailId, directMcpPageId(null)]);
+
+    (container.read(authStateManagerProvider.notifier) as _SignedIn).leave();
+    // One frame tells the router; its redirect check follows 50 ms later.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // The sign-in page never settles; its transition ends in a second.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    check(NavigationService.router.state.matchedLocation)
+        .equals(Routes.authentication);
+    check(_open(tester)).isEmpty();
   });
 }
