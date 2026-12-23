@@ -341,6 +341,41 @@ void main() {
     });
   }
 
+  for (final temporary in [false, true]) {
+    test('${temporary ? 'a temporary' : 'New'} Chat whose pick a send took '
+        'names the model its next turn runs on, with none selected and no '
+        'default', () async {
+      const harbor = core.Model(id: 'harbor', name: 'Harbor');
+      const kiln = core.Model(id: 'kiln', name: 'Kiln');
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(null),
+          openWebUiAccountAvailableProvider.overrideWithValue(false),
+          modelsProvider.overrideWith(() => _Listed([harbor, kiln])),
+          directModelDiscoveryProvider.overrideWith(_Discovery.new),
+          defaultModelProvider.overrideWith((ref) async => null),
+        ],
+        retry: (_, _) => null,
+      );
+      addTearDown(container.dispose);
+      container.listen(modelsProvider, (_, _) {});
+      final models = ModelsService(container);
+      addTearDown(models.dispose);
+      final query = ModelListQuery(temporary: temporary);
+      final picked = await models.select(kiln.id, temporary: temporary);
+      final sending = await models.sending(null, temporary: temporary);
+      models.sent(sending, toChat: 'made', model: kiln.id);
+      container.read(selectedModelProvider.notifier).clear();
+
+      final list = await models.list(query);
+      check(list.revision).isGreaterThan(picked.revision);
+      check(await models.modelFor(null, temporary: temporary))
+          .equals(harbor.id);
+      check(list.selectedId).equals(harbor.id);
+    });
+  }
+
   for (final (name, session, catalog, code, args) in [
     (
       'could not be read: refused for now',
