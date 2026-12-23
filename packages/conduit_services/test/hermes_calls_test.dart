@@ -35,7 +35,8 @@ void main() {
   late SpeechService speech;
   late CallsService calls;
 
-  setUpAll(() async {
+  // Each test changes the connection and the model: each has its own core.
+  setUp(() async {
     temporary = Directory.systemTemp.createTempSync('hermes-calls-test');
     runtime = await startTestCore(
       temporary,
@@ -64,7 +65,7 @@ void main() {
     );
   });
 
-  tearDownAll(() async {
+  tearDown(() async {
     await calls.dispose();
     await speech.dispose();
     await turns.dispose();
@@ -196,14 +197,10 @@ void main() {
       ),
     );
     final models = ModelsService(runtime.container);
-    ModelSummary? agent;
-    final deadline = DateTime.now().add(const Duration(seconds: 20));
-    while (agent == null && DateTime.now().isBefore(deadline)) {
-      agent = (await models.list()).models
-          .where((m) => m.id.startsWith('hermes:'))
-          .firstOrNull;
-    }
-    await models.select(agent!.id);
+    final agent = (await models.list()).models.firstWhere(
+      (model) => model.id.startsWith('hermes:'),
+    );
+    await models.select(agent.id);
     const chat = 'local:hermes_stored-1';
     const words = 'Which way is the tide going';
     final scope = await turns.holdScope(chat);
@@ -214,6 +211,7 @@ void main() {
     events.attach('probe', (envelope) {
       if (envelope.event == ConduitEvents.turnFinished) finished.complete();
     });
+    addTearDown(() => events.detach('probe'));
     await turns.send(SendTurn(chatId: chat, text: words, model: agent.id));
     await finished.future;
     events.detach('probe');
@@ -239,29 +237,48 @@ void main() {
       ],
     );
     addTearDown(call.dispose);
-    gateway.answers['prompt.submit'] = (_) => {'status': 'streaming'};
-    gateway.answers['session.steer'] = (_) => {'status': 'queued'};
-    await call.read(host).delegate(
+    final submitted = Completer<void>();
+    gateway.answers['prompt.submit'] = (_) {
+      submitted.complete();
+      return {'status': 'streaming'};
+    };
+    final steered = Completer<void>();
+    gateway.answers['session.steer'] = (_) {
+      steered.complete();
+      return {'status': 'queued'};
+    };
+    final turn = await call.read(host).delegate(
       words,
       userVoice: const {'call_id': 'call'},
       spokenContext: 'User: $words',
     );
-    await _until(() => submits().length == 3);
+    // Said before Hermes has the request: it goes after it, not ahead of it.
+    expect(submits(), hasLength(2));
+    final adding = turn.add('Thanks');
+    await submitted.future;
     expect(submits().last, {
       ...typed,
       'surface': 'voice-live',
       'voice_context': 'User: $words',
     });
 
-    // What is said while it runs goes into it.
     gateway.event('rt-stored-1', 'message.start', {});
-    expect(await call.read(host).addToRunningTurn('Thanks'), isTrue);
+    await steered.future;
+    final asked = [for (final (method, _) in gateway.calls) method];
+    expect(
+      asked.lastIndexOf('prompt.submit'),
+      lessThan(asked.indexOf('session.steer')),
+    );
+    expect(await adding, isTrue);
     expect(gateway.paramsOf('session.steer').single['text'], 'Thanks');
     expect(submits(), hasLength(3));
     expect(gateway.paramsOf('session.interrupt'), isEmpty);
+    final ended = turn.changes.drain<void>();
     gateway
       ..event('rt-stored-1', 'message.complete', {'text': 'Going out.'})
       ..event('rt-stored-1', 'session.info', {'running': false});
+    await ended;
+    expect(await turn.add('Too late'), isFalse);
   });
 }
 

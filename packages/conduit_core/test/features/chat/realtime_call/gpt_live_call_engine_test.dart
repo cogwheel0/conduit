@@ -58,6 +58,16 @@ final class _Media implements RealtimeWebRtcMediaPort {
 }
 
 final class _Turn implements DelegatedTurn {
+  _Turn(this._host);
+
+  final _Host _host;
+
+  @override
+  Future<bool> add(String words) async {
+    _host.added.add(words);
+    return _host.adds;
+  }
+
   final _changes = StreamController<DelegatedTurnState>.broadcast();
   var cancelled = false;
   Completer<void>? cancelGate;
@@ -115,19 +125,13 @@ final class _Host implements BridgeCallHost {
   }) async {
     requests.add((text, spokenContext));
     await gate?.future;
-    final turn = _Turn();
+    final turn = _Turn(this);
     turns.add(turn);
     return turn;
   }
 
   final added = <String>[];
   var adds = true;
-
-  @override
-  Future<bool> addToRunningTurn(String text) async {
-    added.add(text);
-    return adds;
-  }
 
   @override
   void notice(ChatVoiceModeNotice notice) {}
@@ -586,19 +590,27 @@ void main() {
       });
     });
 
-    test('is not handed over for any other reply', () {
-      for (final reply in [
-        "I've created the note.",
-        'Which shelf should I check?',
-        'Let me check: seven times eight is fifty-six.',
-        "I'll switch to Spanish.",
+    test('is one only when the reply says so', () {
+      for (final (reply, promises) in [
+        ("I've created the note.", false),
+        ('Which shelf should I check?', false),
+        ('Let me check: seven times eight is fifty-six.', false),
+        ("I'll switch to Spanish.", false),
+        ("Sure, I'll schedule it for 10:30.", true),
+        ("Sure, I'll schedule it for 10.30.", true),
+        ("I'll check https://example.com/?q=shelf now.", true),
+        ("After you confirm, I'll send it.", false),
+        ("I'll send it once you confirm.", false),
+        ("If you want, I'll check.", false),
+        ("I'll check if the shop is open.", true),
+        ("I'll check once more.", true),
       ]) {
         live((async) {
           says('Create a note about the shelf');
           async.elapse(const Duration(seconds: 2));
           voiceSays(reply);
           async.elapse(const Duration(minutes: 1));
-          check(because: reply, host.requests).isEmpty();
+          check(because: reply, host.requests).length.equals(promises ? 1 : 0);
         });
       }
     });
@@ -650,7 +662,7 @@ void main() {
         promised(async);
         async.elapse(quiet);
         host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
-        async.elapse(const Duration(seconds: 1));
+        async.elapse(const Duration(minutes: 2));
         delegates('del-late');
         async.flushMicrotasks();
 
@@ -663,15 +675,22 @@ void main() {
 
     // The voice hands these over late, with the request still running. In any
     // language, the chat's model tells what they are.
-    for (final more in ['Thanks', 'No, stop', 'And what is the weather?']) {
-      test('keeps running, and is given "$more"', () {
+    for (final (more, opens) in [
+      for (final more in ['Thanks', 'No, stop', 'And what is the weather?'])
+        for (final opens in [true, false]) (more, opens),
+    ]) {
+      test('keeps running, and is given "$more" ${opens ? 'with' : 'without'} '
+          'a late delegation', () {
         live((async) {
           promised(async);
           async.elapse(quiet);
           says(more);
+          // With the voice's late delegation, or without one.
+          if (opens) {
+            async.elapse(const Duration(seconds: 1));
+            delegates('del-late');
+          }
           async.elapse(const Duration(seconds: 2));
-          delegates('del-late');
-          async.flushMicrotasks();
 
           check(host.turns.single.cancelled).isFalse();
           check(host.requests).length.equals(1);
@@ -679,10 +698,134 @@ void main() {
           host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
           async.flushMicrotasks();
           check(media.sent.last['content']).equals('Done.');
-          check(media.sent.last['delegation_id']).equals('del-late');
+          check(media.sent.last['delegation_id'])
+              .equals(opens ? 'del-late' : null);
+          // Given once, and no request of its own once the first is over.
+          delegates('del-later');
+          async.elapse(const Duration(minutes: 1));
+          check(host.added).deepEquals([more]);
+          check(host.requests).length.equals(1);
         });
       });
     }
+
+    test('is given every word said while it runs, in order', () {
+      live((async) {
+        promised(async);
+        async.elapse(quiet);
+        says('Use the blue folder');
+        async.elapse(const Duration(milliseconds: 500));
+        voiceSays('Okay.');
+        async.elapse(const Duration(seconds: 2));
+        says("And don't overwrite it");
+        delegates('del-late');
+        async.elapse(const Duration(seconds: 2));
+        // The voice says nothing to these.
+        says('Thanks');
+        async.elapse(const Duration(seconds: 2));
+        check(host.added).deepEquals(
+          ['Use the blue folder', "And don't overwrite it", 'Thanks'],
+        );
+      });
+    });
+
+    test('a failed addition is still said when the request ends in a pause', () {
+      live((async) {
+        host.adds = false;
+        promised(async);
+        async.elapse(quiet);
+        says('No, stop');
+        async.elapse(const Duration(seconds: 2));
+        engine.setPaused(true);
+        media.sent.clear();
+        engine.setPaused(false);
+        says('No, really');
+        async.flushMicrotasks();
+        delegates('del-late');
+        engine.setPaused(true);
+        async.flushMicrotasks();
+        host.turns.single.move(DelegatedTurnState.completed, answer: 'Done.');
+        async.flushMicrotasks();
+        engine.setPaused(false);
+        final said = [
+          for (final event in media.sent)
+            if (event['type'] == 'session.commentary.append') event['content'],
+        ];
+        check(said).any((it) => it.isA<String>().contains('may not have'));
+        check(said).contains('Done.');
+      });
+    });
+
+    test('three seconds count from the last word on either side', () {
+      live((async) {
+        says('Create a note about the shelf');
+        async.elapse(const Duration(milliseconds: 200));
+        voiceSays('On it.');
+        async.elapse(quiet - const Duration(milliseconds: 1));
+        check(host.requests).isEmpty();
+        async.elapse(const Duration(milliseconds: 1));
+        check(host.requests).length.equals(1);
+      });
+    });
+
+    test('a quick answer to the voice belongs to the request, and only what is '
+        'said to it promises', () {
+      live((async) {
+        says('Create a note');
+        async.elapse(const Duration(milliseconds: 200));
+        voiceSays('Where?');
+        async.elapse(const Duration(milliseconds: 500));
+        says('In Obsidian.');
+        async.elapse(const Duration(milliseconds: 500));
+        voiceSays("I'll add it.");
+        async.elapse(quiet);
+        check(host.requests.single.$1).equals('Create a note In Obsidian.');
+      });
+    });
+
+    test('a promise talked over is not kept', () {
+      live((async) {
+        says('Send the draft');
+        async.elapse(const Duration(milliseconds: 200));
+        voiceSays('On it.');
+        async.elapse(const Duration(milliseconds: 500));
+        says("Wait, don't send it");
+        async.elapse(const Duration(milliseconds: 500));
+        voiceSays('Okay.');
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).isEmpty();
+      });
+    });
+
+    test('is dropped when a pause outlasts what a request reaches back to', () {
+      live((async) {
+        promised(async);
+        engine.setPaused(true);
+        async.elapse(const Duration(minutes: 6));
+        engine.setPaused(false);
+        async.elapse(const Duration(minutes: 1));
+        check(host.requests).isEmpty();
+      });
+    });
+
+    test('is kept though the last answer had the same words', () {
+      live((async) {
+        says('Is the shelf done?');
+        delegates('del-1');
+        async.flushMicrotasks();
+        host.turns.single.move(
+          DelegatedTurnState.completed,
+          answer: 'On it. The first board is up.',
+        );
+        async.flushMicrotasks();
+        voiceSays('On it. The first board is up.');
+        async.elapse(const Duration(seconds: 2));
+        promised(async);
+        async.elapse(quiet);
+        check(host.requests).length.equals(2);
+        check(host.requests.last.$1).equals(words);
+      });
+    });
 
     test('says so when the words may not have reached it', () {
       live((async) {
@@ -791,7 +934,7 @@ void main() {
         voiceSays('Gym at 7.');
         says('Okay');
         async.elapse(const Duration(seconds: 2));
-        voiceSays("I'll check the weather tomorrow.");
+        voiceSays("Sure. I'll check the weather tomorrow.");
         async.elapse(const Duration(minutes: 1));
         check(host.requests).length.equals(1);
       });

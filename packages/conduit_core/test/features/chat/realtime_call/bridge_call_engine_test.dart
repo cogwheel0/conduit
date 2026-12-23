@@ -168,6 +168,9 @@ final class _Turn implements DelegatedTurn {
   void close() => closed = true;
 
   @override
+  Future<bool> add(String words) async => false;
+
+  @override
   Future<void> cancel() async {
     cancelled = true;
     move(DelegatedTurnState.cancelled);
@@ -206,9 +209,6 @@ final class _Host implements BridgeCallHost {
     await gate?.future;
     return turn;
   }
-
-  @override
-  Future<bool> addToRunningTurn(String text) async => false;
 
   @override
   void notice(ChatVoiceModeNotice notice) => notices.add(notice);

@@ -5,7 +5,9 @@
 ///
 /// The words are Hermes's own, English only, from `voice-live-promise.ts` in
 /// its desktop client (`apps/desktop/src/lib`, v1.0.8): change them when it
-/// does. The gateway names neither the words nor the call's language.
+/// does. What waits for the user ([_condition]) and a colon or question mark
+/// inside a time or an address are read here only. The gateway names neither
+/// the words nor the call's language.
 library;
 
 /// Hermes tells the voice to keep its hand-off line to twelve words; a much
@@ -42,8 +44,17 @@ final _promise = RegExp(
 );
 
 /// A question back, or a promise kept in the same breath ("Let me check:
-/// fifty-six.").
-final _notWaiting = RegExp(r'\?|:\s*\S');
+/// fifty-six."); not "10:30" or an address.
+final _notWaiting = RegExp(r'''\?(?=["')\]]*(?:\s|$))|:\s''');
+
+/// A promise that waits for the user: "After you confirm, I'll send it",
+/// "I'll send it once you say so".
+final _condition = RegExp(
+  r"^(?:.*[\s,.!])?(?:after|once|when|if|as soon as|unless|until|before)\b.*(?:i'?ll|i will|i'?m going to|i'?m gonna)\b"
+  r'|\b(?:after|once|when|as soon as|unless|until) you\b'
+  r'|\bif you (?:want|like|agree|confirm|approve|say)\b',
+  caseSensitive: false,
+);
 
 bool gptLivePromisesWork(String reply) {
   final text = reply
@@ -53,5 +64,6 @@ bool gptLivePromisesWork(String reply) {
   return text.isNotEmpty &&
       text.split(' ').length <= _maxWords &&
       !_notWaiting.hasMatch(text) &&
+      !_condition.hasMatch(text) &&
       _promise.hasMatch(text);
 }
