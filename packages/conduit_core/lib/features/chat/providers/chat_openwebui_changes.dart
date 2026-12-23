@@ -17,7 +17,7 @@ Future<void> moveOpenWebUiConversation(
     request: (api, rawId) => api.moveConversationToFolder(rawId, folderId),
     store: (db, rawId, _) async {
       // The folder may have been deleted here while the move was out.
-      stored = db.foldersDao.folderToStore(rawId, folderId);
+      stored = db.foldersDao.folderToStore(folderId);
       db.chatsDao.noteFolderSetHere(rawId, stored);
       final rows = await db.chatsDao.updateEnvelope(
         rawId,

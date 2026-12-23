@@ -38,10 +38,6 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   final _deletedHere = <String, int>{};
   int _deletions = 0;
 
-  /// The folder kept from each chat because it was deleted here
-  /// ([folderToStore]).
-  final _withheld = <String, String>{};
-
   /// This device deleted [folderIds] on the server, which took their chats
   /// out of them. A copy of a chat read before can still name one, and lands
   /// any time after. Holds until a list asked for later still has the folder
@@ -53,17 +49,11 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
     }
   }
 
-  /// The folder to store for chat [chatId], said to be in [folderId]: none
-  /// when that was deleted here. Should the server turn out to have it still,
-  /// the chat is put back in it ([replaceServerFolders]).
-  String? folderToStore(String chatId, String? folderId) {
-    if (folderId == null || !_deletedHere.containsKey(folderId)) {
-      _withheld.remove(chatId);
-      return folderId;
-    }
-    _withheld[chatId] = folderId;
-    return null;
-  }
+  /// The folder to store for a chat said to be in [folderId]: none when that
+  /// was deleted here. Should the server turn out to have it still, the chat
+  /// stays out of it here until its next change: no pull reads it before.
+  String? folderToStore(String? folderId) =>
+      _deletedHere.containsKey(folderId) ? null : folderId;
 
   /// WHERE deleted=false ORDER BY name ASC (existing provider sort still
   /// applies downstream).
@@ -111,8 +101,7 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
   ///     opening or closing it.
   ///   * a folder deleted here ([noteDeletedHere]) is SKIPPED in a payload
   ///     asked for before the deletion ([beforePull]). In a later one the
-  ///     server really has it, and it is stored again, with the chats kept
-  ///     from it since.
+  ///     server really has it, and it is stored again.
   ///   * a local row ABSENT from the payload is purged ONLY when it is neither
   ///     dirty nor deleted (a dirty/absent row is a local-create not yet
   ///     pushed and must survive).
@@ -136,7 +125,6 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
         if (_deletedHere[id] case final deletion?) {
           if (before != null && before.deletions < deletion) continue;
           _deletedHere.remove(id);
-          await _putBackWithheld(id);
         }
         final local = localById[id];
         if (local != null && (local.dirty || local.deleted)) {
@@ -162,26 +150,6 @@ class FoldersDao extends DatabaseAccessor<AppDatabase> with _$FoldersDaoMixin {
         await (delete(folders)..where((t) => t.id.equals(local.id))).go();
       }
     });
-  }
-
-  /// Puts the chats kept from [folderId] in it, but for those moved or
-  /// changed here since. No pull would: the server never touched them.
-  Future<void> _putBackWithheld(String folderId) async {
-    final chatIds = [
-      for (final MapEntry(:key, :value) in _withheld.entries)
-        if (value == folderId) key,
-    ];
-    _withheld.removeWhere((_, folder) => folder == folderId);
-    final chats = attachedDatabase.chats;
-    for (final chatId in chatIds) {
-      await (update(chats)..where(
-            (t) =>
-                t.id.equals(chatId) &
-                t.folderId.isNull() &
-                t.dirty.equals(false),
-          ))
-          .write(ChatsCompanion(folderId: Value(folderId)));
-    }
   }
 
   /// Single-row variant, one tx (server-origin, dirty=false).

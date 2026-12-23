@@ -629,10 +629,7 @@ class Folders extends _$Folders {
           db.chatsDao.noteFolderSetHere(chat.id, null);
           await db.chatsDao.updateEnvelope(
             chat.id,
-            // None, noted for should the server still have the folder.
-            folderId: Value(
-              db.foldersDao.folderToStore(chat.id, row.folderId),
-            ),
+            folderId: const Value<String?>(null),
           );
         });
       }

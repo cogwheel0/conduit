@@ -867,38 +867,6 @@ void main() {
       check((await db.chatsDao.getChat('kite'))!.folderId).isNull();
     });
 
-    // A subfolder moved elsewhere on another device outlives its parent here.
-    test('puts its chats back once a later list still has the folder, but for '
-        'one moved since', () async {
-      Future<void> holdIn(String id, String? folderId) =>
-          db.chatsDao.upsertEnvelopeStub(
-            id: id,
-            title: id,
-            createdAt: 1,
-            updatedAt: 1,
-            folderId: Value(folderId),
-          );
-      await holdIn('held', 'p');
-      await holdIn('moved', 'p');
-      final folders = container.read(foldersProvider.notifier);
-      await container.read(foldersProvider.future);
-      await folders.deleteFolderKeepingContents('p');
-      // Read before the new list of folders arrives.
-      await db.chatsDao.mergeServerChat(server: copyIn('p'));
-      check((await db.chatsDao.getChat('kite'))!.folderId).isNull();
-      await holdIn('moved', 'shared');
-
-      await db.foldersDao.replaceServerFolders(
-        listed,
-        before: await db.foldersDao.beforePull(),
-      );
-
-      check({
-        for (final id in ['kite', 'held', 'moved'])
-          id: (await db.chatsDao.getChat(id))!.folderId,
-      }).deepEquals({'kite': 'p', 'held': 'p', 'moved': 'shared'});
-    });
-
     test('is taken as it is when the server refused to delete the folder',
         () async {
       final before = await db.foldersDao.beforePull();
