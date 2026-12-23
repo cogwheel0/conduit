@@ -1304,8 +1304,8 @@ void main() {
         final unnamed = _Outcome(models.modelFor('plain-chat'));
         time.elapse(Duration.zero);
         check(unnamed.value).isNull();
-        // The model it was saved with is gone.
-        check(unnamed.refusal).equals(ConduitErrorCodes.notFound);
+        // Its own model's account is not signed in here.
+        check(unnamed.refusal).equals(ConduitErrorCodes.unauthenticated);
       });
     });
 

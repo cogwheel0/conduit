@@ -52,13 +52,13 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:riverpod/riverpod.dart' show AsyncValue, Ref;
-import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/scripted_openai.dart';
 import 'support/window.dart';
+import 'support/window_client.dart';
 
 /// What a native page sends in the app's open chat beyond a plain message:
 /// the temporary chat switch, a suggested follow-up while files wait in the
@@ -443,53 +443,8 @@ void main() {
     expect(app.read(selectedModelProvider)?.id, 'harbor-model');
   });
 
-  /// A client of an RPC session over the services here.
-  Future<json_rpc.Peer> windowClient() async {
-    final app = runtime.container;
-    final modelsService = ModelsService(app, events: events);
-    final calls = CallsService(
-      app,
-      events: events,
-      turns: turns,
-      ports: runtime.calls,
-    );
-    addTearDown(calls.dispose);
-    final pipe = StreamChannelController<String>(sync: true);
-    final session = RpcSession(
-      sessionId: 'page',
-      channel: pipe.local,
-      system: SystemService(
-        paths: testDaemonPaths,
-        platform: 'ios',
-        daemonVersion: '0.0.0-test',
-        requestStop: (_) => fail('nothing here stops the host'),
-      ),
-      events: events,
-      services: () => CoreServices(
-        turns: turns,
-        models: modelsService,
-        calls: calls,
-      ),
-    );
-    unawaited(session.listen());
-    final client = json_rpc.Peer(pipe.foreign);
-    unawaited(client.listen());
-    addTearDown(() async {
-      await client.close();
-      await session.close();
-    });
-    await client.sendRequest(
-      ConduitMethods.systemHandshake,
-      const HandshakeRequest(
-        protocolVersion: kConduitProtocolVersion,
-        clientName: 'test',
-        clientVersion: '0.0.0',
-        windowKind: WindowKind.headless,
-        locale: 'en',
-      ).toJson(),
-    );
-    return client;
-  }
+  Future<json_rpc.Peer> windowClient() =>
+      windowClientOf(runtime, events, turns);
 
   for (final (left, runsOn) in [
     (false, 'kiln-model'),
@@ -588,6 +543,72 @@ void main() {
       );
     });
   }
+
+  test('a call ended while its model is looked up leaves the chat\'s model '
+      'as it is', () async {
+    final chatId = await glazeChatOpenInApp(savedModels: ['harbor-model']);
+    final app = runtime.container;
+    final models = await readSettled(app, modelsProvider.future);
+    app
+        .read(selectedModelProvider.notifier)
+        .set(models.firstWhere((m) => m.id == 'harbor-model'));
+    final calls = CallsService(
+      app,
+      events: events,
+      turns: turns,
+      ports: runtime.calls,
+    );
+    addTearDown(calls.dispose);
+    // A model past the list is asked of the server, which holds its answer.
+    final list = owui.holdModels = Completer<void>();
+    owui.modelsAsked = Completer<void>();
+    final starting = calls.start(
+      CallStart(chatId: chatId, model: 'hidden-model'),
+    );
+    await owui.modelsAsked.future;
+    expect(calls.get().phase, CallPhase.starting);
+    await calls.end();
+    list.complete();
+    expect((await starting).phase, CallPhase.ended);
+    expect(app.read(selectedModelProvider)?.id, 'harbor-model');
+  });
+
+  test('a comparison in a window\'s chat whose own model is gone runs on the '
+      'models chosen for it', () async {
+    final chatId = await glazeChatOpenInApp(
+      savedModels: [DirectModelId.encode('gone', 'sample')],
+      answeredDirect: true,
+    );
+    runtime.container.read(activeConversationProvider.notifier).clear();
+    final client = await windowClient();
+    final accepted = SendTurnAccepted.fromJson(
+      (await client.sendRequest(
+            ConduitMethods.turnsSend,
+            SendTurn(
+              chatId: chatId,
+              text: 'And then?',
+              compareModels: const ['kiln-model', 'harbor-model'],
+            ).toJson(),
+          )
+              as Map)
+          .cast<String, dynamic>(),
+    );
+    expect(accepted.chatId, chatId);
+    await hears(
+      (e) =>
+          e.event == ConduitEvents.turnStarted &&
+          e.payload['messageId'] == accepted.assistantMessageId,
+    );
+    // This fake answers one model of a comparison: what is asked counts here.
+    await owui.chats.admissionAsked.future;
+    expect(
+      [
+        for (final column in owui.chats.completions.single['message_ids'] as List)
+          (column as Map)['model_id'],
+      ],
+      ['kiln-model', 'harbor-model'],
+    );
+  });
 
   group('composer.setTemporary', () {
     test('turns the app composer\'s switch on and off for its new chat', () {

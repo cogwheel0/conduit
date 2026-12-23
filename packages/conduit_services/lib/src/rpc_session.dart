@@ -1015,8 +1015,9 @@ class RpcSession {
       // selection of the moment, which may be another chat's agent. The
       // app's open chat is the exception: its model is the app composer's
       // selection, which the turns service reads, and a model filled in
-      // here would read as a pick made by hand.
-      final model = r.openChat
+      // here would read as a pick made by hand. A comparison runs on the
+      // models chosen for it, whatever became of the chat's own.
+      final model = r.openChat || r.compareModels.isNotEmpty
           ? r.model
           : r.model ?? await models?.modelFor(r.chatId, temporary: r.temporary);
       final accepted = await _requireTurns().send(r.copyWith(model: model));

@@ -79,35 +79,33 @@ extension on ModelsService {
     bool wait,
   ) async {
     final id = pick?.id ?? read.chat!.model!.trim();
-    // Looked for only once the chat's own model is gone.
-    var standIns = <core.Model?>[null];
-    var gone = false;
+    final listed = read.listed ?? const <core.Model>[];
+    // Looked for only once the chat's own model is gone, and each only once
+    // the one before does not fit.
+    final standIns = [
+      () => currentModel(_container, forChat: (chatId,)),
+      () => _accountDefault(_container),
+      () => _regularDefault(listed, wait),
+    ];
+    core.Model? standIn;
     for (var left = maxModelQuestions; left > 0; left--) {
       switch (chatModelOf(
         _container.read,
         read.chat,
         known: pick,
         selected: read.selected,
-        standIn: (model: standIns.first),
+        standIn: (model: standIn),
       )) {
         case UsesModel(:final model):
           return (model: model, runs: model?.id, refusal: null);
-        case NoModel() when !gone:
-          gone = true;
-          final listed = read.listed ?? const <core.Model>[];
-          standIns = [
-            for (final model in {
-              await currentModel(_container, forChat: (chatId,)),
-              await _accountDefault(_container),
-            })
-              if (model != null &&
+        case NoModel() when standIns.isNotEmpty:
+          final model = await standIns.removeAt(0)();
+          standIn =
+              model != null &&
                   !isTerminalAgentModel(model) &&
-                  await _stillOffered(model, listed, account, wait))
-                model,
-            await _regularDefault(listed, wait),
-          ];
-        case NoModel() when standIns.length > 1:
-          standIns.removeAt(0);
+                  await _stillOffered(model, listed, account, wait)
+              ? model
+              : null;
         case NoModel():
           return (
             model: null,
@@ -152,8 +150,8 @@ extension on ModelsService {
       ? ModelService.of(pick)
       : ModelService.saved(chat?.model?.trim() ?? '', chat);
 
-  /// How the Hermes gateway or LibreChat account [chat] answers on is off or
-  /// signed out: its models are not listed then, and not gone.
+  /// How the gateway or account [chat] answers on is off or signed out: its
+  /// models are not listed then, and not gone.
   ChatBackendNotReady? _backendOff(core.Model? pick, Conversation? chat) {
     final service = _serviceOf(pick, chat);
     if (service.isLibreChat) {
@@ -161,8 +159,11 @@ extension on ModelsService {
           ? ChatBackendNotReady.libreChatSignedOut
           : null;
     }
-    return service.isHermes
-        ? chatBackendNotReady(_container, hermesSyntheticModel())
-        : null;
+    if (service.isHermes) {
+      return chatBackendNotReady(_container, hermesSyntheticModel());
+    }
+    return service.isDirect || openWebUiSignedIn(_container)
+        ? null
+        : ChatBackendNotReady.openWebUiSignedOut;
   }
 }

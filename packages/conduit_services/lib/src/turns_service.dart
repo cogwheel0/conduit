@@ -3343,11 +3343,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The scope a voice call runs in: [chatId]'s, or a new chat's (with
   /// [folderId], temporary when [temporary]), with [model] chosen. Held, so
   /// it outlives any turn, until the hold's `release`. [asked] is
-  /// what the call was asked for with ([ask]).
+  /// what the call was asked for with ([ask]); a call no longer [wanted] by
+  /// the time it has the chat changes nothing in it, and is refused.
   Future<CallScopeHold> holdForCall({
     String? chatId,
     String? model,
     TurnAsked? asked,
+    bool Function()? wanted,
     String? folderId,
     bool temporary = false,
   }) async {
@@ -3361,6 +3363,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final session = await _sessionFor(chatId, account: account);
     try {
       account.require('the call took the chat');
+      if (!(wanted?.call() ?? true)) {
+        throw const RpcError(
+          code: ConduitErrorCodes.cancelled,
+          debugMessage: 'the call ended before it took the chat',
+        );
+      }
       final scope = _actOn(session);
       final running = session.turn != null && !session.turn!.finished;
       if (!running) {

@@ -10,6 +10,8 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show openWebUiChatSettingsAccessProvider;
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
+    show isAuthenticatedProvider2;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -215,7 +217,8 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           reviewerModeProvider.overrideWithValue(false),
-          apiServiceProvider.overrideWithValue(null),
+          apiServiceProvider.overrideWithValue(_AgentApi()),
+          isAuthenticatedProvider2.overrideWithValue(true),
           openWebUiAccountAvailableProvider.overrideWithValue(false),
           modelsProvider.overrideWith(() => _Listed([standIn])),
           directModelRegistryProvider.overrideWithValue(registry),
@@ -554,6 +557,84 @@ void main() {
         .isA<RpcError>()
         .has((e) => e.args['reason'], 'reason')
         .equals('modelsUnread');
+  });
+
+  for (final signedIn in [true, false]) {
+    test('an Open WebUI chat whose model is not offered, '
+        '${signedIn ? 'signed in, is told it is gone' : 'signed out, is asked to sign in'}',
+        () async {
+      final container = ProviderContainer(
+        overrides: [
+          reviewerModeProvider.overrideWithValue(false),
+          apiServiceProvider.overrideWithValue(_AgentApi()),
+          isAuthenticatedProvider2.overrideWithValue(signedIn),
+          openWebUiAccountAvailableProvider.overrideWithValue(signedIn),
+          modelsProvider.overrideWith(() => _Listed(const [])),
+          directModelDiscoveryProvider.overrideWith(() => _Discovery()),
+          defaultModelProvider.overrideWith((ref) async => null),
+          loadConversationProvider.overrideWith(
+            (ref, id) async => Conversation(
+              id: id,
+              title: 'Harbour',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              model: 'retired',
+            ),
+          ),
+        ],
+        retry: (_, _) => null,
+      );
+      addTearDown(container.dispose);
+      container.listen(modelsProvider, (_, _) {});
+      final models = ModelsService(container);
+      addTearDown(models.dispose);
+      await check(models.modelFor('chat')).throws<RpcError>(
+        (it) => it
+          ..has((e) => e.code, 'code').equals(
+            signedIn
+                ? ConduitErrorCodes.notFound
+                : ConduitErrorCodes.unauthenticated,
+          )
+          ..has((e) => e.args, 'args')
+              .deepEquals({if (signedIn) 'model': 'retired'}),
+      );
+    });
+  }
+
+  test('a gone model\'s place is taken by a selection that fits without '
+      'waiting for the account\'s default', () async {
+    const harbor = core.Model(id: 'harbor', name: 'Harbor');
+    final container = ProviderContainer(
+      overrides: [
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(null),
+        openWebUiAccountAvailableProvider.overrideWithValue(false),
+        modelsProvider.overrideWith(() => _Listed([harbor])),
+        directModelDiscoveryProvider.overrideWith(() => _Discovery()),
+        defaultModelProvider.overrideWith(
+          (ref) => Completer<core.Model?>().future,
+        ),
+        loadConversationProvider.overrideWith(
+          (ref, id) async => Conversation(
+            id: id,
+            title: 'Harbour',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            model: 'retired',
+          ),
+        ),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(container.dispose);
+    container.listen(modelsProvider, (_, _) {});
+    final models = ModelsService(container);
+    addTearDown(models.dispose);
+    container.read(selectedModelProvider.notifier).set(harbor);
+    String? runs;
+    unawaited(models.modelFor('chat').then((id) => runs = id));
+    await pumpEventQueue(times: 200);
+    check(runs).equals('harbor');
   });
 
   // A server may name a model of its own as this device names a connection's.

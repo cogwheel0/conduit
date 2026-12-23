@@ -134,6 +134,7 @@ final class CallsService {
         chatId: request.chatId,
         model: model,
         asked: asked,
+        wanted: wanted,
         folderId: request.folderId,
         temporary: request.temporary,
       );
