@@ -97,7 +97,15 @@ void main() {
       for (final (url, health) in [
         ('https://server.example', 'https://server.example/health'),
         ('https://server.example/webui', 'https://server.example/webui/health'),
-        ('https://server.example/webui/', 'https://server.example/webui/health'),
+        (
+          'https://server.example/webui/',
+          'https://server.example/webui/health',
+        ),
+        // Never another host: the probe carries the server's own headers.
+        (
+          'https://server.example//webui',
+          'https://server.example//webui/health',
+        ),
         (
           'https://server.example/webui?a=1#b',
           'https://server.example/webui/health',

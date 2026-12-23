@@ -412,9 +412,7 @@ class ConnectivityService {
 
     try {
       final start = DateTime.now();
-      final healthUri = baseUri.resolve(
-        '${serverPathPrefix(baseUri)}/health',
-      );
+      final healthUri = Uri.parse(joinServerAddress('$baseUri', '/health')!);
       final cancelToken = CancelToken();
       final deadlineTimer = Timer(_probeDeadline, () {
         if (!cancelToken.isCancelled) {
