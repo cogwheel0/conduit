@@ -20,6 +20,7 @@ import '../../../shared/widgets/conduit_components.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/widgets/connection_components.dart';
+import '../utils/sign_in_failure_messages.dart';
 import '../utils/sign_in_windows.dart';
 import '../utils/web_view_load_failure.dart';
 import 'proxy_auth_result.dart';
@@ -860,7 +861,7 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
         'Proxy auth callback reported an OAuth error',
         scope: 'auth/proxy',
       );
-      return stop((_) => error);
+      return stop((_) => serverReasonText(error));
     }
 
     final serverUrl = widget.config.serverConfig.url;
@@ -1424,7 +1425,8 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     if (webViewLoadInterrupted(request, error)) {
       return setState(() => _isLoading = false);
     }
-    if (webViewLoadFailed(request, error)) stop((_) => error.description);
+    if (!webViewLoadFailed(request, error)) return;
+    stop((l10n) => signInFailureMessage(l10n, error)!);
   }
 
   Future<NavigationActionPolicy?> _onNavigationRequest(

@@ -1,20 +1,40 @@
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
+import 'package:flutter_inappwebview/flutter_inappwebview.dart'
+    show WebResourceError;
 
 import 'package:conduit/l10n/app_localizations.dart';
 
 import 'browser_sign_in_messages.dart';
 
 /// What every way to sign in says for one that failed with [error]: an
-/// `AuthState.error`, or whatever a sign-in threw. Always a sentence, never
-/// the error's own text.
+/// `AuthState.error`, whatever a sign-in threw, or a web view that can't load
+/// its page. Always a sentence, never the error's own text.
 ///
 /// Null only for a browser sign-in with nothing to tell
 /// ([BrowserSignInFailure.isSilent]).
 String? signInFailureMessage(AppLocalizations l10n, Object error) =>
-    error is BrowserSignInException
-    ? browserSignInFailureMessage(l10n, error.failure)
-    : _messageFor(l10n, classifySignInFailure('$error'));
+    switch (error) {
+      BrowserSignInException(:final failure) => browserSignInFailureMessage(
+        l10n,
+        failure,
+      ),
+      WebResourceError() => l10n.pleaseCheckConnection,
+      _ => _messageFor(l10n, classifySignInFailure('$error')),
+    };
+
+/// The reason a server gives in its page's address (`?error=`), to show as
+/// plain text: untrusted, so on one line, without control or direction
+/// characters, and no longer than a sentence or two.
+String serverReasonText(String reason) {
+  final line = reason
+      .replaceAll(RegExp(r'[\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '')
+      .replaceAll(RegExp(r'[\s\x00-\x1f\x7f-\x9f]+'), ' ')
+      .trim();
+  final characters = line.characters;
+  return characters.length <= 200 ? line : '${characters.take(199)}…';
+}
 
 /// Exhaustive, so a new failure does not compile until it has a message.
 String _messageFor(
