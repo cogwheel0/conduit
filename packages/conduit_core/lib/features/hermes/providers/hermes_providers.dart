@@ -28,7 +28,7 @@ import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
         activeServerProvider,
-        incompleteLogoutFenceProvider,
+        deviceConnectionsHeldProvider,
         reviewerModeProvider,
         selectedModelProvider;
 
@@ -199,7 +199,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
   @override
   HermesConfig build() {
     final epoch = ++_secretLoadEpoch;
-    _durableLogoutFenceBlocked = ref.watch(incompleteLogoutFenceProvider);
+    _durableLogoutFenceBlocked = ref.watch(deviceConnectionsHeldProvider);
     if (_durableLogoutFenceBlocked) {
       _runAdmissionBlocked = true;
       _profiles = const [];
