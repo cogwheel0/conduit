@@ -186,7 +186,9 @@ class NativeSttLanguagePolicyTest {
             )
         )
         // Unrelated causes keep their original code even during Power saving.
-        for (error in listOf(1, 2)) { // ERROR_NETWORK_TIMEOUT, ERROR_NETWORK
+        // ERROR_NETWORK_TIMEOUT, ERROR_NETWORK, ERROR_RECOGNIZER_BUSY,
+        // ERROR_TOO_MANY_REQUESTS
+        for (error in listOf(1, 2, 8, 10)) {
             assertEquals(
                 "ANDROID_SPEECH_$error",
                 NativeSttLanguagePolicy.platformErrorCode(

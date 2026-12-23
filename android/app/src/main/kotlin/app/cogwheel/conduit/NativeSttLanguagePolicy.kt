@@ -96,9 +96,10 @@ internal object NativeSttLanguagePolicy {
     // SpeechRecognizer errors whose cause is independent of Power saving mode:
     // ERROR_NETWORK_TIMEOUT (1), ERROR_NETWORK (2), ERROR_AUDIO (3),
     // ERROR_SPEECH_TIMEOUT (6), ERROR_NO_MATCH (7),
-    // ERROR_INSUFFICIENT_PERMISSIONS (9), ERROR_LANGUAGE_NOT_SUPPORTED (12),
+    // ERROR_RECOGNIZER_BUSY (8), ERROR_INSUFFICIENT_PERMISSIONS (9),
+    // ERROR_TOO_MANY_REQUESTS (10), ERROR_LANGUAGE_NOT_SUPPORTED (12),
     // ERROR_LANGUAGE_UNAVAILABLE (13).
-    private val NON_POWER_SAVE_ERRORS = setOf(1, 2, 3, 6, 7, 9, 12, 13)
+    private val NON_POWER_SAVE_ERRORS = setOf(1, 2, 3, 6, 7, 8, 9, 10, 12, 13)
 
     fun platformErrorCode(
         error: Int,

@@ -36,7 +36,13 @@ extension _NativeRecognition on VoiceCapture {
 
   /// Whether choosing Server would help. The device can be listening although
   /// it is chosen, when the server's speech was still being looked up.
-  bool get _canSwitchToServer => hasServerStt && !prefersServerOnly;
+  /// Open WebUI's audio endpoints are always there; whether they transcribe
+  /// is in its config.
+  bool get _canSwitchToServer =>
+      hasServerStt &&
+      !prefersServerOnly &&
+      (_serverSpeech()?.source != ServerSpeechSource.openWebUi ||
+          _ref?.read(backendConfigProvider).value?.transcribes == true);
 
   /// Ends a start that cannot listen. Nobody listens to the streams it
   /// opened yet, and they are closed: the caller gets [error] from what it is

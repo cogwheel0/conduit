@@ -789,6 +789,9 @@ class _DraftOwner extends Notifier<ComposerDraftContext> {
 
 class _TakesSpeech extends Fake implements ServerSpeechProvider {
   @override
+  ServerSpeechSource get source => ServerSpeechSource.direct;
+
+  @override
   bool get canTranscribe => true;
 }
 

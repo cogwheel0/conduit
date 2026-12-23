@@ -6,6 +6,8 @@ import 'package:conduit_core/features/chat/composer/composer_recording_session.d
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
 import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
+import 'package:conduit_core/models/backend_config.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show SttPreference;
 import 'package:conduit_core/voice/capture_ports.dart';
@@ -51,19 +53,40 @@ class _Speech extends Fake implements NativeSpeechPort {
 }
 
 class _ServerSpeech extends Fake implements ServerSpeechProvider {
+  _ServerSpeech(this.source);
+
+  @override
+  final ServerSpeechSource source;
   @override
   bool get canTranscribe => true;
 }
 
+class _Config extends BackendConfigNotifier {
+  _Config(this._config);
+
+  final BackendConfig? _config;
+
+  @override
+  Future<BackendConfig?> build() async => _config;
+}
+
 class _Capture extends VoiceCapture {
   _Capture(Ref ref) : this._(ref, _Speech(), server: () => true);
-  _Capture.server(Ref ref, bool Function() server)
-    : this._(ref, _Speech(), server: server);
-  _Capture._(Ref ref, this.speech, {required bool Function() server})
+  _Capture.server(
+    Ref ref,
+    bool Function() server, [
+    ServerSpeechSource source = ServerSpeechSource.direct,
+  ]) : this._(ref, _Speech(), server: server, source: source);
+  _Capture._(
+    Ref ref,
+    this.speech, {
+    required bool Function() server,
+    ServerSpeechSource source = ServerSpeechSource.direct,
+  })
     : super(
         ref: ref,
         nativeStt: speech,
-        serverSpeech: () => server() ? _ServerSpeech() : null,
+        serverSpeech: () => server() ? _ServerSpeech(source) : null,
         vadHandlerFactory: () => fail('unexpected server capture'),
       );
   final _Speech speech;
@@ -95,12 +118,17 @@ Future<Object> _nativeError(
   bool server = true,
   bool serverFoundLate = false,
   String? heard,
+  ServerSpeechSource source = ServerSpeechSource.direct,
+  BackendConfig? config,
 }) async {
-  final container = ProviderContainer();
+  final container = ProviderContainer(
+    overrides: [backendConfigProvider.overrideWith(() => _Config(config))],
+  );
   addTearDown(container.dispose);
+  await container.read(backendConfigProvider.future);
   var serverFound = server && !serverFoundLate;
   final capture = container.read(
-    Provider((ref) => _Capture.server(ref, () => serverFound)),
+    Provider((ref) => _Capture.server(ref, () => serverFound, source)),
   );
   addTearDown(capture.dispose);
   if (serverFoundLate) capture.updatePreference(SttPreference.serverOnly);
@@ -359,6 +387,28 @@ void main() {
         isFalse,
       ),
     );
+  });
+
+  // Its audio endpoints are there whatever its admin chose.
+  test('Server is named for Open WebUI only where it transcribes', () async {
+    for (final (config, named) in [
+      (const BackendConfig(), true),
+      (const BackendConfig(sttProvider: 'openai'), true),
+      (const BackendConfig(enableAudioInput: false), false),
+      (const BackendConfig(sttProvider: 'web'), false),
+      (null, false),
+    ]) {
+      final error = await _nativeError(
+        'ANDROID_SPEECH_5',
+        source: ServerSpeechSource.openWebUi,
+        config: config,
+      );
+      expect(
+        (error as VoiceInputDeviceFailedException).serverTakesSpeech,
+        named,
+        reason: '${config?.enableAudioInput} ${config?.sttProvider}',
+      );
+    }
   });
 
   test('a recognizer that heard words works, so its failure is another',

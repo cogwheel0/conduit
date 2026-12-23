@@ -245,6 +245,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   // Voice input
   final _dictation = NoteDictationSession();
+
+  /// The last try at dictation: what an earlier one was refused is not said.
+  Object? _dictationTry;
   StreamSubscription<String>? _voiceSub;
   // The in-progress dictation run: each (cumulative) transcript update
   // replaces the previous one without disturbing the rest of the document.
@@ -1120,6 +1123,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
 
   Future<void> _startDictation() async {
     if (_readOnly || _dictationStarting) return;
+    final attempt = _dictationTry = Object();
+    final page = _pageId;
     try {
       final result = await _dictation.begin(
         ref.read(voiceInputServiceProvider),
@@ -1180,6 +1185,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
           setState(() => _isRecording = false);
           unawaited(
             _showDictationRefused(
+              attempt,
+              page,
               otherwise: voiceInputFailureText(
                 AppLocalizations.of(context)!,
                 error,
@@ -1193,6 +1200,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
       setState(() => _isRecording = false);
       unawaited(
         _showDictationRefused(
+          attempt,
+          page,
           otherwise: AppLocalizations.of(context)!.failedToStartDictation,
         ),
       );
@@ -1200,11 +1209,16 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage> {
   }
 
   /// Says what the person refused that dictation needs, as the chat's does,
-  /// or else [otherwise], if anything.
-  Future<void> _showDictationRefused({String? otherwise}) async {
+  /// or else [otherwise], if anything. Said only while [attempt] is the last
+  /// try and the editor still shows the [page] dictated in.
+  Future<void> _showDictationRefused(
+    Object attempt,
+    String page, {
+    String? otherwise,
+  }) async {
     final voice = ref.read(voiceInputServiceProvider);
     final refusal = await voice.refusal();
-    if (!mounted) return;
+    if (!mounted || attempt != _dictationTry || page != _pageId) return;
     final l10n = AppLocalizations.of(context)!;
     final notice = voiceInputRefusalNotice(l10n, refusal);
     if (notice == null) {
