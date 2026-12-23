@@ -152,67 +152,40 @@ class NativeSttLanguagePolicyTest {
     }
 
     @Test
-    fun onDeviceRecognizerErrorsDuringPowerSaveCarryDedicatedCode() {
-        assertEquals(
-            NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE,
+    fun onlyFailuresOfTheOnDeviceRecognizerDuringPowerSaveCarryDedicatedCode() {
+        fun code(error: Int, onDevice: Boolean = true, powerSave: Boolean = true) =
             NativeSttLanguagePolicy.platformErrorCode(
-                error = 5, // ERROR_CLIENT
-                usesOnDeviceRecognizer = true,
-                isPowerSaveMode = true
+                error = error,
+                usesOnDeviceRecognizer = onDevice,
+                isPowerSaveMode = powerSave
             )
-        )
-        assertEquals(
-            NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE,
-            NativeSttLanguagePolicy.platformErrorCode(
-                error = 11, // ERROR_SERVER_DISCONNECTED
-                usesOnDeviceRecognizer = true,
-                isPowerSaveMode = true
-            )
-        )
-        assertEquals(
-            "ANDROID_SPEECH_5",
-            NativeSttLanguagePolicy.platformErrorCode(
-                error = 5,
-                usesOnDeviceRecognizer = true,
-                isPowerSaveMode = false
-            )
-        )
-        assertEquals(
-            "ANDROID_SPEECH_5",
-            NativeSttLanguagePolicy.platformErrorCode(
-                error = 5,
-                usesOnDeviceRecognizer = false,
-                isPowerSaveMode = true
-            )
-        )
-        // Unrelated causes keep their original code even during Power saving.
-        // ERROR_NETWORK_TIMEOUT, ERROR_NETWORK, ERROR_RECOGNIZER_BUSY,
-        // ERROR_TOO_MANY_REQUESTS
-        for (error in listOf(1, 2, 8, 10)) {
+        // Every SpeechRecognizer.ERROR_* there is, and one nobody knows.
+        for ((error, powerSaving) in listOf(
+            1 to false, // NETWORK_TIMEOUT
+            2 to false, // NETWORK
+            3 to false, // AUDIO
+            4 to true, // SERVER
+            5 to true, // CLIENT
+            6 to false, // SPEECH_TIMEOUT
+            7 to false, // NO_MATCH
+            8 to false, // RECOGNIZER_BUSY
+            9 to false, // INSUFFICIENT_PERMISSIONS
+            10 to false, // TOO_MANY_REQUESTS
+            11 to true, // SERVER_DISCONNECTED
+            12 to false, // LANGUAGE_NOT_SUPPORTED
+            13 to false, // LANGUAGE_UNAVAILABLE
+            14 to false, // CANNOT_CHECK_SUPPORT
+            15 to false, // CANNOT_LISTEN_TO_DOWNLOAD_EVENTS
+            99 to false
+        )) {
+            val own = "ANDROID_SPEECH_$error"
             assertEquals(
-                "ANDROID_SPEECH_$error",
-                NativeSttLanguagePolicy.platformErrorCode(
-                    error = error,
-                    usesOnDeviceRecognizer = true,
-                    isPowerSaveMode = true
-                )
+                "$error",
+                if (powerSaving) NativeSttLanguagePolicy.POWER_SAVE_ERROR_CODE else own,
+                code(error)
             )
+            assertEquals("$error, Power saving off", own, code(error, powerSave = false))
+            assertEquals("$error, not on the device", own, code(error, onDevice = false))
         }
-        assertEquals(
-            "ANDROID_SPEECH_9", // ERROR_INSUFFICIENT_PERMISSIONS
-            NativeSttLanguagePolicy.platformErrorCode(
-                error = 9,
-                usesOnDeviceRecognizer = true,
-                isPowerSaveMode = true
-            )
-        )
-        assertEquals(
-            "ANDROID_SPEECH_13", // ERROR_LANGUAGE_UNAVAILABLE
-            NativeSttLanguagePolicy.platformErrorCode(
-                error = 13,
-                usesOnDeviceRecognizer = true,
-                isPowerSaveMode = true
-            )
-        )
     }
 }

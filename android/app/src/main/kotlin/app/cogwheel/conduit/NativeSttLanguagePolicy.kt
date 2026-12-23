@@ -93,13 +93,10 @@ internal object NativeSttLanguagePolicy {
 
     const val POWER_SAVE_ERROR_CODE = "ANDROID_SPEECH_POWER_SAVE"
 
-    // SpeechRecognizer errors whose cause is independent of Power saving mode:
-    // ERROR_NETWORK_TIMEOUT (1), ERROR_NETWORK (2), ERROR_AUDIO (3),
-    // ERROR_SPEECH_TIMEOUT (6), ERROR_NO_MATCH (7),
-    // ERROR_RECOGNIZER_BUSY (8), ERROR_INSUFFICIENT_PERMISSIONS (9),
-    // ERROR_TOO_MANY_REQUESTS (10), ERROR_LANGUAGE_NOT_SUPPORTED (12),
-    // ERROR_LANGUAGE_UNAVAILABLE (13).
-    private val NON_POWER_SAVE_ERRORS = setOf(1, 2, 3, 6, 7, 8, 9, 10, 12, 13)
+    // SpeechRecognizer errors that Power saving can cause, those of the
+    // recognizer itself failing: ERROR_SERVER (4), ERROR_CLIENT (5) and
+    // ERROR_SERVER_DISCONNECTED (11). Any other keeps its own code.
+    private val POWER_SAVE_ERRORS = setOf(4, 5, 11)
 
     fun platformErrorCode(
         error: Int,
@@ -109,7 +106,7 @@ internal object NativeSttLanguagePolicy {
         return if (
             usesOnDeviceRecognizer &&
             isPowerSaveMode &&
-            error !in NON_POWER_SAVE_ERRORS
+            error in POWER_SAVE_ERRORS
         ) {
             POWER_SAVE_ERROR_CODE
         } else {
