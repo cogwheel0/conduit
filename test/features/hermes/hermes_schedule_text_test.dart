@@ -14,6 +14,11 @@ void main() {
 
   setUpAll(initializeDateFormatting);
 
+  void use24HourClock() {
+    binding.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(binding.platformDispatcher.clearAlwaysUse24HourTestValue);
+  }
+
   test('a schedule reads in the language of the app', () {
     const cases = <String, (String, String)>{
       '': ('No schedule', 'Kein Zeitplan'),
@@ -46,15 +51,18 @@ void main() {
       '5,35 * * * *': ('5,35 * * * *', '5,35 * * * *'),
       'every  1h': ('every 1h', 'every 1h'),
     };
-    for (final MapEntry(:key, value: (english, german)) in cases.entries) {
+    for (final MapEntry(:key, value: (english, _)) in cases.entries) {
       check(because: key, hermesScheduleText(en, key)).equals(english);
+    }
+    use24HourClock();
+    for (final MapEntry(:key, value: (_, german)) in cases.entries) {
       check(because: key, hermesScheduleText(de, key)).equals(german);
     }
   });
 
-  test('a device on the 24 hour clock reads it in English too', () {
-    binding.platformDispatcher.alwaysUse24HourFormatTestValue = true;
-    addTearDown(binding.platformDispatcher.clearAlwaysUse24HourTestValue);
+  test('the device picks the clock, whatever the language', () {
+    check(hermesScheduleText(de, '15 21 * * *')).equals('Täglich um 9:15 PM');
+    use24HourClock();
     check(hermesScheduleText(en, '15 21 * * *')).equals('Every day at 21:15');
   });
 
@@ -72,8 +80,8 @@ void main() {
       (job(next: next, last: last), en, 'Next Mon, Dec 28 9:00 AM'),
       (job(last: last), en, 'Last ran Thu, Dec 24 6:05 PM'),
       (job(), en, 'Next run not reported'),
-      (job(next: next), de, 'Nächste Ausführung: Mo., 28. Dez. 09:00'),
-      (job(last: last), de, 'Letzte Ausführung: Do., 24. Dez. 18:05'),
+      (job(next: next), de, 'Nächste Ausführung: Mo., 28. Dez. 9:00 AM'),
+      (job(last: last), de, 'Letzte Ausführung: Do., 24. Dez. 6:05 PM'),
       (job(), de, 'Nächste Ausführung nicht gemeldet'),
     ];
     for (final (job, l10n, text) in cases) {

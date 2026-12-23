@@ -83,6 +83,8 @@ void main() {
   testWidgets('jobs sheet says a schedule in the language of the app', (
     tester,
   ) async {
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    addTearDown(tester.platformDispatcher.clearAlwaysUse24HourTestValue);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

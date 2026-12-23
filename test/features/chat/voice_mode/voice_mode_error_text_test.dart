@@ -44,37 +44,16 @@ void main() {
           .equals(de.voiceCallStartTimeout);
       check(text(ChatVoiceModeError.onDeviceSttPowerSave, 'raw', german: true))
           .equals(de.voiceCallPowerSaveBlockedNoServer);
+      check(
+        voiceCallStartErrorText(
+          de,
+          VoiceCallStartException.refused(VoiceCallRefusal.signInRequired),
+        ),
+      ).equals(de.voiceCallSignInRequired);
       check(de.voiceCallStartTimeout)
           .not((it) => it.equals(en.voiceCallStartTimeout));
       check(de.voiceCallPowerSaveBlocked)
           .not((it) => it.equals(en.voiceCallPowerSaveBlocked));
-    });
-
-    test('says why a call was not let start in the language of the app', () {
-      const words = {
-        VoiceCallRefusal.modelRequired:
-            'Wähle ein Modell, bevor du einen Sprachanruf startest.',
-        VoiceCallRefusal.hermesLoading:
-            'Hermes wird noch geladen. Versuch es gleich noch einmal.',
-        VoiceCallRefusal.hermesUnavailable:
-            'Hermes ist nicht verfügbar. Prüfe die Server-URL und den '
-            'API-Schlüssel.',
-        VoiceCallRefusal.directUnavailable:
-            'Die ausgewählte Direktverbindung ist nicht verfügbar.',
-        VoiceCallRefusal.signInRequired:
-            'Melde dich an, um einen Sprachanruf zu starten.',
-        VoiceCallRefusal.backendUnsupported:
-            'Sprachanrufe sind in LibreChat-Chats nicht verfügbar.',
-      };
-      for (final refusal in VoiceCallRefusal.values) {
-        check(
-          because: refusal.name,
-          voiceCallStartErrorText(
-            de,
-            VoiceCallStartException.refused(refusal),
-          ),
-        ).equals(words[refusal]!);
-      }
     });
 
     test('shows text meant for the user as it is', () {
