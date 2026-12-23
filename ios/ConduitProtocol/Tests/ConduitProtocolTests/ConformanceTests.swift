@@ -225,7 +225,6 @@ final class ConformanceTests: XCTestCase {
 
   func testTransportConstantsMatchTheDartOnes() throws {
     let specs = try Goldens.specs()
-    XCTAssertEqual(specs["protocolVersion"], .string(protocolVersion))
     XCTAssertEqual(specs["appOrigin"], .string(appOrigin))
     XCTAssertEqual(specs["subprotocol"], .string(subprotocol))
     XCTAssertEqual(specs["eventNotification"], .string(eventNotification))

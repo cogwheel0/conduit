@@ -18,7 +18,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
 import 'src/protocol_source.dart';
-import 'src/protocol_version.dart';
+import 'src/wire_entries.dart';
 
 /// Hand-written in the crate, which the generated code refers to instead.
 const Map<String, String> _handWritten = <String, String>{
@@ -45,7 +45,7 @@ Future<void> _generate(List<String> args) async {
     Directory('${package.path}/lib/src'),
     handWritten: _handWritten.keys.toSet(),
   );
-  if (!syncProtocolVersion(package, protocolVersionOf(source), check: check)) {
+  if (!syncDartWireEntries(repo, source, check: check)) {
     exitCode = 1;
   }
   final rust = await _rustfmt(RustEmitter(source).emit(), desktop);
@@ -53,8 +53,7 @@ Future<void> _generate(List<String> args) async {
   if (check) {
     if (!output.existsSync() || output.readAsStringSync() != rust) {
       stderr.writeln(
-        '${output.path} is stale: run `dart tool/generate_rust.dart` '
-        'in packages/conduit_protocol.',
+        '${output.path} is stale: run $regenerateCommands.',
       );
       exitCode = 1;
     }
@@ -92,7 +91,6 @@ final class RustEmitter {
   bool _usesBTreeMap = false;
 
   String emit() {
-    _emitVersion();
     for (final item in source.declarations) {
       switch (item) {
         case EnumDef():
@@ -105,6 +103,9 @@ final class RustEmitter {
     _emitMethods();
     _emitEvents();
     _emitConformance();
+    _out
+      ..writeln()
+      ..write(rustWireEntries(wireEntriesOf(source)));
 
     final header = StringBuffer()
       ..writeln(
@@ -138,14 +139,6 @@ final class RustEmitter {
     for (final line in lines.sublist(start, end)) {
       _out.writeln(line.isEmpty ? '$indent///' : '$indent/// $line');
     }
-  }
-
-  void _emitVersion() {
-    final version = protocolVersionOf(source);
-    _docs(source.topDocs['kConduitProtocolVersion']!);
-    _out
-      ..writeln('pub const PROTOCOL_VERSION: &str = ${_str(version)};')
-      ..writeln();
   }
 
   // Enums ------------------------------------------------------------------

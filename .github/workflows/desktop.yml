@@ -266,20 +266,19 @@ jobs:
             working-directory: desktop
             run: rustup toolchain install && rustup show active-toolchain
       - run: flutter pub get
-      - name: Regenerate the Rust protocol types
+      # Each checks its language's entries of the protocol version, and Dart's.
+      - name: Fail if the Rust protocol types drifted from the Dart source
         working-directory: packages/conduit_protocol
-        run: dart run tool/generate_rust.dart
-      - name: Fail if generated.rs drifted from the Dart source
         run: |
-          git diff --exit-code -- desktop/crates/protocol/src/generated.rs || {
-            echo "::error::generated.rs is stale: run 'dart tool/generate_rust.dart' in packages/conduit_protocol and commit it."
+          dart run tool/generate_rust.dart --check || {
+            echo "::error::The Rust protocol types or the version's entries are stale (the log says which): run 'dart tool/generate_rust.dart', 'dart tool/generate_swift.dart' and 'dart tool/dump_goldens.dart' in packages/conduit_protocol and commit what they write."
             exit 1
           }
       - name: Fail if the Swift protocol types drifted from the Dart source
         working-directory: packages/conduit_protocol
         run: |
           dart run tool/generate_swift.dart --check || {
-            echo "::error::Generated.swift is stale: run 'dart tool/generate_swift.dart' in packages/conduit_protocol and commit it."
+            echo "::error::The Swift protocol types or the version's entries are stale (the log says which): run 'dart tool/generate_rust.dart', 'dart tool/generate_swift.dart' and 'dart tool/dump_goldens.dart' in packages/conduit_protocol and commit what they write."
             exit 1
           }
 

@@ -65,10 +65,10 @@ final class PushLedgerTests: XCTestCase {
     XCTAssertTrue(try ledger.claimReminder("fired", localNotificationId: "8", alertsAt: alertsAt))
 
     XCTAssertEqual(try ledger.claimForPush("pending"), .takesOverPending("7"))
-    // Recorded only once the push was handed to iOS: until then the
-    // reminder owns the start.
+    // Recorded only as the push is handed to iOS: until then the reminder
+    // owns the start.
     XCTAssertEqual(ledger.entries()["pending"]?.pushDelivered, false)
-    try ledger.takeOver("pending", localNotificationId: "7")
+    try ledger.whileRemovalsHeld { _ in try ledger.takeOverLocked("pending", localNotificationId: "7") }
     // The app's next claim finds the push alerted, and takes its reminder back.
     XCTAssertFalse(try ledger.claimReminder("pending", localNotificationId: "7", alertsAt: alertsAt))
 
@@ -105,7 +105,7 @@ final class PushLedgerTests: XCTestCase {
     // A claim a push took over is not the app's to give back.
     XCTAssertTrue(try ledger.claimReminder("p", localNotificationId: "3", alertsAt: later))
     XCTAssertEqual(try ledger.claimForPush("p"), .takesOverPending("3"))
-    try ledger.takeOver("p", localNotificationId: "3")
+    try ledger.whileRemovalsHeld { _ in try ledger.takeOverLocked("p", localNotificationId: "3") }
     try ledger.releaseReminder("p", localNotificationId: "3")
     XCTAssertEqual(try ledger.claimForPush("p"), .duplicate)
   }
