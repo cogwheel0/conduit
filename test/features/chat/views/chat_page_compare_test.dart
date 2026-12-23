@@ -72,6 +72,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../support/native_database.dart';
+import '../../../support/temporary_folder.dart';
 
 part 'chat_page_compare_context.dart';
 part 'chat_page_compare_fakes.dart';
@@ -81,20 +82,7 @@ part 'chat_page_compare_fakes.dart';
 void main() {
   final l10n = AppLocalizationsEn();
 
-  setUpAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          (_) async => Directory.systemTemp.path,
-        );
-  });
-  tearDownAll(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          const MethodChannel('plugins.flutter.io/path_provider'),
-          null,
-        );
-  });
+  setUpAll(useTemporaryFolder);
 
   Future<void> settle(WidgetTester tester) async {
     for (var i = 0; i < 4; i++) {
