@@ -340,3 +340,26 @@ Future<void> syncAtRest(CoreRuntime runtime) async {
   await engine.requestPull(reason: 'test');
   await engine.drainerForTesting?.whenDrained;
 }
+
+/// An `outboxDrainGate` for [startTestCore]: a drain asked for while another
+/// runs waits for it to end, rather than leaving its work to it. A send then
+/// returns only once its own drain has sent its request, whatever sync
+/// something else asks for meanwhile, so it never starts a turn the server
+/// is about to hold. Only for tests with no answer waiting on another drain.
+Future<void> Function() drainsInTurn(CoreRuntime Function() runtime) {
+  var last = Future<void>.value();
+  return () async {
+    final before = last;
+    final entered = Completer<void>();
+    last = entered.future;
+    await before;
+    final engine = runtime().container.read(syncEngineProvider.notifier);
+    var running = engine.drainerForTesting?.whenDrained;
+    while (running != null) {
+      await running;
+      running = engine.drainerForTesting?.whenDrained;
+    }
+    // The drain begins as this returns: the next one looks after that.
+    Timer.run(entered.complete);
+  };
+}
