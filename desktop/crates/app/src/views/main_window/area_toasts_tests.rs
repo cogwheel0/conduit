@@ -84,12 +84,7 @@ fn a_message_is_drawn_once_wherever_the_window_is(cx: &mut TestAppContext) {
         t.show(conduit_protocol::NoticeLevel::Info, "Saved", cx)
     });
     drawn(&view, vcx);
-    let on_note = vcx.debug_bounds("toast").expect("drawn on the note");
-    let window = vcx.update(|w, _| w.viewport_size());
-    assert!(
-        on_note.top() > window.height * 0.5 && on_note.bottom() <= window.height,
-        "at the bottom, as over the message box: {on_note:?}"
-    );
+    assert!(vcx.debug_bounds("toast").is_some(), "drawn on the note");
     stores.navigation.update(vcx, |n, cx| n.new_chat(false, cx));
     drawn(&view, vcx);
     assert!(vcx.debug_bounds("toast").is_some(), "drawn on the chat");

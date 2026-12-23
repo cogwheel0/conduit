@@ -751,13 +751,10 @@ impl MainWindow {
         } else {
             self.release_side_pane(cx);
             // Under the page, in the layout: over nothing of it, its own
-            // message box included. Over a terminal's bottom edge instead:
+            // message box included. Over a console's bottom edge instead:
             // fewer rows would redraw a full-screen program. A card over the
             // page takes them ([`Self::render`]).
-            let terminal = matches!(
-                self.area_pane.read(cx).item(cx),
-                Some(AreaItem::Terminal(_))
-            );
+            let console = self.area_pane.read(cx).shows_console(cx);
             let toasts = (!self.approvals.read(cx).has_request(cx))
                 .then(|| toast_dock(&self.stores.toasts, window, cx))
                 .flatten();
@@ -771,7 +768,7 @@ impl MainWindow {
                     d.flex_none()
                         .px(px(16.))
                         .pt(px(4.))
-                        .when(terminal, |d| d.absolute().bottom_0().left_0())
+                        .when(console, |d| d.absolute().bottom_0().left_0())
                 }))
                 .into_any_element()
         };
