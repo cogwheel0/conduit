@@ -113,7 +113,7 @@ while [ $# -gt 0 ]; do
     --hermes-port) HERMES_PORT=$2; shift 2 ;;
     --terminal-port) TERMINAL_PORT=$2; shift 2 ;;
     --proxy-port) PROXY_PORT=$2; shift 2 ;;
-    --proxy-path) PROXY_PATH=/${2#/}; shift 2 ;;
+    --proxy-path) PROXY_PATH=/${2#/}; PROXY_PATH=${PROXY_PATH%/}; shift 2 ;;
     -*) echo "unknown option: $1" >&2; exit 64 ;;
     *)
       if { [ "$command" != chat ] && [ "$command" != showcase ] && [ "$command" != media ] && [ "$command" != tool-permissions ]; } || [ -n "$ARG2" ]; then
@@ -615,10 +615,15 @@ proxy() {
         fi
         sleep 0.25
       done
-      if ! grep -q '^OWUI_PROXY_URL=' "$ENV_FILE"; then
-        printf '\n# The fake sign-in proxy (owui.sh proxy start)\nOWUI_PROXY_URL=http://127.0.0.1:%s\n' "$PROXY_PORT" >> "$ENV_FILE"
+      proxy_url=http://127.0.0.1:$PROXY_PORT$PROXY_PATH
+      if grep -q '^OWUI_PROXY_URL=' "$ENV_FILE"; then
+        # Written in place: the file holds passwords, and keeps its mode.
+        env_lines=$(sed "s|^OWUI_PROXY_URL=.*|OWUI_PROXY_URL=$proxy_url|" "$ENV_FILE")
+        printf '%s\n' "$env_lines" > "$ENV_FILE"
+      else
+        printf '\n# The fake sign-in proxy (owui.sh proxy start)\nOWUI_PROXY_URL=%s\n' "$proxy_url" >> "$ENV_FILE"
       fi
-      echo "proxy at http://127.0.0.1:$PROXY_PORT$PROXY_PATH (sign-in page on $((PROXY_PORT + 1)))"
+      echo "proxy at $proxy_url (sign-in page on $((PROXY_PORT + 1)))"
       ;;
     expire)
       if ! alive fake_proxy; then

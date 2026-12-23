@@ -412,8 +412,8 @@ class ConnectivityService {
 
     try {
       final start = DateTime.now();
-      final healthUri = baseUri.replace(
-        path: '${serverPathPrefix(baseUri)}/health',
+      final healthUri = baseUri.resolve(
+        '${serverPathPrefix(baseUri)}/health',
       );
       final cancelToken = CancelToken();
       final deadlineTimer = Timer(_probeDeadline, () {

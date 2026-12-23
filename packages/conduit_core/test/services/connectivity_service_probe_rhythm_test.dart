@@ -98,6 +98,10 @@ void main() {
         ('https://server.example', 'https://server.example/health'),
         ('https://server.example/webui', 'https://server.example/webui/health'),
         ('https://server.example/webui/', 'https://server.example/webui/health'),
+        (
+          'https://server.example/webui?a=1#b',
+          'https://server.example/webui/health',
+        ),
       ]) {
         final gone = serverGone(async, url: url);
         check(gone.server.asked).deepEquals({health});

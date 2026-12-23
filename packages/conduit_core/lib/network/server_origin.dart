@@ -33,7 +33,14 @@ String serverPathPrefix(Uri server) =>
 /// Joined, not resolved: a server under a path (`https://host/webui`) doesn't
 /// know that path, so what it gives never holds it, and resolving would lose
 /// it. A redirect's `Location` is the other kind: resolve that.
+///
+/// An address with a scheme, in any case (`HTTPS://cdn.example/p.png`), is
+/// complete and comes back as it is.
+///
+/// The cases are in `test/fixtures/server_address.json`, for every UI with a
+/// copy of this rule.
 String? joinServerAddress(String? serverUrl, String path) {
+  if (Uri.tryParse(path)?.hasScheme ?? false) return path;
   final server = Uri.tryParse(serverUrl?.trim() ?? '');
   if (server == null || !_isHttpScheme(server.scheme) || server.host.isEmpty) {
     return null;

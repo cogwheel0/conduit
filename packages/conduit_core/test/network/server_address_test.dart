@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/server_origin.dart';
@@ -56,12 +59,23 @@ void main() {
     test('another site\'s picture on $url stays another site\'s', () {
       for (final (raw, full) in [
         ('https://cdn.test/a.png', 'https://cdn.test/a.png'),
+        ('HTTPS://cdn.test/a.png', 'HTTPS://cdn.test/a.png'),
         ('//cdn.test/a.png', '${Uri.parse(url).scheme}://cdn.test/a.png'),
       ]) {
         final picture = resolveUserProfileImageUrl(api, raw);
         check(picture).equals(full);
         check(imageUrlIsServerOrigin(url, picture!)).isFalse();
       }
+    });
+  }
+
+  final shared =
+      jsonDecode(File('test/fixtures/server_address.json').readAsStringSync())
+          as Map<String, dynamic>;
+  for (final c in (shared['cases'] as List).cast<Map<String, dynamic>>()) {
+    test('shared case: ${c['name']}', () {
+      check(joinServerAddress(c['server'] as String, c['path'] as String))
+          .equals(c['url'] as String);
     });
   }
 

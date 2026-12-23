@@ -37,8 +37,9 @@ final class SharedChatLink {
         other.port != server.port) {
       return false;
     }
-    final base = other.path.replaceFirst(RegExp(r'/+$'), '');
-    return server.path.isEmpty || server.path == base;
+    // [parseSharedChatLink] drops empty segments (`/apps//webui`).
+    final base = other.pathSegments.where((s) => s.isNotEmpty).join('/');
+    return server.path.isEmpty || server.pathSegments.join('/') == base;
   }
 }
 

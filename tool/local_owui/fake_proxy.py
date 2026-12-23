@@ -18,7 +18,8 @@ Usage (owui.sh proxy start runs it):
   identity provider with a live session does, sends them straight back.
   Back at /__proxy/callback the proxy sets a new session cookie and
   returns to where the user was going.
-- Controls, on the proxy's own port, never forwarded:
+- Controls, on the proxy's own port (also under --base-path), never
+  forwarded:
     GET  /__proxy/state     {"guarded", "remember", "sessions", "sign_ins"}
     POST /__proxy/guard     guard from now on
     POST /__proxy/open      forward everything again
@@ -161,6 +162,8 @@ def handle_proxy(conn, args):
             return
         method, target, version, headers = parse_head(head)
         path = urllib.parse.urlsplit(target).path
+        if path.startswith(args.base_path + '/__proxy/'):
+            path = path[len(args.base_path):]
 
         if path.startswith('/__proxy/') and path != '/__proxy/callback':
             control(conn, method, path)
