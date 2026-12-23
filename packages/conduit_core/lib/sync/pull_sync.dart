@@ -452,11 +452,16 @@ class PullSync {
   /// the merge can tell a copy read before this device wrote the title.
   final _titleClocksAtFetch = Expando<int>();
 
+  /// [ChatsDao.localEnvelopeClock] when each raw response was requested, so
+  /// the merge can tell a copy read before this device pinned, archived or
+  /// deleted the chat.
+  final _envelopeClocksAtFetch = Expando<int>();
+
   /// [ChatsDao.beginServerRead] as each raw response was requested.
   final _readsAt = Expando<int>();
 
   /// How many times a pull reads a chat whose copy comes back older than a
-  /// push of it, or a turn stored here, which stores none of it
+  /// push of it, a turn stored here or a delete of it, which stores none of it
   /// (`ChatMergeWriteResult.staleRead`). Past that the chat waits for the
   /// next cycle, and the cycle holds the watermark: a turn stored here doesn't
   /// stamp the server's copy as a push does, so a newer chat could otherwise
@@ -560,6 +565,7 @@ class PullSync {
     var archivedListFailed = false;
     // A chat renamed here while the list is read keeps its new title.
     final titleSince = _db.chatsDao.localTitleClock;
+    final envelopeSince = _db.chatsDao.localEnvelopeClock;
     final archivedChanged = <_ChangedItem>[];
     final archivedChangedIds = <String>{};
     try {
@@ -613,11 +619,17 @@ class PullSync {
           changed.putIfAbsent(item.id, () => item);
           foldedArchivedCount++;
         } else {
-          await _locks.runExclusive(item.id, () {
+          await _locks.runExclusive(item.id, () async {
             if (_locks.generation != cycleGeneration) {
               throw const StaleServerReadException();
             }
-            return _db.chatsDao.upsertEnvelopeStub(
+            // Deleted or unarchived here since the list was read, say: the
+            // next cycle reads the list again.
+            if (_db.chatsDao.envelopeChangedSince(item.id, envelopeSince)) {
+              staleFetches++;
+              return;
+            }
+            await _db.chatsDao.upsertEnvelopeStub(
               id: item.id,
               title: item.title ?? '',
               createdAt: item.createdAt ?? item.updatedAt,
@@ -818,6 +830,7 @@ class PullSync {
     final pushVersion = _db.chatsDao.pushVersion(id);
     final localTurnVersion = _db.chatsDao.localTurnVersion(id);
     final titleClock = _db.chatsDao.localTitleClock;
+    final envelopeClock = _db.chatsDao.localEnvelopeClock;
     final readAt = _db.chatsDao.beginServerRead();
     final generation = _locks.generation;
     final response = await _client.getChatRaw(id);
@@ -827,6 +840,7 @@ class PullSync {
       _pushVersionsAtFetch[response] = pushVersion;
       _localTurnVersionsAtFetch[response] = localTurnVersion;
       _titleClocksAtFetch[response] = titleClock;
+      _envelopeClocksAtFetch[response] = envelopeClock;
       _readsAt[response] = readAt;
       _generationsAtFetch[response] = generation;
     }
@@ -1053,6 +1067,15 @@ class PullSync {
     final createdAt = _asEpochSeconds(resp['created_at']) ?? 0;
     final updatedAt = _asEpochSeconds(resp['updated_at']) ?? 0;
     final stored = await _db.chatsDao.getChat(id);
+    final envelopesAtFetch = _envelopeClocksAtFetch[resp];
+    final envelopeChanged =
+        envelopesAtFetch != null &&
+        _db.chatsDao.envelopeChangedSince(id, envelopesAtFetch);
+    // Deleted here since this copy was read: storing it would bring the chat
+    // back. Read again, the server says whether it is gone.
+    if (stored == null && envelopeChanged) {
+      return (mustPush: false, staleRead: true);
+    }
     Map<String, dynamic> previous = const {};
     if (stored != null) {
       try {
@@ -1080,6 +1103,11 @@ class PullSync {
       final retainedTasks =
           _db.chatsDao.pendingServerTasks(id) ?? previous['_conduit_tasks'];
       if (retainedTasks != null) meta['_conduit_tasks'] = retainedTasks;
+    }
+    // Pinned or archived here since: the copy may say what was before.
+    if (stored != null && envelopeChanged) {
+      resp['pinned'] = stored.pinned;
+      resp['archived'] = stored.archived;
     }
     final rows = await _rowsOf(resp);
     final readAt = _readsAt[resp];
