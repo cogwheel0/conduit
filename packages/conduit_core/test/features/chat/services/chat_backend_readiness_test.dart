@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/database/account_storage_isolation.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -46,6 +47,36 @@ import 'package:test/test.dart';
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
+/// The account's store: closed until a sign-in opened it.
+final _storeProvider = NotifierProvider<_Store, AppDatabase?>(_Store.new);
+
+final class _Store extends Notifier<AppDatabase?> {
+  @override
+  AppDatabase? build() => null;
+
+  void open(AppDatabase store) => state = store;
+}
+
+/// The client for the account's address, a new one for another address.
+final _clientProvider = NotifierProvider<_Client, ApiService>(_Client.new);
+
+final class _Client extends Notifier<ApiService> {
+  @override
+  ApiService build() => _api();
+
+  void readdress() => state = _api();
+}
+
+final class _Isolation extends OpenWebUiAccountStorageIsolation {
+  _Isolation(this.settled);
+
+  @override
+  final Future<void> settled;
+
+  @override
+  void build() {}
 }
 
 final class _Hermes extends HermesConfigController {
@@ -213,6 +244,7 @@ void main() {
     Completer<void>? hermesHydration,
     LibreChatSessionHandle? libreChat,
     ApiService? api,
+    Override? apiOverride,
     AuthState auth = _signedOut,
     DirectModelRegistry? registry,
     bool reviewerMode = false,
@@ -225,7 +257,7 @@ void main() {
         ),
         hermesApiServiceProvider.overrideWithValue(hermesService),
         libreChatSessionHandleProvider.overrideWithValue(libreChat),
-        apiServiceProvider.overrideWithValue(api),
+        apiOverride ?? apiServiceProvider.overrideWithValue(api),
         authStateManagerProvider.overrideWith(() => _Auth(auth)),
         directModelRegistryProvider.overrideWithValue(
           registry ?? DirectModelRegistry(),
@@ -560,6 +592,146 @@ void main() {
           );
       check(container.read(chatMessagesProvider))
           .deepEquals([question, answer]);
+    });
+  });
+
+  // A sign-in clears what another account may have left before it opens the
+  // account's store. The models can be there first.
+  group('a message sent before the account\'s store is open', () {
+    late AppDatabase store;
+    late Completer<void> settled;
+
+    setUp(() {
+      store = AppDatabase(NativeDatabase.memory());
+      settled = Completer<void>();
+    });
+    tearDown(() => store.close());
+
+    Future<ProviderContainer> signingIn({
+      Model model = _openWebUiModel,
+      DirectModelRegistry? registry,
+      DirectHistoryPolicy policy = DirectHistoryPolicy.syncWithOpenWebUI,
+    }) async {
+      final container = containerWith(
+        apiOverride: apiServiceProvider.overrideWith(
+          (ref) => ref.watch(_clientProvider),
+        ),
+        auth: _signedIn,
+        registry: registry,
+        hermes: _apiKeyHermes,
+        hermesService: _hermesService(),
+        libreChat: _libreChatSession(),
+        extra: [
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+          openWebUiAccountStorageIsolationProvider.overrideWith(
+            () => _Isolation(settled.future),
+          ),
+          appDatabaseProvider.overrideWith((ref) => ref.watch(_storeProvider)),
+          directHistoryPolicyProvider.overrideWithBuild((_, _) => policy),
+          socketServiceProvider.overrideWithValue(null),
+          selectedModelProvider.overrideWith(() => _Selected(model)),
+          syncEngineProvider.overrideWith(_NoDrainSync.new),
+        ],
+      );
+      await container.read(authStateManagerProvider.future);
+      container
+        ..read(openWebUiAuthSessionEpochProvider)
+        ..read(openWebUiAccountStorageIsolationProvider)
+        ..listen(chatMessagesProvider, (_, _) {});
+      await pumpEventQueue();
+      return container;
+    }
+
+    void opens(ProviderContainer container) {
+      container.read(_storeProvider.notifier).open(store);
+      settled.complete();
+    }
+
+    test('goes into it once it is open', () async {
+      final container = await signingIn();
+      final owner = captureChatSendOwner(container);
+      final sent = durableSend(container, 'Any herons?', null);
+      await pumpEventQueue();
+      check(container.read(chatMessagesProvider)).isEmpty();
+
+      opens(container);
+      check(chatSendOwnerIsCurrent(container, owner)).isTrue();
+      await sent;
+      final ops = await store.select(store.outboxOps).get();
+      check(ops.map((op) => op.kind)).contains('requestCompletion');
+    });
+
+    for (final (what, change) in <(String, void Function(ProviderContainer))>[
+      (
+        'the account\'s address changes',
+        (c) => c.read(_clientProvider.notifier).readdress(),
+      ),
+      (
+        'another model is picked',
+        (c) => c
+            .read(selectedModelProvider.notifier)
+            .set(const Model(id: 'other-model', name: 'Other model')),
+      ),
+      (
+        'a folder is opened',
+        (c) => c.read(pendingFolderIdProvider.notifier).set('folder-1'),
+      ),
+      (
+        'another chat is opened',
+        (c) => c
+            .read(activeConversationProvider.notifier)
+            .set(_nativeHermesChat()),
+      ),
+    ]) {
+      test('goes nowhere when $what meanwhile', () async {
+        final container = await signingIn();
+        final sent = durableSend(container, 'Any herons?', null);
+        final refused = check(sent).throws<ChatSendNotSent>();
+        await pumpEventQueue();
+        change(container);
+        opens(container);
+        await refused;
+        check(await store.select(store.outboxOps).get()).isEmpty();
+      });
+    }
+
+    test('is refused when it never opens', () async {
+      final container = await signingIn();
+      final refused = check(durableSend(container, 'Any herons?', null))
+          .throws<ChatBackendNotReadyException>(
+            (it) => it
+                .has((e) => e.reason, 'reason')
+                .equals(ChatBackendNotReady.openWebUiSignedOut),
+          );
+      settled.complete();
+      await refused;
+      check(container.read(chatMessagesProvider)).isEmpty();
+      check(container.read(activeConversationProvider)).isNull();
+    });
+
+    test('waits only where its chat is kept there', () async {
+      final registry = DirectModelRegistry();
+      final device = _directModel(registry, DirectModelSource.device);
+      Future<bool> asked(
+        Model model, {
+        DirectHistoryPolicy policy = DirectHistoryPolicy.syncWithOpenWebUI,
+        bool temporary = false,
+      }) async {
+        final container = await signingIn(
+          model: model,
+          registry: registry,
+          policy: policy,
+        );
+        container.read(temporaryChatEnabledProvider.notifier).set(temporary);
+        return requireChatBackendReady(container, model) != null;
+      }
+
+      check(await asked(_openWebUiModel)).isTrue();
+      check(await asked(device)).isTrue();
+      check(await asked(device, policy: DirectHistoryPolicy.localOnly))
+          .isFalse();
+      check(await asked(_openWebUiModel, temporary: true)).isFalse();
+      check(await asked(_libreChatModel)).isFalse();
     });
   });
 

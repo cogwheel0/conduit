@@ -363,45 +363,6 @@ AttachmentRoute attachmentRouteForChat(
   );
 }
 
-/// Waits, before a send reads anything, for a sign-in that has not opened the
-/// account's store yet: without one a new chat is made straight on the server,
-/// and nothing here can tell that chat for the one the send began. Null when
-/// there is nothing to wait for, so that a send shows its message at once, and
-/// for a message that store does not keep. Throws [ChatSendNotSent] when the
-/// account or the chat changed meanwhile.
-Future<void>? _accountStoreOpened(dynamic ref) {
-  final chat = ref.read(activeConversationProvider) as Conversation?;
-  final facts = chatSendRouteFactsFor(ref, chat: chat);
-  final api = _readApiServiceOrNull(ref);
-  if (facts.hasDatabase ||
-      facts.reviewerMode ||
-      facts.temporaryChatEnabled ||
-      chatSendRoute(facts) != ChatSendRoute.notDurable ||
-      api == null ||
-      !(ref.exists(openWebUiAccountStorageIsolationProvider) as bool)) {
-    return null;
-  }
-  final session = _readOpenWebUiAuthSessionEpoch(ref);
-  final isolation =
-      ref.read(openWebUiAccountStorageIsolationProvider.notifier)
-          as OpenWebUiAccountStorageIsolation;
-  return () async {
-    // One that begins while another is waited for is waited for too.
-    Future<void>? settled;
-    while (!identical(settled, isolation.settled)) {
-      await (settled = isolation.settled);
-    }
-    if (!identical(_readApiServiceOrNull(ref), api) ||
-        !identical(_readOpenWebUiAuthSessionEpoch(ref), session) ||
-        (ref.read(activeConversationProvider) as Conversation?)?.id !=
-            chat?.id) {
-      throw ChatSendNotSent(
-        'The conversation changed while preparing the message.',
-      );
-    }
-  }();
-}
-
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
@@ -466,11 +427,20 @@ Future<void> durableSend(
   /// over another connection is refused; any other send ignores it.
   PreparedHermesTurn? preparedHermesTurn,
 }) => _whileNewChatSettingsTaken(ref, () async {
+  // Before anything below is read, for a caller that has not asked itself.
+  if (ref.read(selectedModelProvider) case final Model model) {
+    final store = accountStoreForTurn(
+      ref,
+      model,
+      conversation: ref.read(activeConversationProvider),
+      composer: true,
+    );
+    if (store != null) await store;
+  }
   // The files' states the Hermes check reads are the ones the send takes.
   final sentStates =
       attachmentStates ??
       ref.read(attachedFilesProvider) as List<FileUploadState>;
-  if (_accountStoreOpened(ref) case final opened?) await opened;
   Future<void> inlineSend() {
     if (onAdmissionCommitted != null) {
       throw const ChatAdmissionNotDurableException();
@@ -586,6 +556,16 @@ Future<void> durableSend(
   // No durable backend (reviewer mode, no active server, no model) OR a
   // temporary chat (never persisted): the inline send path.
   if (route != ChatSendRoute.outbox || db == null || selectedModel == null) {
+    // Never a chat made on the server alone, for want of the account's store.
+    if (db == null &&
+        selectedModel != null &&
+        turnUsesAccountStore(
+          ref,
+          selectedModel,
+          conversation: activeAtSendStart,
+        )) {
+      requireAccountStore(ref, selectedModel);
+    }
     await inlineSend();
     return;
   }

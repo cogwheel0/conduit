@@ -1321,7 +1321,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (request.chatId == null) {
       await _requireChatParamsAccess(model, request, account);
     }
-    await _requireBackendFor(model);
+    await _requireBackendFor(model, openChat: request.openChat);
     account.require('the backend was ready');
     final session = await _sessionFor(
       request.chatId,
@@ -6252,10 +6252,27 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
   }
 
+  /// Waits for a sign-in to open the account's store, before a session takes
+  /// the turn ([accountStoreForTurn]).
+  Future<void> _accountStoreFor(Model model, bool openChat) async {
+    try {
+      await accountStoreForTurn(_container, model, openChat: openChat);
+    } on ChatBackendNotReadyException {
+      throw _openWebUiSignedOut;
+    } on ChatSendNotSent {
+      throw const RpcError(
+        code: ConduitErrorCodes.conflict,
+        args: <String, String>{'reason': 'closed'},
+        debugMessage: 'the app opened another chat',
+      );
+    }
+  }
+
   /// Refuses a turn its backend cannot take, saying why, before the core
   /// starts one ([chatBackendNotReady]): signed out of Open WebUI or
-  /// LibreChat, Hermes not set up or waiting for its sign-in.
-  Future<void> _requireBackendFor(Model model) async {
+  /// LibreChat, Hermes not set up or waiting for its sign-in. Then waits for
+  /// the account's store.
+  Future<void> _requireBackendFor(Model model, {bool openChat = false}) async {
     if (isHermesModel(model)) {
       final config = _container.read(hermesConfigProvider.notifier);
       // Before anything reads the connection: on a cold start the saved
@@ -6270,7 +6287,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     switch (chatBackendNotReady(_container, model)) {
       case null:
-        return;
+        return _accountStoreFor(model, openChat);
       case ChatBackendNotReady.hermesNotConfigured ||
           ChatBackendNotReady.hermesTurnedOff:
         throw const RpcError(
