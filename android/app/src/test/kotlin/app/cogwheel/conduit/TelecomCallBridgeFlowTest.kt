@@ -11,6 +11,7 @@ import android.os.Looper
 import android.telecom.Connection
 import android.telecom.TelecomManager
 import com.hiennv.flutter_callkit_incoming.CallkitConnection
+import com.hiennv.flutter_callkit_incoming.CallkitConstants
 import com.hiennv.flutter_callkit_incoming.CallkitIncomingBroadcastReceiver
 import com.hiennv.flutter_callkit_incoming.CallkitNotificationService
 import com.hiennv.flutter_callkit_incoming.Data
@@ -36,7 +37,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowTelecomManager
-import org.robolectric.util.ReflectionHelpers
 
 /**
  * Drives flutter_callkit_incoming's real Android call flow with Telecom
@@ -82,6 +82,17 @@ class TelecomCallBridgeFlowTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    /** The plugin's one instance keeps the application of the test before. */
+    private fun attachPlugin(): FlutterCallkitIncomingPlugin {
+        FlutterCallkitIncomingPlugin.getInstance()?.let { kept ->
+            for (field in listOf("context", "callkitNotificationManager", "callkitSoundPlayerManager")) {
+                kept.javaClass.getDeclaredField(field).apply { isAccessible = true }.set(kept, null)
+            }
+        }
+        FlutterCallkitIncomingPlugin.initSharedInstance(app, Messenger)
+        return FlutterCallkitIncomingPlugin.getInstance()!!
+    }
+
     private fun startCall(
         plugin: FlutterCallkitIncomingPlugin,
         id: String,
@@ -115,11 +126,7 @@ class TelecomCallBridgeFlowTest {
     private fun lateTelecomPlugin(): FlutterCallkitIncomingPlugin {
         shadowOf(app).grantPermissions(Manifest.permission.MANAGE_OWN_CALLS, Manifest.permission.CALL_PHONE)
         telecom.setCallRequestMode(ShadowTelecomManager.CallRequestMode.MANUAL)
-        FlutterCallkitIncomingPlugin.initSharedInstance(app, Messenger)
-        // One for the whole process, which keeps the application of the test
-        // that made it.
-        return FlutterCallkitIncomingPlugin.getInstance()!!
-            .also { ReflectionHelpers.setField(it, "context", app) }
+        return attachPlugin()
     }
 
     private fun createCall() = telecom.allowOutgoingCall(telecom.allOutgoingCalls.last())
@@ -355,6 +362,82 @@ class TelecomCallBridgeFlowTest {
         assertEquals(true, waited.value)
         markConnected(plugin, "waited")
         assertEquals(Connection.STATE_ACTIVE, state("waited"))
+    }
+
+    /**
+     * Answering a phone call while ours still dials ends ours, as does a
+     * headset's or a car's hang-up button.
+     */
+    @Test
+    fun tellsTheAppOnceThatACallHasEnded() {
+        shadowOf(app).grantPermissions(Manifest.permission.MANAGE_OWN_CALLS, Manifest.permission.CALL_PHONE)
+        val telecom = shadowOf(app.getSystemService(TelecomManager::class.java))
+        telecom.setCallRequestMode(ShadowTelecomManager.CallRequestMode.MANUAL)
+        val plugin = attachPlugin()
+        fun ended(id: String) = shadowOf(app).broadcastIntents.count {
+            it.action == "${app.packageName}.${CallkitConstants.ACTION_CALL_ENDED}" &&
+                it.getBundleExtra(CallkitConstants.EXTRA_CALLKIT_INCOMING_DATA)
+                    ?.getString(CallkitConstants.EXTRA_CALLKIT_ID) == id
+        }
+
+        startCall(plugin, "by-system")
+        telecom.allowOutgoingCall(telecom.allOutgoingCalls.last())
+        CallkitConnection.find("by-system")!!.onDisconnect()
+        deliverBroadcasts()
+        assertNull(state("by-system"))
+        assertEquals(1, ended("by-system"))
+
+        startCall(plugin, "by-app")
+        telecom.allowOutgoingCall(telecom.allOutgoingCalls.last())
+        plugin.onMethodCall(MethodCall("endCall", hashMapOf("id" to "by-app")), Answer())
+        deliverBroadcasts()
+        assertNull(state("by-app"))
+        assertEquals(1, ended("by-app"))
+    }
+
+    /** Each end is a broadcast, and the other can come before it is delivered. */
+    @Test
+    fun aCallBothEndAtOnceIsEndedOnce() {
+        val plugin = lateTelecomPlugin()
+        for (appFirst in listOf(true, false)) {
+            val id = "both-$appFirst"
+            startCall(plugin, id)
+            deliverServiceStarts()
+            createCall()
+            val connection = CallkitConnection.find(id)!!
+            val sent = shadowOf(app).broadcastIntents.size
+            val ends = listOf(
+                { plugin.onMethodCall(MethodCall("endCall", hashMapOf("id" to id)), Answer()) },
+                { connection.onDisconnect() },
+            )
+            (if (appFirst) ends else ends.reversed()).forEach { it() }
+
+            val ended = shadowOf(app).broadcastIntents.drop(sent).count {
+                it.action == "${app.packageName}.${CallkitConstants.ACTION_CALL_ENDED}"
+            }
+            assertEquals("app first: $appFirst", 1, ended)
+            deliverBroadcasts()
+            assertEnded(id, connection)
+        }
+    }
+
+    /** Telecom's own end can come after the app's, and says nothing new. */
+    @Test
+    fun aCallTheAppEndedIsNotEndedOnceMoreByTelecom() {
+        val plugin = lateTelecomPlugin()
+        val bridge = activityBridge()
+        startCall(plugin, "gone")
+        deliverServiceStarts()
+        createCall()
+        val connection = CallkitConnection.find("gone")!!
+
+        bridge.dispose()
+        val sent = shadowOf(app).broadcastIntents.size
+        connection.onDisconnect()
+        connection.onAbort()
+
+        assertEquals(sent, shadowOf(app).broadcastIntents.size)
+        assertEnded("gone", connection)
     }
 
     @Test
