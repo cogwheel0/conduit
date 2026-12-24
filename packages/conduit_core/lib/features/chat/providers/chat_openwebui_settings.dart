@@ -998,6 +998,9 @@ bool _reasoningPickIsSavedOnChat(dynamic ref, Model model) =>
 /// Recording the pick awaits local storage; the chat it is saved on is decided
 /// before that await, from [target] when the picker captured one when it
 /// opened, otherwise from the chat and account active right now.
+///
+/// Throws when the chat refuses it and goes on sending an effort of its own:
+/// the model's pick is then as it was.
 Future<void> selectReasoningEffortForModel(
   dynamic ref,
   Model model,
@@ -1006,9 +1009,19 @@ Future<void> selectReasoningEffortForModel(
 }) async {
   final pickTarget = target ?? captureOpenWebUiReasoningPickTarget(ref);
   final savedOnChat = _reasoningPickIsSavedOnChat(ref, model);
+  final key = localReasoningEffortKeyForModel(ref.read, model);
+  final before = localReasoningEffortForModel(ref.read, model);
   await setReasoningEffortForModel(ref.read, model, effort);
-  if (savedOnChat) {
+  if (!savedOnChat) return;
+  try {
     await persistOpenWebUiReasoningPick(ref, model, effort, target: pickTarget);
+  } catch (_) {
+    if (key != null) {
+      await (ref.read(localReasoningEffortsProvider.notifier)
+              as LocalReasoningEfforts)
+          .set(key, before);
+    }
+    rethrow;
   }
 }
 
@@ -1016,8 +1029,8 @@ Future<void> selectReasoningEffortForModel(
 /// chat's (or the next new chat's) saved override, so it outranks whatever the
 /// picker held before and travels to other Open WebUI clients. Direct, Apple
 /// and Hermes models keep their device-local pick only. "Automatic" saves an
-/// explicit default (null), which the server skips. A failure here never
-/// undoes the pick itself.
+/// explicit default (null), which the server skips. A failure is thrown only
+/// when the chat then sends another effort than the pick.
 ///
 /// [target] is the chat and account the pick was made for; without one it is
 /// the chat and account active when this is called.
@@ -1043,9 +1056,18 @@ Future<void> persistOpenWebUiReasoningPick(
       owner: pickTarget._owner,
       set: <String, dynamic>{kChatParamReasoningEffort: value},
     );
-  } on OpenWebUiChatSettingsException {
-    // Denied or not stored: the device-local pick still applies.
   } catch (error) {
+    final sent = reasoningEffortSent(
+      model,
+      chatParams:
+          pickTarget._conversation?.chatParams ??
+          ref.read(pendingOpenWebUiChatSettingsProvider)
+              as Map<String, dynamic>,
+      pick: value ?? kAutomaticReasoningEffort,
+    );
+    if (sent != (value ?? kAutomaticReasoningEffort)) rethrow;
+    // Denied or not stored: the device-local pick still applies.
+    if (error is OpenWebUiChatSettingsException) return;
     DebugLogger.warning(
       'reasoning-pick-not-saved',
       scope: 'chat/settings',

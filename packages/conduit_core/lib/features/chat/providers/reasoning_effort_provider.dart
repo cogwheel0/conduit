@@ -17,6 +17,10 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
 import 'package:conduit_core/models/model_controls.dart';
+import 'package:conduit_core/models/openwebui_chat_settings.dart'
+    show kChatParamReasoningEffort;
+
+import 'chat_providers.dart' show pendingOpenWebUiChatSettingsProvider;
 
 part 'reasoning_effort_provider.g.dart';
 
@@ -309,8 +313,38 @@ String? _configuredReasoningEffort(Ref ref) {
 
 final reasoningEffortProvider = Provider<String>(_reasoningEffort);
 
-String _reasoningEffort(Ref ref) =>
-    ref.watch(configuredReasoningEffortProvider) ?? kAutomaticReasoningEffort;
+String _reasoningEffort(Ref ref) {
+  final model = ref.watch(selectedModelProvider);
+  final pick =
+      ref.watch(configuredReasoningEffortProvider) ?? kAutomaticReasoningEffort;
+  if (model == null || !_isOpenWebUiServerModel(ref.watch, model)) return pick;
+  return reasoningEffortSent(
+    model,
+    chatParams:
+        ref.watch(activeConversationProvider.select((c) => c?.chatParams)) ??
+        ref.watch(pendingOpenWebUiChatSettingsProvider),
+    pick: pick,
+  );
+}
+
+/// The effort a turn through the Open WebUI [model] is sent in a chat saving
+/// [chatParams], as `ApiService` decides it for the request: every picker shows
+/// this one. [pick] is the model's own ([reasoningEffortForModel]), which one
+/// that doesn't say it takes an effort is sent over the chat's.
+String reasoningEffortSent(
+  Model model, {
+  required Map<String, dynamic> chatParams,
+  required String pick,
+}) {
+  if (!chatParams.containsKey(kChatParamReasoningEffort)) return pick;
+  final saved = chatParams[kChatParamReasoningEffort];
+  final own = saved is String && saved.trim().isNotEmpty
+      ? saved.trim().toLowerCase()
+      : kAutomaticReasoningEffort;
+  return own == kAutomaticReasoningEffort || model.advertisesReasoningEffort
+      ? own
+      : pick;
+}
 
 final reasoningEffortPolicyProvider = Provider<ReasoningEffortPolicy>(
   _reasoningEffortPolicy,

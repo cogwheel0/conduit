@@ -557,6 +557,41 @@ void main() {
       });
     }
 
+    test('an effort picked in a temporary chat is saved on it, and what is '
+        'shown is what goes out', () async {
+      final models = ModelsService(
+        runtime.container,
+        temporary: (read: turns.readTemporary, change: turns.inTemporary),
+        scopeOf: turns.scopeOf,
+      );
+      Future<ModelOptionsDto> pick(String chatId, String effort) =>
+          models.setReasoningEffort(
+            SetReasoningEffort(
+              modelId: 'harbor-model',
+              chatId: chatId,
+              effort: effort,
+            ),
+          );
+      final chatId = await temporaryChat();
+      await pick(chatId, 'high');
+      check((await turns.readTemporary(chatId))!.chatParams)
+          .deepEquals({'top_p': 0.5, 'reasoning_effort': 'high'});
+
+      // This model doesn't say it takes an effort, so its last pick goes out,
+      // the other chat's.
+      await pick(await temporaryChat(), 'low');
+      final shown = await models.options(
+        ModelOptionsQuery(modelId: 'harbor-model', chatId: chatId),
+      );
+      check(shown.reasoning.current).equals('low');
+      check((await sentWith(chatId)).$2['reasoning_effort']).equals('low');
+
+      turns.temporary.delete(chatId);
+      await refused(pick(chatId, 'high'), ConduitErrorCodes.notFound);
+      check(runtime.container.read(localReasoningEffortsProvider).values)
+          .deepEquals(['low']);
+    });
+
     test('a change to a temporary chat deleted meanwhile is not answered as '
         'saved', () async {
       final chatId = await temporaryChat();

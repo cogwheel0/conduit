@@ -41,6 +41,19 @@ typedef TemporaryChatAccess = ({
   Future<T> Function<T>(String chatId, Future<T> Function() change) change,
 });
 
+/// A refused save, as the protocol's error.
+RpcError chatSettingsFailure(OpenWebUiChatSettingsFailure reason) => RpcError(
+  code: switch (reason) {
+    OpenWebUiChatSettingsFailure.permissionDenied =>
+      ConduitErrorCodes.unauthorized,
+    OpenWebUiChatSettingsFailure.unavailable => ConduitErrorCodes.notFound,
+    OpenWebUiChatSettingsFailure.ownerChanged => ConduitErrorCodes.conflict,
+    OpenWebUiChatSettingsFailure.notEditable => ConduitErrorCodes.unsupported,
+  },
+  args: <String, String>{'reason': reason.name},
+  debugMessage: 'chat settings not saved: ${reason.name}',
+);
+
 /// Implements `chatSettings.*` and `chats.setSystemPrompt`: a chat's own
 /// system prompt and parameters (Open WebUI's `chat.params`), as mobile's
 /// Chat Settings sheet edits them.
@@ -123,7 +136,7 @@ final class ChatSettingsService {
     // WebUI model, Advanced on and an account that may edit.
     if (open.appDraft &&
         _entry(open) != OpenWebUiChatSettingsMenuEntry.editor) {
-      throw _failure(OpenWebUiChatSettingsFailure.notEditable);
+      throw chatSettingsFailure(OpenWebUiChatSettingsFailure.notEditable);
     }
     if (form.hasErrors) return _state(open, form);
     final patch = form.toPatch();
@@ -217,7 +230,9 @@ final class ChatSettingsService {
       final patch = form.toPatch();
       if (!patch.isEmpty) {
         if (!access.canEditParameters) {
-          throw _failure(OpenWebUiChatSettingsFailure.permissionDenied);
+          throw chatSettingsFailure(
+            OpenWebUiChatSettingsFailure.permissionDenied,
+          );
         }
         final set = <String, dynamic>{
           for (final MapEntry(:key, :value) in patch.set.entries) key: ?value,
@@ -332,7 +347,7 @@ final class ChatSettingsService {
         remove: remove,
       );
     } on OpenWebUiChatSettingsException catch (error) {
-      throw _failure(error.reason);
+      throw chatSettingsFailure(error.reason);
     }
   }
 
@@ -345,22 +360,12 @@ final class ChatSettingsService {
           ? access.canEditSystemPrompt
           : access.canEditParameters;
       if (!allowed) {
-        throw _failure(OpenWebUiChatSettingsFailure.permissionDenied);
+        throw chatSettingsFailure(
+          OpenWebUiChatSettingsFailure.permissionDenied,
+        );
       }
     }
   }
-
-  static RpcError _failure(OpenWebUiChatSettingsFailure reason) => RpcError(
-    code: switch (reason) {
-      OpenWebUiChatSettingsFailure.permissionDenied =>
-        ConduitErrorCodes.unauthorized,
-      OpenWebUiChatSettingsFailure.unavailable => ConduitErrorCodes.notFound,
-      OpenWebUiChatSettingsFailure.ownerChanged => ConduitErrorCodes.conflict,
-      OpenWebUiChatSettingsFailure.notEditable => ConduitErrorCodes.unsupported,
-    },
-    args: <String, String>{'reason': reason.name},
-    debugMessage: 'chat settings not saved: ${reason.name}',
-  );
 
   /// What the form is built from: the chat (or a new chat's draft), its
   /// model, the account's rights and what is saved.

@@ -7,6 +7,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         FindingModel,
         NoModel,
+        OpenWebUiChatSettingsException,
         UsesModel,
         agentTerminalGone,
         captureOpenWebUiReasoningPickTargetFor,
@@ -69,6 +70,8 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
+import 'chat_settings_service.dart'
+    show ChatScopeLookup, TemporaryChatAccess, chatSettingsFailure;
 import 'event_bus.dart';
 import 'hermes_service.dart' show hermesSessionOf;
 import 'model_refusals.dart';
@@ -122,12 +125,20 @@ typedef _Resolved = ({
 
 /// Implements `models.*` over the core's model providers.
 final class ModelsService {
-  ModelsService(this._container, {EventBus? events}) : _events = events {
+  ModelsService(
+    this._container, {
+    EventBus? events,
+    this._temporary,
+    this._scopeOf,
+  }) : _events = events {
     if (events != null) {
       _announceChanges(events);
       _followRemaps(events);
     }
   }
+
+  final TemporaryChatAccess? _temporary;
+  final ChatScopeLookup? _scopeOf;
 
   /// Per account ([AccountScope.identity]: the server and user, the
   /// LibreChat account, whichever backend is in charge), per chat (null:
@@ -659,30 +670,32 @@ final class ModelsService {
     final model = await _controlled(query.modelId, query.chatId, account);
     final options = await _options(model);
     account.require('the model options are answered');
-    // A chat's own saved effort is what its next turn sends: shown for it
-    // over the model's pick.
     final chatId = query.chatId;
     if (chatId == null || model == null || !_savedOnChat(model)) {
       return options;
     }
     final params = (await _conversation(chatId, account))?.chatParams;
-    if (params == null || !params.containsKey(kChatParamReasoningEffort)) {
-      return options;
-    }
-    final saved = params[kChatParamReasoningEffort];
-    final current = saved is String && saved.trim().isNotEmpty
-        ? saved.trim().toLowerCase()
-        : kAutomaticReasoningEffort;
-    return options.copyWith(
-      reasoning: options.reasoning.copyWith(current: current),
+    if (params == null) return options;
+    final reasoning = options.reasoning;
+    final sent = reasoningEffortSent(
+      model,
+      chatParams: params,
+      pick: reasoning.current,
     );
+    return options.copyWith(reasoning: reasoning.copyWith(current: sent));
   }
 
   /// `models.setReasoningEffort`: the picker's pick, through the core's one
   /// entry point. For an Open WebUI model the pick is also the chat's saved
   /// override; a new chat's lands in the window's draft instead, as mobile's
   /// lands in its pending settings.
-  Future<ModelOptionsDto> setReasoningEffort(SetReasoningEffort request) async {
+  Future<ModelOptionsDto> setReasoningEffort(SetReasoningEffort request) {
+    Future<ModelOptionsDto> pick() => _pickEffort(request);
+    final chatId = request.chatId;
+    return chatId == null ? pick() : _temporary?.change(chatId, pick) ?? pick();
+  }
+
+  Future<ModelOptionsDto> _pickEffort(SetReasoningEffort request) async {
     // Picked for the account in use now: the pick's key is that account's,
     // so nothing is written once another one, or another server, is.
     final account = AccountScope.capture(_container);
@@ -734,16 +747,16 @@ final class ModelsService {
           };
         }
       } else {
+        final ref = _scopeOf?.call(chatId) ?? _container;
         await selectReasoningEffortForModel(
-          _container,
+          ref,
           model,
           effort,
-          target: captureOpenWebUiReasoningPickTargetFor(
-            _container,
-            conversation,
-          ),
+          target: captureOpenWebUiReasoningPickTargetFor(ref, conversation),
         );
       }
+    } on OpenWebUiChatSettingsException catch (error) {
+      throw chatSettingsFailure(error.reason);
     } on FormatException catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
@@ -841,10 +854,11 @@ final class ModelsService {
     // A Hermes session's chat is its gateway's: never asked of a server.
     if (hermesSessionOf(chatId) != null) return null;
     try {
-      return await readSettled(
-        _container,
-        loadConversationProvider(chatId).future,
-      );
+      return await _temporary?.read(chatId) ??
+          await readSettled(
+            _container,
+            loadConversationProvider(chatId).future,
+          );
     } on Object {
       return null;
     } finally {
