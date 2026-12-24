@@ -412,6 +412,12 @@ impl ChatPane {
         self.chat.is_some() && self.chat_on_screen
     }
 
+    /// The transcript, while its chat is on screen.
+    pub fn shown_transcript(&self) -> Option<&Entity<Transcript>> {
+        let chat = self.chat.as_ref().filter(|_| self.chat_on_screen)?;
+        Some(&chat.transcript)
+    }
+
     pub fn new(
         stores: Stores,
         layout: Entity<LayoutStore>,
@@ -1731,7 +1737,9 @@ impl ChatPane {
             ConnectionEvent::Daemon(event) => {
                 match event.as_ref() {
                     Event::ModelsChanged | Event::AccountsChanged(_) => {
-                        crate::views::terminal::chat::forget_handles(cx);
+                        if matches!(event.as_ref(), Event::AccountsChanged(_)) {
+                            crate::views::terminal::chat::forget_handles(cx);
+                        }
                         self.composer_store.update(cx, |c, cx| c.refresh_models(cx));
                     }
                     Event::SyncStatus(_) => self.sync_offline(cx),

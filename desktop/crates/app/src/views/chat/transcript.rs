@@ -150,7 +150,7 @@ pub struct Transcript {
     host: RowHost,
     list: ListState,
     keys: Vec<String>,
-    rows: HashMap<String, RowView>,
+    pub(super) rows: HashMap<String, RowView>,
     /// Rows drawn since the cache was last pruned.
     drawn: HashSet<String>,
     seen: (u64, u64),

@@ -286,7 +286,7 @@ impl FilesView {
             return;
         };
         let failed = cx.l10n().terminal_failed_to_load_files();
-        super::viewer::show(
+        let opening = super::viewer::show(
             self.stores.clone(),
             handle,
             super::viewer::Asked {
@@ -297,8 +297,8 @@ impl FilesView {
             |_| true,
             window,
             cx,
-        )
-        .detach();
+        );
+        super::viewer::opens(window.window_handle(), opening, cx);
     }
 
     /// Download…: the file's bytes, where the save panel says.

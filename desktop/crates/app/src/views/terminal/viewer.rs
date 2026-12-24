@@ -7,6 +7,7 @@
 //! A model's `display_file` (`terminal.displayFile`) opens the same, a PDF
 //! at the page the model names.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -17,7 +18,8 @@ use conduit_components::views::kit::Button;
 use conduit_protocol::{TerminalFileContent, TerminalPath, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, FocusHandle, Role, SharedString, Task, Window, div, px,
+    AnyElement, AnyWindowHandle, App, ClipboardItem, Context, FocusHandle, Global, Role,
+    SharedString, Task, Window, WindowId, div, px,
 };
 
 use super::files;
@@ -62,6 +64,24 @@ pub fn shown(content: &TerminalFileContent) -> Shown {
     } else {
         Shown::Unavailable
     }
+}
+
+/// The file being opened, by window: the next one asked for, whichever way,
+/// takes its place, and with its task goes all it would have shown or said.
+#[derive(Default)]
+struct Openings(HashMap<WindowId, Task<()>>);
+
+impl Global for Openings {}
+
+/// `opening` is the file `window` opens now.
+pub fn opens(window: AnyWindowHandle, opening: Task<()>, cx: &mut App) {
+    let openings = cx.default_global::<Openings>();
+    openings.0.insert(window.window_id(), opening);
+}
+
+/// Ends what every window opens: its handle is no longer the account's.
+pub fn end_openings(cx: &mut App) {
+    cx.default_global::<Openings>().0.clear();
 }
 
 /// A file to show.
@@ -112,8 +132,9 @@ pub fn show(
             content.name.clone()
         };
         let name = undisguised_name(&name);
-        // Download… takes this very file, wherever the shell has gone since.
-        let path = content.path.clone().unwrap_or(path);
+        // Download… takes this very file, wherever the shell has gone since;
+        // one that isn't known, none.
+        let path = content.path.clone();
         let bytes = content
             .base64
             .as_deref()
@@ -180,7 +201,8 @@ pub fn show(
 pub struct FileSheet {
     stores: Stores,
     handle: String,
-    path: String,
+    /// The file that was read, where the terminal said which.
+    path: Option<String>,
     name: String,
     text: Option<String>,
     copied: bool,
@@ -191,7 +213,7 @@ impl FileSheet {
     fn new(
         stores: Stores,
         handle: String,
-        path: String,
+        path: Option<String>,
         name: String,
         text: Option<String>,
         window: &mut Window,
@@ -251,10 +273,11 @@ impl SheetBody for FileSheet {
             "terminal-file-download",
             format!("{}\u{2026}", l.download()),
         )
+        .disabled(self.path.is_none())
         .on_click(Rc::new({
             let view = view.clone();
             move |_, _, cx| {
-                let Some((stores, handle, path)) = view
+                let Some((stores, handle, Some(path))) = view
                     .update(cx, |v, cx| {
                         v.done(cx);
                         (v.stores.clone(), v.handle.clone(), v.path.clone())
@@ -352,14 +375,14 @@ impl Render for FileSheet {
                     .truncate()
                     .child(SharedString::from(self.name.clone())),
             )
-            .child(
+            .children(self.path.as_deref().map(|path| {
                 div()
                     .text_size(px(m.small))
                     .font_family(mono_font())
                     .text_color(r.text_subtle)
                     .truncate()
-                    .child(SharedString::from(undisguised_name(&self.path))),
-            )
+                    .child(SharedString::from(undisguised_name(path)))
+            }))
             .child(body)
     }
 }
@@ -369,32 +392,36 @@ mod tests {
     use super::*;
 
     /// A file asked for by its name alone: the sheet, and with it Download…,
-    /// goes by the path that was read, and shows neither name nor path in
-    /// disguise.
+    /// goes by the path that was read, or none where the terminal names none,
+    /// and shows neither name nor path in disguise.
     #[gpui_kit::test]
     fn the_sheet_is_of_the_file_that_was_read(cx: &mut gpui_kit::TestAppContext) {
-        let read = "/srv/report\u{202e}gnp.exe";
         let daemon = crate::stores::rpc::fake::FakeDaemon::new();
-        daemon.returns::<methods::TerminalRead>(TerminalFileContent {
-            name: "report\u{202e}gnp.exe".into(),
-            path: Some(read.into()),
-            ..content("text/plain", Some("High water"), None)
-        });
         let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
-        vcx.update(|window, cx| {
-            let asked = Asked {
-                path: "report".into(),
-                page: None,
-                failed: String::new(),
-            };
-            show(stores, "h1".into(), asked, |_| true, window, cx).detach();
-        });
-        vcx.run_until_parked();
-        vcx.update(|_, cx| {
-            let sheet = sheet::current::<FileSheet>(cx).expect("no sheet");
-            assert_eq!(sheet.read(cx).path, read);
-            assert_eq!(sheet.read(cx).name(), "report_gnp.exe");
-        });
+        for read in [Some("/srv/report\u{202e}gnp.exe"), None] {
+            daemon.returns::<methods::TerminalRead>(TerminalFileContent {
+                name: "report\u{202e}gnp.exe".into(),
+                path: read.map(Into::into),
+                ..content("text/plain", Some("High water"), None)
+            });
+            let stores = stores.clone();
+            vcx.update(|window, cx| {
+                let asked = Asked {
+                    path: "report".into(),
+                    page: None,
+                    failed: String::new(),
+                };
+                show(stores, "h1".into(), asked, |_| true, window, cx).detach();
+            });
+            vcx.run_until_parked();
+            vcx.update(|_, cx| {
+                let sheet = sheet::current::<FileSheet>(cx).expect("no sheet");
+                assert_eq!(sheet.read(cx).path.as_deref(), read);
+                assert_eq!(sheet.read(cx).name(), "report_gnp.exe");
+                sheet::dismiss(cx);
+            });
+            vcx.run_until_parked();
+        }
     }
 
     fn content(kind: &str, text: Option<&str>, b64: Option<&str>) -> TerminalFileContent {

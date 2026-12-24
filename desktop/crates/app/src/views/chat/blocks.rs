@@ -46,6 +46,7 @@ use super::markdown::{
 };
 use super::pace::Pace;
 use super::rows::AssistantRow;
+use super::terminal_file_chip::terminal_file_chips;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{
     FileRef, OpenWith, file_image_state, open_attachment, retry_file_image,
@@ -1795,7 +1796,7 @@ impl AssistantRow {
         cx: &mut Context<Self>,
     ) -> Div {
         let id = format!("{}-{i}", self.item.key);
-        let shown = self.terminal_files(&id, files, l10n, t, cx);
+        let shown = terminal_file_chips(&id, files, &self.host, l10n, t);
         let server = self.host.server_id.as_deref();
         file_list(&id, files, server, l10n, t, window, cx).children(shown)
     }

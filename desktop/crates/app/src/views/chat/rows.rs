@@ -736,14 +736,13 @@ pub struct AssistantRow {
     compare: Vec<(String, Entity<AssistantRow>)>,
     /// This view draws one column of a comparison.
     column_of: Option<ColumnOf>,
-    pub(super) on_screen: super::terminal_file_chip::OnScreen,
     /// The width the columns last had (for side by side or tabs).
     compare_width: Rc<std::cell::Cell<Option<f32>>>,
     /// The tab chosen, by answer id, while the columns are tabs.
     compare_tab: Option<String>,
     /// The one column shown while they are tabs (by its place); the others
     /// keep what they have released and do not hold the row's end back.
-    compare_shown: Option<usize>,
+    pub(super) compare_shown: Option<usize>,
     /// The columns are tabs and the one shown is not the answer the chat
     /// goes on from: the row's own actions (which act on that answer) wait
     /// for its tab.
@@ -838,7 +837,6 @@ impl AssistantRow {
             row_focus: None,
             compare: vec![],
             column_of: None,
-            on_screen: Default::default(),
             compare_width: Rc::default(),
             compare_tab: None,
             compare_shown: None,
@@ -1000,7 +998,6 @@ impl AssistantRow {
             return;
         }
         self.reconcile_hover(&item, cx);
-        self.on_screen.follow(&self.item, &item);
         if super::embed::switched_version(&self.item, &item) {
             self.embeds.clear();
         }
