@@ -6,17 +6,29 @@ import 'package:conduit/features/notifications/providers/notification_socket_lis
 import 'package:conduit/features/notifications/services/local_notification_service.dart';
 import 'package:conduit/features/notifications/services/notification_router.dart';
 import 'package:conduit/features/notifications/services/notification_sound_service.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
-    show ChatStorageKind;
+    show ChatDatabaseRepository, ChatStorageKind;
+import 'package:conduit_core/database/database_provider.dart'
+    show chatDatabaseRepositoryProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show LibreChatTurnCompletion, libreChatTurnCompletionsProvider;
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/active_view_tracker.dart';
+import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/services/notification_policy.dart'
+    show kWaitingAlertGrace;
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
+import 'package:drift/native.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/chat_stubs.dart';
 
 ChatMessage _reply({String? error}) => ChatMessage(
   id: 'assistant-1',
@@ -26,6 +38,11 @@ ChatMessage _reply({String? error}) => ChatMessage(
   error: error == null ? null : ChatMessageError(content: error),
 );
 
+class _SettledAccount extends SettledActiveAccountId {
+  @override
+  String? build() => 'acct-1';
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -33,6 +50,7 @@ void main() {
     notificationsEnabled: true,
     notificationInAppBanner: true,
     notificationChatEnabled: true,
+    notificationWaitingEnabled: true,
   );
 
   late List<AppNotification> shown;
@@ -40,8 +58,10 @@ void main() {
   late StreamController<LibreChatTurnCompletion> libreChat;
   late ProviderContainer container;
 
-  void start({ActiveView view = const ActiveView()}) {
+  void start({ActiveView view = const ActiveView(), String? open}) {
     shown = [];
+    final chats = AppDatabase(NativeDatabase.memory());
+    addTearDown(chats.close);
     registry = DirectRunRegistry();
     libreChat = StreamController<LibreChatTurnCompletion>.broadcast();
     addTearDown(libreChat.close);
@@ -57,6 +77,14 @@ void main() {
     container = ProviderContainer(
       overrides: [
         directRunRegistryProvider.overrideWithValue(registry),
+        activeConversationProvider.overrideWith(() => OpenChatStub(open)),
+        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        chatDatabaseRepositoryProvider.overrideWithValue(
+          ChatDatabaseRepository(
+            openWebUiDatabase: chats,
+            directLocalDatabase: chats,
+          ),
+        ),
         libreChatTurnCompletionsProvider.overrideWithValue(libreChat.stream),
         notificationRouterProvider.overrideWithValue(router),
       ],
@@ -97,6 +125,57 @@ void main() {
     check(
       n.dedupKey,
     ).equals('direct|direct:direct-local:1:assistant-1:run-1');
+  });
+
+  void leave() =>
+      (container.read(activeConversationProvider.notifier) as OpenChatStub)
+          .leave();
+
+  // A temporary chat is stored nowhere: once left there is nothing to open.
+  test('a Direct reply in a temporary chat is told only while the chat is '
+      'open', () async {
+    for (final left in [false, true]) {
+      start(open: 'local:harbour');
+      if (left) leave();
+      await announce(
+        DirectRunCompletion(
+          conversationId: 'local:harbour',
+          message: _reply(),
+          runId: 'run-1',
+        ),
+      );
+      check(because: 'left: $left', shown).length.equals(left ? 0 : 1);
+    }
+  });
+
+  test('a question in a temporary chat left before its alert is due does not '
+      'alert', () {
+    for (final scope in const [
+      NotificationScope.direct(),
+      NotificationScope.openWebUi('acct-1'),
+    ]) {
+      for (final left in [false, true]) {
+        fakeAsync((async) {
+          start(open: 'local:s1:harbour');
+          announceWaitingPrompt(
+            container,
+            WaitingPromptOpened(
+              'ask-1',
+              scope: scope,
+              chatId: 'local:s1:harbour',
+              group: 'chat:local:s1:harbour',
+            ),
+          );
+          async.elapse(kWaitingAlertGrace ~/ 2);
+          if (left) leave();
+          async.elapse(kWaitingAlertGrace);
+          check(
+            because: '${scope.value}, left: $left',
+            shown,
+          ).length.equals(left ? 0 : 1);
+        });
+      }
+    }
   });
 
   test('a failed Direct reply is routed as replyFailed', () async {
