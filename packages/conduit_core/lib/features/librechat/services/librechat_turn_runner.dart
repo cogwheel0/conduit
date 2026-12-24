@@ -91,9 +91,8 @@ final class LibreChatTurnFinished extends LibreChatTurnUpdate {
   final LibreChatStreamFinal? frame;
   final bool aborted;
 
-  /// Following gave up after [LibreChatTurnRunner.maxReconnects] dropped
-  /// connections, and the server says it no longer writes the reply: nothing
-  /// says how the reply ended.
+  /// The server, asked about a connection that dropped or went silent, says
+  /// it no longer writes the reply: nothing says how the reply ended.
   final bool lostTrack;
 }
 
@@ -244,7 +243,9 @@ final class LibreChatTurnRunner {
       final answer = _ask(conversationId);
       try {
         final status = (await answer).status;
+        // Out of reach until now, it goes on through the loop, which says so.
         if (status != null &&
+            reached &&
             writes(status) &&
             !reducer.differs(_syncOf(status).resumeState!)) {
           return;
@@ -370,8 +371,7 @@ final class LibreChatTurnRunner {
           if (status != null && !writes(status)) {
             yield LibreChatTurnFinished(
               conversationId: conversationId,
-              // Asked at once, it is over as a stream that is gone says it.
-              lostTrack: asked == null,
+              lostTrack: true,
             );
             return;
           }

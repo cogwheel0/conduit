@@ -66,6 +66,11 @@ void main() {
     final shown = [
       {'type': 'text', 'text': 'So far'},
       tool({}),
+      tool({'args': '{"at": "Brest", "day": 2}'}),
+      tool({
+        'type': 'code_interpreter',
+        'code_interpreter': {'input': 'print(2)', 'outputs': <Object?>[]},
+      }),
     ];
     Map<String, dynamic> snapshot(List<Object?> content, [String? pause]) => {
       'aggregatedContent': content,
@@ -83,15 +88,44 @@ void main() {
           },
           tool({'stepId': 's2', 'type': 'tool_call', 'output': null}),
           {'type': 'text', 'text': ''},
+          ...shown.skip(2),
         ]),
         false,
       ),
       ('nothing', snapshot([]), false),
       (
+        'the same arguments, as a map',
+        snapshot([
+          shown.first,
+          shown[1],
+          tool({
+            'args': {'day': 2, 'at': 'Brest'},
+          }),
+          shown.last,
+        ]),
+        false,
+      ),
+      (
+        'more of a code run',
+        snapshot([
+          ...shown.take(3),
+          tool({
+            'type': 'code_interpreter',
+            'code_interpreter': {
+              'input': 'print(2)',
+              'outputs': [
+                {'type': 'logs', 'logs': '2'},
+              ],
+            },
+          }),
+        ]),
+        true,
+      ),
+      (
         'more text',
         snapshot([
           {'type': 'text', 'text': 'So far, so'},
-          tool({}),
+          ...shown.skip(1),
         ]),
         true,
       ),
@@ -100,6 +134,7 @@ void main() {
         snapshot([
           shown.first,
           tool({'args': '{"at":"Brest"}'}),
+          ...shown.skip(2),
         ]),
         true,
       ),
@@ -108,6 +143,7 @@ void main() {
         snapshot([
           shown.first,
           tool({'progress': 1}),
+          ...shown.skip(2),
         ]),
         true,
       ),

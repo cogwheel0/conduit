@@ -174,7 +174,8 @@ void main() {
         check(streams).length.equals(1);
         check(updates.last).isA<LibreChatTurnFinished>()
           ..has((it) => it.frame, 'frame').isNull()
-          ..has((it) => it.lostTrack, 'lostTrack').isFalse();
+          // Nothing says how it ended, so no success is told.
+          ..has((it) => it.lostTrack, 'lostTrack').isTrue();
       });
     });
   }
@@ -290,6 +291,23 @@ void main() {
       check(
         updates.whereType<LibreChatTurnProgress>().last.parts.single['text'],
       ).equals('So far, so good');
+    });
+  });
+
+  test('a server that answers again is told, though the reply says nothing '
+      'new', () {
+    following((async) {
+      status = null;
+      async.elapse(minute);
+      status = writing('So far');
+      async.elapse(minute * 2);
+      check(
+        updates.whereType<LibreChatTurnReach>().map((it) => it.reached),
+      ).deepEquals([false, true]);
+      // And then its stream stays.
+      final open = streams.length;
+      async.elapse(minute * 5);
+      check(streams).length.equals(open);
     });
   });
 
