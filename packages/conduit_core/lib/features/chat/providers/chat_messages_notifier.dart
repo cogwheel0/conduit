@@ -4354,9 +4354,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     }
   }
 
-  /// The answers that ended here and whose end waits to be stored. Until it
-  /// is, the stored copy still has them running, as their request left them.
-  final Set<String> _endsBeingStored = <String>{};
+  /// The answers that ended here and whose end waits to be stored, by store,
+  /// chat and answer, once for each write. Until it is, the stored copy still
+  /// has them running, as their request left them.
+  final List<(AppDatabase, String, String)> _endsBeingStored = [];
 
   Future<void> _writeTurnEcho({
     required AppDatabase db,
@@ -4365,8 +4366,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     required ChatMessage? trailingUser,
     required ChatMessage assistant,
   }) async {
-    final ended = !assistant.isStreaming;
-    if (ended) _endsBeingStored.add(assistant.id);
+    final end = (db, chatId, assistant.id);
+    if (!assistant.isStreaming) _endsBeingStored.add(end);
     try {
       await locks.runExclusive(chatId, () async {
         final held = _storedOnceAccepted;
@@ -4390,7 +4391,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         data: {'chatId': chatId},
       );
     } finally {
-      if (ended) _endsBeingStored.remove(assistant.id);
+      if (!assistant.isStreaming) _endsBeingStored.remove(end);
     }
   }
 
