@@ -5639,7 +5639,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         metadata: <String, dynamic>{
           for (final MapEntry(:key, :value) in chat.metadata.entries)
             if (key != 'backend') key: value,
-          if (_temporaryOwner(messages) == ChatOwner.device)
+          if (temporary.ownerOf(chatId, messages) == ChatOwner.device)
             'backend': kDirectTransport,
         },
         title: messages.isEmpty ? '' : messages.first.content.split('\n').first,
@@ -5845,22 +5845,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ? null
         : session.scope.conversation;
     if (_isTemporaryConversation(conversation)) {
-      return _temporaryOwner(session.scope.messages);
+      return temporary.ownerOf(conversation!.id, session.scope.messages);
     }
     return chatOwnerOf(conversation, chatId: session.chatId);
-  }
-
-  /// A temporary chat is stored nowhere, so it carries no owner of its own.
-  /// It is no account's only while every answer in it came from a Direct
-  /// (or Apple) model: one answer through the Open WebUI account makes it
-  /// that account's for good, whatever answers it later. One with no answer
-  /// yet is taken as the account's too.
-  static ChatOwner _temporaryOwner(Iterable<ChatMessage> messages) {
-    final answers = messages.where((m) => m.role == 'assistant');
-    return answers.isNotEmpty &&
-            answers.every((m) => m.metadata?['transport'] == kDirectTransport)
-        ? ChatOwner.device
-        : ChatOwner.openWebUi;
   }
 
   /// Whether [change] closes [session]'s chat ([accountChangeEndsChat]).
@@ -5941,7 +5928,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final open = _sessionOf(id);
       final owner = open != null
           ? _ownerOf(open)
-          : _temporaryOwner(temporary.transcript(id));
+          : temporary.ownerOf(id, temporary.transcript(id));
       if (accountChangeEndsChat(change, owner)) temporary.forget(id);
     }
   }
@@ -6132,6 +6119,24 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // Held: a turn's own hold comes and goes beside this one.
     session.linger?.cancel();
     return session.scope.container;
+  }
+
+  /// The temporary chat [chatId] as a turn in it would read it; null when
+  /// there is none.
+  Future<Conversation?> readTemporary(String chatId) async =>
+      temporary.contains(chatId) ? readChat(chatId) : null;
+
+  /// Runs [change] with [chatId]'s scope open, when it is a temporary chat:
+  /// the scope is the one owner of its settings, and [temporary] keeps only
+  /// what it leaves as it closes. The app holds its own open chat itself.
+  Future<T> inTemporary<T>(String chatId, Future<T> Function() change) async {
+    if (!temporary.contains(chatId) || chatId == _appChatId()) return change();
+    await holdScope(chatId);
+    try {
+      return await change();
+    } finally {
+      releaseScope(chatId);
+    }
   }
 
   /// Lets go of a [holdScope]; the scope lingers then, as a finished

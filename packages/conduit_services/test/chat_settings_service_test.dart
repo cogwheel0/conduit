@@ -9,6 +9,8 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show durableSend, pendingOpenWebUiChatSettingsProvider;
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart'
@@ -127,7 +129,7 @@ void main() {
         runtime.container,
         scopeOf: turns.scopeOf,
         openChat: turns.openChat,
-        temporary: turns.temporary,
+        temporary: (read: turns.readTemporary, change: turns.inTemporary),
       );
       owui = await FakeOwuiAuthServer.start(
         users: const {
@@ -305,6 +307,121 @@ void main() {
       check(stored.chatId).equals(chatId);
     });
 
+    /// Waits for [chatId]'s answer, and closes its scope as its linger does.
+    Future<void> closed(String chatId) async {
+      await turns.settled(chatId);
+      turns.forgetIdle(chatId);
+      check(turns.hasScope(chatId)).isFalse();
+    }
+
+    ChatSettingsEdit prompt(String chatId, String text) => ChatSettingsEdit(
+      chatId: chatId,
+      fields: <ChatSettingFieldEdit>[
+        ChatSettingFieldEdit(
+          key: 'system',
+          mode: ChatSettingMode.custom,
+          text: text,
+        ),
+      ],
+    );
+    ChatSettingsEdit temperature(String chatId, String text) =>
+        ChatSettingsEdit(
+          chatId: chatId,
+          fields: <ChatSettingFieldEdit>[
+            ChatSettingFieldEdit(
+              key: 'temperature',
+              mode: ChatSettingMode.custom,
+              text: text,
+            ),
+          ],
+        );
+
+    /// A temporary chat with one answer, its scope closed.
+    Future<String> temporaryChat() async {
+      final started = await turns.send(
+        const SendTurn(
+          model: 'harbor-model',
+          text: 'Hello',
+          temporary: true,
+          chatParams: <String, dynamic>{'top_p': 0.5},
+        ),
+      );
+      await closed(started.chatId);
+      return started.chatId;
+    }
+
+    /// What the next message in [chatId] is sent with.
+    Future<(Object?, Map<Object?, Object?>)> sentWith(String chatId) async {
+      await closed(chatId);
+      await turns.send(
+        SendTurn(model: 'harbor-model', text: 'And now?', chatId: chatId),
+      );
+      final asked = owui.chats.completions.last;
+      final first = (asked['messages'] as List).first as Map;
+      return (
+        first['role'] == 'system' ? first['content'] : null,
+        asked['params'] as Map,
+      );
+    }
+
+    test('two saves to a temporary chat at once both count', () async {
+      final chatId = await temporaryChat();
+      await [
+        settings.save(prompt(chatId, 'Answer in Danish.')),
+        settings.save(temperature(chatId, '0.25')),
+      ].wait;
+      final (system, params) = await sentWith(chatId);
+      check(system).equals('Answer in Danish.');
+      check(params['temperature']).equals(0.25);
+      check(params['top_p']).equals(0.5);
+    });
+
+    test('a save to a temporary chat counts though a message opens the chat '
+        'meanwhile', () async {
+      final chatId = await temporaryChat();
+      await [
+        settings.save(prompt(chatId, 'Answer in Danish.')),
+        turns.send(
+          SendTurn(model: 'harbor-model', text: 'And tea?', chatId: chatId),
+        ),
+      ].wait;
+      check((await sentWith(chatId)).$1).equals('Answer in Danish.');
+    });
+
+    test('a temporary chat\'s system prompt set by itself goes out with the '
+        'next message', () async {
+      final chatId = await temporaryChat();
+      await settings.setSystemPrompt(chatId, 'Answer in Danish.');
+      final (system, params) = await sentWith(chatId);
+      check(system).equals('Answer in Danish.');
+      check(params['top_p']).equals(0.5);
+    });
+
+    test('a temporary chat an account answered in keeps its settings editable '
+        'after a Direct answer', () async {
+      await advanced();
+      final chatId = await temporaryChat();
+      final chat = turns.temporary.conversation(chatId)!;
+      turns.temporary.replace(
+        chatId,
+        [
+          ...chat.messages,
+          chat.messages.last.copyWith(
+            id: 'direct-answer',
+            metadata: const {'transport': kDirectTransport},
+          ),
+        ],
+        // As the core marks it for a Direct message.
+        chat: chat.copyWith(metadata: const {'backend': kDirectTransport}),
+      );
+      final read = await settings.get(
+        ChatSettingsQuery(chatId: chatId, modelId: 'harbor-model'),
+      );
+      check(read.entry).equals(ChatSettingsEntry.editor);
+      await settings.save(prompt(chatId, 'Answer in Danish.'));
+      check((await sentWith(chatId)).$1).equals('Answer in Danish.');
+    });
+
     test('a temporary chat keeps its own settings once its scope has closed', () async {
       final started = await turns.send(
         const SendTurn(
@@ -318,14 +435,7 @@ void main() {
         ),
       );
       final chatId = started.chatId;
-      Future<void> closed() async {
-        await turns.settled(chatId);
-        // As its linger does.
-        turns.forgetIdle(chatId);
-        check(turns.hasScope(chatId)).isFalse();
-      }
-
-      await closed();
+      await closed(chatId);
       await turns.send(
         SendTurn(model: 'harbor-model', text: 'And tea?', chatId: chatId),
       );
@@ -336,21 +446,10 @@ void main() {
           .deepEquals({'role': 'system', 'content': 'Answer in French.'});
 
       // Read and changed while no scope holds it.
-      await closed();
+      await closed(chatId);
       final read = await settings.get(ChatSettingsQuery(chatId: chatId));
       check(read.systemPrompt.text).equals('Answer in French.');
-      await settings.save(
-        ChatSettingsEdit(
-          chatId: chatId,
-          fields: const <ChatSettingFieldEdit>[
-            ChatSettingFieldEdit(
-              key: 'system',
-              mode: ChatSettingMode.custom,
-              text: 'Answer in Danish.',
-            ),
-          ],
-        ),
-      );
+      await settings.save(prompt(chatId, 'Answer in Danish.'));
       await turns.send(
         SendTurn(model: 'harbor-model', text: 'And milk?', chatId: chatId),
       );

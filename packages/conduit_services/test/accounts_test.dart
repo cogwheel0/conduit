@@ -11,7 +11,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatSessionRegistryProvider;
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
@@ -345,6 +348,30 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('a temporary chat an account answered in ends with that account, '
+      'whichever answers are left', () async {
+    ChatMessage answer(String id, {bool direct = false}) => ChatMessage(
+      id: id,
+      role: 'assistant',
+      content: 'Two blue kites.',
+      timestamp: DateTime.utc(2026),
+      metadata: {if (direct) 'transport': kDirectTransport},
+    );
+    final theirs = answer('a1');
+    final own = answer('a2', direct: true);
+    final temporary = turns.temporary
+      ..replace('local:mixed', [theirs, own], chat: null)
+      // The account's answer deleted.
+      ..replace('local:mixed', [own], chat: null)
+      ..replace('local:direct', [own], chat: null);
+
+    final switched = await accounts.switchTo(AccountRef(accountId: bobAccount));
+    expect(switched.outcome, AccountChangeOutcome.done);
+    expect(temporary.ids, ['local:direct']);
+    temporary.clear();
+    await accounts.switchTo(AccountRef(accountId: adaAccount));
   });
 
   test('an account mid-answer is not left unless told to', () async {

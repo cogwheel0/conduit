@@ -32,10 +32,16 @@ import 'package:riverpod/riverpod.dart';
 import 'account_scope.dart';
 import 'models_service.dart' show currentModel;
 import 'settled.dart';
-import 'temporary_chats.dart';
 
 /// The container a chat with a live turn scope runs in, else null.
 typedef ChatScopeLookup = ProviderContainer? Function(String chatId);
+
+/// How a temporary chat, stored nowhere, is read and changed
+/// (`TurnsService.readTemporary`, `TurnsService.inTemporary`).
+typedef TemporaryChatAccess = ({
+  Future<Conversation?> Function(String chatId) read,
+  Future<T> Function<T>(String chatId, Future<T> Function() change) change,
+});
 
 /// Implements `chatSettings.*` and `chats.setSystemPrompt`: a chat's own
 /// system prompt and parameters (Open WebUI's `chat.params`), as mobile's
@@ -54,7 +60,7 @@ final class ChatSettingsService {
     this._container, {
     ChatScopeLookup? scopeOf,
     OpenChat Function()? openChat,
-    TemporaryChats? temporary,
+    TemporaryChatAccess? temporary,
   }) : _scopeOf = scopeOf,
        _appChat = openChat,
        _temporary = temporary;
@@ -66,9 +72,14 @@ final class ChatSettingsService {
   /// host with none.
   final OpenChat Function()? _appChat;
 
-  /// The temporary chats, stored nowhere: read, and changed, here while no
-  /// scope holds them.
-  final TemporaryChats? _temporary;
+  final TemporaryChatAccess? _temporary;
+
+  /// Runs [change] on [chatId]'s settings, in the chat's own scope when it is
+  /// a temporary chat: the only place they are changed.
+  Future<T> _changing<T>(String? chatId, Future<T> Function() change) =>
+      chatId == null || _temporary == null
+      ? change()
+      : _temporary.change(chatId, change);
 
   Future<ChatSettingsState> get(ChatSettingsQuery query) async {
     if (query.accountDefaults) return _defaults(const []);
@@ -97,8 +108,11 @@ final class ChatSettingsService {
 
   /// Saves [edit]: only what changed is written, as the core's patch. A
   /// form with errors writes nothing and answers with them marked.
-  Future<ChatSettingsState> save(ChatSettingsEdit edit) async {
-    if (edit.accountDefaults) return _defaults(edit.fields, save: true);
+  Future<ChatSettingsState> save(ChatSettingsEdit edit) => edit.accountDefaults
+      ? _defaults(edit.fields, save: true)
+      : _changing(edit.chatId, () => _save(edit));
+
+  Future<ChatSettingsState> _save(ChatSettingsEdit edit) async {
     final open = await _open(
       edit.chatId,
       edit.modelId,
@@ -286,7 +300,10 @@ final class ChatSettingsService {
   /// Returns whether the legacy `chat.system` was cleared on the server too:
   /// left there, it would be the chat's prompt again once `params.system`
   /// is gone.
-  Future<bool> setSystemPrompt(String chatId, String prompt) async {
+  Future<bool> setSystemPrompt(String chatId, String prompt) =>
+      _changing(chatId, () => _setSystemPrompt(chatId, prompt));
+
+  Future<bool> _setSystemPrompt(String chatId, String prompt) async {
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     final api = _container.read(apiServiceProvider);
     final open = await _open(chatId, null, const <String, dynamic>{});
@@ -318,16 +335,12 @@ final class ChatSettingsService {
     required List<String> remove,
   }) async {
     try {
-      final saved = await saveOpenWebUiChatSettings(
+      return await saveOpenWebUiChatSettings(
         open.ref,
         conversation: open.conversation,
         set: set,
         remove: remove,
       );
-      if (open.conversation?.id case final id?) {
-        _temporary?.setParams(id, saved);
-      }
-      return saved;
     } on OpenWebUiChatSettingsException catch (error) {
       throw _failure(error.reason);
     }
@@ -477,7 +490,7 @@ final class ChatSettingsService {
   ) async {
     final active = scope?.read(activeConversationProvider);
     if (active != null && active.id == chatId) return active;
-    if (_temporary?.conversation(chatId) case final kept?) return kept;
+    if (await _temporary?.read(chatId) case final kept?) return kept;
     try {
       return await readSettled(
         _container,

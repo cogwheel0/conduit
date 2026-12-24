@@ -610,6 +610,15 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     return draft;
   }
 
+  Conversation? openCopy() {
+    final active = ref.read(activeConversationProvider) as Conversation?;
+    return active != null &&
+            chatMutationOwnerScopeForConversation(active) ==
+                token.ownerConversationId
+        ? active
+        : null;
+  }
+
   final chatId = conversation.id;
   final database = token.openWebUiDatabase;
   Map<String, dynamic>? saved;
@@ -637,7 +646,10 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
         OpenWebUiChatSettingsFailure.unavailable,
       );
     }
-    saved = apply(conversation.chatParams);
+    // Over what it has now: another save may have ended since [conversation]
+    // was read.
+    final open = openCopy();
+    saved = apply((open ?? conversation).chatParams);
   } else if (database != null && contextIsCurrent()) {
     try {
       unawaited(
@@ -650,11 +662,8 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
     }
   }
 
-  final active = ref.read(activeConversationProvider) as Conversation?;
-  if (active != null &&
-      contextIsCurrent() &&
-      chatMutationOwnerScopeForConversation(active) ==
-          token.ownerConversationId) {
+  final active = openCopy();
+  if (active != null && contextIsCurrent()) {
     final savedParams = saved;
     (ref.read(activeConversationProvider.notifier)
             as ActiveConversationNotifier)
