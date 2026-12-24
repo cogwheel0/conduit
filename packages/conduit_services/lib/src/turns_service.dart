@@ -3124,8 +3124,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // reads the chat's own transcript: called on the scope, not through a
     // provider the root container would build.
     final ComparisonAnswerStop outcome;
+    final turn = session.turn;
     try {
-      outcome = await stopComparisonAnswer(session.scope.container, messageId);
+      outcome = await stopComparisonAnswer(
+        session.scope.container,
+        messageId,
+        onStopped: (task) {
+          if (turn?.messageId == messageId) turn!.stoppedTask = task;
+        },
+      );
     } on Object {
       // Another account took over and closed the chat's scope while the
       // server answered: nothing of the asker's was stopped.
@@ -7164,6 +7171,10 @@ final class _Turn {
   bool announced = false;
   bool finished = false;
   bool stopped = false;
+
+  /// The task of its own answer that was stopped by itself, the others
+  /// running on. The answer goes on under another once its tool is approved.
+  String? stoppedTask;
 
   /// What the windows were told last of its own answer's end, with the turn
   /// or before it ([_TurnColumns]). Never what decides that it is over.

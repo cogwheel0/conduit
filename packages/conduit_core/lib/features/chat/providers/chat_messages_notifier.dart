@@ -3359,7 +3359,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return metadata;
     }
     final next = Map<String, dynamic>.from(metadata);
-    next.remove('responseDone');
+    next
+      ..remove('responseDone')
+      ..remove('tasksCancelled');
     return next.isEmpty ? null : next;
   }
 
