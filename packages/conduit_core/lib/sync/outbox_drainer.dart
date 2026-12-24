@@ -5,13 +5,19 @@ import 'package:riverpod/riverpod.dart' show Provider;
 import 'package:collection/collection.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart' show mayBeProxyAnswer;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
+    show redirectsToHttps;
+import 'package:conduit_core/services/chat_completion_transport.dart'
+    show ChatCompletionHttpException;
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 
@@ -125,6 +131,10 @@ class OutboxDrainer {
   /// Short retry window for a sync op that failed only because we were
   /// offline (pure sync ops retry indefinitely; this just paces re-checks).
   static const int _offlineRetrySeconds = 5;
+
+  /// How long an op waits that a server sent on to https: each try sends it in
+  /// the clear first.
+  static const int _httpsOnlyRetrySeconds = 300;
 
   final AppDatabase _db;
 
@@ -341,12 +351,16 @@ class OutboxDrainer {
   /// What a Tailscale refusal held is made due too: Tailscale may have
   /// become ready while another account's database was bound, which this
   /// drainer never heard (#1864). Still refused, it is held again, without
-  /// counting a try.
+  /// counting a try. So is what met a server that takes https only: another
+  /// address of it comes with another drainer.
   Future<void> _recoverStrandedOnce() async {
     if (_recovered) return;
     final reclaimed = await _db.outboxDao.resetInFlightToPending();
     _retries.addAll(await _db.outboxDao.retriesAfter(_clock.nowEpochSeconds()));
     await _db.outboxDao.releaseTailscaleRefused(
+      nowEpochSeconds: _clock.nowEpochSeconds(),
+    );
+    await _db.outboxDao.releaseHttpsOnly(
       nowEpochSeconds: _clock.nowEpochSeconds(),
     );
     _recovered = true;
@@ -786,7 +800,12 @@ class OutboxDrainer {
         (refused || !_isOnline());
     // It may have been stopped while that was asked.
     if (completion && await _handledAsStopped(op)) return;
-    if (waits) return _waitForServer(op);
+    final notTaken =
+        error is DioException && redirectsToHttps(error.response) ||
+        error is ChatCompletionHttpException && error.httpsOnly;
+    if (waits || notTaken) {
+      return _waitForServer(op, notTaken: notTaken, httpsOnly: !waits);
+    }
 
     final newAttempts = op.attempts + 1;
 
@@ -836,9 +855,21 @@ class OutboxDrainer {
   }
 
   /// No failed try, and come back to: nothing says when the server answers.
-  Future<void> _waitForServer(OutboxOp op) async {
-    final at = _retryAt(op, _clock.nowEpochSeconds() + kCompletionRetrySeconds);
-    await _db.outboxDao.markOfflineDeferred(op.seq, nextAttemptAt: at);
+  /// One [httpsOnly] waits longer, whatever the connection does: only another
+  /// address helps, and that brings another drainer.
+  Future<void> _waitForServer(
+    OutboxOp op, {
+    bool notTaken = false,
+    bool httpsOnly = false,
+  }) async {
+    final now = _clock.nowEpochSeconds();
+    final at = httpsOnly
+        ? now + _httpsOnlyRetrySeconds
+        : _retryAt(op, now + kCompletionRetrySeconds);
+    final error = httpsOnly ? kHttpsOnlyError : 'offline';
+    await (notTaken
+        ? _db.outboxDao.deferNotTaken(op.seq, error, at)
+        : _db.outboxDao.markDeferred(op.seq, error: error, nextAttemptAt: at));
     _retries[op.seq] = at;
     await _tellWait();
   }

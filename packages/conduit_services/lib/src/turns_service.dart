@@ -2902,6 +2902,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         debugMessage: 'only a temporary chat can be saved',
       );
     }
+    if (_container.read(temporaryChatEnforcedProvider)) throw _keptTemporary;
     final session = await _sessionFor(chatId, account: account);
     // One save at a time: a second would make a second server chat.
     if (session.saving) {

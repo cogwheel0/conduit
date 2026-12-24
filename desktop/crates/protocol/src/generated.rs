@@ -4410,6 +4410,11 @@ pub struct Capabilities {
     pub image_generation: bool,
     #[serde(default)]
     pub web_search: bool,
+    /// The account may only have temporary chats: its Open WebUI server
+    /// keeps no new chat. A new chat is temporary whatever `turns.send` says,
+    /// can't be saved, and takes no comparison. A stored one goes on.
+    #[serde(default)]
+    pub temporary_chats_only: bool,
     #[serde(default)]
     pub direct_connections: bool,
     #[serde(default)]
@@ -6509,8 +6514,9 @@ pub struct QueuedCompletionDto {
     pub error: Option<String>,
     /// Why it stopped retrying, or why its last try failed while it waits for
     /// the next, when the apps have their own words for that, as
-    /// `MessageBlockDto.type` names it: `settingsUnread`. A type a screen does
-    /// not know reads as none. Absent otherwise.
+    /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
+    /// the server takes messages at its https address only. A type a screen
+    /// does not know reads as none. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_type: Option<String>,
     /// The provider refused the reasoning effort it was sent with: Retry
@@ -33199,7 +33205,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd22d71c37945, // dto CallStart
     0x811b233ad7e3, // dto CallState
     0x6229e530c27d, // dto CancelledResult
-    0xbea2af4c5207, // dto Capabilities
+    0x6302af5462a0, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
     0xcd595ee19c5b, // dto ChannelAppAction
     0x3392a0668035, // dto ChannelAppActionDto

@@ -14,6 +14,7 @@ import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_https_only.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -98,6 +99,15 @@ final class _Server implements HttpClientAdapter {
 
   bool pinned = false;
 
+  /// Where the account's server is saved.
+  String url = 'https://a.example';
+
+  /// What it sends on to https when asked over http.
+  String? httpsOnly;
+
+  /// Open WebUI's own, when it says.
+  String? version;
+
   /// Who is signed in gets no answer.
   bool silent = false;
 
@@ -120,6 +130,9 @@ final class _Server implements HttpClientAdapter {
   final requests = <String>[];
   final arrived = <String>[];
 
+  /// Whether each request for an answer that arrived asks to be queued.
+  final asksToQueue = <bool>[];
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -133,6 +146,10 @@ final class _Server implements HttpClientAdapter {
         timeout: const Duration(seconds: 1),
         requestOptions: options,
       );
+    }
+    if (path == httpsOnly && options.uri.isScheme('http')) {
+      return _answer('<html>Moved</html>', 308, 'text/html')
+        ..headers['location'] = ['${options.uri.replace(scheme: 'https')}'];
     }
     if (path == _whoIsSignedIn) await onWho?.call();
     if (path == asksFrom && before-- == 0) proxyAsks = true;
@@ -149,6 +166,9 @@ final class _Server implements HttpClientAdapter {
     }
     if (path == refused || '${options.method} $path' == refused) {
       return _answer(refusal, 403);
+    }
+    if (path == _completions) {
+      asksToQueue.add((options.data as Map)['queue'] == true);
     }
     if (path == '/api/v1/chats/$_chatId/pin') pinned = true;
     arrived.add('${options.method} $path');
@@ -167,6 +187,7 @@ final class _Server implements HttpClientAdapter {
         }),
       ),
       '/api/v1/users/user/settings' => _answer('{"ui":{}}'),
+      '/api/config' when version != null => _answer('{"version":"$version"}'),
       '/api/v1/chats/$_chatId' || '/api/v1/chats/$_chatId/pin' => _answer(
         options.method == 'DELETE'
             ? 'true'
@@ -237,7 +258,7 @@ final class _FakeClock implements SyncClock {
 final _client = NotifierProvider<_Client, ApiService?>(_Client.new);
 
 final class _Socket extends SocketService {
-  _Socket()
+  _Socket(this.sessionId)
     : super(
         serverConfig: const ServerConfig(
           id: 'a',
@@ -249,7 +270,7 @@ final class _Socket extends SocketService {
   @override
   bool get isConnected => true;
   @override
-  String? get sessionId => 'socket-1';
+  final String? sessionId;
   @override
   Future<bool> ensureConnected({
     Duration timeout = const Duration(seconds: 2),
@@ -344,9 +365,10 @@ const _slots = [
   ),
 ];
 
-Map<String, dynamic> _message({bool compared = false}) =>
+Map<String, dynamic> _message({bool compared = false, bool queue = false}) =>
     RequestCompletionPayload(
       assistantMessageId: 'a1',
+      queue: queue,
       model: 'model-0',
       comparison: compared
           ? const ComparisonGroupSnapshot(userMessageId: 'q1', slots: _slots)
@@ -407,20 +429,22 @@ void main() {
     bool proxyCookie = true,
     bool libreChat = false,
     bool open = false,
+    String url = 'https://a.example',
+    String? socketSession = 'socket-1',
     Future<void> Function(AppDatabase db)? queue,
   }) {
     test(what, () {
       onFakeTime(() async {
         final db = AppDatabase(NativeDatabase.memory());
         final workers = WorkerManager(maxConcurrentTasks: 1);
-        final server = _Server();
+        final server = _Server()..url = url;
         final clients = <ApiService>[];
         ApiService client(String cookie) {
           final api = ApiService(
             serverConfig: ServerConfig(
               id: 'a',
               name: 'A',
-              url: 'https://a.example',
+              url: server.url,
               customHeaders: {
                 if (proxyCookie) 'Cookie': 'proxy_session=$cookie',
               },
@@ -477,7 +501,7 @@ void main() {
                 role: 'user',
               ),
             ),
-            socketServiceProvider.overrideWithValue(_Socket()),
+            socketServiceProvider.overrideWithValue(_Socket(socketSession)),
             proxySignInShownInPlaceProvider.overrideWithValue(shownInPlace),
             apiServiceProvider.overrideWith((ref) => ref.watch(_client)),
             isOnlineProvider.overrideWith((ref) => true),
@@ -618,6 +642,97 @@ void main() {
       'DELETE /api/v1/chats/$_chatId',
     ),
   };
+  // Its chat is saved, but the request for the answer goes on to https: only a
+  // proxy in front of a few addresses does that, and it is the same wait.
+  for (final MapEntry(key: what, value: payload) in {
+    'a message': _message(),
+    'a message to two models': _message(compared: true),
+  }.entries) {
+    queued(
+      '$what a server takes at its https address only waits, however long, '
+      'and goes once it is saved there',
+      url: 'http://a.example',
+      payload: payload,
+      proxyCookie: false,
+      given: (server) => server.httpsOnly = _completions,
+      (server, op, drain, useAnotherClient) async {
+        for (var tries = 0; tries < 8; tries++) {
+          final waiting = (await op())!;
+          check(waiting.status).equals(OutboxStatus.pending);
+          check(waiting.lastError).equals(kHttpsOnlyError);
+          await Future<void>.delayed(const Duration(minutes: 6));
+          await drain();
+        }
+        check(server.arrived).not((it) => it.contains('POST $_completions'));
+
+        server.url = 'https://a.example';
+        await useAnotherClient();
+        // A second try looks for the first one's answer before it asks.
+        await Future<void>.delayed(const Duration(minutes: 1));
+        check(await op()).isNull();
+        check(server.arrived.where((it) => it == 'POST $_completions')).length
+            .equals(1);
+      },
+    );
+  }
+
+  // The request a redirect turned away was never made: the next one does not
+  // look for its answer, and asks for what it asked for.
+  for (final open in [false, true]) {
+    final where = open ? ' in the open chat' : '';
+    for (final (version, path) in [
+      (null, _completions),
+      // It saves the chat again before it asks.
+      ('0.8.12', '/api/v1/chats/$_chatId'),
+    ]) {
+      queued(
+        'a message$where whose $path is sent on to https by a server that does '
+        'not say what it took goes at its https address',
+        url: 'http://a.example',
+        // Asked to queue, it reads the server's version first.
+        payload: _message(queue: version != null),
+        proxyCookie: false,
+        open: open,
+        socketSession: null,
+        given: (server) => server
+          ..httpsOnly = path
+          ..version = version,
+        (server, op, drain, useAnotherClient) async {
+          check((await op())!.lastError).equals(kHttpsOnlyError);
+          server.url = 'https://a.example';
+          await useAnotherClient();
+          await Future<void>.delayed(const Duration(minutes: 1));
+          check(await op()).isNull();
+          check(server.asksToQueue).length.equals(1);
+        },
+      );
+    }
+    for (final asks in [false, true]) {
+      queued(
+        'a message$where sent on to https still asks to be queued at its https '
+        'address${asks ? ', after the sign-in its proxy asks for' : ''}',
+        url: 'http://a.example',
+        payload: _message(queue: true),
+        proxyCookie: asks,
+        open: open,
+        given: (server) => server
+          ..httpsOnly = _completions
+          ..version = '0.13.5'
+          ..asksFrom = asks ? _whoIsSignedIn : null,
+        (server, op, drain, signInAtProxy) async {
+          check(server.requests).contains(_completions);
+          check((await op())!.lastError)
+              .equals(asks ? 'offline' : kHttpsOnlyError);
+          server.url = 'https://a.example';
+          await signInAtProxy();
+          await Future<void>.delayed(const Duration(minutes: 1));
+          check(await op()).isNull();
+          check(server.asksToQueue).deepEquals([true]);
+        },
+      );
+    }
+  }
+
   for (final MapEntry(key: what, value: (kind, payload, from, sent))
       in changes.entries) {
     queued(
