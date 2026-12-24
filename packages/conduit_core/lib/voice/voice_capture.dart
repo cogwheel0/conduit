@@ -674,16 +674,14 @@ abstract class VoiceCapture implements VoiceModeInput {
       return const Stream<String>.empty();
     }
 
-    onCaptureStarted();
-
+    // Android may first wait for a headset. iOS mutes haptics once it records.
+    if (host != PhoneVoiceHost.android) onCaptureStarted();
     _startIntensityDecayTimer();
 
     if (shouldUseLocal) {
       _autoStopTimer?.cancel();
       _autoStopTimer = Timer(_localRecognitionMaxDuration, () {
-        if (_isListening) {
-          unawaited(_stopListening());
-        }
+        if (_isListening) unawaited(_stopListening());
       });
       try {
         await _startLocalRecognition(
@@ -692,7 +690,8 @@ abstract class VoiceCapture implements VoiceModeInput {
           nativeAccumulateResults: nativeAccumulateResults,
         );
       } catch (error) {
-        if (!_isListening) {
+        // A stop is still waiting for this start, which did not fail.
+        if (listenGeneration != _listenGeneration) {
           return _textStreamController?.stream ?? const Stream<String>.empty();
         }
         return _failStart(await nameStartFailure(_nameNativeFailure(error)));
@@ -981,28 +980,6 @@ abstract class VoiceCapture implements VoiceModeInput {
     }
   }
 
-  Future<void> _stopNativeLocalStt() async {
-    final pendingStart = _startingLocalStt;
-    if (pendingStart != null) {
-      try {
-        await pendingStart;
-      } catch (_) {}
-    }
-
-    _localSttActive = false;
-    _usingNativeLocalStt = false;
-    _nativeCaptureDetachedForResponseWait = false;
-    final subscription = _nativeSttSub;
-    _nativeSttSub = null;
-    if (_recording == null) await subscription?.cancel();
-    try {
-      await _nativeStt.stopListening();
-    } catch (_) {
-    } finally {
-      await subscription?.cancel();
-    }
-  }
-
   Future<void> _closeRecording() async {
     final recording = _recording;
     _recording = null;
@@ -1109,7 +1086,9 @@ abstract class VoiceCapture implements VoiceModeInput {
           unawaited(_stopListening());
         },
       );
-      if (!lostOwnership()) _armNoSpeechTimer(listenGeneration);
+      if (lostOwnership()) return;
+      _armNoSpeechTimer(listenGeneration);
+      if (host == PhoneVoiceHost.android) onCaptureStarted();
     } catch (error) {
       // If starting the audio stream fails (e.g. recorder disposed),
       // drop this handler so the next session gets a clean instance.
