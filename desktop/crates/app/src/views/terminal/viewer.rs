@@ -21,6 +21,7 @@ use gpui_kit::{
 };
 
 use super::files;
+use super::names::undisguised_name;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::views::sheet::{self, SheetBody};
@@ -63,36 +64,21 @@ pub fn shown(content: &TerminalFileContent) -> Shown {
     }
 }
 
-/// `name`, a file's name or path from a terminal, as it is shown: what could
-/// make it read as another one (control characters, and the marks that turn
-/// the reading direction round) is a `_`, as the core has it
-/// (`undisguisedName`). What is read or saved goes by the exact path.
-pub fn undisguised_name(name: &str) -> String {
-    let disguises = |c: char| {
-        matches!(
-            c,
-            '\0'..='\x1f'
-                | '\x7f'
-                | '\u{61c}'
-                | '\u{200e}'
-                | '\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2066}'..='\u{2069}'
-        )
-    };
-    name.replace(disguises, "_")
+/// A file to show.
+pub struct Asked {
+    pub path: String,
+    /// Where a PDF opens (1-based; the first when none).
+    pub page: Option<i64>,
+    /// What is said when it cannot be read.
+    pub failed: String,
 }
 
-/// Reads `path` through `handle` and shows it. `page` is where a PDF
-/// opens (1-based; the first when none), and `failed` what is said when it
-/// cannot be read. Read too late for `still`, it shows and says nothing; the
-/// task dropped, neither.
+/// Reads a file through `handle` and shows it. Read too late for `still`, it
+/// shows and says nothing; the task dropped, neither.
 pub fn show(
     stores: Stores,
     handle: String,
-    path: String,
-    page: Option<i64>,
-    failed: String,
+    Asked { path, page, failed }: Asked,
     still: impl Fn(&App) -> bool + 'static,
     window: &mut Window,
     cx: &mut App,
@@ -389,17 +375,6 @@ mod tests {
             path: None,
             text: text.map(Into::into),
             base64: b64.map(Into::into),
-        }
-    }
-
-    #[test]
-    fn a_shown_name_cannot_pass_for_another() {
-        for (name, shown) in [
-            ("/srv/report\u{202e}gnp.exe", "/srv/report_gnp.exe"),
-            ("\u{2066}a\u{2069}\u{200f}b\n.txt", "_a__b_.txt"),
-            ("/srv/\u{5d2}\u{5d0}.txt", "/srv/\u{5d2}\u{5d0}.txt"),
-        ] {
-            assert_eq!(undisguised_name(name), shown);
         }
     }
 

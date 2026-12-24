@@ -289,9 +289,11 @@ impl FilesView {
         super::viewer::show(
             self.stores.clone(),
             handle,
-            path.to_string(),
-            None,
-            failed,
+            super::viewer::Asked {
+                path: path.to_string(),
+                page: None,
+                failed,
+            },
             |_| true,
             window,
             cx,

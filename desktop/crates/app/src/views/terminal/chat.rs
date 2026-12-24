@@ -19,6 +19,8 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::rpc::Rpc;
 
+use super::viewer::Asked;
+
 /// A chat, a server, and the model asked for, if any.
 type ShowKey = (String, String, Option<String>);
 
@@ -76,7 +78,8 @@ pub fn display_file(
         let page = request.page;
         let _ = window.update(cx, |_, window, cx| {
             let failed = cx.l10n().terminal_failed_to_load_files();
-            super::viewer::show(stores, handle, path, page, failed, |_| true, window, cx).detach();
+            let asked = Asked { path, page, failed };
+            super::viewer::show(stores, handle, asked, |_| true, window, cx).detach();
         });
     })
     .detach();
@@ -110,9 +113,13 @@ pub fn open_shown_file(
                 });
                 return None;
             };
-            let (path, page) = (at.path, at.page);
+            let asked = Asked {
+                path: at.path,
+                page: at.page,
+                failed,
+            };
             Some(super::viewer::show(
-                stores, handle, path, page, failed, still, window, cx,
+                stores, handle, asked, still, window, cx,
             ))
         });
         if let Ok(Some(shown)) = shown {

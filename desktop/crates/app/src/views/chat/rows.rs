@@ -736,9 +736,7 @@ pub struct AssistantRow {
     compare: Vec<(String, Entity<AssistantRow>)>,
     /// This view draws one column of a comparison.
     column_of: Option<ColumnOf>,
-    /// This answer for as long as it is shown: another version, and this one
-    /// looked at again, are others.
-    pub(super) shown_answer: Rc<()>,
+    pub(super) on_screen: super::terminal_file_chip::OnScreen,
     /// The width the columns last had (for side by side or tabs).
     compare_width: Rc<std::cell::Cell<Option<f32>>>,
     /// The tab chosen, by answer id, while the columns are tabs.
@@ -840,7 +838,7 @@ impl AssistantRow {
             row_focus: None,
             compare: vec![],
             column_of: None,
-            shown_answer: Rc::default(),
+            on_screen: Default::default(),
             compare_width: Rc::default(),
             compare_tab: None,
             compare_shown: None,
@@ -1002,9 +1000,7 @@ impl AssistantRow {
             return;
         }
         self.reconcile_hover(&item, cx);
-        if self.item.version != item.version {
-            self.shown_answer = Rc::default();
-        }
+        self.on_screen.follow(&self.item, &item);
         if super::embed::switched_version(&self.item, &item) {
             self.embeds.clear();
         }

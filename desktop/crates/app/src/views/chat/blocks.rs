@@ -46,7 +46,6 @@ use super::markdown::{
 };
 use super::pace::Pace;
 use super::rows::AssistantRow;
-use super::terminal_file_chip::terminal_file_chips;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::files::{
     FileRef, OpenWith, file_image_state, open_attachment, retry_file_image,
@@ -1796,15 +1795,7 @@ impl AssistantRow {
         cx: &mut Context<Self>,
     ) -> Div {
         let id = format!("{}-{i}", self.item.key);
-        let chat = self.host.store.upgrade();
-        let chat = chat.map(|s| s.read(cx).chat_id().to_string());
-        let (row, answer) = (cx.entity().downgrade(), self.shown_answer.clone());
-        let shown = Rc::new(move |cx: &App| {
-            row.upgrade()
-                .is_some_and(|row| Rc::ptr_eq(&row.read(cx).shown_answer, &answer))
-        });
-        let model = self.item.model.as_ref();
-        let shown = terminal_file_chips(&id, files, chat, model, shown, l10n, t);
+        let shown = self.terminal_files(&id, files, l10n, t, cx);
         let server = self.host.server_id.as_deref();
         file_list(&id, files, server, l10n, t, window, cx).children(shown)
     }
