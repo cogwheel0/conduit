@@ -74,11 +74,15 @@ class _Unreachable implements HttpClientAdapter {
 class _NoDrain extends SyncEngine {
   static bool unreadable = false;
 
+  /// Lets the drain do nothing instead.
+  static bool quiet = false;
+
   @override
   SyncStatus build() => const SyncStatus();
 
   @override
   Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
+    if (quiet) return;
     if (unreadable) {
       await expectedDatabase.customStatement(
         'ALTER TABLE messages RENAME TO lost',
@@ -344,6 +348,36 @@ void main() {
     check((await _chat(db)).messages.map((m) => m.content)).deepEquals(_shown);
   });
   }
+
+  test('an edit stopped while it waits to be stored is stored with its answer '
+      'ended', () async {
+    _NoDrain.quiet = true;
+    addTearDown(() => _NoDrain.quiet = false);
+    final locks = container.read(chatLocksProvider);
+    final busy = Completer<void>();
+    unawaited(locks.runExclusive('c1', () => busy.future));
+    final shown = Completer<void>();
+    container.listen(chatMessagesProvider, (_, messages) {
+      if (!shown.isCompleted && messages.any((m) => m.content == 'Rook?')) {
+        shown.complete();
+      }
+    });
+    final edit = resendEditedUserMessage(
+      container,
+      messageId: 'm2',
+      newText: 'Rook?',
+    ).then<void>((_) {}, onError: (Object _) {});
+    await shown.future;
+    await pumpEventQueue();
+    // Its end asks for the chat behind the edit itself.
+    container.read(chatMessagesProvider.notifier).finishStreaming();
+    busy.complete();
+    await edit;
+    await pumpEventQueue();
+    final stored = await _chat(db);
+    check(stored.messages.map((m) => m.content)).contains('Rook?');
+    check(stored.messages.last.isStreaming).isFalse();
+  });
 
   test('an edit that fails leaves another account\'s chat of the same id '
       'alone', () async {
