@@ -1496,6 +1496,8 @@ class AuthStateManager extends _$AuthStateManager {
   /// [authType] specifies the source of the token for credential storage:
   /// - 'token': Manual JWT entry (default)
   /// - 'sso': Token obtained via SSO/OAuth flow
+  ///
+  /// [canCommit] lets the caller withdraw while the token is checked.
   Future<bool> loginWithApiKey(
     String apiKey, {
     bool rememberCredentials = false,
@@ -1503,6 +1505,7 @@ class AuthStateManager extends _$AuthStateManager {
     ServerConfig? expectedServerConfig,
     bool showLoading = true,
     bool publishErrors = true,
+    bool Function()? canCommit,
   }) {
     return _loginWithApiKeyInternal(
       apiKey,
@@ -1511,6 +1514,7 @@ class AuthStateManager extends _$AuthStateManager {
       expectedServerConfig: expectedServerConfig,
       showLoading: showLoading,
       publishErrors: publishErrors,
+      canCommit: canCommit,
     );
   }
 
@@ -3093,6 +3097,7 @@ class AuthStateManager extends _$AuthStateManager {
     ServerConfig? expectedServerConfig,
     bool showLoading = true,
     bool publishErrors = true,
+    bool Function()? canCommit,
   }) async {
     _beginAuthAttempt(replacing: true);
 
@@ -3107,6 +3112,8 @@ class AuthStateManager extends _$AuthStateManager {
     }
 
     final attemptRevision = _authAttemptRevision;
+    bool stopped() =>
+        _authAttemptSuperseded(attemptRevision) || !_canCommitAuth(canCommit);
     try {
       // Validate token is not empty
       if (apiKey.trim().isEmpty) {
@@ -3144,7 +3151,7 @@ class AuthStateManager extends _$AuthStateManager {
 
       // Validate by attempting to fetch user info
       try {
-        if (_authAttemptSuperseded(attemptRevision)) {
+        if (stopped()) {
           _resolveAbortedAuthAttempt(attemptRevision);
           return false;
         }
@@ -3152,9 +3159,9 @@ class AuthStateManager extends _$AuthStateManager {
 
         // A concurrent login / logout that started during validation owns the
         // session now; don't persist this token or publish over its state.
-        if (_authAttemptSuperseded(attemptRevision)) {
+        if (stopped()) {
           DebugLogger.auth(
-            'JWT login superseded by a newer attempt; not committing',
+            'JWT login superseded or withdrawn; not committing',
           );
           _resolveAbortedAuthAttempt(attemptRevision);
           return false;
@@ -3166,6 +3173,7 @@ class AuthStateManager extends _$AuthStateManager {
           token: tokenStr,
           user: user,
           attemptRevision: attemptRevision,
+          canCommit: canCommit,
           rememberedCredentials: rememberCredentials
               ? {
                   'serverId': ownership.serverConfig.id,
@@ -3196,7 +3204,7 @@ class AuthStateManager extends _$AuthStateManager {
       _logAuthenticationFailure('api-key-login-failed', e, stackTrace: stack);
       // Don't clear the API token or publish an error over a newer attempt;
       // restore the interceptor token to the newer attempt's state instead.
-      if (_authAttemptSuperseded(attemptRevision)) {
+      if (stopped()) {
         _resolveAbortedAuthAttempt(attemptRevision);
       } else if (e is! _AuthPublicationRolledBack) {
         _updateApiServiceToken(null);

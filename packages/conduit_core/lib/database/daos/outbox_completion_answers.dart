@@ -84,11 +84,26 @@ extension OutboxCompletionTries on OutboxDao {
   /// Notes on its op, as the request for answer [assistantMessageId] of chat
   /// [chatId] is about to be made, that it was: from then on the server may
   /// have it, even if the app does not outlive the try.
-  Future<void> noteCompletionTry(
+  ///
+  /// False, and nothing noted, when a delete took the request back since it was
+  /// taken up ([requeueCompletionsWithout]): it is not to be made. A server
+  /// delete goes before it then, and nothing is taken up behind one of those;
+  /// or the answer itself is gone, as with its whole chat.
+  Future<bool> noteCompletionTry(
     String chatId,
     String assistantMessageId, {
     required bool listed,
   }) => transaction(() async {
+    final messages = attachedDatabase.messagesDao;
+    if (await messages.getMessage(chatId, assistantMessageId) == null) {
+      return false;
+    }
+    for (final op in await activeForChat(chatId)) {
+      if (op.kind == OutboxKind.deleteMessages.name) return false;
+      if (requestCompletionAnswerIds(op.payload).contains(assistantMessageId)) {
+        break;
+      }
+    }
     for (final (op, payload) in await _completionOps(chatId)) {
       if (payload['assistantMessageId'] != assistantMessageId) continue;
       final before = _triedOf(op, payload);
@@ -99,6 +114,7 @@ extension OutboxCompletionTries on OutboxDao {
         },
       });
     }
+    return true;
   });
 
   /// Ends each request of chat [chatId] that was made and whose answers have
@@ -168,32 +184,60 @@ extension OutboxCompletionTries on OutboxDao {
     }
   });
 
-  /// Takes the [removed] answers out of the comparison [op] asks for, so that
-  /// it asks for those left: as a comparison, or for the only one as an
-  /// ordinary turn.
-  Future<void> dropComparisonAnswers(OutboxOp op, Set<String> removed) async {
-    final payload = jsonDecode(op.payload);
-    if (payload is! Map<String, dynamic> || payload['comparison'] == null) {
-      return;
+  /// Takes the [removed] answers out of the requests of chat [chatId], and
+  /// puts what is left behind all that is queued for it now. One that may have
+  /// reached the server keeps its place while it is under way; one only taken
+  /// up waits again, and is not made ([noteCompletionTry]).
+  Future<void> requeueCompletionsWithout(
+    String chatId,
+    Set<String> removed,
+  ) async {
+    for (final (op, asked) in await _completionOps(chatId)) {
+      final payload = _withoutAnswers(asked, removed);
+      final underWay = op.status == OutboxStatus.inFlight;
+      if (removed.containsAll(requestCompletionAnswerIds(op.payload))) {
+        await markDone(op.seq);
+      } else if (underWay && _triedOf(op, asked) != null) {
+        await _write(op, payload, const {});
+      } else {
+        await markDone(op.seq);
+        await into(outboxOps).insert(
+          op
+              .toCompanion(true)
+              .copyWith(
+                seq: const Value.absent(),
+                payload: Value(jsonEncode(payload)),
+                status: Value(underWay ? OutboxStatus.pending : op.status),
+              ),
+        );
+      }
     }
+  }
+
+  /// A request's [payload] for the answers left of its comparison without the
+  /// [removed]: a comparison still, or an ordinary turn for the only one.
+  static Map<String, dynamic> _withoutAnswers(
+    Map<String, dynamic> payload,
+    Set<String> removed,
+  ) {
+    if (payload['comparison'] == null) return payload;
     final group = ComparisonGroupSnapshot.fromJson(payload['comparison']);
     final left = [
       for (final slot in group.slots)
         if (!removed.contains(slot.assistantMessageId)) slot,
     ];
     if (!group.isUsable || left.isEmpty || left.length == group.slots.length) {
-      return;
+      return payload;
     }
-    if (left.length == 1) payload.remove('comparison');
-    await _write(op, payload, {
+    return {
+      ...payload,
       'assistantMessageId': left.first.assistantMessageId,
       'model': left.first.model,
-      if (left.length > 1)
-        'comparison': ComparisonGroupSnapshot(
-          userMessageId: group.userMessageId,
-          slots: left,
-        ).toJson(),
-    });
+      'comparison': ComparisonGroupSnapshot(
+        userMessageId: group.userMessageId,
+        slots: left,
+      ).toJson(),
+    }..removeWhere((key, _) => key == 'comparison' && left.length == 1);
   }
 
   Future<void> _write(

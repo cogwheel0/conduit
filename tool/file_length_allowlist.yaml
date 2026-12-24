@@ -74,7 +74,6 @@ files:
   lib/features/auth/views/server_connection_page.dart: 2298
   lib/features/channels/views/channel_page.dart: 1971
   lib/features/chat/views/chat_page.dart: 7401
-  lib/features/chat/voice_mode/chat_voice_audio_session_coordinator.dart: 1580
   lib/features/chat/widgets/assistant_message_widget.dart: 3372
   lib/features/chat/widgets/chat_timeline_viewport.dart: 3372
   lib/features/chat/widgets/modern_chat_input.dart: 6765
@@ -117,7 +116,7 @@ files:
   packages/conduit_core/lib/features/hermes/services/hermes_desktop_turn_runtime.dart: 2063
   packages/conduit_core/lib/features/hermes/services/hermes_run_transport.dart: 2543
   packages/conduit_core/lib/features/push/services/push_coordinator.dart: 2624
-  packages/conduit_core/lib/services/api_service_base.dart: 2714
+  packages/conduit_core/lib/services/api_service_base.dart: 2676
   packages/conduit_core/lib/services/conversation_parsing.dart: 1891
   packages/conduit_core/lib/services/optimized_storage_service.dart: 6148
   packages/conduit_core/lib/services/settings_service.dart: 2017

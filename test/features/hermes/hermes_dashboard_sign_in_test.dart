@@ -4,8 +4,11 @@ import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/hermes/services/hermes_dashboard_sign_in.dart';
 import 'package:conduit/platform/conduit_platform_apis.g.dart';
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -61,6 +64,115 @@ void main() {
     // Presented and signed in, then refused for want of its cookies.
     check(presented).isTrue();
     check(outcome).equals(HermesDashboardSignInOutcome.notSignedIn);
+  });
+
+  // #2143: as the Flutter windows (sign_in_window_later_host_test.dart).
+  test(
+    'a sign-in over the sheet does not go on to a server that needs '
+    'Tailscale where web views take no rule, and says it was stopped',
+    () async {
+      TailscaleWebViewGate.debugEmbedRule = (
+        router: TailscaleRouter()
+          ..updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+          )
+          ..setServerOverrides(const [
+            (
+              url: 'https://ai.internal.lan',
+              routing: ServerTailscaleRouting.always,
+            ),
+          ]),
+        sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+        takesRules: Future.value(false),
+      );
+      addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+      final bridge = NativeSheetBridge.instance;
+      final answers = <(String, bool?)>[];
+      var closed = false;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (
+            message,
+          ) async {
+            final request =
+                (message! as List).single as PlatformWebSignInRequest;
+            for (final url in [
+              'https://hermes.example/login',
+              'https://idp.example.org/authorize',
+              'https://ai.internal.lan/authorize',
+              'https://hermes.example/',
+            ]) {
+              final allowed = await bridge.webSignInAllowsNavigation(
+                request.sessionId,
+                url,
+              );
+              answers.add((url, allowed));
+              // As the sheet's web view does, which may ask once more before it
+              // has gone.
+              closed = closed || allowed == null;
+            }
+            check(
+              await bridge.webSignInChecksPage(
+                request.sessionId,
+                'https://hermes.example/',
+              ),
+            ).isFalse();
+            // Closed by the user otherwise: this never ends.
+            return closed ? <Object?>[false] : Completer<Object?>().future;
+          });
+
+      final outcome = await const HermesDashboardSignIn().signIn(
+        const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          mode: HermesBackendMode.desktopGateway,
+        ),
+      );
+
+      check(answers).deepEquals([
+        ('https://hermes.example/login', true),
+        ('https://idp.example.org/authorize', true),
+        ('https://ai.internal.lan/authorize', null),
+        ('https://hermes.example/', false),
+      ]);
+      check(outcome).equals(HermesDashboardSignInOutcome.notCovered);
+    },
+  );
+
+  test('a page asked about while the sheet closes is not loaded', () async {
+    final asked = Completer<void>();
+    final judged = Completer<bool>();
+    late Future<bool?> answer;
+    final bridge = NativeSheetBridge.instance;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (
+          message,
+        ) async {
+          final request = (message! as List).single as PlatformWebSignInRequest;
+          answer = bridge.webSignInAllowsNavigation(
+            request.sessionId,
+            'https://hermes.example/next',
+          );
+          await asked.future;
+          return <Object?>[false];
+        });
+
+    final signedIn = await bridge.presentWebSignIn(
+      mayLoad: () async => true,
+      title: 'Sign in',
+      url: 'https://hermes.example/login',
+      checkScript: 'return true;',
+      checkUrl: 'https://hermes.example/api/status',
+      loadFailedMessage: 'Could not load',
+      allowsNavigation: (_) {
+        asked.complete();
+        return judged.future;
+      },
+      checksPage: (_) => true,
+    );
+    check(signedIn).isFalse();
+    judged.complete(true);
+    check(await answer).equals(false);
   });
 
   test('the sheet\'s web sign-in loads nothing unless its rule allows, nor '
