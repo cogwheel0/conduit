@@ -491,8 +491,12 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
   }
 
   Future<void> _prefillFromState() async {
+    final untouched = _formContents();
     final activeServer = await ref.read(activeServerProvider.future);
     if (!mounted || activeServer == null) return;
+    // Filled in by hand, and maybe connecting: what is remembered came too
+    // late, its proxy cookie included.
+    if (_formContents() != untouched) return;
     _applyConfig(activeServer);
   }
 

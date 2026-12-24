@@ -416,6 +416,8 @@ void main() {
         await process.container.read(activeServerProvider.future);
         check(await process.auth.login(email, 'invented-password-a')).isTrue();
         check(device.markerSet).isFalse();
+        // Emptied, not only of no use to this server.
+        check((await device.secure.readAll())[key]).equals('');
 
         await device.restart();
         final next = await device.start(openWebUi: proxy);
@@ -428,13 +430,10 @@ void main() {
         check((await next.settled()).user?.id).equals('user-a');
         await next.auth.logout();
         check(device.markerSet).isFalse();
-        check((await device.secure.readAll()).values).not(
-          (it) => it.any(
-            (it) => it
-              ..contains(tokenB)
-              ..contains('b@example.test'),
-          ),
-        );
+        for (final kept in [tokenB, 'b@example.test']) {
+          check((await device.secure.readAll()).values)
+              .not((it) => it.any((it) => it.contains(kept)));
+        }
       });
     }
 

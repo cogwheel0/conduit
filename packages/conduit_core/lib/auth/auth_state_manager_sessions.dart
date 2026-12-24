@@ -555,13 +555,14 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
           .read(optimizedStorageServiceProvider)
           .clearAuthDataIf(canClear: () => began = mine());
     } finally {
-      run.storageAnswered = true;
+      run.storageAnswered = !began;
       // Also after a clear that failed half-way: the client in memory may
       // still carry the cookie just cleared, and no longer be the account
-      // that is saved. Read again before the sign-in goes on with it.
+      // that is saved. This read can hold storage's lock too.
       if (began && _ref.mounted) {
         _invalidateServerProviders();
-        await _ref.read(activeServerProvider.future);
+        final read = _ref.read(activeServerProvider.future);
+        await read.whenComplete(() => run.storageAnswered = true);
       }
     }
     if (!mine()) return;
