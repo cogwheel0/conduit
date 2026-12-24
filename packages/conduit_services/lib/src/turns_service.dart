@@ -2959,6 +2959,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _refuseDeleted(chatId);
         refuseIfLeft();
       }
+      if (outcome == TemporaryChatSaveOutcome.failed &&
+          _container.read(temporaryChatEnforcedProvider)) {
+        throw _keptTemporary;
+      }
       final saved = session.scope.conversation;
       if (outcome != TemporaryChatSaveOutcome.saved ||
           saved == null ||

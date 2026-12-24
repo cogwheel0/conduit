@@ -311,6 +311,25 @@ void main() {
       },
     );
 
+    test('memories an administrator allows later are read then', () async {
+      final api = _FakeMemoriesApi()
+        ..permissions = {
+          'features': {'memories': false},
+        }
+        ..memories = [_memory('m1')];
+      final session = await _Session.start(api, role: 'user');
+      addTearDown(session.dispose);
+      final container = session.container;
+      container.listen(userMemoriesProvider, (_, _) {});
+      check(await container.read(userMemoriesProvider.future)).isEmpty();
+
+      api.permissions = const {};
+      await container.read(userPermissionsRereadsProvider).changed();
+      check(await container.read(userMemoriesProvider.future))
+          .length
+          .equals(1);
+    });
+
     test('a missing memories permission is allowed', () async {
       final api = _FakeMemoriesApi()
         ..permissions = {

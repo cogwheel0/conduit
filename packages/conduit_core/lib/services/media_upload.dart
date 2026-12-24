@@ -22,8 +22,12 @@ import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_image_limits.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
+    show AttachmentDestination;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatTurnModel;
+    show attachmentRouteForChat, chatTurnModel;
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show ChatSendRefusal;
 import 'package:conduit_core/features/librechat/providers/librechat_composer_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
@@ -110,6 +114,32 @@ final class NativeShareUploadAcceptance {
   /// False means this attempt joined an earlier row and skipped publishing a
   /// duplicate composer attachment; the caller may roll this extra copy back.
   final bool providedPathOwned;
+}
+
+/// What the user is told of a file in a chat kept on the device by a Direct
+/// connection, while the model chosen is not one of a Direct connection.
+const String kDirectChatOtherModelMessage =
+    'On-device direct chats can only continue with a direct connection model.';
+
+/// A file of a message its chat's send will refuse, for [refusal]: it is
+/// uploaded nowhere.
+final class AttachmentRouteRefusedException implements Exception {
+  const AttachmentRouteRefusedException(this.refusal);
+
+  final ChatSendRefusal refusal;
+
+  @override
+  String toString() => switch (refusal) {
+    ChatSendRefusal.libreChatChatOtherModel =>
+      'A LibreChat chat continues only with a LibreChat model.',
+    ChatSendRefusal.libreChatModelOtherChat =>
+      'A LibreChat model can only continue a LibreChat chat.',
+    ChatSendRefusal.libreChatTemporaryChat =>
+      'LibreChat keeps every chat; turn off temporary chat to send',
+    ChatSendRefusal.directModelUnavailable => kDirectModelUnavailableMessage,
+    ChatSendRefusal.directChatOtherModel ||
+    ChatSendRefusal.noModel => kDirectChatOtherModelMessage,
+  };
 }
 
 enum NativeShareOwnership { composer, durableQueue, unavailable }
