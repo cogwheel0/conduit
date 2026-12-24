@@ -10,6 +10,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -19,6 +20,21 @@ import 'support/fake_owui_auth_server.dart';
 const _temporaryOnly = <String, dynamic>{
   'chat': {'temporary': true, 'temporary_enforced': true},
 };
+
+final _refused = throwsA(
+  isA<RpcError>()
+      .having((e) => e.code, 'code', ConduitErrorCodes.unsupported)
+      .having((e) => e.args['reason'], 'reason', 'temporaryChatsOnly'),
+);
+
+final _ruledOut = NotifierProvider<_RuledOut, bool>(_RuledOut.new);
+
+class _RuledOut extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void arrive() => state = true;
+}
 
 /// An account whose administrator lets it have temporary chats only.
 void main() {
@@ -30,10 +46,14 @@ void main() {
   late ChatsService chats;
   late AppDatabase store;
 
-  Future<void> start({String role = 'user', bool enforced = true}) async {
+  Future<void> start({
+    String role = 'user',
+    bool enforced = true,
+    List<Override> overrides = const [],
+  }) async {
     final temporary = Directory.systemTemp.createTempSync('temporary-only');
     addTearDown(() => temporary.deleteSync(recursive: true));
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(temporary, overrides: overrides);
     addTearDown(runtime.dispose);
     app = runtime.container;
     owui =
@@ -94,23 +114,30 @@ void main() {
   Future<String> say(
     String text, {
     String? chatId,
+    bool temporary = false,
     Future<void> Function(String chatId)? meanwhile,
   }) async {
     final hold = meanwhile == null ? null : Completer<void>();
     owui.chats.holdStream = hold;
-    final over = Completer<void>();
-    final untap = events.tap((event, _, _) {
+    final over = Completer<TurnFinished>();
+    final untap = events.tap((event, _, payload) {
       if (event == ConduitEvents.turnFinished && !over.isCompleted) {
-        over.complete();
+        over.complete(TurnFinished.fromJson(payload));
       }
     });
     final sent = await turns.send(
-      SendTurn(text: text, model: 'gpt-5', chatId: chatId),
+      SendTurn(
+        text: text,
+        model: 'gpt-5',
+        chatId: chatId,
+        temporary: temporary,
+      ),
     );
     await meanwhile?.call(sent.chatId);
     hold?.complete();
-    await over.future.timeout(const Duration(seconds: 8));
+    final finished = await over.future.timeout(const Duration(seconds: 8));
     untap();
+    expect(finished.ok, isTrue);
     // The transcript is kept after `turn.finished`.
     await turns.settled(sent.chatId);
     return sent.chatId;
@@ -123,14 +150,8 @@ void main() {
   test('its new chat is temporary though the window asked for a stored one, '
       'goes on so, and is not saved', () async {
     await start();
-    Future<void> refused(String chatId) => expectLater(
-      turns.saveTemporary(chatId),
-      throwsA(
-        isA<RpcError>()
-            .having((e) => e.code, 'code', ConduitErrorCodes.unsupported)
-            .having((e) => e.args['reason'], 'reason', 'temporaryChatsOnly'),
-      ),
-    );
+    Future<void> refused(String chatId) =>
+        expectLater(turns.saveTemporary(chatId), _refused);
     final chatId = await say('Herons?');
     // Refused first of all: not for the answer still coming.
     expect(
@@ -147,6 +168,23 @@ void main() {
     expect((await chats.get(chatId))!.messages, hasLength(4));
     expect(owui.chats.stored, isEmpty);
     expect(await onDevice(), isEmpty);
+  });
+
+  test('a rule that arrives while a chat is saved stops the save', () async {
+    await start(
+      enforced: false,
+      overrides: [
+        temporaryChatEnforcedProvider.overrideWith(
+          (ref) => ref.watch(_ruledOut),
+        ),
+      ],
+    );
+    final chatId = await say('Herons?', temporary: true);
+    final saving = expectLater(turns.saveTemporary(chatId), _refused);
+    app.read(_ruledOut.notifier).arrive();
+    await saving;
+    expect(owui.chats.stored, isEmpty);
+    expect((await chats.get(chatId))!.messages, hasLength(2));
   });
 
   test('a chat stored before goes on as it is', () async {

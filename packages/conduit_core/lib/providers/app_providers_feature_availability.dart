@@ -41,19 +41,32 @@ final class StaleUserPermissionsException implements Exception {
 //
 // Riverpod would otherwise retry a throwing provider with backoff while keeping
 // it in the loading state, so an awaiting controller would hang rather than
-// fail closed; the answer for a session is read once, and a new session
-// rebuilds it.
+// fail closed. A new session rebuilds it; [UserPermissionsRereads] brings what
+// changes during one.
 Duration? _doNotRetryUserPermissionsRead(int retryCount, Object error) => null;
 
 /// Stands in for the permissions while there is no client to ask.
 final _notAsked = Map<String, dynamic>.unmodifiable(const {});
 
 @Riverpod(keepAlive: true, retry: _doNotRetryUserPermissionsRead)
-Future<Map<String, dynamic>> userPermissions(Ref ref) async {
+FutureOr<Map<String, dynamic>> userPermissions(Ref ref) {
   final api = ref.watch(apiServiceProvider);
-  if (api == null) return _notAsked;
   final epoch = ref.watch(openWebUiAuthSessionEpochProvider);
   final userId = ref.watch(currentUserProvider2.select((user) => user?.id));
+  final rereads = ref.read(userPermissionsRereadsProvider);
+  // At once, so that nobody sees it load.
+  return rereads._take((api, epoch, userId)) ??
+      _readUserPermissions(ref, api, epoch, userId, rereads);
+}
+
+Future<Map<String, dynamic>> _readUserPermissions(
+  Ref ref,
+  ApiService? api,
+  Object epoch,
+  String? userId,
+  UserPermissionsRereads rereads,
+) async {
+  if (api == null) return _notAsked;
   final authSnapshot = api.captureAuthSnapshot();
 
   try {
@@ -66,12 +79,116 @@ Future<Map<String, dynamic>> userPermissions(Ref ref) async {
         userId != ref.read(currentUserProvider2)?.id) {
       throw const StaleUserPermissionsException();
     }
+    rereads._readAt = clock.now();
     return permissions;
   } catch (e) {
     DebugLogger.error('permissions-failed', scope: 'permissions', error: e);
     rethrow;
   }
 }
+
+final userPermissionsRereadsProvider = Provider<UserPermissionsRereads>((ref) {
+  final rereads = UserPermissionsRereads._(ref);
+  final lifecycle = ref.watch(appLifecycleProvider).changes.listen((phase) {
+    if (phase == AppLifecyclePhase.resumed) unawaited(rereads.mayHaveChanged());
+  });
+  ref.onDispose(lifecycle.cancel);
+  return rereads;
+});
+
+/// Reads the account's permissions again during a session, as an
+/// administrator can change them.
+///
+/// The answer in use stays until another one is there: [userPermissions]
+/// neither loads nor fails meanwhile, and nobody hears of an equal answer.
+class UserPermissionsRereads {
+  UserPermissionsRereads._(this._ref);
+
+  /// How long an answer is not asked for again without word of a change.
+  static const Duration freshFor = Duration(minutes: 2);
+
+  final Ref _ref;
+  DateTime? _readAt;
+  (_PermissionsAsker, Map<String, dynamic>)? _next;
+  bool _reading = false;
+
+  /// Whether anybody asked for the permissions yet.
+  bool _inUse = false;
+
+  /// What was asked for during a read: null for nothing, true for [changed].
+  bool? _wanted;
+
+  /// The server says that access changed, or can have said so while its socket
+  /// was gone.
+  Future<void> changed() => _readAgain(true);
+
+  /// The app was away: a change is possible, but nothing points to one.
+  Future<void> mayHaveChanged() => _readAgain(false);
+
+  Future<void> _readAgain(bool changed) async {
+    if (_reading) {
+      _wanted = changed || (_wanted ?? false);
+      return;
+    }
+    _reading = true;
+    try {
+      for (bool? wanted = changed; wanted != null; wanted = _wanted) {
+        _wanted = null;
+        if (wanted || _isDue) await _read();
+        if (!_ref.mounted) return;
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
+  bool get _isDue {
+    final readAt = _readAt;
+    return readAt == null || clock.now().difference(readAt) >= freshFor;
+  }
+
+  _PermissionsAsker get _asker => (
+    _ref.read(apiServiceProvider),
+    _ref.read(openWebUiAuthSessionEpochProvider),
+    _ref.read(currentUserProvider2)?.id,
+  );
+
+  Future<void> _read() async {
+    final asker = _asker;
+    final api = asker.$1;
+    // Not in use, the first read is still to come.
+    if (api == null || !_inUse) return;
+    final Map<String, dynamic> answer;
+    try {
+      answer = await api.getUserPermissions(
+        authSnapshot: api.captureAuthSnapshot(),
+      );
+    } catch (e) {
+      DebugLogger.warning(
+        'permissions-reread-failed',
+        scope: 'permissions',
+        data: {'error': e.runtimeType.toString()},
+      );
+      return;
+    }
+    if (!_ref.mounted || asker != _asker) return;
+    _readAt = clock.now();
+    final current = settledServerAnswer(_ref.read(userPermissionsProvider));
+    if (const DeepCollectionEquality().equals(current, answer)) return;
+    _next = (asker, answer);
+    _ref.invalidate(userPermissionsProvider);
+  }
+
+  Map<String, dynamic>? _take(_PermissionsAsker asker) {
+    _inUse = true;
+    final next = _next;
+    _next = null;
+    return next != null && next.$1 == asker ? next.$2 : null;
+  }
+}
+
+/// The client, session and account an answer belongs to.
+typedef _PermissionsAsker = (ApiService?, Object, String?);
 
 /// Whether the signed-in account may use server memories.
 ///
@@ -82,18 +199,22 @@ Future<Map<String, dynamic>> userPermissions(Ref ref) async {
 /// unreadable permission document is treated as allowed and left to the server,
 /// which rejects disallowed requests itself.
 final memoriesPermittedProvider = FutureProvider<bool>((ref) async {
-  final api = ref.watch(apiServiceProvider);
-  ref.watch(openWebUiAuthSessionEpochProvider);
+  if (ref.watch(apiServiceProvider) == null) return false;
   final user = ref.watch(currentUserProvider2);
-  if (api == null) return false;
+  if (user?.role == 'admin') return true;
 
-  final ownership = captureOpenWebUiCacheOwnership(
-    ref,
-    api: api,
-    requireAuthenticated: false,
+  final Map<String, dynamic> permissions;
+  try {
+    permissions = await ref.watch(userPermissionsProvider.future);
+  } catch (_) {
+    // userPermissions has logged the failure.
+    return true;
+  }
+  return _userCanUseFeature(
+    user: user,
+    permissions: permissions,
+    featureKey: 'memories',
   );
-  if (ownership == null) return false;
-  return _fetchMemoriesPermitted(ref, api, user, ownership);
 });
 
 /// Resolves the memories permission for the account [ownership] was captured
