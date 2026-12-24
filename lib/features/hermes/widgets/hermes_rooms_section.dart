@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
@@ -78,10 +79,10 @@ class HermesRoomsSection extends ConsumerWidget {
             child: HermesListLoadError(
               key: const ValueKey<String>('hermes-rooms-error'),
               message: AppLocalizations.of(context)!.hermesRoomsLoadError,
-              onRetry: () {
-                ref.invalidate(hermesRoomCapabilitiesProvider);
-                ref.invalidate(hermesRoomsProvider);
-              },
+              onRetry: () => readFailedHermesListsAgain(
+                ProviderScope.containerOf(context),
+                [hermesRoomCapabilitiesProvider, hermesRoomsProvider],
+              ),
             ),
           ),
         if (expanded)
