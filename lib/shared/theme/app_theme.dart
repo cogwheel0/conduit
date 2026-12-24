@@ -308,10 +308,12 @@ class AppTheme {
 
   /// Material fills the selected segment with `secondaryContainer`, which in
   /// several palettes is the very colour of the sheet or page under it. The
-  /// palette's primary stands out from all of them, and keeping it 4.5:1 from
-  /// the page also makes the page's colour a legible label on it.
+  /// palette's primary stands out from all of them, and keeping it 5.5:1 from
+  /// the page also makes the page's colour a legible label on it: at least
+  /// 4.5:1 with a hover, focus or press laid over the fill, which takes up to
+  /// a fifth of the contrast.
   static ButtonStyle _segmentedButtonStyle(ColorScheme scheme, Color page) {
-    final selectedFill = withMinContrast(scheme.primary, page, 4.5);
+    final selectedFill = withMinContrast(scheme.primary, page, 5.5);
     final ink = scheme.onSurface;
     return ButtonStyle(
       backgroundColor: WidgetStateProperty<Color?>.fromMap({
