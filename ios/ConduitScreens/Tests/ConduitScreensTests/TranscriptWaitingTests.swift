@@ -24,6 +24,9 @@ final class TranscriptWaitingTests: XCTestCase {
     let second = TranscriptModelTests.question("q2", "High?")
     let written = await shown([first, TranscriptModelTests.answer("a1", "No", streaming: true), second, waiting])
     XCTAssertTrue(written.answering)
+    // The newest cancelled, its question stays.
+    let alone = await shown([first, TranscriptModelTests.answer("a1", "No", streaming: true), second])
+    XCTAssertTrue(alone.answering)
 
     let ended = await shown([first, TranscriptModelTests.answer("a1", "Noon"), second, waiting])
     XCTAssertFalse(ended.answering)

@@ -31,6 +31,7 @@ Future<bool> stopRemovedAnswer(
     ref,
     shown,
     (ref.read(currentUserProvider2) as User?)?.id,
+    answerId: answer.id,
   );
   final step = _CancellationStep(
     (_) => stopActiveTransport(answer, api),
@@ -51,17 +52,20 @@ Future<bool> stopRemovedAnswer(
 }
 
 /// A Stop's ask again ([_askStopAgain]) over the tasks of this account's
-/// answers running at the end of [messages] as it began; one ask at a time
-/// for every step that shares it. Null for no server.
+/// answers running in [answerId]'s turn of [messages] as it began, less those
+/// [waiting] to be sent; one ask at a time for every step that shares it. Null
+/// for no server.
 Future<bool> Function(String chatId)? Function(ApiService? api) _stopAskAgain(
   dynamic ref,
   List<ChatMessage> messages,
-  String? userId,
-) {
+  String? userId, {
+  required String? answerId,
+  Set<String> waiting = const {},
+}) {
   final stopping =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
   final ownTasks = _tasksOfRunningAnswers(
-    messages,
+    answersOfTurn(messages, answerId).where((m) => !waiting.contains(m.id)),
     userId,
     (messageId) => stopping._answersThisAccountRuns(inMessage: messageId),
   );
@@ -170,20 +174,19 @@ ChatMessage? _answerBeingWritten(
   states,
 ).where((message) => message.isWrittenBy(writtenBy)).firstOrNull;
 
-/// The task ids of this account's answers still running at the end of
-/// [messages]: the ones a Stop ends, and whether those are all of them. An
+/// The task ids of this account's answers still running among [answers], those
+/// of one turn: the ones a Stop ends, and whether those are all of them. An
 /// answer with no task id of its own, or another unfinished answer of this
 /// account's beside one ([versionsOf], which may list the answer itself),
 /// leaves them unknown.
 ({Set<String> ids, bool known}) _tasksOfRunningAnswers(
-  List<ChatMessage> messages,
+  Iterable<ChatMessage> answers,
   String? userId,
   List<String> Function(String messageId) versionsOf,
 ) {
   final ids = <String>{};
   var known = true;
-  for (final message in messages.reversed) {
-    if (message.role != 'assistant') break;
+  for (final message in answers) {
     if (versionsOf(message.id).any((id) => id != message.id)) known = false;
     if (!message.isStreaming || !message.isWrittenBy(userId)) continue;
     final taskId = message.metadata?['taskId'];
@@ -446,12 +449,20 @@ Future<bool> _stopGeneration(Ref ref) {
     return step.attempt(stoppedChatId);
   }
 
-  // The tasks of the answers this Stop ends, and one ask again for every step
+  final shown = ref.read(chatMessagesProvider);
+  final stoppedTurn = _answerBeingWritten(shown, outbox)?.id;
+  // The answers this Stop ends, their tasks, and one ask again for every step
   // of it at a time.
+  final stoppedIds = {
+    for (final answer in answersOfTurn(shown, stoppedTurn))
+      if (!waiting.contains(answer.id)) answer.id,
+  };
   final askAgainWith = _stopAskAgain(
     ref,
-    ref.read(chatMessagesProvider),
+    shown,
     userId,
+    answerId: stoppedTurn,
+    waiting: waiting,
   );
 
   try {
@@ -698,10 +709,22 @@ Future<bool> _stopGeneration(Ref ref) {
             try {
               await chatLocks.runExclusive(
                 activeConv.id,
-                () => db.chatsDao.cancelPendingCompletion(
-                  activeConv.id,
-                  besides: waiting,
-                ),
+                () async {
+                  // The outbox as it is now: [outbox] may not have been read.
+                  final ops = await db.outboxDao.chatQueueWithCompletions(
+                    activeConv.id,
+                  );
+                  if (ops.isEmpty) return;
+                  final now = answerStates(
+                    ops,
+                    isOnline: ref.read(isOnlineProvider),
+                  )[activeConv.id];
+                  await db.chatsDao.cancelPendingCompletion(
+                    activeConv.id,
+                    besides: _waitingAnswers(now ?? const {})
+                      ..removeAll(stoppedIds),
+                  );
+                },
               );
               return true;
             } catch (_) {

@@ -590,31 +590,32 @@ extension TurnsQueue on TurnsService {
 }
 
 extension _QueuedAnswers on TurnsService {
-  /// Whether answer [messageId] is the one being written in [session]'s chat.
+  /// Whether answer [messageId] is being written in [session]'s chat, alone or
+  /// as a column of a comparison.
   bool _isBeingWritten(_ChatSession session, String messageId) =>
       answersBeingWritten(
         session.scope.messages,
         session.scope.container.read(openChatAnswersProvider) ?? const {},
-      ).firstOrNull?.id ==
-      messageId;
+      ).any((answer) => answer.id == messageId);
+
+  Future<QueuedCompletionInfo?> _queuedInfoOrNull(
+    _ChatSession session,
+    String messageId,
+  ) async => (await readSettled(
+    session.scope.container,
+    queuedCompletionInfoByMessageProvider.future,
+  ))[messageId];
 
   Future<QueuedCompletionInfo> _queuedInfo(
     _ChatSession session,
     String messageId,
-  ) async {
-    final infos = await readSettled(
-      session.scope.container,
-      queuedCompletionInfoByMessageProvider.future,
-    );
-    final info = infos[messageId];
-    if (info == null) {
-      throw const RpcError(
-        code: ConduitErrorCodes.notFound,
-        debugMessage: 'that answer is not waiting to go out',
-      );
-    }
-    return info;
-  }
+  ) async =>
+      await _queuedInfoOrNull(session, messageId) ?? _throwNotQueued();
+
+  Never _throwNotQueued() => throw const RpcError(
+    code: ConduitErrorCodes.notFound,
+    debugMessage: 'that answer is not waiting to go out',
+  );
 
   /// Cancel came as the request of answer [ref] went out: Stop is what is left.
   Future<void> _stopAsItWent(_ChatSession session, QueuedTurnRef ref) async {

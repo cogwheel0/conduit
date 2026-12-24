@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
@@ -8,21 +11,39 @@ import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
-ChatMessage _answer(String id, {String? author}) => ChatMessage(
+import '../../../support/seed_turns.dart';
+
+ChatMessage _question(String id) => ChatMessage(
+  id: id,
+  role: 'user',
+  content: 'And the beans?',
+  timestamp: DateTime(2026),
+);
+
+ChatMessage _answer(String id, {String? author, String? task}) => ChatMessage(
   id: id,
   role: 'assistant',
   content: '',
   timestamp: DateTime(2026),
   isStreaming: true,
-  metadata: {kMessageAuthorIdMetadataKey: ?author},
+  metadata: {
+    kMessageAuthorIdMetadataKey: ?author,
+    'taskId': ?task,
+    if (task != null) 'taskConversationId': 'c1',
+  },
 );
 
 Conversation _chat(
@@ -44,19 +65,24 @@ Conversation _chat(
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
+  ApiService? api;
+
+  ProviderContainer app({bool seeded = true}) => ProviderContainer(
+    overrides: [
+      ...openWebUiStorageOpenOverrides(database: db),
+      currentUserProvider2.overrideWithValue(
+        const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
+      ),
+      if (seeded) chatMessagesProvider.overrideWith(_Seeded.new),
+      isOnlineProvider.overrideWith((ref) => true),
+      apiServiceProvider.overrideWith((ref) => api),
+    ],
+  );
 
   setUp(() {
+    api = null;
     db = AppDatabase(NativeDatabase.memory());
-    container = ProviderContainer(
-      overrides: [
-        ...openWebUiStorageOpenOverrides(database: db),
-        currentUserProvider2.overrideWithValue(
-          const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
-        ),
-        chatMessagesProvider.overrideWith(_Seeded.new),
-        isOnlineProvider.overrideWith((ref) => true),
-      ],
-    );
+    container = app();
     container
       ..listen(isChatRespondingProvider, (_, _) {})
       ..listen(composerBusyFactsProvider, (_, _) {});
@@ -71,6 +97,21 @@ void main() {
 
   void show(List<ChatMessage> messages) =>
       container.read(chatMessagesProvider.notifier).setMessages(messages);
+
+  void serverAt(_Server server) {
+    final client = ApiService(
+      serverConfig: const ServerConfig(
+        id: 's',
+        name: 'Marsh',
+        url: 'https://marsh.invalid',
+      ),
+      workerManager: WorkerManager(),
+    )..dio.httpClientAdapter = server;
+    client.dio.interceptors.clear();
+    addTearDown(client.dispose);
+    api = client;
+    container.invalidate(apiServiceProvider);
+  }
 
   Future<int> request(String answerId, {bool submitted = false}) =>
       db.outboxDao.enqueue(
@@ -267,12 +308,7 @@ void main() {
       open('c1');
       show([
         _answer('a1'),
-        ChatMessage(
-          id: 'q2',
-          role: 'user',
-          content: 'And the beans?',
-          timestamp: DateTime(2026),
-        ),
+        _question('q2'),
         _answer('a2'),
       ]);
       await pumpEventQueue();
@@ -290,6 +326,91 @@ void main() {
       ).deepEquals(['a1']);
     });
   }
+
+  test('an answer a message follows ends on the page once its request is done',
+      () async {
+    await db
+        .into(db.chats)
+        .insert(
+          ChatsCompanion.insert(
+            id: 'c1',
+            title: 'Seeds',
+            createdAt: 1,
+            updatedAt: 1,
+            bodySynced: const Value(true),
+          ),
+        );
+    await seedFollowedAnswer(db, 'c1', 'a1');
+    final seq = await request('a1', submitted: true);
+    // The page's messages alone, with nothing else asking about the outbox.
+    final page = app(seeded: false);
+    addTearDown(page.dispose);
+    page.listen(chatMessagesProvider, (_, _) {});
+    page
+        .read(activeConversationProvider.notifier)
+        .set(
+          _chat('c1').copyWith(
+            messages: [_question('q1'), _answer('a1'), _question('q2')],
+          ),
+        );
+    await pumpEventQueue();
+    ChatMessage answer() =>
+        page.read(chatMessagesProvider).singleWhere((m) => m.id == 'a1');
+    check(answer().isStreaming).isTrue();
+
+    await (db.update(db.messages)..where((t) => t.id.equals('a1'))).write(
+      const MessagesCompanion(
+        content: Value('In May.'),
+        payload: Value(
+          '{"id":"a1","parentId":"first-question","role":"assistant",'
+          '"content":"In May.","done":true}',
+        ),
+      ),
+    );
+    await db.outboxDao.markDone(seq);
+    await pumpEventQueue();
+    check((answer().isStreaming, answer().content)).equals((false, 'In May.'));
+  });
+
+  test('a refused Stop of an answer a waiting one follows is asked again, and '
+      'stops its task', () async {
+    final server = _Server()
+      ..away = true
+      ..tasks = ['task-1'];
+    serverAt(server);
+    await request('a1', submitted: true);
+    await offline('a2');
+    open('c1');
+    show([_answer('a1', task: 'task-1'), _question('q2'), _answer('a2')]);
+    await pumpEventQueue();
+    check(await container.read(stopGenerationSettledProvider)()).isFalse();
+
+    server.away = false;
+    check(await container.read(stopOpenWebUiMainResponseProvider)()).isTrue();
+    check(server.chatStops).equals(1);
+  });
+
+  test('Stop before the outbox was read takes back no other answer that waits',
+      () async {
+    serverAt(_Server()..away = true);
+    await offline('a1');
+    await request('a2');
+    open('c1');
+    show([
+      _answer('a1'),
+      _question('q2'),
+      _answer('a2'),
+    ]);
+    check(container.read(openChatAnswersProvider) ?? const {}).isEmpty();
+    await container.read(stopGenerationSettledProvider)();
+
+    check([
+      for (final op in await db.outboxDao.chatQueueWithCompletions('c1'))
+        RequestCompletionPayload.fromJson(
+          jsonDecode(op.payload) as Map<String, dynamic>,
+        ).assistantMessageId,
+    ]).deepEquals(['a1']);
+  });
 
   test('what the chat knows of the outbox does not keep the database open '
       'once nothing reads it', () async {
@@ -332,6 +453,41 @@ void main() {
     await pumpEventQueue();
     check(shown()).equals(waiting);
   });
+}
+
+/// A server that runs [tasks], out of reach while [away].
+class _Server implements HttpClientAdapter {
+  bool away = false;
+  List<String> tasks = const [];
+  int chatStops = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (away) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'offline',
+      );
+    }
+    if (options.path == '/api/tasks/chat/c1/stop') {
+      chatStops += 1;
+      tasks = const [];
+    }
+    return ResponseBody.fromString(
+      jsonEncode({'task_ids': tasks}),
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 class _Seeded extends ChatMessagesNotifier {

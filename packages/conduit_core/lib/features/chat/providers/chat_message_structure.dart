@@ -369,6 +369,21 @@ bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
   return false;
 }
 
+/// [answersBeingWritten] of [messages] as a stored or server copy gives them
+/// ([answerRuns]).
+Iterable<ChatMessage> storedAnswersBeingWritten(
+  List<ChatMessage> messages,
+  Map<String, AnswerState> states,
+) => answersBeingWritten(_asRunning(messages, states), states);
+
+List<ChatMessage> _asRunning(
+  List<ChatMessage> messages,
+  Map<String, AnswerState> states,
+) => [
+  for (final message in messages)
+    message.copyWith(isStreaming: answerRuns(message, states[message.id])),
+];
+
 /// Of a stored chat open nowhere: whether a reply runs in [messages], and
 /// whether it is [userId]'s to stop, as the open chat's facts say
 /// ([isChatStreamingProvider], [isOwnChatStreamingProvider]). [states] are its
@@ -379,10 +394,7 @@ bool _runsAnswerOf(ChatMessage message, String? userId, String? ownerId) {
   required String? ownerId,
   required Map<String, AnswerState> states,
 }) {
-  final shown = [
-    for (final message in messages)
-      message.copyWith(isStreaming: answerRuns(message, states[message.id])),
-  ];
+  final shown = _asRunning(messages, states);
   return (
     answering: answersBeingWritten(shown, states).isNotEmpty,
     stop: _ownAnswerIsStreaming(shown, userId, ownerId, states),

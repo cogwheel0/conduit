@@ -1387,12 +1387,10 @@ impl ChatStore {
             .is_some_and(|m| m.role == "user" && m.held)
     }
 
-    /// The newest answer waits in the outbox: its stored row shows it
-    /// queued.
+    /// An answer waits in the outbox, the newest or one a message follows: its
+    /// stored row shows it queued.
     pub fn answer_queued(&self) -> bool {
-        self.messages()
-            .last()
-            .is_some_and(|m| m.role == "assistant" && m.queued.is_some())
+        self.messages().iter().any(|m| m.queued.is_some())
     }
 
     /// A reply runs that is known not to be this account's to stop
@@ -3101,22 +3099,10 @@ impl ChatStore {
         self.writes() || self.stored_reply_runs()
     }
 
-    /// A stored answer is being written: one after the last question or,
-    /// behind answers that only wait to be sent, one before (the core's
-    /// `isChatStreamingProvider`).
+    /// A stored answer is being written, wherever it stands: the core says
+    /// which one is (`answersBeingWritten`).
     fn stored_reply_runs(&self) -> bool {
-        let mut waits = false;
-        for m in self.messages().iter().rev() {
-            if m.role == "assistant" {
-                if m.streaming {
-                    return true;
-                }
-                waits |= m.queued.is_some();
-            } else if !std::mem::take(&mut waits) {
-                return false;
-            }
-        }
-        false
+        self.messages().iter().any(|m| m.streaming)
     }
 
     /// A turn followed here is on its way or being written.

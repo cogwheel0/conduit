@@ -4380,12 +4380,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
     }
     final session = await _sessionFor(ref.chatId, account: account);
     try {
-      if (_isBeingWritten(session, ref.messageId)) {
+      // Whether it waits comes first, from the outbox once it is read: a chat
+      // opened for this request has not read it yet.
+      final info = await _queuedInfoOrNull(session, ref.messageId);
+      account.require('the queued answer was removed');
+      if (info == null) {
+        if (!_isBeingWritten(session, ref.messageId)) _throwNotQueued();
         await _stopAsItWent(session, ref);
         return const OkResult(ok: true);
       }
-      final info = await _queuedInfo(session, ref.messageId);
-      account.require('the queued answer was removed');
       final removed = await _actOn(session)
           .read(queuedCompletionActionsProvider)
           .cancel(info);

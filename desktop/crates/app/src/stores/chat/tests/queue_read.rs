@@ -263,3 +263,26 @@ fn an_answer_heard_to_its_end_shows_one_steady_stop(cx: &mut TestAppContext) {
     assert_eq!(steps, [true, false]);
     assert!(daemon.calls::<methods::QueueGet>().len() - asked <= 2);
 }
+
+/// With the newest of two waiting answers cancelled, its question is the
+/// last message: the answer before it still waits, or is being written.
+#[gpui_kit::test]
+fn an_answer_before_a_question_left_alone_still_counts(cx: &mut TestAppContext) {
+    for written in [false, true] {
+        let mut stored = queued_answer();
+        let messages = &mut stored.chat.as_mut().unwrap().messages;
+        messages.push(message("u10", "user", "one more"));
+        messages[3].streaming = written;
+        if written {
+            messages[3].queued = None;
+        }
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored);
+        let (store, _) = open(&daemon, "c1", cx);
+        cx.run_until_parked();
+        store.read_with(cx, |s, _| {
+            assert!(!s.can_branch());
+            assert_eq!((s.is_streaming(), s.answer_queued()), (written, !written));
+        });
+    }
+}

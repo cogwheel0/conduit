@@ -2,13 +2,19 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:conduit_core/database/app_database.dart' show OutboxOp;
+import 'package:conduit_core/database/app_database.dart'
+    show MessagesCompanion, OutboxOp;
+import 'package:conduit_core/database/daos/outbox_dao.dart'
+    show OutboxKind, RequestCompletionPayload;
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessagesProvider, isChatStreamingProvider;
+import 'package:conduit_core/models/chat_comparison.dart'
+    show ComparisonGroupSnapshot, ComparisonSlotSnapshot;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
@@ -17,6 +23,7 @@ import 'package:conduit_core/sync/sync_triggers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -213,6 +220,100 @@ void main() {
     );
   });
 
+  test('an earlier answer stored as running, with no request behind it, is not '
+      'told as being written', () async {
+    app.read(activeConversationProvider.notifier).clear();
+    final db = app.read(appDatabaseProvider)!;
+    final stored = (await db.messagesDao.getForChat(chatId)).firstWhere(
+      (row) => row.role == 'assistant',
+    );
+    await (db.update(db.messages)..where((t) => t.id.equals(stored.id))).write(
+      MessagesCompanion(
+        payload: Value(
+          jsonEncode({
+            ...(jsonDecode(stored.payload) as Map<String, dynamic>)
+              ..remove('done'),
+            'isStreaming': true,
+          }),
+        ),
+      ),
+    );
+    expect(
+      (await chats.get(chatId))!.messages.where((message) => message.streaming),
+      isEmpty,
+    );
+  });
+
+  test('Cancel on a comparison as its request goes stops it, whichever column '
+      'is named', () async {
+    for (final id in [first, second]) {
+      await turns.removeQueued(QueuedTurnRef(chatId: chatId, messageId: id));
+    }
+    const columns = ['column-1', 'column-2'];
+    await app.read(appDatabaseProvider)!.outboxDao.enqueue(
+      kind: OutboxKind.requestCompletion,
+      chatId: chatId,
+      payload: RequestCompletionPayload(
+        assistantMessageId: columns.first,
+        model: 'gpt-5',
+        submitted: true,
+        comparison: ComparisonGroupSnapshot(
+          userMessageId: 'question',
+          slots: [
+            for (final (index, id) in columns.indexed)
+              ComparisonSlotSnapshot(
+                assistantMessageId: id,
+                model: 'gpt-5',
+                modelIdx: index,
+              ),
+          ],
+        ),
+      ).toJson(),
+    );
+    app.read(chatMessagesProvider.notifier).setMessages([
+      for (final id in columns)
+        ChatMessage(
+          id: id,
+          role: 'assistant',
+          content: '',
+          timestamp: DateTime(2026),
+          isStreaming: true,
+        ),
+    ]);
+    await until('the outbox has it', () => ops.isNotEmpty);
+    await pumpEventQueue();
+
+    expect(
+      (await turns.removeQueued(
+        QueuedTurnRef(chatId: chatId, messageId: columns.first),
+      )).ok,
+      isTrue,
+    );
+    expect(page().where((message) => message.isStreaming), isEmpty);
+  });
+
+  test('Cancel on the last of two queued answers in a chat that is not open '
+      'leaves the first to go', () async {
+    // The app shows another page: the services open the chat for the request.
+    app.read(activeConversationProvider.notifier).clear();
+    await pumpEventQueue();
+    expect(
+      (await turns.removeQueued(
+        QueuedTurnRef(chatId: chatId, messageId: second),
+      )).ok,
+      isTrue,
+    );
+    await until('the last is gone', () => !queued.isQueued(chatId, second));
+    expect(queued.isQueued(chatId, first), isTrue);
+
+    backOnline();
+    await until(
+      'the first answered',
+      () => answeredOnServer(first) && ops.isEmpty,
+    );
+    expect(asked(second), isFalse);
+  });
+
   test('with the last of two queued answers cancelled, the first is written '
       'to its end', () async {
     expect(
@@ -227,6 +328,10 @@ void main() {
     await until('the first word shows', () => shown(first).content.isNotEmpty);
     await pumpEventQueue();
     final live = turns.isRunning(chatId);
+    final told = [
+      for (final message in (await chats.get(chatId))!.messages)
+        if (message.streaming) message.id,
+    ];
     rest.complete();
     await until(
       'the first answered',
@@ -239,6 +344,7 @@ void main() {
 
     expect(shown(first).content, owui.chats.answer);
     expect(live, isTrue, reason: 'Stop is offered while it is written');
+    expect(told, [first], reason: 'and the windows are told which it is');
     expect(turns.isRunning(chatId), isFalse);
     expect(asked(second), isFalse);
   });

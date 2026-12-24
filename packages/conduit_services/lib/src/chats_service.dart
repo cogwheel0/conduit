@@ -23,7 +23,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         editChatAnswer,
         editableChatAnswerText,
         addChatMessagePair,
-        answerRuns,
+        storedAnswersBeingWritten,
         isReasoningEffortRejection,
         markAllConversationsRead,
         markAllConversationsReadOffered,
@@ -3332,6 +3332,10 @@ final class ChatsService {
 
     final states =
         _queued?.answersOf(chatId) ?? const <String, AnswerState>{};
+    final written = {
+      for (final answer in storedAnswersBeingWritten(messages, states))
+        answer.id,
+    };
     final prepared = await blocks.prepare(entries, _blockParser);
 
     final selectedModel =
@@ -3379,6 +3383,7 @@ final class ChatsService {
           models: models,
           queued: queued[messages[i].id],
           states: states,
+          written: written,
           answerParts: parts[messages[i].id],
           carriedHere: carriedByMessage[i],
           versionsCarried: versionCarriedByMessage[i],
