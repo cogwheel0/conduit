@@ -1,7 +1,11 @@
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/auth/auth_state_manager.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endAccountCallsProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show AccountChange;
 import 'package:conduit_core/providers/account_change_superseded.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -206,6 +210,7 @@ final class PrimaryAccountSwitcher {
     }
 
     _ref.read(accountChangeStopRepliesProvider)();
+    _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     await PrimarySwitchIntent(from: from, to: to).write();
     if (!current()) await superseded();
     if (from.kind == PrimaryAccountKind.openWebUi) {
@@ -294,6 +299,7 @@ final class PrimaryAccountSwitcher {
       return PrimarySwitchResult.blockedByActiveReply;
     }
     _ref.read(accountChangeStopRepliesProvider)();
+    _ref.read(endAccountCallsProvider)(AccountChange.chatsAccount);
     await PrimarySwitchIntent(from: from, to: to).write();
     if (stillWanted != null && !stillWanted()) {
       await PrimarySwitchIntent.clear();

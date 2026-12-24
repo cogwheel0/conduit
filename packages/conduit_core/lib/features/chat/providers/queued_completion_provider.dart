@@ -8,6 +8,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_update_edits.dart'
+    show kRefusedRunsAgain;
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -141,6 +143,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
     this.parentGone = false,
+    this.changeRefused = false,
     this.answerIds = const <String>{},
   }) : _databaseOwner = databaseOwner,
        _ownership = null;
@@ -159,6 +162,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
     this.frozenPickedReasoningEffort,
     this.blockedBySeq,
     this.parentGone = false,
+    this.changeRefused = false,
     this.answerIds = const <String>{},
   }) : _databaseOwner = ownership.session.database!,
        _ownership = ownership;
@@ -200,6 +204,10 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
   @override
   final bool parentGone;
 
+  /// The server refused the change of the chat that goes first, which only a
+  /// Retry sends again.
+  final bool changeRefused;
+
   /// Every answer the request asks for: [assistantMessageId] and, for a
   /// comparison, each column's. Read from the op [seq] names, so it needs no
   /// place in [==].
@@ -207,9 +215,10 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
 
   bool get isFailed => phase == QueuedCompletionPhase.failed;
 
-  /// Shown as failed: failed itself, or held up behind a request refused
-  /// for its gone parent, which is not sent again (only Remove is offered).
-  bool get showsFailed => isFailed || parentGone;
+  /// Shown as failed: failed itself, held up behind a request refused for its
+  /// gone parent, which is not sent again (only Remove is offered), or behind
+  /// a refused change of the chat ([changeRefused]).
+  bool get showsFailed => isFailed || parentGone || changeRefused;
 
   bool _isCurrent(dynamic ref) {
     final ownership = _ownership;
@@ -238,7 +247,8 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
           frozenReasoningEffort == other.frozenReasoningEffort &&
           frozenPickedReasoningEffort == other.frozenPickedReasoningEffort &&
           blockedBySeq == other.blockedBySeq &&
-          parentGone == other.parentGone;
+          parentGone == other.parentGone &&
+          changeRefused == other.changeRefused;
 
   @override
   int get hashCode => Object.hash(
@@ -256,6 +266,7 @@ class QueuedCompletionInfo implements QueuedCompletionShown {
     frozenPickedReasoningEffort,
     blockedBySeq,
     parentGone,
+    changeRefused,
   );
 }
 
@@ -372,6 +383,7 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
         frozenReasoningEffort: shown.frozenReasoningEffort,
         frozenPickedReasoningEffort: shown.frozenPickedReasoningEffort,
         parentGone: shown.parentGone,
+        changeRefused: shown.changeRefused,
         answerIds: requestCompletionAnswerIds(op.payload),
       );
     }
@@ -398,6 +410,7 @@ Stream<Map<String, QueuedCompletionInfo>> queuedCompletionInfoByMessage(
 /// (see [queuedCompletionDisplaysOf]): a pending op behind it shows too, as
 /// waiting for what holds it up. So does one [behind] an earlier request of the
 /// chat, whatever that one does: it goes out once that answer has ended.
+/// A refused change it waits behind [runsAgain] with a newer one of the chat.
 ///
 /// A pending op the server has accepted never shows: its answer is being
 /// written there, and Retry and Cancel are for one still to go out.
@@ -406,6 +419,7 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
   required bool isOnline,
   OutboxOp? blockedBy,
   bool behind = false,
+  bool runsAgain = false,
 }) {
   final id = _assistantMessageIdFromPayload(op.payload);
   if (id == null) return null;
@@ -426,11 +440,17 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
       ? (op.lastError ?? blockedBy?.lastError)
       : op.lastError;
   final parentGone = recorded == kStaleParentError;
-  final lastError = parentGone ? null : recorded;
+  final lastError = parentGone || recorded == kRefusedRunsAgain
+      ? null
+      : recorded;
   return QueuedCompletionDisplay(
     assistantMessageId: id,
     phase: phase,
     parentGone: parentGone,
+    changeRefused:
+        !runsAgain &&
+        blockedBy?.status == OutboxStatus.failed &&
+        blockedBy?.kind != OutboxKind.requestCompletion.name,
     isOffline: lastError == 'offline' || !isOnline,
     lastError: lastError,
     frozenReasoningEffort: frozen?.chat ?? frozen?.picked,
@@ -515,6 +535,15 @@ _queuedCompletionDisplayEntries(
 }) sync* {
   final stuck = <String, OutboxOp>{};
   final asked = <String>{};
+  // The last update of each chat still to be sent. It takes the refused ones
+  // before it along (`OutboxUpdateEdits.refusedUpdatesBefore`).
+  final updates = <String, int>{
+    for (final op in ops)
+      if (op.chatId case final chatId?
+          when op.kind == OutboxKind.updateChat.name &&
+              op.status != OutboxStatus.failed)
+        chatId: op.seq,
+  };
   for (final op in ops) {
     final chatId = op.chatId;
     final blocker = chatId == null ? null : stuck[chatId];
@@ -524,6 +553,9 @@ _queuedCompletionDisplayEntries(
         isOnline: isOnline,
         blockedBy: blocker,
         behind: chatId != null && !asked.add(chatId),
+        runsAgain:
+            blocker?.kind == OutboxKind.updateChat.name &&
+            (updates[chatId] ?? 0) > blocker!.seq,
       );
       // A stopped one is not sent again: nothing to retry or cancel.
       if (shown != null && !requestCompletionStopped(op.payload)) {
@@ -537,9 +569,11 @@ _queuedCompletionDisplayEntries(
     if (chatId != null &&
         chatDomain &&
         !stuck.containsKey(chatId) &&
-        op.status != OutboxStatus.inFlight &&
+        (op.status != OutboxStatus.inFlight ||
+            op.lastError == kRefusedRunsAgain) &&
         ((op.status == OutboxStatus.failed &&
                 OutboxDao.parkedOpHoldsUpLaterOps(op)) ||
+            op.lastError == kRefusedRunsAgain ||
             _queuedOpIsStuck(op, isOnline: isOnline))) {
       stuck[chatId] = op;
     }
@@ -574,6 +608,7 @@ final class QueuedCompletionDisplay implements QueuedCompletionShown {
     this.frozenReasoningEffort,
     this.frozenPickedReasoningEffort,
     this.parentGone = false,
+    this.changeRefused = false,
   });
 
   final String assistantMessageId;
@@ -596,11 +631,15 @@ final class QueuedCompletionDisplay implements QueuedCompletionShown {
   @override
   final bool parentGone;
 
+  /// As [QueuedCompletionInfo.changeRefused].
+  final bool changeRefused;
+
   bool get isFailed => phase == QueuedCompletionPhase.failed;
 
-  /// Shown as failed: failed itself, or held up behind a request refused
-  /// for its gone parent, which is not sent again (only Remove is offered).
-  bool get showsFailed => isFailed || parentGone;
+  /// Shown as failed: failed itself, held up behind a request refused for its
+  /// gone parent, which is not sent again (only Remove is offered), or behind
+  /// a refused change of the chat ([changeRefused]).
+  bool get showsFailed => isFailed || parentGone || changeRefused;
 }
 
 /// A chat session scope's own queued-completion state and actions, so they

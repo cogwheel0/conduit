@@ -52,8 +52,9 @@ reply = await __event_call__({
 3. Asks the user with a native dialog that names the model, for example
    "Switch to Code Assistant?", with **Start new chat** and **Stay here**.
 4. If they agree, and are still in that chat, opens a new chat with that
-   model selected and puts `prompt` in the composer. Attachments the user had
-   picked in the old composer stay behind.
+   model selected and puts `prompt` in the composer. Files the user had
+   attached and not sent stay attached, as with New Chat, unless they had
+   switched that chat to a Hermes model.
 
 Conduit **never**:
 
@@ -80,8 +81,8 @@ Only an `__event_call__` gets a reply:
 
 ### Not supported yet
 
-`files` and any other fields in `data` are ignored: Conduit doesn't carry
-attachments into the new chat yet. Describe them in the prompt, or ask the user
+`files` and any other fields in `data` are ignored: Conduit doesn't attach
+files a function names yet. Describe them in the prompt, or ask the user
 to attach them again.
 
 ### Send it with `__event_call__`, and only to Conduit

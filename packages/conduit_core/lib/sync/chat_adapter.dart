@@ -4,6 +4,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/sync/empty_answers.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -31,12 +32,19 @@ const String kChatPullWatermarkKey = 'pull_watermark';
 /// generic `runPullFor`) so the archived/folders coupling is preserved.
 class ChatAdapter
     implements SyncEntityAdapter, ParkedOpRecovery, ReadsBeforePush {
-  ChatAdapter({required PullSync pull, required PushSync push})
-    : _pull = pull,
-      _push = push;
+  ChatAdapter({
+    required PullSync pull,
+    required PushSync push,
+    RefusedChatChanges? refused,
+  }) : _pull = pull,
+       _push = push,
+       _refused = refused {
+    push.onMoveRefused = refused?.moveTeller;
+  }
 
   final PullSync _pull;
   final PushSync _push;
+  final RefusedChatChanges? _refused;
 
   @override
   String get watermarkKey => kChatPullWatermarkKey;
@@ -81,10 +89,28 @@ class ChatAdapter
   Future<bool> readBeforePush(OutboxOp op) async =>
       switch ((OutboxKind.fromName(op.kind), op.chatId)) {
         (OutboxKind.requestCompletion, _) when _onlySettles(op) => false,
-        (OutboxKind.updateChat || OutboxKind.requestCompletion, final id?) =>
-          _pull.readIfUnread(id),
+        (OutboxKind.updateChat, final id?) => _readBeforeUpdate(op, id),
+        (OutboxKind.requestCompletion, final id?) => _refusedIfGone(
+          () => _pull.readIfUnread(id),
+        ),
         _ => false,
       };
+
+  Future<bool> _readBeforeUpdate(OutboxOp op, String chatId) {
+    Future<bool> read() => _refusedIfGone(() => _pull.readIfUnread(chatId));
+    return _refused?.unlessGone(op, read) ?? read();
+  }
+
+  /// Runs [ask], in which a read may say that the chat is gone before anything
+  /// is sent: that is final, as a refused save is.
+  static Future<T> _refusedIfGone<T>(Future<T> Function() ask) async {
+    try {
+      return await ask();
+    } on DioException catch (error) {
+      if (!saysChatIsGone(error.response)) rethrow;
+      throw chatIsGone;
+    }
+  }
 
   static bool _onlySettles(OutboxOp op) {
     final payload = decodeOutboxPayload(op.payload);
@@ -94,6 +120,20 @@ class ChatAdapter
 
   @override
   Future<void> pushOp(OutboxOp op) async {
+    final refused = _refused;
+    if (refused == null ||
+        op.chatId == null ||
+        op.kind != OutboxKind.updateChat.name) {
+      return _send(op);
+    }
+    try {
+      await _send(op);
+    } on SyncTerminalException catch (error) {
+      await refused.settle(op, error);
+    }
+  }
+
+  Future<void> _send(OutboxOp op) async {
     final kind = OutboxKind.fromName(op.kind);
     switch (kind) {
       case OutboxKind.createChat:
@@ -108,10 +148,12 @@ class ChatAdapter
         }
         break;
       case OutboxKind.updateChat:
-        await _push.pushUpdateChat(
-          _requiredChatId(op, OutboxKind.updateChat),
-          edits: ChatUpdateEdits.decode(op.payload),
-          opSeq: op.seq,
+        await _refusedIfGone(
+          () => _push.pushUpdateChat(
+            _requiredChatId(op, OutboxKind.updateChat),
+            edits: ChatUpdateEdits.decode(op.payload),
+            opSeq: op.seq,
+          ),
         );
         break;
       case OutboxKind.deleteChat:

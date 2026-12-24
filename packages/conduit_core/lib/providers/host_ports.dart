@@ -4,6 +4,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart' show ChatRefusal;
 
 /// Where `lib/core` declares the seams its host must fill.
 ///
@@ -185,3 +186,10 @@ final hostNotificationScopeEndedProvider = Provider<void Function(String)>(
 final hostNoteDeleteRefusedProvider = Provider<void Function(String title)>(
   (ref) => (_) {},
 );
+
+/// Called with what a server refused of a chat, and the chat's title. The host says so in its own words; the default says
+/// nothing.
+final hostChatChangeRefusedProvider =
+    Provider<void Function(ChatRefusal refusal, String title)>(
+      (ref) => (_, _) {},
+    );

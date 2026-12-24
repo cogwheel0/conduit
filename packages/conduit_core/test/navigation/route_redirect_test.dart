@@ -231,6 +231,14 @@ void main() {
           resolveRouteRedirect(location, read),
         ).isNull();
       }
+      // Over the sign-in, as Manage Accounts opens them, a server's page too.
+      check(
+        resolveRouteRedirect(
+          Routes.settingsPageLocation('server-addresses:s'),
+          read,
+          over: Routes.libreChatSignIn,
+        ),
+      ).isNull();
       // Chat still waits for the sign-in.
       check(resolveRouteRedirect(Routes.chat, read)).isNotNull();
     });
@@ -384,6 +392,61 @@ void main() {
           .equals(Routes.authentication);
       check(resolveRouteRedirect(Routes.authentication, read)).isNull();
     });
+
+    // Manage Accounts on the form leads to them. Without the sign-in under them
+    // Back would lead nowhere, so a link, or a session that ends there, goes to
+    // the sign-in.
+    for (final (what, auth, snapshot, otherwise) in [
+      (
+        'signed out',
+        AuthNavigationState.needsLogin,
+        const AuthState(status: AuthStatus.unauthenticated),
+        Routes.authentication,
+      ),
+      (
+        'an API key the server no longer takes',
+        AuthNavigationState.needsLogin,
+        const AuthState(
+          status: AuthStatus.credentialError,
+          error: 'apiKeyNoLongerSupported',
+        ),
+        Routes.authentication,
+      ),
+      (
+        'a sign-in that failed on the way',
+        AuthNavigationState.error,
+        const AuthState(status: AuthStatus.error, error: 'Connection issue'),
+        Routes.connectionIssue,
+      ),
+    ]) {
+      test('$what: the saved accounts open over the sign-in alone', () {
+        final read = _reader(auth: auth, authSnapshot: snapshot);
+        for (final location in [
+          Routes.accounts,
+          // As a server's title in Accounts, and an address there, open.
+          Routes.settingsPageLocation('server-addresses:s'),
+          Routes.serverAddressEditor,
+        ]) {
+          check(
+            because: location,
+            resolveRouteRedirect(location, read, over: Routes.authentication),
+          ).isNull();
+          for (final over in [null, Routes.chat, location]) {
+            check(
+              because: '$location over $over',
+              resolveRouteRedirect(location, read, over: over),
+            ).equals(otherwise);
+          }
+        }
+        check(
+          resolveRouteRedirect(
+            Routes.chat,
+            read,
+            over: Routes.authentication,
+          ),
+        ).equals(otherwise);
+      });
+    }
 
     test('a loading session holds the splash', () {
       final read = _reader(auth: AuthNavigationState.loading);

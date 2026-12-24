@@ -124,11 +124,44 @@ void hermesFileTests() {
       _buildHarnessFromContainer(container, branches: branches),
     );
     await tester.pumpAndSettle();
-    // Attached once the folder's fresh draft is open, as a pick would be.
+    // Picked, and attached, once the folder's fresh draft is open, which
+    // starts without the last chat's model.
+    if (toHermes) {
+      container
+          .read(selectedModelProvider.notifier)
+          .set(hermesSyntheticModel());
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+    }
     (container.read(attachedFilesProvider.notifier) as _Tray).put(file);
     await tester.pump();
     return container;
   }
+
+  testWidgets("a model picked in the folder's picker stays when the default is "
+      'worked out again', (tester) async {
+    final container = await open(
+      tester,
+      _file('tides.txt', 'server-file'),
+      db: AppDatabase(NativeDatabase.memory()),
+      toHermes: false,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('folder-page-model-selector')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    tester
+        .widget<ModelSelectorSheet>(find.byType(ModelSelectorSheet))
+        .onPick!(hermesSyntheticModel());
+    container.invalidate(defaultModelProvider);
+    unawaited(container.read(defaultModelProvider.future));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      container.read(selectedModelProvider)?.id,
+      hermesSyntheticModel().id,
+    );
+  });
 
   for (final (name, toHermes, file, reason) in [
     (

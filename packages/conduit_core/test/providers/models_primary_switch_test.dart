@@ -81,7 +81,17 @@ void main() {
     final catalog = Completer<List<Model>>();
     final container = ProviderContainer(
       overrides: [
+        reviewerModeProvider.overrideWithValue(false),
         preferredBackendProvider.overrideWith(_Preferred.new),
+        isAuthenticatedProvider2.overrideWithValue(false),
+        isAuthLoadingProvider2.overrideWithValue(false),
+        authStatusProvider.overrideWithValue(AuthStatus.unauthenticated),
+        activeServerProvider.overrideWith((ref) async => null),
+        apiServiceProvider.overrideWithValue(null),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        directModelDiscoveryProvider.overrideWith(_Discovery.new),
         libreChatModelCatalogProvider.overrideWith((ref) => catalog.future),
         modelsProvider.overrideWith(_ListedWhileLoading.new),
       ],
@@ -216,10 +226,10 @@ void main() {
     ).isNotNull().deepEquals(libreChatModels.map((model) => model.id));
     check(container.read(selectedModelProvider)).identicalTo(chosen);
     check(container.read(isManualModelSelectionProvider)).isTrue();
-    // A send with no model picked takes one of those kept.
+    // The default, too, is the one shown.
     check(
       (await modelForUnpickedSend(container.read))?.id,
-    ).equals(libreChatModels.first.id);
+    ).equals(chosen.id);
   });
 
   test('a LibreChat catalog refresh keeps the open chat\'s model over the '

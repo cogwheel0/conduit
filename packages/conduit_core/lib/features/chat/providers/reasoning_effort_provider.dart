@@ -332,15 +332,26 @@ String _reasoningEffort(Ref ref) {
   final model = ref.watch(selectedModelProvider);
   final pick =
       ref.watch(configuredReasoningEffortProvider) ?? kAutomaticReasoningEffort;
-  if (model == null || !_isOpenWebUiServerModel(ref.watch, model)) return pick;
-  return reasoningEffortSent(
-    model,
-    chatParams:
-        ref.watch(activeConversationProvider.select((c) => c?.chatParams)) ??
-        ref.watch(pendingOpenWebUiChatSettingsProvider),
-    pick: pick,
-  );
+  return model == null
+      ? pick
+      : reasoningEffortInOpenChat(ref.watch, model, pick: pick);
 }
+
+/// What a turn through [model] is sent in the open chat, or the next new one,
+/// with [pick] the model's own effort ([reasoningEffortSent]).
+String reasoningEffortInOpenChat(
+  ReasoningEffortReader read,
+  Model model, {
+  required String pick,
+}) => _isOpenWebUiServerModel(read, model)
+    ? reasoningEffortSent(
+        model,
+        chatParams:
+            read(activeConversationProvider.select((c) => c?.chatParams)) ??
+            read(pendingOpenWebUiChatSettingsProvider),
+        pick: pick,
+      )
+    : pick;
 
 /// The effort a turn through the Open WebUI [model] is sent in a chat saving
 /// [chatParams], as `ApiService` decides it for the request: every picker shows

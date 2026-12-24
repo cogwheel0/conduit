@@ -4,6 +4,7 @@ import 'package:conduit_core/features/direct_connections/controllers/direct_conn
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
+import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -403,6 +404,8 @@ class _SheetHeader extends StatelessWidget {
             // renders as a flat square over a sheet.
             AdaptiveTooltip(
               message: closeLabel,
+              // The button says it.
+              excludeFromSemantics: true,
               child: SizedBox.square(
                 dimension: TouchTarget.minimum,
                 child: FloatingAppBarButton(
@@ -492,7 +495,9 @@ class _OpenWebUiForm extends ConsumerWidget {
           for (final server in servers) ...[
             ConduitButton(
               key: Key('account-sheet-server-${server.id}'),
-              text: l10n.accountsContinueWith(serverDisplayName(server)),
+              text: l10n.accountsContinueWith(
+                serverDisplayName(server, others: servers),
+              ),
               isFullWidth: true,
               onPressed: () =>
                   carryOn(ServerConnectionHandoff(serverId: server.id)),
@@ -549,20 +554,21 @@ class _CupertinoOpenWebUiForm extends StatelessWidget {
                     assetSize: 17,
                     size: _tileSize,
                   ),
-                  // A server with a name shows it over its address; one
-                  // known only by its address shows that over the kind of
-                  // server, rather than the host twice.
-                  title: serverIsKnownOnlyByAddress(server)
-                      ? _address(server)
-                      : serverDisplayName(server),
-                  subtitle: serverIsKnownOnlyByAddress(server)
+                  // Its name over its address, or over the kind of server
+                  // when the name says all of the address already.
+                  title: serverDisplayName(server, others: saved),
+                  subtitle:
+                      {
+                        _address(server),
+                        serverAddressInFull(server.endpoints.first.url),
+                      }.contains(serverDisplayName(server, others: saved))
                       ? l10n.backendChooserOpenWebUITitle
                       : _address(server),
                   subtitleMaxLines: 1,
                   verticalPadding: Spacing.sm,
                   showChevron: true,
                   semanticLabel: l10n.accountsContinueWith(
-                    serverDisplayName(server),
+                    serverDisplayName(server, others: saved),
                   ),
                   onTap: () =>
                       carryOn(ServerConnectionHandoff(serverId: server.id)),
