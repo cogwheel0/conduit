@@ -207,6 +207,7 @@ void main() {
       var live = ports.first;
       terminals.watch(TerminalWatch(handle: attached.handle, path: '/srv'));
       await live;
+      await server.subscribed(2);
       check(server.socketGates).deepEquals(['open', 'open']);
 
       // The proxy asks for another header now, and the account has it.
@@ -225,12 +226,13 @@ void main() {
         ..invalidate(apiServiceProvider)
         ..read(terminalServiceProvider);
       await live;
+      await server.subscribed(4);
       check(server.socketGates.skip(2)).deepEquals(['renewed', 'renewed']);
       check(await server.eventsClosed.stream.take(2).length).equals(2);
     });
 
-    test('one that could not be opened starts over once the settings are put '
-        'right', () async {
+    /// A watch asked for with a client certificate that can't be read.
+    Future<(TerminalsService, TerminalWatch, Stream<void>)> unopened() async {
       final (events, ports) = watchedPorts();
       final terminals = TerminalsService(container, events: events);
       addTearDown(terminals.dispose);
@@ -252,7 +254,12 @@ void main() {
       container.invalidate(apiServiceProvider);
       check(terminals.watch(watch).live).isFalse();
       check(server.socketGates).isEmpty();
+      return (terminals, watch, ports);
+    }
 
+    test('one that could not be opened starts over once the settings are put '
+        'right', () async {
+      final (terminals, watch, ports) = await unopened();
       final live = ports.first;
       signedIn = api;
       container
@@ -260,7 +267,21 @@ void main() {
         ..read(terminalServiceProvider);
       // The window does not ask again.
       await live;
+      await server.subscribed(2);
       check(terminals.watch(watch).live).isTrue();
+      check(server.socketGates).length.equals(2);
+    });
+
+    test('one asked for in the moment the settings are put right is opened '
+        'once', () async {
+      final (terminals, watch, _) = await unopened();
+      signedIn = api;
+      container.invalidate(apiServiceProvider);
+      check(terminals.watch(watch).live).isTrue();
+      await server.subscribed(2);
+      terminals.dispose();
+      // Both end, and no more than those were there to end.
+      check(await server.eventsClosed.stream.take(2).length).equals(2);
       check(server.socketGates).length.equals(2);
     });
   });
@@ -873,6 +894,12 @@ final class _GatedServer {
   final Completer<void> perModelConfigAsked = Completer<void>();
   Completer<void>? perModelConfigHold;
 
+  /// Done once [count] events sockets have subscribed.
+  Future<void> subscribed(int count) =>
+      (_subscribed[count] ??= Completer<void>()).future;
+  final Map<int, Completer<void>> _subscribed = <int, Completer<void>>{};
+  int _subscriptions = 0;
+
   /// An events socket that ended, kept for a test that asks later.
   final StreamController<void> eventsClosed = StreamController<void>();
 
@@ -925,7 +952,9 @@ final class _GatedServer {
       final ws = await WebSocketTransformer.upgrade(request);
       ws.listen((message) {
         final frame = jsonDecode(message as String) as Map<String, dynamic>;
-        if (frame['type'] == 'subscribe' && frame['ports'] == true) {
+        if (frame['type'] != 'subscribe') return;
+        (_subscribed[++_subscriptions] ??= Completer<void>()).complete();
+        if (frame['ports'] == true) {
           ws.add(
             jsonEncode(<String, dynamic>{
               'type': 'ports:change',

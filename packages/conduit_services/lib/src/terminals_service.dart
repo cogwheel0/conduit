@@ -457,6 +457,8 @@ final class TerminalsService {
       terminalServiceProvider,
       (_, service) => _watchAnew(service),
     );
+    // Settings changed just now start the watches here, not while they start.
+    _container.read(terminalServiceProvider);
     if (h.watchers.isNotEmpty) {
       h.watchers.first.watchPath(path);
       return TerminalWatching(live: h.watchers.any((w) => w.active));

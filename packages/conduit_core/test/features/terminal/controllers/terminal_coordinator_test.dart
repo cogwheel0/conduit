@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_controller_gateways.dart';
 import 'package:conduit_core/features/terminal/controllers/terminal_coordinator.dart';
@@ -27,7 +29,10 @@ void main() {
     final service = _Service();
     when(service.getAvailableServers).thenAnswer((_) async => [box]);
     when(
-      () => service.getFeatures(box, sessionScopeId: any(named: 'sessionScopeId')),
+      () => service.getFeatures(
+        box,
+        sessionScopeId: any(named: 'sessionScopeId'),
+      ),
     ).thenAnswer((_) async => const TerminalServerFeatures(events: true));
     when(
       () => service.getCwd(box, sessionScopeId: any(named: 'sessionScopeId')),
@@ -46,18 +51,22 @@ void main() {
       ),
     ).thenAnswer((_) async => const []);
     when(() => service.authTokenForServer(box)).thenReturn('token of $host');
-    when(
-      () => service.buildEventsWebSocketUri(box),
-    ).thenReturn(Uri.parse('wss://$host/events'));
+    when(() => service.buildEventsWebSocketUri(box))
+        .thenReturn(Uri.parse('wss://$host/events'));
     return service;
   }
 
-  test('live updates go on with the server\'s settings as they are now', () async {
+  late _Service before;
+  late _Service after;
+  late List<(Uri, TerminalService, FakeEventsChannel)> opened;
+
+  /// The terminal open with the settings of [before].
+  ProviderContainer openTerminal() {
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     addTearDown(PreferencesStore.debugReset);
-    final before = service('before.test');
-    final after = service('after.test');
-    final opened = <(Uri, TerminalService, FakeEventsChannel)>[];
+    before = service('before.test');
+    after = service('after.test');
+    opened = [];
     final container = ProviderContainer(
       overrides: [
         terminalServiceProvider.overrideWith((ref) => ref.watch(_current)),
@@ -90,28 +99,68 @@ void main() {
       platformGateway: _Platform(),
     )..start();
     addTearDown(coordinator.dispose);
-    await pumpEventQueue();
-    check(opened.map((o) => o.$1.host)).deepEquals(['before.test', 'before.test']);
+    return container;
+  }
 
-    // The new settings are refused at first: nothing goes on with the old.
-    when(after.getAvailableServers).thenThrow(StateError('refused'));
-    container.read(_current.notifier).set(after);
-    await pumpEventQueue();
-    check(opened).length.equals(2);
-    check(opened.map((o) => o.$3.sinkClosed)).deepEquals([true, true]);
+  test(
+    'live updates go on with the server\'s settings as they are now',
+    () async {
+      final container = openTerminal();
+      await pumpEventQueue();
+      check(opened.map((o) => o.$1.host))
+          .deepEquals(['before.test', 'before.test']);
 
-    when(after.getAvailableServers).thenAnswer((_) async => [box]);
-    container.invalidate(terminalAvailableServersProvider);
-    await pumpEventQueue();
-    check(opened).length.equals(4);
-    for (final (uri, service, channel) in opened.skip(2)) {
-      check(uri.host).equals('after.test');
-      check(service).identicalTo(after);
-      check(channel.sinkClosed).isFalse();
-      check((channel.decodedSent.first! as Map)['token'])
-          .equals('token of after.test');
-    }
-  });
+      // The new settings are refused at first: nothing goes on with the old.
+      when(after.getAvailableServers).thenThrow(StateError('refused'));
+      container.read(_current.notifier).set(after);
+      await pumpEventQueue();
+      check(opened).length.equals(2);
+      check(opened.map((o) => o.$3.sinkClosed)).deepEquals([true, true]);
+
+      when(after.getAvailableServers).thenAnswer((_) async => [box]);
+      container.invalidate(terminalAvailableServersProvider);
+      await pumpEventQueue();
+      check(opened).length.equals(4);
+      for (final (uri, service, channel) in opened.skip(2)) {
+        check(uri.host).equals('after.test');
+        check(service).identicalTo(after);
+        check(channel.sinkClosed).isFalse();
+        check((channel.decodedSent.first! as Map)['token'])
+            .equals('token of after.test');
+      }
+    },
+  );
+
+  for (final (what, listing) in [
+    ('are being listed', () => Completer<List<TerminalServerInfo>>().future),
+    ('can\'t be listed', () => throw StateError('refused')),
+  ]) {
+    test('a terminal still loading as the settings change starts none with the '
+        'old ones while the terminals $what', () async {
+      final container = openTerminal();
+      final ports = Completer<List<TerminalListeningPort>>();
+      when(
+        () => before.getListeningPorts(
+          box,
+          sessionScopeId: any(named: 'sessionScopeId'),
+        ),
+      ).thenAnswer((_) => ports.future);
+      await pumpEventQueue();
+      verify(
+        () => before.getListeningPorts(
+          box,
+          sessionScopeId: any(named: 'sessionScopeId'),
+        ),
+      ).called(1);
+
+      when(after.getAvailableServers).thenAnswer((_) => listing());
+      container.read(_current.notifier).set(after);
+      await pumpEventQueue();
+      ports.complete(const []);
+      await pumpEventQueue();
+      check(opened).isEmpty();
+    });
+  }
 }
 
 final class _Service extends Mock implements TerminalService {}
