@@ -731,6 +731,8 @@ Future<void> _sendMessageInternal(
         assistantMessage: assistantPlaceholder,
         allMessages: optimisticTurnMessages,
         bindOwner: (resolvedOwner) {
+          // Its rows are committed by now, or its chat holds them in memory.
+          sendHandle.accepted = true;
           final nextKey = _directRunKeyForOwner(
             resolvedOwner.scopedConversationId,
             assistantMessageId,
@@ -984,6 +986,7 @@ Future<void> _sendMessageInternal(
           notifier.failLastStreamingAssistant(
             error,
             assistantMessageId: assistantMessageId,
+            persistTurn: sendHandle._storesFailure,
           );
           // Persist the same deterministic snapshot that is projected to the
           // UI. Completing streaming can wake the placeholder database watch,
@@ -1603,7 +1606,9 @@ Future<void> _sendMessageInternal(
           viaTether: answerViaTether(placeholder),
           authSnapshot: submittedOwner?.authSnapshot,
         );
+        sendHandle.accepted = true;
       } on ChatCompletionHeld {
+        sendHandle.accepted = true;
         // Only a saved chat is held, so it has an owner.
         await settleHeldOpenWebUiCompletion(
           ref,

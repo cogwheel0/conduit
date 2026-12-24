@@ -727,6 +727,7 @@ Future<void> _sendLibreChatMessage(
     model: model,
     sendHandle: handle,
   );
+  handle.accepted = true;
   // Spent once the server has the turn. A refused one keeps them, for the
   // draft that is sent again. Read through the registry: the page that sent
   // may be gone.
