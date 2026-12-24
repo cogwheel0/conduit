@@ -27,6 +27,15 @@ Future<List<String>> emptyAnswersAmong(
   List<String> ids,
 ) async {
   final raw = await client.getChatRaw(chatId);
+  if (raw == null) {
+    // A 404, which can be a proxy's, for a moment: asked again beside the
+    // queue, as a refused delete is.
+    throw const SyncTerminalException(
+      statusCode: 404,
+      message: 'chat not found',
+      mayRecover: true,
+    );
+  }
   if (raw case {
     'updated_at': final num updatedAt,
     'chat': {'history': {'messages': final Map<dynamic, dynamic> messages}},

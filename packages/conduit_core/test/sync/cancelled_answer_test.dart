@@ -24,7 +24,9 @@ class _KeepingClient extends FakeSyncApiClient implements ChatOwnershipProbe {
 
   @override
   Future<ChatOwnership> chatOwnership(String chatId) async =>
-      ChatOwnership.owns;
+      nullChatIds.contains(chatId)
+      ? ChatOwnership.notOwner
+      : ChatOwnership.owns;
 
   @override
   Future<Map<String, dynamic>?> updateChat(
@@ -262,6 +264,23 @@ void main() {
 
     check(await db.outboxDao.opBySeq(delete.seq)).isNull();
     check(await shown()).deepEquals([question, ('a1', 'Three herons.')]);
+  });
+
+  test('whose chat the server cannot find for a moment goes once it is '
+      'there again', () async {
+    client.nullChatIds.add('c1');
+    await cancel();
+    await sync();
+    check(_messages(server.getChatById('c1')).keys).contains('a1');
+    // Nothing else of the chat waits for it.
+    check(await db.outboxDao.activeForChat('c1')).isEmpty();
+
+    client.nullChatIds.clear();
+    await sync();
+    await sync();
+    check(_messages(server.getChatById('c1')).keys).deepEquals(['u1']);
+    check(await shown()).deepEquals([question]);
+    check(await db.select(db.outboxOps).get()).isEmpty();
   });
 
   test('on another branch leaves the one on screen, after Stop', () async {
