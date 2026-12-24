@@ -56,6 +56,10 @@ final class _SignedIn extends AuthStateManager {
   Future<AuthState> build() async =>
       const AuthState(status: AuthStatus.authenticated, token: 'token');
 
+  void arrive() => state = const AsyncData(
+    AuthState(status: AuthStatus.authenticated, token: 'token'),
+  );
+
   void leave() =>
       state = const AsyncData(AuthState(status: AuthStatus.unauthenticated));
 }
@@ -232,10 +236,15 @@ void main() {
   testWidgets('signing out leads away from a page of Settings and the one '
       'under it', (tester) async {
     final container = await _pump(tester, const [], signedIn: true);
-    _openPage(directMcpPageId(null));
+    // Not over Accounts, which stays open to somebody signed out.
+    NavigationService.router.goNamed(
+      RouteNames.settingsPage,
+      pathParameters: {'id': directMcpPageId(null)},
+    );
     await tester.pumpAndSettle();
-    check(_open(tester))
-        .deepEquals([nativeAccountsDetailId, directMcpPageId(null)]);
+    _openPage(_pageId());
+    await tester.pumpAndSettle();
+    check(_open(tester)).deepEquals([directMcpPageId(null), _pageId()]);
 
     (container.read(authStateManagerProvider.notifier) as _SignedIn).leave();
     // One frame tells the router; its redirect check follows 50 ms later.
@@ -247,6 +256,32 @@ void main() {
 
     check(NavigationService.router.state.matchedLocation)
         .equals(Routes.authentication);
+    check(_open(tester)).isEmpty();
+  });
+
+  testWidgets('switching to a signed-in account from Sign In leads to the '
+      'chat', (tester) async {
+    final container = await _pump(tester, const [], signedIn: true);
+    final auth = container.read(authStateManagerProvider.notifier) as _SignedIn
+      ..leave();
+    Future<void> frames() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    final router = NavigationService.router..go(Routes.authentication);
+    await frames();
+    check(router.state.matchedLocation).equals(Routes.authentication);
+
+    unawaited(router.push(Routes.accounts));
+    await frames();
+    check(_open(tester)).deepEquals([nativeAccountsDetailId]);
+
+    auth.arrive();
+    await frames();
+    check(router.state.matchedLocation).equals(Routes.chat);
     check(_open(tester)).isEmpty();
   });
 }

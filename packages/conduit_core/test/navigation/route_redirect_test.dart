@@ -383,6 +383,14 @@ void main() {
       check(resolveRouteRedirect(Routes.chat, read))
           .equals(Routes.authentication);
       check(resolveRouteRedirect(Routes.authentication, read)).isNull();
+      // Another saved account may still be signed in, to switch to.
+      for (final location in [
+        Routes.accounts,
+        Routes.serverAddresses,
+        Routes.serverAddressEditor,
+      ]) {
+        check(because: location, resolveRouteRedirect(location, read)).isNull();
+      }
     });
 
     test('a loading session holds the splash', () {
