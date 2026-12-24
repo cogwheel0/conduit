@@ -26,6 +26,7 @@ pub mod element;
 pub mod list;
 pub mod pane;
 pub mod recorder;
+pub mod refused_delete;
 
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_protocol::{NoteOpen, NotePin, NoteRef, NoteSave, NoteSummary, NoticeLevel, methods};
