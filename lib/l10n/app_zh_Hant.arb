@@ -3939,7 +3939,7 @@
   "personalToolSettingsOwnerChanged": "已登入的帳號已變更，因此未儲存任何內容。請重新開啟設定後繼續。",
   "personalToolSettingsInvalid": "伺服器未接受這些值。",
   "noteReadOnlyNotice": "此筆記為唯讀。您可以閱讀，但無法變更。",
-  "chatChangeRefused": "伺服器未接受對「{title}」的變更。變更僅保留在此裝置上。",
+  "chatChangeRefused": "伺服器未接受對「{title}」的變更，因此變更未儲存到伺服器。",
   "chatMoveRefused": "伺服器未移動「{title}」。對話已回到原來的位置。",
   "chatGoneFromServer": "「{title}」已不在伺服器上，因此變更未儲存到伺服器。",
   "chatChangesRefused": "伺服器未接受對多個對話的變更。",

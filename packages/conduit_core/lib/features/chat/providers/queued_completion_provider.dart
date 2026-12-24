@@ -8,6 +8,8 @@ import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_update_edits.dart'
+    show kRefusedRunsAgain;
 import 'package:conduit_core/database/daos/outbox_tailscale_release.dart';
 import 'package:conduit_core/database/daos/outbox_timed_deferral.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
@@ -438,7 +440,9 @@ QueuedCompletionDisplay? queuedCompletionDisplayOf(
       ? (op.lastError ?? blockedBy?.lastError)
       : op.lastError;
   final parentGone = recorded == kStaleParentError;
-  final lastError = parentGone ? null : recorded;
+  final lastError = parentGone || recorded == kRefusedRunsAgain
+      ? null
+      : recorded;
   return QueuedCompletionDisplay(
     assistantMessageId: id,
     phase: phase,
@@ -565,9 +569,11 @@ _queuedCompletionDisplayEntries(
     if (chatId != null &&
         chatDomain &&
         !stuck.containsKey(chatId) &&
-        op.status != OutboxStatus.inFlight &&
+        (op.status != OutboxStatus.inFlight ||
+            op.lastError == kRefusedRunsAgain) &&
         ((op.status == OutboxStatus.failed &&
                 OutboxDao.parkedOpHoldsUpLaterOps(op)) ||
+            op.lastError == kRefusedRunsAgain ||
             _queuedOpIsStuck(op, isOnline: isOnline))) {
       stuck[chatId] = op;
     }

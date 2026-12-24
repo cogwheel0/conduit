@@ -8318,9 +8318,9 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
-  "chatChangeRefused": "Your server didn't accept the change to “{title}”. It's only on this device.",
+  "chatChangeRefused": "Your server didn't accept the change to “{title}”, so it isn't saved there.",
   "@chatChangeRefused": {
-    "description": "Notice when the server refused a message, an edit or a settings change of a chat, which this device keeps. {title} may be cut.",
+    "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
     "placeholders": {
       "title": {"type": "String"}
     }

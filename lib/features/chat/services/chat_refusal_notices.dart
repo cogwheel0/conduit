@@ -14,9 +14,11 @@ import '../../../shared/services/navigation_service.dart';
 /// Says what became of the chats whose change the server refused.
 ///
 /// The first sync after an outage can bring many refusals: those that come
-/// close together are said as one. What nobody would see (the app is in the
-/// background, or has no screen yet) waits, and is dropped once its session
-/// has ended or another account is in charge ([chatRefusalOwnerProvider]).
+/// close together are said as one, which names the chat when it is only one.
+/// Two chats of the same title count as one: the sentence is true of both. What
+/// nobody would see (the app is in the background, or has no screen yet) waits,
+/// and is dropped once its session has ended or another account is in charge
+/// ([chatRefusalOwnerProvider]).
 class ChatRefusalNotices {
   ChatRefusalNotices({
     required UiRequestPort requests,
@@ -69,13 +71,22 @@ class ChatRefusalNotices {
     ];
     _waiting.clear();
     if (said.isEmpty) return;
+    final refusals = {for (final (refusal, _) in said) refusal};
     _requests.notify(
       UiNoticeLevel.warning,
-      said.length == 1
-          ? _sentence(l10n, said.single.$1, said.single.$2)
-          : l10n.chatChangesRefused,
+      {for (final (_, title) in said) title}.length > 1
+          ? l10n.chatChangesRefused
+          : _sentence(l10n, _oneOf(refusals), said.first.$2),
     );
   }
+
+  /// What is true of a chat with all of [refusals].
+  static ChatRefusal _oneOf(Set<ChatRefusal> refusals) =>
+      refusals.contains(ChatRefusal.gone)
+      ? ChatRefusal.gone
+      : refusals.length > 1
+      ? ChatRefusal.changed
+      : refusals.single;
 
   static String _sentence(
     AppLocalizations l10n,

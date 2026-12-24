@@ -3711,7 +3711,7 @@
   "personalToolSettingsOwnerChanged": "로그인한 계정이 변경되어 아무것도 저장되지 않았습니다. 설정을 다시 열어 계속하세요.",
   "personalToolSettingsInvalid": "서버가 이 값을 받아들이지 않았습니다.",
   "noteReadOnlyNotice": "이 노트는 읽기 전용입니다. 읽을 수는 있지만 변경할 수는 없습니다.",
-  "chatChangeRefused": "서버가 “{title}” 채팅의 변경을 받아들이지 않았습니다. 변경 내용은 이 기기에만 있습니다.",
+  "chatChangeRefused": "서버가 “{title}” 채팅의 변경을 받아들이지 않아 변경 내용이 서버에 저장되지 않았습니다.",
   "chatMoveRefused": "서버가 “{title}” 채팅을 이동하지 않았습니다. 채팅이 원래 위치로 돌아갔습니다.",
   "chatGoneFromServer": "“{title}” 채팅이 더 이상 서버에 없어 변경 내용이 서버에 저장되지 않았습니다.",
   "chatChangesRefused": "서버가 여러 채팅의 변경을 받아들이지 않았습니다.",

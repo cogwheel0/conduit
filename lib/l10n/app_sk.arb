@@ -6076,7 +6076,7 @@
   "personalToolSettingsOwnerChanged": "Prihlásený účet sa zmenil, preto sa nič neuložilo. Znova otvorte nastavenia a pokračujte.",
   "personalToolSettingsInvalid": "Server tieto hodnoty neprijal.",
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
-  "chatChangeRefused": "Server neprijal zmenu chatu „{title}“. Je len v tomto zariadení.",
+  "chatChangeRefused": "Server neprijal zmenu chatu „{title}“, preto tam nie je uložená.",
   "chatMoveRefused": "Server nepresunul chat „{title}“. Je opäť tam, kde bol.",
   "chatGoneFromServer": "Chat „{title}“ už na serveri nie je, preto sa tam zmena neuložila.",
   "chatChangesRefused": "Server neprijal zmeny viacerých chatov.",

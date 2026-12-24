@@ -7717,9 +7717,9 @@
   "personalToolSettingsOwnerChanged": "Zalogowane konto zostało zmienione, więc nic nie zapisano. Otwórz ustawienia ponownie, aby kontynuować.",
   "personalToolSettingsInvalid": "Serwer nie zaakceptował tych wartości.",
   "noteReadOnlyNotice": "Ta notatka jest tylko do odczytu. Możesz ją czytać, ale nie możesz jej zmieniać.",
-  "chatChangeRefused": "Serwer nie przyjął zmiany czatu „{title}”. Jest tylko na tym urządzeniu.",
+  "chatChangeRefused": "Serwer nie przyjął zmiany czatu „{title}”, więc nie jest tam zapisana.",
   "@chatChangeRefused": {
-    "description": "Notice when the server refused a message, an edit or a settings change of a chat, which this device keeps. {title} may be cut.",
+    "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
     "placeholders": {
       "title": {"type": "String"}
     }

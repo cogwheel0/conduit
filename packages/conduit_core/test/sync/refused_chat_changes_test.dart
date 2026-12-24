@@ -4,6 +4,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
@@ -299,6 +300,29 @@ void main() {
       check(answers.found!).contains('heron-new');
       check(await queued()).isEmpty();
       check(told).length.equals(1);
+    });
+
+    test('an answer behind it still waits while the next change takes it '
+        'along', () async {
+      await change(title: const Value('Nests'));
+      await drainer.drain();
+      await ask();
+      await change(archived: const Value(true));
+
+      final sent = await db.outboxDao.claimNextRunnable(
+        nowEpochSeconds: clock.now,
+        busyChatIds: {},
+      );
+
+      check(sent!.kind).equals(OutboxKind.updateChat.name);
+      final ops = await db.outboxDao.chatQueueWithCompletions('heron');
+      check(answerStates(ops, isOnline: true)).deepEquals({
+        'heron': {'heron-a': AnswerState.waiting},
+      });
+      check(queuedCompletionDisplaysOf(ops, isOnline: true)['heron-a'])
+          .isNotNull()
+        ..has((shown) => shown.showsFailed, 'showsFailed').isFalse()
+        ..has((shown) => shown.lastError, 'lastError').isNull();
     });
 
     /// Runs [meanwhile] while the server is asked about a refused rename.

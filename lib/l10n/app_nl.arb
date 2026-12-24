@@ -3938,7 +3938,7 @@
   "personalToolSettingsOwnerChanged": "Het ingelogde account is gewijzigd, dus er is niets opgeslagen. Open de instellingen opnieuw om door te gaan.",
   "personalToolSettingsInvalid": "De server heeft deze waarden niet geaccepteerd.",
   "noteReadOnlyNotice": "Deze notitie is alleen-lezen. Je kunt de notitie lezen, maar niet wijzigen.",
-  "chatChangeRefused": "Je server heeft de wijziging van “{title}” niet geaccepteerd. Ze staat alleen op dit apparaat.",
+  "chatChangeRefused": "Je server heeft de wijziging van “{title}” niet geaccepteerd, dus die is daar niet bewaard.",
   "chatMoveRefused": "Je server heeft “{title}” niet verplaatst. De chat staat weer waar hij stond.",
   "chatGoneFromServer": "“{title}” staat niet meer op je server, dus de wijziging is daar niet bewaard.",
   "chatChangesRefused": "Je server heeft wijzigingen van meerdere chats niet geaccepteerd.",

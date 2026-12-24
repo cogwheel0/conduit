@@ -5770,7 +5770,7 @@
   "personalToolSettingsOwnerChanged": "ログイン中のアカウントが変更されたため、何も保存されませんでした。設定を開き直して続行してください。",
   "personalToolSettingsInvalid": "サーバーがこれらの値を受け付けませんでした。",
   "noteReadOnlyNotice": "このノートは読み取り専用です。閲覧のみ可能で、変更はできません。",
-  "chatChangeRefused": "サーバーが「{title}」の変更を受け付けませんでした。変更はこのデバイスにのみあります。",
+  "chatChangeRefused": "サーバーが「{title}」の変更を受け付けなかったため、変更はサーバーに保存されていません。",
   "chatMoveRefused": "サーバーが「{title}」を移動しませんでした。チャットは元の場所に戻りました。",
   "chatGoneFromServer": "「{title}」はサーバーにもうないため、変更はサーバーに保存されませんでした。",
   "chatChangesRefused": "サーバーが複数のチャットの変更を受け付けませんでした。",

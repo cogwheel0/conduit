@@ -70,6 +70,22 @@ void main() {
     expect(requests.said, [en.chatChangesRefused]);
   });
 
+  for (final (refusals, sentence) in [
+    ([ChatRefusal.changed, ChatRefusal.changed], en.chatChangeRefused),
+    ([ChatRefusal.moved, ChatRefusal.changed], en.chatChangeRefused),
+    ([ChatRefusal.changed, ChatRefusal.gone], en.chatGoneFromServer),
+  ]) {
+    testWidgets('one chat with ${refusals.map((r) => r.name).join(' and ')} '
+        'is named, once', (tester) async {
+      await start(tester);
+      for (final refusal in refusals) {
+        notices.add(refusal, 'Herons');
+      }
+      await tester.pump(quiet);
+      expect(requests.said, [sentence('Herons')]);
+    });
+  }
+
   testWidgets('one found in the background is said once the app is back', (
     tester,
   ) async {
