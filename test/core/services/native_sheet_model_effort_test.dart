@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart' show InMemoryKeyValueStore;
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_effort_row.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -15,9 +16,10 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart'
-    show serverModelReasoningEffortProvider;
+    show serverModelReasoningEffortProvider, setReasoningEffortForModel;
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -367,5 +369,116 @@ void main() {
     dismissed.complete(<Object?>[null]);
     await tester.pump();
     await opened;
+  });
+
+  group('in a chat with an effort of its own', () {
+    const model = Model(id: 'gpt-5', name: 'GPT-5');
+
+    /// The model's own pick is High; the chat sends Low, and can't change it.
+    Future<ProviderContainer> chat() async {
+      final api = _UnsavableApi();
+      addTearDown(api.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          authTokenProvider3.overrideWithValue(null),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          personalizationSettingsProvider.overrideWith(_NoPersonalization.new),
+          appLocaleProvider.overrideWithValue(null),
+          appSettingsProvider.overrideWithValue(const AppSettings()),
+          openWebUiAccountAvailableProvider.overrideWithValue(true),
+          appDatabaseProvider.overrideWith((ref) => throw StateError('unused')),
+          openWebUiChatSettingsAccessProvider.overrideWith(
+            (ref) async => OpenWebUiChatSettingsAccess.denied,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await setReasoningEffortForModel(container.read, model, 'high');
+      final now = DateTime.utc(2026, 12, 24);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: 'chat-kiln',
+              title: 'Kiln notes',
+              createdAt: now,
+              updatedAt: now,
+              chatParams: const {'reasoning_effort': 'low'},
+            ),
+          );
+      return container;
+    }
+
+    test('a refused pick puts back what goes out', () async {
+      final container = await chat();
+      final shown = <String>[];
+      final row = container.read(
+        Provider(
+          (ref) => NativeSheetEffortRow(ref, 'sheet', ({
+            required presentationId,
+            required value,
+            required options,
+            required allowsCustom,
+            onReasoningEffortChanged,
+          }) async {
+            check(onReasoningEffortChanged).isNotNull();
+            shown.add(value);
+          }),
+        ),
+      );
+      check(row.shown(model, pick: 'max')).equals('low');
+
+      await check(row.pick(model, 'medium'))
+          .throws<OpenWebUiChatSettingsException>();
+      check(shown).deepEquals(['low']);
+    });
+
+    testWidgets('the sheet opens with what goes out', (tester) async {
+      final container = await chat();
+      container.listen(serverModelReasoningEffortProvider(model), (_, _) {});
+      await container.read(serverModelReasoningEffortProvider(model).future);
+      late BuildContext context;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (value) {
+                context = value;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      final shown = <String>[];
+      messenger.setMockDecodedMessageHandler<Object?>(presentChannel, (
+        message,
+      ) async {
+        final request =
+            (message! as List<Object?>).single!
+                as PlatformNativeSheetModelSelectorRequest;
+        shown.add(request.reasoningEffortValue);
+        return <Object?>[null];
+      });
+      final opened = container
+          .read(nativeSheetHydrationServiceProvider)
+          .presentModelSelector(
+            context,
+            title: 'Models',
+            models: [model],
+            selectedModelId: model.id,
+          );
+      for (var i = 0; i < 10 && shown.isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      }
+      check(shown).deepEquals(['low']);
+      await opened;
+    });
   });
 }

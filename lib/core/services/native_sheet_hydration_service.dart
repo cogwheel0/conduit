@@ -20,11 +20,9 @@ import '../../features/chat/services/voice_input_service.dart'
 import 'package:conduit_core/features/chat/models/model_selector_layout.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
-        captureOpenWebUiReasoningPickTarget,
         chatDataControlsEntryVisibleProvider,
         modelControlChoicesProvider,
-        modelControlStates,
-        selectReasoningEffortForModel;
+        modelControlStates;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -86,6 +84,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import '../utils/native_sheet_utils.dart';
 import 'native_sheet_avatar_bytes_hydrator.dart';
 import 'native_sheet_bridge.dart';
+import 'native_sheet_effort_row.dart';
 import '../../features/release_notes/data/release_links.dart';
 import '../../features/release_notes/data/release_notes_repository.dart';
 import '../../features/release_notes/release_notes_presenter.dart'
@@ -731,9 +730,11 @@ class NativeSheetHydrationService {
       final activeHydrationGeneration = _modelSelectorHydration.begin();
       hydrationGeneration = activeHydrationGeneration;
       final presentationId = const Uuid().v4();
-      // The chat and account a pick made in this sheet is for, fixed as the
-      // sheet opens: the native sheet outlives a chat or account switch.
-      final reasoningPickTarget = captureOpenWebUiReasoningPickTarget(_ref);
+      final effortRow = NativeSheetEffortRow(
+        _ref,
+        presentationId,
+        bridge.updateModelSelectorReasoningEffort,
+      );
       final result = bridge.presentModelSelector(
         presentationId: presentationId,
         title: title,
@@ -750,7 +751,7 @@ class NativeSheetHydrationService {
         reasoningEffortTitle: l10n?.reasoningEffort ?? 'Effort',
         reasoningEffortValue: effortModel == null || !effortHydrated
             ? kAutomaticReasoningEffort
-            : reasoningEffortForModel(_ref.read, effortModel),
+            : effortRow.shown(effortModel),
         reasoningEffortOptions: effortOptions,
         reasoningEffortLabels: <String, String>{
           kAutomaticReasoningEffort:
@@ -804,12 +805,7 @@ class NativeSheetHydrationService {
             : null,
         onReasoningEffortChanged: effortModel == null || !effortPolicy.visible
             ? null
-            : (value) => selectReasoningEffortForModel(
-                _ref,
-                effortModel,
-                value,
-                target: reasoningPickTarget,
-              ),
+            : (value) => effortRow.pick(effortModel, value),
         models: nativePresentationOptions,
         rethrowErrors: rethrowErrors,
       );
@@ -842,16 +838,14 @@ class NativeSheetHydrationService {
                 );
                 await bridge.updateModelSelectorReasoningEffort(
                   presentationId: presentationId,
-                  value: hydrated.value,
+                  value: effortRow.shown(
+                    lateEffortModel,
+                    pick: hydrated.value,
+                  ),
                   options: hydrated.policy.options,
                   allowsCustom: hydrated.policy.allowsCustom,
                   onReasoningEffortChanged: hydrated.policy.visible
-                      ? (value) => selectReasoningEffortForModel(
-                          _ref,
-                          lateEffortModel,
-                          value,
-                          target: reasoningPickTarget,
-                        )
+                      ? (value) => effortRow.pick(lateEffortModel, value)
                       : null,
                 );
               })
