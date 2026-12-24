@@ -159,6 +159,10 @@ void main() {
         normalizeTerminalPath(r'C:\Users\ava\workspace'),
         'C:/Users/ava/workspace',
       );
+      // No folder on a machine that is no Windows: a part of the name.
+      expect(normalizeTerminalPath(r'/srv//pier\log'), r'/srv/pier\log');
+      expect(joinTerminalPath('/srv', r'pier\log'), r'/srv/pier\log');
+      expect(joinTerminalPath('C:/srv', r'pier\log'), 'C:/srv/pier/log');
       expect(ensureTerminalDirectoryPath('/tmp/data'), '/tmp/data/');
       expect(joinTerminalPath('/tmp/data', 'notes.md'), '/tmp/data/notes.md');
       expect(parentTerminalPath('/tmp/data/project/'), '/tmp/data/');
