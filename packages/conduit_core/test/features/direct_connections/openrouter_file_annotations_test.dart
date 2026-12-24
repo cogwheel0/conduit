@@ -232,6 +232,104 @@ void main() {
     );
   });
 
+  // Its reading is gone, after a sign-out for one: every later question of the
+  // chat was refused.
+  group('an older PDF nothing is left of', () {
+    const oldId = '${kDirectOpenRouterPdfAttachmentPrefix}old';
+    const newId = '${kDirectOpenRouterPdfAttachmentPrefix}new';
+    ChatMessage question(String id, String text, [String? pdf]) => ChatMessage(
+      id: id,
+      role: 'user',
+      content: text,
+      timestamp: DateTime.utc(2026),
+      attachmentIds: pdf == null ? null : [pdf],
+      files: pdf == null
+          ? null
+          : [
+              <String, dynamic>{
+                'type': 'file',
+                'source': 'direct_openrouter_pdf',
+                'url': pdf,
+                'name': 'brief.pdf',
+              },
+            ],
+    );
+    final answer = ChatMessage(
+      id: 'assistant',
+      role: 'assistant',
+      content: 'Summary',
+      timestamp: DateTime.utc(2026),
+    );
+    String textOf(DirectChatMessage message) =>
+        message.parts.whereType<DirectTextPart>().single.text;
+
+    test('is left out of a later question, and the model is told', () async {
+      final messages = await buildDirectChatMessages(
+        directDocumentVerificationKey: key,
+        openRouterProfile: profile,
+        messages: [
+          question('user', 'Read it', oldId),
+          answer,
+          question('later', 'And the costs?'),
+        ],
+      );
+
+      expect(
+        textOf(messages.first),
+        'Read it\n\n$kDirectOmittedAttachmentsReplayText',
+      );
+      expect(messages.first.parts, hasLength(1));
+      expect(textOf(messages.last), 'And the costs?');
+    });
+
+    test('attached again, goes as the new copy alone', () async {
+      const pdf = DirectFilePart(
+        filename: 'brief.pdf',
+        dataUrl: 'data:application/pdf;base64,JVBERi0xLjQ=',
+      );
+      final messages = await buildDirectChatMessages(
+        directDocumentVerificationKey: key,
+        openRouterProfile: profile,
+        messages: [
+          question('user', 'Read it', oldId),
+          answer,
+          question('later', 'And the costs?', newId),
+        ],
+        ephemeralFilePartsByAttachmentId: const {newId: pdf},
+      );
+
+      expect(messages.first.parts.whereType<DirectFilePart>(), isEmpty);
+      expect(textOf(messages.first), endsWith(kDirectOmittedAttachmentsReplayText));
+      expect(messages.last.parts.whereType<DirectFilePart>(), [same(pdf)]);
+      expect(textOf(messages.last), 'And the costs?');
+    });
+
+    // As Regenerate asks it, too: the PDF is what the question is about.
+    test('is refused for its own question', () async {
+      await expectLater(
+        buildDirectChatMessages(
+          directDocumentVerificationKey: key,
+          openRouterProfile: profile,
+          messages: [
+            question('earlier', 'Hello'),
+            answer,
+            question('user', 'Read it', oldId),
+          ],
+        ),
+        throwsA(
+          isA<DirectFileRefusedException>().having(
+            (error) => error.refusal,
+            'refusal',
+            const FileRefusal(
+              FileRefusalReason.fileUnreadable,
+              name: 'brief.pdf',
+            ),
+          ),
+        ),
+      );
+    });
+  });
+
   test('archived annotations cannot authorize unavailable PDF bytes', () async {
     const attachmentId =
         '${kDirectOpenRouterPdfAttachmentPrefix}archived-attachment';

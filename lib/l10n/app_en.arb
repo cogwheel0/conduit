@@ -13186,6 +13186,10 @@
   "@chatBackendModelUnavailable": {
     "description": "Shown when a message, a regenerate or an edit is not sent because its Direct or Apple model is no longer offered (its connection was removed or turned off); the draft stays."
   },
+  "chatStaysOnDeviceNeedsDirectModel": "This chat stays on your device. Choose a model of a direct connection.",
+  "@chatStaysOnDeviceNeedsDirectModel": {
+    "description": "Shown on a file that is not uploaded: its chat with a model of a direct connection is kept only on this device, and a server's model, or none, is chosen."
+  },
   "chatBackendHermesTurnedOff": "Hermes Agent is turned off. Turn it on in Settings → Hermes Agent, then try again.",
   "@chatBackendHermesTurnedOff": {
     "description": "Shown when a message, a regenerate or an edit to a Hermes chat is not sent because Hermes Agent is switched off while a connection is saved; the draft stays."

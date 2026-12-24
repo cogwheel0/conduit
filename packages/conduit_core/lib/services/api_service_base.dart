@@ -226,10 +226,11 @@ abstract class _ApiServiceBase {
     _dio.interceptors.add(
       InterceptorsWrapper(
         // Where no request can pass it by: a message's stored error may name
-        // the user's own connections, which no server is told. Not in an
-        // interceptor of its own, which would hold every request back a step.
+        // the user's own connections, which no server is told, and its files
+        // may hold text read here for a model that is not the server's. Not in
+        // an interceptor of its own, which would hold every request back a step.
         onRequest: (options, handler) {
-          options.data = withoutAnswerFailures(options.data);
+          options.data = withoutDeviceText(withoutAnswerFailures(options.data));
           handler.next(options);
         },
         onResponse: (response, handler) {
@@ -1755,11 +1756,7 @@ abstract class _ApiServiceBase {
 
     void addRequestFiles(Iterable<Map<String, dynamic>> requestFiles) {
       for (final file in requestFiles) {
-        // Text a Direct model read on this device, which the server does not
-        // read. It stays in `user_message`: Open WebUI 0.9 stores that over
-        // the saved question, and the text would be gone from both.
-        final normalizedFile = Map<String, dynamic>.from(file)
-          ..remove(kDirectDocumentTextKey);
+        final normalizedFile = Map<String, dynamic>.from(file);
         // Generated videos are tool output like generated images, which
         // were all typed `image` until videos got their own type. Uploaded
         // videos are typed `file` and are still sent.

@@ -1,8 +1,12 @@
 // Saving a temporary chat to Open WebUI: the local-only transcript becomes a
 // server conversation and the chat leaves temporary mode. The chat page
 // calls it; the rules are tested here without Flutter.
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_storage.dart'
+    show directMessageRow;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
@@ -68,6 +72,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
   if (source == null || api == null) return TemporaryChatSaveOutcome.skipped;
   final sourceId = conversationScopedId(source);
   final authEpoch = ref.read(openWebUiAuthSessionEpochProvider);
+  final AppDatabase? database = ref.read(appDatabaseProvider);
 
   bool owns() {
     if (!(isCurrentOwner?.call() ?? true)) return false;
@@ -97,6 +102,7 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
       folderId: folder.id,
       chatParams: source.chatParams.isEmpty ? null : source.chatParams,
     );
+    await _keepDocumentText(database, created, messages);
     if (!owns()) return TemporaryChatSaveOutcome.skipped;
 
     // The created chat carries what it was created with, which is what the
@@ -131,5 +137,44 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     return owns()
         ? TemporaryChatSaveOutcome.failed
         : TemporaryChatSaveOutcome.skipped;
+  }
+}
+
+/// The text of the documents a Direct model read in [messages] did not go to
+/// the server with [created]: it is kept in [database], for later questions.
+Future<void> _keepDocumentText(
+  AppDatabase? database,
+  Conversation created,
+  List<ChatMessage> messages,
+) async {
+  final rows = [
+    for (final (index, message) in messages.indexed)
+      if (message.files?.any((file) => file['source'] == 'direct_local') ??
+          false)
+        directMessageRow(
+          chatId: created.id,
+          message: message,
+          parentId: index == 0 ? null : messages[index - 1].id,
+          childrenIds: const [],
+          orderIndex: index,
+        ),
+  ];
+  if (database == null || rows.isEmpty) return;
+  try {
+    await database.chatsDao.upsertEnvelopeStub(
+      id: created.id,
+      title: created.title,
+      createdAt: created.createdAt.millisecondsSinceEpoch ~/ 1000,
+      updatedAt: created.updatedAt.millisecondsSinceEpoch ~/ 1000,
+    );
+    await database.messagesDao.keepDeviceText(created.id, rows);
+  } catch (error, stackTrace) {
+    // The chat is saved; only a later Direct question misses the document.
+    DebugLogger.error(
+      'temporary-chat-document-text-not-kept',
+      scope: 'chat/save',
+      error: error,
+      stackTrace: stackTrace,
+    );
   }
 }

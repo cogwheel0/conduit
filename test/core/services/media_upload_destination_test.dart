@@ -5,7 +5,12 @@ import 'package:conduit/core/services/media_upload_controller.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/librechat/models/librechat_model.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/services/media_upload.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/attachment_upload_queue.dart';
 import 'package:drift/native.dart';
@@ -37,11 +42,39 @@ final class _IdleDirectDiscovery extends DirectModelDiscoveryController {
       DirectModelDiscoveryState();
 }
 
+final class _Active extends ActiveConversationNotifier {
+  _Active(this.chat);
+
+  final Conversation? chat;
+
+  @override
+  Conversation? build() => chat;
+}
+
+Conversation _chat(ChatStorageKind kind) => withChatStorageProvenance(
+  Conversation(
+    id: 'chat-1',
+    title: 'Tides',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+  ),
+  kind,
+);
+
 /// A file goes where the model it was attached for has it.
 void main() {
   late DirectModelRegistry registry;
   late Model onDevice;
   late Model served;
+  final libreChat = libreChatCatalog(
+    startupConfig: const {},
+    endpoints: const {
+      'Gem': {'order': 1, 'type': 'custom'},
+    },
+    models: const {
+      'Gem': ['mica'],
+    },
+  ).single;
   const plain = Model(id: 'server-model', name: 'Server model');
 
   setUp(() {
@@ -57,7 +90,7 @@ void main() {
   late Completer<void> letEncode;
   late AttachmentUploadQueue queue;
 
-  Future<ProviderContainer> start(Model model) async {
+  Future<ProviderContainer> start(Model? model, {Conversation? chat}) async {
     database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     directory = await Directory.systemTemp.createTemp('conduit_destination_');
@@ -81,6 +114,9 @@ void main() {
         directModelDiscoveryProvider.overrideWith(_IdleDirectDiscovery.new),
         attachmentUploadQueueProvider.overrideWithValue(queue),
         attachedFilesProvider.overrideWith(AttachedFilesNotifier.new),
+        activeConversationProvider.overrideWith(() => _Active(chat)),
+        appDatabaseProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
         directImageDataUrlEncoderProvider.overrideWithValue((_) async {
           if (!encoding.isCompleted) encoding.complete();
           await letEncode.future;
@@ -89,7 +125,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    container.read(selectedModelProvider.notifier).set(model);
+    if (model != null) container.read(selectedModelProvider.notifier).set(model);
     return container;
   }
 
@@ -148,6 +184,41 @@ void main() {
       'chart.png': 'server-chart.png',
     });
   });
+
+  test("a file in the server's own chat is uploaded", () async {
+    final container = await start(
+      plain,
+      chat: _chat(ChatStorageKind.openWebUi),
+    );
+    await attach(container, 'tides.txt');
+
+    expect(ids(container)['tides.txt'], 'server-tides.txt');
+  });
+
+  // The send refuses these chats' messages, after their files went up.
+  for (final (name, kind, model) in <(String, ChatStorageKind, Model? Function())>[
+    ("kept on this device, for a server's model", ChatStorageKind.directLocal, () => plain),
+    ("kept on this device, for a Direct model of the server's", ChatStorageKind.directLocal, () => served),
+    ('kept on this device, with no model', ChatStorageKind.directLocal, () => null),
+    ("of LibreChat, for an Open WebUI server's model", ChatStorageKind.libreChat, () => plain),
+    ('of LibreChat, for a model of this device', ChatStorageKind.libreChat, () => onDevice),
+    ('of Open WebUI, for a LibreChat model', ChatStorageKind.openWebUi, () => libreChat),
+  ]) {
+    test('a file in a chat $name is not uploaded', () async {
+      final container = await start(model(), chat: _chat(kind));
+
+      await expectLater(
+        attach(container, 'tides.txt'),
+        throwsA(isA<AttachmentRouteRefusedException>()),
+      );
+
+      expect(uploaded, isEmpty);
+      expect(
+        container.read(attachedFilesProvider).single.status,
+        FileUploadStatus.failed,
+      );
+    });
+  }
 
   // Without its receipt the share counted as done, and an app that ended
   // before the upload was written lost the file.
