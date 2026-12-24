@@ -7,7 +7,10 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:test/test.dart';
 
 void main() {
-  TerminalService serviceWith(Map<String, String> headers) {
+  TerminalService serviceWith(
+    Map<String, String> headers, {
+    bool Function()? signingOut,
+  }) {
     final api = ApiService(
       serverConfig: ServerConfig(
         id: 's',
@@ -16,6 +19,7 @@ void main() {
         customHeaders: headers,
       ),
       workerManager: WorkerManager(),
+      shouldSuppressCookieCustomHeader: signingOut,
     );
     addTearDown(api.dispose);
     return TerminalService(api);
@@ -36,7 +40,8 @@ void main() {
     final service = serviceWith({
       'cookie':
           'CF_Authorization=cf; token=jwt; oauth_session_id=o; '
-          'oauth_id_token=i; owui-session=s; mfa_challenge=m',
+          'oauth_id_token=i; owui-session=s; oui-session=u; '
+          'mfa_challenge=m; refresh_token=r; device_cookie=d',
       'Cookie': '_oauth2_proxy=p',
       'X-Other': 'kept out',
     });
@@ -46,6 +51,23 @@ void main() {
       'CF_Authorization': 'cf',
       '_oauth2_proxy': 'p',
     });
+    check(service.systemSocketHeaders).deepEquals({
+      'X-Other': 'kept out',
+      'cookie': 'CF_Authorization=cf; _oauth2_proxy=p',
+    });
+  });
+
+  test('while a sign-out has not finished, no cookie is given', () {
+    var signingOut = false;
+    final service = serviceWith(
+      {'Cookie': 'CF_Authorization=cf', 'X-Other': 'other'},
+      signingOut: () => signingOut,
+    );
+    check(service.proxyCookiesForServer(system)).isNotEmpty();
+
+    signingOut = true;
+    check(service.proxyCookiesForServer(system)).isEmpty();
+    check(service.systemSocketHeaders).deepEquals({'X-Other': 'other'});
   });
 
   test('a direct terminal gets none', () {

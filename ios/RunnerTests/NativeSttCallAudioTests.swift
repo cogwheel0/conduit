@@ -1,0 +1,62 @@
+import XCTest
+
+@testable import Runner
+
+/// When a call's recognizer may open the microphone (#1725).
+final class NativeSttCallAudioTests: XCTestCase {
+  func testRecognizerOpensTheMicrophoneOnlyOnceCallKitHasActivatedAudio() async throws {
+    let owner = NativeResponseWaitCaptureOwner(lifecycle: NativeSttLifecycleState())
+    let recognizer = TestRecognizerSession()
+    let start = Task {
+      try await recognizer.start { ready in
+        await owner.waitForCallKitAudio(ready, timeoutNanoseconds: 5_000_000_000)
+      }
+    }
+    await recognizer.prepared.wait()
+
+    let startedEarly = await recognizer.captureStarted.wait(timeoutNanoseconds: 100_000_000)
+    XCTAssertFalse(startedEarly)
+
+    owner.callKitDidActivate()
+    try await start.value
+    XCTAssertTrue(recognizer.captureStarted.isCompleted)
+  }
+
+  func testRecognizerDoesNotWaitWhileTheCallsAudioIsActive() async throws {
+    let owner = NativeResponseWaitCaptureOwner(lifecycle: NativeSttLifecycleState())
+    owner.callKitDidActivate()
+    let recognizer = TestRecognizerSession()
+    let start = Task {
+      try await recognizer.start { ready in
+        await owner.waitForCallKitAudio(ready, timeoutNanoseconds: 60_000_000_000)
+      }
+    }
+
+    let started = await recognizer.captureStarted.wait(timeoutNanoseconds: 5_000_000_000)
+    XCTAssertTrue(started)
+    recognizer.callAudioReady.complete()
+    try await start.value
+  }
+
+  func testRecognizerStartsAnywayWhenCallKitNeverActivatesAudio() async throws {
+    let owner = NativeResponseWaitCaptureOwner(lifecycle: NativeSttLifecycleState())
+    let recognizer = TestRecognizerSession()
+
+    try await recognizer.start { ready in
+      await owner.waitForCallKitAudio(ready, timeoutNanoseconds: 20_000_000)
+    }
+
+    XCTAssertTrue(recognizer.captureStarted.isCompleted)
+  }
+}
+
+private final class TestRecognizerSession: NativeSttRecognizerSession {
+  let startupCompletion = NativeSttShutdownCompletion()
+  let callAudioReady = NativeSttShutdownCompletion()
+  let prepared = NativeSttShutdownCompletion()
+  let captureStarted = NativeSttShutdownCompletion()
+
+  func prepare() async throws { prepared.complete() }
+  func startCapture(_ preparation: Void) async throws { captureStarted.complete() }
+  func stop() async { callAudioReady.complete() }
+}
