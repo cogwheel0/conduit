@@ -332,7 +332,8 @@ final class OpenWebUiUserSettingsCache {
   /// same time the turn asks once more, when the save is through; it has 10
   /// seconds then if the save took its copy. What a later read brought meanwhile
   /// serves every turn at once. With [stored], the message was stored on a read
-  /// and goes by the copy when there is one. [brief] (a message being stored)
+  /// and goes by the copy of the last minute; once it has waited longer,
+  /// something may have been switched off elsewhere. [brief] (a message being stored)
   /// waits 3 seconds without a copy too, on a read no older.
   ///
   /// With [own], the turn joins no read and takes nothing another one brought,
@@ -359,7 +360,9 @@ final class OpenWebUiUserSettingsCache {
       final copy? => (settings: copy.settings, own: false),
       _ => null,
     };
-    if (stored && !own && copy() != null) return kept();
+    if (stored && !own && !needed && _copyFor(ownerKey, _fresh) != null) {
+      return kept();
+    }
     var joinedAt = Duration.zero;
     Duration left() =>
         (brief || copy() != null ? _slow : _late) - joinedAt - asked.elapsed;
@@ -431,6 +434,7 @@ final class OpenWebUiUserSettingsCache {
     return kept();
   }
 
+  static const Duration _fresh = Duration(minutes: 1);
   static const Duration _slow = Duration(seconds: 3);
   static const Duration _late = Duration(seconds: 10);
 }
