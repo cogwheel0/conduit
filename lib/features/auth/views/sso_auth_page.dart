@@ -29,7 +29,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 
 import '../../../shared/widgets/connection_components.dart';
-import '../utils/sign_in_attempts.dart';
+import '../utils/sign_in_windows.dart';
 import '../utils/sign_in_failure_messages.dart';
 import '../utils/web_view_load_failure.dart';
 
@@ -53,15 +53,12 @@ bool isExpectedSsoRefreshLoadStart({
       webViewUrlHasExactServerOrigin(startedUrl, expectedUrl);
 }
 
-/// Runs the retry path appropriate for the current WebView lifecycle.
-///
-/// Cleanup failures happen before a controller is created, so retry must run
-/// full initialization again. Existing WebViews retain the cheaper reload
-/// path and clear their current sign-in cookies first.
+/// Reloads a window that is open, once its session is cleared, and holds token
+/// capture off until the new page loads. One that ended starts over instead
+/// ([SignInWindow.startOver]).
 @visibleForTesting
 Future<void> refreshSsoAuthWebView<Controller>({
-  required Controller? controller,
-  required Future<void> Function() initialize,
+  required Controller controller,
   required Future<void> Function(
     Controller controller,
     void Function() releaseSessionReset,
@@ -81,11 +78,6 @@ Future<void> refreshSsoAuthWebView<Controller>({
   }
 
   try {
-    if (controller == null) {
-      await initialize();
-      releaseSessionReset();
-      return;
-    }
     await reload(controller, releaseSessionReset);
   } catch (_) {
     releaseSessionReset();
@@ -122,23 +114,37 @@ int? nextSsoAuthRefreshGeneration({
 /// to authenticate via configured OAuth providers (Google, Microsoft, GitHub,
 /// OIDC, etc.). After successful authentication, the JWT token is captured
 /// from cookies or localStorage and used to authenticate in Conduit.
-class SsoAuthPage extends ConsumerStatefulWidget {
+class SsoAuthPage extends StatelessWidget {
   final ServerConfig? serverConfig;
 
   const SsoAuthPage({super.key, this.serverConfig});
 
   @override
-  ConsumerState<SsoAuthPage> createState() => _SsoAuthPageState();
+  Widget build(BuildContext context) => SignInWindows(
+    builder: (window) => _SsoWindow(window: window, serverConfig: serverConfig),
+  );
 }
 
-class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
+class _SsoWindow extends ConsumerStatefulWidget {
+  const _SsoWindow({required this.window, required this.serverConfig});
+
+  final SignInWindow window;
+  final ServerConfig? serverConfig;
+
+  @override
+  ConsumerState<_SsoWindow> createState() => _SsoWindowState();
+}
+
+class _SsoWindowState extends ConsumerState<_SsoWindow>
+    with SignInWindowState<_SsoWindow> {
+  @override
+  SignInWindow get window => widget.window;
+
   InAppWebViewController? _controller;
   bool _tokenCaptured = false;
 
-  // The page prepares a window, shows it, or has failed. Only [_prepare],
-  // [_show] and [_fail] go from one to another: nothing else sets these.
+  /// Whether the web view is shown: made ready until then.
   bool _showing = false;
-  String? _error;
 
   /// Whether the window shown is loading, or its token in use.
   bool _isLoading = true;
@@ -153,14 +159,10 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   VoidCallback? _releasePendingSessionReset;
   TailscaleWebViewGate? _gate;
 
-  /// The session was cleared for this sign-in: a Retry after only the
-  /// Tailscale rule was not in force clears it no more.
-  bool _sessionCleared = false;
-  final _attempts = SignInAttempts();
-
   @override
   void initState() {
     super.initState();
+    if (window.stopped != null) return;
     // A sign-in window still closing wipes nothing of this page's.
     WebViewCookieHelper.claimSignInStore();
     // Defer initialization to after first frame to ensure context is ready
@@ -171,56 +173,42 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
   @override
   void dispose() {
-    _attempts.leave();
-    // Increment attempt ID to cancel any in-flight token capture operations
-    _captureAttemptId++;
-    _cancelPendingSessionReset();
     _gate?.dispose();
-    // Clear controller reference (WebViewController doesn't have a dispose method,
-    // but setting to null ensures callbacks check mounted state)
-    _controller = null;
     super.dispose();
   }
 
   Future<void> _initializeWebView() async {
     // Check platform support first - auth WebViews are mobile-only here.
     if (!isWebViewSupported) {
-      if (!mounted) return;
-      return _fail(AppLocalizations.of(context)!.ssoPlatformNotSupported);
+      return stop((l10n) => l10n.ssoPlatformNotSupported);
     }
-    _prepare();
 
-    final isCurrent = _attempts.begin();
     final ServerConfig? account;
     try {
       // As long as every other sign-in waits for the two together.
-      account = await _readAccount(isCurrent)
+      account = await _readAccount()
           .timeout(const Duration(seconds: 15));
     } catch (_) {
-      if (!mounted || !isCurrent()) return;
-      // What still waits for storage clears nothing for this start any more.
-      _attempts.callOff();
+      if (!mounted) return;
       DebugLogger.warning('sso-account-not-ready', scope: 'auth/sso');
-      final l10n = AppLocalizations.of(context)!;
       final auth = ref.read(authStateManagerProvider.notifier);
       // A failed read is kept: Retry reads the saved accounts again.
       ref
         ..invalidate(serverConfigsProvider)
         ..invalidate(activeServerProvider);
-      return _fail(
-        auth.signOutUnfinished
+      return stop(
+        (l10n) => auth.signOutUnfinished
             ? l10n.earlierSignInNotCleared
             : l10n.ssoAuthFailed,
       );
     }
-    if (!mounted || !isCurrent()) return;
+    if (!mounted) return;
 
     if (account == null) {
-      return _fail(AppLocalizations.of(context)!.serverAddressUnavailable);
+      return stop((l10n) => l10n.serverAddressUnavailable);
     }
 
     _account = account;
-    _gate?.dispose();
     final gate = _gate = TailscaleWebViewGate(
       account.url,
       account.tailscaleRouting,
@@ -234,66 +222,45 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     // A logout purge asked for while an earlier try waited is waited for too.
     final webViewDataReady =
         await WebViewCookieHelper.ensurePendingLogoutDataCleared(
-          wanted: isCurrent,
+          wanted: () => mounted,
         );
-    if (!mounted || !isCurrent()) return;
+    if (!mounted) return;
     if (!webViewDataReady) {
-      return _fail(AppLocalizations.of(context)!.earlierSignInNotCleared);
+      return stop((l10n) => l10n.earlierSignInNotCleared);
     }
 
     // Clear cookies before loading to ensure a fresh identity boundary. A real
     // platform failure blocks this WebView; an already-empty store verifies as
     // success in WebViewCookieHelper.
-    final cookiesCleared =
-        _sessionCleared ||
-        await prepareFreshSsoWebViewSession(wanted: isCurrent);
-    if (!mounted || !isCurrent()) return;
-    _sessionCleared = cookiesCleared;
+    final cookiesCleared = await prepareFreshSsoWebViewSession(
+      wanted: () => mounted,
+    );
+    if (!mounted) return;
     // A page the Tailscale rule must cover never loads without it.
     final ready = cookiesCleared && await gate.ready();
 
-    if (!mounted || !isCurrent()) return;
+    if (!mounted) return;
     if (!ready) {
-      return _fail(AppLocalizations.of(context)!.ssoAuthFailed);
+      return stop((l10n) => l10n.ssoAuthFailed);
     }
 
-    _sessionCleared = false;
-    _show();
+    setState(() => _showing = true);
   }
-
-  void _prepare() => setState(() {
-    _showing = false;
-    _error = null;
-    _controller = null;
-    _tokenCaptured = false;
-  });
-
-  void _show() => setState(() {
-    _showing = true;
-    _error = null;
-    _isLoading = true;
-  });
-
-  void _fail(String? why) => setState(() {
-    _showing = false;
-    _error = why;
-    _controller = null;
-  });
 
   /// The account to sign in to, as it is now. First finishes a sign-out this
   /// device couldn't, which takes the account's old proxy cookie: the token
   /// the window brings back comes too late to clear anything for. Only while
   /// the page's account is the one in use; once it isn't, the page keeps it as
   /// it was opened with, and its token is refused.
-  Future<ServerConfig?> _readAccount(bool Function() isCurrent) async {
+  Future<ServerConfig?> _readAccount() async {
     final auth = ref.read(authStateManagerProvider.notifier);
     final opened = widget.serverConfig;
     final before = await ref.read(activeServerProvider.future);
     final id = opened?.id ?? before?.id;
     if (before == null || before.id != id) return opened;
-    if (!isCurrent() || !auth.signOutUnfinished) return before;
-    await auth.finishUnfinishedSignOut(wanted: isCurrent);
-    if (!isCurrent()) return null;
+    if (!mounted || !auth.signOutUnfinished) return before;
+    await auth.finishUnfinishedSignOut(wanted: () => mounted);
+    if (!mounted) return null;
     final after = await ref.read(activeServerProvider.future);
     return after?.id == id ? after : opened;
   }
@@ -315,8 +282,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (!mounted || !identical(_controller, controller)) return;
-      _fail(AppLocalizations.of(context)!.ssoAuthFailed);
+      stop((l10n) => l10n.ssoAuthFailed);
     }
   }
 
@@ -334,7 +300,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   }
 
   void _onPageStarted(String url) {
-    if (!_showing) return;
+    if (!mounted) return;
     DebugLogger.auth(
       'SSO page started: ${webViewOriginForLog(url)}',
       scope: 'auth/sso',
@@ -362,7 +328,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     );
 
     // Try to capture token on URL change as well
-    if (_tokenCaptured || _sessionResetInProgress) return;
+    if (!mounted || _tokenCaptured || _sessionResetInProgress) return;
 
     final serverUrl = _serverUrl;
     if (serverUrl == null) return;
@@ -379,7 +345,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   }
 
   Future<void> _onPageFinished(String url) async {
-    if (!_showing) return;
+    if (!mounted) return;
     DebugLogger.auth(
       'SSO page finished: ${webViewOriginForLog(url)}',
       scope: 'auth/sso',
@@ -400,7 +366,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         'SSO callback reported an OAuth error',
         scope: 'auth/sso',
       );
-      return _fail(error);
+      return stop((_) => error);
     }
 
     // Check if this is a page on our server where a token might be present
@@ -660,7 +626,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   }
 
   Future<void> _handleToken(String token) async {
-    if (_tokenCaptured || !mounted || _attempts.left) return;
+    if (_tokenCaptured || !mounted) return;
     if (_sessionResetInProgress) return;
 
     final trimmedToken = token.trim();
@@ -669,20 +635,16 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
     setState(() => _isLoading = true);
 
-    final l10n = AppLocalizations.of(context)!;
-
     try {
       final moved = await _accountMoved();
-      if (!mounted || _attempts.left) return;
+      if (!mounted) return;
       if (moved) {
         // A start finishes a sign-out: not one begun since, for a window's
         // token. Retry does.
         if (ref.read(authStateManagerProvider.notifier).signOutUnfinished) {
-          _tokenCaptured = false;
-          return _fail(l10n.ssoAuthFailed);
+          return stop((l10n) => l10n.ssoAuthFailed);
         }
-        _captureAttemptId++;
-        return await _initializeWebView();
+        return window.startOver();
       }
       final authActions = ref.read(authActionsProvider);
       final success = await authActions.loginWithApiKey(
@@ -690,6 +652,9 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         rememberCredentials: true,
         authType: 'sso', // Mark as SSO-obtained token for traceability
         expectedServerConfig: _account,
+        // A window stopped meanwhile signs nobody in. One left does not count:
+        // the router takes the page away as the sign-in is shown.
+        canCommit: () => !window.replaced,
       );
 
       if (!mounted) return;
@@ -700,8 +665,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         // changes to authenticated. The router redirect will navigate to chat.
         // We don't need to call context.go() here - it can cause race conditions.
       } else {
-        _tokenCaptured = false;
-        _fail(l10n.ssoAuthFailed);
+        stop((l10n) => l10n.ssoAuthFailed);
       }
     } catch (e) {
       DebugLogger.error(
@@ -709,9 +673,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         scope: 'auth/sso',
         data: {'errorType': e.runtimeType.toString()},
       );
-      if (!mounted) return;
-      _tokenCaptured = false;
-      _fail(signInFailureMessage(l10n, e));
+      stop((l10n) => signInFailureMessage(l10n, e) ?? l10n.ssoAuthFailed);
     }
   }
 
@@ -725,7 +687,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       },
     );
 
-    if (!mounted || !_showing) return;
+    if (!mounted) return;
     // The page a refresh is about to replace, while the store is cleared.
     if (_sessionResetInProgress && _expectedReplacementLoadUrl == null) return;
     // The page before it stays, and can be used.
@@ -733,8 +695,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       return setState(() => _isLoading = false);
     }
     if (!webViewLoadFailed(request, error)) return;
-    _cancelPendingSessionReset();
-    _fail(AppLocalizations.of(context)!.pleaseCheckConnection);
+    stop((l10n) => l10n.pleaseCheckConnection);
   }
 
   Future<NavigationActionPolicy?> _onNavigationRequest(
@@ -746,8 +707,13 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       'SSO navigation request: ${webViewOriginForLog(url?.toString())}',
       scope: 'auth/sso',
     );
+    final stopped = await _gate?.stops(
+      request,
+      (host) => stop((l10n) => l10n.signInNeedsTailscale(host)),
+    );
+    if (stopped != false || !mounted) return NavigationActionPolicy.CANCEL;
 
-    // Allow all navigation - OAuth flows require redirects to external
+    // Allow all other navigation - OAuth flows require redirects to external
     // identity providers and back. Credential reads are separately bound to
     // the configured Open WebUI scheme, host, and effective port.
     //
@@ -774,9 +740,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
 
     try {
       await refreshSsoAuthWebView<InAppWebViewController>(
-        // None once it failed: it starts over then, account included.
-        controller: _controller,
-        initialize: _initializeWebView,
+        controller: _controller!,
         setSessionResetInProgress: (inProgress) {
           _sessionResetInProgress = inProgress;
         },
@@ -793,16 +757,11 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
           });
 
           final cookiesCleared = await prepareFreshSsoWebViewSession(
-            wanted: () => !_attempts.left,
+            wanted: () => mounted,
           );
-          if (!mounted || _attempts.left) {
-            releaseSessionReset();
-            return;
-          }
+          if (!mounted) return;
           if (!cookiesCleared) {
-            _fail(AppLocalizations.of(context)!.ssoAuthFailed);
-            releaseSessionReset();
-            return;
+            return stop((l10n) => l10n.ssoAuthFailed);
           }
 
           final replacementUrl = '$serverUrl/auth';
@@ -829,8 +788,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (!mounted) return;
-      _fail(AppLocalizations.of(context)!.ssoAuthFailed);
+      stop((l10n) => l10n.ssoAuthFailed);
     }
   }
 
@@ -845,23 +803,18 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return PopScope(
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _attempts.leave();
-      },
-      child: ConnectionWebAuthScaffold(
-        title: l10n.sso,
-        backLabel: l10n.back,
-        onBack: () => context.pop(),
-        onRefresh: _controller == null ? null : _refresh,
-        body: _buildBody(l10n),
-      ),
+    return ConnectionWebAuthScaffold(
+      title: l10n.sso,
+      backLabel: l10n.back,
+      onBack: () => context.pop(),
+      onRefresh: _controller == null ? null : _refresh,
+      body: _buildBody(l10n),
     );
   }
 
   Widget _buildBody(AppLocalizations l10n) {
-    if (_error != null) {
-      return _buildErrorState(l10n);
+    if (window.stopped case final why?) {
+      return _buildErrorState(l10n, why);
     }
 
     // Guard against rendering WebView on unsupported platforms.
@@ -953,7 +906,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     );
   }
 
-  Widget _buildErrorState(AppLocalizations l10n) {
+  Widget _buildErrorState(AppLocalizations l10n, String why) {
     return Padding(
       padding: const EdgeInsets.all(Spacing.pagePadding),
       child: Center(
@@ -975,7 +928,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
             ),
             const SizedBox(height: Spacing.sm),
             Text(
-              _error ?? '',
+              why,
               style: context.conduitTheme.bodyMedium?.copyWith(
                 color: context.conduitTheme.textSecondary,
               ),
@@ -985,7 +938,7 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
             ConduitButton(
               text: l10n.retry,
               icon: Platform.isIOS ? CupertinoIcons.refresh : Icons.refresh,
-              onPressed: _refresh,
+              onPressed: window.startOver,
             ),
             const SizedBox(height: Spacing.md),
             ConduitButton(

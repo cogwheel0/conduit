@@ -33,15 +33,21 @@ final class HermesDashboardWebViewPolicy {
     documentStartScripts: documentStartScripts,
   );
 
-  static Future<bool>? _documentStartScriptsSupported;
-
   /// Whether this WebView can run a script before the page's scripts. The
   /// header script holds the gateway credentials, so it is installed only
   /// where it is certain to run first: iOS injects at document start natively
   /// (and has no header support at all), while Android needs the
   /// document-start feature of its WebView.
-  static Future<bool> documentStartScriptsSupported() =>
-      _documentStartScriptsSupported ??= _checkDocumentStartScripts();
+  static Future<bool> documentStartScriptsSupported() async {
+    if (defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      return await WebViewFeature.isFeatureSupported(
+        WebViewFeature.DOCUMENT_START_SCRIPT,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Whether a dashboard behind [accessHeaders] can be reached from this
   /// device: the same rule as [supported], for callers that have no policy
@@ -53,17 +59,6 @@ final class HermesDashboardWebViewPolicy {
     accessHeaders: accessHeaders,
     documentStartScripts: await documentStartScriptsSupported(),
   );
-
-  static Future<bool> _checkDocumentStartScripts() async {
-    if (defaultTargetPlatform != TargetPlatform.android) return true;
-    try {
-      return await WebViewFeature.isFeatureSupported(
-        WebViewFeature.DOCUMENT_START_SCRIPT,
-      );
-    } catch (_) {
-      return false;
-    }
-  }
 
   bool isExact(Uri target) => hermesDashboardIsExactOrigin(target, root);
 
