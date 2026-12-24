@@ -244,6 +244,7 @@ class _App {
     String? session = 'session-1',
     bool queue = false,
     String question = 'q1',
+    String? after,
     String chat = _chat,
   }) async {
     await engine.pullChatNow(chat);
@@ -263,7 +264,7 @@ class _App {
     await db.chatsDao.appendMessagesWithUpdateOp(
       chatId: chat,
       messages: [
-        row(question, null, {
+        row(question, after, {
           'role': 'user',
           'content': 'Which herons nest here?',
           'childrenIds': answers,
@@ -466,37 +467,71 @@ void main() {
     });
   }
 
-  secondTry('a message deleted while the reply was on its way has left the '
-      'server when the request is made again', (app, web) async {
-    web
-      ..write('q0', {'role': 'user', 'content': 'My address', 'parentId': null})
-      ..holdReply = Completer<void>();
-    final atAsk = <bool>[];
-    web.onAsk = (request) {
-      atAsk.add(web.messages.containsKey('q0'));
-      if (request == 1) return null;
-      web.write('a1', finished);
-      return {
-        'status': true,
-        'run_ids': ['run-2'],
-        'chat_id': _chat,
+  // Deleted while the reply is on its way, and whether the server still has it
+  // when the request is made again.
+  for (final (name, deleted, stays) in [
+    ('it is answered from is gone from the server', 'q0', false),
+    ('after it holds it up in no way', 'q2', true),
+  ]) {
+    secondTry('when a request is made again, a message deleted meanwhile '
+        '$name', (app, web) async {
+      web
+        ..write('q0', {
+          'role': 'user',
+          'content': 'My address',
+          'parentId': null,
+          'childrenIds': <String>['q1'],
+        })
+        ..holdReply = Completer<void>();
+      final asked = Completer<void>();
+      final atAsk = <bool>[];
+      web.onAsk = (request) {
+        atAsk.add(web.messages.containsKey(deleted));
+        if (request == 1) {
+          asked.complete();
+          return null;
+        }
+        web.write('a1', finished);
+        return {
+          'status': true,
+          'run_ids': ['run-2'],
+          'chat_id': _chat,
+        };
       };
-    };
-    final sending = app.send(['a1']);
-    while (web.asked == 0) {
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-    }
-    await app.db.chatsDao.deleteMessagesHere(_chat, ['q0'], shown: {'q0'});
-    web.holdReply!.complete();
-    web.holdReply = null;
-    await sending;
+      final sending = app.send(['a1'], after: 'q0');
+      await asked.future;
+      if (deleted == 'q2') {
+        web.write('q2', {'role': 'user', 'content': 'And egrets?', 'parentId': 'a1'});
+        await app.db.into(app.db.messages).insert(
+          MessagesCompanion.insert(
+            id: 'q2',
+            chatId: _chat,
+            parentId: const Value('a1'),
+            role: 'user',
+            content: 'And egrets?',
+            createdAt: 3,
+            orderIndex: 9,
+            payload: '{"id": "q2", "parentId": "a1", "role": "user"}',
+          ),
+        );
+      }
+      await app.db.chatsDao.deleteMessagesHere(
+        _chat,
+        [deleted],
+        shown: {deleted},
+      );
+      web.holdReply!.complete();
+      web.holdReply = null;
+      await sending;
 
-    await app.again();
-    await app.again();
-    check(atAsk).deepEquals([true, false]);
-    check(await app.ops()).isEmpty();
-    check(await app.text('a1')).equals('Grey ones.');
-  });
+      await app.again();
+      await app.again();
+      check(atAsk.last).equals(stays);
+      check(atAsk).length.equals(2);
+      check(await app.ops()).isEmpty();
+      check(await app.text('a1')).equals('Grey ones.');
+    });
+  }
 
   secondTry('the first try reads nothing, and a second one reads the chat '
       'once before it asks', (app, web) async {

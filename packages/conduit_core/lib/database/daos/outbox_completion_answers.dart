@@ -97,6 +97,23 @@ CompletionTried? _triedOf(OutboxOp op, Map<String, dynamic> payload) =>
             : null,
     };
 
+/// Payload key of a request made before messages it is answered from were
+/// deleted: their ids. Made again, it goes behind that delete.
+const String _kAnsweredFromGone = 'answeredFromGone';
+
+Set<String> _idsIn(OutboxOp op, String key) {
+  try {
+    if (jsonDecode(op.payload) case final Map<dynamic, dynamic> payload) {
+      if (payload[key] case final List<dynamic> ids) {
+        return {...ids.whereType<String>()};
+      }
+    }
+  } on FormatException {
+    // Unreadable: it names none.
+  }
+  return const {};
+}
+
 extension OutboxCompletionTries on OutboxDao {
   /// Whether a message of chat [chatId] still [waits] to be sent, one given up
   /// on included, and whether one is on its way or the server is [answering]
@@ -133,10 +150,10 @@ extension OutboxCompletionTries on OutboxDao {
   /// have it, even if the app does not outlive the try.
   ///
   /// False, and nothing noted, when it is not to be made: the answer itself is
-  /// gone, as with its whole chat, or a server delete of the chat's messages
-  /// waits. That goes first, as the server would answer from them: a request
-  /// taken up before is behind it already ([requeueCompletionsWithout]), and
-  /// one that was under way then goes behind it now.
+  /// gone, as with its whole chat, or a delete of the server's messages goes
+  /// first. It stands behind one that took it back since it was taken up
+  /// ([requeueCompletionsWithout]); one that was under way then goes behind it
+  /// now, if a message it would be answered from is deleted.
   Future<bool> noteCompletionTry(
     String chatId,
     String assistantMessageId, {
@@ -146,22 +163,34 @@ extension OutboxCompletionTries on OutboxDao {
     if (await messages.getMessage(chatId, assistantMessageId) == null) {
       return false;
     }
-    final waiting = await activeForChat(chatId);
-    if (waiting.any((op) => op.kind == OutboxKind.deleteMessages.name)) {
-      // With the requests after it, which stay after it.
-      final from = waiting.indexWhere(
-        (op) =>
-            requestCompletionAnswerIds(op.payload).contains(assistantMessageId),
-      );
-      final last = waiting.lastIndexWhere(
-        (op) => op.kind == OutboxKind.deleteMessages.name,
-      );
-      if (from >= 0 && from < last) {
-        for (final op in waiting.skip(from)) {
-          if (op.kind == OutboxKind.requestCompletion.name) await _waitAgain(op);
-        }
-      }
+    final waiting = await activeForChat(
+      chatId,
+      domainKind: OutboxKind.requestCompletion,
+    );
+    final at = waiting.indexWhere(
+      (op) =>
+          requestCompletionAnswerIds(op.payload).contains(assistantMessageId),
+    );
+    if (waiting
+        .take(at < 0 ? waiting.length : at)
+        .any((op) => op.kind == OutboxKind.deleteMessages.name)) {
       return false;
+    }
+    if (at >= 0) {
+      final gone = _idsIn(waiting[at], _kAnsweredFromGone);
+      final first = {
+        for (final op in waiting.skip(at))
+          if (op.kind == OutboxKind.deleteMessages.name &&
+              _idsIn(op, kDeleteMessagesIdsKey).any(gone.contains))
+            op,
+      };
+      if (first.isNotEmpty) {
+        // What follows the request stays behind it.
+        for (final op in waiting.skip(at)) {
+          if (!first.contains(op)) await _waitAgain(op);
+        }
+        return false;
+      }
     }
     for (final (op, payload) in await _completionOps(chatId)) {
       if (payload['assistantMessageId'] != assistantMessageId) continue;
@@ -277,12 +306,14 @@ extension OutboxCompletionTries on OutboxDao {
   /// Takes the [removed] answers out of the requests of chat [chatId], and
   /// puts what is left behind all that is queued for it now. The mark of one
   /// taken out ([nameCompletions]) goes to those left. One that may have
-  /// reached the server keeps its place while it is under way; one only taken
-  /// up waits again, and is not made ([noteCompletionTry]).
+  /// reached the server keeps its place while it is under way, and notes which
+  /// [removed] messages it is answered from, by the [parents] each message had;
+  /// one only taken up waits again, and is not made ([noteCompletionTry]).
   Future<void> requeueCompletionsWithout(
     String chatId,
-    Set<String> removed,
-  ) async {
+    Set<String> removed, {
+    Map<String, String?> parents = const {},
+  }) async {
     final asked = await _completionOps(chatId);
     final named = asked.any((request) => request.$2['named'] == true);
     for (final (op, before) in asked) {
@@ -294,7 +325,17 @@ extension OutboxCompletionTries on OutboxDao {
       if (removed.containsAll(requestCompletionAnswerIds(op.payload))) {
         await markDone(op.seq);
       } else if (underWay && _triedOf(op, before) != null) {
-        await _write(op, payload, const {});
+        final from = <String>{..._idsIn(op, _kAnsweredFromGone)};
+        for (final id in requestCompletionAnswerIds(op.payload)) {
+          final seen = <String>{};
+          for (var at = parents[id]; at != null && seen.add(at);) {
+            if (removed.contains(at)) from.add(at);
+            at = parents[at];
+          }
+        }
+        await _write(op, payload, {
+          if (from.isNotEmpty) _kAnsweredFromGone: [...from],
+        });
       } else {
         await _waitAgain(op, payload: payload);
       }

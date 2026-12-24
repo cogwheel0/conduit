@@ -100,7 +100,11 @@ extension UnsentChatDeletes on ChatsDao {
         },
       );
     }
-    await outbox.requeueCompletionsWithout(chatId, removed);
+    await outbox.requeueCompletionsWithout(
+      chatId,
+      removed,
+      parents: {for (final row in rows.messages) row.id: row.parentId},
+    );
     final create =
         await (outbox.select(outbox.outboxOps)..where(
               (t) =>
