@@ -594,9 +594,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // account is known, and this one is never published over it.
     // One that goes on from a proxy has its turn, and only while it waits.
     final waiting = atProxy?.refusal.request;
-    if (atProxy != null &&
-        !(identical(_webSignIns[this], waiting) &&
-            waiting!.goOn(atProxy.refusal.refusal))) {
+    if (atProxy != null && !waiting!.goOn(atProxy.refusal.refusal)) {
       throw const OpenWebUiWebSignInException(
         OpenWebUiWebSignInFailure.expired,
       );
@@ -624,7 +622,6 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       bool current() =>
           stillWanted() &&
           turn > (_webSignInsEndedUpTo[this] ?? 0) &&
-          (waiting == null || identical(_webSignIns[this], waiting)) &&
           (_webSignIns[this]?.turn ?? 0) <= turn &&
           (_completingWebSignIns[this]?.turn ?? 0) <= turn;
       Future<ServerConfig> eligible() async {

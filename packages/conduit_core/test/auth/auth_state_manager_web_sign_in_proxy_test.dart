@@ -1037,6 +1037,18 @@ void main() {
           .isTrue();
     });
 
+    test('one ended by a newer sign-in stays ended once that one\'s window is '
+        'closed', () async {
+      final abandoned = await turnedAway(process);
+      final at = await turnedAway(process);
+      final newer = await process.auth
+          .beginOpenWebUiWebSignIn(atProxy: OpenWebUiProxySignIn(at, fresh));
+      process.auth
+          .cancelOpenWebUiWebSignIn(callbackPrefix: newer.callbackPrefix);
+      await failsWith(goOn(abandoned), OpenWebUiWebSignInFailure.expired);
+      check(server.webSignIns).length.equals(1);
+    });
+
     test('after a sign-out, neither the window from before it nor the late '
         'refusal of a request it ended stands in for the new one', () async {
       final before = await turnedAway(process);
