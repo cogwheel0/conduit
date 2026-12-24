@@ -6,7 +6,7 @@
 //!   (`apple.refresh`), as the phone's Apple rows. Private Cloud Compute is
 //!   never offered: this build has no entitlement for it.
 //! * **Open WebUI History**: keep direct chats on this Mac or save them to
-//!   the account (`direct.setHistory`), when the server allows it.
+//!   the account (`direct.setHistory`), while they could be saved there.
 //! * **Open WebUI Server**: the connections kept in the account
 //!   (`ui.directConnections`), listed, edited and switched like this Mac's;
 //!   read again each time the pane opens (`direct.reload`).
@@ -22,6 +22,8 @@
 //! Each connection and server opens in a sheet ([`DirectEditorSheet`],
 //! [`McpServerSheet`]); its switch turns it on or off in place.
 
+mod history;
+
 use conduit_components::views::kit::settings_row;
 use std::rc::Rc;
 
@@ -33,7 +35,7 @@ use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
     AppleAvailability, AppleModelKind, AppleModelStatus, AppleModels, AppleUnavailableReason,
     DirectConnectionList, DirectConnectionSummary, DirectContextLimit, DirectEnable, DirectHistory,
-    DirectImagesPerRequest, DirectKind, DirectOptions, McpAuth, McpEnable, McpServerList,
+    DirectImagesPerRequest, DirectKind, DirectOptions, Event, McpAuth, McpEnable, McpServerList,
     McpServerSummary, NoParams, WebSearchSettings, WebSearchSettingsPatch, methods,
 };
 use gpui_kit::prelude::*;
@@ -46,6 +48,7 @@ use super::editor::{DirectEditorSheet, OnChange};
 use super::mcp::McpServerSheet;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
+use crate::stores::connection::ConnectionEvent;
 use crate::views::forms;
 use crate::views::model_logo;
 use crate::views::settings::controls::{self, Choice};
@@ -105,6 +108,17 @@ impl DirectPane {
             apple_ask: 0,
         };
         this.refresh(window, cx);
+        // Signing in or out, or the account's store opening, changes what the
+        // list offers.
+        let connection = this.stores.connection.clone();
+        cx.subscribe(&connection, |this: &mut Self, _, event, cx| {
+            if let ConnectionEvent::Daemon(event) = event
+                && matches!(event.as_ref(), Event::CapabilitiesChanged)
+            {
+                this.refresh_quietly(cx);
+            }
+        })
+        .detach();
         this
     }
 
@@ -1280,39 +1294,10 @@ impl Render for DirectPane {
         {
             sections.push(self.apple_section(&apple, &l10n, cx));
         }
+        if list.history_offered {
+            sections.push(self.history_section(!list.local_history, &l10n, cx));
+        }
         if list.open_web_ui_available {
-            let sync = !list.local_history;
-            sections.push(
-                settings_section(
-                    "",
-                    Some(
-                        if sync {
-                            l10n.sync_direct_history_subtitle()
-                        } else {
-                            crate::l10n::mac_or_pc(
-                                l10n.desktop_direct_history_local_help(),
-                                l10n.desktop_direct_history_local_help_pc(),
-                            )
-                        }
-                        .into(),
-                    ),
-                    vec![
-                        settings_row(
-                            Some(IconName::Cloud),
-                            l10n.sync_direct_history(),
-                            None,
-                            Switch::new("direct-history", l10n.sync_direct_history(), sync)
-                                .on_click(
-                                    self.listener(cx, move |s, w, cx| s.set_history(!sync, w, cx)),
-                                ),
-                            cx,
-                        )
-                        .into_any_element(),
-                    ],
-                    cx,
-                )
-                .into_any_element(),
-            );
             let mut owui = vec![self.connections(
                 Connections {
                     title: Some(l10n.open_web_ui_direct_connections_section_title()),
