@@ -674,16 +674,14 @@ abstract class VoiceCapture implements VoiceModeInput {
       return const Stream<String>.empty();
     }
 
-    onCaptureStarted();
-
+    // Android may first wait for a headset. iOS mutes haptics once it records.
+    if (host != PhoneVoiceHost.android) onCaptureStarted();
     _startIntensityDecayTimer();
 
     if (shouldUseLocal) {
       _autoStopTimer?.cancel();
       _autoStopTimer = Timer(_localRecognitionMaxDuration, () {
-        if (_isListening) {
-          unawaited(_stopListening());
-        }
+        if (_isListening) unawaited(_stopListening());
       });
       try {
         await _startLocalRecognition(
@@ -691,6 +689,7 @@ abstract class VoiceCapture implements VoiceModeInput {
           iosAudioSessionManagedExternally: iosAudioSessionManagedExternally,
           nativeAccumulateResults: nativeAccumulateResults,
         );
+        if (_isListening && host == PhoneVoiceHost.android) onCaptureStarted();
       } catch (error) {
         if (!_isListening) {
           return _textStreamController?.stream ?? const Stream<String>.empty();
@@ -1109,7 +1108,9 @@ abstract class VoiceCapture implements VoiceModeInput {
           unawaited(_stopListening());
         },
       );
-      if (!lostOwnership()) _armNoSpeechTimer(listenGeneration);
+      if (lostOwnership()) return;
+      _armNoSpeechTimer(listenGeneration);
+      if (host == PhoneVoiceHost.android) onCaptureStarted();
     } catch (error) {
       // If starting the audio stream fails (e.g. recorder disposed),
       // drop this handler so the next session gets a clean instance.

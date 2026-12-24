@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:conduit_core/features/chat/composer/composer_recording_session.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
@@ -8,6 +9,7 @@ import 'package:conduit_core/features/chat/server_speech/server_speech.dart';
 import 'package:conduit_core/features/notes/services/audio_recording_service.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/ports/audio_capture_port.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart'
     show SttPreference;
@@ -48,10 +50,12 @@ class _Speech extends Fake implements NativeSpeechPort {
   }) async {
     starts++;
     if (startError case final error?) throw error;
+    await startGate?.future;
     return events.stream;
   }
   int stops = 0;
   int starts = 0;
+  Completer<void>? startGate;
   Completer<void>? stopGate;
   Completer<void>? detachGate;
   @override
@@ -89,17 +93,22 @@ class _Capture extends VoiceCapture {
     bool Function() server, [
     ServerSpeechSource source = ServerSpeechSource.direct,
   ]) : this._(ref, _Speech(), server: server, source: source);
+  _Capture.recording(Ref ref, _Recorder recorder)
+    : this._(ref, _Speech(), server: () => true, recorder: recorder);
   _Capture._(
     Ref ref,
     this.speech, {
     required bool Function() server,
     ServerSpeechSource source = ServerSpeechSource.direct,
+    _Recorder? recorder,
   })
     : super(
         ref: ref,
         nativeStt: speech,
         serverSpeech: () => server() ? _ServerSpeech(source) : null,
-        vadHandlerFactory: () => fail('unexpected server capture'),
+        serverVadRecorderFactory: () => recorder ?? fail('no recorder'),
+        vadHandlerFactory: () =>
+            recorder == null ? fail('unexpected server capture') : _Vad(),
       );
   final _Speech speech;
   final requested = Completer<void>();
@@ -113,14 +122,52 @@ class _Capture extends VoiceCapture {
   String get deviceLocaleTag => 'en';
   @override
   bool isDisposedRecorderError(Object error) => false;
+  var vibrations = 0;
   @override
-  void onCaptureStarted() {}
+  void onCaptureStarted() => vibrations++;
   @override
   void onTranscribing(bool value) {}
   @override
   Future<bool> checkPermissions() {
     if (!requested.isCompleted) requested.complete();
     return permission ?? Future.value(true);
+  }
+}
+
+class _Vad extends Fake implements VoiceActivityPort {
+  @override
+  Stream<List<double>> get onSpeechEnd => const Stream.empty();
+  @override
+  Stream<({double isSpeech, double notSpeech, List<double> frame})>
+  get onFrameProcessed => const Stream.empty();
+  @override
+  Stream<String> get onError => const Stream.empty();
+  StreamSubscription<Uint8List>? _audio;
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.memberName != #startListening) {
+      return super.noSuchMethod(invocation);
+    }
+    final audio = invocation.namedArguments[#audioStream] as Stream<Uint8List>;
+    _audio = audio.listen((_) {});
+    return Future<void>.value();
+  }
+
+  @override
+  Future<void> stopListening() async => _audio?.cancel();
+  @override
+  Future<void> dispose() async {}
+}
+
+/// Records once [started] completes, as one that waits for a headset.
+class _Recorder extends NullAudioCapture {
+  final started = Completer<void>();
+  @override
+  Future<bool> hasPermission() async => true;
+  @override
+  Future<Stream<Uint8List>> startStream(AudioCaptureConfig config) async {
+    await started.future;
+    return StreamController<Uint8List>().stream;
   }
 }
 
@@ -266,6 +313,41 @@ void main() {
     expect(capture.isListening, isTrue);
     await capture.stopListening();
   });
+
+  for (final (host, server, early) in [
+    (PhoneVoiceHost.android, false, 0),
+    (PhoneVoiceHost.android, true, 0),
+    (PhoneVoiceHost.ios, false, 1),
+    (PhoneVoiceHost.ios, true, 1),
+  ]) {
+    test('${host == PhoneVoiceHost.android ? 'Android' : 'the iPhone'} '
+        'vibrates ${early == 0 ? 'once' : 'before'} it records, '
+        '${server ? 'for the server' : 'on the device'}', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final recorder = _Recorder();
+      final capture = container.read(
+        Provider(
+          (ref) => server ? _Capture.recording(ref, recorder) : _Capture(ref),
+        ),
+      )..host = host;
+      addTearDown(capture.dispose);
+      if (server) capture.updatePreference(SttPreference.serverOnly);
+      final gate = server
+          ? recorder.started
+          : capture.speech.startGate = Completer<void>();
+
+      final starting = capture.beginListeningEvents();
+      await pumpEventQueue();
+      expect(capture.vibrations, early);
+      gate.complete();
+      await starting;
+      await pumpEventQueue();
+      expect(capture.vibrations, 1);
+      await capture.stopListening();
+      expect(capture.vibrations, 1);
+    });
+  }
 
   test('a recognizer refused as it starts says so to whoever listens to what '
       'it returned, and leaves nothing running', () async {
