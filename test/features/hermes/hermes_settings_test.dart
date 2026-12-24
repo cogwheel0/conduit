@@ -188,6 +188,11 @@ void main() {
 
     check(controller.notSent('Token'))
         .deepEquals(['CF-Access-Client-Secret', 'Token']);
+    // Another sign-in does not use the token, and it is removed all the same.
+    controller.setDesktopAuthKind(HermesDesktopAuthKind.dashboardCookie);
+    check(controller.notSent('Token'))
+        .deepEquals(['CF-Access-Client-Secret', 'Token']);
+    controller.setDesktopAuthKind(HermesDesktopAuthKind.legacyToken);
     // Neither holds up a save: the new gateway may need none.
     check(controller.draftIsUsable(saved)).isTrue();
     check(controller.buildDraft(saved).config.desktopCredentials?.legacyToken)

@@ -95,6 +95,11 @@ Future<void> _moves(
       settle(pages.handleChange(row(field), value, _l10n));
   String shown(String id) =>
       jsonEncode(container.read(settingsPagesProvider)[id]!.toMap());
+  Object? value(String page, String field) => [
+    for (final section in container.read(settingsPagesProvider)[page]!.sections)
+      for (final item in section.items)
+        if (item.id == row(field)) item.value,
+  ].single;
   final both = _l10n.savedHeadersNotSent('X-Gate, X-Tenant');
 
   await open(editor);
@@ -116,6 +121,8 @@ Future<void> _moves(
   await change('save');
   expect(_Surface.asked, [both]);
   expect(shown(editor), contains(both), reason: 'still on the page');
+  // What Save would send is still in its field after the page was drawn again.
+  expect(value(editor, 'api-key'), 'new-key');
 
   await change('header-name', 'X-Gate');
   await change('header-value', 'old-gate');
@@ -124,7 +131,14 @@ Future<void> _moves(
   expect(_Surface.asked.last, _l10n.savedHeadersNotSent('X-Tenant'));
 
   if (signsIn) {
+    await change('memory-key', 'new-memory');
+    await open(advanced);
+    expect(value(advanced, 'memory-key'), 'new-memory');
     await change('mode', HermesBackendMode.desktopGateway.name);
+    await change('auth', HermesDesktopAuthKind.legacyToken.name);
+    await change('legacy-token', 'new-token');
+    await change('test');
+    expect(value(editor, 'legacy-token'), 'new-token');
     await change('auth', HermesDesktopAuthKind.dashboardCookie.name);
     final before = _Surface.asked.length;
     await change('sign-in-dashboard');

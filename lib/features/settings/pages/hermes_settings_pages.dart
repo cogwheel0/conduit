@@ -243,7 +243,9 @@ final class HermesConnectionPageState {
     this.nameHint = '',
     this.url = '',
     this.urlError,
+    this.apiKey = '',
     this.apiKeyConfigured = false,
+    this.legacyToken = '',
     this.legacyTokenConfigured = false,
     this.desktopAuthKind = HermesDesktopAuthKind.legacyToken,
     this.offersNativeSignIn = false,
@@ -283,7 +285,11 @@ final class HermesConnectionPageState {
   final String nameHint;
   final String url;
   final String? urlError;
+
+  /// The key and token typed and not yet saved: a page drawn again shows them.
+  final String apiKey;
   final bool apiKeyConfigured;
+  final String legacyToken;
   final bool legacyTokenConfigured;
   final HermesDesktopAuthKind desktopAuthKind;
 
@@ -506,6 +512,7 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               title: l10n.hermesApiKeyTitle,
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
+              value: state.apiKey,
               placeholder: state.apiKeyConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesApiKeyPlaceholder,
@@ -517,6 +524,7 @@ NativeSheetDetailConfig buildHermesConnectionPage(
               title: l10n.hermesLegacySessionToken,
               sfSymbol: 'key',
               kind: NativeSheetItemKind.secureTextField,
+              value: state.legacyToken,
               placeholder: state.legacyTokenConfigured
                   ? l10n.hermesConfiguredReplacePlaceholder
                   : l10n.hermesLegacySessionTokenHint,
@@ -1558,7 +1566,9 @@ class HermesSettingsPages extends SettingsPageModule {
       nameHint: HermesConnectionProfile.deriveName(controller.url.text),
       url: controller.url.text,
       urlError: urlError,
+      apiKey: controller.apiKey.text,
       apiKeyConfigured: config.apiKey?.isNotEmpty == true,
+      legacyToken: controller.desktopLegacyToken.text,
       legacyTokenConfigured:
           config.desktopCredentials?.legacyToken?.isNotEmpty == true,
       desktopAuthKind: controller.desktopAuthKind,
@@ -1649,6 +1659,7 @@ class HermesSettingsPages extends SettingsPageModule {
           .read(tailscaleControllerProvider)
           .status
           .nativeAvailable,
+      sessionKey: controller.sessionKey.text,
       sessionKeyConfigured: _saved(editor).sessionKey?.isNotEmpty == true,
       disabled: controller.operation.isBusy,
     );

@@ -75,12 +75,10 @@ final class HermesConnectionController extends HermesConnectionWorkflow
       _headers.toSend(anotherServer: _anotherServer);
 
   /// The saved ones that don't, and [token], the name of the session token's
-  /// field, when the gateway used one.
+  /// field, when one is saved: it goes whichever sign-in is chosen now.
   List<String> notSent(String token) => [
     ..._headers.notSent(anotherServer: _anotherServer),
     if (_anotherServer &&
-        _mode == HermesBackendMode.desktopGateway &&
-        _desktopAuthKind == HermesDesktopAuthKind.legacyToken &&
         (_saved.desktopCredentials?.legacyToken ?? '').isNotEmpty &&
         desktopLegacyToken.text.trim().isEmpty)
       token,
