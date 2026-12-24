@@ -254,6 +254,10 @@ Future<void> runQueuedCompletion(
       assistantMessageId,
       askToQueue,
       socketSessionId,
+      // Loaded again above.
+      onDeleted: () => ref
+          .read(chatMessagesProvider.notifier)
+          .removeMessageById(assistantMessageId),
     );
     final ChatCompletionSession session;
     try {
@@ -696,22 +700,31 @@ Future<void> runHeadlessCompletion(
 /// Whether this attempt of the turn writing [assistantMessageId] asks the
 /// server to hold its question ([RequestCompletionPayload.queue]), taking
 /// that ask from its op first: a later attempt may find the answer this one
-/// stores, and must not ask. A take that fails sends nothing. The op notes
-/// first that the request is made, with [sessionId]
+/// stores, and must not ask. A take that fails sends nothing, as when a delete
+/// took the request back; [onDeleted] says that the answer went too. The op
+/// notes first that the request is made, with [sessionId]
 /// ([OutboxCompletionTries.noteCompletionTry]).
 Future<bool> _takeQueueAsk(
   OpenWebUiCompletionOwner owner,
   String assistantMessageId,
   bool askToQueue,
-  String? sessionId,
-) async {
+  String? sessionId, {
+  void Function()? onDeleted,
+}) async {
   final database = owner.database;
   if (database == null) return false;
-  await database.outboxDao.noteCompletionTry(
+  final stands = await database.outboxDao.noteCompletionTry(
     owner.chatId,
     assistantMessageId,
     listed: sessionId != null,
   );
+  if (!stands) {
+    final messages = database.messagesDao;
+    if (await messages.getMessage(owner.chatId, assistantMessageId) == null) {
+      onDeleted?.call();
+    }
+    throw const _QueuedCompletionDeferred('a delete goes before the request');
+  }
   if (!askToQueue) return false;
   return database.outboxDao.takeQueueAsk(owner.chatId, assistantMessageId);
 }

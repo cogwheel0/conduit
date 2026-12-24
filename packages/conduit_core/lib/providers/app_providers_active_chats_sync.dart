@@ -211,6 +211,11 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   SocketService? _boundSocket;
   ApiService? _boundApi;
   String? _accountId;
+
+  // As last heard. A listener here runs in the middle of a refresh, and must
+  // not read what that refresh rebuilds: the read builds it before all it
+  // follows is ready, and it is then built a second time.
+  SocketService? _socket;
   Object? _boundAuthSessionEpoch;
   int _bindingGeneration = 0;
 
@@ -232,16 +237,16 @@ class ActiveChatsSync extends _$ActiveChatsSync {
     _boundApi = ref.read(apiServiceProvider);
     _accountId = _boundApi?.serverConfig.id;
     _boundAuthSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    _bindSocket(ref.read(socketServiceProvider));
+    _bindSocket(_socket = ref.read(socketServiceProvider));
     ref.listen<SocketService?>(socketServiceProvider, (prev, next) {
-      _bindSocket(next);
+      _bindSocket(_socket = next);
       // An answer still on its way was asked for over the socket before.
-      if (_boundSocket != null) _refreshListed();
+      if (_boundSocket != null) _refreshSoon();
     });
     ref.listen<ApiService?>(apiServiceProvider, (prev, next) {
       if (identical(prev, next)) return;
       _boundApi = next;
-      _bindSocket(ref.read(socketServiceProvider), force: true);
+      _bindSocket(_socket, force: true);
       ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
       final approvals = ref.read(pendingApprovalChatIdsProvider.notifier)
         ..setAll(const {});
@@ -252,13 +257,12 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       }
       // The same account reached another way keeps its list, which is then
       // not given again.
-      _refreshListed();
+      _refreshSoon();
     });
     ref.listen<Object>(openWebUiAuthSessionEpochProvider, (prev, next) {
       if (identical(prev, next)) return;
       _boundAuthSessionEpoch = next;
-      _boundApi = ref.read(apiServiceProvider);
-      _bindSocket(ref.read(socketServiceProvider), force: true);
+      _bindSocket(_socket, force: true);
       ref.read(activeChatIdsProvider.notifier).setAll(const <String>{});
       ref.read(pendingApprovalChatIdsProvider.notifier).setAll(const {});
     });
@@ -268,7 +272,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       prev,
       next,
     ) {
-      _refreshListed();
+      _refreshSoon();
     }, fireImmediately: true);
   }
 
@@ -339,6 +343,18 @@ class ActiveChatsSync extends _$ActiveChatsSync {
       _refreshListed();
     });
   }
+
+  /// [_refreshListed] for a listener here, once the providers due for a new
+  /// value have it: only then does the list say whether it is the new one.
+  /// Waited for, not brought on: reading them now would build the socket and
+  /// more ahead of their turn, in the middle of a sign-in too.
+  void _refreshSoon() => _refreshWaits ??= ref.container.pump().then((_) {
+    _refreshWaits = null;
+    if (ref.mounted) _refreshListed();
+  });
+
+  /// One wait at a time: it reads what there is once it is over.
+  Future<void>? _refreshWaits;
 
   /// Asks the server about its account's chats listed now, unless this
   /// connection has asked. Others are none of its business: Direct and

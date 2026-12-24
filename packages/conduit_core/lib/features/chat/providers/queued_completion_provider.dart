@@ -503,7 +503,7 @@ _queuedCompletionDisplayEntries(
         !stuck.containsKey(chatId) &&
         op.status != OutboxStatus.inFlight &&
         ((op.status == OutboxStatus.failed &&
-                OutboxDao.parkedOpHoldsUpLaterOps(op.kind)) ||
+                OutboxDao.parkedOpHoldsUpLaterOps(op)) ||
             _queuedOpIsStuck(op, isOnline: isOnline))) {
       stuck[chatId] = op;
     }

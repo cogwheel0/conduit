@@ -258,7 +258,13 @@ void main() {
   test("a relative path is the session's folder's, whatever reads it",
       () async {
     final box = (await find('box'))!;
-    for (final path in ['a/tides.pdf', 'pier.mp4', 'notes.txt', '../b.png']) {
+    for (final path in [
+      'a/tides.pdf',
+      'pier.mp4',
+      'notes.txt',
+      '../b.png',
+      r'pier\log.txt',
+    ]) {
       reads.clear();
       await service.readFile(box, path, sessionScopeId: 'c1');
       await service.downloadFile(box, path, sessionScopeId: 'c1');
