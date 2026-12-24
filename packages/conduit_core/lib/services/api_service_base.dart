@@ -2342,30 +2342,11 @@ abstract class _ApiServiceBase {
   // Internal helpers for response classification
   // -----------------------------------------------------------------------
 
-  /// What requests carry that a refusal must not leave in a saved answer: a
-  /// header whole and, as a server may quote one cookie of several or a token
-  /// without its scheme, in parts.
+  /// What requests carry that a refusal must not leave in a saved answer.
   Iterable<String> get sentSecrets => {
     ?authToken,
-    for (final header in serverConfig.customHeaders.values) ...[
-      header,
-      // However short, what follows a scheme is a credential.
-      ?_schemeCredential.firstMatch(header)?[1],
-      for (final part in header.split(';'))
-        for (final secret in [
-          part,
-          part.substring(part.indexOf('=') + 1),
-          part.trim().split(RegExp(r'\s+')).last,
-        ])
-          // A short part ("mode=app") is no secret, but a piece of words.
-          if (secret.trim().length >= 6) secret.trim(),
-    ],
+    ...headerSecrets(serverConfig.customHeaders.values),
   };
-
-  static final _schemeCredential = RegExp(
-    r'^\s*(?:basic|bearer|token)\s+(\S+)\s*$',
-    caseSensitive: false,
-  );
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(
