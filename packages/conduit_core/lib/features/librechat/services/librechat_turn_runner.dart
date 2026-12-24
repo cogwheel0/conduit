@@ -124,7 +124,7 @@ typedef _Asked = ({Map<String, dynamic>? status, LibreChatTurnFailed? refused});
 /// A stream that says nothing for a minute is asked about the same way while
 /// it stays open ([LibreChatSilenceWatch]): its connection may be dead. What
 /// the server then says counts at once: that the reply is over, or how far
-/// it is.
+/// it is. After the device joined a network, a silent stream is opened anew.
 final class LibreChatTurnRunner {
   LibreChatTurnRunner(
     this._streams, {
@@ -267,6 +267,8 @@ final class LibreChatTurnRunner {
       lifecycle,
       network,
       () => unawaited(askAboutSilence()),
+      // Goes on as after any lost connection.
+      () => _stream?.cancel(),
     );
     try {
       while (true) {

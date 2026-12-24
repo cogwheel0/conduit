@@ -384,8 +384,9 @@ final class LibreChatStreamClient {
   }
 
   /// Throws, as for a server that can't be asked, unless the 404 [error] is
-  /// LibreChat's own, which is a JSON object: a proxy in between answers with
-  /// a page when the server is away.
+  /// LibreChat's own: the stream route's for a reply it doesn't know, or the
+  /// server's for a route it doesn't have. A proxy in between has its own,
+  /// a page or JSON, when the server is away.
   static void _requireServers404(DioException error) {
     Object? body = error.response?.data;
     if (body is String) {
@@ -395,11 +396,14 @@ final class LibreChatStreamClient {
         // A page.
       }
     }
-    if (body is! Map) {
-      throw const LibreChatApiException(
-        message: 'The LibreChat server sent an unexpected reply.',
-      );
+    if (body is Map &&
+        (body['error'] == 'Stream not found' ||
+            body['message'] == 'Endpoint not found')) {
+      return;
     }
+    throw const LibreChatApiException(
+      message: 'The LibreChat server sent an unexpected reply.',
+    );
   }
 
   /// The conversations with a generation running for this user.

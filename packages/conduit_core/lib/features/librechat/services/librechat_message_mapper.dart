@@ -300,7 +300,7 @@ abstract final class LibreChatMessageMapper {
             ? 'pending'
             : unfinished,
       },
-      if (done)
+      if (output != null)
         {
           'type': 'function_call_output',
           'call_id': id,

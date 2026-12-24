@@ -74,7 +74,10 @@ void main() {
     fake
       ..on('GET', '/api/agents/chat/stream/c1', (request, match) {
         if (status case {'active': false}) {
-          return FakeLibreChatResponse.json({'error': 'gone'}, statusCode: 404);
+          return FakeLibreChatResponse.json(
+            {'error': 'Stream not found'},
+            statusCode: 404,
+          );
         }
         streams.add(StreamController<Uint8List>());
         return FakeLibreChatResponse(
@@ -243,7 +246,7 @@ void main() {
         LibreChatStreamClient(client),
         cancelToken: cancel,
         lifecycle: lifecycle,
-      network: network,
+        network: network,
       ).follow('c1', generationCreatedAt: 7, status: status).listen((update) {
         updates.add(update);
         cancel.cancel();
@@ -356,48 +359,92 @@ void main() {
     });
   });
 
-  test('another network asks at once, though the last answer is recent', () {
+  test('another network opens a silent stream anew, though the server has '
+      'nothing new to say', () {
     following((async) {
       async.elapse(minute + const Duration(seconds: 10));
       check(asked).equals(1);
       network.change(online: false);
-      async.elapse(Duration.zero);
-      check(asked).equals(1);
+      async.elapse(const Duration(seconds: 10));
+      check(streams).length.equals(1);
 
-      status = {'active': false};
       network.change();
-      async.elapse(Duration.zero);
-      check(asked).equals(2);
-      check(updates.last).isA<LibreChatTurnFinished>();
+      async.elapse(const Duration(seconds: 1));
+      check(streams).length.equals(2);
+      check(streams.first.hasListener).isFalse();
+      check(fake.requests.last.uri.queryParameters)
+        ..['resume'].equals('true')
+        ..['generationCreatedAt'].equals('7');
+      check(asked).equals(1);
+      check(updates.whereType<LibreChatTurnReach>()).isEmpty();
+      // Once: the new stream may be silent as long as it likes.
+      async.elapse(const Duration(seconds: 50));
+      check(streams).length.equals(2);
     });
   });
 
-  test('another network while words come asks once they stop', () {
+  test('another network while words come opens the stream anew once they '
+      'stop', () {
     following((async) {
       network.change();
       for (var i = 0; i < 10; i++) {
         send({'event': 'on_run_step', 'data': {'id': 's1', 'index': 0}});
         async.elapse(const Duration(seconds: 2));
       }
-      check(asked).equals(0);
-      async.elapse(const Duration(seconds: 10));
-      check(asked).equals(1);
-      // One that comes and goes asks no more than every few seconds.
-      for (var i = 0; i < 10; i++) {
-        network.change();
-        async.elapse(const Duration(seconds: 1));
-      }
-      check(asked).isLessOrEqual(4);
       check(streams).length.equals(1);
+      async.elapse(const Duration(seconds: 6));
+      check(streams).length.equals(2);
     });
   });
 
-  test('another network in the background asks nothing', () {
+  test('another network counts though the server is being asked', () {
     following((async) {
-      lifecycle.go(AppLifecyclePhase.paused);
+      final answer = Completer<void>();
+      fake.on('GET', '/api/agents/chat/status/c1', (request, match) async {
+        asked++;
+        await answer.future;
+        return FakeLibreChatResponse.json(writing('So far'));
+      });
+      async.elapse(minute);
+      check(asked).equals(1);
       network.change();
-      async.elapse(minute * 2);
+      async.elapse(const Duration(seconds: 1));
+      check(streams).length.equals(2);
+      // The answer was about the stream before.
+      answer.complete();
+      async.elapse(const Duration(seconds: 1));
+      check(streams).length.equals(2);
+      check(streams.last.hasListener).isTrue();
+    });
+  });
+
+  test('another network just before, or in, the background counts on coming '
+      'back', () {
+    following((async) {
+      for (final before in [true, false]) {
+        final open = streams.length;
+        if (before) network.change();
+        lifecycle.go(AppLifecyclePhase.paused);
+        if (!before) network.change();
+        async.elapse(const Duration(seconds: 30));
+        check(streams).length.equals(open);
+        lifecycle.go(AppLifecyclePhase.resumed);
+        async.elapse(const Duration(seconds: 2));
+        check(streams).length.equals(open + 1);
+      }
       check(asked).equals(0);
+    });
+  });
+
+  test('networks that come and go open the stream every few seconds at most',
+      () {
+    following((async) {
+      for (var i = 0; i < 20; i++) {
+        network.change();
+        async.elapse(const Duration(seconds: 1));
+      }
+      check(streams).length.isLessOrEqual(5);
+      check(updates.whereType<LibreChatTurnFinished>()).isEmpty();
     });
   });
 

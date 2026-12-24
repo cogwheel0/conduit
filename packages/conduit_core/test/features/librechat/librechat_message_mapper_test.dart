@@ -282,8 +282,9 @@ void main() {
 
     check(items()).isEmpty();
     // The server's note that it is done came without the answer.
-    check(items(progress: 1).map((it) => it['type']).first)
-        .equals('function_call');
+    check(items(progress: 1)).single
+      ..['type'].equals('function_call')
+      ..['status'].equals('completed');
     check(
       items(output: '{"answers":{"city":"port"}}').map((it) => it['type']),
     ).deepEquals(['function_call', 'function_call_output']);
