@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kTouchSlop;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -83,7 +84,7 @@ class SidebarRowStamp extends StatelessWidget {
       timestamp,
       l10n,
       locale: Localizations.localeOf(context).toString(),
-      now: now ?? DateTime.now(),
+      now: now ?? clock.now(),
       use24HourTime: MediaQuery.alwaysUse24HourFormatOf(context),
     );
     return Text(

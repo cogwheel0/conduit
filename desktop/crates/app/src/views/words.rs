@@ -149,11 +149,23 @@ pub fn sign_in_rpc_error(error: &RpcError, l10n: &L10n) -> String {
         return tailscale_always_refusal(error, l10n)
             .unwrap_or_else(|| l10n.desktop_couldnt_reach_server());
     }
+    if let Some(unfinished) = sign_out_unfinished(error, l10n) {
+        return unfinished;
+    }
     sign_in_error(error.code.as_str(), l10n)
+}
+
+/// What is said when an earlier sign-out is unfinished on this computer and
+/// what it left can't be cleared; none for any other error.
+fn sign_out_unfinished(error: &RpcError, l10n: &L10n) -> Option<String> {
+    (error.args.get("reason")? == "signOutUnfinished").then(|| l10n.earlier_sign_in_not_cleared())
 }
 
 /// A failed connect or server check.
 pub fn connect_error(error: &RpcError, l10n: &L10n) -> String {
+    if let Some(unfinished) = sign_out_unfinished(error, l10n) {
+        return unfinished;
+    }
     if let Some(refused) = tailscale_always_refusal(error, l10n) {
         return refused;
     }
@@ -323,7 +335,8 @@ pub fn server_address_problem(
         P::NeedsSignIn => l10n.accounts_address_needs_sign_in(),
         P::ProxySessionRevoked => l10n.proxy_auth_failed(),
         P::ProxyVerificationFailed => l10n.proxy_server_verification_failed(),
-        P::ServerMissing | P::Unknown => l10n.error_message(),
+        P::ServerMissing => l10n.personal_connections_not_found(),
+        P::Unknown => l10n.error_message(),
     }
 }
 
@@ -548,6 +561,7 @@ mod tests {
             outcome: conduit_protocol::ServerAddressCheckOutcome::Unusable,
             check_id: None,
             url: None,
+            tailscale_routing: None,
             problem: None,
             error_text: Some("TLS alert 42".into()),
             header_name: None,

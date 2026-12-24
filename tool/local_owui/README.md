@@ -141,6 +141,27 @@ Settings › Code Execution, or `POST /api/v1/configs/code_execution`). The
 setting lasts until the server restarts: `owui.sh start` brings back the
 default (the browser's Pyodide, which offers no Run in the desktop app).
 
+## Tools that need a sign-in of their own
+
+`owui.sh tool-sign-in start` adds two tools the way an admin adds an MCP
+server with OAuth 2.1: `Ferry desk` and `Lighthouse`, for every account, both
+signed out. Their sign-in page (`fake_tool_sign_in.py`, on the server's port
++ 7, or `--tool-port`) has Allow and Decline. It calls itself `localhost`, so
+to a web view it is another site than the server at `127.0.0.1`. An Android
+emulator needs `adb reverse` for both ports. With Ferry desk on and signed in,
+a message with "ferry" gets an answer quoting its timetable.
+
+- `tool-sign-in revoke` ends every sign-in at the service only. Open WebUI
+  still lists the tools as signed in until a chat uses one.
+- `tool-sign-in expire` ends them on the server too: its next tool list says
+  they need a sign-in.
+- `tool-sign-in stop` takes both tools away. After a restart of the server,
+  which forgets them, run `start` again.
+
+`state/tool_sign_in_requests.jsonl` holds each request's path and the names,
+never the values, of the credentials it carried. For `/authorize`, `/allow`
+and `/decline` it must show none: what belongs to the server stays with it.
+
 ## The fake Hermes server
 
 `fake_hermes.dart` serves the daemon tests' fake Hermes Agent API server

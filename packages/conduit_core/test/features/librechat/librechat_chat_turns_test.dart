@@ -9,6 +9,7 @@ import 'package:conduit_core/database/chat_database_repository.dart'
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show ChatSendRefusal;
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
@@ -50,6 +51,7 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import '../../support/scripted_librechat_chat.dart';
+import 'support/scripted_host.dart';
 
 const _root = '00000000-0000-0000-0000-000000000000';
 
@@ -82,29 +84,6 @@ final class _PageRef {
   }
 }
 
-/// A wait the server-list poll started, run when the test says.
-final class _Wait implements Timer {
-  _Wait(this.duration, this._callback);
-
-  final Duration duration;
-  final void Function() _callback;
-  bool _active = true;
-
-  @override
-  bool get isActive => _active;
-
-  @override
-  int get tick => 0;
-
-  @override
-  void cancel() => _active = false;
-
-  void fire() {
-    _active = false;
-    _callback();
-  }
-}
-
 /// Whether the device is online, as the test says.
 final _online = NotifierProvider<_Online, bool>(_Online.new);
 
@@ -113,26 +92,6 @@ final class _Online extends Notifier<bool> {
   bool build() => true;
 
   void set(bool online) => state = online;
-}
-
-/// The app going to the background and coming back, as the test says.
-final class _Lifecycle implements AppLifecyclePort {
-  final StreamController<AppLifecyclePhase> _changes =
-      StreamController<AppLifecyclePhase>.broadcast();
-  AppLifecyclePhase _current = AppLifecyclePhase.resumed;
-
-  @override
-  AppLifecyclePhase? get current => _current;
-
-  @override
-  Stream<AppLifecyclePhase> get changes => _changes.stream;
-
-  void emit(AppLifecyclePhase phase) {
-    _current = phase;
-    _changes.add(phase);
-  }
-
-  Future<void> close() => _changes.close();
 }
 
 /// Completes once [provider] satisfies [ok]: now, or at the change that
@@ -232,16 +191,16 @@ void main() {
   late List<Duration> sleeps;
   Completer<void>? sleepGate;
   void Function()? onSleep;
-  late List<_Wait> pollWaits;
+  late List<PollWait> pollWaits;
   var stopFallback = const Duration(seconds: 8);
 
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
 
-  late _Lifecycle lifecycle;
+  late ScriptedLifecycle lifecycle;
 
   setUp(() async {
     stopFallback = const Duration(seconds: 8);
-    lifecycle = _Lifecycle();
+    lifecycle = ScriptedLifecycle();
     addTearDown(lifecycle.close);
     PreferencesStore.installLoader(() async => InMemoryKeyValueStore());
     await PreferencesStore.ensureInitialized();
@@ -250,7 +209,7 @@ void main() {
     sleeps = <Duration>[];
     sleepGate = null;
     onSleep = null;
-    pollWaits = <_Wait>[];
+    pollWaits = <PollWait>[];
     libreChatDb = AppDatabase(NativeDatabase.memory());
     owuiDb = AppDatabase(NativeDatabase.memory());
     directDb = AppDatabase(NativeDatabase.memory());
@@ -285,7 +244,7 @@ void main() {
           duration,
           callback,
         ) {
-          final wait = _Wait(duration, callback);
+          final wait = PollWait(duration, callback);
           pollWaits.add(wait);
           return wait;
         }),
@@ -1636,6 +1595,32 @@ void main() {
     await _until(() => !visible().last.isStreaming);
   });
 
+  test('an edit the server refuses is not taken, and the chat is as it was',
+      () async {
+    await firstTurn('Hi there', 'Hello world');
+    final before = visible();
+    chat.startAnswers.add(
+      (body) => FakeLibreChatResponse.json({
+        'message': 'You have hit your message limit.',
+      }, statusCode: 403),
+    );
+    var taken = false;
+    await check(
+      resendEditedUserMessage(
+        container,
+        messageId: before.first.id,
+        newText: 'Hi again',
+        onTaken: () => taken = true,
+      ),
+    ).throws<LibreChatApiException>();
+    check(visible()).deepEquals(before);
+    check(
+      container.read(activeConversationProvider)!.messages
+          .map((m) => m.content),
+    ).deepEquals(before.map((m) => m.content));
+    check(taken).isFalse();
+  });
+
   test('a second send while a reply runs is refused before anything is '
       'written', () async {
     await firstTurn('Hi there', 'Hello world');
@@ -2098,6 +2083,8 @@ void main() {
       check(container.read(libreChatUploadedFilesProvider)).isEmpty();
 
       final user = visible().firstWhere((m) => m.role == 'user');
+      container.read(contextAttachmentsProvider.notifier)
+          .addWeb(displayName: 'Tides', content: 'Ebb at six.', url: '');
       final edit = resendEditedUserMessage(
         container,
         messageId: user.id,
@@ -2636,7 +2623,7 @@ void main() {
         ? Future<void>.value()
         : askSeen.stream.firstWhere((seen) => seen >= count);
 
-    List<_Wait> pending() => [
+    List<PollWait> pending() => [
       for (final wait in pollWaits)
         if (wait.isActive) wait,
     ];

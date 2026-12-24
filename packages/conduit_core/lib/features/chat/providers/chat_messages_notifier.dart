@@ -156,6 +156,18 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   @override
   List<ChatMessage> build() {
+    listenSelf((previous, next) {
+      final answers = answersWithoutTool(next);
+      if (answers.isEmpty ||
+          answersWithoutTool(previous).containsAll(answers)) {
+        return;
+      }
+      // Not while this provider is being built.
+      scheduleMicrotask(() {
+        if (!ref.mounted) return;
+        unawaited(ref.read(toolsListProvider.notifier).refresh());
+      });
+    });
     if (!_initialized) {
       _initialized = true;
       final lifecycle = ref.read(appLifecycleProvider);
@@ -684,16 +696,24 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
 
   int _regenerationsPreparing = 0;
 
+  /// Whether one of them is for the chat on the page: only that page holds
+  /// the answer it marked.
+  bool get _regenerationPreparesHere =>
+      _regenerationsPreparing > 0 &&
+      _messages.any((m) => m.metadata?['archivedVariant'] == true);
+
   /// Runs [prepare], a regeneration that has marked the answer it replaces
   /// as an archived variant, while stored copies of the chat leave that
   /// local marker alone. Once [prepare] ends, by succeeding or giving up,
-  /// stored copies are taken as before.
+  /// stored copies are taken as before, and answers found finished meanwhile
+  /// show it: [prepare] puts back what it took off the page before it ends.
   Future<T> whileRegenerationPrepares<T>(Future<T> Function() prepare) async {
     _regenerationsPreparing += 1;
     try {
       return await prepare();
     } finally {
       _regenerationsPreparing -= 1;
+      if (!_disposed && !_regenerationPreparesHere) _showAnswersFinishedHere();
     }
   }
 
@@ -3042,7 +3062,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _finishStreamingProfile(reason: 'cleared');
   }
 
-  void failLastStreamingAssistant(Object error, {String? assistantMessageId}) {
+  void failLastStreamingAssistant(
+    Object error, {
+    String? assistantMessageId,
+    bool persistTurn = true,
+  }) {
     if (state.isEmpty) {
       if (assistantMessageId != null) return;
       // No placeholder to mark failed, but still release any dangling
@@ -3077,7 +3101,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         target.id,
         (message) => message.copyWith(error: chatError),
       );
-      finishStreaming();
+      _completeStreamingMessage(
+        releaseTransport: true,
+        persistTurn: persistTurn,
+      );
       return;
     }
     // Update by id so the error lands on the captured message even if it is no
@@ -3094,6 +3121,11 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     // unrelated tail.
     retireObsoleteStreamingTransport(target.id);
   }
+
+  /// Nothing here stores [send]'s turn before the chat has it for good.
+  void storeOnlyOnceAccepted(ChatSendPlaceholderHandle send) =>
+      _storedOnceAccepted = send;
+  ChatSendPlaceholderHandle? _storedOnceAccepted;
 
   void setMessages(List<ChatMessage> messages) {
     final kept = {for (final message in messages) message.id};
@@ -4331,6 +4363,10 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   }) async {
     try {
       await locks.runExclusive(chatId, () async {
+        final held = _storedOnceAccepted;
+        if (held?.assistantMessageId == assistant.id && !held!._storesFailure) {
+          return;
+        }
         await db.messagesDao.upsertLocalEchoTurn(
           chatId: chatId,
           user: trailingUser == null

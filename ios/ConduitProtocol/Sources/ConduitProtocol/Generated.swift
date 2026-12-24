@@ -587,6 +587,9 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
   public var hasSession: Bool
   /// UTC milliseconds of the last switch to it or sign-in on it.
   public var lastUsedMs: Int?
+  /// Inbuilt Tailscale routing for its server: `auto`, `always`, or
+  /// `never`, the same for every account on the server.
+  public var tailscaleRouting: String
 
   public init(
     id: String,
@@ -595,7 +598,8 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     user: AccountUser? = nil,
     isActive: Bool = false,
     hasSession: Bool = false,
-    lastUsedMs: Int? = nil
+    lastUsedMs: Int? = nil,
+    tailscaleRouting: String = "auto"
   ) {
     self.id = id
     self.baseUrl = baseUrl
@@ -604,6 +608,7 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     self.isActive = isActive
     self.hasSession = hasSession
     self.lastUsedMs = lastUsedMs
+    self.tailscaleRouting = tailscaleRouting
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -614,6 +619,7 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     case isActive
     case hasSession
     case lastUsedMs
+    case tailscaleRouting
   }
 
   public init(from decoder: Decoder) throws {
@@ -625,6 +631,7 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     self.isActive = try container.decodeIfPresent(Bool.self, forKey: .isActive) ?? false
     self.hasSession = try container.decodeIfPresent(Bool.self, forKey: .hasSession) ?? false
     self.lastUsedMs = try container.decodeIfPresent(Int.self, forKey: .lastUsedMs)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting) ?? "auto"
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -636,6 +643,7 @@ public struct LibreChatAccountSummary: Codable, Equatable, Sendable {
     try container.encode(self.isActive, forKey: .isActive)
     try container.encode(self.hasSession, forKey: .hasSession)
     try container.encodeIfPresent(self.lastUsedMs, forKey: .lastUsedMs)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
   }
 }
 
@@ -8937,9 +8945,8 @@ public enum CallStandardReason: Codable, Hashable, Sendable {
   }
 }
 
-/// Why core refused to start a call (the core's `VoiceCallRefusal`), so
-/// the window words it in its own language; [CallState.error] keeps the
-/// English the phone shows.
+/// Why core refused to start a call (the core's `VoiceCallRefusal`), for
+/// the window to word in its own language.
 public enum CallRefusal: Codable, Hashable, Sendable {
   case modelRequired
   case hermesLoading
@@ -9004,6 +9011,10 @@ public struct CallState: Codable, Equatable, Sendable {
   /// now in a Standard call (the answer so far before it speaks), the
   /// voice's caption in a realtime one.
   public var reply: String
+  /// In a realtime call, whether [reply] is the voice's own answer to what
+  /// the user said last: the chat's model was not asked, so nothing it says
+  /// was done was. False while the voice still speaks.
+  public var answeredByVoice: Bool
   /// The meter, 0 to 1: the microphone while listening, the voice while
   /// it speaks (realtime).
   public var level: Double
@@ -9023,7 +9034,7 @@ public struct CallState: Codable, Equatable, Sendable {
   /// Why a call that could have been realtime runs Standard.
   public var standardReason: CallStandardReason?
   /// With [errorKind] `message`: why core would not start the call, when
-  /// that is the error ([error] is its English).
+  /// that is the error ([error] is then null).
   public var refusal: CallRefusal?
 
   public init(
@@ -9035,6 +9046,7 @@ public struct CallState: Codable, Equatable, Sendable {
     modelName: String? = nil,
     transcript: String = "",
     reply: String = "",
+    answeredByVoice: Bool = false,
     level: Double = 0.0,
     muted: Bool = false,
     canPause: Bool = false,
@@ -9055,6 +9067,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.modelName = modelName
     self.transcript = transcript
     self.reply = reply
+    self.answeredByVoice = answeredByVoice
     self.level = level
     self.muted = muted
     self.canPause = canPause
@@ -9077,6 +9090,7 @@ public struct CallState: Codable, Equatable, Sendable {
     case modelName
     case transcript
     case reply
+    case answeredByVoice
     case level
     case muted
     case canPause
@@ -9100,6 +9114,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
     self.transcript = try container.decodeIfPresent(String.self, forKey: .transcript) ?? ""
     self.reply = try container.decodeIfPresent(String.self, forKey: .reply) ?? ""
+    self.answeredByVoice = try container.decodeIfPresent(Bool.self, forKey: .answeredByVoice) ?? false
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
@@ -9123,6 +9138,7 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
     try container.encode(self.transcript, forKey: .transcript)
     try container.encode(self.reply, forKey: .reply)
+    try container.encode(self.answeredByVoice, forKey: .answeredByVoice)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
     try container.encode(self.canPause, forKey: .canPause)
@@ -14051,6 +14067,10 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
   /// `collection`, the core's `LibraryAttachmentKind`) rather than a
   /// file: its [name] alone, with no [id] and nothing to open.
   public var libraryKind: String?
+  /// A terminal's file the model showed: nothing is loaded for it until
+  /// it is opened, a picture included. Such an entry has no [id], as no
+  /// `/files` route holds it.
+  public var terminal: ChatFileTerminalDto?
 
   public init(
     id: String? = nil,
@@ -14058,7 +14078,8 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     image: Bool = false,
     contentType: String? = nil,
     dataUrl: String? = nil,
-    libraryKind: String? = nil
+    libraryKind: String? = nil,
+    terminal: ChatFileTerminalDto? = nil
   ) {
     self.id = id
     self.name = name
@@ -14066,6 +14087,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.contentType = contentType
     self.dataUrl = dataUrl
     self.libraryKind = libraryKind
+    self.terminal = terminal
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -14075,6 +14097,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     case contentType
     case dataUrl
     case libraryKind
+    case terminal
   }
 
   public init(from decoder: Decoder) throws {
@@ -14085,6 +14108,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     self.contentType = try container.decodeIfPresent(String.self, forKey: .contentType)
     self.dataUrl = try container.decodeIfPresent(String.self, forKey: .dataUrl)
     self.libraryKind = try container.decodeIfPresent(String.self, forKey: .libraryKind)
+    self.terminal = try container.decodeIfPresent(ChatFileTerminalDto.self, forKey: .terminal)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -14095,6 +14119,7 @@ public struct ChatFileDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.contentType, forKey: .contentType)
     try container.encodeIfPresent(self.dataUrl, forKey: .dataUrl)
     try container.encodeIfPresent(self.libraryKind, forKey: .libraryKind)
+    try container.encodeIfPresent(self.terminal, forKey: .terminal)
   }
 }
 
@@ -17419,17 +17444,24 @@ public struct ToolSummary: Codable, Equatable, Sendable {
   /// One of the user's own devices offers it through Tether, so the menu
   /// lists it under Your Devices.
   public var device: Bool
+  /// It wants a sign-in of the user's own, and has none: switching it on
+  /// is `composer.beginToolSignIn`, and it is on once that is done. A turn
+  /// can name it all the same: the server answers without it, and says in
+  /// the answer that it could not reach it.
+  public var needsSignIn: Bool
 
   public init(
     id: String,
     name: String,
     description: String? = nil,
-    device: Bool = false
+    device: Bool = false,
+    needsSignIn: Bool = false
   ) {
     self.id = id
     self.name = name
     self.description = description
     self.device = device
+    self.needsSignIn = needsSignIn
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -17437,6 +17469,7 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     case name
     case description
     case device
+    case needsSignIn
   }
 
   public init(from decoder: Decoder) throws {
@@ -17445,6 +17478,7 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     self.name = try container.decode(String.self, forKey: .name)
     self.description = try container.decodeIfPresent(String.self, forKey: .description)
     self.device = try container.decodeIfPresent(Bool.self, forKey: .device) ?? false
+    self.needsSignIn = try container.decodeIfPresent(Bool.self, forKey: .needsSignIn) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -17453,6 +17487,100 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     try container.encode(self.name, forKey: .name)
     try container.encodeIfPresent(self.description, forKey: .description)
     try container.encode(self.device, forKey: .device)
+    try container.encode(self.needsSignIn, forKey: .needsSignIn)
+  }
+}
+
+/// Params for `composer.beginToolSignIn`: the tool ([ToolSummary.id]) to
+/// sign in to.
+public struct ToolSignInStart: Codable, Equatable, Sendable {
+  public var toolId: String
+
+  public init(
+    toolId: String
+  ) {
+    self.toolId = toolId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case toolId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.toolId = try container.decode(String.self, forKey: .toolId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.toolId, forKey: .toolId)
+  }
+}
+
+/// Reply to `composer.beginToolSignIn`.
+public struct ToolSignInStarted: Codable, Equatable, Sendable {
+  /// This sign-in's own name, for `composer.cancelToolSignIn`: another to
+  /// the same tool has the same [callbackPrefix].
+  public var attemptId: String
+  /// The first page of the tool's own sign-in site.
+  public var approvalUrl: String
+  /// The address whose navigation the window catches instead of loading
+  /// it, its query aside.
+  public var callbackPrefix: String
+
+  public init(
+    attemptId: String,
+    approvalUrl: String,
+    callbackPrefix: String
+  ) {
+    self.attemptId = attemptId
+    self.approvalUrl = approvalUrl
+    self.callbackPrefix = callbackPrefix
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case attemptId
+    case approvalUrl
+    case callbackPrefix
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.attemptId = try container.decode(String.self, forKey: .attemptId)
+    self.approvalUrl = try container.decode(String.self, forKey: .approvalUrl)
+    self.callbackPrefix = try container.decode(String.self, forKey: .callbackPrefix)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.attemptId, forKey: .attemptId)
+    try container.encode(self.approvalUrl, forKey: .approvalUrl)
+    try container.encode(self.callbackPrefix, forKey: .callbackPrefix)
+  }
+}
+
+/// Params for `composer.cancelToolSignIn`.
+public struct ToolSignInCancel: Codable, Equatable, Sendable {
+  public var attemptId: String
+
+  public init(
+    attemptId: String
+  ) {
+    self.attemptId = attemptId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case attemptId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.attemptId = try container.decode(String.self, forKey: .attemptId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.attemptId, forKey: .attemptId)
   }
 }
 
@@ -22973,9 +23101,8 @@ public enum HermesCadenceKind: Codable, Hashable, Sendable {
   }
 }
 
-/// A Hermes job's schedule, read (the core's `HermesCadence`): what
-/// [HermesJobDto.scheduleText] says in English, for the window to word in
-/// its own language.
+/// A Hermes job's schedule, read (the core's `HermesCadence`), for the
+/// window to word in its own language.
 public struct HermesCadenceDto: Codable, Equatable, Sendable {
   public var kind: HermesCadenceKind
   /// The step of `everyMinutes` and `everyHours`.
@@ -23043,10 +23170,8 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
   public var prompt: String
   /// Cron, or Hermes's own words for it (`every 1h`).
   public var schedule: String
-  /// The schedule in words, when it could be read.
-  public var scheduleText: String?
-  /// [scheduleText] as data, when core read the schedule: the window
-  /// words it in its own language (the English is the fallback).
+  /// [schedule] as data, when core could read it; else it is shown as
+  /// written.
   public var cadence: HermesCadenceDto?
   public var enabled: Bool
   public var lastStatus: String?
@@ -23083,7 +23208,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     name: String? = nil,
     prompt: String = "",
     schedule: String = "",
-    scheduleText: String? = nil,
     cadence: HermesCadenceDto? = nil,
     enabled: Bool = true,
     lastStatus: String? = nil,
@@ -23104,7 +23228,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     self.name = name
     self.prompt = prompt
     self.schedule = schedule
-    self.scheduleText = scheduleText
     self.cadence = cadence
     self.enabled = enabled
     self.lastStatus = lastStatus
@@ -23127,7 +23250,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     case name
     case prompt
     case schedule
-    case scheduleText
     case cadence
     case enabled
     case lastStatus
@@ -23151,7 +23273,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     self.name = try container.decodeIfPresent(String.self, forKey: .name)
     self.prompt = try container.decodeIfPresent(String.self, forKey: .prompt) ?? ""
     self.schedule = try container.decodeIfPresent(String.self, forKey: .schedule) ?? ""
-    self.scheduleText = try container.decodeIfPresent(String.self, forKey: .scheduleText)
     self.cadence = try container.decodeIfPresent(HermesCadenceDto.self, forKey: .cadence)
     self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     self.lastStatus = try container.decodeIfPresent(String.self, forKey: .lastStatus)
@@ -23175,7 +23296,6 @@ public struct HermesJobDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.name, forKey: .name)
     try container.encode(self.prompt, forKey: .prompt)
     try container.encode(self.schedule, forKey: .schedule)
-    try container.encodeIfPresent(self.scheduleText, forKey: .scheduleText)
     try container.encodeIfPresent(self.cadence, forKey: .cadence)
     try container.encode(self.enabled, forKey: .enabled)
     try container.encodeIfPresent(self.lastStatus, forKey: .lastStatus)
@@ -23209,10 +23329,10 @@ public struct HermesJobs: Codable, Equatable, Sendable {
   /// The job a save wrote (`hermes.saveJob`): a new job's id, which the
   /// editor saves to from then on.
   public var savedId: String?
-  /// The change this answers was made, but the jobs could not be read
-  /// again after it: read them again. [jobs] are the rows last answered,
-  /// with the run just started or stopped marked; empty, keep the ones
-  /// shown. [savedId] still names what the change wrote.
+  /// The jobs could not be read. [jobs] are the rows last answered, with
+  /// the run just started or stopped marked; empty, keep the ones shown.
+  /// After a change, which was made all the same ([savedId] still names
+  /// what it wrote), read them again; a poll's next one does.
   public var listFailed: Bool
 
   public init(
@@ -30779,25 +30899,35 @@ public struct LibreChatServerDto: Codable, Equatable, Sendable {
 /// Params for `librechat.probe`.
 public struct LibreChatProbe: Codable, Equatable, Sendable {
   public var url: String
+  /// Inbuilt Tailscale routing for a server with no account here yet:
+  /// `auto`, `always`, or `never`; null is `auto`. The check goes by it. A
+  /// saved server keeps its own, whatever this says: `librechat.setRouting`
+  /// changes that.
+  public var tailscaleRouting: String?
 
   public init(
-    url: String
+    url: String,
+    tailscaleRouting: String? = nil
   ) {
     self.url = url
+    self.tailscaleRouting = tailscaleRouting
   }
 
   private enum CodingKeys: String, CodingKey {
     case url
+    case tailscaleRouting
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.url = try container.decode(String.self, forKey: .url)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.url, forKey: .url)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
   }
 }
 
@@ -30839,6 +30969,9 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
   public var url: String
   public var email: String
   public var password: String
+  /// As [LibreChatProbe.tailscaleRouting]: every request of this sign-in
+  /// goes by it, a code's too, and the account is saved with it.
+  public var tailscaleRouting: String?
   /// Put the account in charge even while an answer is being written in
   /// the account it replaces, stopping it.
   public var force: Bool
@@ -30847,11 +30980,13 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     url: String,
     email: String,
     password: String,
+    tailscaleRouting: String? = nil,
     force: Bool = false
   ) {
     self.url = url
     self.email = email
     self.password = password
+    self.tailscaleRouting = tailscaleRouting
     self.force = force
   }
 
@@ -30859,6 +30994,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     case url
     case email
     case password
+    case tailscaleRouting
     case force
   }
 
@@ -30867,6 +31003,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     self.url = try container.decode(String.self, forKey: .url)
     self.email = try container.decode(String.self, forKey: .email)
     self.password = try container.decode(String.self, forKey: .password)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
     self.force = try container.decodeIfPresent(Bool.self, forKey: .force) ?? false
   }
 
@@ -30875,6 +31012,7 @@ public struct LibreChatSignIn: Codable, Equatable, Sendable {
     try container.encode(self.url, forKey: .url)
     try container.encode(self.email, forKey: .email)
     try container.encode(self.password, forKey: .password)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encode(self.force, forKey: .force)
   }
 }
@@ -30930,30 +31068,37 @@ public struct LibreChatSsoStart: Codable, Equatable, Sendable {
   public var url: String
   /// A [LibreChatSsoProviderDto.kind].
   public var provider: String
+  /// As [LibreChatSignIn.tailscaleRouting], the completion included.
+  public var tailscaleRouting: String?
 
   public init(
     url: String,
-    provider: String
+    provider: String,
+    tailscaleRouting: String? = nil
   ) {
     self.url = url
     self.provider = provider
+    self.tailscaleRouting = tailscaleRouting
   }
 
   private enum CodingKeys: String, CodingKey {
     case url
     case provider
+    case tailscaleRouting
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.url = try container.decode(String.self, forKey: .url)
     self.provider = try container.decode(String.self, forKey: .provider)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.url, forKey: .url)
     try container.encode(self.provider, forKey: .provider)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
   }
 }
 
@@ -31064,6 +31209,122 @@ public struct LibreChatSsoCompletion: Codable, Equatable, Sendable {
     try container.encode(self.cookies, forKey: .cookies)
     try container.encode(self.force, forKey: .force)
     try container.encodeIfPresent(self.startId, forKey: .startId)
+  }
+}
+
+/// Params for `librechat.setRouting`.
+public struct LibreChatSetRouting: Codable, Equatable, Sendable {
+  /// An account on the server; every account on it follows.
+  public var accountId: String
+  /// `auto`, `always`, or `never`.
+  public var tailscaleRouting: String
+  /// Save it even while an answer is being written through the server,
+  /// stopping it.
+  public var force: Bool
+
+  public init(
+    accountId: String,
+    tailscaleRouting: String,
+    force: Bool = false
+  ) {
+    self.accountId = accountId
+    self.tailscaleRouting = tailscaleRouting
+    self.force = force
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case accountId
+    case tailscaleRouting
+    case force
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.accountId = try container.decode(String.self, forKey: .accountId)
+    self.tailscaleRouting = try container.decode(String.self, forKey: .tailscaleRouting)
+    self.force = try container.decodeIfPresent(Bool.self, forKey: .force) ?? false
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.accountId, forKey: .accountId)
+    try container.encode(self.tailscaleRouting, forKey: .tailscaleRouting)
+    try container.encode(self.force, forKey: .force)
+  }
+}
+
+/// What `librechat.setRouting` came to. A server set to Always that
+/// Tailscale cannot reach fails the call instead, as `librechat.probe` does.
+public enum LibreChatSetRoutingOutcome: Codable, Hashable, Sendable {
+  case saved
+  /// Not saved: an answer is still being written. Ask, then `force`.
+  case blockedByActiveReply
+  /// Not saved: nothing answered that way.
+  case unreachable
+  /// Not saved: something other than LibreChat answered.
+  case notLibreChat
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "saved": self = .saved
+    case "blockedByActiveReply": self = .blockedByActiveReply
+    case "unreachable": self = .unreachable
+    case "notLibreChat": self = .notLibreChat
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .saved: return "saved"
+    case .blockedByActiveReply: return "blockedByActiveReply"
+    case .unreachable: return "unreachable"
+    case .notLibreChat: return "notLibreChat"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// Reply to `librechat.setRouting`: the accounts after it.
+public struct LibreChatSetRoutingResult: Codable, Equatable, Sendable {
+  public var outcome: LibreChatSetRoutingOutcome
+  public var accounts: AccountList
+
+  public init(
+    outcome: LibreChatSetRoutingOutcome,
+    accounts: AccountList
+  ) {
+    self.outcome = outcome
+    self.accounts = accounts
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case outcome
+    case accounts
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.outcome = try container.decode(LibreChatSetRoutingOutcome.self, forKey: .outcome)
+    self.accounts = try container.decode(AccountList.self, forKey: .accounts)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.outcome, forKey: .outcome)
+    try container.encode(self.accounts, forKey: .accounts)
   }
 }
 
@@ -38761,21 +39022,28 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
   /// The address being edited; null adds one.
   public var endpointId: String?
   public var form: ServerAddressForm
+  /// The form as the editor was filled when it opened on [endpointId]. What
+  /// [form] holds alike was not changed, and stays as saved now: another
+  /// window may have changed it since. Null takes all of [form].
+  public var filledWith: ServerAddressForm?
 
   public init(
     serverId: String,
     endpointId: String? = nil,
-    form: ServerAddressForm
+    form: ServerAddressForm,
+    filledWith: ServerAddressForm? = nil
   ) {
     self.serverId = serverId
     self.endpointId = endpointId
     self.form = form
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case endpointId
     case form
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -38783,6 +39051,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.endpointId = try container.decodeIfPresent(String.self, forKey: .endpointId)
     self.form = try container.decode(ServerAddressForm.self, forKey: .form)
+    self.filledWith = try container.decodeIfPresent(ServerAddressForm.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -38790,6 +39059,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encodeIfPresent(self.endpointId, forKey: .endpointId)
     try container.encode(self.form, forKey: .form)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -38845,6 +39115,9 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
   /// The address as it will be saved (a scheme added, a redirect to https
   /// followed).
   public var url: String?
+  /// The Tailscale setting it was checked with, which the proxy's sign-in
+  /// window takes too: it can be another window's, not the form's.
+  public var tailscaleRouting: String?
   public var problem: ServerAddressProblemCode?
   /// The error's own words, its secrets taken out, when no [problem]
   /// says it better.
@@ -38856,6 +39129,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     outcome: ServerAddressCheckOutcome,
     checkId: String? = nil,
     url: String? = nil,
+    tailscaleRouting: String? = nil,
     problem: ServerAddressProblemCode? = nil,
     errorText: String? = nil,
     headerName: String? = nil
@@ -38863,6 +39137,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = outcome
     self.checkId = checkId
     self.url = url
+    self.tailscaleRouting = tailscaleRouting
     self.problem = problem
     self.errorText = errorText
     self.headerName = headerName
@@ -38872,6 +39147,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     case outcome
     case checkId
     case url
+    case tailscaleRouting
     case problem
     case errorText
     case headerName
@@ -38882,6 +39158,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = try container.decode(ServerAddressCheckOutcome.self, forKey: .outcome)
     self.checkId = try container.decodeIfPresent(String.self, forKey: .checkId)
     self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
     self.problem = try container.decodeIfPresent(ServerAddressProblemCode.self, forKey: .problem)
     self.errorText = try container.decodeIfPresent(String.self, forKey: .errorText)
     self.headerName = try container.decodeIfPresent(String.self, forKey: .headerName)
@@ -38892,6 +39169,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.checkId, forKey: .checkId)
     try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encodeIfPresent(self.problem, forKey: .problem)
     try container.encodeIfPresent(self.errorText, forKey: .errorText)
     try container.encodeIfPresent(self.headerName, forKey: .headerName)
@@ -43575,30 +43853,38 @@ public struct TerminalSelect: Codable, Equatable, Sendable {
 public struct TerminalAttach: Codable, Equatable, Sendable {
   public var serverId: String
   public var scopeId: String
+  /// The model a terminal made per model is opened for, as when a reply of
+  /// another model than the chat's shows a file. Null for the scope's own.
+  public var modelId: String?
 
   public init(
     serverId: String,
-    scopeId: String = ""
+    scopeId: String = "",
+    modelId: String? = nil
   ) {
     self.serverId = serverId
     self.scopeId = scopeId
+    self.modelId = modelId
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case scopeId
+    case modelId
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.scopeId = try container.decodeIfPresent(String.self, forKey: .scopeId) ?? ""
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.serverId, forKey: .serverId)
     try container.encode(self.scopeId, forKey: .scopeId)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
   }
 }
 
@@ -44220,6 +44506,48 @@ public struct TerminalChanged: Codable, Equatable, Sendable {
   }
 }
 
+/// Where a terminal's file is (`ChatFileDto.terminal`), for
+/// `terminal.attach` with [serverId], the open chat's id and the answer's
+/// model, then `terminal.read` with [path]. Both are a tool's word: a
+/// [serverId] the account has no terminal for is refused there, and a file
+/// that is not on it now cannot be opened.
+public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
+  public var serverId: String
+  public var path: String
+  /// For a document, the 1-based page to open at; null for the first.
+  public var page: Int?
+
+  public init(
+    serverId: String,
+    path: String,
+    page: Int? = nil
+  ) {
+    self.serverId = serverId
+    self.path = path
+    self.page = page
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case serverId
+    case path
+    case page
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.serverId = try container.decode(String.self, forKey: .serverId)
+    self.path = try container.decode(String.self, forKey: .path)
+    self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.serverId, forKey: .serverId)
+    try container.encode(self.path, forKey: .path)
+    try container.encodeIfPresent(self.page, forKey: .page)
+  }
+}
+
 /// Params for `turns.send`.
 public struct SendTurn: Codable, Equatable, Sendable {
   /// Null starts a new conversation. The daemon assigns the id and reports
@@ -44779,17 +45107,22 @@ public struct TurnStarted: Codable, Equatable, Sendable {
   /// time under their own ids (their `turn.delta` and `turn.blocks` name
   /// them). Empty for an ordinary turn.
   public var companionIds: [String]
+  /// The answers of these already over, told to a window that comes while
+  /// the others are still written: it did not wait for them.
+  public var over: [String]
 
   public init(
     chatId: String,
     messageId: String,
     model: String,
-    companionIds: [String] = []
+    companionIds: [String] = [],
+    over: [String] = []
   ) {
     self.chatId = chatId
     self.messageId = messageId
     self.model = model
     self.companionIds = companionIds
+    self.over = over
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -44797,6 +45130,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     case messageId
     case model
     case companionIds
+    case over
   }
 
   public init(from decoder: Decoder) throws {
@@ -44805,6 +45139,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     self.messageId = try container.decode(String.self, forKey: .messageId)
     self.model = try container.decode(String.self, forKey: .model)
     self.companionIds = try container.decodeIfPresent([String].self, forKey: .companionIds) ?? []
+    self.over = try container.decodeIfPresent([String].self, forKey: .over) ?? []
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44813,6 +45148,7 @@ public struct TurnStarted: Codable, Equatable, Sendable {
     try container.encode(self.messageId, forKey: .messageId)
     try container.encode(self.model, forKey: .model)
     try container.encode(self.companionIds, forKey: .companionIds)
+    try container.encode(self.over, forKey: .over)
   }
 }
 
@@ -45105,7 +45441,9 @@ public struct TurnFinished: Codable, Equatable, Sendable {
   }
 }
 
-/// Payload of `turn.completed`.
+/// Payload of `turn.completed`: one answer ended. Each answer of a Compare
+/// Models turn has its own, or its `turn.failed`, as it ends, the first one
+/// too; the turn runs on until `turn.finished`.
 public struct TurnCompleted: Codable, Equatable, Sendable {
   public var chatId: String
   public var messageId: String
@@ -45155,7 +45493,7 @@ public struct TurnCompleted: Codable, Equatable, Sendable {
   }
 }
 
-/// Payload of `turn.failed`.
+/// Payload of `turn.failed`: one answer failed, as [TurnCompleted].
 public struct TurnFailed: Codable, Equatable, Sendable {
   public var chatId: String
   public var messageId: String
@@ -51216,6 +51554,44 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// Asks the server for the sign-in of a tool with `needsSignIn`, and
+  /// answers the page to show and the callback to catch. The page carries
+  /// nothing of the account, and needs nothing. One at a time: it replaces
+  /// one still waiting. Refused with `auth.signInFailed`
+  /// (`args.reason`: `notSetUp`, for an administrator; `notFinished`;
+  /// `expired`, when another began meanwhile).
+  ///
+  /// `composer.beginToolSignIn`: ToolSignInStart -> ToolSignInStarted.
+  public enum ComposerBeginToolSignIn: ConduitMethod {
+    public static let name = "composer.beginToolSignIn"
+    public typealias Params = ConduitProtocol.ToolSignInStart
+    public typealias Result = ConduitProtocol.ToolSignInStarted
+  }
+
+  /// Hands over the navigation the window caught, once. Answers the tool
+  /// once the server lists the user as signed in to it. Refused with
+  /// `auth.signInFailed` (`args.reason`: `declined`, `notFinished`, or
+  /// `expired`, when no sign-in waits for this callback) or, when another
+  /// account is in charge than the one it was begun for,
+  /// `auth.sessionExpired`.
+  ///
+  /// `composer.completeToolSignIn`: WebSignInCallback -> ToolSummary.
+  public enum ComposerCompleteToolSignIn: ConduitMethod {
+    public static let name = "composer.completeToolSignIn"
+    public typealias Params = ConduitProtocol.WebSignInCallback
+    public typealias Result = ConduitProtocol.ToolSummary
+  }
+
+  /// The window of the sign-in `attemptId` closed. One that was replaced
+  /// ends nothing.
+  ///
+  /// `composer.cancelToolSignIn`: ToolSignInCancel -> CancelledResult.
+  public enum ComposerCancelToolSignIn: ConduitMethod {
+    public static let name = "composer.cancelToolSignIn"
+    public typealias Params = ConduitProtocol.ToolSignInCancel
+    public typealias Result = ConduitProtocol.CancelledResult
+  }
+
   /// The composer's draft for a chat (or a new chat), as the account's
   /// database keeps it.
   ///
@@ -54255,6 +54631,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.LibreChatSignInResult
   }
 
+  /// Changes whether a saved account's server is reached through inbuilt
+  /// Tailscale, once it has answered that way.
+  ///
+  /// `librechat.setRouting`: LibreChatSetRouting -> LibreChatSetRoutingResult.
+  public enum LibrechatSetRouting: ConduitMethod {
+    public static let name = "librechat.setRouting"
+    public typealias Params = ConduitProtocol.LibreChatSetRouting
+    public typealias Result = ConduitProtocol.LibreChatSetRoutingResult
+  }
+
   /// The tools the composer may offer a LibreChat turn.
   ///
   /// `librechat.composer`: LibreChatComposerTarget -> LibreChatComposer.
@@ -54529,6 +54915,9 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "composer.options", params: "ComposerOptionsQuery", result: "ComposerOptions"),
   MethodSpec(name: "composer.knowledge", params: "KnowledgeQuery", result: "KnowledgeList"),
   MethodSpec(name: "composer.setTemporary", params: "ComposerTemporary", result: "OkResult"),
+  MethodSpec(name: "composer.beginToolSignIn", params: "ToolSignInStart", result: "ToolSignInStarted"),
+  MethodSpec(name: "composer.completeToolSignIn", params: "WebSignInCallback", result: "ToolSummary"),
+  MethodSpec(name: "composer.cancelToolSignIn", params: "ToolSignInCancel", result: "CancelledResult"),
   MethodSpec(name: "drafts.get", params: "DraftRef", result: "Draft"),
   MethodSpec(name: "drafts.save", params: "DraftSave", result: "Draft"),
   MethodSpec(name: "queue.get", params: "ChatRef", result: "QueueState"),
@@ -54864,6 +55253,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "librechat.verify", params: "LibreChatVerify", result: "LibreChatSignInResult"),
   MethodSpec(name: "librechat.ssoStart", params: "LibreChatSsoStart", result: "LibreChatSsoPlan"),
   MethodSpec(name: "librechat.completeSso", params: "LibreChatSsoCompletion", result: "LibreChatSignInResult"),
+  MethodSpec(name: "librechat.setRouting", params: "LibreChatSetRouting", result: "LibreChatSetRoutingResult"),
   MethodSpec(name: "librechat.composer", params: "LibreChatComposerTarget", result: "LibreChatComposer"),
   MethodSpec(name: "librechat.memories.list", params: nil, result: "LibreChatMemories"),
   MethodSpec(name: "librechat.memories.save", params: "LibreChatMemoryEdit", result: "LibreChatMemories"),
@@ -55807,6 +56197,7 @@ public enum Conformance {
     "ChatElicitationValueDto",
     "ChatExportFile",
     "ChatFileDto",
+    "ChatFileTerminalDto",
     "ChatForked",
     "ChatList",
     "ChatMenuAbilities",
@@ -56106,6 +56497,8 @@ public enum Conformance {
     "LibreChatProbe",
     "LibreChatProbeResult",
     "LibreChatServerDto",
+    "LibreChatSetRouting",
+    "LibreChatSetRoutingResult",
     "LibreChatSignIn",
     "LibreChatSignInResult",
     "LibreChatSsoCompletion",
@@ -56355,6 +56748,9 @@ public enum Conformance {
     "TextAppend",
     "ToolCallDto",
     "ToolCountDto",
+    "ToolSignInCancel",
+    "ToolSignInStart",
+    "ToolSignInStarted",
     "ToolSummary",
     "TurnBlocks",
     "TurnCompleted",
@@ -56655,6 +57051,7 @@ public enum Conformance {
     case "ChatElicitationValueDto": return try json.roundTrip(ChatElicitationValueDto.self)
     case "ChatExportFile": return try json.roundTrip(ChatExportFile.self)
     case "ChatFileDto": return try json.roundTrip(ChatFileDto.self)
+    case "ChatFileTerminalDto": return try json.roundTrip(ChatFileTerminalDto.self)
     case "ChatForked": return try json.roundTrip(ChatForked.self)
     case "ChatList": return try json.roundTrip(ChatList.self)
     case "ChatMenuAbilities": return try json.roundTrip(ChatMenuAbilities.self)
@@ -56954,6 +57351,8 @@ public enum Conformance {
     case "LibreChatProbe": return try json.roundTrip(LibreChatProbe.self)
     case "LibreChatProbeResult": return try json.roundTrip(LibreChatProbeResult.self)
     case "LibreChatServerDto": return try json.roundTrip(LibreChatServerDto.self)
+    case "LibreChatSetRouting": return try json.roundTrip(LibreChatSetRouting.self)
+    case "LibreChatSetRoutingResult": return try json.roundTrip(LibreChatSetRoutingResult.self)
     case "LibreChatSignIn": return try json.roundTrip(LibreChatSignIn.self)
     case "LibreChatSignInResult": return try json.roundTrip(LibreChatSignInResult.self)
     case "LibreChatSsoCompletion": return try json.roundTrip(LibreChatSsoCompletion.self)
@@ -57203,6 +57602,9 @@ public enum Conformance {
     case "TextAppend": return try json.roundTrip(TextAppend.self)
     case "ToolCallDto": return try json.roundTrip(ToolCallDto.self)
     case "ToolCountDto": return try json.roundTrip(ToolCountDto.self)
+    case "ToolSignInCancel": return try json.roundTrip(ToolSignInCancel.self)
+    case "ToolSignInStart": return try json.roundTrip(ToolSignInStart.self)
+    case "ToolSignInStarted": return try json.roundTrip(ToolSignInStarted.self)
     case "ToolSummary": return try json.roundTrip(ToolSummary.self)
     case "TurnBlocks": return try json.roundTrip(TurnBlocks.self)
     case "TurnCompleted": return try json.roundTrip(TurnCompleted.self)
@@ -57461,7 +57863,7 @@ let wireEntries: [UInt64] = [
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
   0xd22d71c37945, // dto CallStart
-  0x88bdab61099d, // dto CallState
+  0x811b233ad7e3, // dto CallState
   0x6229e530c27d, // dto CancelledResult
   0xbea2af4c5207, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
@@ -57513,7 +57915,8 @@ let wireEntries: [UInt64] = [
   0x181330a97e4f, // dto ChatElicitationFieldDto
   0xdb92df149098, // dto ChatElicitationValueDto
   0xd186d05b2f2f, // dto ChatExportFile
-  0xc20e4f34b413, // dto ChatFileDto
+  0x57c733a6d73b, // dto ChatFileDto
+  0x865b85f29ce2, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xd288bd07e677, // dto ChatMenuAbilities
@@ -57702,7 +58105,7 @@ let wireEntries: [UInt64] = [
   0x61c478941a2e, // dto HermesGatewayTasksChange
   0x0e732996b237, // dto HermesGatewayTasksDto
   0x1ef34841b7df, // dto HermesGatewayTasksReset
-  0x0e8f5a268423, // dto HermesJobDto
+  0x5df3bc851df2, // dto HermesJobDto
   0x39a62e2d2bfa, // dto HermesJobEdit
   0x3ae081f721bd, // dto HermesJobNotice
   0x6ee955e5b87e, // dto HermesJobRef
@@ -57800,7 +58203,7 @@ let wireEntries: [UInt64] = [
   0x6464f5a92cc9, // dto KnowledgeList
   0xd04cdfd85c65, // dto KnowledgeQuery
   0xe9fd47c7e746, // dto KnowledgeSummary
-  0xdc91cbb9eac3, // dto LibreChatAccountSummary
+  0xa7a3fd298937, // dto LibreChatAccountSummary
   0x5cc1a27712dc, // dto LibreChatComposer
   0x4cec68d7955b, // dto LibreChatComposerTarget
   0xde80f1a78595, // dto LibreChatFeatures
@@ -57810,15 +58213,17 @@ let wireEntries: [UInt64] = [
   0x6181237d7b20, // dto LibreChatMemoryEdit
   0x92e2e37f954e, // dto LibreChatMemoryRef
   0x42d783dd90d8, // dto LibreChatMemoryToggle
-  0xd715cf383a61, // dto LibreChatProbe
+  0x900a84ba62db, // dto LibreChatProbe
   0x234d478e0425, // dto LibreChatProbeResult
   0x88dfc4de566a, // dto LibreChatServerDto
-  0x5252500df9fb, // dto LibreChatSignIn
+  0xccd0c69f053b, // dto LibreChatSetRouting
+  0x0659d43128a8, // dto LibreChatSetRoutingResult
+  0x6ebb1fd833f1, // dto LibreChatSignIn
   0xf465ec9bb83d, // dto LibreChatSignInResult
   0x0b545042b904, // dto LibreChatSsoCompletion
   0xb3117515a1a8, // dto LibreChatSsoPlan
   0xdc3299787ba3, // dto LibreChatSsoProviderDto
-  0x5428ddc3b946, // dto LibreChatSsoStart
+  0xd90f04dcab1d, // dto LibreChatSsoStart
   0x40ecc8f20c5c, // dto LibreChatVerify
   0xef27195931f6, // dto LocationCommand
   0xc80dffb92aae, // dto LocationReport
@@ -57971,8 +58376,8 @@ let wireEntries: [UInt64] = [
   0xee8a5854cb31, // dto SelectModel
   0x38b9b23765fb, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
-  0xe2089fd1522a, // dto ServerAddressCheckRequest
-  0xf2328abf6823, // dto ServerAddressCheckResult
+  0x4900cda6eef7, // dto ServerAddressCheckRequest
+  0x09ebcc6e94ef, // dto ServerAddressCheckResult
   0x153ab1897408, // dto ServerAddressDto
   0xda734845a4e1, // dto ServerAddressEditResult
   0x855ac9621bc3, // dto ServerAddressForm
@@ -58039,7 +58444,7 @@ let wireEntries: [UInt64] = [
   0x6ee8217708ee, // dto TailscaleWebViewProxyDto
   0x4b571fe81762, // dto TailscaleWebViewProxyRequest
   0x7d302c2b359c, // dto TerminalAgentDto
-  0x860ea50bd0f9, // dto TerminalAttach
+  0x57b3ecc4ab22, // dto TerminalAttach
   0x293406cd56ed, // dto TerminalAttached
   0x587ed68ef7be, // dto TerminalChanged
   0xa4babacc67f9, // dto TerminalDisplayFile
@@ -58062,14 +58467,17 @@ let wireEntries: [UInt64] = [
   0x530167acd209, // dto TextAppend
   0xd8bbd83f93a4, // dto ToolCallDto
   0xe0f917b98cb1, // dto ToolCountDto
-  0x06d6d5797f2f, // dto ToolSummary
+  0x7e6b8544d87c, // dto ToolSignInCancel
+  0x120b0c1d078f, // dto ToolSignInStart
+  0x9dd41ef34a3d, // dto ToolSignInStarted
+  0xe846faa59b9a, // dto ToolSummary
   0x68bcdf1b1951, // dto TurnBlocks
   0x88c41af1414d, // dto TurnCompleted
   0xc27d3b12cefc, // dto TurnDelta
   0x844025287f40, // dto TurnFailed
   0x5f146770049f, // dto TurnFeedback
   0xb64f29b0df11, // dto TurnFinished
-  0x283eaef5ac47, // dto TurnStarted
+  0x8ea0c53a2438, // dto TurnStarted
   0x9d7cca53db1e, // dto TwoStepChallenge
   0x66e65b3e4c8d, // dto TwoStepCode
   0x95436e0b0e2c, // dto TwoStepResetToken
@@ -58245,6 +58653,7 @@ let wireEntries: [UInt64] = [
   0xf3aa7dbba99a, // enum HostNamespace
   0x32531e304c97, // enum LibreChatProbeOutcome
   0x08ac1cb66fcf, // enum LibreChatSessionPhase
+  0x181cd63a694a, // enum LibreChatSetRoutingOutcome
   0x7c798a9f3873, // enum LibreChatSignInOutcome
   0xef7cd9f61cf3, // enum LocalTranscriptionUnavailable
   0x1ddb857248d1, // enum LocationCommandKind
@@ -58515,6 +58924,9 @@ let wireEntries: [UInt64] = [
   0xcafd45993526, // method chats.tags.remove
   0xdce073054e10, // method chats.tree
   0x3243a647c73b, // method chats.unshare
+  0x253c5366dc31, // method composer.beginToolSignIn
+  0xf0e07dc504e5, // method composer.cancelToolSignIn
+  0xd49a25de689d, // method composer.completeToolSignIn
   0x962b9a4ef6a2, // method composer.knowledge
   0x31e918d298c8, // method composer.options
   0x4c0ff9bea147, // method composer.setTemporary
@@ -58676,6 +59088,7 @@ let wireEntries: [UInt64] = [
   0xf989f28ac194, // method librechat.memories.save
   0xf16437deeb83, // method librechat.memories.setEnabled
   0x74d0ef0a0083, // method librechat.probe
+  0x7368be2cce6c, // method librechat.setRouting
   0x8a9de56a5e33, // method librechat.signIn
   0xaeffb862d75d, // method librechat.ssoStart
   0xbf16e07cb86f, // method librechat.verify
@@ -59156,6 +59569,9 @@ let wireEntries: [UInt64] = [
   0x48dec5417177, // name ConduitMethods.chatsTagsRemove
   0x8cf57de0bf92, // name ConduitMethods.chatsTree
   0x458879ca7fc4, // name ConduitMethods.chatsUnshare
+  0x731b15ea434a, // name ConduitMethods.composerBeginToolSignIn
+  0x2cfcb8ae52e2, // name ConduitMethods.composerCancelToolSignIn
+  0x519ca3865464, // name ConduitMethods.composerCompleteToolSignIn
   0x9de2faafe212, // name ConduitMethods.composerKnowledge
   0xc5b0b36606b5, // name ConduitMethods.composerOptions
   0x070c935fd415, // name ConduitMethods.composerPrefix
@@ -59334,6 +59750,7 @@ let wireEntries: [UInt64] = [
   0xabad861e02f0, // name ConduitMethods.librechatMemoriesSetEnabled
   0x19b46fc356a6, // name ConduitMethods.librechatPrefix
   0x11f5e35a6ea9, // name ConduitMethods.librechatProbe
+  0x76f46dad5d0d, // name ConduitMethods.librechatSetRouting
   0xeab3a16711eb, // name ConduitMethods.librechatSignIn
   0x979cf3755078, // name ConduitMethods.librechatSsoStart
   0x566fee939aa4, // name ConduitMethods.librechatVerify

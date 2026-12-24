@@ -107,7 +107,6 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
 
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 
-import 'core/utils/current_localizations.dart';
 import 'features/push/push_host_bindings.dart';
 
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
@@ -142,6 +141,7 @@ import 'platform/quick_actions_service.dart';
 import 'core/providers/app_startup_providers.dart';
 import 'features/notifications/services/calendar_reminder_scheduler.dart';
 import 'features/notifications/services/local_notification_service.dart';
+import 'features/notifications/services/removed_connection_notifications.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 
@@ -164,6 +164,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'features/hermes/services/hermes_dashboard_rest_bridge.dart';
 import 'features/hermes/widgets/hermes_connection_switcher.dart';
 import 'features/hermes/widgets/hermes_model_switch_prompt.dart';
+import 'features/notes/utils/note_delete_refused.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 
@@ -542,29 +543,10 @@ void main() {
               );
             };
           }),
-          // A deleted Hermes connection takes its push subscription and its
-          // posted notifications with it. Push goes first, while the
-          // connection's key still works.
-          hostHermesConnectionRemovingProvider.overrideWith((ref) {
-            return (connectionId) async {
-              await ref
-                  .read(pushSignOutHookProvider)
-                  .beforeHermesConnectionRemoved(connectionId);
-              final scope = NotificationScope.hermes(connectionId).value;
-              try {
-                await ref
-                    .read(localNotificationServiceProvider)
-                    .cancelScope(scope);
-              } catch (error, stackTrace) {
-                DebugLogger.error(
-                  'hermes-removal-notification-clear-failed',
-                  scope: 'notifications/system',
-                  error: error,
-                  stackTrace: stackTrace,
-                );
-              }
-            };
-          }),
+          hostHermesConnectionRemovingProvider.overrideWith(
+            (ref) =>
+                (connectionId) => clearRemovedHermesConnection(ref, connectionId),
+          ),
           // The in-memory selection, so a language change applies to the
           // next request before the preference write lands.
           appLanguageTagProvider.overrideWith(
@@ -576,10 +558,7 @@ void main() {
           systemLanguageTagsProvider.overrideWith(flutterSystemLanguageTags),
           // What a push shows when it carries no title of its own, in the
           // app's language; the core cannot localize.
-          pushLocalizedStringsProvider.overrideWith((ref) {
-            ref.watch(appLocaleProvider);
-            return pushDisplayStrings(currentAppLocalizations());
-          }),
+          pushLocalizedStringsProvider.overrideWith(currentPushDisplayStrings),
           // The Conduit Push function bundled for one-tap installs.
           pushOpenWebUiFunctionSourceProvider.overrideWithValue(
             loadBundledConduitPushFunction,
@@ -614,6 +593,13 @@ void main() {
                 (name) => confirmHermesConnectionSwitch(
                   ref.read(uiRequestPortProvider),
                   name,
+                ),
+          ),
+          hostNoteDeleteRefusedProvider.overrideWith(
+            (ref) =>
+                (title) => showNoteDeleteRefused(
+                  ref.read(uiRequestPortProvider),
+                  title,
                 ),
           ),
           hermesModelSwitchPromptProvider.overrideWith(
@@ -787,11 +773,13 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
   @override
   void initState() {
     super.initState();
-    ref.read(userScopedProviderCleanupProvider);
-    ref.read(openWebUiDuplicateAccountReconcilerProvider);
-    ref.read(openWebUiRouteResolverProvider);
-    ref.read(quickActionsCoordinatorProvider);
-    ref.read(chatWakelockCoordinatorProvider);
+    // Held, not only read: what is only read sleeps, and is not told of all
+    // it listens to (docs/internals/long-lived-providers.md).
+    ref.listenManual(userScopedProviderCleanupProvider, (_, _) {});
+    ref.listenManual(openWebUiDuplicateAccountReconcilerProvider, (_, _) {});
+    ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
+    ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
+    ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the
     // Flutter Settings pages send theirs to.
@@ -811,6 +799,7 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
 
   void _initializeAppState() {
     DebugLogger.auth('init', scope: 'app');
+    ref.listenManual(appStartupFlowProvider, (_, _) {});
     ref.read(appStartupFlowProvider.notifier).start();
   }
 
@@ -848,7 +837,8 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       localeListResolutionCallback: (deviceLocales, supported) {
-        if (locale != null) return locale;
+        // Flutter keeps what this answers for the device's languages and falls
+        // back to it when no language is chosen, so the chosen one stays out.
         if (deviceLocales == null || deviceLocales.isEmpty) {
           return supported.first;
         }

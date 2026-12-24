@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io' show HandshakeException, HttpException, SocketException;
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -723,10 +724,13 @@ final class ServerAddressDraft {
   );
 }
 
+final _typedPort = RegExp(r'^https?://[^/\\?#]*:(\d+)(?=[/\\?#]|$)');
+
 /// [input] as a server address: with a scheme (http when none was typed)
 /// and no trailing slash. Throws a [ServerAddressInputException] saying what
-/// is wrong with it.
-String formatServerAddressInput(String input) {
+/// is wrong with it. [saved] is the address the form was filled with
+/// ([networkAddress]).
+String formatServerAddressInput(String input, {String? saved}) {
   Never refuse(ServerAddressProblem problem) =>
       throw ServerAddressInputException(problem);
   var url = input.trim();
@@ -735,15 +739,21 @@ String formatServerAddressInput(String input) {
     url = 'http://$url';
   }
   if (url.endsWith('/')) url = url.substring(0, url.length - 1);
+  // Read from the text: for a port too large for an int, Uri gives no address
+  // or throws only when its port is read.
+  final port = _typedPort.firstMatch(url)?.group(1);
+  if (port != null) {
+    final number = int.tryParse(port);
+    if (number == null || number < 1 || number > 65535) {
+      refuse(ServerAddressProblem.portOutOfRange);
+    }
+  }
   final uri = Uri.tryParse(url);
   if (uri == null) refuse(ServerAddressProblem.invalidAddress);
   if (uri.scheme != 'http' && uri.scheme != 'https') {
     refuse(ServerAddressProblem.unsupportedScheme);
   }
   if (uri.host.isEmpty) refuse(ServerAddressProblem.missingHost);
-  if (uri.hasPort && (uri.port < 1 || uri.port > 65535)) {
-    refuse(ServerAddressProblem.portOutOfRange);
-  }
   if (RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(uri.host) &&
       !uri.host.split('.').every((part) {
         final number = int.tryParse(part);
@@ -751,7 +761,7 @@ String formatServerAddressInput(String input) {
       })) {
     refuse(ServerAddressProblem.invalidIpAddress);
   }
-  return url;
+  return networkAddress(url, saved: saved);
 }
 
 /// [input] as the address to check: [formatServerAddressInput], then what its
@@ -760,8 +770,9 @@ String formatServerAddressInput(String input) {
 Future<String> resolveServerAddressInput(
   String input, {
   required AddressCheckRoute Function(String url) routeAt,
+  String? saved,
 }) async {
-  final url = formatServerAddressInput(input);
+  final url = formatServerAddressInput(input, saved: saved);
   if (hasExplicitHttpScheme(input)) return url;
   final route = routeAt(url);
   return upgradeSchemeLessServerUrl(
@@ -769,6 +780,16 @@ Future<String> resolveServerAddressInput(
     routing: route.routing,
     routerFor: route.routerFor,
   );
+}
+
+/// What is wrong with [input] as a server address, or null.
+ServerAddressProblem? validateServerAddressInput(String input) {
+  try {
+    formatServerAddressInput(input);
+    return null;
+  } on ServerAddressInputException catch (error) {
+    return error.problem;
+  }
 }
 
 /// Whether [input] names its scheme itself.
@@ -1040,7 +1061,11 @@ Future<ServerAddressCheck> checkServerAddressDraft(
       editedFrom: draft.from,
       routing: draft.tailscaleRouting,
     );
-    final url = await resolveServerAddressInput(draft.url, routeAt: routeAt);
+    final url = await resolveServerAddressInput(
+      draft.url,
+      routeAt: routeAt,
+      saved: draft.from?.url,
+    );
     final config = ServerConfig(
       id: const Uuid().v4(),
       name: serverNameFromUrl(url),

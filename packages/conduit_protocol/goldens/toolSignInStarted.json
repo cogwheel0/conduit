@@ -1,0 +1,5 @@
+{
+  "attemptId": "a1",
+  "approvalUrl": "https://login.example/authorize?state=s",
+  "callbackPrefix": "https://chat.example/oauth/clients/mcp:ferry/callback"
+}

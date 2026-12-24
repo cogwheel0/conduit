@@ -177,7 +177,7 @@ class _HermesConversationOwner {
   }
 }
 
-Future<String?> _resolveDurableHermesChatOwner(
+Future<String?> _resolveDurableChatOwner(
   AppDatabase database,
   String candidateChatId,
 ) {
@@ -335,7 +335,7 @@ Future<_HermesCommittedTurnStart?> _persistHermesOpenWebUiTurnStart(
       recordedChatId: recordedChatId,
       resolveCurrentId: (candidate) async {
         if (!owner.backendContextIsCurrent(ref)) return null;
-        final resolved = await _resolveDurableHermesChatOwner(
+        final resolved = await _resolveDurableChatOwner(
           database,
           candidate,
         );
@@ -361,6 +361,7 @@ Future<_HermesCommittedTurnStart?> _persistHermesOpenWebUiTurnStart(
           enqueueCompletion: false,
         );
         committedChatId = currentId;
+        sendHandle.accepted = true;
         ref.read(hermesTurnStartPostCommitHookProvider)?.call();
         if (!owner.backendContextIsCurrent(ref)) {
           throw StateError(
@@ -737,13 +738,14 @@ bool _hermesSessionIsElsewhere(dynamic ref, [Conversation? chat]) {
   }
 }
 
-Future<void>? _requireAnsweringBackendReady(dynamic ref) {
+Future<void>? _requireAnsweringBackendReady(dynamic ref, bool? temporary) {
   final answering = ref.read(selectedModelProvider) as Model?;
   final owner = captureChatSendOwner(ref);
   final ready = requireChatBackendReady(
     ref,
     answering,
     conversation: ref.read(activeConversationProvider) as Conversation?,
+    temporary: temporary,
   );
   if (ready == null) return null;
   return ready.then((_) {

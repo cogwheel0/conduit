@@ -348,6 +348,7 @@ final class CallsService {
         reply: snapshot.spokenResponse.trim().isNotEmpty
             ? snapshot.spokenResponse
             : snapshot.assistantPreview,
+        answeredByVoice: snapshot.answeredByVoice,
         level: (snapshot.intensity / 10).clamp(0, 1).toDouble(),
         muted: snapshot.isMuted,
         canPause: snapshot.canPause,
@@ -355,7 +356,7 @@ final class CallsService {
         startedAtMs:
             snapshot.startedAt?.millisecondsSinceEpoch ?? _state.startedAtMs,
         errorKind: _errorKindOf(snapshot.errorKind),
-        error: snapshot.errorMessage,
+        error: snapshot.refusal == null ? snapshot.errorMessage : null,
         notice: _noticeOf(snapshot.notice),
         noticeCount: snapshot.noticeCount,
         refusal: switch (snapshot.refusal) {

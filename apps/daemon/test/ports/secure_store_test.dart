@@ -65,6 +65,39 @@ void main() {
     });
   });
 
+  // The caller is told it failed, and may ask what is there now.
+  for (final (what, change)
+      in <(String, Future<void> Function(DaemonSecureStore))>[
+        ('write', (store) => store.write(key: 'token', value: 'new')),
+        ('first write', (store) => store.write(key: 'other', value: 'new')),
+        ('delete', (store) => store.delete(key: 'token')),
+        ('deleteAll', (store) => store.deleteAll()),
+      ]) {
+    test('a $what that could not be saved is not there to read, nor saved by '
+        'the next one', () async {
+      final store = await open();
+      await store.write(key: 'token', value: 'old');
+      // Where the new file would go is a folder.
+      final blocked = Directory('${file.path}.tmp')..createSync();
+
+      await expectLater(change(store), throwsA(isA<FileSystemException>()));
+      expect(await store.read(key: 'token'), 'old');
+      expect(await store.containsKey(key: 'token'), isTrue);
+      expect(await store.readAll(), {'token': 'old'});
+
+      blocked.deleteSync();
+      await store.write(key: 'later', value: '1');
+      expect(await (await open()).readAll(), {'token': 'old', 'later': '1'});
+    });
+  }
+
+  test('a read sees a write asked for before it', () async {
+    final store = await open();
+    final written = store.write(key: 'token', value: 'abc123');
+    expect(await store.read(key: 'token'), 'abc123');
+    await written;
+  });
+
   group('confidentiality', () {
     test('the value does not appear in the file', () async {
       final store = await open();
@@ -166,21 +199,5 @@ void main() {
       () => DaemonSecureStore.open(file: file, masterKey: <int>[1, 2, 3]),
       throwsA(isA<ArgumentError>()),
     );
-  });
-
-  test('a write that could not be saved does not stop later ones', () async {
-    final store = await open();
-    // A directory where the temporary file goes: that flush fails.
-    final blocker = Directory('${file.path}.tmp')..createSync();
-    await expectLater(
-      store.write(key: 'token', value: 'abc123'),
-      throwsA(isA<FileSystemException>()),
-    );
-
-    blocker.deleteSync();
-    await store.write(key: 'user', value: 'ada');
-    final reopened = await open();
-    expect(await reopened.read(key: 'token'), 'abc123');
-    expect(await reopened.read(key: 'user'), 'ada');
   });
 }

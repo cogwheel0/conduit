@@ -28,7 +28,7 @@ import 'package:conduit_core/providers/app_providers.dart'
     show
         activeConversationProvider,
         activeServerProvider,
-        incompleteLogoutFenceProvider,
+        deviceConnectionsHeldProvider,
         reviewerModeProvider,
         selectedModelProvider;
 
@@ -57,6 +57,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_connection_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_copied_history_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_reads.dart';
 import 'package:conduit_core/features/hermes/services/hermes_job_stop.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart'
     show HermesDesktopRpcException;
@@ -198,7 +199,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
   @override
   HermesConfig build() {
     final epoch = ++_secretLoadEpoch;
-    _durableLogoutFenceBlocked = ref.watch(incompleteLogoutFenceProvider);
+    _durableLogoutFenceBlocked = ref.watch(deviceConnectionsHeldProvider);
     if (_durableLogoutFenceBlocked) {
       _runAdmissionBlocked = true;
       _profiles = const [];
@@ -2972,25 +2973,6 @@ final Expando<Map<String, String>> _hermesKnownSessionTitles = Expando(
   'hermes-known-session-titles',
 );
 
-/// The connection that listed [sessions], a list the chat or archived list
-/// holds; null for one no connection listed. A list reloading for another
-/// connection, or failing to, still holds the last connection's.
-HermesBackendService? hermesSessionListOwner(
-  List<HermesSessionSummary> sessions,
-) => _hermesSessionListOwners[sessions];
-
-final Expando<HermesBackendService> _hermesSessionListOwners = Expando(
-  'hermes-session-list-owner',
-);
-
-List<HermesSessionSummary> _hermesListedBy(
-  HermesBackendService service,
-  List<HermesSessionSummary> sessions,
-) {
-  _hermesSessionListOwners[sessions] = service;
-  return sessions;
-}
-
 void _noteHermesSessionTitle(
   HermesBackendService service,
   String sessionId,
@@ -3144,6 +3126,9 @@ class HermesSessionsController
     // An archived or hidden session is in another list: read it again.
     ref.invalidate(hermesArchivedSessionsProvider);
     ref.invalidate(hermesHiddenSessionsProvider);
+    _confirm(session.id, session.copyWith(unread: unread));
+    // A list that failed is still to be read.
+    if (state.hasError) ref.invalidateSelf();
     final current = state.asData?.value;
     if (current == null) return;
     state = AsyncData(
@@ -3154,6 +3139,19 @@ class HermesSessionsController
               : candidate,
       ]),
     );
+  }
+
+  /// Notes what the gateway confirmed of session [id] ([now], or null once
+  /// deleted) on both lists held, for as long as no newer read replaces them.
+  void _confirm(String id, HermesSessionSummary? now) {
+    for (final list in [
+      state.value,
+      if (ref.read(hermesArchivedSessionsProvider.exists))
+        ref.read(hermesArchivedSessionsProvider).value,
+    ]) {
+      if (list == null) continue;
+      (_hermesConfirmedChanges[list] ??= {})[id] = now;
+    }
   }
 
   Future<void> _setFlags(
@@ -3247,13 +3245,14 @@ class HermesSessionsController
         !identical(ref.read(hermesApiServiceProvider), service)) {
       return;
     }
+    final updated = session.copyWith(
+      pinned: flags.pinned,
+      archived: flags.archived,
+      hidden: flags.hidden,
+    );
+    _confirm(session.id, updated);
     final current = state.asData?.value;
     if (current != null) {
-      final updated = session.copyWith(
-        pinned: flags.pinned,
-        archived: flags.archived,
-        hidden: flags.hidden,
-      );
       state = AsyncData(
         _hermesListedBy(
           service,
@@ -3875,6 +3874,7 @@ class HermesSessionsController
     if (configController.sessionActionAdmissionIsCurrent(admission) &&
         identical(ref.read(hermesApiServiceProvider), service)) {
       // The chat may have been set aside: neither list may keep it.
+      _confirm(id, null);
       ref.invalidate(hermesArchivedSessionsProvider);
       ref.invalidate(hermesHiddenSessionsProvider);
       ref.invalidateSelf();
@@ -3883,16 +3883,10 @@ class HermesSessionsController
   }
 }
 
-// Riverpod's default retry, and the daemon's on a dropped connection, read
-// a list ten more times over 38 s while a pull, or a first load, waits on
-// the last: a stopped gateway took that long to say so. A pull, and each
-// change that invalidates the list, is the retry.
-Duration? _doNotRetryHermesListRead(int retryCount, Object error) => null;
-
 final hermesSessionsProvider =
     AsyncNotifierProvider<HermesSessionsController, List<HermesSessionSummary>>(
       HermesSessionsController.new,
-      retry: _doNotRetryHermesListRead,
+      retry: doNotRetryHermesListRead,
     );
 
 /// How many set-aside chats are looked up at once on a server that cannot
@@ -4000,7 +3994,7 @@ final hermesArchivedSessionsProvider =
       final service = ref.watch(hermesApiServiceProvider);
       if (service == null) return const [];
       return hermesArchivedSessionsListedBy(service);
-    }, retry: _doNotRetryHermesListRead);
+    }, retry: doNotRetryHermesListRead);
 
 /// Hermes sessions hidden from this device that are still hidden, newest
 /// first. Hermes lists no hidden sessions (Bot Mode keeps its own chats
@@ -4115,18 +4109,19 @@ final hermesServerStatusProvider = FutureProvider<Map<String, dynamic>>((
 });
 
 /// The user's scheduled Hermes jobs (`/api/jobs`).
-class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
+class HermesJobsController extends AsyncNotifier<List<HermesJob>>
+    with HermesListReads<List<HermesJob>> {
   /// Bumped by every rebuild and by each change made here (as it starts and
   /// once it is answered): a quiet refresh read before a change must not
   /// put the list from before it back.
   int _generation = 0;
+  final _stops = HermesJobStops();
 
   @override
   Future<List<HermesJob>> build() async {
     _generation++;
     final service = ref.watch(hermesApiServiceProvider);
-    if (service == null) return const [];
-    return _load(service);
+    return service == null ? const [] : reading(() => _load(service));
   }
 
   /// Runs [change], marking the list read before it and while it runs as
@@ -4173,7 +4168,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   }
 
   /// The one way a list read beside the one shown replaces it: one that comes
-  /// after something newer ([_generation]) is read again, never used. Calls
+  /// or fails after something newer ([_generation]) is read again. Calls
   /// that overlap share a request. Null once [service] is not in use.
   Future<List<HermesJob>?> _readNewest(HermesBackendService service) async {
     bool inUse() =>
@@ -4190,9 +4185,11 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
       try {
         final jobs = await pending;
         if (inUse() && generation == _generation) {
-          state = AsyncData(jobs);
+          publish(jobs);
           return jobs;
         }
+      } catch (_) {
+        if (!inUse() || generation == _generation) rethrow;
       } finally {
         if (identical(_refreshing?.$3, pending)) _refreshing = null;
       }
@@ -4283,7 +4280,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
     }
     // A poll read before the cancel must not settle the Stop.
     final result = await _changing(
-      () => stopShownHermesJobRun(
+      () => _stops.stop(
         service,
         id,
         run: run,
@@ -4303,6 +4300,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
   }
 
   Future<void> runNow(String id) async {
+    _stops.started(_service, id);
     try {
       await _service.runJob(id);
     } on HermesDashboardRequestWithdrawn {
@@ -4322,6 +4320,7 @@ class HermesJobsController extends AsyncNotifier<List<HermesJob>> {
 final hermesJobsProvider =
     AsyncNotifierProvider<HermesJobsController, List<HermesJob>>(
       HermesJobsController.new,
+      retry: doNotRetryHermesListRead,
     );
 
 /// How long the delivery picker waits for each of its lists. Rooms come over
@@ -4393,7 +4392,7 @@ final hermesJobRunsProvider = FutureProvider.autoDispose
           .whereType<HermesSessionSummary>()
           .take(20)
           .toList(growable: false);
-    });
+    }, retry: doNotRetryHermesListRead);
 
 /// Collision-free address for a Hermes run inside a conversation.
 ///

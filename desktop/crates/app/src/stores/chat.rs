@@ -303,7 +303,7 @@ pub fn shows(block: &MessageBlockDto) -> bool {
         MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
             false
         }
-        MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
+        MessageBlockKind::Files => !super::files::drawn_files(block).is_empty(),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
                 || words(
@@ -1680,8 +1680,12 @@ impl ChatStore {
                 l.stale_text.as_deref()
             }
         });
+        // A comparison's first answer holds the columns: it stays until the
+        // others have ended too.
+        let others = self.companions.iter().any(LiveTurn::streaming);
         if let Some(live) = &self.live
-            && (!live.streaming() || (!live.heard && stored_queued(messages, &live.message_id)))
+            && ((!live.streaming() && !others)
+                || (!live.heard && stored_queued(messages, &live.message_id)))
             && stored_has_answer(messages, &live.message_id, stale)
         {
             if live.behind < BEHIND_TRIES && stored_behind(messages, &live.message_id, &live.text) {
@@ -2000,11 +2004,15 @@ impl ChatStore {
                     || self.live.as_ref().is_some_and(|l| l.awaiting_id);
                 // A comparison's other answers are waited for only in the
                 // window whose turn this is: one opened while it runs is
-                // told of each answer's start again, finished ones too.
+                // told of each answer's start again, finished ones too. Its
+                // first is waited for as any answer is, unless it was over
+                // before this window came.
                 if self.awaiting || self.expected.contains(&e.message_id) {
                     self.expected.extend(e.companion_ids.iter().cloned());
                 }
-                self.expected.insert(e.message_id.clone());
+                if !e.over.contains(&e.message_id) {
+                    self.expected.insert(e.message_id.clone());
+                }
                 let generation = self.generation;
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
@@ -2106,7 +2114,7 @@ impl ChatStore {
                 self.expected.remove(&e.message_id);
                 let live = self.live_for(&e.message_id);
                 live.heard = true;
-                if live.text.is_empty() {
+                if !e.partial_text.is_empty() {
                     live.text = e.partial_text.clone();
                 }
                 live.phase = LivePhase::Failed {
@@ -2142,6 +2150,9 @@ impl ChatStore {
             // A queued hand-off (`queued`) ends the overlay as a finished
             // answer would: the stored row, fetched now, shows it queued.
             Event::TurnFinished(e) if e.chat_id == self.chat_id => {
+                if !e.queued && self.companions_over() {
+                    self.fetch(cx);
+                }
                 if let Some(live) = &mut self.live
                     && live.message_id == e.message_id
                     && live.streaming()
@@ -2163,7 +2174,7 @@ impl ChatStore {
                     if e.ok && !e.queued {
                         self.ended_at.insert(e.message_id.clone(), self.generation);
                         self.tell_finished(&e.message_id, text, cx);
-                    } else {
+                    } else if !e.queued {
                         self.expected.remove(&e.message_id);
                     }
                 }
@@ -2238,7 +2249,7 @@ impl ChatStore {
             }
             Event::TurnFailed(e) => {
                 self.expected.remove(&e.message_id);
-                if c.text.is_empty() {
+                if !e.partial_text.is_empty() {
                     c.text = e.partial_text.clone();
                 }
                 c.phase = LivePhase::Failed {
@@ -2348,6 +2359,8 @@ impl ChatStore {
         // not news.
         self.artifacts_baseline
             .extend(self.artifacts_told.keys().cloned());
+        // If the turn still runs, its start is replayed and says so.
+        self.companions_over();
         self.resubscribe(cx);
         self.on_gap(cx);
         self.hermes.update(cx, |h, cx| h.on_reconnected(cx));
@@ -6281,6 +6294,7 @@ mod tests {
         store.update(cx, |s, cx| {
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a1".into(),
@@ -6902,6 +6916,7 @@ mod tests {
 
     fn turn_started(id: &str, companions: &[&str]) -> Event {
         Event::TurnStarted(TurnStarted {
+            over: vec![],
             companion_ids: companions.iter().map(|c| c.to_string()).collect(),
             chat_id: "c1".into(),
             message_id: id.into(),
@@ -6920,6 +6935,7 @@ mod tests {
     }
 
     mod answer_group;
+    mod comparison_ends;
     mod queue_read;
     mod queued_comparison;
     mod told_failures;
@@ -8076,6 +8092,7 @@ mod tests {
             // The turn's first events, before the reply is read.
             s.on_event(
                 &Event::TurnStarted(TurnStarted {
+                    over: vec![],
                     companion_ids: vec![],
                     chat_id: "c1".into(),
                     message_id: "a2".into(),
@@ -9103,6 +9120,7 @@ mod tests {
                     chat_id: "c1".into(),
                     message_id: "a9".into(),
                     model: "m".into(),
+                    over: vec![],
                     companion_ids: vec![],
                 }),
                 cx,
@@ -9243,6 +9261,7 @@ mod tests {
                     chat_id: "c1".into(),
                     message_id: "a9".into(),
                     model: "m".into(),
+                    over: vec![],
                     companion_ids: vec!["a9".into(), "b9".into()],
                 }),
                 cx,
@@ -9276,6 +9295,7 @@ mod tests {
                     chat_id: "c1".into(),
                     message_id: "a9".into(),
                     model: "m".into(),
+                    over: vec![],
                     companion_ids: vec![],
                 }),
                 cx,
@@ -9313,6 +9333,7 @@ mod tests {
                     chat_id: "c1".into(),
                     message_id: "a10".into(),
                     model: "m".into(),
+                    over: vec![],
                     companion_ids: vec!["a10".into(), "b10".into()],
                 }),
                 cx,

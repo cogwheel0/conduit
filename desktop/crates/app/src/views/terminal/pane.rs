@@ -11,6 +11,7 @@
 //! only in its own browser (Open WebUI 0.14.2), in the Computer viewer on
 //! that browser's tab at it; the daemon says which (`portsOpenIn`).
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
@@ -118,6 +119,8 @@ pub struct TerminalPane {
     ports: Vec<TerminalPort>,
     ports_loaded: bool,
     ports_open: bool,
+    /// Their section's height as last drawn.
+    ports_height: Rc<Cell<f32>>,
     /// What the shell called itself (OSC 0/2), for the toolbar's subtitle.
     shell_title: Option<String>,
     find_input: Entity<InputState>,
@@ -237,6 +240,7 @@ impl TerminalPane {
             ports: vec![],
             ports_loaded: false,
             ports_open: false,
+            ports_height: Default::default(),
             shell_title: None,
             find_input,
             find_open: false,
@@ -274,6 +278,17 @@ impl TerminalPane {
         &self.ports
     }
 
+    /// Whether the ports are listed under the console.
+    #[cfg(test)]
+    pub fn ports_open(&self) -> bool {
+        self.ports_open
+    }
+
+    /// How tall the ports under the console are, as last drawn.
+    pub fn ports_height(&self) -> f32 {
+        self.ports_height.get()
+    }
+
     /// What the ports open in; a preview until the daemon says.
     pub fn ports_open_in(&self) -> TerminalPortsOpen {
         match &self.attach {
@@ -308,6 +323,7 @@ impl TerminalPane {
         let call = rpc.call::<methods::TerminalAttach>(&TerminalAttach {
             server_id: self.server_id.clone(),
             scope_id: String::new(),
+            model_id: None,
         });
         self._tasks = vec![cx.spawn(async move |this, cx| {
             let result = call.await;
@@ -848,6 +864,7 @@ impl TerminalPane {
         let header = div().flex().items_center().child(header).children(hint);
         let mut section = div()
             .id("terminal-ports")
+            .debug_selector(|| "terminal-ports".into())
             .role(Role::Group)
             .aria_label(SharedString::from(l.terminal_ports_section_label()))
             .flex_none()
@@ -856,6 +873,8 @@ impl TerminalPane {
             .border_t_1()
             .border_color(r.divider)
             .bg(t.roles.window)
+            .relative()
+            .child(self.ports_probe())
             .child(header);
         if open {
             let mut list = div().flex().flex_col().max_h(px(180.)).pb(px(6.));
@@ -947,6 +966,23 @@ impl TerminalPane {
             section = section.child(list);
         }
         section.into_any_element()
+    }
+
+    /// Measures the ports' section, for what floats over the console.
+    fn ports_probe(&self) -> impl IntoElement {
+        let height = self.ports_height.clone();
+        gpui_kit::canvas(
+            move |bounds, window, _| {
+                let now = f32::from(bounds.size.height);
+                if (height.replace(now) - now).abs() > 0.5 {
+                    // Measured in prepaint: the next frame draws with it.
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
     }
 
     /// The console's place while it has nothing to show: why.

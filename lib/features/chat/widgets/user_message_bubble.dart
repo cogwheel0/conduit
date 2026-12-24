@@ -6,6 +6,8 @@ import 'package:conduit/core/services/haptic_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/hermes/models/hermes_files_rule.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart'
+    show LibreChatApiException;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,7 +15,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../shared/services/navigation_service.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show LibreChatReplyRunningException;
+    show
+        ChatSendNotSent,
+        ChatSendOwner,
+        LibreChatReplyRunningException,
+        captureChatSendOwner,
+        chatSendChatIsOpen;
+import 'package:conduit_core/providers/app_providers.dart'
+    show activeConversationProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/conduit_input_styles.dart';
@@ -28,6 +37,7 @@ import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 
+import '../providers/unsent_edits_provider.dart';
 import 'chat_backend_not_ready_notice.dart';
 import 'chat_send_flight.dart';
 import 'hermes_files_refused_notice.dart';
@@ -108,12 +118,104 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   List<dynamic>? _lastPartitionedFiles;
   _UserFilePartitions? _lastFilePartitions;
 
+  /// The account and chat the open editor's text is typed in.
+  ChatSendOwner? _editedIn;
+
+  /// The held edit the open editor shows.
+  UnsentEdit? _shown;
+  ProviderSubscription<Object?>? _heldEdit;
+
   @override
   void initState() {
     super.initState();
     _editController = TextEditingController(
       text: widget.message?.content ?? '',
     );
+    _followHeldEdit();
+  }
+
+  @override
+  void didUpdateWidget(UserMessageBubble oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.message?.id != widget.message?.id) _followHeldEdit();
+  }
+
+  void _followHeldEdit() {
+    _heldEdit?.close();
+    _heldEdit = ref.listenManual(
+      unsentEditProvider(_messageId),
+      (_, _) => _showHeldEdit(),
+      fireImmediately: true,
+    );
+  }
+
+  String get _messageId => widget.message?.id?.toString() ?? '';
+
+  /// Opens the editor with the words of an edit of this message that was not
+  /// sent, and says why. The editor that saved it keeps what is in it, and
+  /// closes once the edit is no longer held for the chat that is open. What is
+  /// typed in one chat never shows in another that reuses this row.
+  void _showHeldEdit() {
+    if (!_isEditing && ref.read(unsentEditProvider(_messageId)) == null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final held = ref.read(unsentEditProvider(_messageId));
+      final editedIn = _editedIn;
+      if (_isEditing &&
+          (_shown != null && held?.edit != _shown ||
+              editedIn != null && !chatSendChatIsOpen(ref, editedIn))) {
+        setState(() {
+          _shown = null;
+          _isEditing = false;
+        });
+        _editFocusNode.unfocus();
+      }
+      final refusal = held?.refusal;
+      if (held == null || refusal == null) return;
+      final edit = held.edit;
+      if (_shown == null) {
+        _shown = edit;
+        _openEditor(edit.words, focus: !edit.told);
+      }
+      if (edit.told) return;
+      edit.told = true;
+      _sayNotSent(refusal);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _openEditor(String words, {bool focus = true}) {
+    setState(() {
+      _isEditing = true;
+      _editedIn = captureChatSendOwner(ref);
+      _editController.text = words;
+    });
+    if (!focus) return;
+    // Request focus after frame to show keyboard
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _editFocusNode.requestFocus();
+    });
+  }
+
+  void _sayNotSent(Object refusal) {
+    final l10n = AppLocalizations.of(context)!;
+    switch (refusal) {
+      case ChatBackendNotReadyException():
+        showChatBackendNotReady(context, refusal.reason);
+      case HermesFilesRefusedException():
+        showHermesFilesRefused(context, refusal.reason);
+      case LibreChatReplyRunningException():
+        AdaptiveSnackBar.show(
+          context,
+          message: l10n.chatDataControlsResponseRunning,
+        );
+      case LibreChatApiException(:final message):
+        AdaptiveSnackBar.show(context, message: message);
+      default:
+        AdaptiveSnackBar.show(context, message: l10n.errorMessage);
+    }
   }
 
   Widget _buildUserAttachmentImages() {
@@ -1096,6 +1198,9 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   }
 
   Widget _buildEditActionButtons() {
+    ref.listen(activeConversationProvider, (_, _) => _showHeldEdit());
+    final held = ref.watch(unsentEditProvider(_messageId));
+    final onItsWay = held != null && held.refusal == null;
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
 
@@ -1141,35 +1246,38 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         ),
         const SizedBox(width: Spacing.sm),
         // Save button
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _saveInlineEdit,
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Spacing.md,
-              vertical: Spacing.xs,
-            ),
-            decoration: BoxDecoration(
-              color: theme.buttonPrimary,
-              borderRadius: BorderRadius.circular(AppBorderRadius.small),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Platform.isIOS ? CupertinoIcons.check_mark : Icons.check,
-                  size: IconSize.xs,
-                  color: theme.buttonPrimaryText,
-                ),
-                const SizedBox(width: Spacing.xs),
-                Text(
-                  l10n.save,
-                  style: AppTypography.standard.copyWith(
+        Opacity(
+          opacity: onItsWay ? Alpha.disabled : 1,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onItsWay ? null : _saveInlineEdit,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Spacing.md,
+                vertical: Spacing.xs,
+              ),
+              decoration: BoxDecoration(
+                color: theme.buttonPrimary,
+                borderRadius: BorderRadius.circular(AppBorderRadius.small),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Platform.isIOS ? CupertinoIcons.check_mark : Icons.check,
+                    size: IconSize.xs,
                     color: theme.buttonPrimaryText,
-                    fontWeight: FontWeight.w600,
                   ),
-                ),
-              ],
+                  const SizedBox(width: Spacing.xs),
+                  Text(
+                    l10n.save,
+                    style: AppTypography.standard.copyWith(
+                      color: theme.buttonPrimaryText,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1181,21 +1289,15 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
 
   void _startInlineEdit() {
     if (_isEditing) return;
-    setState(() {
-      _isEditing = true;
-      _editController.text = widget.message.content ?? '';
-    });
-    // Request focus after frame to show keyboard
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _editFocusNode.requestFocus();
-      }
-    });
+    _shown = ref.read(unsentEditProvider(_messageId))?.edit;
+    _openEditor(_shown?.words ?? widget.message.content ?? '');
   }
 
   void _cancelInlineEdit() {
     if (!_isEditing) return;
+    ref.read(unsentEditsProvider.notifier).cancel(_messageId);
     setState(() {
+      _shown = null;
       _isEditing = false;
       _editController.text = widget.message.content ?? '';
     });
@@ -1203,6 +1305,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
   }
 
   Future<void> _saveInlineEdit() async {
+    final held = ref.read(unsentEditProvider(_messageId));
+    if (held != null && held.refusal == null) return;
     final newText = _editController.text.trim();
     final oldText = (widget.message.content ?? '').toString();
     if (newText.isEmpty || newText == oldText) {
@@ -1216,62 +1320,35 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     // send skipped its outbox drain and the reply waited for the next
     // five-minute sync. The scope's container outlives the bubble.
     final container = ProviderScope.containerOf(context, listen: false);
-    // A LibreChat reply still running refuses the edit before anything
-    // changes: the editor stays open with it, to send once the reply is done.
-    var keepEditing = false;
+    final messageId = _messageId;
+    if (messageId.isEmpty) return;
+    final edits = container.read(unsentEditsProvider.notifier);
+    final edit = edits.begin(messageId, newText);
+    if (edit == null) return;
+    _shown = edit;
+
     try {
-      final messageId = widget.message.id?.toString();
-      if (messageId == null || messageId.isEmpty) {
-        return;
-      }
       // Core re-sends the edit: Hermes replays it, anything else truncates
       // after the message and sends the new text as a new turn.
-      await resendEditedUserMessage(
+      final taken = await resendEditedUserMessage(
         container,
         messageId: messageId,
         newText: newText,
+        isCancelled: () => edit.cancelled,
+        onTaken: () => edits.done(edit),
       );
-    } on ChatBackendNotReadyException catch (error) {
-      // Refused before the transcript changed: the editor stays open with
-      // the edit, to send once the backend is signed in or set up.
-      keepEditing = true;
-      if (mounted) showChatBackendNotReady(context, error.reason);
-    } on HermesFilesRefusedException catch (error) {
-      // Refused before the transcript changed, for the files the edit
-      // would send.
-      keepEditing = true;
-      if (mounted) showHermesFilesRefused(context, error.reason);
-    } on LibreChatReplyRunningException {
-      keepEditing = true;
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(
-            context,
-          )!.chatDataControlsResponseRunning,
-        );
-      }
+      if (!taken) throw ChatSendNotSent('Not sent: its message is not here.');
+    } on ChatEditCancelledException {
+      // Cancelled before anything was sent.
     } catch (error, stackTrace) {
       DebugLogger.error(
         'inline-edit-failed',
         scope: 'chat/edit',
         error: error,
         stackTrace: stackTrace,
-        data: {'messageId': widget.message.id?.toString()},
+        data: {'messageId': messageId},
       );
-      if (mounted) {
-        AdaptiveSnackBar.show(
-          context,
-          message: AppLocalizations.of(context)!.errorMessage,
-        );
-      }
-    } finally {
-      if (mounted && !keepEditing) {
-        setState(() {
-          _isEditing = false;
-        });
-        _editFocusNode.unfocus();
-      }
+      edits.refuse(edit, error);
     }
   }
 }

@@ -150,6 +150,16 @@ List<Override> chatSessionScopedLibreChatOverrides() => <Override>[
   libreChatRunRegistryProvider.overrideWith(_libreChatRunRegistry),
 ];
 
+/// Whether a reply this session follows still runs on one of the LibreChat
+/// accounts it is given, in any chat.
+final libreChatRepliesRunProvider =
+    Provider<bool Function(Iterable<String> accountIds)>((ref) {
+      final live = ref.read(_libreChatLiveRunsProvider);
+      return (accountIds) => live._runs.any(
+        (run) => !run.isDone && accountIds.contains(run.accountId),
+      );
+    });
+
 /// Stops every LibreChat reply this session follows, in any chat, once the
 /// user has agreed to leave the account anyway: the open chat's Stop does
 /// not reach the others, and the server would go on writing them for the
@@ -158,15 +168,31 @@ List<Override> chatSessionScopedLibreChatOverrides() => <Override>[
 ///
 /// Each chat session scope's registry is visited too: a reply streaming in a
 /// scope runs on the same account.
-final stopAllLibreChatRunsProvider = Provider<void Function()>((ref) {
-  return () {
-    ref.read(libreChatRunRegistryProvider)._stopAll();
-    for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
-      if (scope.isDisposed) continue;
-      scope.container.read(libreChatRunRegistryProvider)._stopAll();
-    }
-  };
-});
+final stopAllLibreChatRunsProvider = Provider<void Function()>(
+  (ref) =>
+      () => _stopLibreChatRuns(ref, (_) => true),
+);
+
+/// [stopAllLibreChatRunsProvider] for the replies on the accounts it is
+/// given only ([libreChatRepliesRunProvider]), those already stopping left to
+/// it.
+final stopLibreChatRunsOnProvider =
+    Provider<void Function(Iterable<String> accountIds)>(
+      (ref) =>
+          (accountIds) => _stopLibreChatRuns(
+            ref,
+            (run) =>
+                !run._stopRequested && accountIds.contains(run.accountId),
+          ),
+    );
+
+void _stopLibreChatRuns(Ref ref, bool Function(LibreChatRun run) which) {
+  ref.read(libreChatRunRegistryProvider)._stopWhere(which);
+  for (final scope in ref.read(chatSessionRegistryProvider).scopes) {
+    if (scope.isDisposed) continue;
+    scope.container.read(libreChatRunRegistryProvider)._stopWhere(which);
+  }
+}
 
 final class LibreChatRunRegistry {
   LibreChatRunRegistry._(this._ref, this._live);
@@ -334,8 +360,8 @@ final class LibreChatRunRegistry {
     fallback.cancel();
   }
 
-  void _stopAll() {
-    for (final run in List<LibreChatRun>.of(_runs)) {
+  void _stopWhere(bool Function(LibreChatRun run) which) {
+    for (final run in _runs.where(which).toList()) {
       unawaited(stop(run));
     }
   }
@@ -562,7 +588,8 @@ String _libreChatDraftTitle(String text) {
 /// Sends [message] in the active LibreChat chat, or starts one, with
 /// [model] and the tools in [toolIds] (none when null, as for the other
 /// backends). [replacing] is a message of this chat the server never took,
-/// which this send takes the place of, with its reply.
+/// which this send takes the place of, with its reply. [temporary] refuses to
+/// start one.
 Future<void> _sendLibreChatMessage(
   dynamic ref,
   String message,
@@ -573,6 +600,7 @@ Future<void> _sendLibreChatMessage(
   void Function(ChatSendPlaceholderHandle handle)?
   onAssistantPlaceholderCreated,
   ChatMessage? replacing,
+  required bool temporary,
 }) async {
   if (voice?.reply != null) {
     throw StateError('LibreChat chats do not keep spoken answers.');
@@ -583,7 +611,7 @@ Future<void> _sendLibreChatMessage(
   }
   // LibreChat keeps every chat it starts, so a new chat meant to stay out of
   // the history is not sent there.
-  if (active == null && ref.read(temporaryChatEnabledProvider) == true) {
+  if (active == null && temporary) {
     throw const LibreChatTemporaryChatException();
   }
   // One turn at a time in a chat: a send that slipped past the composer's
@@ -699,6 +727,7 @@ Future<void> _sendLibreChatMessage(
     model: model,
     sendHandle: handle,
   );
+  handle.accepted = true;
   // Spent once the server has the turn. A refused one keeps them, for the
   // draft that is sent again. Read through the registry: the page that sent
   // may be gone.
@@ -785,6 +814,7 @@ Future<void> _runLibreChatTurn(
     streams,
     sleep: sleep,
     cancelToken: run._requests,
+    lifecycle: runRef.read(appLifecycleProvider),
   );
   run._endWait = runner.endWait;
   registry._add(run);
@@ -1148,11 +1178,7 @@ Future<void> _runLibreChatTurn(
         runRef.read(activeLibreChatAccountProvider)?.id == run.accountId) {
       unawaited(_pullLibreChatConversation(runRef, conversationId));
     }
-    refuseAdmission(
-      LibreChatApiException(
-        message: error ?? 'The LibreChat server did not take the message.',
-      ),
-    );
+    if (error != null) refuseAdmission(LibreChatApiException(message: error));
   }
 
   run._settleLocally = () => settle();
@@ -1469,6 +1495,7 @@ Future<void> _regenerateLibreChatMessage(
       model: model,
       toolIds: ref.read(selectedToolIdsProvider) as List<String>,
       replacing: replayed,
+      temporary: ref.read(temporaryChatEnabledProvider) as bool,
     );
     return;
   }

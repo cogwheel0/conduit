@@ -72,7 +72,7 @@ final composerDraftContextProvider = Provider<ComposerDraftContext>(
     active: ref.watch(activeConversationProvider),
     selected: ref.watch(selectedModelProvider),
     pendingFolderId: ref.watch(pendingFolderIdProvider),
-    temporaryEnabled: ref.watch(temporaryChatEnabledProvider),
+    temporaryEnabled: openChatIsTemporary(ref.watch),
   ),
 );
 
@@ -123,7 +123,7 @@ ComposerDraftContext resolveComposerDraftContext(
           principal: userId,
           session: read(openWebUiAuthSessionEpochProvider),
         );
-  final temporary = temporaryEnabled || isTemporaryChat(active?.id);
+  final temporary = temporaryEnabled || isUnstoredChat(active);
   final readOnly =
       active != null &&
       conversationUsesOpenWebUiStorage(active) &&

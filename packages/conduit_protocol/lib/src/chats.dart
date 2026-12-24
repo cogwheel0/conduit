@@ -4,6 +4,7 @@ import 'answer_presentation.dart';
 import 'blocks.dart';
 import 'hermes.dart';
 import 'shared_links.dart';
+import 'terminal.dart';
 
 part 'chats.freezed.dart';
 part 'chats.g.dart';
@@ -389,6 +390,11 @@ abstract class ChatFileDto with _$ChatFileDto {
     /// `collection`, the core's `LibraryAttachmentKind`) rather than a
     /// file: its [name] alone, with no [id] and nothing to open.
     String? libraryKind,
+
+    /// A terminal's file the model showed: nothing is loaded for it until
+    /// it is opened, a picture included. Such an entry has no [id], as no
+    /// `/files` route holds it.
+    ChatFileTerminalDto? terminal,
   }) = _ChatFileDto;
 
   factory ChatFileDto.fromJson(Map<String, dynamic> json) =>

@@ -10,6 +10,8 @@ import 'package:conduit_core/database/database_provider.dart'
         databaseManagerProvider,
         openWebUiDatabasePurgeProvider;
 import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessagesProvider, startNewChat;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -195,6 +197,29 @@ void main() {
             .having((e) => e.args['reason'], 'reason', 'closed'),
       ),
     );
+    expect(owui.chats.completions, isEmpty);
+  });
+
+  // Two empty drafts of one folder and model differ in nothing else.
+  test('a message goes nowhere once New Chat is pressed', () async {
+    final sent = send();
+    await pumpEventQueue();
+    startNewChat(app, modelForNewConversation: app.read(selectedModelProvider));
+    await pumpEventQueue();
+    expect(app.read(selectedModelProvider)?.id, 'gpt-5');
+    cleared.complete();
+
+    // Not `closed`: the native page then gives the words back.
+    await expectLater(
+      sent,
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+            .having((e) => e.args['reason'], 'reason', 'changed'),
+      ),
+    );
+    expect(app.read(chatMessagesProvider), isEmpty);
+    expect(owui.chats.stored, isEmpty);
     expect(owui.chats.completions, isEmpty);
   });
 

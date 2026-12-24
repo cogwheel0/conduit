@@ -4411,19 +4411,22 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
           );
         case QuickPillKind.tool:
           final id = pill.targetId;
-          final bool isSelected = selectedToolIds.contains(id);
+          final bool isSelected =
+              composerOverflowSelectionState(
+                ref,
+                ComposerOverflowActionIds.tool(id),
+              ) ??
+              false;
           final IconData icon = Platform.isIOS
               ? CupertinoIcons.wrench
               : Icons.build;
 
           void handleTap() {
-            final current = List<String>.from(selectedToolIds);
-            if (current.contains(id)) {
-              current.remove(id);
-            } else {
-              current.add(id);
-            }
-            ref.read(selectedToolIdsProvider.notifier).set(current);
+            setComposerOverflowSelection(
+              ref,
+              actionId: ComposerOverflowActionIds.tool(id),
+              selected: !isSelected,
+            );
           }
 
           quickPills.add(

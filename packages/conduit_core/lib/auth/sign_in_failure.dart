@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
+    show OpenWebUiWebSignInException, OpenWebUiWebSignInFailure;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         kSavedServersUnreadMessage,
@@ -85,6 +87,10 @@ enum SignInFailure {
   /// The server took too long to answer.
   timedOut,
 
+  /// Not tried: an earlier sign-out is unfinished on this device, and what
+  /// it left can't be cleared.
+  signOutUnfinished,
+
   /// Anything else.
   failed,
 }
@@ -129,6 +135,9 @@ const List<String> _passwordSignInPaths = [
 /// the exception a sign-in threw (a raw `SocketException` or timeout reads
 /// as the manager's own phrase for it would).
 SignInFailure classifySignInFailure(String error) {
+  if (error.contains(OpenWebUiWebSignInFailure.signOutUnfinished.name)) {
+    return SignInFailure.signOutUnfinished;
+  }
   if (error.contains('browserSignInSessionExpired')) {
     return SignInFailure.browserSignInSessionExpired;
   }
@@ -196,6 +205,10 @@ SignInFailure classifySignInFailure(String error) {
 /// use Tailscale is told as that (#1860).
 String safeLoginFailureMessage(Object error, {bool credentialRequest = false}) {
   if (tailscaleAlwaysRefusalMessage(error) case final refused?) return refused;
+  if (error is OpenWebUiWebSignInException &&
+      error.failure == OpenWebUiWebSignInFailure.signOutUnfinished) {
+    return error.failure.name;
+  }
   final statusCode = error is DioException ? error.response?.statusCode : null;
 
   // Only recognize the one server response that has a dedicated, safe UI

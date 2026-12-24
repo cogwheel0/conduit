@@ -64,6 +64,7 @@ import 'package:conduit_core/network/upload_timeout.dart';
 export 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show isCredentialSafeRedirectTarget, nextSameOriginRedirectRequest;
 
+import 'package:conduit_core/features/tools/tool_sign_in.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
 import 'package:conduit_core/features/workspace/models/workspace_resources.dart';
@@ -92,6 +93,8 @@ import 'package:conduit_core/utils/json_normalization.dart';
 import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'package:conduit_core/utils/message_tree_utils.dart' as message_tree;
+import 'package:conduit_core/utils/system_prompt.dart'
+    show systemPromptFromSettings;
 import 'package:conduit_core/services/conversation_parsing.dart';
 
 import 'package:conduit_core/services/settings_service.dart';

@@ -9,6 +9,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../../shared/theme/bold_text.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/conduit_components.dart';
@@ -312,7 +313,12 @@ class _NoticeLine extends StatelessWidget {
             if (item.memberName case final name?)
               TextSpan(
                 text: '$name · ',
-                style: style.copyWith(fontWeight: FontWeight.w600),
+                style: style.copyWith(
+                  fontWeight: boldTextWeight(
+                    FontWeight.w600,
+                    boldText: MediaQuery.boldTextOf(context),
+                  ),
+                ),
               ),
             TextSpan(text: _noticeLabel(l10n, item.kind)),
             if (detail != null) TextSpan(text: ': $detail'),

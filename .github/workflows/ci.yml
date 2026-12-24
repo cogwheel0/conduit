@@ -85,7 +85,7 @@ jobs:
             echo "daemon=$(touches apps/daemon packages/conduit_core/lib packages/conduit_core/pubspec.yaml packages/conduit_core/build.yaml packages/conduit_services/lib packages/conduit_services/pubspec.yaml packages/conduit_protocol/lib packages/conduit_protocol/pubspec.yaml packages/conduit_protocol/build.yaml packages/conduit_markdown/lib packages/conduit_markdown/pubspec.yaml packages/conduit_ddgs/lib packages/conduit_ddgs/pubspec.yaml third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
             echo "daemon_platform=$(touches apps/daemon third_party .gitmodules pubspec.yaml pubspec.lock .github/actions/sqlite3-library .github/actions/build-runner-cache)"
             echo "web_safety=$(touches packages lib ':(exclude)lib/l10n' ios/Runner third_party .gitmodules pubspec.yaml pubspec.lock tool/check_package_boundaries.dart)"
-            echo "localization=$(touches lib/l10n ios/ConduitStrings packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
+            echo "localization=$(touches lib/l10n ios/ConduitStrings 'ios/Runner/*.lproj/Localizable.strings' android/app/src/main/res packages/conduit_core/lib/l10n tool/verify_arb_descriptions.dart tool/validate_arb_locales.dart tool/generate_ios_strings.dart tool/generate_ios_app_strings.dart tool/generate_android_strings.dart tool/generate_core_strings.dart tool/src/arb_messages.dart l10n.yaml)"
             echo "server_plugins=$(touches server-plugins push assets/server_plugins)"
             echo "relay=$(touches relay push)"
             echo "swift=$(touches ios/ConduitPushCore push)"
@@ -214,16 +214,16 @@ jobs:
   # The Android build gets a runner of its own: sharing one with the
   # analyzer and the Dart tests slowed all three, and it would also share
   # their build/ and .dart_tool/ files.
-  # Whether main has the Gradle cache for its build files. A push's Android job
-  # saves it as it ends, but on a busy day the next merge cancels the job
-  # first, and every Android job then starts without it.
+  # Whether main has the Gradle cache for its build files. Only the scheduled
+  # run saves it: the next merge cancels a push's run, and a save cancelled
+  # during its upload keeps its key taken for hours with no entry behind it.
   gradle-cache-due:
     name: Gradle cache due
     runs-on: ubuntu-latest
     if: github.event_name == 'schedule'
     timeout-minutes: 10
     outputs:
-      due: ${{ steps.lookup.outputs.cache-hit != 'true' }}
+      due: ${{ steps.lookup.outputs.cache-matched-key == '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -237,7 +237,10 @@ jobs:
           channel: 'stable'
           dry-run: true
       - id: gradle-cache-key
-        run: echo "prefix=gradle-home-${{ steps.flutter.outputs.VERSION }}-" >> "$GITHUB_OUTPUT"
+        env:
+          FLUTTER_VERSION: ${{ steps.flutter.outputs.VERSION }}
+          BUILD_FILES: &gradle-build-files ${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/app/*.pro', 'third_party/**/android/**/*.gradle*') }}
+        run: echo "entry=gradle-home-$FLUTTER_VERSION-$BUILD_FILES-" >> "$GITHUB_OUTPUT"
       - name: Look for the Gradle cache
         id: lookup
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -246,7 +249,8 @@ jobs:
           path: &gradle-cache-path |
             ~/.gradle/caches/*/*
             !~/.gradle/caches/*/transforms
-          key: &gradle-cache-full-key ${{ steps.gradle-cache-key.outputs.prefix }}${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/app/*.pro', 'third_party/**/android/**/*.gradle*') }}
+          key: &gradle-cache-run-key ${{ steps.gradle-cache-key.outputs.entry }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.gradle-cache-key.outputs.entry }}
 
   android:
     name: Android native tests
@@ -286,19 +290,23 @@ jobs:
       # download. Keyed on the build files and R8's rules, so a change to the
       # app's sources or to pubspec.lock adds no copy. A change to them
       # starts from main's last entry. Main itself starts afresh with each
-      # Flutter release, or the entry would only grow.
+      # Flutter release, or the entry would only grow. The run's own number
+      # ends the key, so a save that was cut off never blocks the next one.
       - name: Gradle cache key
         id: gradle-cache-key
+        env:
+          BUILD_FILES: *gradle-build-files
         run: |
           flutter_version=$(flutter --version --machine | jq -r .frameworkVersion)
           echo "prefix=gradle-home-$flutter_version-" >> "$GITHUB_OUTPUT"
+          echo "entry=gradle-home-$flutter_version-$BUILD_FILES-" >> "$GITHUB_OUTPUT"
       - name: Restore the Gradle cache
-        id: gradle-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *gradle-cache-path
-          key: *gradle-cache-full-key
+          key: *gradle-cache-run-key
           restore-keys: |
+            ${{ steps.gradle-cache-key.outputs.entry }}
             ${{ steps.gradle-cache-key.outputs.prefix }}
             ${{ github.event_name == 'pull_request' && 'gradle-home-' || '' }}
       # The Android jars Robolectric runs the tests on, in the local Maven
@@ -370,11 +378,21 @@ jobs:
           fi
           ./gradlew --build-cache --parallel :app:testDebugUnitTest :app:assembleRelease \
             -Ptarget-platform=android-arm64 -PconduitPushVariant=foss
-      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.gradle-cache.outputs.cache-hit != 'true'
+      - name: Save the Gradle cache
+        if: github.event_name == 'schedule'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *gradle-cache-path
-          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+          key: *gradle-cache-run-key
+      # A save that fails leaves its step green.
+      - name: Check that the Gradle cache was saved
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: true
+          fail-on-cache-miss: true
+          path: *gradle-cache-path
+          key: *gradle-cache-run-key
 
   # Each workspace member analyzes and tests from its own directory, which
   # is what proves the pub workspace actually works per package. They share
@@ -705,6 +723,18 @@ jobs:
         run: |
           dart tool/generate_ios_strings.dart --check || {
             echo "::error::ios/ConduitStrings is stale or a listed key is missing: run 'dart tool/generate_ios_strings.dart' and commit what it writes."
+            exit 1
+          }
+      - name: Fail if the iPhone's Localizable.strings drifted from the ARBs
+        run: |
+          dart tool/generate_ios_app_strings.dart --check || {
+            echo "::error::ios/Runner/*.lproj/Localizable.strings is stale, was edited by hand, or a listed key is missing: change the ARB files, run 'dart run tool/generate_ios_app_strings.dart' and commit what it writes."
+            exit 1
+          }
+      - name: Fail if the Android strings drifted from the ARBs
+        run: |
+          dart tool/generate_android_strings.dart --check || {
+            echo "::error::android/app/src/main/res/values*/strings.xml are stale or a listed key is missing: run 'dart run tool/generate_android_strings.dart' and commit what it writes."
             exit 1
           }
       - name: Fail if the core's strings drifted from the ARBs

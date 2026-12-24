@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit/features/chat/providers/unsent_edits_provider.dart';
 import 'package:conduit/features/chat/widgets/user_message_bubble.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -12,14 +13,24 @@ import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -43,6 +54,9 @@ class _GateOutboxEnqueue extends QueryInterceptor {
   final Completer<void> release = Completer<void>();
   bool _gated = false;
 
+  /// While set, the write fails once it is let go, as on a full disk.
+  bool full = false;
+
   @override
   Future<int> runInsert(
     QueryExecutor executor,
@@ -53,6 +67,7 @@ class _GateOutboxEnqueue extends QueryInterceptor {
       _gated = true;
       started.complete();
       await release.future;
+      if (full) throw StateError('disk full');
     }
     return executor.runInsert(statement, args);
   }
@@ -110,19 +125,53 @@ final class _RecordingSyncEngine extends SyncEngine {
   }
 }
 
+const _hermesConfig = HermesConfig(
+  enabled: true,
+  baseUrl: 'https://hermes.example.test',
+  apiKey: 'key',
+);
+
+/// Hermes, whose saved secrets are read once [hydration] completes: an edit
+/// for it waits until then, and is refused, since nothing sets it up.
+class _Hermes extends HermesConfigController {
+  _Hermes(this.hydration, this.answers);
+
+  final Future<void> hydration;
+  final bool answers;
+
+  @override
+  HermesConfig build() => answers ? _hermesConfig : const HermesConfig();
+
+  @override
+  Future<void> waitForSecretsHydration() => hydration;
+
+  void connectTo(String id) => state = HermesConfig(connectionId: id);
+}
+
+class _Epoch extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void another() => state = Object();
+}
+
 /// Shows a bubble for every user message in the transcript, as the chat page
 /// does, so resending an edit unmounts the bubble that started it.
 class _Transcript extends ConsumerWidget {
-  const _Transcript();
+  const _Transcript({this.reusesRows = false});
+
+  /// Whether a message of the same id in another chat takes over the row.
+  final bool reusesRows;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final messages = ref.watch(chatMessagesProvider);
+    final chatId = ref.watch(activeConversationProvider)?.id;
     return Column(
       children: [
         for (final message in messages.where((m) => m.role == 'user'))
           UserMessageBubble(
-            key: ValueKey(message.id),
+            key: ValueKey(reusesRows ? message.id : '$chatId/${message.id}'),
             message: message,
             isUser: true,
             onDelete: () {},
@@ -132,11 +181,154 @@ class _Transcript extends ConsumerWidget {
   }
 }
 
+/// The chat `chat`, its question edited and saved, while the send still waits
+/// for [hydration].
+class _Edited {
+  _Edited(this.tester, {this.answers = false, this.libreChat = false});
+
+  /// Whether a LibreChat account is in charge, its session [session].
+  final bool libreChat;
+  final session = NotifierProvider<_Epoch, Object>(_Epoch.new);
+
+  /// Whether Hermes is set up once [hydration] completes, instead of refusing.
+  final bool answers;
+
+  final WidgetTester tester;
+  final hydration = Completer<void>();
+  final epoch = NotifierProvider<_Epoch, Object>(_Epoch.new);
+  late final container = ProviderContainer(
+    overrides: [
+      activeConversationProvider.overrideWith(_ActiveConversation.new),
+      selectedModelProvider.overrideWithValue(hermesSyntheticModel()),
+      hermesConfigProvider.overrideWith(() => _Hermes(hydration.future, answers)),
+      hermesApiServiceProvider.overrideWithValue(
+        answers ? HermesApiService(config: _hermesConfig) : null,
+      ),
+      openWebUiAuthSessionEpochProvider.overrideWith(
+        (ref) => ref.watch(epoch),
+      ),
+      reviewerModeProvider.overrideWithValue(false),
+      apiServiceProvider.overrideWithValue(null),
+      socketServiceProvider.overrideWithValue(null),
+      if (libreChat) ...[
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.libreChat,
+        ),
+        activeLibreChatAccountProvider.overrideWithValue(null),
+        libreChatSessionHandleProvider.overrideWith((ref) {
+          ref.watch(session);
+          final handle = LibreChatSessionHandle(
+            session: const LibreChatSession(
+              accessToken: 'synthetic-access',
+              user: LibreChatUser(id: 'lc-user'),
+            ),
+            store: InMemoryLibreChatSessionStore(),
+            renew: (current) async => current,
+          );
+          ref.onDispose(handle.dispose);
+          return handle;
+        }),
+      ],
+    ],
+  );
+
+  static Future<_Edited> waiting(
+    WidgetTester tester, {
+    bool reusesRows = false,
+    bool answers = false,
+    bool libreChat = false,
+  }) async {
+    final edited = _Edited(tester, answers: answers, libreChat: libreChat);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: edited.container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: _Transcript(reusesRows: reusesRows)),
+        ),
+      ),
+    );
+    await edited.open('chat');
+    await edited.edit();
+    await tester.enterText(find.byType(AdaptiveTextField), 'Edited');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    return edited;
+  }
+
+  /// Chooses Edit in the message's menu.
+  Future<void> edit() async {
+    await tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
+        .actions
+        .first
+        .onSelected();
+    await tester.pump();
+  }
+
+  Future<void> refuse() async {
+    hydration.complete();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+  }
+
+  Future<void> close() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump(const Duration(seconds: 10));
+  }
+
+  Future<void> open(String? id) async {
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          id == null
+              ? null
+              : withChatStorageProvenance(
+                  Conversation(
+                    id: id,
+                    title: 'Tides',
+                    createdAt: DateTime.utc(2026, 9, 30),
+                    updatedAt: DateTime.utc(2026, 9, 30),
+                    messages: [
+                      ChatMessage(
+                        id: 'user-1',
+                        role: 'user',
+                        content: 'Original',
+                        timestamp: DateTime.utc(2026, 9, 30),
+                      ),
+                    ],
+                  ),
+                  ChatStorageKind.directLocal,
+                ),
+        );
+    await tester.pump();
+    await tester.pump();
+  }
+
+  /// What the message's editor holds, if it is open.
+  String? editor() => find.byType(EditableText).evaluate().isEmpty
+      ? null
+      : tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+}
+
 void main() {
-  testWidgets(
-    'resending an edited message drains the outbox after its bubble is gone',
-    (tester) async {
-      final gate = _GateOutboxEnqueue();
+  for (final (name, full) in [
+    (
+      'resending an edited message drains the outbox after its bubble is gone',
+      false,
+    ),
+    (
+      'an edit the device cannot store comes back in its editor, after its '
+          'bubble was gone',
+      true,
+    ),
+  ]) {
+    testWidgets(name, (tester) async {
+      final gate = _GateOutboxEnqueue()..full = full;
       final db = AppDatabase(NativeDatabase.memory().interceptWith(gate));
       addTearDown(db.close);
       const model = Model(id: 'server-model', name: 'Server model');
@@ -193,6 +385,8 @@ void main() {
       await tester.runAsync(() => db.chatsDao.upsertLocalOnlyChat(rows: rows));
 
       final engine = _RecordingSyncEngine();
+      final direct = AppDatabase(NativeDatabase.memory());
+      addTearDown(direct.close);
       final container = ProviderContainer(
         overrides: [
           activeConversationProvider.overrideWith(_ActiveConversation.new),
@@ -202,6 +396,7 @@ void main() {
           apiServiceProvider.overrideWithValue(_Server()),
           socketServiceProvider.overrideWithValue(null),
           appDatabaseProvider.overrideWithValue(db),
+          directLocalDatabaseProvider.overrideWithValue(direct),
           syncEngineProvider.overrideWith(() => engine),
         ],
       );
@@ -243,17 +438,37 @@ void main() {
       // edited bubble comes now; only then does the write finish.
       await tester.runAsync(() => gate.started.future);
       await tester.pump();
-      check(find.byKey(const ValueKey('user-1')).evaluate()).isEmpty();
-      gate.release.complete();
-      await tester.runAsync(() async {
-        for (var i = 0; i < 50 && engine.drained.isEmpty; i++) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-          await tester.pump();
+      check(find.byKey(const ValueKey('server-chat/user-1')).evaluate()).isEmpty();
+      final ended = Completer<void>();
+      container.listen(unsentEditsProvider, (_, edits) {
+        if (edits.every((edit) => edit.refusal != null) && !ended.isCompleted) {
+          ended.complete();
         }
       });
+      // The save goes on in the test's own zone: pumping is what runs it.
+      gate.release.complete();
+      for (var i = 0; i < 5; i++) {
+        await tester.pump();
+      }
+      check(ended.isCompleted).isTrue();
+      if (full) {
+        check(container.read(chatMessagesProvider).map((m) => m.content))
+            .deepEquals(['Original prompt', 'Original answer']);
+        check(
+          tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        ).equals('Edited prompt');
+        final l10n = AppLocalizations.of(
+          tester.element(find.byType(_Transcript)),
+        )!;
+        check(find.text(l10n.errorMessage).evaluate()).isNotEmpty();
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+        await tester.pump(const Duration(seconds: 10));
+        return;
+      }
 
       // The edited bubble is gone: the transcript now holds the resent turn.
-      check(find.byKey(const ValueKey('user-1')).evaluate()).isEmpty();
+      check(find.byKey(const ValueKey('server-chat/user-1')).evaluate()).isEmpty();
       check(container.read(chatMessagesProvider).map((m) => m.content))
           .contains('Edited prompt');
       // The completion op was queued and the engine was asked to run it now,
@@ -263,11 +478,274 @@ void main() {
       );
       check(pending).isNotNull().isNotEmpty();
       check(engine.drained).deepEquals([db]);
+      check(find.byType(EditableText).evaluate()).isEmpty();
 
       // Release the streaming placeholder's poll timer with the scope.
       await tester.pumpWidget(const SizedBox.shrink());
       container.dispose();
       await tester.pump(const Duration(milliseconds: 1));
-    },
-  );
+    });
+  }
+
+  // Each: what happens between Save and the refusal, and what the chat open
+  // then shows; then what the chat the words were typed in shows, once open.
+  for (final (name, meanwhile, back) in <(
+    String,
+    Future<void> Function(_Edited),
+    String?,
+  )>[
+    ('in a fork with the same message ids', (e) => e.open('fork'), 'Edited'),
+    ('in a new chat', (e) => e.open(null), 'Edited'),
+    (
+      'back in the chat, its new bubble there already',
+      (e) async {
+        await e.open(null);
+        await e.open('chat');
+      },
+      'Edited',
+    ),
+    (
+      'after Cancel, in the chat',
+      (e) async => e.tester.tap(find.text('Cancel')),
+      null,
+    ),
+    (
+      'after Cancel, in a new chat',
+      (e) async {
+        await e.tester.tap(find.text('Cancel'));
+        await e.tester.pump();
+        await e.open(null);
+      },
+      null,
+    ),
+    (
+      'in another account\'s chat of the same id',
+      (e) async {
+        e.container.read(e.epoch.notifier).another();
+        await e.open(null);
+        await e.open('chat');
+      },
+      null,
+    ),
+  ]) {
+    testWidgets('an edit refused $name ${back == null ? 'is gone' : 'comes '
+        'back only where it was typed'}', (tester) async {
+      final edited = await _Edited.waiting(tester);
+      await meanwhile(edited);
+      await tester.pump();
+      edited.hydration.complete();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      final open = edited.container.read(activeConversationProvider)?.id;
+      check(edited.editor()).equals(open == 'chat' ? back : null);
+
+      await edited.open(open == 'chat' ? null : 'chat');
+      await edited.open('chat');
+      await tester.pump();
+      check(edited.editor()).equals(back);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      edited.container.dispose();
+      await tester.pump(const Duration(seconds: 10));
+    });
+  }
+
+  for (final inFork in [true, false]) {
+    testWidgets('a row a fork reuses shows an edit refused '
+        '${inFork ? 'in the fork' : 'before it'} back in its chat only',
+        (tester) async {
+      final edited = await _Edited.waiting(tester, reusesRows: true);
+      if (inFork) {
+        await edited.open('fork');
+        await tester.pump();
+        check(edited.editor()).isNull();
+      }
+      await edited.refuse();
+      check(edited.editor()).equals(inFork ? null : 'Edited');
+
+      for (final (id, words) in [
+        if (inFork) ('chat', 'Edited'),
+        ('fork', null),
+        ('chat', 'Edited'),
+      ]) {
+        await edited.open(id);
+        await tester.pump();
+        check(because: id, edited.editor()).equals(words);
+      }
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      check(edited.container.read(unsentEditsProvider)).isEmpty();
+      await edited.close();
+    });
+  }
+
+  // As accepting the offer to switch to another gateway does.
+  testWidgets('an edit keeps its words when another Hermes connection is to '
+      'answer it', (tester) async {
+    final edited = await _Edited.waiting(tester);
+    (edited.container.read(hermesConfigProvider.notifier) as _Hermes)
+        .connectTo('other');
+    await tester.pump();
+    await edited.refuse();
+    check(edited.editor()).equals('Edited');
+    check(edited.container.read(unsentEditsProvider).single.refusal)
+        .isNotNull();
+    await edited.close();
+  });
+
+  testWidgets('an edit whose message is gone once it could be sent keeps its '
+      'words', (tester) async {
+    final edited = await _Edited.waiting(tester, answers: true);
+    edited.container.read(chatMessagesProvider.notifier).setMessages(const []);
+    await tester.pump();
+    await edited.refuse();
+    check(edited.container.read(unsentEditsProvider).map((edit) => edit.words))
+        .deepEquals(['Edited']);
+    await edited.open(null);
+    await edited.open('chat');
+    await tester.pump();
+    check(edited.editor()).equals('Edited');
+    await edited.close();
+  });
+
+  testWidgets('what is typed in one chat does not show in its fork',
+      (tester) async {
+    final edited = await _Edited.waiting(tester, reusesRows: true);
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await edited.edit();
+    await tester.enterText(find.byType(AdaptiveTextField), 'Half typed');
+    await edited.open('fork');
+    await tester.pump();
+    check(edited.editor()).isNull();
+    await edited.refuse();
+    await edited.close();
+  });
+
+  testWidgets('an edit refused in a LibreChat session is gone with it',
+      (tester) async {
+    final edited = await _Edited.waiting(tester, libreChat: true);
+    await edited.refuse();
+    check(edited.editor()).equals('Edited');
+    edited.container.read(edited.session.notifier).another();
+    await tester.pump();
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider)).isEmpty();
+    check(edited.editor()).isNull();
+    await edited.close();
+  });
+
+  testWidgets('an edit on its way is not saved again, and keeps its words',
+      (tester) async {
+    final edited = await _Edited.waiting(tester);
+    await tester.enterText(find.byType(AdaptiveTextField), 'Edited twice');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider).map((edit) => edit.words))
+        .deepEquals(['Edited']);
+
+    // Left and opened again, the message is edited from those words.
+    await edited.open(null);
+    await edited.open('chat');
+    await edited.edit();
+    check(edited.editor()).equals('Edited');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider)).length.equals(1);
+
+    await edited.refuse();
+    check(edited.editor()).equals('Edited');
+    // Refused, it can be saved again.
+    await tester.enterText(find.byType(AdaptiveTextField), 'Edited again');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider).map((edit) => edit.words))
+        .deepEquals(['Edited again']);
+    await tester.pump();
+    await edited.close();
+  });
+
+  testWidgets('a cancelled edit is not sent, and its end leaves a later '
+      'editor alone', (tester) async {
+    final edited = await _Edited.waiting(tester, answers: true);
+    var cut = false;
+    edited.container.listen(
+      chatMessagesProvider,
+      (_, messages) => cut |= messages.isEmpty,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await edited.edit();
+    await tester.enterText(find.byType(AdaptiveTextField), 'Later words');
+    await edited.refuse();
+    check(cut).isFalse();
+    check(edited.editor()).equals('Later words');
+    await edited.close();
+  });
+
+  // Whatever refuses it: here, that no model is selected.
+  testWidgets('an edit that is not sent keeps its editor open with its words',
+      (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        activeConversationProvider.overrideWith(_ActiveConversation.new),
+        selectedModelProvider.overrideWithValue(null),
+        reviewerModeProvider.overrideWithValue(false),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    final question = ChatMessage(
+      id: 'user-1',
+      role: 'user',
+      content: 'Original prompt',
+      timestamp: DateTime.utc(2026, 9, 30),
+    );
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(
+            Conversation(
+              id: 'device-chat',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026, 9, 30),
+              updatedAt: DateTime.utc(2026, 9, 30),
+              messages: [question],
+            ),
+            ChatStorageKind.directLocal,
+          ),
+        );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: _Transcript()),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
+        .actions
+        .first
+        .onSelected();
+    await tester.pump();
+    await tester.enterText(find.byType(AdaptiveTextField), 'Edited prompt');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    check(container.read(chatMessagesProvider).map((m) => m.content))
+        .deepEquals(['Original prompt']);
+    check(find.text('Edited prompt').evaluate()).length.equals(1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump(const Duration(seconds: 10));
+  });
 }

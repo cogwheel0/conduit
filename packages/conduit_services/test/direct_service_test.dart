@@ -103,6 +103,53 @@ void main() {
     expect(moved.connections.single.customHeaderNames, isEmpty);
   });
 
+  test('a typed international address is saved in its network form, and '
+      'keeps its key when typed again', () async {
+    final id = (await direct.list()).connections.single.id;
+    for (final apiKey in ['sk-secret-value', null]) {
+      final saved = await direct.save(
+        DirectConnectionEdit(
+          id: id,
+          name: 'Work gateway',
+          kind: DirectKind.openai,
+          baseUrl: 'https://b\u00fccher.example/v1',
+          apiKey: apiKey,
+        ),
+      );
+      expect(
+        saved.connections.single.baseUrl,
+        'https://xn--bcher-kva.example/v1',
+      );
+      expect(saved.connections.single.hasApiKey, isTrue);
+    }
+    expect(
+      DirectService.apply(
+        edit.copyWith(baseUrl: 'https://b\u00fccher.example/v1'),
+        null,
+      ).baseUrl,
+      'https://xn--bcher-kva.example/v1',
+    );
+    // One saved as it was typed before stays, whatever else is edited.
+    const before = 'https://b\u00fccher.example/v1';
+    final profiles = runtime.container.read(
+      directConnectionProfilesProvider.notifier,
+    );
+    final stored = (await runtime.container.read(
+      directConnectionProfilesProvider.future,
+    )).single;
+    await profiles.upsert(stored.copyWith(baseUrl: before));
+    final renamed = await direct.save(
+      DirectConnectionEdit(
+        id: id,
+        name: 'Renamed',
+        kind: DirectKind.openai,
+        baseUrl: before,
+      ),
+    );
+    expect(renamed.connections.single.name, 'Renamed');
+    expect(renamed.connections.single.baseUrl, before);
+  });
+
   test('an invalid address is refused, not stored', () async {
     await expectLater(
       direct.save(

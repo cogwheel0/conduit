@@ -10,6 +10,7 @@ import 'package:conduit_core/providers/app_providers.dart'
         systemTerminalBrowserFramesProvider,
         systemTerminalLiveFeaturesProvider;
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/utils/undisguised_name.dart';
 
 import '../models/terminal_models.dart';
 import '../providers/terminal_providers.dart';
@@ -50,13 +51,21 @@ abstract interface class TerminalBrowserGateway {
   void setEntries(List<TerminalFileEntry> entries);
   void setListeningPorts(List<TerminalListeningPort> ports);
   void requestRefresh();
-  WebSocketChannel openChannel(Uri uri, {required TerminalServerKind kind});
+  WebSocketChannel openChannel(
+    Uri uri, {
+    required TerminalServerKind kind,
+    required TerminalService service,
+  });
 }
 
 abstract interface class TerminalSessionGateway {
   TerminalConnectionState get connectionState;
 
-  WebSocketChannel openChannel(Uri uri, {required TerminalServerKind kind});
+  WebSocketChannel openChannel(
+    Uri uri, {
+    required TerminalServerKind kind,
+    required TerminalService service,
+  });
   void setActiveSession(TerminalSessionInfo? session);
   void setConnectionState(TerminalConnectionState state);
 }
@@ -166,8 +175,15 @@ final class RiverpodTerminalControllerGateway
       _read(terminalSelectionControllerProvider).requestTerminalRefresh();
 
   @override
-  WebSocketChannel openChannel(Uri uri, {required TerminalServerKind kind}) =>
-      _read(terminalChannelConnectorProvider)(uri, kind: kind);
+  WebSocketChannel openChannel(
+    Uri uri, {
+    required TerminalServerKind kind,
+    required TerminalService service,
+  }) => _read(terminalChannelConnectorProvider)(
+    uri,
+    kind: kind,
+    service: service,
+  );
 
   @override
   void setActiveSession(TerminalSessionInfo? session) =>
@@ -226,17 +242,11 @@ abstract interface class TerminalBrowserPlatformGateway {
 /// save: separators and traversal cannot steer the save location.
 String safeTerminalFileName(String fileName, {DateTime? now}) {
   // Only what can steer or break a path, or disguise a name, is replaced:
-  // separators, reserved characters, control characters and bidirectional
-  // controls (U+202E would make `gnp.exe` read as `exe.png` in a save
-  // dialog). Other characters, including non-ASCII letters, stay so two
+  // separators, reserved characters and what [undisguisedName] takes out.
+  // Other characters, including non-ASCII letters, stay so two
   // different names do not collapse into one.
-  final sanitized = fileName
-      .replaceAll(
-        RegExp(
-          r'[/\\:*?"<>|\x00-\x1F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]',
-        ),
-        '_',
-      )
+  final sanitized = undisguisedName(fileName)
+      .replaceAll(RegExp(r'[/\\:*?"<>|]'), '_')
       .trim();
   // `.` and `..` survive character sanitization but name a directory rather
   // than a file, so writing them throws instead of producing a download.
