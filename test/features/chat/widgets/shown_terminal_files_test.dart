@@ -339,6 +339,26 @@ void main() {
     expect(find.text(other), findsOneWidget);
   });
 
+  testWidgets("a file does not open for another model's answer in the reply's "
+      'place, whose chip is free to tap', (tester) async {
+    final held = terminals.held[_page] = Completer<void>();
+    await pump(tester, {_page: 'per-model'}, model: 'nova-reply');
+    await tester.tap(find.text('tides.html'));
+    await tester.pump();
+    expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
+
+    await pump(tester, {_page: 'per-model'}, model: 'luma-reply');
+    expect(find.byType(AdaptiveProgressIndicator), findsNothing);
+    held.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+
+    await tester.tap(find.text('tides.html'));
+    await tester.pumpAndSettle();
+    expect(terminals.asked.last, 'read per-model:luma-reply $_page in chat-1');
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
   testWidgets('a PDF opens at the page named last, also while it was '
       'read', (tester) async {
     const pdf = '/srv/tides.pdf';
