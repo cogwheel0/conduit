@@ -18,9 +18,11 @@ extension HermesServiceReadState on HermesService {
   }) => HermesService._guard(() async {
     final key = began ?? connection.current;
     connection.stillCurrent(key);
-    final generation = _serverGeneration;
     final shown = notificationsDeliveredNow(_container);
     await first?.call(key);
+    // Counted from here: the rooms are the connection's, whichever account's
+    // server is in use.
+    final generation = _serverGeneration;
     final listed = await _listedFor(key, generation);
     // Unlisted archived sessions would go unasked, and the answer say
     // nothing was refused.
@@ -109,8 +111,8 @@ extension HermesServiceReadState on HermesService {
   }
 
   /// Mark as Read or Mark as Unread of [session] on the gateway, as
-  /// [update] makes it, or as one of several ([shown], as
-  /// [HermesSessionsController.setUnread] takes it).
+  /// [update] makes it, or as one of several. [shown] is what the system
+  /// showed as it was asked for ([HermesSessionsController.setUnread]).
   Future<HermesSessionSummary> _setUnread(
     HermesSessionSummary session,
     bool unread, {

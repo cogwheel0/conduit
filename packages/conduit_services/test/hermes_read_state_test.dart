@@ -7,9 +7,11 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/hermes_rooms_service.dart';
@@ -27,6 +29,7 @@ void main() {
   late FakeHermesServer hermesServer;
   late HermesService hermes;
   final delivered = _Delivered();
+  ServerConfig? server;
 
   setUpAll(() async {
     temporary = Directory.systemTemp.createTempSync('hermes-read-state-test');
@@ -34,6 +37,7 @@ void main() {
       temporary,
       overrides: [
         deliveredNotificationsPortProvider.overrideWithValue(delivered),
+        activeServerProvider.overrideWith((ref) async => server),
       ],
     );
     hermesServer = await FakeHermesServer.start();
@@ -151,11 +155,47 @@ void main() {
     final all = client.sendRequest(ConduitMethods.hermesMarkAllRead);
     await marking.future;
     delivered.shown['late'] = thread;
+    // Another account's server, over the same connection: the rooms are
+    // marked, so the sessions are too.
+    server = const ServerConfig(
+      id: 'other',
+      name: 'Other',
+      url: 'https://other.example',
+    );
+    runtime.container.invalidate(activeServerProvider);
+    await runtime.container.read(activeServerProvider.future);
+    await pumpEventQueue();
     marked.complete();
     await all;
     await pumpEventQueue();
     check(delivered.shown.keys).deepEquals(['late']);
     check(hermesServer.sessions[id]!['last_read_at']).not((it) => it.equals(1.0));
+  });
+
+  test('Mark as Read leaves the notification of a reply that arrived while '
+      'the session was looked up', () async {
+    await connect();
+    final id = hermesServer.seedForeign(title: 'Moth trap', source: 'api_server');
+    hermesServer.sessions[id]!
+      ..['last_active'] = 2.0
+      ..['last_read_at'] = 1.0;
+    final connection = runtime.container.read(hermesActiveConnectionIdProvider);
+    final thread = 'hermes:$connection|hermes:$id';
+    delivered.shown
+      ..clear()
+      ..['seen'] = thread;
+    hermesServer.onSessionList = () => delivered.shown['late'] = thread;
+    final client = await windowClientOver(
+      EventBus(),
+      () => CoreServices(hermes: hermes),
+    );
+
+    await client.sendRequest(
+      ConduitMethods.hermesSessionsUpdate,
+      HermesSessionUpdate(id: id, unread: false).toJson(),
+    );
+    await pumpEventQueue();
+    check(delivered.shown.keys).deepEquals(['late']);
   });
 }
 

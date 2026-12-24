@@ -812,7 +812,12 @@ final class HermesService {
   /// through the phone's own list controller (which keeps this device's
   /// way back to a session no Hermes list shows).
   Future<HermesSessions> update(HermesSessionUpdate request) =>
-      _guard(() => _changingRow(request.id, () => _update(request)));
+      _guard(() {
+        final shown = request.unread == false
+            ? notificationsDeliveredNow(_container)
+            : null;
+        return _changingRow(request.id, () => _update(request, shown));
+      });
 
   /// Runs [change] to session [id]'s row, counted in [_rowChanges] as it
   /// ends unless it failed, and in [_rowsChanging] while it is out.
@@ -834,7 +839,10 @@ final class HermesService {
     }
   }
 
-  Future<HermesSessions> _update(HermesSessionUpdate request) async {
+  Future<HermesSessions> _update(
+    HermesSessionUpdate request,
+    Future<List<DeliveredNotification>>? shown,
+  ) async {
     final generation = _serverGeneration;
     var session = await _summary(request.id);
     _stillServer(generation);
@@ -861,7 +869,7 @@ final class HermesService {
       session = session.copyWith(pinned: pinned);
     }
     if (request.unread case final unread?) {
-      session = await _setUnread(session, unread);
+      session = await _setUnread(session, unread, shown: shown);
     }
     _stillServer(generation);
     if (!_deleted.contains(session.id)) {
