@@ -43,8 +43,16 @@ typedef RealtimeRenderedItem = ({
 /// frames (40 ms), playback that starts once 1920 samples are queued or the
 /// response has ended, and a clear that reports what was heard of each item.
 abstract interface class RealtimePcmAudioPort {
-  /// Starts capture and playback. Throws when the microphone is unavailable.
+  /// Starts capture and playback, also after a [release]. Throws when the
+  /// microphone is unavailable.
   Future<void> start();
+
+  /// Gives up the microphone and the speaker until the next [start], and
+  /// returns how much of each item was played, as [clear] does. Capture is
+  /// then off, and the samples received and the clears are counted anew.
+  /// Calls take effect in the order they are made, so a release also ends a
+  /// [start] still under way.
+  Future<List<RealtimeRenderedItem>> release();
 
   /// PCM16 little-endian mono frames, while capture is enabled.
   Stream<Uint8List> get captureFrames;
@@ -110,6 +118,11 @@ abstract interface class RealtimeWebRtcMediaPort {
   void send(String message);
 
   void setMicrophoneEnabled(bool enabled);
+
+  /// While [held], the microphone is given up and the voice is not played;
+  /// the connection stays. Completes once that is so, and throws when the
+  /// microphone cannot be opened again.
+  Future<void> setHeld(bool held);
 
   Future<void> close();
 }

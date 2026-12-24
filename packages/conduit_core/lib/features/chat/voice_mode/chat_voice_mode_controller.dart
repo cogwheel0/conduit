@@ -658,6 +658,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           if (lostOwnership()) return;
           cancelIfRequested();
           if (realtime != null) {
+            await _listenForInterruptions(startToken);
             await _startCallKit(model.name, startToken);
             if (lostOwnership()) return;
             cancelIfRequested();
@@ -867,6 +868,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     final engine = build(host);
     _realtime = engine;
     _realtimeHost = host;
+    if (_paused) unawaited(engine.setHeld(true));
     // Followed from before it connects: a chat opened while it connects
     // ends it too.
     _followRealtimeChat(host, token);
@@ -925,14 +927,17 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }
       return;
     }
-    final level = realtime.assistantSpeaking
+    final speaking = realtime.assistantSpeaking && !realtime.held;
+    final level = speaking
         ? realtime.outputLevel
         : realtime.inputLevel;
     state = state.copyWith(
       phase: switch (realtime) {
+        RealtimeCallState(muted: true, phase: RealtimeCallPhase.live) =>
+          ChatVoiceModePhase.muted,
+        RealtimeCallState(held: true) => ChatVoiceModePhase.paused,
         RealtimeCallState(phase: RealtimeCallPhase.connecting) =>
           ChatVoiceModePhase.starting,
-        RealtimeCallState(muted: true) => ChatVoiceModePhase.muted,
         RealtimeCallState(assistantSpeaking: true) =>
           ChatVoiceModePhase.speaking,
         RealtimeCallState(working: true) => ChatVoiceModePhase.sending,
@@ -942,7 +947,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       assistantPreview: realtime.assistantCaption,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
-      isSpeaking: realtime.assistantSpeaking,
+      isSpeaking: speaking,
     );
   }
 
@@ -1038,7 +1043,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       final realtime = _realtime;
       // The system may have paused the call while this waited its turn; the
       // person's pause still counts, and outlasts that one.
-      final held = state.isActive && realtime == null && _paused;
+      final held = state.isActive && _paused;
       if (!state.canPause && !held) return;
       if (realtime != null) {
         // Stops talking and listening, and holds its answers until resume.
@@ -1068,7 +1073,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// The system took the call's audio, or gave it back. That counts at once,
   /// also while the call starts: only the way back waits its turn.
   void _systemHolding(SystemHold hold, {required bool began}) {
-    if (_realtime != null || !state.isActive) return;
+    if (!state.isActive) return;
+    if (_realtime case final realtime?) {
+      return _realtimeHolding(realtime, hold, began: began);
+    }
     final wasPaused = _paused;
     if (began) {
       _facts.hold(hold);
@@ -1084,6 +1092,53 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       }),
       'system-hold-over',
     );
+  }
+
+  /// [_systemHolding] for a Realtime call. One given back without its audio
+  /// ends: nothing would bring it back.
+  void _realtimeHolding(
+    RealtimeCallEngine realtime,
+    SystemHold hold, {
+    required bool began,
+  }) {
+    final token = _token;
+    if (began) {
+      _facts.hold(hold);
+      _inBackground(realtime.setHeld(true), 'realtime-hold');
+      _onRealtimeState(realtime.state, token);
+      return;
+    }
+    _facts.giveBack(hold);
+    _inBackground(
+      _enqueue(() async {
+        bool current() => _isCurrent(token) && !_paused;
+        if (!current() || await _takeRealtimeBack(realtime, token)) return;
+        if (!current()) return;
+        await _fail(
+          'Could not start the microphone.',
+          token,
+          ChatVoiceModeError.message,
+        );
+      }),
+      'realtime-hold-over',
+    );
+  }
+
+  /// Gives a held Realtime call its audio back, for the person too. Whether
+  /// it has it: a phone call still under way may keep it.
+  Future<bool> _takeRealtimeBack(RealtimeCallEngine realtime, int token) async {
+    if (!realtime.state.held) return true;
+    try {
+      // A phone call leaves the session in a mode of its own.
+      await _audioSessionCoordinator?.configureForBargeInSpeaking();
+    } catch (error) {
+      DebugLogger.warning(
+        'realtime-hold-session-failed',
+        scope: 'chat/voice_mode',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+    }
+    return _isCurrent(token) && await realtime.setHeld(false);
   }
 
   /// Queues [work], which sets facts and moves the speech. Only the caller
@@ -1106,6 +1161,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       if (!state.canResume) return;
       final realtime = _realtime;
       if (realtime != null) {
+        if (!await _takeRealtimeBack(realtime, _token)) return;
+        _facts.comeBack();
         realtime
           ..setMuted(false)
           ..setPaused(false);
@@ -1137,7 +1194,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   }
 
   Future<void> toggleMute() => _enqueueThenMicrophone(() async {
-    _setMuted(!(_realtime?.state.muted ?? _muted));
+    await _setMuted(!(_realtime?.state.muted ?? _muted));
   });
 
   /// Mutes or unmutes as the system says, which may say it twice.
@@ -1146,13 +1203,17 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     'system-mute',
   );
 
-  void _setMuted(bool muted) {
+  Future<void> _setMuted(bool muted) async {
     if (!state.isActive) return;
     final realtime = _realtime;
     if (realtime != null) {
       if (muted == realtime.state.muted) return;
       // Unmuting ends a pause too: the call is back.
-      if (!muted) realtime.setPaused(false);
+      if (!muted) {
+        if (!await _takeRealtimeBack(realtime, _token)) return;
+        _facts.comeBack();
+        realtime.setPaused(false);
+      }
       realtime.setMuted(muted);
       return;
     }
@@ -1401,8 +1462,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _audioResponseCaptureFailureSub = audioSessionCoordinator
         ?.responseCaptureFailures
         .listen(handleFailure, onError: handleFailure);
+    await _listenForInterruptions(token);
+  }
+
+  Future<void> _listenForInterruptions(int token) async {
     await _interruptionSub?.cancel();
-    _interruptionSub = audioSessionCoordinator?.interruptions.listen(
+    _interruptionSub = _audioSessionCoordinator?.interruptions.listen(
       (began) {
         if (!_isCurrent(token)) return;
         _systemHolding(SystemHold.interruption, began: began);

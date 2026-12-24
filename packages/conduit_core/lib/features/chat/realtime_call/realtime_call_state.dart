@@ -9,6 +9,7 @@ final class RealtimeCallState {
   const RealtimeCallState({
     this.phase = RealtimeCallPhase.connecting,
     this.muted = false,
+    this.held = false,
     this.userSpeaking = false,
     this.assistantSpeaking = false,
     this.working = false,
@@ -24,6 +25,9 @@ final class RealtimeCallState {
 
   final RealtimeCallPhase phase;
   final bool muted;
+
+  /// The system has the call's audio, until the call has it back.
+  final bool held;
   final bool userSpeaking;
   final bool assistantSpeaking;
 
@@ -50,6 +54,7 @@ final class RealtimeCallState {
   RealtimeCallState copyWith({
     RealtimeCallPhase? phase,
     bool? muted,
+    bool? held,
     bool? userSpeaking,
     bool? assistantSpeaking,
     bool? working,
@@ -64,6 +69,7 @@ final class RealtimeCallState {
   }) => RealtimeCallState(
     phase: phase ?? this.phase,
     muted: muted ?? this.muted,
+    held: held ?? this.held,
     userSpeaking: userSpeaking ?? this.userSpeaking,
     assistantSpeaking: assistantSpeaking ?? this.assistantSpeaking,
     working: working ?? this.working,
@@ -97,6 +103,14 @@ abstract interface class RealtimeCallEngine {
   /// While [paused], the voice stops speaking and holds its answers; it says
   /// them once the call resumes. The microphone is [setMuted]'s.
   void setPaused(bool paused);
+
+  /// While [held], the system has the audio: the microphone and the speaker
+  /// are given up, the voice stops and holds its answers, and the connection
+  /// stays. Apart from [setPaused] and [setMuted], which outlast it.
+  ///
+  /// Completes with whether the call is so now. One that cannot have its
+  /// audio back, or loses it again meanwhile, stays held.
+  Future<bool> setHeld(bool held);
 
   /// Ends the call, saving what was said. Safe to call more than once:
   /// every call waits for the same ending.

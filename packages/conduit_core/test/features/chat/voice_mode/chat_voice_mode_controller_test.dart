@@ -43,6 +43,7 @@ import 'package:test/test.dart';
 
 part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
+part 'chat_voice_mode_realtime_hold_cases.dart';
 
 // Moved from the Flutter app's test/features/chat/voice_mode/ with the
 // controller. The fakes implement the voice-mode ports the app binds; the
@@ -3148,6 +3149,8 @@ void main() {
     },
   );
 
+  group('realtime voice on hold', _realtimeHoldCases);
+
   group('realtime voice', () {
     late _FakeVoiceInputService input;
     late _RealtimeBridge bridge;
@@ -4539,6 +4542,8 @@ final class _RealtimeBridge implements RealtimeBridgeTransport {
 
   bool get wasClosed => _closed.isCompleted;
 
+  void drop(String why) => _closed.complete(why);
+
   @override
   Future<RealtimeBridgeReady> open() async {
     opened = true;
@@ -4582,8 +4587,20 @@ final class _RealtimeAudio implements RealtimePcmAudioPort {
 
   @override
   Future<void> start() async {
-    started = true;
+    if (startError case final error?) throw error;
+    started = open = true;
     if (!startedEvent.isCompleted) startedEvent.complete();
+  }
+
+  /// Whether the microphone and the speaker are open now.
+  var open = false;
+
+  Object? startError;
+
+  @override
+  Future<List<RealtimeRenderedItem>> release() async {
+    open = false;
+    return const [];
   }
 
   @override

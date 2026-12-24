@@ -52,6 +52,21 @@ final class _Media implements RealtimeWebRtcMediaPort {
   @override
   void setMicrophoneEnabled(bool enabled) => microphone = enabled;
 
+  var held = false;
+  Completer<void>? backGate;
+  Object? backError;
+
+  int? sentBeforeHeld;
+
+  @override
+  Future<void> setHeld(bool held) async {
+    if (held) sentBeforeHeld = sent.length;
+    this.held = held;
+    if (held) return;
+    await backGate?.future;
+    if (backError case final error?) throw error;
+  }
+
   @override
   Future<void> close() async => closed = true;
 }
@@ -315,6 +330,122 @@ void main() {
     engine.setPaused(false);
     check(media.sent.last['content']).equals('Gym at 7.');
     await engine.end();
+  });
+
+  group('while the system has the audio', () {
+    List<Object?> said() => [
+      for (final event in media.sent)
+        if (event['type'] == 'session.commentary.append') event['content'],
+    ];
+
+    test('the voice stops, and its answer waits until the audio is back',
+        () async {
+      await start();
+      says('Plan my day');
+      delegates('del-1');
+      await _settle();
+
+      final sent = media.sent.length;
+      unawaited(engine.setHeld(true));
+      check(media.held).isTrue();
+      check(media.sentBeforeHeld).equals(sent);
+      check(engine.state.held).isTrue();
+      check(media.types).contains('session.input_audio.mute');
+      check(media.sent.last['content'])
+          .equals('Stop speaking now and listen to the user.');
+      host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym at 7.');
+      await _settle();
+      check(said()).isEmpty();
+
+      final gate = media.backGate = Completer<void>();
+      engine.setHeld(false);
+      await _settle();
+      check(media.held).isFalse();
+      check(engine.state.held).isTrue();
+      check(said()).isEmpty();
+      gate.complete();
+      await _settle();
+      check(engine.state.held).isFalse();
+      check(media.types).contains('session.input_audio.unmute');
+      check(said()).deepEquals(['Gym at 7.']);
+      await engine.end();
+    });
+
+    test('a mute and a pause are still there after it', () async {
+      await start();
+      says('Plan my day');
+      delegates('del-1');
+      await _settle();
+      engine
+        ..setHeld(true)
+        ..setMuted(true)
+        ..setPaused(true);
+      host.turns.single.move(DelegatedTurnState.completed, answer: 'Gym at 7.');
+      await _settle();
+      engine.setHeld(false);
+      await _settle();
+
+      check(engine.state.muted).isTrue();
+      check(media.microphone).equals(false);
+      check(media.types)
+          .not((it) => it.contains('session.input_audio.unmute'));
+      check(said()).isEmpty();
+
+      engine
+        ..setMuted(false)
+        ..setPaused(false);
+      check(media.types).contains('session.input_audio.unmute');
+      check(said()).deepEquals(['Gym at 7.']);
+      await engine.end();
+    });
+
+    test('a call it takes while it connects is quiet once it is up', () async {
+      engine.setHeld(true);
+      await start();
+      check(engine.state.phase).equals(RealtimeCallPhase.live);
+      check(media.held).isTrue();
+      check(media.types).contains('session.input_audio.mute');
+
+      engine.setHeld(false);
+      await _settle();
+      check(media.types.last).equals('session.input_audio.unmute');
+      await engine.end();
+    });
+
+    test('taken again while it comes back, it stays quiet', () async {
+      await start();
+      engine.setHeld(true);
+      final gate = media.backGate = Completer<void>();
+      engine.setHeld(false);
+      await _settle();
+      engine.setHeld(true);
+      gate.complete();
+      await _settle();
+      check(media.held).isTrue();
+      check(engine.state.held).isTrue();
+      check(media.types)
+          .not((it) => it.contains('session.input_audio.unmute'));
+      await engine.end();
+    });
+
+    test('a microphone that does not open leaves it held, to try again',
+        () async {
+      await start();
+      await engine.setHeld(true);
+      media.backError = StateError('in use');
+      check(await engine.setHeld(false)).isFalse();
+      check(engine.state.phase).equals(RealtimeCallPhase.live);
+      check(engine.state.held).isTrue();
+      check(media.held).isTrue();
+      check(media.types)
+          .not((it) => it.contains('session.input_audio.unmute'));
+
+      media.backError = null;
+      check(await engine.setHeld(false)).isTrue();
+      check(engine.state.held).isFalse();
+      check(media.types.last).equals('session.input_audio.unmute');
+      await engine.end();
+    });
   });
 
   test('resuming does not say a finished request still waits for approval',
