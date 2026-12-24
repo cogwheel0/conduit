@@ -351,34 +351,40 @@ void main() {
       },
     );
 
-    test(
-      'keeps the current connection when the target secrets are unreadable',
-      () async {
-        _seedConnections([
-          _profile(_a, 'Alpha', 'https://alpha.example'),
-          _profile(_b, 'Beta', 'https://beta.example'),
-        ], active: _a);
-        final secrets = _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'});
-        final container = await _ready(secrets);
-        addTearDown(container.dispose);
-        final run = container
-            .read(hermesRunRegistryProvider)
-            .registerPending(
-              legacyHermesRunKey('alpha-run'),
-              onCancelled: () {},
-            );
-        secrets.failReadPrefixes.add('hermes_api_key_v1:$_b');
+    for (final wanted in [true, false]) {
+      test(
+        'keeps the current connection when '
+        '${wanted ? 'the target secrets are unreadable' : 'no longer wanted '
+                  'once they are read'}',
+        () async {
+          _seedConnections([
+            _profile(_a, 'Alpha', 'https://alpha.example'),
+            _profile(_b, 'Beta', 'https://beta.example'),
+          ], active: _a);
+          final secrets = _Secrets({'hermes_api_key_v1:$_a': 'alpha-key'});
+          final container = await _ready(secrets);
+          addTearDown(container.dispose);
+          final run = container
+              .read(hermesRunRegistryProvider)
+              .registerPending(
+                legacyHermesRunKey('alpha-run'),
+                onCancelled: () {},
+              );
+          final controller = container.read(hermesConfigProvider.notifier);
+          if (wanted) {
+            secrets.failReadPrefixes.add('hermes_api_key_v1:$_b');
+            await check(controller.setActiveConnection(_b)).throws<StateError>();
+          } else {
+            await controller.setActiveConnection(_b, wanted: () => false);
+          }
 
-        await check(
-          container.read(hermesConfigProvider.notifier).setActiveConnection(_b),
-        ).throws<StateError>();
-
-        check(run.isCancelled).isFalse();
-        check(container.read(hermesConfigProvider).connectionId).equals(_a);
-        check(container.read(hermesConfigProvider).apiKey).equals('alpha-key');
-        check(HermesConnectionStore.readActiveId()).equals(_a);
-      },
-    );
+          check(run.isCancelled).isFalse();
+          check(container.read(hermesConfigProvider).connectionId).equals(_a);
+          check(container.read(hermesConfigProvider).apiKey).equals('alpha-key');
+          check(HermesConnectionStore.readActiveId()).equals(_a);
+        },
+      );
+    }
   });
 
   group('deleting', () {

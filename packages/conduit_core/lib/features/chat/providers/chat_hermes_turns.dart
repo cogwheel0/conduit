@@ -795,21 +795,20 @@ Future<void> _promptHermesConnectionSwitch(
   final prompt =
       ref.read(hermesConnectionSwitchPromptProvider)
           as HermesConnectionSwitchPrompt;
+  bool stillAsked() =>
+      (wanted?.call() ?? true) &&
+      (ref.read(activeConversationProvider) as Conversation?)?.id ==
+          conversationId;
   bool accepted;
   try {
     accepted = await prompt(target.name);
   } catch (_) {
     accepted = false;
   }
-  if (!accepted ||
-      !(wanted?.call() ?? true) ||
-      (ref.read(activeConversationProvider) as Conversation?)?.id !=
-          conversationId) {
-    return;
-  }
+  if (!accepted || !stillAsked()) return;
   try {
     await (ref.read(hermesConfigProvider.notifier) as HermesConfigController)
-        .setActiveConnection(target.id);
+        .setActiveConnection(target.id, wanted: stillAsked);
   } catch (error) {
     DebugLogger.warning(
       'mixed-chat-connection-switch-failed',

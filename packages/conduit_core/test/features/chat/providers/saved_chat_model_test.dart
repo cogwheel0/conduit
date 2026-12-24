@@ -575,6 +575,14 @@ void main() {
     await pumpEventQueue();
     check(app.container.read(selectedTerminalIdProvider)).equals('t1');
     check(selected(app.container)).equals(agent.id);
+
+    // Shown on its terminal, it is not asked for again, also once left.
+    final chat = app.container.read(activeConversationProvider)!;
+    final model = chatModelOnceLeft(app.container, chat);
+    app.container.read(chatPicksSessionProvider.notifier).newConversation();
+    open(app.container, _chat(_chatModel.id, id: 'other'));
+    check((await Future.sync(model))?.id).equals(agent.id);
+    check(_Api.agentsAsked).length.equals(2);
   });
 
   for (final offered in [true, false]) {

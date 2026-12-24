@@ -121,6 +121,7 @@ extension OpenChatSend on TurnsService {
     } on ChatBackendNotReadyException catch (error) {
       throw backendRefusal(error.reason, model: chat.model ?? '');
     } on ChatSendNotSent {
+      asked.account.require('the chat\'s model was read');
       if (mayLeave) return _leftChatModel(asked, chat);
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
