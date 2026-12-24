@@ -27,6 +27,34 @@ bool imageUrlIsServerOrigin(String? serverBaseUrl, String imageUrl) {
 String serverPathPrefix(Uri server) =>
     server.path.replaceFirst(RegExp(r'/+$'), '');
 
+/// The path of [link] on the server at [serverUrl], below any path the server is
+/// served under, without its query; null when the link is not on it.
+///
+/// A link is on it as a path alone (the server doesn't know the path it is
+/// served under, so such a link never holds it), or with the server's scheme,
+/// host, port and path in full. The link is untrusted text: one naming a user,
+/// or holding a backslash, which a browser reads as a slash (`/\host` is
+/// another site), is on no server.
+String? pathOnServer(String serverUrl, String link) {
+  final server = Uri.tryParse(serverUrl.trim());
+  final text = link.trim();
+  final uri = Uri.tryParse(text);
+  if (server == null ||
+      server.host.isEmpty ||
+      uri == null ||
+      text.contains(r'\')) {
+    return null;
+  }
+  if (!uri.hasScheme && !uri.hasAuthority) return uri.path;
+  if (!uri.hasScheme ||
+      uri.userInfo.isNotEmpty ||
+      !imageUrlIsServerOrigin(serverUrl, text)) {
+    return null;
+  }
+  final base = serverPathPrefix(server);
+  return uri.path.startsWith('$base/') ? uri.path.substring(base.length) : null;
+}
+
 /// The full address of [path], which the server at [serverUrl] gives without
 /// its host (`/api/v1/files/f1/content`), or null with no usable server.
 ///

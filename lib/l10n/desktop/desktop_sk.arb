@@ -589,6 +589,7 @@
   "desktopEmbedClose": "Zavrieť náhľad",
   "desktopEmbedLoadFailed": "Tento obsah sa nepodarilo zobraziť.",
   "desktopEmbedNeedsTailscale": "Táto stránka potrebuje Tailscale, a Tailscale nie je pripojený.",
+  "desktopEmbedServersUnread": "Túto stránku nemožno zobraziť, pretože sa nepodarilo načítať zoznam uložených serverov. Reštartujte Conduit.",
   "desktopImageViewerZoomIn": "Zväčšiť",
   "desktopImageViewerZoomOut": "Zmenšiť",
   "desktopImageViewerActualSize": "Skutočná veľkosť",

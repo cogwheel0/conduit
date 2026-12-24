@@ -1481,6 +1481,12 @@ abstract final class ConduitMethods {
   /// user may do to its members. Marks it read and starts listening to it.
   static const String channelsOpen = 'channels.open';
 
+  /// The channel, and the thread in it, that a link clicked in a message
+  /// opens, for the account in charge. Only reads: opening it is
+  /// `channels.open`. Refused with `resource.notFound` when the account may
+  /// not see what the link names.
+  static const String channelsResolveLink = 'channels.resolveLink';
+
   /// The channel in front of the user now, or none: its new messages are
   /// read as they come, and it neither counts as unread nor notifies.
   static const String channelsFocus = 'channels.focus';

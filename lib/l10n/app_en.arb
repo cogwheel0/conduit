@@ -13854,6 +13854,10 @@
   "@tailscaleAlwaysNoRoute": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is connected but the tailnet has no route to the server's address (a public address, or a name outside the tailnet)."
   },
+  "savedServersUnread": "Conduit can't connect because it couldn't read your list of saved servers: restart Conduit, or set this server's Tailscale routing to Direct only.",
+  "@savedServersUnread": {
+    "description": "Shown where a request was not sent because a list of saved servers could not be read, so Conduit cannot tell whether the address belongs to a server set to Always use Tailscale. Names the way out; use the locale's own words for tailscaleServerRoutingLabel and tailscaleServerRoutingNever."
+  },
   "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all.",
   "@tailscaleAlwaysNote": {
     "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale."

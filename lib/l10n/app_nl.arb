@@ -5871,6 +5871,7 @@
   "tailscaleAlwaysNotConnected": "Deze server is ingesteld om altijd Tailscale te gebruiken, en Tailscale is niet verbonden.",
   "tailscaleAlwaysNotInBuild": "Deze server is ingesteld om altijd Tailscale te gebruiken, dat niet in deze build zit.",
   "tailscaleAlwaysNoRoute": "Deze server is ingesteld om altijd Tailscale te gebruiken, maar Tailscale heeft geen route naar het adres.",
+  "savedServersUnread": "Conduit kan geen verbinding maken omdat de lijst met opgeslagen servers niet kon worden gelezen: start Conduit opnieuw of zet de Tailscale-routering van deze server op Alleen direct.",
   "tailscaleAlwaysNote": "Conduit maakt alleen via Tailscale verbinding met deze server. Zolang Tailscale niet verbonden is, maakt het helemaal geen verbinding.",
   "toolSignInNotSetUp": "Het inloggen bij dit hulpmiddel is niet goed ingesteld op de server. Vraag een beheerder om hulp.",
   "toolSignInMessageSentWithout": "Voor {tool} moet je inloggen, dus je bericht is zonder dit hulpmiddel verzonden.",

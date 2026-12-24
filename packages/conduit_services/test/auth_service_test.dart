@@ -18,6 +18,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
+        kSavedServersUnreadMessage,
         kTailscaleNoRouteMessage,
         kTailscaleNotConnectedMessage,
         kTailscaleNotInBuildMessage;
@@ -431,7 +432,8 @@ void main() {
   }
 
   // A sign-in refused for a server set to Always says which refusal, so a
-  // build without the Tailscale library is told as one.
+  // build without the Tailscale library is told as one; one refused for the
+  // saved servers unread says that.
   for (final (error, args) in [
     (kTailscaleNotConnectedMessage, {'routing': 'always'}),
     (
@@ -439,6 +441,7 @@ void main() {
       {'routing': 'always', 'reason': 'notInBuild'},
     ),
     (kTailscaleNoRouteMessage, {'routing': 'always', 'reason': 'noRoute'}),
+    (kSavedServersUnreadMessage, {'reason': 'savedServersUnread'}),
   ]) {
     test('a sign-in refused with "$error" carries $args', () async {
       manager.built = AuthState(status: AuthStatus.error, error: error);
@@ -487,8 +490,8 @@ void main() {
     (401, null),
     (302, 'https://proxy.example/'),
   ]) {
-    test('a proxy that answers a web sign-in with $status is told as a '
-        'refused sign-in, never as wrong credentials', () async {
+    test('a proxy that answers a web sign-in with $status is told as the '
+        'proxy asking for its sign-in, never as wrong credentials', () async {
       final container = ProviderContainer(
         overrides: [
           authStateManagerProvider.overrideWith(() => manager = _Manager()),
@@ -508,7 +511,8 @@ void main() {
       ).throws<RpcError>(
         (e) => e
           ..has((e) => e.code, 'code').equals(ConduitErrorCodes.signInFailed)
-          ..has((e) => e.args, 'args').deepEquals({'reason': 'refused'}),
+          ..has((e) => e.args['reason'], 'reason').equals('proxySignInRequired')
+          ..has((e) => e.args['refusal'], 'refusal').isNotNull(),
       );
     });
   }

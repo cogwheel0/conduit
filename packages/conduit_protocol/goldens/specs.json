@@ -1817,6 +1817,11 @@
       "result": "ChannelDetails"
     },
     {
+      "name": "channels.resolveLink",
+      "params": "ChannelLinkRef",
+      "result": "ChannelLinkTarget"
+    },
+    {
       "name": "channels.focus",
       "params": "ChannelFocus",
       "result": "OkResult"

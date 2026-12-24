@@ -155,6 +155,7 @@ fn the_core_shared_queued_card_cases() {
                 "tailscaleNotInBuild" => l10n.tailscale_always_not_in_build(),
                 "tailscaleNoRoute" => l10n.tailscale_always_no_route(),
                 "tailscaleNotConnected" => l10n.tailscale_always_not_connected(),
+                "savedServersUnread" => l10n.saved_servers_unread(),
                 "settingsUnread" => l10n.settings_unread(),
                 "failed" => l10n.desktop_queued_failed_message(),
                 "offline" => l10n.chat_queued_offline_message(),

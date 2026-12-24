@@ -988,6 +988,16 @@ const Map<String, String> protocolGoldens = <String, String>{
   "provider": "example-sso"
 }''',
 
+  'webSignInStartThroughProxy': r'''
+{
+  "account": "server-1",
+  "proxyCookies": {
+    "oauth2_proxy": "opaque-session-value"
+  },
+  "proxyOrigin": "https://chat.example.com",
+  "proxyRefusal": "refusal-1"
+}''',
+
   'webSignInStarted': r'''
 {
   "approvalUrl": "https://chat.example.com/auth/sessions/00000000-0000-4000-8000-000000000000?provider=example-sso",
@@ -2978,6 +2988,17 @@ const Map<String, String> protocolGoldens = <String, String>{
   'channelFocus': r'''
 {
   "id": "c1"
+}''',
+
+  'channelLinkRef': r'''
+{
+  "url": "https://garden.example.test/channels/c1?thread=m1"
+}''',
+
+  'channelLinkTarget': r'''
+{
+  "channelId": "c1",
+  "threadId": "m1"
 }''',
 
   'channelMute': r'''
