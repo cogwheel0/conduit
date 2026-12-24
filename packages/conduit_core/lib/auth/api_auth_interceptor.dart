@@ -45,6 +45,10 @@ class ApiAuthInterceptor extends Interceptor {
   static const String authSnapshotExtraKey = 'conduit.api.auth_snapshot';
   static const String candidateAuthTokenExtraKey =
       'conduit.api.candidate_auth_token';
+
+  /// A cookie of the server's own a request carries beside the configured
+  /// ones (`name=value`), such as the session a tool's sign-in began under.
+  static const String requestCookieExtraKey = 'conduit.api.request_cookie';
   static const String _requestAuthRevisionExtraKey =
       'conduit.api.request_auth_revision';
   static const String _requestAuthTokenExtraKey =
@@ -326,6 +330,16 @@ class ApiAuthInterceptor extends Interceptor {
             : value;
         if (kept.isNotEmpty) options.headers[key] = kept;
       });
+    }
+    if (options.extra[requestCookieExtraKey] case final String cookie) {
+      final name = options.headers.keys.firstWhere(
+        (header) => header.toLowerCase() == 'cookie',
+        orElse: () => 'Cookie',
+      );
+      final configured = options.headers[name];
+      options.headers[name] = configured == null
+          ? cookie
+          : '$configured; $cookie';
     }
 
     // Add other common headers for API consistency
