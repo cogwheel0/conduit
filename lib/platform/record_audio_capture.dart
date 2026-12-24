@@ -15,11 +15,17 @@ import 'android_voice_route.dart';
 /// consequence of that choice on each platform. None of it is a preference a
 /// caller should be expressing.
 class RecordAudioCapture implements AudioCapturePort {
-  RecordAudioCapture([AudioRecorder? recorder])
-    : _recorder = recorder ?? AudioRecorder();
+  RecordAudioCapture([
+    AudioRecorder? recorder,
+    @visibleForTesting AndroidDictationRoute? dictationRoute,
+  ]) : _recorder = recorder ?? AudioRecorder(),
+       _dictationRoute = dictationRoute ?? AndroidDictationRoute();
 
   final AudioRecorder _recorder;
-  final _dictationRoute = AndroidDictationRoute();
+  final AndroidDictationRoute _dictationRoute;
+
+  /// Counts the stops, which can come while a start waits for the route.
+  var _stops = 0;
 
   /// Asks for the microphone where it is not granted yet; the answer is
   /// noted for dictation to say why it could not listen.
@@ -38,12 +44,20 @@ class RecordAudioCapture implements AudioCapturePort {
   @override
   Future<Stream<Uint8List>> startStream(AudioCaptureConfig config) async {
     // A call's route belongs to its audio session coordinator.
-    final bluetooth =
-        config.profile == AudioCaptureProfile.dictation &&
-        await _dictationRoute.take();
+    final stops = _stops;
+    final dictation = config.profile == AudioCaptureProfile.dictation;
+    final bluetooth = dictation && await _dictationRoute.take();
     try {
+      // A call may have the microphone by now.
+      if (stops != _stops) {
+        throw StateError('Dictation was stopped as it started');
+      }
       return await _recorder.startStream(
-        recordConfigFor(config, bluetoothRoute: bluetooth),
+        recordConfigFor(
+          config,
+          bluetoothRoute: bluetooth,
+          bluetoothFailed: dictation && _dictationRoute.linkFailed,
+        ),
       );
     } catch (_) {
       await _dictationRoute.release();
@@ -53,6 +67,7 @@ class RecordAudioCapture implements AudioCapturePort {
 
   @override
   Future<void> stop() async {
+    _stops++;
     try {
       await _recorder.stop();
     } finally {
@@ -62,6 +77,7 @@ class RecordAudioCapture implements AudioCapturePort {
 
   @override
   Future<void> dispose() async {
+    _stops++;
     try {
       await _recorder.dispose();
     } finally {
@@ -70,7 +86,8 @@ class RecordAudioCapture implements AudioCapturePort {
   }
 
   /// Maps a capture profile onto `record`'s platform configuration.
-  /// [bluetoothRoute] says dictation holds an [AndroidDictationRoute].
+  /// [bluetoothRoute] says dictation holds an [AndroidDictationRoute], and
+  /// [bluetoothFailed] that it tried and could not get the headset's link.
   ///
   /// Exposed because the mapping is the part worth pinning: it encodes routing
   /// and audio-focus bugs that were expensive to find.
@@ -78,6 +95,7 @@ class RecordAudioCapture implements AudioCapturePort {
   static RecordConfig recordConfigFor(
     AudioCaptureConfig config, {
     bool bluetoothRoute = false,
+    bool bluetoothFailed = false,
   }) {
     final voiceCall = config.profile == AudioCaptureProfile.voiceCall;
     return RecordConfig(
@@ -99,6 +117,7 @@ class RecordAudioCapture implements AudioCapturePort {
       androidConfig: androidConfigFor(
         voiceCallSession: voiceCall,
         bluetoothRoute: bluetoothRoute,
+        bluetoothFailed: bluetoothFailed,
       ),
       iosConfig: const IosRecordConfig(categoryOptions: _iosCategoryOptions),
     );
@@ -108,6 +127,7 @@ class RecordAudioCapture implements AudioCapturePort {
   static AndroidRecordConfig androidConfigFor({
     required bool voiceCallSession,
     bool bluetoothRoute = false,
+    bool bluetoothFailed = false,
   }) => AndroidRecordConfig(
     audioSource: voiceCallSession || bluetoothRoute
         ? AndroidAudioSource.voiceCommunication
@@ -121,7 +141,7 @@ class RecordAudioCapture implements AudioCapturePort {
     // Bluetooth makes every recorder stop clear the communication device
     // (issue #716: the loudspeaker route is wiped right before TTS speaks).
     // Dictation on the Bluetooth route holds that, and the mode, the same way.
-    manageBluetooth: !voiceCallSession && !bluetoothRoute,
+    manageBluetooth: !voiceCallSession && !bluetoothRoute && !bluetoothFailed,
     useLegacy: false,
   );
 

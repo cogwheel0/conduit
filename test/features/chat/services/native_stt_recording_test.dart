@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit/features/chat/services/native_stt_service.dart';
+import 'package:conduit/platform/android_voice_route.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,6 +80,49 @@ void main() {
     );
   });
 
+  group('the dictation route', () {
+    late List<Map<Object?, Object?>> starts;
+    late _Route route;
+    late NativeSttService service;
+    setUp(() {
+      starts = [];
+      route = _Route();
+      service = _PhoneSttService(route);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'start') return null;
+        starts.add(call.arguments as Map<Object?, Object?>);
+        return {'available': true};
+      });
+    });
+
+    test('is taken for dictation only, and told to the recognizer', () async {
+      for (final call in [false, true]) {
+        route.uses.clear();
+        await service.startListening(preserveAudioSession: call);
+        expect(route.uses.where((use) => use == 'take'), hasLength(call ? 0 : 1));
+        expect(starts.last['bluetoothRoute'], call ? isNull : isTrue);
+        await service.stopListening();
+        expect(route.uses.last, 'release');
+      }
+    });
+
+    test('starts no recognizer when it is stopped while it waits', () async {
+      final taken = Completer<bool>();
+      route.taken = taken.future;
+      final refused = expectLater(
+        service.startListening(),
+        throwsA(isA<NativeSttException>()),
+      );
+      await pumpEventQueue();
+      expect(route.uses.last, 'take');
+      await service.stopListening();
+      taken.complete(true);
+      await refused;
+      expect(starts, isEmpty);
+      expect(route.uses.last, 'release');
+    });
+  });
+
   test('empty transcription reports a retryable failure', () async {
     var attempts = 0;
     messenger.setMockMethodCallHandler(
@@ -124,6 +168,23 @@ void main() {
 }
 
 class _PhoneSttService extends NativeSttService {
+  _PhoneSttService([AndroidDictationRoute? route])
+    : super(dictationRoute: route);
+
   @override
   bool get isSupportedPlatform => true;
+}
+
+class _Route extends Fake implements AndroidDictationRoute {
+  final uses = <String>[];
+  Future<bool> taken = Future.value(true);
+
+  @override
+  Future<bool> take() {
+    uses.add('take');
+    return taken;
+  }
+
+  @override
+  Future<void> release() async => uses.add('release');
 }

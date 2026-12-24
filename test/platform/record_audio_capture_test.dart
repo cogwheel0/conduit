@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:checks/checks.dart';
+import 'package:conduit/platform/android_voice_route.dart';
 import 'package:conduit/platform/just_audio_playback.dart';
 import 'package:conduit/platform/record_audio_capture.dart';
 import 'package:conduit_core/conduit_core.dart';
@@ -11,6 +15,60 @@ import 'package:record/record.dart';
 /// is worth pinning — both of these encode routing bugs that were expensive
 /// to find.
 void main() {
+  group('the dictation route', () {
+    late _Recorder recorder;
+    late _Route route;
+    late RecordAudioCapture capture;
+    setUp(() {
+      recorder = _Recorder();
+      route = _Route();
+      capture = RecordAudioCapture(recorder, route);
+    });
+
+    test('is taken for dictation only, and given back at the stop', () async {
+      for (final profile in AudioCaptureProfile.values) {
+        route.uses.clear();
+        await capture.startStream(AudioCaptureConfig(profile: profile));
+        final dictation = profile == AudioCaptureProfile.dictation;
+        check(because: '$profile', route.uses)
+            .deepEquals([if (dictation) 'take']);
+        check(because: '$profile', recorder.started.last.androidConfig)
+          ..has((c) => c.audioSource, 'source')
+              .equals(AndroidAudioSource.voiceCommunication)
+          ..has((c) => c.manageBluetooth, 'manageBluetooth').isFalse();
+        await capture.stop();
+        check(route.uses.last).equals('release');
+      }
+    });
+
+    test('that failed is not tried for again by the recorder', () async {
+      route
+        ..taken = Future.value(false)
+        ..linkFailed = true;
+      await capture.startStream(
+        const AudioCaptureConfig(profile: AudioCaptureProfile.dictation),
+      );
+      check(recorder.started.single.androidConfig)
+        ..has((c) => c.audioSource, 'source')
+            .equals(AndroidAudioSource.voiceRecognition)
+        ..has((c) => c.manageBluetooth, 'manageBluetooth').isFalse();
+    });
+
+    test('records nothing when it is stopped while it waits', () async {
+      final taken = Completer<bool>();
+      route.taken = taken.future;
+      final starting = capture.startStream(
+        const AudioCaptureConfig(profile: AudioCaptureProfile.dictation),
+      );
+      final refused = check(starting).throws<StateError>();
+      await capture.stop();
+      taken.complete(true);
+      await refused;
+      check(recorder.started).isEmpty();
+      check(route.uses.last).equals('release');
+    });
+  });
+
   group('android routing', () {
     test('uses speech recognition routing outside voice calls', () {
       final config = RecordAudioCapture.androidConfigFor(
@@ -118,4 +176,34 @@ void main() {
       check(AudioPlaybackPort.hostFactory).equals(JustAudioPlayback.new);
     });
   });
+}
+
+class _Route extends Fake implements AndroidDictationRoute {
+  final uses = <String>[];
+  Future<bool> taken = Future.value(true);
+
+  @override
+  bool linkFailed = false;
+
+  @override
+  Future<bool> take() {
+    uses.add('take');
+    return taken;
+  }
+
+  @override
+  Future<void> release() async => uses.add('release');
+}
+
+class _Recorder extends Fake implements AudioRecorder {
+  final started = <RecordConfig>[];
+
+  @override
+  Future<Stream<Uint8List>> startStream(RecordConfig config) async {
+    started.add(config);
+    return const Stream.empty();
+  }
+
+  @override
+  Future<String?> stop() async => null;
 }

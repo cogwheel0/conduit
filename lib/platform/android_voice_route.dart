@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:audio_session/audio_session.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:meta/meta.dart';
 
@@ -131,20 +133,35 @@ Future<void> clearAndroidVoiceRoute(
 ///
 /// Communication mode is part of it. Outside that mode Android ignores the
 /// request while another app has the audio mode.
+///
+/// The headset's link takes a moment to come up, and until then Android
+/// records silence or the phone's own microphone. So [take] waits for it.
 class AndroidDictationRoute {
   AndroidDictationRoute({@visibleForTesting bool? isAndroid})
     : _isAndroid = isAndroid ?? Platform.isAndroid;
 
   static const String _phase = 'dictation';
 
+  /// How long the link may take, as long as the `record` plugin allows it.
+  static const Duration _linkLimit = Duration(milliseconds: 2500);
+  static const Duration _linkCheck = Duration(milliseconds: 100);
+
   final bool _isAndroid;
   Future<bool>? _taking;
+  Completer<void>? _givenUp;
+  var _linkFailed = false;
+
+  /// Whether a headset was there and its link did not come up. The recorder
+  /// must not try for it once more: dictation would start that much later.
+  bool get linkFailed => _linkFailed;
 
   /// Takes the route and reports whether dictation has it. The recorder must
   /// then record as a call does and leave the mode and Bluetooth alone.
-  Future<bool> take() => _taking ??= _take();
+  /// False as well when [release] is called meanwhile.
+  Future<bool> take() => _taking ??= _take(_givenUp = Completer<void>());
 
-  Future<bool> _take() async {
+  Future<bool> _take(Completer<void> givenUp) async {
+    _linkFailed = false;
     if (!_isAndroid) return false;
     final manager = AndroidAudioManager();
     final inputs = await safeAndroidRouteCall(
@@ -163,6 +180,7 @@ class AndroidDictationRoute {
       phase: _phase,
     );
     if (mode != AndroidAudioHardwareMode.normal) return false;
+    if (givenUp.isCompleted) return false;
 
     final modeSet = await safeAndroidRouteAction(
       () => manager.setMode(AndroidAudioHardwareMode.inCommunication),
@@ -170,21 +188,79 @@ class AndroidDictationRoute {
       phase: _phase,
     );
     if (!modeSet) return false;
-    final selected = await selectAndroidBluetoothRoute(manager, phase: _phase);
+    // Listened to from before the link is asked for: it can be up at once.
+    final link = StreamIterator(manager.scoAudioEventStream);
+    final bool selected;
+    final bool up;
+    try {
+      selected = await selectAndroidBluetoothRoute(manager, phase: _phase);
+      up = await Future.any([
+        selected ? _deviceActive(manager, givenUp) : _scoConnected(link),
+        givenUp.future.then((_) => false),
+        Future.delayed(_linkLimit, () => false),
+      ]);
+    } finally {
+      unawaited(link.cancel());
+    }
     DebugLogger.info(
       'android-dictation-bluetooth-route',
       scope: 'voice/audio-route',
-      data: {'communicationDevice': selected},
+      data: {'communicationDevice': selected, 'linkUp': up},
     );
-    return true;
+    if (up && !givenUp.isCompleted) return true;
+    _linkFailed = !givenUp.isCompleted;
+    await _handBack(manager);
+    return false;
   }
 
-  /// Hands the route back, once a [take] still under way has finished.
+  /// Android 12 and later name a Bluetooth device as the communication device
+  /// only while its link is up.
+  Future<bool> _deviceActive(
+    AndroidAudioManager manager,
+    Completer<void> givenUp,
+  ) async {
+    final since = clock.now();
+    while (true) {
+      final active = await safeAndroidRouteCall(
+        () async => (device: await manager.getCommunicationDevice()),
+        operation: 'get-communication-device',
+        phase: _phase,
+      );
+      if (active?.device?.type == AndroidAudioDeviceType.bluetoothSco) {
+        return true;
+      }
+      if (active == null ||
+          givenUp.isCompleted ||
+          clock.now().difference(since) >= _linkLimit) {
+        return false;
+      }
+      await Future<void>.delayed(_linkCheck);
+    }
+  }
+
+  /// The older way says so in an event. The first may be about an earlier
+  /// link, so only one that is up counts there.
+  Future<bool> _scoConnected(StreamIterator<AndroidScoAudioEvent> link) async {
+    for (var first = true; await link.moveNext(); first = false) {
+      final state = link.current.currentState;
+      if (state == AndroidScoAudioState.connected) return true;
+      if (state == AndroidScoAudioState.error && !first) return false;
+    }
+    return false;
+  }
+
+  /// Hands the route back. A [take] still under way gives up and does so
+  /// itself.
   Future<void> release() async {
     final taking = _taking;
+    final givenUp = _givenUp;
     _taking = null;
+    if (givenUp != null && !givenUp.isCompleted) givenUp.complete();
     if (taking == null || !await taking) return;
-    final manager = AndroidAudioManager();
+    await _handBack(AndroidAudioManager());
+  }
+
+  Future<void> _handBack(AndroidAudioManager manager) async {
     await clearAndroidVoiceRoute(manager, phase: _phase);
     await safeAndroidRouteAction(
       () => manager.setMode(AndroidAudioHardwareMode.normal),
