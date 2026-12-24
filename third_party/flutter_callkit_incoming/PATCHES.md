@@ -38,7 +38,9 @@ an Android call menu, and that report is unconfirmed.
 `android/src/main/kotlin/com/hiennv/flutter_callkit_incoming/CallkitConnection.kt`:
 `onDisconnect` and `onAbort` also call the new `broadcastEnded`, which sends the
 `ACTION_CALL_ENDED` broadcast the notification's hang-up button sends. It does
-not for a call off the list of active calls (below): the app ended that itself.
+not for a call off the list of active calls (below), which was ended already.
+Whoever ends a call, `endCall` or Telecom, takes it off that list before the
+broadcast, so that only one of them is told.
 
 Upstream only closes the connection there, so the app went on with a call the
 system had ended. Telecom does that when a phone call is answered while ours

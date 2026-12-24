@@ -392,6 +392,32 @@ class TelecomCallBridgeFlowTest {
         assertEquals(1, ended("by-app"))
     }
 
+    /** Each end is a broadcast, and the other can come before it is delivered. */
+    @Test
+    fun aCallBothEndAtOnceIsEndedOnce() {
+        val plugin = lateTelecomPlugin()
+        for (appFirst in listOf(true, false)) {
+            val id = "both-$appFirst"
+            startCall(plugin, id)
+            deliverServiceStarts()
+            createCall()
+            val connection = CallkitConnection.find(id)!!
+            val sent = shadowOf(app).broadcastIntents.size
+            val ends = listOf(
+                { plugin.onMethodCall(MethodCall("endCall", hashMapOf("id" to id)), Answer()) },
+                { connection.onDisconnect() },
+            )
+            (if (appFirst) ends else ends.reversed()).forEach { it() }
+
+            val ended = shadowOf(app).broadcastIntents.drop(sent).count {
+                it.action == "${app.packageName}.${CallkitConstants.ACTION_CALL_ENDED}"
+            }
+            assertEquals("app first: $appFirst", 1, ended)
+            deliverBroadcasts()
+            assertEnded(id, connection)
+        }
+    }
+
     /** Telecom's own end can come after the app's, and says nothing new. */
     @Test
     fun aCallTheAppEndedIsNotEndedOnceMoreByTelecom() {
