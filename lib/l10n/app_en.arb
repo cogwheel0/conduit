@@ -13447,6 +13447,24 @@
   "@fileRefusalAttachedElsewhere": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The files were attached for another connection or are kept on another server, so Hermes does not have them. 'Hermes' is a product name; keep it."
   },
+  "fileRefusalAttachedForAnotherModel": "{name} was attached for another model. Remove it, then attach it again.",
+  "@fileRefusalAttachedForAnotherModel": {
+    "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. The file was attached while a model of another service was chosen, and the model chosen now can't get at it. Attached again, it can. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalNotSentWithEdit": "{name} can't go with an edit to this model. Send a new message with the file attached.",
+  "@fileRefusalNotSentWithEdit": {
+    "description": "Shown as a notice when an edited message is not sent: its file was attached for a model of another service, the model chosen now can't get at it, and the editor can't change files. {name} is the file's name.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalNotRegenerated": "Files can't be sent again with Regenerate. Send your message again with the files attached.",
   "@fileRefusalNotRegenerated": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate)."

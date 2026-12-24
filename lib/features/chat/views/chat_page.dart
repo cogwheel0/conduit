@@ -4509,6 +4509,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     } on ChatBackendNotReadyException catch (error) {
       if (mounted) showChatBackendNotReady(context, error.reason);
     } catch (e) {
+      if (mounted && _onScreen) showFilesRefused(context, e);
       DebugLogger.log('Regenerate failed: $e', scope: 'chat/page');
     }
   }

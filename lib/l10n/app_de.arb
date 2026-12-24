@@ -5757,6 +5757,8 @@
   "fileRefusalTooMuchText": "Diese Dateien enthalten zu viel Text. Entferne eine oder hänge kürzere an.",
   "fileRefusalTooMuchChatPdfText": "Dieser Chat enthält zu viele oder zu lange PDFs. Beginne einen neuen Chat und hänge die an, die du noch brauchst.",
   "fileRefusalAttachedElsewhere": "Hermes kann diese Dateien nicht verwenden. Entferne sie und hänge sie von diesem Gerät aus noch einmal an.",
+  "fileRefusalAttachedForAnotherModel": "{name} wurde für ein anderes Modell angehängt. Entferne die Datei und hänge sie noch einmal an.",
+  "fileRefusalNotSentWithEdit": "{name} kann nicht mit einer Bearbeitung an dieses Modell gesendet werden. Sende eine neue Nachricht mit angehängter Datei.",
   "fileRefusalNotRegenerated": "Mit „Neu generieren“ lassen sich Dateien nicht noch einmal senden. Sende deine Nachricht mit den angehängten Dateien erneut.",
   "answerErrorUnreachable": "{name} ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
   "answerErrorTimedOut": "{name} hat zu lange für die Antwort gebraucht. Versuche es erneut.",
