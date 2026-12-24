@@ -4,7 +4,8 @@ import 'package:drift/drift.dart';
 
 import '../../features/tether/tether_relay_failure.dart'
     show payloadWithTetherRecord, withStoredTetherRecord;
-import '../../models/chat_comparison.dart' show kCompletionHeldMetadataKey;
+import '../../models/chat_comparison.dart'
+    show kCompletionHeldMetadataKey, kSettledHereMetadataKey;
 import '../../models/chat_message.dart'
     show ChatMessageError, kCompletionViaTetherKey;
 
@@ -223,10 +224,22 @@ class MessagesDao extends DatabaseAccessor<AppDatabase>
 
   /// Ends the answers [ids] of chat [chatId] as Stop does, and marks them to
   /// be saved: their requests never go out, so the server is not to end them.
+  /// One that went out unheard may have its answer there, which the push then
+  /// keeps ([kSettledHereMetadataKey]).
   Future<void> endAnswersUnsent(String chatId, Set<String> ids) =>
       transaction(() async {
         for (final id in ids) {
-          await markAssistantStopped(chatId: chatId, messageId: id);
+          await _updateAssistantPayload(
+            chatId: chatId,
+            messageId: id,
+            mutate: (payload) => payload
+              ..['isStreaming'] = false
+              ..['done'] = true
+              ..['metadata'] = <String, dynamic>{
+                ..._asJsonMap(payload['metadata']),
+                kSettledHereMetadataKey: true,
+              },
+          );
         }
         await (update(messages)
               ..where((t) => t.chatId.equals(chatId) & t.id.isIn(ids)))
