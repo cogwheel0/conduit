@@ -7,7 +7,8 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/testing.dart';
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
@@ -19,9 +20,11 @@ void main() {
   late AppDatabase db;
   late _Api api;
   late ProviderContainer container;
+  late _Reads reads;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    reads = _Reads();
+    db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
     api = _Api({
       'old': ['heron', 'theirs-old'],
       'new': ['theirs-new'],
@@ -112,6 +115,52 @@ void main() {
     });
   }
 
+  // Nothing tells the user that a move was given up on.
+  test('a move given up on no longer counts: the chat is where the server has '
+      'it', () async {
+    await move();
+    check(await shown('new')).contains('heron');
+    check(await shown('old')).not((it) => it.contains('heron'));
+
+    final [op] = await db.select(db.outboxOps).get();
+    await db.outboxDao.markParked(op.seq, error: 'refused');
+
+    check(await shown('old')).deepEquals(['heron', 'theirs-old']);
+    check(await shown('new')).deepEquals(['theirs-new']);
+  });
+
+  test('both folders are read again when the chat goes back and the rest of '
+      'its change is still to be sent', () async {
+    await move();
+    check(await shown('new')).contains('heron');
+    check(await shown('old')).not((it) => it.contains('heron'));
+
+    await db.chatsDao.updateEnvelope('heron', folderId: const Value('old'));
+    final [op] = await db.select(db.outboxOps).get();
+    await db.outboxDao.markFailedRetryable(
+      op.seq,
+      error: 'timed out',
+      nextAttemptAt: 1,
+    );
+
+    check(await shown('old')).contains('heron');
+    check(await shown('new')).not((it) => it.contains('heron'));
+  });
+
+  test('a change of the outbox is read once, however many folders were '
+      'opened', () async {
+    await move();
+    await shown('new');
+    await shown('old');
+    final [op] = await db.select(db.outboxOps).get();
+    reads.ofOutbox = 0;
+
+    await db.outboxDao.markDeferred(op.seq, error: 'busy', nextAttemptAt: 1);
+    await pumpEventQueue();
+
+    check(reads.ofOutbox).equals(1);
+  });
+
   test('a move the server takes while the new folder is read is not lost '
       'between the two', () async {
     await move();
@@ -127,6 +176,21 @@ void main() {
 
     check(await shown('new')).unorderedEquals(['heron', 'theirs-new']);
   });
+}
+
+/// Counts the reads of the outbox.
+class _Reads extends QueryInterceptor {
+  int ofOutbox = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (statement.contains('outbox_ops')) ofOutbox++;
+    return super.runSelect(executor, statement, args);
+  }
 }
 
 class _Folders extends Folders {

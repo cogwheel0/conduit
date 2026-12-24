@@ -1281,6 +1281,12 @@ class _FolderConversationRefreshTick extends Notifier<int> {
   }
 }
 
+/// One stream for all folders. As a value, so that a folder nobody listens to
+/// still hears it: Riverpod pauses a stream provider then.
+final _chatsBeingMovedChangesProvider = Provider(
+  (ref) => ref.watch(appDatabaseProvider)?.outboxDao.chatsBeingMovedChanges(),
+);
+
 /// Loads folder conversation summaries from the local database
 /// (CDT-RFC-001 Phase 1: per-folder server fetches are gone; pull sync keeps
 /// the rows fresh and `_folderConversationRefreshTickProvider` invalidates
@@ -1312,8 +1318,12 @@ final folderConversationSummariesProvider =
       // server lists. Once one ends, either way, the folder is read again.
       final outbox = api != null && folder != null ? db?.outboxDao : null;
       final asked = outbox?.chatsBeingMoved();
-      final moves = outbox?.chatsBeingMovedChanges().listen((now) async {
-        final same = const SetEquality<String>().equals(now, await asked);
+      final changes = outbox == null
+          ? null
+          : ref.watch(_chatsBeingMovedChangesProvider);
+      final moves = changes?.listen((now) async {
+        final same = const MapEquality<String, String?>()
+            .equals(now, await asked);
         if (!same && ref.mounted) ref.invalidateSelf();
       });
       ref.onDispose(() => moves?.cancel());
@@ -1339,7 +1349,7 @@ final folderConversationSummariesProvider =
       }
       if (isShared && api == null) return remote;
 
-      final moving = await asked ?? const <String>{};
+      final moving = await asked ?? const <String, String?>{};
       if (db == null) {
         return remote;
       }
@@ -1351,7 +1361,7 @@ final folderConversationSummariesProvider =
         for (final entry in entries)
           if (!isShared ||
               isTemporaryChat(entry.id) ||
-              moving.contains(entry.id))
+              moving.containsKey(entry.id))
             withChatStorageProvenance(
             conversationFromListEntry(entry),
             ChatStorageKind.openWebUi,
@@ -1362,7 +1372,7 @@ final folderConversationSummariesProvider =
       return [
         ...local,
         for (final c in remote)
-          if (!localIds.contains(c.id) && !moving.contains(c.id)) c,
+          if (!localIds.contains(c.id) && !moving.containsKey(c.id)) c,
       ];
     });
 
