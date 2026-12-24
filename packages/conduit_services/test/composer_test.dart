@@ -5,10 +5,19 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/native.dart' show NativeDatabase;
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
-    show authTokenProvider3, isAuthenticatedProvider2;
+    show authTokenProvider3, currentUserProvider2, isAuthenticatedProvider2;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart'
     show DirectModelId;
@@ -41,7 +50,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart'
-    show PrimaryAccountKind;
+    show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show PrimaryAccountRef, primaryAccountProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -81,13 +90,18 @@ void main() {
       expect(heard, times);
     }
 
+    // A deleted tool: a window lets go of one it had picked.
+    tools.clear();
+    await pumpEventQueue();
+    expect(heard, 3);
+
     // A window that asked while the list could not be read has no tools.
     tools.lose();
     await pumpEventQueue();
-    expect(heard, 2);
+    expect(heard, 3);
     tools.read(needed: false);
     await pumpEventQueue();
-    expect(heard, 3);
+    expect(heard, 4);
   });
 
   test('windows hear that the tools could be read after all', () async {
@@ -115,6 +129,8 @@ void main() {
 
   test('the tools kept on this computer are offered when the server is out of '
       'reach', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
     final api = ApiService(
       serverConfig: const ServerConfig(
         id: 'tide',
@@ -667,6 +683,84 @@ void main() {
     );
   });
 
+  test('unsent text in a stored chat the server has not made yet is kept, and '
+      'follows the chat once it is made', () async {
+    // Runs once a chat's id was looked up, before what was found is told.
+    Future<void> Function()? onLookedUp;
+    final db = AppDatabase(
+      NativeDatabase.memory().interceptWith(
+        _AfterLookup(() {
+          final run = onLookedUp;
+          onLookedUp = null;
+          return run?.call();
+        }),
+      ),
+    );
+    addTearDown(db.close);
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: db),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        activeServerProvider.overrideWith((ref) async => null),
+        currentUserProvider2.overrideWithValue(null),
+        primaryAccountKindProvider.overrideWithValue(
+          PrimaryAccountKind.openWebUi,
+        ),
+        selectedModelProvider.overrideWithValue(null),
+        // Reading one there says nothing of it, and may look like a session
+        // that ended.
+        loadConversationProvider.overrideWith(
+          (ref, id) => fail('asked the server for $id'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    const id = 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+    final rows = ChatBlobMapper.blobToRows(
+      chatId: id,
+      title: 'Herons',
+      createdAt: 1,
+      updatedAt: 1,
+      blob: const {'title': 'Herons'},
+    );
+    await db.chatsDao.insertLocalChatWithCreateOp(
+      chat: rows.chat,
+      messages: rows.messages,
+      blobRows: rows,
+      contentHash: createChatContentHash(rows),
+    );
+    final drafts = DraftsService(container, temporary: TemporaryChats());
+
+    final saved = await drafts.save(
+      const DraftSave(chatId: id, text: 'And egrets?'),
+    );
+    expect(saved.stored, isTrue);
+    expect((await drafts.get(const DraftRef(chatId: id))).text, 'And egrets?');
+
+    // It takes the server's id at any moment, and a window may still name it
+    // by the id it had.
+    late final Future<void> moved;
+    final outside = Zone.current;
+    onLookedUp = () {
+      // Not from the zone of the lookup, whose transaction it would join.
+      moved = outside.run(
+        () => IdRemapper(db).remapChat(
+          localId: id,
+          serverId: 'chat-herons',
+          serverCreatedAt: 1,
+          serverUpdatedAt: 1,
+        ),
+      );
+      return pumpEventQueue();
+    };
+    final during = await drafts.save(
+      const DraftSave(chatId: id, text: 'And egrets?'),
+    );
+    expect(during.stored, isTrue);
+    await moved;
+    expect((await drafts.get(const DraftRef(chatId: id))).text, 'And egrets?');
+  });
+
   test(
     '# is offered only where the send takes context: not to a Direct '
     'model on this computer, with an Open WebUI account all the same',
@@ -1060,5 +1154,24 @@ final class _Tools extends ToolsList {
 
   void read({required bool needed}) => state = AsyncData(_list(needed: needed));
 
+  void clear() => state = const AsyncData([]);
+
   void lose() => state = AsyncError(StateError('unreachable'), StackTrace.empty);
+}
+
+/// Runs [then] after a read of the ids chats took since, before its result.
+final class _AfterLookup extends QueryInterceptor {
+  _AfterLookup(this.then);
+  final Future<void>? Function() then;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    if (statement.contains('sync_meta')) await then();
+    return rows;
+  }
 }

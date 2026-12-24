@@ -140,6 +140,23 @@ void main() {
     expect(await ComposerDraftStore(local).read('chat', 'harbour'), isNull);
   });
 
+  test('a stored chat its server has not made yet keeps its draft; a temporary '
+      'chat, whose id looks the same, does not', () {
+    const id = 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+    ComposerDraftContext draftOf(Conversation active) =>
+        resolveComposerDraftContext(
+          container.read,
+          active: active,
+          selected: null,
+          pendingFolderId: null,
+          temporaryEnabled: false,
+        );
+    final stored = chat(id, ChatStorageKind.openWebUi);
+
+    expect(draftOf(stored).store, isNotNull);
+    expect(draftOf(stored.copyWith(metadata: const {})).store, isNull);
+  });
+
   ComposerDraftContext newChat(Model? selected) => resolveComposerDraftContext(
     container.read,
     active: null,

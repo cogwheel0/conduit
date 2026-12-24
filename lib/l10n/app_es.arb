@@ -37,7 +37,6 @@
   "releaseNotesReviewButton": "Valorar Conduit",
   "releaseNotesDoneButton": "Listo",
   "signOut": "Cerrar sesión",
-  "endYourSession": "Finalizar tu sesión",
   "signOutOptionsDescription": "Al cerrar sesión se eliminan de este dispositivo las preferencias de la aplicación y las conexiones Direct y Hermes. Las conversaciones guardadas y los datos del servidor no se verán afectados.",
   "keepServerDetails": "Conservar datos del servidor",
   "keepServerDetailsDescription": "Dirección del servidor y ajustes de conexión no sensibles; se eliminan los tokens y encabezados Cookie",
@@ -467,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "No se entendió bien. Repítelo, por favor.",
   "voiceCallNoticeReplyIncomplete": "La respuesta de la voz se cortó.",
   "voiceCallNoticeTranscriptNotSaved": "No se pudo guardar parte de la llamada en el chat.",
+  "voiceCallAnsweredByVoice": "Ha respondido la voz. No se ha preguntado a {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · por voz",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -3184,6 +3191,8 @@
   "notificationWaitingTitle": "Esperándote",
   "notificationWaitingDescription": "Avisar cuando un chat necesite tu aprobación o una respuesta. Hermes puede avisar con Conduit cerrado; los demás backends, solo mientras está en ejecución.",
   "notificationTargetUnavailable": "La cuenta o la conexión de esta notificación ya no está en este dispositivo.",
+  "notificationDeviceChatGone": "Este chat ya no está en este dispositivo.",
+  "notificationTemporaryChatGone": "Este chat era temporal y ya no está disponible.",
   "notificationsEnabledDescription": "Recibir alertas cuando la app está en segundo plano y dentro de la app.",
   "notificationsEnabledTitle": "Activar notificaciones",
   "notificationsPermissionDenied": "Las notificaciones están desactivadas en los ajustes del sistema.",
@@ -5140,6 +5149,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nueva notificación",
+  "appIntentStartVoiceCallTitle": "Iniciar llamada de voz",
+  "appIntentSendTextTitle": "Enviar a Conduit",
+  "appIntentSendLinkTitle": "Enviar enlace a Conduit",
+  "appIntentSendImageTitle": "Enviar imagen a Conduit",
+  "appIntentAskDescription": "Inicia un chat de Conduit con un prompt opcional.",
+  "appIntentStartVoiceCallDescription": "Inicia una llamada de voz en vivo con Conduit.",
+  "appIntentSendTextDescription": "Inicia un chat de Conduit con el texto proporcionado.",
+  "appIntentSendLinkDescription": "Envía una URL a Conduit para resumirla o analizarla.",
+  "appIntentSendImageDescription": "Envía una imagen a Conduit para analizarla.",
+  "appIntentPromptField": "Prompt",
+  "appIntentTextField": "Texto",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Imagen",
+  "appIntentAskPrompt": "¿Qué debería responder Conduit?",
+  "appIntentSendTextPrompt": "¿Qué debería procesar Conduit?",
+  "appIntentSendLinkPrompt": "¿Qué enlace debería analizar Conduit?",
+  "appIntentSendImagePrompt": "Elige una imagen para Conduit.",
+  "appIntentAppNotReady": "La app no está lista",
+  "appIntentOnlyImagesSupported": "Solo se admiten archivos de imagen.",
+  "appIntentImageTooLarge": "La imagen es demasiado grande (máximo 20 MB).",
+  "appIntentOpeningChat": "Abriendo chat",
+  "appIntentStartingVoiceCall": "Iniciando llamada de voz",
+  "appIntentSentText": "Enviado a Conduit",
+  "appIntentSentLink": "Enlace enviado a Conduit",
+  "appIntentSentImage": "Imagen enviada a Conduit",
+  "appIntentUnableOpenChat": "No se puede abrir el chat de Conduit",
+  "appIntentUnableStartVoiceCall": "No se puede iniciar la llamada de voz",
+  "appIntentUnableSendText": "No se puede enviar el texto",
+  "appIntentUnableSendLink": "No se puede enviar el enlace",
+  "appIntentUnableSendImage": "No se puede enviar la imagen",
+  "iosProfileAvatar": "Avatar",
+  "iosChooseModel": "Elegir modelo",
+  "iosClear": "Borrar",
+  "iosProfileCustomGender": "Género personalizado",
+  "iosProfileDateOfBirth": "Fecha de nacimiento",
+  "iosDone": "Listo",
+  "iosProfileEdit": "Editar perfil",
+  "iosProfileGenderPreferNotToSay": "Prefiero no decirlo",
+  "iosKeepServerDetails": "Conservar los datos del servidor",
+  "iosMessage": "Mensaje",
+  "iosDropdownNoOptions": "Faltan opciones del menú",
+  "iosProfileNoEmail": "Sin correo",
+  "iosOk": "OK",
+  "iosProfileSave": "Guardar perfil",
+  "iosSelect": "Seleccionar",
+  "iosSelectDateTitle": "Seleccionar fecha",
+  "iosStatusSearches": "Búsquedas",
+  "iosStatusSources": "Fuentes",
+  "iosDropdownUnavailable": "No se puede mostrar el menú nativo",
+  "iosProfileUpload": "Subir",
+  "iosPushFallbackBody": "Nueva notificación",
+  "iosWidgetDescription": "Acceso rápido al chat, la cámara, las fotos y la voz.",
+  "voiceShortcut": "Voz",
+  "homeWidgetClipboard": "Portapapeles",
+  "iosRecordingAudio": "Grabando audio",
+  "iosRecordingInterrupted": "Grabación interrumpida",
+  "iosRecordingSecondsSaved": "Guardado: {seconds} s",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Detener la grabación",
+  "iosRecordingInterruptedDetail": "Grabación interrumpida. Abre Conduit para recuperar el audio guardado.",
+  "carPlayUpdateIos": "Actualiza iOS para usar Conduit en CarPlay",
+  "carPlayRequiresIos": "CarPlay requiere iOS 26.4",
+  "carPlayStarting": "Conduit se está iniciando",
+  "carPlayStartingShort": "Iniciando",
+  "carPlayListening": "Conduit está escuchando",
+  "carPlayListeningShort": "Escuchando",
+  "carPlayPaused": "Conversación en pausa",
+  "carPlayOpenOnPhone": "Abre Conduit en el iPhone",
+  "carPlayUnavailable": "Conduit no disponible",
+  "carPlayStart": "Iniciar",
+  "carPlayEnd": "Finalizar",
+  "shareExtensionTimedOut": "La importación agotó el tiempo antes de que se cargaran todos los archivos adjuntos.",
+  "shareImportOnlyFirst": "Solo se importaron los primeros {count} archivos adjuntos compartidos.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "Solo se procesaron los primeros {count} elementos compartidos.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "No se pudo reservar almacenamiento para el contenido compartido.",
+  "shareExtensionImageOverLimit": "La imagen compartida supera el límite de tamaño.",
+  "shareExtensionImageTooLarge": "La imagen compartida es demasiado grande para importarla.",
+  "shareExtensionAttachmentFailedReason": "No se pudo importar el archivo adjunto compartido: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "No se pudo importar el archivo compartido.",
+  "shareExtensionTextTooLarge": "El texto compartido es demasiado largo para importarlo.",
+  "shareExtensionTextUnreadable": "No se pudo leer el texto compartido.",
+  "shareExtensionUrlTooLarge": "La URL compartida es demasiado larga para importarla.",
+  "shareExtensionTotalOverLimit": "Los archivos adjuntos compartidos superan el límite de tamaño total.",
+  "shareExtensionFileOverLimit": "El archivo supera el límite de tamaño: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "No se pudo importar: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Nueva respuesta",
   "pushReplyFailedTitle": "La respuesta falló",
   "pushReplyFailedBody": "No se pudo completar la respuesta.",
@@ -5706,5 +5841,7 @@
   "tailscaleAlwaysNotConnected": "Este servidor está configurado para usar siempre Tailscale, y Tailscale no está conectado.",
   "tailscaleAlwaysNotInBuild": "Este servidor está configurado para usar siempre Tailscale, que no está incluido en esta compilación.",
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
-  "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto."
+  "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto.",
+  "toolSignInNotSetUp": "El inicio de sesión de esta herramienta no está bien configurado en el servidor. Consulta a un administrador.",
+  "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta."
 }

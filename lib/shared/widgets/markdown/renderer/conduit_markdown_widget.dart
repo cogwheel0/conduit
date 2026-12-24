@@ -277,6 +277,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
   Object? _renderedThemeKey;
   TextTheme? _renderedTextTheme;
   TextScaler? _renderedTextScaler;
+  bool? _renderedBoldText;
   Future<void>? _renderedLatexStartupFuture;
   MarkdownRenderTier? _renderedTier;
   // Widget-config inputs forwarded to the renderers. Any change must rebuild
@@ -364,10 +365,12 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
       final themeKey = context.conduitTheme;
       final textTheme = Theme.of(context).textTheme;
       final textScaler = MediaQuery.textScalerOf(context);
+      final boldText = MediaQuery.boldTextOf(context);
       if (!_canReuseBaseRender(
         themeKey: themeKey,
         textTheme: textTheme,
         textScaler: textScaler,
+        boldText: boldText,
       )) {
         final style = ConduitMarkdownStyle.fromTheme(context);
         _rebuildBaseRender(
@@ -375,6 +378,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
           themeKey: themeKey,
           textTheme: textTheme,
           textScaler: textScaler,
+          boldText: boldText,
         );
       }
       return _cachedView!;
@@ -416,12 +420,14 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     required Object themeKey,
     required TextTheme textTheme,
     required TextScaler textScaler,
+    required bool boldText,
   }) {
     return _cachedView != null &&
         identical(_renderedDocument, widget.document) &&
         identical(_renderedThemeKey, themeKey) &&
         _renderedTextTheme == textTheme &&
         _renderedTextScaler == textScaler &&
+        _renderedBoldText == boldText &&
         identical(_renderedLatexStartupFuture, _latexStartupFuture) &&
         _renderedTier == widget.document.renderTier &&
         _renderedHeavyBlockPolicy == widget.heavyBlockPolicy &&
@@ -447,6 +453,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     required Object themeKey,
     required TextTheme textTheme,
     required TextScaler textScaler,
+    required bool boldText,
   }) {
     widget.debugOnBaseRender?.call();
 
@@ -473,6 +480,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     _renderedThemeKey = themeKey;
     _renderedTextTheme = textTheme;
     _renderedTextScaler = textScaler;
+    _renderedBoldText = boldText;
     _renderedLatexStartupFuture = _latexStartupFuture;
     _renderedTier = widget.document.renderTier;
     _renderedHeavyBlockPolicy = widget.heavyBlockPolicy;
@@ -491,6 +499,7 @@ class _CompiledMarkdownViewState extends State<_CompiledMarkdownView>
     _renderedThemeKey = null;
     _renderedTextTheme = null;
     _renderedTextScaler = null;
+    _renderedBoldText = null;
     _renderedLatexStartupFuture = null;
     _renderedTier = null;
     _renderedHeavyBlockPolicy = null;

@@ -244,6 +244,10 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
   InAppWebViewController? _controller;
   bool _loading = true;
   bool _failed = false;
+
+  /// Whether the web views' Tailscale rule lets the page load: what it loads
+  /// may come from anywhere. Null while that is not known.
+  bool? _mayLoad;
   bool _canGoBack = false;
   bool _canGoForward = false;
 
@@ -251,7 +255,15 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
   void initState() {
     super.initState();
     preview.addListener(_changed);
-    unawaited(preview.start());
+    unawaited(_start());
+  }
+
+  Future<void> _start() async {
+    await preview.start();
+    final request = mounted ? preview.initialRequest : null;
+    if (request == null) return;
+    final mayLoad = await TailscaleWebViewGate.embedReady(request.uri);
+    if (mounted) setState(() => _mayLoad = mayLoad);
   }
 
   @override
@@ -453,7 +465,7 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
     );
     final title = sanitizeUtf16(preview.title);
     final externalUri = preview.externalUri;
-    final ready = preview.navigator != null;
+    final ready = preview.navigator != null && _mayLoad != null;
 
     return AdaptiveRouteShell(
       backgroundColor: theme.surfaceBackground,
@@ -465,7 +477,7 @@ class _TerminalPortPreviewPageState extends State<TerminalPortPreviewPage>
       body: Column(
         children: [
           Expanded(
-            child: preview.unavailable
+            child: preview.unavailable || _mayLoad == false
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(Spacing.lg),

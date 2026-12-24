@@ -318,6 +318,7 @@ fn data_pictures_are_decoded_once_each() {
         content_type: None,
         data_url: data_url.map(Into::into),
         library_kind: None,
+        terminal: None,
     };
     let decoded = decoded_pictures(&[
         picture(Some("data:image/png;base64,AAAA"), true),

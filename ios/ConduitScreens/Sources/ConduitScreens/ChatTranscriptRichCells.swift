@@ -20,7 +20,6 @@
       super.init(frame: frame)
       axis = .vertical
       alignment = .fill
-      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
       totals.adjustsFontForContentSizeCategory = true
       totals.setContentHuggingPriority(.required, for: .horizontal)
       totals.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -43,6 +42,7 @@
       _ files: [ChangedFileDto], workingDirectory: String?, strings: ConduitStrings, open: @escaping (Int) -> Void
     ) {
       let sum = ChangedFiles.totals(files)
+      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
       title.text = strings.hermesChangedFiles(count: files.count)
       totals.attributedText = LineCounts.text(added: sum.added, removed: sum.removed)
       header.accessibilityLabel =
@@ -214,15 +214,7 @@
 
     override init(frame: CGRect) {
       super.init(frame: frame)
-      // The subheadline style's size in a fixed width, scaled with Dynamic
-      // Type from its standard size.
-      let standard = UIFont.preferredFont(
-        forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
-      if let fixed = standard.fontDescriptor.withDesign(.monospaced) {
-        let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: UIFont(descriptor: fixed, size: 0))
-        whole.font = font
-        long.font = font
-      }
+      setFont()
       long.isEditable = false
       long.dataDetectorTypes = []
       long.backgroundColor = .clear
@@ -262,6 +254,21 @@
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      if previous?.legibilityWeight != traitCollection.legibilityWeight { setFont() }
+    }
+
+    /// The subheadline style's size in a fixed width, scaled with Dynamic
+    /// Type from its standard size.
+    private func setFont() {
+      let standard = UIFont.preferredFont(
+        forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+      let font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: standard.monospaced())
+      whole.font = font
+      long.font = font
+    }
 
     func show(_ output: String) {
       let isLong = ServerWrittenRows.outputScrollsLazily(output)
@@ -321,7 +328,6 @@
       super.init(frame: frame)
       axis = .vertical
       alignment = .leading
-      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
       words.axis = .vertical
       words.spacing = 2
       words.isLayoutMarginsRelativeArrangement = true
@@ -357,6 +363,7 @@
     func show(_ embed: EmbedDto, tool: Bool, strings: ConduitStrings, open action: @escaping () -> Void) {
       tap = action
       isAddress = embed.kind == .url
+      title.font = UIFont.preferredFont(forTextStyle: .footnote).styled(.traitBold)
       title.text = tool ? strings.toolCallEmbeddedOutput : strings.embedPreviewTitle
       detail.text =
         isAddress
@@ -371,12 +378,15 @@
   extension UIFont {
     /// This text style's font in another face, following the text size.
     func styled(_ traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
-      fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? self
+      let font = fontDescriptor.withSymbolicTraits(traits).map { UIFont(descriptor: $0, size: 0) } ?? self
+      guard UIAccessibility.isBoldTextEnabled else { return font }
+      return font.weighted(traits.contains(.traitBold) ? BoldText.heading : BoldText.regular)
     }
 
     /// This text style's font, monospaced, following the text size.
     func monospaced() -> UIFont {
-      fontDescriptor.withDesign(.monospaced).map { UIFont(descriptor: $0, size: 0) } ?? self
+      let font = fontDescriptor.withDesign(.monospaced).map { UIFont(descriptor: $0, size: 0) } ?? self
+      return UIAccessibility.isBoldTextEnabled ? font.weighted(BoldText.regular) : font
     }
   }
 #endif

@@ -32,8 +32,12 @@ import 'package:conduit/platform/native_chat_page.dart' show NativeChatPage;
 import 'package:conduit/platform/native_screens.dart'
     show nativeScreenFinishedProvider, nativeScreenPushedProvider;
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
-    show ChatStorageKind, kChatStorageKindMetadataKey;
+    show ChatDatabaseRepository, ChatStorageKind, kChatStorageKindMetadataKey;
+import 'package:conduit_core/database/database_provider.dart'
+    show chatDatabaseRepositoryProvider;
+import 'package:drift/native.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/push/services/push_coordinator.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
@@ -44,6 +48,8 @@ import 'package:material_ui/material_ui.dart' show SizedBox;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'support/chat_stubs.dart';
 
 class _CapturedChat {
   _CapturedChat({required this.requireFocus, required this.handler});
@@ -302,6 +308,7 @@ void main() {
     ApiService? api,
     String? accountId = 'acct-1',
     List<Channel> channels = const [Channel(id: 'chan-1', name: 'general')],
+    AppDatabase? chats,
   }) {
     routed = <AppNotification>[];
     unreads = <AppNotification>[];
@@ -320,6 +327,15 @@ void main() {
         notificationRouterProvider.overrideWithValue(captureRouter),
         channelsListProvider.overrideWith(() => _FakeChannelsList(channels)),
         if (api != null) apiServiceProvider.overrideWithValue(api),
+        if (chats != null) ...[
+          activeConversationProvider.overrideWith(() => OpenChatStub(null)),
+          chatDatabaseRepositoryProvider.overrideWithValue(
+            ChatDatabaseRepository(
+              openWebUiDatabase: chats,
+              directLocalDatabase: chats,
+            ),
+          ),
+        ],
         settledActiveAccountIdProvider.overrideWith(
           () => _SettledAccount(accountId),
         ),
@@ -579,6 +595,35 @@ void main() {
     check(routed.single.kind).equals(NotificationKind.chatCompletion);
     check(routed.single.scope).equals('owui:acct-1');
     check(routed.single.dedupKey).equals('owui:acct-1|chat:chat-1:msg-1');
+  });
+
+  test('a finished reply in a chat with a local id is told under the id the '
+      'chat goes by now, and not at all once a temporary chat is left', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    for (final id in ['local:tides', 'kiln-log']) {
+      await db.chatsDao.upsertServerChat(rows: storedChatRows(id));
+    }
+    await db.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
+    final socket = _MockSocketService();
+    addTearDown(socket.disposeController);
+    final container = makeContainer(socket, chats: db);
+    container.read(notificationSocketListenerProvider);
+
+    Future<List<(String, String?)>> told(String chatId) async {
+      routed.clear();
+      socket.chat.single.handler(_chatCompletion(chatId: chatId), null);
+      await pumpEventQueue();
+      return [for (final n in routed) (n.sourceId, n.group)];
+    }
+
+    check(await told('local:tides')).deepEquals([
+      ('local:tides', 'chat:local:tides'),
+    ]);
+    check(await told('local:kiln')).deepEquals([
+      ('kiln-log', 'chat:kiln-log'),
+    ]);
+    check(await told('local:s1:harbour')).isEmpty();
   });
 
   test('routes nothing before an account settles', () async {

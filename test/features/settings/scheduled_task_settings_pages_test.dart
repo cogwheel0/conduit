@@ -1,4 +1,5 @@
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/settings/pages/scheduled_task_settings_pages.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
 import 'package:conduit_core/models/channel.dart';
@@ -610,6 +611,8 @@ void main() {
           session.router.routerDelegate.currentConfiguration.uri.path,
           Routes.chat,
         );
+        // Settings opened over a phone's open sidebar, which closes too.
+        expect(session.container.read(sidebarOverlayDismissRequestProvider), 1);
       });
 
       testWidgets('a channel result opens the channel', (tester) async {
@@ -624,6 +627,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byKey(automationChannelKey('c1')), findsOneWidget);
+        expect(session.container.read(sidebarOverlayDismissRequestProvider), 1);
         expect(FakeSelection.selected, isEmpty);
       });
 

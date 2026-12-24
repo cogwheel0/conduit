@@ -32,6 +32,13 @@ class Conversations extends _$Conversations {
   bool isLoadingMoreArchivedChats() => _isLoadingMoreArchivedChats;
   bool archivedChatsVisible() => _archivedChatLimit > 0;
 
+  final _accountOfRows = Expando<String>();
+
+  /// The Open WebUI account whose chats are among [rows], a list this provider
+  /// gave; null for none. The rows shown while another account's list loads
+  /// stay the last one's, also when a change is written into them.
+  String? openWebUiAccountOf(List<Conversation> rows) => _accountOfRows[rows];
+
   @override
   Future<List<Conversation>> build() async {
     ref.watch(_conversationListPageTickProvider);
@@ -101,6 +108,7 @@ class Conversations extends _$Conversations {
         accessPhase == OpenWebUiDatabaseAccessPhase.open &&
         ((certifiedServerId != null && certifiedServerId == activeServerId) ||
             unmanagedOpenWebUiDatabase);
+    final listedAccountId = includeOpenWebUi ? activeServerId : null;
 
     // Rebuild the repository when the active Open WebUI database changes. The
     // direct-local database is independent and remains available while signed
@@ -155,9 +163,7 @@ class Conversations extends _$Conversations {
         if (changed && completer.isCompleted && ref.mounted) {
           final current = state.asData?.value;
           if (current != null) {
-            state = AsyncData<List<Conversation>>(
-              List<Conversation>.unmodifiable(current),
-            );
+            _publishChanged(List<Conversation>.unmodifiable(current));
           }
         }
       },
@@ -210,6 +216,7 @@ class Conversations extends _$Conversations {
         _lastSuccessfulDatabaseProjection = conversations;
         _lastSuccessfulDatabaseEntries = pagedEntries;
         final shown = _withOwnReadStates(conversations, pagedEntries);
+        _accountOfRows[shown] = listedAccountId;
         if (!completer.isCompleted) {
           coldStart.stop();
           DebugLogger.log(
@@ -253,22 +260,20 @@ class Conversations extends _$Conversations {
             // context instead of publishing a synthetic empty conversation
             // list. A true cold-start failure remains observable below.
             final entries = _lastSuccessfulDatabaseEntries;
-            completer.complete(
-              List<Conversation>.unmodifiable(
-                entries == null
-                    ? retained
-                    : _withOwnReadStates(retained, entries),
-              ),
+            final shown = List<Conversation>.unmodifiable(
+              entries == null
+                  ? retained
+                  : _withOwnReadStates(retained, entries),
             );
+            _accountOfRows[shown] = listedAccountId;
+            completer.complete(shown);
           } else {
             completer.completeError(error, stackTrace);
           }
         } else if (ref.mounted) {
           final current = state.asData?.value;
           if (current != null) {
-            state = AsyncData<List<Conversation>>(
-              List<Conversation>.unmodifiable(current),
-            );
+            _publishChanged(List<Conversation>.unmodifiable(current));
           }
         }
       },
@@ -1011,9 +1016,7 @@ class Conversations extends _$Conversations {
     if (current != null && index >= 0 && current[index].title != title) {
       final updated = <Conversation>[...current];
       updated[index] = current[index].copyWith(title: title);
-      state = AsyncData<List<Conversation>>(
-        List<Conversation>.unmodifiable(updated),
-      );
+      _publishChanged(List<Conversation>.unmodifiable(updated));
     }
 
     final active = ref.read(activeConversationProvider);
@@ -1028,8 +1031,14 @@ class Conversations extends _$Conversations {
   /// obsolete. Kept as a frozen no-op for callers.
   void trustConversation(String id) {}
 
-  void _replaceState(List<Conversation> conversations) {
-    state = AsyncData<List<Conversation>>(_sortByUpdatedAt(conversations));
+  void _replaceState(List<Conversation> conversations) =>
+      _publishChanged(_sortByUpdatedAt(conversations));
+
+  /// Publishes [rows], made from the list shown now: they stay its account's.
+  void _publishChanged(List<Conversation> rows) {
+    final shown = state.asData?.value;
+    _accountOfRows[rows] = shown == null ? null : _accountOfRows[shown];
+    state = AsyncData<List<Conversation>>(rows);
   }
 
   void _writeEnvelope(
@@ -1362,5 +1371,15 @@ class TemporaryChatEnabled extends _$TemporaryChatEnabled {
   void startNewChat() => state = _newChatValue;
 }
 
-/// Returns true if the given conversation ID represents a temporary chat.
+/// Whether the chat on show is a temporary one. An open chat answers for itself;
+/// the switch is the next new chat's, and may differ. [read] watches or reads.
+bool openChatIsTemporary(T Function<T>(ProviderListenable<T>) read) {
+  final chat = read(activeConversationProvider);
+  if (chat == null) return read(temporaryChatEnabledProvider);
+  return isUnstoredChat(chat) && !isHermesSessionConversation(chat);
+}
+
+/// Whether [id] is one no server gave: a temporary chat's, or a stored chat's
+/// its server has not made yet. For a chat at hand, [isUnstoredChat] tells the
+/// two apart.
 bool isTemporaryChat(String? id) => id != null && id.startsWith('local:');

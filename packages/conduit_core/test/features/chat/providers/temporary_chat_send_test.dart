@@ -1,0 +1,561 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
+import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing/openwebui_storage_overrides.dart';
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+/// What a send waits for before it goes out.
+enum _Wait { settings, model, file }
+
+/// A server that answers every chat at once, but for what [held] names, which
+/// it answers once [answer] completes.
+final class _Server implements HttpClientAdapter {
+  _Wait? held;
+  final asked = Completer<void>();
+  final answer = Completer<void>();
+  final created = <Object?>[];
+  final completions = <Map<String, dynamic>>[];
+
+  Future<void> hold(_Wait wait) async {
+    if (held != wait) return;
+    if (!asked.isCompleted) asked.complete();
+    await answer.future;
+  }
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    Object body = const <String, dynamic>{};
+    var status = 200;
+    switch (options.path) {
+      case '/api/v1/users/user/settings':
+        await hold(_Wait.settings);
+      case final path when path.startsWith('/api/v1/files/file-1'):
+        await hold(_Wait.file);
+        body = const <String, dynamic>{'id': 'file-1', 'filename': 'tides.txt'};
+      case '/api/config':
+        body = const <String, dynamic>{
+          'status': true,
+          'version': '0.14.3',
+          'features': <String, dynamic>{},
+        };
+      case '/api/v1/chats/new':
+        created.add(options.data);
+        body = <String, dynamic>{
+          'id': 'server-chat',
+          'title': 'New Chat',
+          'chat': <String, dynamic>{},
+          'created_at': 1782000000,
+          'updated_at': 1782000000,
+        };
+      case '/api/chat/completions':
+        completions.add(
+          jsonDecode(jsonEncode(options.data)) as Map<String, dynamic>,
+        );
+        body = const <String, dynamic>{
+          'choices': [
+            {
+              'message': {'content': 'Two herons.'},
+            },
+          ],
+        };
+      default:
+        status = 404;
+    }
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: {
+        Headers.contentTypeHeader: ['application/json; charset=utf-8'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+const _model = Model(id: 'model-1', name: 'Model 1');
+
+/// The account's models, which the server may hold back.
+final class _Models extends Models {
+  _Models(this.server);
+  final _Server server;
+
+  @override
+  Future<List<Model>> build() async {
+    await server.hold(_Wait.model);
+    return const [_model];
+  }
+}
+
+final class _Selected extends SelectedModel {
+  @override
+  Model? build() => _model;
+}
+
+/// Whether the account may keep chats, which it is told late.
+final class _Rights extends Notifier<bool> {
+  _Rights(this.enforced);
+  final bool enforced;
+
+  @override
+  bool build() => enforced;
+
+  void enforce(bool on) => state = on;
+}
+
+/// The signed-in account's client, another's after [change].
+final class _Client extends Notifier<ApiService> {
+  _Client(this.server);
+  final _Server server;
+
+  @override
+  ApiService build() => _api('first');
+
+  void change() => state = _api('second');
+
+  ApiService _api(String id) {
+    final api = ApiService(
+      serverConfig: ServerConfig(
+        id: id,
+        name: 'Server',
+        url: 'https://$id.example.test',
+      ),
+      workerManager: WorkerManager(),
+    );
+    api.dio.httpClientAdapter = server;
+    api.dio.interceptors.clear();
+    return api;
+  }
+}
+
+void main() {
+  setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+  tearDown(PreferencesStore.debugReset);
+
+  late AppDatabase store;
+  late void Function() changeAccount;
+  late void Function([bool on]) enforce;
+  setUp(() => store = AppDatabase(NativeDatabase.memory()));
+  tearDown(() => store.close());
+
+  ProviderContainer signedInTo(_Server server, {bool enforced = false}) {
+    final client = NotifierProvider<_Client, ApiService>(() => _Client(server));
+    final rights = NotifierProvider<_Rights, bool>(() => _Rights(enforced));
+    final container = ProviderContainer(
+      overrides: [
+        ...openWebUiStorageOpenOverrides(database: store),
+        apiServiceProvider.overrideWith((ref) => ref.watch(client)),
+        isAuthenticatedProvider2.overrideWithValue(true),
+        openWebUiAuthSessionEpochProvider.overrideWith((ref) {
+          ref.watch(client);
+          return Object();
+        }),
+        modelsProvider.overrideWith(() => _Models(server)),
+        selectedModelProvider.overrideWith(_Selected.new),
+        reviewerModeProvider.overrideWithValue(false),
+        temporaryChatEnforcedProvider.overrideWith((ref) => ref.watch(rights)),
+        socketServiceProvider.overrideWithValue(null),
+      ],
+    );
+    changeAccount = () => container.read(client.notifier).change();
+    enforce = ([on = true]) => container.read(rights.notifier).enforce(on);
+    addTearDown(container.dispose);
+    container
+      ..listen(chatMessagesProvider, (_, _) {})
+      ..listen(activeConversationProvider, (_, _) {})
+      ..listen(pendingFolderIdProvider, (_, _) {})
+      // As the composer does: unheard, the switch falls back.
+      ..listen(temporaryChatEnabledProvider, (_, _) {})
+      ..read(temporaryChatEnabledProvider.notifier).set(true);
+    return container;
+  }
+
+  Conversation chat(String id, List<ChatMessage> messages) => Conversation(
+    id: id,
+    title: 'Birds',
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+    model: _model.id,
+    messages: messages,
+  );
+
+  // Whether a message is temporary is settled as it is sent. While it waits,
+  // the user may leave its chat, which puts the switch back.
+  final leave = <String, void Function(ProviderContainer)>{
+    'New Chat is pressed': startNewChat,
+    'another chat is opened': (container) {
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            withChatStorageProvenance(
+              chat('stored', const []),
+              ChatStorageKind.openWebUi,
+            ),
+          );
+    },
+    'the account changes': (container) {
+      changeAccount();
+      startNewChat(container);
+    },
+  };
+  for (final wait in _Wait.values) {
+    final file = wait == _Wait.file ? ['file-1'] : null;
+    final send = <String, Future<void> Function(ProviderContainer)>{
+      'first message': (c) {
+        c.read(activeConversationProvider.notifier).clear();
+        c.read(chatMessagesProvider.notifier).clearMessages();
+        // A model picked for the chat, which a list still loading may offer.
+        c.read(selectedModelProvider.notifier).set(_model);
+        c.read(isManualModelSelectionProvider.notifier).set(true);
+        return durableSend(c, 'Any egrets?', file);
+      },
+      'second message': (c) => durableSend(c, 'Any egrets?', file),
+      'regenerated answer': (c) => regenerateHistoricalMessageById(c, 'a1'),
+      'edit': (c) =>
+          resendEditedUserMessage(c, messageId: 'q1', newText: 'Any egrets?'),
+    };
+    for (final MapEntry(key: what, value: start) in send.entries) {
+      for (final MapEntry(key: left, value: go) in leave.entries) {
+        test('a temporary $what goes nowhere when $left while it waits for '
+            'its ${wait.name}', () async {
+          final server = _Server()..held = wait;
+          final container = signedInTo(server);
+          final messages = [
+            ChatMessage(
+              id: 'q1',
+              role: 'user',
+              content: 'Any herons?',
+              timestamp: DateTime.utc(2026),
+              attachmentIds: file,
+            ),
+            ChatMessage(
+              id: 'a1',
+              role: 'assistant',
+              content: 'Two.',
+              timestamp: DateTime.utc(2026),
+              model: _model.id,
+              metadata: const {'parentId': 'q1'},
+            ),
+          ];
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                chat('local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10', messages),
+              );
+          final ended = start(container).then((_) {}, onError: (Object _) {});
+          await server.asked.future;
+
+          go(container);
+          final shown = container.read(activeConversationProvider)?.id;
+          server.answer.complete();
+          await ended;
+          await pumpEventQueue();
+
+          check(server.created).isEmpty();
+          check(server.completions).isEmpty();
+          check(await store.select(store.outboxOps).get()).isEmpty();
+          check(await store.select(store.messages).get()).isEmpty();
+          check(container.read(activeConversationProvider)?.id).equals(shown);
+        });
+      }
+    }
+  }
+
+  Future<void> list(String folder) =>
+      store.foldersDao.upsertServerFolder({'id': folder, 'name': 'Work'});
+
+  // Switched while the message waits, the switch is the next message's.
+  for (final temporary in [true, false]) {
+    for (final wait in _Wait.values) {
+      test('a message sent with Temporary Chat ${temporary ? 'on' : 'off'} is '
+          'sent so when it is switched while waiting for its '
+          '${wait.name}', () async {
+        final server = _Server()..held = wait;
+        final container = signedInTo(server);
+        container.read(temporaryChatEnabledProvider.notifier).set(temporary);
+        container.read(selectedModelProvider.notifier).set(_model);
+        container.read(isManualModelSelectionProvider.notifier).set(true);
+        final ended = durableSend(
+          container,
+          'Any egrets?',
+          wait == _Wait.file ? ['file-1'] : null,
+        ).then((_) {}, onError: (Object _) {});
+        await server.asked.future;
+
+        container.read(temporaryChatEnabledProvider.notifier).set(!temporary);
+        server.answer.complete();
+        await ended;
+
+        final stored = await store.select(store.messages).get();
+        if (temporary) {
+          check(stored).isEmpty();
+          check(server.created).isEmpty();
+          check(server.completions.single['chat_id'] as String)
+              .startsWith('local:');
+        } else {
+          check(stored).isNotEmpty();
+        }
+      });
+    }
+  }
+
+  // The account's rights are read after sign-in: a send may be out by then.
+  // A file is looked up last before the message is stored.
+  for (final lifted in [false, true]) {
+    test('a message is temporary once the server is found to keep no chat '
+        'while it waits for its file${lifted ? ', and stays so when the server '
+                  'then keeps them again' : ''}', () async {
+      final server = _Server()..held = _Wait.file;
+      final container = signedInTo(server);
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      container.read(selectedModelProvider.notifier).set(_model);
+      container.read(isManualModelSelectionProvider.notifier).set(true);
+      final shown = <ChatSendPlaceholderHandle>[];
+      var admitted = false;
+      var committed = 0;
+      final ended = durableSend(
+        container,
+        'Any egrets?',
+        ['file-1'],
+        onAssistantPlaceholderCreated: shown.add,
+        onAdmissionCommitted: (_) => admitted = true,
+        onCommitted: () {
+          committed++;
+          if (lifted) enforce(false);
+        },
+      );
+      await server.asked.future;
+
+      enforce();
+      server.answer.complete();
+      await ended;
+
+      check(admitted).isFalse();
+      check(committed).equals(1);
+      check(server.created).isEmpty();
+      check(await store.select(store.messages).get()).isEmpty();
+      check(await store.select(store.outboxOps).get()).isEmpty();
+      check(server.completions.single['chat_id'] as String)
+          .startsWith('local:');
+      // One message on screen, the one the page was told of.
+      check(shown).length.equals(1);
+      check(container.read(chatMessagesProvider).map((m) => m.id)).deepEquals([
+        shown.single.userMessageId!,
+        shown.single.assistantMessageId,
+      ]);
+      check(shown.single.ownsActiveChat(container)).isTrue();
+      check(openChatIsTemporary(container.read)).isTrue();
+    });
+  }
+
+  // It cannot be kept, and its chat is gone: it is refused, not sent to the
+  // chat or the account that is there now.
+  for (final MapEntry(key: left, value: go) in leave.entries) {
+    test('a message the server will not keep goes nowhere when $left while it '
+        'waits', () async {
+      final server = _Server()..held = _Wait.file;
+      final container = signedInTo(server);
+      container.read(temporaryChatEnabledProvider.notifier).set(false);
+      final refused = check(durableSend(container, 'Any egrets?', ['file-1']))
+          .throws<Object>();
+      await server.asked.future;
+
+      enforce();
+      go(container);
+      final chat = container.read(activeConversationProvider)?.id;
+      final messages = container.read(chatMessagesProvider);
+      server.answer.complete();
+      await refused;
+
+      check(server.completions).isEmpty();
+      check(server.created).isEmpty();
+      check(await store.select(store.messages).get()).isEmpty();
+      check(container.read(activeConversationProvider)?.id).equals(chat);
+      check(container.read(chatMessagesProvider)).deepEquals(messages);
+    });
+  }
+
+  test('a comparison is refused once the server is found to keep no chat '
+      'while it waits for its file', () async {
+    final server = _Server()..held = _Wait.file;
+    final container = signedInTo(server);
+    container.read(temporaryChatEnabledProvider.notifier).set(false);
+    final ended = check(
+      durableCompareSend(
+        container,
+        'Any egrets?',
+        ['file-1'],
+        models: const [_model, _model],
+      ),
+    ).throws<ComparisonAdmissionException>();
+    await server.asked.future;
+
+    enforce();
+    server.answer.complete();
+    await ended;
+
+    check(await store.select(store.messages).get()).isEmpty();
+    check(await store.select(store.outboxOps).get()).isEmpty();
+    check(container.read(chatMessagesProvider)).isEmpty();
+  });
+
+  test('a comparison sent with Temporary Chat off is stored, in its own chat, '
+      'when it is switched on and another chat is opened while it waits for '
+      'its file', () async {
+    final server = _Server()..held = _Wait.file;
+    final container = signedInTo(server);
+    final toggle = container.read(temporaryChatEnabledProvider.notifier)
+      ..set(false);
+    final ended = durableCompareSend(
+      container,
+      'Any egrets?',
+      ['file-1'],
+      models: const [_model, _model],
+    );
+    await server.asked.future;
+
+    leave['another chat is opened']!(container);
+    toggle.set(true);
+    server.answer.complete();
+    await ended;
+
+    final stored = await store.select(store.messages).get();
+    check(stored.map((row) => row.chatId).toSet()).single
+        .not((chat) => chat.equals('stored'));
+    check(container.read(activeConversationProvider)?.id).equals('stored');
+    check(container.read(chatMessagesProvider)).isEmpty();
+  });
+
+  test('a comparison is offered where its send is taken', () {
+    for (final (temporary, enforced) in [
+      (false, false),
+      (true, false),
+      (false, true),
+    ]) {
+      final container = signedInTo(_Server(), enforced: enforced);
+      container.read(temporaryChatEnabledProvider.notifier).set(temporary);
+      check(container.read(comparisonRuntimeAvailableProvider))
+          .equals(!temporary && !enforced);
+    }
+  });
+
+  test(
+    'a send asked for in a blank draft is not sent from another one',
+    () async {
+      final server = _Server();
+      final container = signedInTo(server);
+      final asked = captureChatSendOwner(container);
+      startNewChat(container);
+
+      await check(durableSend(container, 'Any herons?', null, askedBy: asked))
+          .throws<ChatSendNotSent>();
+      check(server.completions).isEmpty();
+      check(await store.select(store.messages).get()).isEmpty();
+    },
+  );
+
+  // The switch is the next new chat's.
+  test('an open chat says itself whether it is temporary', () {
+    final container = signedInTo(_Server());
+    final open = container.read(activeConversationProvider.notifier);
+    final toggle = container.read(temporaryChatEnabledProvider.notifier);
+    final unstored = chat('local:unstored', const []);
+    for (final (shown, temporary) in [
+      (unstored, true),
+      (withChatStorageProvenance(unstored, ChatStorageKind.openWebUi), false),
+      (chat('stored', const []), false),
+      // One read back from the session list, by its id.
+      (chat('local:hermes_2', const []), false),
+      (markNativeHermesConversation(chat('local:hermes_1', const [])), false),
+    ]) {
+      for (final on in [true, false]) {
+        toggle.set(on);
+        open.set(shown);
+        check(openChatIsTemporary(container.read)).equals(temporary);
+        open.clear();
+        check(openChatIsTemporary(container.read)).equals(on);
+      }
+    }
+  });
+
+  test('a server that makes every chat temporary gets a temporary one, '
+      'however the switch was left', () async {
+    final server = _Server();
+    final container = signedInTo(server, enforced: true);
+    container.read(temporaryChatEnabledProvider.notifier).set(false);
+
+    await durableSend(container, 'Any herons?', null);
+
+    check(await store.select(store.messages).get()).isEmpty();
+    check(server.created).isEmpty();
+    check(server.completions).length.equals(1);
+  });
+
+  test('a temporary chat names the folder it was started in while the account '
+      'has it, and is not stored', () async {
+    final server = _Server();
+    final container = signedInTo(server);
+    await list('folder-1');
+    await container.read(apiServiceProvider)!.getBackendConfig();
+    container.read(pendingFolderIdProvider.notifier).set('folder-1');
+    List<Object?> named() => [
+      for (final body in server.completions) body['folder_id'],
+    ];
+
+    await sendMessageWithContainer(container, 'Any herons?', null);
+    await sendMessageWithContainer(container, 'And egrets?', null);
+    await regenerateMessage(container, 'And egrets?', null);
+    check(named()).deepEquals(['folder-1', 'folder-1', 'folder-1']);
+
+    // Deleted, or another account is in charge, which has other folders.
+    await store.foldersDao.hardDelete('folder-1');
+    await list('folder-2');
+    await pumpEventQueue();
+    await sendMessageWithContainer(container, 'And cranes?', null);
+    check(named().last).isNull();
+
+    check(server.created).isEmpty();
+    check(container.read(pendingFolderIdProvider)).isNull();
+  });
+
+  test('a stored chat is found in its folder by the server itself', () async {
+    final server = _Server();
+    final container = signedInTo(server);
+    container.read(temporaryChatEnabledProvider.notifier).set(false);
+    await list('folder-1');
+    await container.read(apiServiceProvider)!.getBackendConfig();
+    container.read(pendingFolderIdProvider.notifier).set('folder-1');
+
+    await sendMessageWithContainer(container, 'Any herons?', null);
+
+    check(server.created).length.equals(1);
+    check(server.completions.single.containsKey('folder_id')).isFalse();
+  });
+}

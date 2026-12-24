@@ -41,7 +41,10 @@ import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
 
+import '../../../support/on_fake_time.dart';
+
 part 'chat_voice_mode_echo_cases.dart';
+part 'chat_voice_mode_filler_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
 
 // Moved from the Flutter app's test/features/chat/voice_mode/ with the
@@ -1950,6 +1953,7 @@ void main() {
   );
 
   _replyEchoTests();
+  _fillerSoundTests();
   _pauseTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [
@@ -3241,8 +3245,10 @@ void main() {
       });
     }
 
+    for (final fails in [false, true]) {
     test(
-      'a call with a realtime voice talks through it, not turn by turn',
+      'a call with a realtime voice talks through it, not turn by turn'
+      '${fails ? ', until it fails' : ''}',
       () async {
         final container = realtimeContainer();
         final controller = container.read(
@@ -3263,23 +3269,45 @@ void main() {
         bridge.inbox.add({
           'type': 'conversation.item.input_audio_transcription.completed',
           'item_id': 'item-1',
-          'transcript': 'Hello',
+          'transcript': 'Is it in?',
         });
         await pumpEventQueue();
         check(container.read(chatVoiceModeControllerProvider).transcript)
-            .equals('Hello');
+            .equals('Is it in?');
+
+        for (final event in [
+          {
+            'type': 'response.created',
+            'response': {'id': 'r', 'metadata': {'input_item_id': 'item-1'}},
+          },
+          {
+            'type': 'response.output_audio_transcript.done',
+            'response_id': 'r',
+            'item_id': 'speech-1', 'transcript': 'It is.',
+          },
+          {'type': 'response.done', 'response': {'id': 'r', 'status': 'completed'}},
+        ]) {
+          bridge.inbox.add(event);
+        }
+        await pumpEventQueue();
+        final answered = container.read(chatVoiceModeControllerProvider);
+        check(answered.assistantPreview).equals('It is.');
+        check(answered.answeredByVoice).isTrue();
 
         await controller.toggleMute();
         check(container.read(chatVoiceModeControllerProvider).isMuted).isTrue();
         check(audio.captureEnabled).equals(false);
 
-        await controller.stop();
+        fails ? bridge.inbox.add({'type': 'response.created'}) : await controller.stop();
+        await pumpEventQueue();
         check(bridge.wasClosed).isTrue();
         check(audio.stopped).isTrue();
-        check(container.read(chatVoiceModeControllerProvider).isActive)
-            .isFalse();
+        final over = container.read(chatVoiceModeControllerProvider);
+        check(over.isActive).isFalse();
+        check(over.answeredByVoice).isFalse();
       },
     );
+    }
 
     test(
       'a realtime call follows its own chat and ends when another opens',
@@ -3825,7 +3853,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
 
   @override
   Stream<Object> get responseCaptureFailures {
-    final stream = _responseCaptureFailures.stream;
+    final stream = _cancelledInZone(_responseCaptureFailures.stream);
     if (!throwOnResponseCaptureFailureCancel) return stream;
     return _FailingCancelStream<Object>(stream, () {
       responseCaptureFailureSubscriptionCancelled = true;
@@ -3872,7 +3900,7 @@ class _FakeVoiceInputService implements VoiceModeInput {
           bufferedFinalWhenIntensityStarts != null,
     );
     _intensityController = StreamController<int>.broadcast();
-    return _transcriptController!.stream;
+    return _cancelledInZone(_transcriptController!.stream);
   }
 
   @override
@@ -3893,7 +3921,9 @@ class _FakeVoiceInputService implements VoiceModeInput {
         completedTranscriptSendable = true;
       }
     }
-    return _intensityController?.stream ?? const Stream<int>.empty();
+    return _cancelledInZone(
+      _intensityController?.stream ?? const Stream<int>.empty(),
+    );
   }
 
   Future<void> completeCurrent(
@@ -3988,7 +4018,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   bool _didStart = false;
 
   @override
-  Stream<TtsEvent> get events => _events.stream;
+  Stream<TtsEvent> get events => _cancelledInZone(_events.stream);
 
   @override
   void setVoiceCallActive(bool active) {
@@ -4111,7 +4141,7 @@ class _AvailableCallKitService implements VoiceCallKitPort {
   bool get isAvailable => true;
 
   @override
-  Stream<VoiceCallKitEvent> get events => _events.stream;
+  Stream<VoiceCallKitEvent> get events => _cancelledInZone(_events.stream);
 
   void emit(VoiceCallKitEvent event) => _events.add(event);
 
@@ -4221,16 +4251,18 @@ class _FakeChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   final responseCaptureFailureEvents = StreamController<Object>.broadcast();
 
   @override
-  Stream<bool> get speakerphoneRouteChanges => routeChanges.stream;
+  Stream<bool> get speakerphoneRouteChanges =>
+      _cancelledInZone(routeChanges.stream);
 
   @override
   Stream<Object> get responseCaptureFailures =>
-      responseCaptureFailureEvents.stream;
+      _cancelledInZone(responseCaptureFailureEvents.stream);
 
   final interruptionEvents = StreamController<bool>.broadcast();
 
   @override
-  Stream<bool> get interruptions => interruptionEvents.stream;
+  Stream<bool> get interruptions =>
+      _cancelledInZone(interruptionEvents.stream);
 
   void emitResponseCaptureFailure(Object error) {
     responseCaptureFailureEvents.add(error);

@@ -1086,8 +1086,8 @@ pub struct AddressEditor {
     pub removable: bool,
     pub busy: bool,
     pub error: Option<String>,
-    /// The form as it opened, to tell whether it was changed.
-    initial: String,
+    /// The form as it opened: what is still the same was not changed.
+    initial: ServerAddressForm,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -1174,10 +1174,10 @@ impl AddressEditor {
             removable: false,
             busy: false,
             error: None,
-            initial: String::new(),
+            initial: ServerAddressForm::default(),
             _subscriptions: subscriptions,
         };
-        this.initial = this.fingerprint(cx);
+        this.initial = this.form(cx);
         this
     }
 
@@ -1189,35 +1189,8 @@ impl AddressEditor {
         }
     }
 
-    /// What the form holds, to tell whether it changed.
-    fn fingerprint(&self, cx: &App) -> String {
-        let a = &self.adv;
-        let file = |f: &Option<PemFile>| {
-            f.as_ref()
-                .map(|f| format!("{}:{}", f.label, f.pem.len()))
-                .unwrap_or_default()
-        };
-        let headers: Vec<String> = a
-            .headers
-            .iter()
-            .map(|r| format!("{}={}", forms::raw(&r.name, cx), forms::raw(&r.value, cx)))
-            .collect();
-        format!(
-            "{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}\u{1}{}",
-            forms::raw(&self.label, cx),
-            forms::raw(&self.url, cx),
-            a.self_signed,
-            a.tailscale_routing,
-            file(&a.certificate),
-            file(&a.private_key),
-            forms::raw(&a.key_password, cx),
-            headers.join("\u{2}"),
-            self.tls_cleared,
-        )
-    }
-
     pub fn is_dirty(&self, cx: &App) -> bool {
-        self.fingerprint(cx) != self.initial
+        self.form(cx) != self.initial
     }
 
     /// The form as the daemon takes it: values it was never given, sent
@@ -1313,6 +1286,7 @@ impl AddressEditor {
             server_id: self.server_id.clone(),
             endpoint_id: self.saved.as_ref().map(|a| a.id.clone()),
             form: self.form(cx),
+            filled_with: self.saved.is_some().then(|| self.initial.clone()),
         };
         let header_names: Vec<String> = request
             .form
@@ -1361,7 +1335,7 @@ impl AddressEditor {
                         }
                         let url = found.url.clone().unwrap_or_default();
                         let title = l10n.desktop_sso_window_title(&forms::host_of(&url));
-                        let routing = Some(request.form.tailscale_routing.clone());
+                        let routing = found.tailscale_routing.clone();
                         let sso = cx.update(|_, cx| run_proxy_sso(&url, routing, title, cx));
                         let Ok(sso) = sso else { return };
                         match sso.await {
@@ -2022,13 +1996,25 @@ mod tests {
     #[gpui_kit::test]
     fn an_address_keeps_and_sends_its_tailscale_routing(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, stores, vcx) = bench(cx);
+        // Another window's setting won the check, behind a proxy; its window
+        // asks for the Tailscale rule first, and gets no further here.
+        daemon.returns::<methods::ServersAddressesCheck>(
+            serde_json::from_value(json!({"outcome": "behindProxy", "checkId": "c1",
+                "url": "http://127.0.0.1:20532", "tailscaleRouting": "auto"}))
+            .unwrap(),
+        );
+        let _held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        vcx.update(|_, cx| {
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            crate::install_state_for_test(stores.clone(), cx);
+        });
         let mut addresses = seed_lab();
         addresses.addresses[1].tailscale_routing = "always".into();
         daemon.returns::<methods::ServersAddressesList>(addresses);
         open_seed_lab(&stores, vcx);
         on_sheet::<ServerSheet>(vcx, |s, w, cx| s.edit(Some("e2"), w, cx));
         vcx.run_until_parked();
-        on_sheet::<ServerSheet>(vcx, |s, _, cx| {
+        on_sheet::<ServerSheet>(vcx, |s, w, cx| {
             let editor = s.editor.clone().expect("the editor is open");
             editor.update(cx, |e, cx| {
                 assert!(!e.is_dirty(cx), "opening changed nothing");
@@ -2036,8 +2022,20 @@ mod tests {
                 e.adv.tailscale_routing = "never".into();
                 assert!(e.is_dirty(cx), "a routing change is a change");
                 assert_eq!(e.form(cx).tailscale_routing, "never");
+                e.save(w, cx);
             });
         });
+        vcx.run_until_parked();
+        // With the form as it opened, to tell what was changed here.
+        let sent = &daemon.calls::<methods::ServersAddressesCheck>()[0];
+        assert_eq!(sent["form"]["tailscaleRouting"], "never");
+        assert_eq!(sent["filledWith"]["tailscaleRouting"], "always");
+        // Only the Mac has a sign-in window, and so a rule for one.
+        #[cfg(target_os = "macos")]
+        {
+            let rule = &daemon.calls::<methods::TailscaleWebviewProxy>()[0];
+            assert_eq!(rule["routing"], "auto", "not the one the check used");
+        }
     }
 
     fn ids(v: &[&str]) -> Vec<String> {

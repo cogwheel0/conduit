@@ -614,6 +614,14 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tailscaleRouting": "auto",
     "headers": [],
     "clearMutualTls": false
+  },
+  "filledWith": {
+    "url": "http://chat.example.com",
+    "label": "",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "headers": [],
+    "clearMutualTls": false
   }
 }''',
 
@@ -621,7 +629,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "outcome": "answered",
   "checkId": "5d4c3b2a-1908-4f7e-a6d5-c4b3a2918070",
-  "url": "http://chat.home.example.net:8080"
+  "url": "http://chat.home.example.net:8080",
+  "tailscaleRouting": "never"
 }''',
 
   'serverAddressCheckUnusable': r'''
@@ -1429,6 +1438,24 @@ const Map<String, String> protocolGoldens = <String, String>{
   "name": "Tide chart sketch",
   "image": false,
   "libraryKind": "canvas"
+}''',
+
+  'chatFileTerminal': r'''
+{
+  "name": "tides.pdf",
+  "image": false,
+  "contentType": "application/pdf",
+  "terminal": {
+    "serverId": "box",
+    "path": "/home/demo/tides.pdf",
+    "page": 2
+  }
+}''',
+
+  'chatFileTerminalRef': r'''
+{
+  "serverId": "box",
+  "path": "/home/demo/tides.html"
 }''',
 
   'chatUsage': r'''
@@ -3673,7 +3700,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'terminalAttach': r'''
 {
   "serverId": "t1",
-  "scopeId": "c1"
+  "scopeId": "c1",
+  "modelId": "m1"
 }''',
 
   'terminalAttached': r'''
@@ -12119,6 +12147,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "modelName": "Kestrel 8B",
   "transcript": "When does the tide turn",
   "reply": "",
+  "answeredByVoice": false,
   "level": 0.5,
   "muted": false,
   "canPause": true,
@@ -12128,12 +12157,31 @@ const Map<String, String> protocolGoldens = <String, String>{
   "standardReason": "standardChosen"
 }''',
 
+  'callStateAnsweredByVoice': r'''
+{
+  "phase": "listening",
+  "call": 4,
+  "mode": "realtime",
+  "chatId": "chat-harbour",
+  "modelId": "fake-model",
+  "modelName": "Kestrel 8B",
+  "transcript": "Is the harbour note there",
+  "reply": "Yes, it is.",
+  "answeredByVoice": true,
+  "level": 0.0,
+  "muted": false,
+  "canPause": true,
+  "canResume": false,
+  "noticeCount": 0
+}''',
+
   'callStateError': r'''
 {
   "phase": "error",
   "call": 3,
   "transcript": "",
   "reply": "",
+  "answeredByVoice": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12150,6 +12198,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "call": 0,
   "transcript": "",
   "reply": "",
+  "answeredByVoice": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12165,6 +12214,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "call": 0,
   "transcript": "",
   "reply": "",
+  "answeredByVoice": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,

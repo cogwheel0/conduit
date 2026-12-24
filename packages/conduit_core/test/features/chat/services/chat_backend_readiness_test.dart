@@ -81,6 +81,16 @@ final class _Client extends Notifier<ApiService> {
   void readdress() => state = _api();
 }
 
+/// Whether the account's server keeps no chat, which it says late.
+final _enforcedProvider = NotifierProvider<_Enforced, bool>(_Enforced.new);
+
+final class _Enforced extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void enforce() => state = true;
+}
+
 final class _Isolation extends OpenWebUiAccountStorageIsolation {
   @override
   void build() {}
@@ -649,6 +659,9 @@ void main() {
           activeServerProvider.overrideWith((ref) async => _api().serverConfig),
           socketServiceProvider.overrideWithValue(null),
           selectedModelProvider.overrideWith(() => _Selected(model)),
+          temporaryChatEnforcedProvider.overrideWith(
+            (ref) => ref.watch(_enforcedProvider),
+          ),
           syncEngineProvider.overrideWith(_NoDrainSync.new),
         ],
       );
@@ -692,10 +705,6 @@ void main() {
         (c) => c
             .read(selectedModelProvider.notifier)
             .set(const Model(id: 'other-model', name: 'Other model')),
-      ),
-      (
-        'Temporary is switched',
-        (c) => c.read(temporaryChatEnabledProvider.notifier).set(true),
       ),
       (
         'a folder is opened',
@@ -762,21 +771,56 @@ void main() {
       });
     }
 
-    test(
-      'asked for as a temporary one is not kept once Temporary is off',
-      () async {
+    for (final temporary in [true, false]) {
+      test('is ${temporary ? 'not kept' : 'kept'} as it was asked for, however '
+          'Temporary is switched meanwhile', () async {
         final container = await signingIn();
-        container.read(temporaryChatEnabledProvider.notifier).set(true);
-        final refused = check(durableSend(container, 'Any herons?', null))
-            .throws<ChatSendNotSent>();
+        final toggle = container.read(temporaryChatEnabledProvider.notifier);
+        toggle.set(temporary);
+        final sent = durableSend(container, 'Any herons?', null);
         await pumpEventQueue();
-        container.read(temporaryChatEnabledProvider.notifier).set(false);
+        toggle.set(!temporary);
         opens(container);
-        await refused;
-        check(await store.select(store.chats).get()).isEmpty();
-        check(await store.select(store.outboxOps).get()).isEmpty();
-      },
-    );
+        await sent;
+        check(await store.select(store.chats).get())
+            .length
+            .equals(temporary ? 0 : 1);
+      });
+    }
+
+    test('is not kept once the server is found to keep no chat', () async {
+      final container = await signingIn();
+      final sent = durableSend(
+        container,
+        'Any herons?',
+        null,
+        onAdmissionCommitted: (_) {},
+      );
+      await pumpEventQueue();
+      container.read(_enforcedProvider.notifier).enforce();
+      opens(container);
+      await sent;
+      check(await store.select(store.chats).get()).isEmpty();
+      check(await store.select(store.outboxOps).get()).isEmpty();
+    });
+
+    test('asked for as a temporary one needs no store, though Temporary is off '
+        'by then', () async {
+      final container = await signingIn();
+      await container.read(activeServerProvider.future);
+      container
+          .read(openWebUiCertifiedDatabaseServerProvider.notifier)
+          .set('server');
+      final toggle = container.read(temporaryChatEnabledProvider.notifier);
+      toggle.set(true);
+      final asked = captureChatSendOwner(container);
+      toggle.set(false);
+      // The store is never opened.
+      await durableSend(container, 'Any herons?', null, askedBy: asked);
+      check(container.read(chatMessagesProvider)).length.equals(2);
+      check(isUnstoredChat(container.read(activeConversationProvider)))
+          .isTrue();
+    });
 
     for (final during in [false, true]) {
       test('is refused when opening it throws'
@@ -829,6 +873,7 @@ void main() {
         bool app = false,
         bool? temporary,
         bool certified = false,
+        Conversation? open,
       }) async {
         final container = await signingIn(
           model: model,
@@ -845,6 +890,7 @@ void main() {
         final wait = accountStoreForTurn(
           container,
           model,
+          conversation: open,
           temporary: temporary,
         );
         opens(container);
@@ -867,6 +913,22 @@ void main() {
       check(await asked(chat, app: true, temporary: false, certified: true))
           .isTrue();
       check(await asked(device, temporary: true)).isFalse();
+      // An open chat goes by the store it is kept in: one its server has not
+      // made yet has a temporary chat's id.
+      final unsent = Conversation(
+        id: 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10',
+        title: 'Tides',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      );
+      check(await asked(chat, open: unsent, certified: true)).isFalse();
+      check(
+        await asked(
+          chat,
+          open: withChatStorageProvenance(unsent, ChatStorageKind.openWebUi),
+          certified: true,
+        ),
+      ).isTrue();
     });
   });
 
