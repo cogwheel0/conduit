@@ -26,8 +26,8 @@ use conduit_protocol::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, AsyncWindowContext, ClickEvent, Context, Entity, Role, SharedString,
-    Subscription, WeakEntity, Window, div, px,
+    AnyElement, AnyWindowHandle, App, AsyncWindowContext, ClickEvent, Context, Entity, Role,
+    SharedString, Subscription, WeakEntity, Window, div, px,
 };
 
 use crate::l10n::{ActiveL10n as _, L10n};
@@ -95,6 +95,11 @@ pub struct SignInView {
     touched: bool,
     /// The account the fields are for ([`sign_in_scope`]).
     scope: (Option<String>, bool),
+    /// Counts the sign-ins left behind by a switch: one begun under another
+    /// number has no say here any more.
+    attempt: u64,
+    /// The browser window of the sign-in under way.
+    page: Option<AnyWindowHandle>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -145,6 +150,7 @@ impl SignInView {
                     let scope = sign_in_scope(accounts.read(cx));
                     if scope != this.scope {
                         this.scope = scope;
+                        this.leave_attempt(cx);
                         this.clear(window, cx);
                     }
                 },
@@ -164,6 +170,8 @@ impl SignInView {
             error: None,
             note: None,
             touched: false,
+            attempt: 0,
+            page: None,
             _subscriptions: subscriptions,
         }
     }
@@ -283,14 +291,14 @@ impl SignInView {
         };
         self.busy = true;
         self.touched = true;
-        let scope = self.scope.clone();
+        let attempt = self.attempt;
         cx.notify();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    if s.drop_if_moved_on(&scope, cx) {
+                    if s.attempt != attempt {
                         return;
                     }
                     s.finish(result, window, cx)
@@ -300,16 +308,23 @@ impl SignInView {
         .detach();
     }
 
-    /// A sign-in answered after the form moved on to another account:
-    /// nothing of it is shown or adopted here (true).
-    fn drop_if_moved_on(&mut self, scope: &(Option<String>, bool), cx: &mut Context<Self>) -> bool {
-        if &self.scope == scope {
-            return false;
-        }
+    /// Ends the sign-in under way as the form moves on to another account.
+    /// Closing its browser window cancels it.
+    fn leave_attempt(&mut self, cx: &mut Context<Self>) {
+        self.attempt += 1;
         self.busy = false;
         self.sso = false;
-        cx.notify();
-        true
+        if let Some(page) = self.page.take() {
+            let _ = page.update(cx, |_, window, _| window.remove_window());
+        }
+    }
+
+    /// Keeps the browser window `open` opens, for [`Self::leave_attempt`].
+    fn open_page<T>(&mut self, cx: &mut Context<Self>, open: impl FnOnce(&mut App) -> T) -> T {
+        let before = cx.windows();
+        let opened = open(cx);
+        self.page = cx.windows().into_iter().find(|w| !before.contains(w));
+        opened
     }
 
     fn finish(
@@ -385,19 +400,17 @@ impl SignInView {
         self.sso = true;
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
-        let scope = self.scope.clone();
+        let attempt = self.attempt;
         // For the account this form is for: refused once another is in use.
         let begin = rpc.call::<methods::AuthBeginWebSignIn>(&WebSignInStart {
-            account: scope.0.clone(),
+            account: self.scope.0.clone(),
             ..Default::default()
         });
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let path = sso_path(begin.await);
-                let moved_on = this
-                    .update(cx, |s, cx| s.drop_if_moved_on(&scope, cx))
-                    .unwrap_or(true);
+                let moved_on = this.update(cx, |s, _| s.attempt != attempt).unwrap_or(true);
                 if moved_on {
                     // Nobody will show its page: the request ends now.
                     if let SsoPath::ServerPage(started) = path {
@@ -438,14 +451,15 @@ impl SignInView {
     ) {
         let l10n = cx.l10n().clone();
         let rpc = self.stores.connection.read(cx).rpc();
-        let scope = self.scope.clone();
-        let outcome = run_web_sign_in(started, url, l10n.desktop_sso_window_title(&name), rpc, cx);
+        let attempt = self.attempt;
+        let title = l10n.desktop_sso_window_title(&name);
+        let outcome = self.open_page(cx, |cx| run_web_sign_in(started, url, title, rpc, cx));
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let outcome = outcome.await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    if s.drop_if_moved_on(&scope, cx) {
+                    if s.attempt != attempt {
                         return;
                     }
                     match outcome {
@@ -489,8 +503,10 @@ impl SignInView {
     ) {
         let l10n = cx.l10n().clone();
         let rpc = self.stores.connection.read(cx).rpc();
-        let scope = self.scope.clone();
-        let outcome = run_sso(&url, l10n.desktop_sso_window_title(&name), cx);
+        let attempt = self.attempt;
+        let account = self.scope.0.clone();
+        let title = l10n.desktop_sso_window_title(&name);
+        let outcome = self.open_page(cx, |cx| run_sso(&url, title, cx));
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -506,10 +522,13 @@ impl SignInView {
                         token,
                         // The account this form is for: the daemon refuses
                         // the capture once another one is in charge.
-                        account: scope.0.clone(),
+                        account,
                     },
                     other => {
                         let _ = this.update(cx, |s, cx| {
+                            if s.attempt != attempt {
+                                return;
+                            }
                             s.busy = false;
                             s.sso = false;
                             match other {
@@ -528,15 +547,13 @@ impl SignInView {
                 };
                 // The browser flow can take minutes: what it captured is never
                 // sent once the form has moved on to another account.
-                let moved_on = this
-                    .update(cx, |s, cx| s.drop_if_moved_on(&scope, cx))
-                    .unwrap_or(true);
+                let moved_on = this.update(cx, |s, _| s.attempt != attempt).unwrap_or(true);
                 if moved_on {
                     return;
                 }
                 let result = rpc.call::<methods::AuthCompleteExternal>(&completion).await;
                 let _ = this.update_in(cx, |s, window, cx| {
-                    if s.drop_if_moved_on(&scope, cx) {
+                    if s.attempt != attempt {
                         return;
                     }
                     if let Ok(snapshot) = &result
@@ -991,6 +1008,68 @@ mod scope_tests {
             stores.session.read_with(vcx, |s, _| s.auth.is_none()),
             "A's answer was adopted for B"
         );
+    }
+
+    /// A switch ends the sign-in it leaves: the next account can sign in at
+    /// once, and nothing the last one still hears touches its form, not even
+    /// back at the account it was for.
+    #[gpui_kit::test]
+    fn a_switch_ends_the_sign_in_it_leaves(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let refused = || RpcError::new(ErrorCode::from("auth.webSignInRefused"));
+        daemon.on::<methods::AuthBeginWebSignIn>(move |_| Err(refused()));
+        daemon.on::<methods::AuthLoginWithApiKey>(move |_| Err(refused()));
+        let browser = daemon.hold::<methods::AuthBeginWebSignIn>();
+        let token = daemon.hold::<methods::AuthLoginWithApiKey>();
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let two = |active_a: bool| {
+            list(vec![
+                account("a", "Avery", active_a, false),
+                account("b", "Blake", !active_a, false),
+            ])
+        };
+        stores.accounts.update(cx, |a, cx| a.adopt(two(true), cx));
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| SignInView::new(s, window, cx));
+        let to = |active_a: bool, vcx: &mut gpui_kit::VisualTestContext| {
+            stores
+                .accounts
+                .update(vcx, |a, cx| a.adopt(two(active_a), cx));
+            vcx.run_until_parked();
+        };
+        view.update_in(vcx, |v, window, cx| v.start_sso(window, cx));
+        vcx.run_until_parked();
+        // A page open for it closes with the switch.
+        let page = vcx.update(|_, cx| {
+            let opened = cx.open_window(Default::default(), |_, cx| cx.new(|_| gpui_kit::Empty));
+            AnyWindowHandle::from(opened.unwrap())
+        });
+        view.update(vcx, |v, _| v.page = Some(page));
+        to(false, vcx);
+        view.read_with(vcx, |v, _| assert!(!v.busy && !v.sso));
+        assert!(!vcx.update(|_, cx| cx.windows().contains(&page)));
+
+        // The next account's own sign-in is under way as the last one ends.
+        view.update_in(vcx, |v, window, cx| {
+            v.set_method(Method::Token, cx);
+            v.token
+                .update(cx, |i, cx| i.set_value("synthetic-token", window, cx));
+            v.submit(window, cx);
+        });
+        browser.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| assert!(v.busy && v.error.is_none()));
+
+        // And back: B's answer says nothing at A.
+        to(true, vcx);
+        token.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| assert!(!v.busy && v.error.is_none()));
     }
 
     /// A sign-in refused because its server is set to Always use Tailscale
