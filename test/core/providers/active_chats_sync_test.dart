@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind, annotateConversationStorage;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -42,12 +44,15 @@ class _CapturedRegistration {
 /// registers and lets the test deliver events to it. `onReconnect` is a
 /// broadcast controller the test can pump.
 class _MockSocketService implements SocketService {
+  _MockSocketService({String accountId = 'test'})
+    : serverConfig = ServerConfig(
+        id: accountId,
+        name: 'Test',
+        url: 'http://localhost:0',
+      );
+
   @override
-  final ServerConfig serverConfig = const ServerConfig(
-    id: 'test',
-    name: 'Test',
-    url: 'http://localhost:0',
-  );
+  final ServerConfig serverConfig;
 
   final List<_CapturedRegistration> registrations = <_CapturedRegistration>[];
   final _reconnectController = StreamController<void>.broadcast();
@@ -107,12 +112,13 @@ class _FakeApiService extends ApiService {
   Completer<void>? hold;
   Object? nextError;
   int checkActiveChatsCalls = 0;
-  List<String>? lastCheckedIds;
+  final checkedIds = <List<String>>[];
+  List<String>? get lastCheckedIds => checkedIds.lastOrNull;
 
   @override
   Future<ChatActivity> checkChatActivity(List<String> chatIds) async {
     checkActiveChatsCalls += 1;
-    lastCheckedIds = chatIds;
+    checkedIds.add(chatIds);
     final answer = (active: nextActive, pendingApproval: nextPendingApproval);
     await hold?.future;
     final error = nextError;
@@ -128,6 +134,11 @@ final _socket = NotifierProvider<_Held<_MockSocketService>, _MockSocketService?>
   _Held.new,
 );
 
+class _OpenAccess extends OpenWebUiDatabaseAccessNotifier {
+  @override
+  OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
+}
+
 class _Held<T> extends Notifier<T?> {
   @override
   T? build() => null;
@@ -139,6 +150,9 @@ class _Held<T> extends Notifier<T?> {
 class _FakeConversations extends Conversations {
   _FakeConversations(this._items);
   final List<Conversation> _items;
+
+  @override
+  String? get openWebUiAccountId => 'test';
 
   @override
   Future<List<Conversation>> build() async => _items;
@@ -672,10 +686,110 @@ void main() {
       check(container.read(activeChatIdsProvider)).deepEquals({'c1'});
 
       final someoneElse = _FakeApiService(accountId: 'other');
+      final theirSocket = _MockSocketService(accountId: 'other');
+      addTearDown(theirSocket.disposeController);
       container.read(_api.notifier).set(someoneElse);
+      container.read(_socket.notifier).set(theirSocket);
       await pumpEventQueue();
+      check(theirSocket.registrations).isNotEmpty();
       check(someoneElse.checkActiveChatsCalls).equals(0);
       check(container.read(activeChatIdsProvider)).isEmpty();
+    });
+
+    test('the server is not asked about Direct and LibreChat chats', () async {
+      final socket = _MockSocketService();
+      addTearDown(socket.disposeController);
+      final api = _FakeApiService();
+      final container = _makeContainer(
+        socket: socket,
+        api: api,
+        conversations: [
+          annotateConversationStorage(
+            _conv('direct'),
+            ChatStorageKind.directLocal,
+          ),
+          annotateConversationStorage(_conv('libre'), ChatStorageKind.libreChat),
+          annotateConversationStorage(_conv('c1'), ChatStorageKind.openWebUi),
+        ],
+      );
+
+      container.listen(activeChatsSyncProvider, (_, _) {});
+      await container.read(conversationsProvider.future);
+      await pumpEventQueue();
+
+      check(api.lastCheckedIds).isNotNull().deepEquals(['c1']);
+    });
+
+    test('after an account switch the list still showing the last account is '
+        'not asked about, and the new one is', () async {
+      Future<AppDatabase> databaseWith(String chatId) async {
+        final db = AppDatabase(NativeDatabase.memory());
+        addTearDown(db.close);
+        await db.chatsDao.upsertEnvelopeStub(
+          id: chatId,
+          title: chatId,
+          createdAt: 1,
+          updatedAt: 1,
+        );
+        return db;
+      }
+
+      final databases = {
+        'a': await databaseWith('a1'),
+        'b': await databaseWith('b1'),
+      };
+      final container = ProviderContainer(
+        overrides: [
+          socketServiceProvider.overrideWith((ref) => ref.watch(_socket)),
+          apiServiceProvider.overrideWith((ref) => ref.watch(_api)),
+          activeServerProvider.overrideWith(
+            (ref) => ref.watch(_api)?.serverConfig,
+          ),
+          appDatabaseProvider.overrideWith(
+            (ref) => databases[ref.watch(activeServerProvider).value?.id],
+          ),
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenAccess.new),
+          reviewerModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      _FakeApiService client(String accountId) {
+        final api = _FakeApiService(accountId: accountId);
+        container.read(_api.notifier).set(api);
+        return api;
+      }
+      void connect(String accountId) {
+        final socket = _MockSocketService(accountId: accountId);
+        addTearDown(socket.disposeController);
+        container.read(_socket.notifier).set(socket);
+      }
+
+      final a = client('a');
+      connect('a');
+      container.listen(activeChatsSyncProvider, (_, _) {});
+      await pumpEventQueue(times: 100);
+      check(a.lastCheckedIds).isNotNull().deepEquals(['a1']);
+
+      final b = client('b');
+      // As the reset for the new account does.
+      container.invalidate(conversationsProvider);
+      final list = container.read(conversationsProvider.notifier);
+      while (list.openWebUiAccountId != 'b') {
+        await Future<void>.value();
+      }
+      // The new account's list is on its way, and the rows are the last one's.
+      check(
+        container.read(conversationsProvider).asData?.value.map((c) => c.id),
+      ).isNotNull().deepEquals(['a1']);
+      connect('b');
+      // Heard of now, the client first, before the list is there.
+      container
+        ..read(apiServiceProvider)
+        ..read(socketServiceProvider);
+      check(container.read(conversationsProvider).isLoading).isTrue();
+      await pumpEventQueue(times: 100);
+
+      check(b.checkedIds.expand((ids) => ids).toSet()).deepEquals({'b1'});
     });
 
     test('transient reconciliation failure preserves active state', () async {

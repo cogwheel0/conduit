@@ -32,9 +32,17 @@ class Conversations extends _$Conversations {
   bool isLoadingMoreArchivedChats() => _isLoadingMoreArchivedChats;
   bool archivedChatsVisible() => _archivedChatLimit > 0;
 
+  String? _openWebUiAccountId;
+
+  /// The Open WebUI account whose chats are listed; null for none. While the
+  /// list loads again it still shows the rows from before, which can be
+  /// another account's: they are this one's only once it no longer does.
+  String? get openWebUiAccountId => _openWebUiAccountId;
+
   @override
   Future<List<Conversation>> build() async {
     ref.watch(_conversationListPageTickProvider);
+    _openWebUiAccountId = null;
     final generation = ++_databaseWatchGeneration;
     final previousSubscription = _databaseSubscription;
     final previousArchivedCountSubscription = _archivedCountSubscription;
@@ -101,6 +109,7 @@ class Conversations extends _$Conversations {
         accessPhase == OpenWebUiDatabaseAccessPhase.open &&
         ((certifiedServerId != null && certifiedServerId == activeServerId) ||
             unmanagedOpenWebUiDatabase);
+    _openWebUiAccountId = includeOpenWebUi ? activeServerId : null;
 
     // Rebuild the repository when the active Open WebUI database changes. The
     // direct-local database is independent and remains available while signed
