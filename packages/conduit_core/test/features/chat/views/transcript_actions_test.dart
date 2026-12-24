@@ -21,7 +21,6 @@ void main() {
         final actions = assistantFooterActions((
           responseCompleted: f['responseCompleted'] as bool,
           uiStreaming: f['uiStreaming'] as bool,
-          rowStreaming: f['rowStreaming'] as bool,
           chatStreaming: f['chatStreaming'] as bool,
           readOnly: f['readOnly'] as bool,
           voiceReply: f['voiceReply'] as bool,

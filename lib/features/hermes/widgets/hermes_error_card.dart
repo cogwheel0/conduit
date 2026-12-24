@@ -7,7 +7,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show startNewChat, startNewHermesChat;
+    show isChatAnswerOwedProvider, startNewChat, startNewHermesChat;
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
     show HermesDesktopAuthKind;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
@@ -229,6 +229,8 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
           ),
         )
         .firstOrNull;
+    final waits =
+        (action?.runsTurnAgain ?? false) && ref.watch(isChatAnswerOwedProvider);
     final reset = surface.upcomingResetAt(now);
     final accent = blocking ? theme.error : theme.textSecondary;
     final body = surface.message ?? widget.errorText;
@@ -316,7 +318,7 @@ class _HermesErrorCardState extends ConsumerState<HermesErrorCard> {
               isSecondary: true,
               isCompact: true,
               isLoading: _busy,
-              onPressed: () => unawaited(_perform(action)),
+              onPressed: waits ? null : () => unawaited(_perform(action)),
             ),
           ],
         ],

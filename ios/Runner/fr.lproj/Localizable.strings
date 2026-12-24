@@ -93,6 +93,7 @@
 "carplay.pausedShort" = "En pause";
 "carplay.openOnPhone" = "Ouvrez Conduit sur l’iPhone";
 "carplay.unavailable" = "Conduit indisponible";
+"carplay.callNotAllowed" = "Votre compte ne peut pas passer d'appels vocaux sur ce serveur.";
 "carplay.start" = "Démarrer";
 "carplay.pause" = "Pause";
 "carplay.resume" = "Reprendre";

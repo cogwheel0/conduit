@@ -630,6 +630,7 @@ void main() {
       final config = BackendConfig.fromJson({
         'enable_websocket': true,
         'enable_web_search': true,
+        'enable_image_generation': false,
         'enable_direct_connections': false,
         'enable_audio_input': true,
         'enable_audio_output': false,
@@ -651,6 +652,7 @@ void main() {
       check(config.enableWebsocket).equals(true);
       check(config.enableWebSearch).equals(true);
       check(config.enableDirectConnections).equals(false);
+      check(config.enableImageGeneration).equals(false);
       check(config.enableAudioInput).equals(true);
       check(config.enableAudioOutput).equals(false);
       check(config.sttProvider).equals('whisper');
@@ -672,6 +674,7 @@ void main() {
         enableWebsocket: true,
         enableWebSearch: true,
         enableDirectConnections: false,
+        enableImageGeneration: false,
         sttProvider: 'whisper',
         ttsVoices: const [BackendTtsVoice(id: 'alloy', name: 'Alloy')],
       );
@@ -679,6 +682,7 @@ void main() {
 
       check(json['enable_websocket']).equals(true);
       check(json['enable_web_search']).equals(true);
+      check(json['enable_image_generation']).equals(false);
       check(json['enable_direct_connections']).equals(false);
       check(json['stt_provider']).equals('whisper');
       check(json.containsKey('tts_split_on')).isTrue();
@@ -710,6 +714,7 @@ void main() {
         'features': {
           'enable_websocket': false,
           'enable_web_search': true,
+          'enable_image_generation': false,
           'enable_direct_connections': true,
           'enable_audio_input': true,
           'tts_split_on': 'none',
@@ -719,6 +724,7 @@ void main() {
       check(config.enableWebSearch).equals(true);
       check(config.enableDirectConnections).equals(true);
       check(config.enableAudioInput).equals(true);
+      check(config.enableImageGeneration).equals(false);
       check(config.ttsSplitOn).equals('none');
     });
 
