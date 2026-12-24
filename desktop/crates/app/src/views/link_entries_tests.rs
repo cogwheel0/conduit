@@ -12,15 +12,19 @@ use conduit_protocol::{
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, Entity, Modifiers, TestAppContext, Window, div, point, px,
+    AnyElement, App, Context, Entity, Modifiers, TestAppContext, WeakEntity, Window, div, point, px,
 };
 use serde_json::json;
 
 use super::channels::apps;
+use super::channels::timeline::{ChannelTimeline, Source};
 use super::chat::rows::{AssistantRow, RowFlags, RowHost, RowSink};
 use super::chat::server_rows::{self, ServerRowsState};
 use super::sheet::bench::bench;
+use crate::stores::channel::ChannelStore;
+use crate::stores::channel::tests::{details, message, page};
 use crate::stores::chat::{ChatStore, CompareColumn, Role, RowItem};
+use crate::stores::rpc::fake::FakeDaemon;
 
 const LABEL: &str = "Plot B4 is ready to be sown";
 const CHANNEL: &str = "/channels/c1?thread=m7";
@@ -83,6 +87,43 @@ fn item(url: &str, open_web_ui_links: bool) -> RowItem {
         open_web_ui_links,
         ..Default::default()
     }
+}
+
+/// The channel's own timeline, or a thread's: the link is in the newest
+/// message there and nowhere else.
+fn channel(thread: bool) -> Make {
+    Box::new(move |url, _, cx| {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChannelsOpen>(details("c1"));
+        let linked = format!("[{LABEL}]({url})");
+        daemon.on::<methods::ChannelsMessages>(move |asked| {
+            let channel = asked["parentId"].is_null();
+            let id = if channel { "m1" } else { "r1" };
+            let words = if channel == thread {
+                "Seedlings are up"
+            } else {
+                &linked
+            };
+            Ok(json!(page(
+                vec![message(id, 1_790_000_000_000, words)],
+                false
+            )))
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        let source = if thread {
+            store.update(cx, |s, cx| s.open_thread(Some("m0".into()), cx));
+            Source::Thread("m0".into())
+        } else {
+            Source::Channel
+        };
+        let timeline =
+            cx.new(|cx| ChannelTimeline::new(store, WeakEntity::new_invalid(), source, cx));
+        Rc::new(move |_, _| {
+            let list = div().w(px(800.)).h(px(380.)).flex().flex_col();
+            list.child(timeline.clone()).into_any_element()
+        })
+    })
 }
 
 /// The entries, and whether each one's words are Open WebUI's.
@@ -177,16 +218,8 @@ fn entries() -> Vec<(&'static str, bool, Make)> {
                 answer(item, RowFlags::default(), store, cx)
             }),
         ),
-        (
-            "a channel's words",
-            true,
-            Box::new(|url, _, cx| {
-                let state = text(&format!("[{LABEL}]({url})"), cx);
-                Rc::new(move |_, _| {
-                    super::chat::markdown::server_text(&state, "m1".into()).into_any_element()
-                })
-            }),
-        ),
+        ("a channel's message", true, channel(false)),
+        ("a reply in a channel's thread", true, channel(true)),
         (
             "a report the server wrote",
             true,
