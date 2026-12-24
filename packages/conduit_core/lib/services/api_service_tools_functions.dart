@@ -49,6 +49,20 @@ mixin _ToolsFunctionsApi on _ApiServiceBase {
     options: _toolSignInOptions(authSnapshot, cookie: cookie),
   );
 
+  /// Ends the user's own sign-in to a tool, on the server. One the server
+  /// holds no more (404) is as good as ended.
+  Future<void> endToolSignIn(
+    String serverId, {
+    required ApiAuthSnapshot authSnapshot,
+  }) => _dio.delete<dynamic>(
+    '/api/v1/auths/oauth/sessions/${Uri.encodeComponent('mcp:$serverId')}',
+    options: Options(
+      validateStatus: (status) =>
+          status != null && (status < 300 || status == 404),
+      extra: {ApiAuthInterceptor.authSnapshotExtraKey: authSnapshot},
+    ),
+  );
+
   Options _toolSignInOptions(ApiAuthSnapshot snapshot, {String? cookie}) =>
       Options(
         followRedirects: false,

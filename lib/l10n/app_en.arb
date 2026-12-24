@@ -13399,5 +13399,30 @@
         "type": "String"
       }
     }
+  },
+  "toolSignInsTitle": "Tool Sign-Ins",
+  "@toolSignInsTitle": {
+    "description": "Settings row under Chats, and the title of its page: the tools (MCP servers of an Open WebUI server) the user signed in to themselves, each with Sign Out."
+  },
+  "toolSignInsDescription": "Tools on this server you signed in to yourself",
+  "@toolSignInsDescription": {
+    "description": "Under the Tool Sign-Ins row in Settings."
+  },
+  "toolSignInsNone": "You aren't signed in to any tool.",
+  "@toolSignInsNone": {
+    "description": "On the Tool Sign-Ins page when no tool is left the user is signed in to."
+  },
+  "toolSignOutConfirm": "Sign out of {tool}? To use it again, you'll have to sign in.",
+  "@toolSignOutConfirm": {
+    "description": "Asked before signing out of one tool on the Tool Sign-Ins page; the button that goes ahead says Sign Out.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
+  },
+  "toolSignOutFailed": "Couldn't sign out. Try again.",
+  "@toolSignOutFailed": {
+    "description": "On the Tool Sign-Ins page under a tool whose Sign Out did not work."
   }
 }

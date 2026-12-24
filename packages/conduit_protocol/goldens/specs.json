@@ -937,6 +937,11 @@
       "result": "CancelledResult"
     },
     {
+      "name": "composer.signOutTool",
+      "params": "ToolSignInStart",
+      "result": "OkResult"
+    },
+    {
       "name": "drafts.get",
       "params": "DraftRef",
       "result": "Draft"

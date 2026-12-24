@@ -8308,6 +8308,7 @@ mod tests {
                 description: None,
                 device: false,
                 needs_sign_in: false,
+                signed_in: false,
             }],
             ..Default::default()
         }));
@@ -8482,6 +8483,7 @@ mod tests {
             description: None,
             device: false,
             needs_sign_in: false,
+            signed_in: false,
         }
     }
 

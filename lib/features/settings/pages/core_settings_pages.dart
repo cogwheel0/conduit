@@ -229,6 +229,7 @@ class CoreSettingsPages extends SettingsPageModule {
     core.settingsChatsPageId,
     core.settingsMessageActionsPageId,
     core.settingsQuickPillsPageId,
+    core.settingsToolSignInsPageId,
     core.settingsDefaultModelPageId,
     core.settingsImageGenerationModelPageId,
     core.settingsPromptOverridesPageId,

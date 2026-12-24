@@ -181,6 +181,8 @@ void main() {
       WebSignInCallback(callbackUrl: '${started.callbackPrefix}?code=c'),
     );
     expect((done.id, done.needsSignIn), ('server:mcp:ferry', false));
+    await composer.signOutTool(const ToolSignInStart(toolId: 'x'));
+    expect(_ToolSignIns.signedOut, ['x']);
 
     for (final failure in ToolSignInFailure.values) {
       _ToolSignIns.failure = failure;
@@ -1001,6 +1003,10 @@ final class _ToolSignIns extends ToolSignIns {
   /// Whether a proxy's web page is the answer.
   static bool page = false;
   static ApiError? unread;
+  static final signedOut = <String>[];
+
+  @override
+  Future<void> signOut(String toolId) async => signedOut.add(toolId);
 
   @override
   String? build() => null;

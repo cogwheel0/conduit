@@ -1237,6 +1237,10 @@ class RpcSession {
       ConduitMethodSpecs.composerCancelToolSignIn,
       (r) async => _requireComposer().cancelToolSignIn(r),
     );
+    _on(
+      ConduitMethodSpecs.composerSignOutTool,
+      (r) => _requireComposer().signOutTool(r),
+    );
     // drafts.*, mentions.*, skills.*, context.*, files.*: what the composer
     // holds and draws on.
     _on(ConduitMethodSpecs.draftsGet, (r) => _requireDrafts().get(r));

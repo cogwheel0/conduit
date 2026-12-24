@@ -5707,5 +5707,10 @@
   "tailscaleAlwaysNoRoute": "Este servidor está configurado para usar siempre Tailscale, pero Tailscale no tiene ninguna ruta a su dirección.",
   "tailscaleAlwaysNote": "Conduit se conecta a este servidor solo a través de Tailscale. Mientras Tailscale no esté conectado, no se conecta en absoluto.",
   "toolSignInNotSetUp": "El inicio de sesión de esta herramienta no está bien configurado en el servidor. Consulta a un administrador.",
-  "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta."
+  "toolSignInMessageSentWithout": "{tool} requiere que inicies sesión, así que tu mensaje se envió sin esa herramienta.",
+  "toolSignInsTitle": "Sesiones de herramientas",
+  "toolSignInsDescription": "Herramientas de este servidor en las que iniciaste sesión",
+  "toolSignInsNone": "No has iniciado sesión en ninguna herramienta.",
+  "toolSignOutConfirm": "¿Cerrar sesión en {tool}? Para volver a usarla, tendrás que iniciar sesión.",
+  "toolSignOutFailed": "No se pudo cerrar la sesión. Inténtalo de nuevo."
 }
