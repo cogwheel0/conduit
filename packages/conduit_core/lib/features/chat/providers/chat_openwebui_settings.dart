@@ -246,6 +246,10 @@ final class OpenWebUiUserSettingsCache {
   /// The number of a read that begins now, for [remember].
   int begin() => ++_number;
 
+  /// Whether what is asked now is asked for a [read], which keeps the answer
+  /// itself: kept by another as well, it would pass for a later read's.
+  bool get reading => Zone.current[this] == true;
+
   bool _counts(Object ownerKey, int began) {
     final saves = _saves[ownerKey];
     return began > _cleared &&
@@ -397,8 +401,8 @@ final class OpenWebUiUserSettingsCache {
               _clock,
               ownerKey,
               begin(),
-              first,
-              again,
+              () => runZoned(first, zoneValues: {this: true}),
+              () => runZoned(again, zoneValues: {this: true}),
               counts: counts,
               onAnswer: (read) {
                 if (ownerKey != null && current()) {
@@ -541,6 +545,7 @@ void keepOpenWebUiUserSettings(ProviderContainer container, ApiService api) {
   final cache = container.read(openWebUiUserSettingsCacheProvider);
   api
     ..onUserSettingsRead = (sender) {
+      if (cache.reading) return null;
       final asked = owner(sender);
       if (asked == null) return null;
       final began = cache.begin();

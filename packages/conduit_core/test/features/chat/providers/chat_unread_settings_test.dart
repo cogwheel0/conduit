@@ -488,6 +488,8 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
+    // As the app does with every client it makes.
+    keepOpenWebUiUserSettings(container, api);
     await container.read(activeServerProvider.future);
     container.read(chatMessagesProvider.notifier).setMessages(messages);
     return container;
@@ -758,6 +760,20 @@ void main() {
         });
       });
 
+      test('takes the location along from its one read, answered later than '
+          'a copy would be waited for', () {
+        onFakeTime(() async {
+          final server = _Server([
+            () => Future.delayed(const Duration(seconds: 5), () => _sharing),
+          ]);
+          final container = await open(turn.messages, server);
+
+          await Future.any([server.asked.future, turn.run(container, const [])]);
+          check(jsonEncode(server.completions.single)).contains(_place);
+          check(server.settingsReads).equals(1);
+        });
+      });
+
       test('leaves the location out when its read hangs', () {
         onFakeTime(() async {
           final server = _Server([() => Completer<Object?>().future]);
@@ -938,7 +954,6 @@ void main() {
       final server = _Server([() => raw.future, _unreachable, _unreachable]);
       final container = await open(_finished, server);
       final api = container.read(apiServiceProvider)!;
-      keepOpenWebUiUserSettings(container, api);
 
       final saving = api.updateUserMemoryEnabled(true)..ignore();
       if (switched) container.read(_account.notifier).change('user-2');
@@ -1106,6 +1121,34 @@ void main() {
         });
       });
     }
+  }
+
+  for (final turn in _turns.take(3)) {
+    test('${turn.name} with a copy of the settings waits, and spends no try, '
+        'when the connection goes while they are read', () async {
+      late final ProviderContainer container;
+      Future<Object?> read() async {
+        container.read(_online.notifier).drop();
+        throw StateError('unreachable');
+      }
+
+      final server = _Server([read, read]);
+      container = await open(turn.messages, server);
+      container
+          .read(openWebUiUserSettingsCacheProvider)
+          .remember(
+            openWebUiSettingsOwnerKey(
+              container,
+              container.read(apiServiceProvider),
+            )!,
+            _sharing,
+          );
+
+      await check(
+        turn.run(container, const []),
+      ).throws<OutboxDeferralException>();
+      check(server.completions).isEmpty();
+    });
   }
 
   // It has no chat yet when the settings are asked for.

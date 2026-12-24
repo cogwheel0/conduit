@@ -258,6 +258,7 @@ final class _TurnUserSettings {
         (takesServer(settings) || _sharesLocation(settings));
     OpenWebUiTurnSettingsRead? answer;
     Object? failure;
+    var unread = false;
     try {
       var known = cache.copyFor(ownerKey);
       if (!takesOwn(known)) {
@@ -267,6 +268,7 @@ final class _TurnUserSettings {
       if (answer?.own != true && takesOwn(known)) {
         answer = null;
         final read = await ask(own: true, needed: takesServer(known));
+        unread = read?.own != true;
         // The copy left at the end may be the first to tell of a terminal.
         if (read != null && (read.own || !takesServer(read.settings))) {
           answer = read;
@@ -275,10 +277,16 @@ final class _TurnUserSettings {
     } catch (error) {
       failure = error;
     }
+    // A queued turn waits for a connection that went meanwhile: sent on the
+    // copy, it would spend a try on finding out.
+    final away = answer == null || stored && unread
+        ? _outOfReach(account, failure)
+        : null;
+    if (away != null) answer = null;
     if (answer == null) stillOwned?.call();
     final settings = _TurnUserSettings._(
       answer?.settings,
-      answer == null ? _outOfReach(account, failure) : null,
+      away,
       own: answer?.own ?? false,
       personalConnections: personalConnections,
     );
