@@ -192,6 +192,8 @@ String tailscaleAddressText(List<int> bytes, {bool keepFamily = false}) {
 
 String _asciiLabel(String label) {
   if (label.codeUnits.every((unit) => unit < 0x80)) return label;
+  // No DNS label is longer, and encoding takes time by the square of it.
+  if (label.runes.length > 63) return Uri.encodeComponent(label);
   return 'xn--${_punycode(label.runes.toList())}';
 }
 

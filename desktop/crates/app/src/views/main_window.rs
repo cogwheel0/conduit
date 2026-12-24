@@ -754,24 +754,29 @@ impl MainWindow {
         } else {
             self.release_side_pane(cx);
             // Under the page, in the layout: over nothing of it, its own
-            // message box included. Over a console's bottom edge instead:
-            // fewer rows would redraw a full-screen program. A card over the
-            // page takes them ([`Self::render`]).
-            let console = self.area_pane.read(cx).shows_console(cx);
+            // message box included. Over a console's bottom edge instead,
+            // above its ports: fewer rows would redraw a full-screen
+            // program. A card over the page takes them ([`Self::render`]).
+            let console = self.area_pane.read(cx).console_bottom(cx);
             let toasts = (!self.approvals.read(cx).has_request(cx))
-                .then(|| toast_dock(&self.stores.toasts, window, cx))
+                .then(|| toast_dock(&self.stores.toasts, 4., window, cx))
                 .flatten();
             div()
                 .size_full()
                 .flex()
                 .flex_col()
                 .relative()
-                .child(div().flex_1().min_h_0().child(self.area_pane.clone()))
+                .child(
+                    div()
+                        .debug_selector(|| "area-page".into())
+                        .flex_1()
+                        .min_h_0()
+                        .child(self.area_pane.clone()),
+                )
                 .children(toasts.map(|d| {
-                    d.flex_none()
-                        .px(px(16.))
-                        .pt(px(4.))
-                        .when(console, |d| d.absolute().bottom_0().left_0())
+                    d.flex_none().px(px(16.)).when_some(console, |d, bottom| {
+                        d.absolute().bottom(px(bottom)).left_0()
+                    })
                 }))
                 .into_any_element()
         };
@@ -1079,7 +1084,7 @@ impl Render for MainWindow {
                     .px(px(20.))
                     .children(
                         shows_main
-                            .then(|| toast_dock(&self.stores.toasts, window, cx))
+                            .then(|| toast_dock(&self.stores.toasts, 0., window, cx))
                             .flatten(),
                     )
                     .child(self.approvals.clone())
@@ -3953,6 +3958,9 @@ mod capabilities_tests;
 
 #[cfg(test)]
 mod area_toasts_tests;
+
+#[cfg(test)]
+mod terminal_attach_tests;
 
 #[cfg(test)]
 mod channel_front_tests;

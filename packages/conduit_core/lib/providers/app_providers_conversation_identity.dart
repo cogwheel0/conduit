@@ -266,6 +266,13 @@ ChatStorageKind? chatStorageKindOf(Conversation? conversation) {
   return chatStorageFromConversation(conversation);
 }
 
+/// Whether [conversation] is a temporary chat, kept nowhere. Its id alone does
+/// not say so: a stored chat has a `local:` id too until its server makes it
+/// ([isTemporaryChat]), and only the store it is kept in tells them apart.
+bool isUnstoredChat(Conversation? conversation) =>
+    isTemporaryChat(conversation?.id) &&
+    chatStorageKindOf(conversation) == null;
+
 bool isDirectLocalConversation(Conversation? conversation) =>
     chatStorageKindOf(conversation) == ChatStorageKind.directLocal;
 

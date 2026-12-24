@@ -47,9 +47,11 @@ void main() {
         'Monthly on the 22nd at 6:00 AM',
         'Monatlich am 22. um 06:00',
       ),
+      'every 120m': ('Every 2 hours', 'Alle 2 Stunden'),
+      'every 45m': ('Every 45 minutes', 'Alle 45 Minuten'),
       // Not read: shown as written.
       '5,35 * * * *': ('5,35 * * * *', '5,35 * * * *'),
-      'every  1h': ('every 1h', 'every 1h'),
+      'once  in 1h': ('once in 1h', 'once in 1h'),
     };
     for (final MapEntry(:key, value: (english, _)) in cases.entries) {
       check(because: key, hermesScheduleText(en, key)).equals(english);

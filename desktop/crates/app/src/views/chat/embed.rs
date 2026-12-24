@@ -127,6 +127,16 @@ replace(navigator.geolocation,'watchPosition',(_,e)=>{{e&&e({{code:1}});return 0
     )
 }
 
+/// Whether `new` shows another version of the answer than `old`: its embeds
+/// start closed, one with the same page too. Not an answer that gains a
+/// version, whose old one keeps its own while it leaves.
+pub(super) fn switched_version(
+    old: &crate::stores::chat::RowItem,
+    new: &crate::stores::chat::RowItem,
+) -> bool {
+    matches!((old.version, new.version), (Some((from, had)), Some((to, has))) if from != to && had == has)
+}
+
 pub struct EmbedView {
     id: String,
     embed: EmbedDto,

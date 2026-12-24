@@ -16,6 +16,7 @@ import '../../../shared/services/navigation_service.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../hermes/widgets/hermes_session_tile.dart';
 import '../../navigation/providers/conversation_selection_provider.dart';
+import '../../navigation/providers/sidebar_providers.dart';
 import '../../profile/widgets/account_actions.dart' as accounts;
 
 import 'package:conduit_core/features/notifications/services/notification_tap_router.dart';
@@ -162,10 +163,19 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         );
   }
 
+  Future<void> _showChat() async {
+    await NavigationService.navigateToChat();
+    if (_ref.mounted) _dismissSidebar();
+  }
+
+  /// A phone's sidebar is no route: left open, it would cover what opened.
+  void _dismissSidebar() =>
+      _ref.read(sidebarOverlayDismissRequestProvider.notifier).request();
+
   Future<void> _finishSelection(NotificationSelectionAction action) async {
     switch (action) {
       case NotificationSelectionAction.navigate:
-        await NavigationService.navigateToChat();
+        await _showChat();
       case NotificationSelectionAction.ignore:
         break;
       case NotificationSelectionAction.unavailable:
@@ -177,8 +187,10 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   }
 
   @override
-  void openChannel(String channelId, {String? threadId}) =>
-      NavigationService.navigateToChannel(channelId, threadId: threadId);
+  void openChannel(String channelId, {String? threadId}) {
+    NavigationService.navigateToChannel(channelId, threadId: threadId);
+    _dismissSidebar();
+  }
 
   @override
   Future<void> openHermesSession(
@@ -213,12 +225,17 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     // user, may have switched while the list loaded, and the session id
     // means nothing there.
     if (!context.mounted || !_hermesConnectionInUse(connectionId)) return;
-    await openHermesSessionReading(
+    final outcome = await openHermesSessionReading(
       context,
       _ref.read,
       HermesSessionSummary(id: sessionId, title: sessionTitle),
       invalidate: _ref.invalidate,
     );
+    // It closes the sidebar of the context it is given, and the root
+    // navigator's is above the sidebar.
+    if (outcome == HermesSessionOpenOutcome.opened && _ref.mounted) {
+      _dismissSidebar();
+    }
   }
 
   /// Whether [connectionId] is the Hermes connection in use, its service
@@ -266,7 +283,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     final active = _ref.read(activeConversationProvider);
     if (active?.id == conversationId) {
       // Still open, or a temporary chat that only lives while it is.
-      await NavigationService.navigateToChat();
+      await _showChat();
       return;
     }
     final now = DateTime.now();
