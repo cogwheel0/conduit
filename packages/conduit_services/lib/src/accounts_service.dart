@@ -62,6 +62,18 @@ final class AccountsService {
         }
         _announceSoon();
       }),
+      // What a server is called depends on the others saved: one renamed or
+      // moved can change the name of another.
+      _container.listen<String?>(
+        openWebUiAccountsProvider.select(
+          (accounts) => accounts.asData?.value
+              .map((entry) => '${entry.id}:${entry.serverName}')
+              .join('|'),
+        ),
+        (previous, next) {
+          if (previous != null && next != null) _announceSoon();
+        },
+      ),
       // A sign-in finishing, or a session ending, changes whether an account
       // has a session; finishing one also ends the addition it was for.
       _container.listen<bool>(
@@ -866,13 +878,14 @@ final class AccountsService {
       accounts.activeAccountId ?? '',
       '${accounts.addingAccount}',
       for (final account in accounts.accounts)
-        '${account.id}:${account.hasSession}:${account.user?.name ?? ''}',
+        '${account.id}:${account.hasSession}:${account.user?.name ?? ''}'
+            ':${account.connection.name}',
       accounts.primary.name,
       accounts.activeLibreChatAccountId ?? '',
       accounts.libreChatSession.name,
       for (final account in accounts.libreChatAccounts)
         '${account.id}:${account.hasSession}:${account.user?.name ?? ''}'
-            ':${account.tailscaleRouting}',
+            ':${account.tailscaleRouting}:${account.title}',
     ].join('|');
     if (signature == _lastAnnounced) return;
     _lastAnnounced = signature;

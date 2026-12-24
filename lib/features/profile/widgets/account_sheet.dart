@@ -553,11 +553,9 @@ class _CupertinoOpenWebUiForm extends StatelessWidget {
                     size: _tileSize,
                   ),
                   // A server with a name shows it over its address; one
-                  // known only by its address shows that over the kind of
-                  // server, rather than the host twice.
-                  title: serverIsKnownOnlyByAddress(server)
-                      ? _address(server)
-                      : serverDisplayName(server),
+                  // known only by its address shows the kind of server under
+                  // it, rather than the host twice.
+                  title: serverDisplayName(server, others: saved),
                   subtitle: serverIsKnownOnlyByAddress(server)
                       ? l10n.backendChooserOpenWebUITitle
                       : _address(server),

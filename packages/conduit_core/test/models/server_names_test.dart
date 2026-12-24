@@ -61,6 +61,19 @@ void main() {
       ['Home Lab', 'Home'],
     ),
     (
+      'a word it was named, though it reads like a host',
+      [_at('http://10.0.0.2:3000', name: 'lab')],
+      ['lab'],
+    ),
+    (
+      'the path too, where another has the same host',
+      [
+        _at('https://nas.example/chat-a/', name: 'nas.example'),
+        _at('https://nas.example/chat-b', name: 'nas.example'),
+      ],
+      ['nas.example:443/chat-a', 'nas.example:443/chat-b'],
+    ),
+    (
       'the port too, where another has the same host',
       [
         _at('http://10.0.0.2:3000', name: '10.0.0.2'),
@@ -114,9 +127,10 @@ void main() {
         _at('http://127.0.0.1', name: '127.0.0.1'),
         _at('https://chat.example.com'),
         _at('http://10.0.0.2', name: 'Home Lab'),
+        _at('http://10.0.0.2', name: 'lab'),
       ]))
         serverIsKnownOnlyByAddress(server),
-    ]).deepEquals([true, true, false]);
+    ]).deepEquals([true, true, false, false]);
   });
 
   for (final (what, servers, names) in <(String, List<_Server>, List<String>)>[
@@ -145,6 +159,23 @@ void main() {
         _at('http://10.0.0.2:3082', name: 'Lab'),
       ],
       ['10.0.0.2:3080', '10.0.0.2:3081', 'Lab'],
+    ),
+    (
+      'its host and port, where that host is the title of another',
+      [
+        _at('http://a.example', name: 'LibreChat'),
+        _at('http://b.example', name: 'LibreChat'),
+        _at('http://c.example', name: 'a.example'),
+      ],
+      ['a.example:80', 'b.example', 'a.example'],
+    ),
+    (
+      'its path too, where they share a port',
+      [
+        _at('https://nas.example/chat-a', name: 'LibreChat'),
+        _at('https://nas.example/chat-b', name: 'LibreChat'),
+      ],
+      ['nas.example:443/chat-a', 'nas.example:443/chat-b'],
     ),
   ]) {
     test('a LibreChat server is called $what', () {

@@ -338,9 +338,9 @@ void main() {
   });
 
   // HTTP fails in tests: the check reaches no server.
-  testWidgets('saved servers at one host are told apart by their ports', (
-    tester,
-  ) async {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+  testWidgets('saved servers at one host are told apart by their ports on '
+      '${platform.name}', (tester) async {
     final servers = [
       for (final port in [3000, 8080])
         OpenWebUiServer(
@@ -354,7 +354,7 @@ void main() {
     await pumpSheet(
       tester,
       const AddAccountRequest(),
-      platform: TargetPlatform.android,
+      platform: platform,
       accounts: [
         for (final server in servers)
           OpenWebUiAccountEntry(
@@ -367,9 +367,17 @@ void main() {
       ],
     );
     for (final port in [3000, 8080]) {
-      expect(find.text('Continue with 10.0.0.9:$port'), findsOne);
+      expect(
+        find.text(
+          platform == TargetPlatform.iOS
+              ? '10.0.0.9:$port'
+              : 'Continue with 10.0.0.9:$port',
+        ),
+        findsOne,
+      );
     }
   });
+  }
 
   testWidgets('a new server is checked in the sheet, which says there when '
       'it does not answer', (tester) async {
@@ -537,7 +545,7 @@ void main() {
       final row = tester.widget<AuthGroupedRow>(
         find.byKey(const Key('account-sheet-server-lab')),
       );
-      check(row.title).equals('10.0.0.9:8080');
+      check(row.title).equals('10.0.0.9');
       check(row.subtitle).equals('Open WebUI');
     });
 

@@ -2,8 +2,6 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
-import 'package:conduit_core/models/openwebui_registry.dart';
-import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 
@@ -41,27 +39,6 @@ String? accountSubtitle(OpenWebUiAccountEntry entry, AppLocalizations l10n) {
   final email = entry.summary.email?.trim();
   if (email == null || email.isEmpty) return null;
   return email == accountDisplayName(entry, l10n) ? null : email;
-}
-
-/// What to call the server a saved account's [config] reaches: what the
-/// account list calls the server [accounts] file that account under.
-///
-/// [config] keeps the name the server was saved under when an address is
-/// edited, since renaming it would rebuild the connection. Until the account
-/// is listed, the route [config] is on stands for all of the server's.
-String configServerDisplayName(
-  ServerConfig config,
-  List<OpenWebUiAccountEntry>? accounts,
-) {
-  final saved = accounts?.where((entry) => entry.id == config.id).firstOrNull;
-  if (saved != null) return saved.serverName;
-  return serverDisplayName(
-    OpenWebUiServer(
-      id: config.id,
-      name: config.name,
-      endpoints: [OpenWebUiEndpoint(id: config.id, url: config.url)],
-    ),
-  );
 }
 
 /// What kind of provider a Direct profile reaches.
