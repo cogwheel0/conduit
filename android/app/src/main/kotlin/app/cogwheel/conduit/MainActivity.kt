@@ -640,7 +640,7 @@ class MainActivity : FlutterFragmentActivity() {
 
         // Initialize background streaming handler
         backgroundStreamingHandler = BackgroundStreamingHandler(this)
-        backgroundStreamingHandler.setup(flutterEngine)
+        backgroundStreamingHandler.setup(flutterEngine.dartExecutor.binaryMessenger)
         nativeSttBridge = NativeSttBridge(this)
         nativeSttBridge.setup(flutterEngine)
         nativeTtsBridge = NativeTtsBridge(this)
