@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit/features/navigation/providers/conversation_selection_provider.dart';
+import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
@@ -17,6 +18,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sidebar_page_test_support.dart';
@@ -223,6 +225,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final sidebar = ProviderScope.containerOf(
+      tester.element(find.byType(ConduitContextMenu).first),
+    );
     final duplicating = menuOf(tester, server).actions
         .singleWhere(
           (action) => action.label == AppLocalizationsEn().libreChatDuplicateChat,
@@ -235,6 +240,8 @@ void main() {
     final opened = selection.opened.single;
     expect(opened.id, 'copy-1');
     expect(chatStorageKindOf(opened), ChatStorageKind.openWebUi);
+    // The menu is on a row of the sidebar, which would cover the copy.
+    expect(sidebar.read(sidebarOverlayDismissRequestProvider), 1);
   });
 
   testWidgets('Duplicate on the open chat while its answer is still arriving '

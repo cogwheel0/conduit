@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/openwebui_server_address.dart' as core;
 import 'package:conduit_core/auth/proxy_renewal.dart';
@@ -119,7 +120,7 @@ final class ServersService {
       replacesHeaders: draft.customHeaders != null,
       (existing) => existing.copyWith(
         name: name,
-        url: url,
+        url: draft.url == existing.url ? existing.url : url,
         allowSelfSignedCertificates: draft.allowSelfSignedCertificates,
         tailscaleRouting: ServerTailscaleRouting.fromStorage(
           draft.tailscaleRouting,
@@ -330,7 +331,7 @@ final class ServersService {
     }
     String? formatted;
     try {
-      formatted = core.formatServerAddressInput(form.url);
+      formatted = core.formatServerAddressInput(form.url, saved: saved?.url);
     } on Object {
       formatted = null; // The core's check names what is wrong with it.
     }
@@ -348,6 +349,7 @@ final class ServersService {
     if (formatted != null && !core.hasExplicitHttpScheme(form.url)) {
       formatted = await core.resolveServerAddressInput(
         form.url,
+        saved: saved?.url,
         routeAt: (url) => core.addressCheckRoute(
           _container,
           url,
@@ -1091,7 +1093,7 @@ final class ServersService {
   /// Not cosmetic: a `file:` or `data:` URL reaching the request layer would
   /// make the daemon read local files on behalf of the renderer.
   static String validateUrl(String url) {
-    final trimmed = url.trim();
+    final trimmed = networkAddress(url.trim());
     final parsed = Uri.tryParse(trimmed);
     if (parsed == null ||
         !parsed.isAbsolute ||

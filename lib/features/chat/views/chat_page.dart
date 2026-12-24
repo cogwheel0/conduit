@@ -3844,6 +3844,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     final viewportWidth = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final boldText = MediaQuery.boldTextOf(context);
     final extentMemory = ChatRowExtentMemory.instance;
     ChatMessage? historyMessageAtRenderIndex(int renderIndex) {
       final sourceIndex = timeline.sourceIndexAtRenderIndex(renderIndex);
@@ -3873,6 +3874,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         message.sources.length,
         message.versions.length,
         layoutRowIsArchived(message.id),
+        boldText,
       ),
       viewportWidth: viewportWidth,
       textScale: textScale,
@@ -5163,11 +5165,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     Widget page = PopScope(
       canPop: false,
-      onPopInvokedWithResult: (bool didPop, Object? result) async {
+      onPopInvokedWithResult: (bool didPop, Object? result) {
         if (didPop) return;
 
         // First, if any input has focus, clear focus and consume back press.
-        await handleChatBackNavigation(
+        handleChatBackNavigation(
           hasInputFocus: backClearsInputFocus(
             composerHasFocus: ref.read(composerHasFocusProvider),
           ),
@@ -5178,8 +5180,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               returnFromUnlistedChat(context, ref) ||
               (ref.read(chatBackOpensListProvider) &&
                   openChatListForBack(context)),
-          confirmExit: () => confirmAppExit(context),
-          isMounted: () => context.mounted,
           isAndroid: chatBackIsAndroid,
           exitApplication: SystemNavigator.pop,
         );
