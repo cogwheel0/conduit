@@ -269,6 +269,9 @@ final class OpenWebUiUserSettingsCache {
   Map<String, dynamic>? copyFor(Object? ownerKey) =>
       _copyFor(ownerKey, _lasts)?.settings;
 
+  /// Whether the copy is new enough for a stored message to go by it unasked.
+  bool isFresh(Object? ownerKey) => _copyFor(ownerKey, _fresh) != null;
+
   _SettingsCopy? _copyFor(Object? ownerKey, Duration age) => switch (_copy) {
     final copy?
         when copy.owner == ownerKey &&
@@ -338,7 +341,8 @@ final class OpenWebUiUserSettingsCache {
   ///
   /// With [own], the turn joins no read and takes nothing another one brought,
   /// but the copy once its time is up; [needed] takes no copy even then, and
-  /// waits the 10 seconds.
+  /// waits the 10 seconds. A turn that waited for another read before counts its
+  /// time from [since].
   ///
   /// Once the session has ended there is nothing for the turn, and nothing more
   /// is asked.
@@ -351,8 +355,9 @@ final class OpenWebUiUserSettingsCache {
     bool brief = false,
     bool own = false,
     bool needed = false,
+    Stopwatch? since,
   }) async {
-    final asked = _clock.stopwatch()..start();
+    final asked = since ?? (_clock.stopwatch()..start());
     // One that counted as the turn asked still does when its wait is over.
     _SettingsCopy? copy() =>
         needed ? null : _copyFor(ownerKey, _lasts + asked.elapsed);
@@ -360,7 +365,7 @@ final class OpenWebUiUserSettingsCache {
       final copy? => (settings: copy.settings, own: false),
       _ => null,
     };
-    if (stored && !own && !needed && _copyFor(ownerKey, _fresh) != null) {
+    if (stored && !own && !needed && isFresh(ownerKey)) {
       return kept();
     }
     var joinedAt = Duration.zero;
