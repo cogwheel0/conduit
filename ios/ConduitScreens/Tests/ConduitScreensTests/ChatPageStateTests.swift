@@ -369,6 +369,8 @@ final class ChatComposerRulesTests: XCTestCase {
     XCTAssertEqual(
       reason(.unsupported, ["reason": "libreChatTemporaryChat"]), .libreChatTemporary,
       "not a missing model")
+    XCTAssertEqual(
+      reason(.unsupported, ["reason": "directChatOtherModel"]), .failed, "not a missing model")
     XCTAssertEqual(reason(.unsupported), .noModels)
     XCTAssertEqual(reason(.unauthenticated), .notReady)
     XCTAssertEqual(reason(.notFound), .notReady)

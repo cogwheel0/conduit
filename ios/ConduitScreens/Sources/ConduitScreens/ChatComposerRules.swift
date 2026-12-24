@@ -183,7 +183,7 @@ public enum RefusalLog {
   /// The `reason` words the services refuse turns and messages with.
   static let reasons: Set<String> = [
     "account", "accountChanged", "appChat", "busy", "changed", "closed", "composerHolds", "deleting",
-    "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
+    "directChatOtherModel", "generating", "libreChatTemporaryChat", "notFound", "readOnly", "responseRunning", "responseWaiting", "saving", "stopped",
     "superseded", "temporaryLocked", "temporaryNotOffered", "unavailable", "unsupported",
   ]
 
@@ -285,6 +285,7 @@ public enum NotSent: Equatable, Sendable {
       switch error.args["reason"] {
       case "libreChatTemporaryChat": self = .libreChatTemporary
       case "contextNotOffered": self = .contextNotOffered
+      case "directChatOtherModel": self = .failed
       default: self = .noModels
       }
     case .notFound where error.args["model"] != nil: self = .modelGone

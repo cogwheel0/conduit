@@ -109,6 +109,8 @@ String? _refusalWords(ChatDraftQueue queue, AppLocalizations l10n) =>
     ? l10n.chatContextNotTaken
     : switch (queue.fileRefusal) {
         final refusal? => fileRefusalText(l10n, refusal),
+        null when queue.refusal == kDirectChatOtherModelMessage =>
+          l10n.chatStaysOnDeviceNeedsDirectModel,
         null => queue.refusal,
       };
 
