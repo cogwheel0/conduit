@@ -159,11 +159,18 @@ void main() {
     switchAccount();
     hold.complete();
 
-    await check(read).throws<RpcError>(
-      (e) => e
-          .has((e) => e.code, 'code')
-          .equals(ConduitErrorCodes.sessionExpired),
+    // One asked for after the change is told the same.
+    final late = terminals.read(
+      TerminalPath(handle: box.handle, path: '/srv/tides.txt'),
     );
+    await [
+      for (final asked in [read, late])
+        check(asked).throws<RpcError>(
+          (e) => e
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.sessionExpired),
+        ),
+    ].wait;
   });
 
   group('live terminal watches', () {

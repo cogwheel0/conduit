@@ -18769,6 +18769,10 @@ pub struct TerminalDisplayFile {
     /// For a PDF, the 1-based page to open at; null for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<i64>,
+    /// The model whose answer shows it: a terminal made per model is its own.
+    /// Null when it is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// Params for `terminal.watch`: keep `path`'s listing and the listening
@@ -33712,7 +33716,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x57b3ecc4ab22, // dto TerminalAttach
     0x293406cd56ed, // dto TerminalAttached
     0x587ed68ef7be, // dto TerminalChanged
-    0xa4babacc67f9, // dto TerminalDisplayFile
+    0x60458438364c, // dto TerminalDisplayFile
     0xd948ee6e4f8a, // dto TerminalEntry
     0x1d58786f0f6a, // dto TerminalFileAction
     0x4504f15c7ba2, // dto TerminalFileContent

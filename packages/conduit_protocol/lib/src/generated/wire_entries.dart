@@ -738,7 +738,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto TerminalAttach': 0x57b3ecc4ab22,
   'dto TerminalAttached': 0x293406cd56ed,
   'dto TerminalChanged': 0x587ed68ef7be,
-  'dto TerminalDisplayFile': 0xa4babacc67f9,
+  'dto TerminalDisplayFile': 0x60458438364c,
   'dto TerminalEntry': 0xd948ee6e4f8a,
   'dto TerminalFileAction': 0x1d58786f0f6a,
   'dto TerminalFileContent': 0x4504f15c7ba2,

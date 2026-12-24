@@ -5338,10 +5338,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
     final chatId = session.chatId;
     final path = request?.path.trim() ?? '';
     if (chatId == null || path.isEmpty) return;
+    final model = session.turn?.model ?? '';
     _events.emit(
       ConduitEventSpecs.terminalDisplayFile,
       // The page a model named for a PDF: the window opens it there.
-      TerminalDisplayFile(chatId: chatId, path: path, page: request?.page),
+      TerminalDisplayFile(
+        chatId: chatId,
+        path: path,
+        page: request?.page,
+        modelId: model.isEmpty ? null : model,
+      ),
       scope: chatId,
     );
   }

@@ -263,6 +263,10 @@ abstract class TerminalDisplayFile with _$TerminalDisplayFile {
 
     /// For a PDF, the 1-based page to open at; null for the first.
     int? page,
+
+    /// The model whose answer shows it: a terminal made per model is its own.
+    /// Null when it is not known.
+    String? modelId,
   }) = _TerminalDisplayFile;
 
   factory TerminalDisplayFile.fromJson(Map<String, dynamic> json) =>

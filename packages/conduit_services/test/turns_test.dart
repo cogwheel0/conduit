@@ -948,6 +948,7 @@ void main() {
     );
     expect(shown.chatId, accepted.chatId);
     expect(shown.path, '/work/notes.md');
+    expect(shown.modelId, model);
 
     provider.release('prompt');
     await until(() => ended('prompted', accepted.assistantMessageId));

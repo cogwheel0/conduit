@@ -8,6 +8,7 @@
 //! * the composer's Terminal section: which server the chat's tool uses.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use conduit_protocol::{
     ChatFileTerminalDto, ComputerScope, ComputerStatus, TerminalAttach, TerminalDisplayFile,
@@ -15,7 +16,7 @@ use conduit_protocol::{
 };
 use futures::FutureExt as _;
 use futures::future::Shared;
-use gpui_kit::{AnyWindowHandle, App, Global, Task, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Global, Task, Window};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
@@ -30,7 +31,9 @@ type ShowKey = (String, String, Option<String>);
 /// requests reuse its session. One goes on without the click that asked for
 /// it, so no handle is left in the daemon unknown here.
 #[derive(Default)]
-struct ShowHandles(HashMap<ShowKey, Shared<Task<Option<String>>>>);
+struct ShowHandles(HashMap<ShowKey, (Rc<()>, Attached)>);
+
+type Attached = Shared<Task<Result<String, bool>>>;
 
 impl Global for ShowHandles {}
 
@@ -42,7 +45,7 @@ pub fn chat_server(servers: &TerminalServers) -> Option<&TerminalServerDto> {
 }
 
 /// Opens `request`'s file over the chat in `window`, unless a file someone
-/// clicked there is on its way.
+/// clicked there is on its way, or is clicked meanwhile.
 pub fn display_file(
     stores: Stores,
     window: AnyWindowHandle,
@@ -50,7 +53,10 @@ pub fn display_file(
     cx: &mut App,
 ) {
     let rpc = stores.connection.read(cx).rpc();
-    cx.spawn(async move |cx| {
+    let accounts = stores.accounts.clone();
+    let account = accounts.read(cx).scope_key();
+    let still = move |cx: &App| accounts.read(cx).scope_key() == account;
+    let opening = cx.spawn(async move |cx| {
         let chat = request.chat_id;
         let servers = match rpc
             .call::<methods::TerminalServers>(&TerminalScope {
@@ -68,17 +74,15 @@ pub fn display_file(
             log::info!("a shown file, but the chat has no terminal selected");
             return;
         };
-        cx.update(|cx| {
-            let asked = Asked {
-                path: request.path,
-                page: request.page,
-                failed: cx.l10n().terminal_failed_to_load_files(),
-            };
-            let key = (chat, server, None);
-            open_file(stores, key, asked, false, |_| true, window, cx)
-        });
-    })
-    .detach();
+        let asked = Asked {
+            path: request.path,
+            page: request.page,
+            failed: cx.update(|cx| cx.l10n().terminal_failed_to_load_files()),
+        };
+        let key = (chat, server, request.model_id);
+        open_file(stores, key, asked, still, window, cx).await;
+    });
+    super::viewer::opens(window, false, opening, cx);
 }
 
 /// Opens a file an answer in `chat` shows, clicked, from the terminal it names
@@ -99,67 +103,82 @@ pub fn open_shown_file(
         failed: cx.l10n().native_chat_page_file_not_opened(),
     };
     let key = (chat, at.server_id, at.model_id);
-    open_file(stores, key, asked, true, still, window.window_handle(), cx);
+    let window = window.window_handle();
+    let opening = cx.spawn(async move |cx| open_file(stores, key, asked, still, window, cx).await);
+    super::viewer::opens(window, true, opening, cx);
 }
 
-fn open_file(
+async fn open_file(
     stores: Stores,
     key: ShowKey,
     asked: Asked,
-    clicked: bool,
     still: impl Fn(&App) -> bool + 'static,
     window: AnyWindowHandle,
-    cx: &mut App,
+    cx: &mut AsyncApp,
 ) {
-    let rpc = stores.connection.read(cx).rpc();
-    let attached = attached(&rpc, key, cx);
-    let opening = cx.spawn(async move |cx| {
-        let handle = attached.await;
-        let shown = window.update(cx, |_, window, cx| {
-            if !still(cx) {
-                return None;
-            }
-            let Some(handle) = handle else {
-                stores.toasts.update(cx, |t, cx| {
-                    t.show(conduit_protocol::NoticeLevel::Error, asked.failed, cx)
-                });
-                return None;
-            };
-            Some(super::viewer::show(
+    let attached = cx.update(|cx| {
+        let rpc = stores.connection.read(cx).rpc();
+        still(cx).then(|| attached(&rpc, key, cx))
+    });
+    let Some(attached) = attached else {
+        return;
+    };
+    let handle = attached.await;
+    let shown = window.update(cx, |_, window, cx| {
+        if !still(cx) {
+            return None;
+        }
+        match handle {
+            Ok(handle) => Some(super::viewer::show(
                 stores, handle, asked, still, window, cx,
-            ))
-        });
-        if let Ok(Some(shown)) = shown {
-            shown.await;
+            )),
+            Err(session_ended) => {
+                if !session_ended {
+                    stores.toasts.update(cx, |t, cx| {
+                        t.show(conduit_protocol::NoticeLevel::Error, asked.failed, cx)
+                    });
+                }
+                None
+            }
         }
     });
-    super::viewer::opens(window, clicked, opening, cx);
+    if let Ok(Some(shown)) = shown {
+        shown.await;
+    }
 }
 
-/// The handle kept for `key`, or a new one; none when it was refused, and the
-/// next ask tries again.
-fn attached(rpc: &Rpc, key: ShowKey, cx: &mut App) -> Shared<Task<Option<String>>> {
-    if let Some(known) = cx.default_global::<ShowHandles>().0.get(&key) {
+/// The handle kept for `key`, or a new one. A refused one, which says whether
+/// the session had ended, isn't kept: the next ask tries again.
+fn attached(rpc: &Rpc, key: ShowKey, cx: &mut App) -> Attached {
+    if let Some((_, known)) = cx.default_global::<ShowHandles>().0.get(&key) {
         return known.clone();
     }
-    let (server_id, scope_id, model_id) = (key.1.clone(), key.0.clone(), key.2.clone());
     let call = rpc.call::<methods::TerminalAttach>(&TerminalAttach {
-        server_id,
-        scope_id,
-        model_id,
+        server_id: key.1.clone(),
+        scope_id: key.0.clone(),
+        model_id: key.2.clone(),
     });
-    let asked = key.clone();
+    let mine = Rc::new(());
+    let (asked, me) = (key.clone(), mine.clone());
     let attaching = cx.spawn(async move |cx| match call.await {
-        Ok(attached) => Some(attached.handle),
+        Ok(attached) => Ok(attached.handle),
         Err(e) => {
             log::warn!("terminal.attach for a shown file: {e}");
-            cx.update(|cx| cx.default_global::<ShowHandles>().0.remove(&asked));
-            None
+            cx.update(|cx| {
+                let handles = &mut cx.default_global::<ShowHandles>().0;
+                if handles
+                    .get(&asked)
+                    .is_some_and(|(of, _)| Rc::ptr_eq(of, &me))
+                {
+                    handles.remove(&asked);
+                }
+            });
+            Err(e.code.as_str() == super::viewer::SESSION_ENDED)
         }
     });
     let attaching = attaching.shared();
     let handles = cx.default_global::<ShowHandles>();
-    handles.0.insert(key, attaching.clone());
+    handles.0.insert(key, (mine, attaching.clone()));
     attaching
 }
 
@@ -392,7 +411,7 @@ mod tests {
             cx.foreground_executor().block_test(task)
         };
         for model in [Some("nova-reply"), Some("nova-reply"), None] {
-            assert_eq!(open(model, cx).as_deref(), Some("h1"));
+            assert_eq!(open(model, cx).as_deref(), Ok("h1"));
         }
         assert_eq!(
             daemon.calls::<methods::TerminalAttach>(),
@@ -409,6 +428,7 @@ mod tests {
     #[gpui_kit::test]
     fn the_last_file_clicked_opens(cx: &mut TestAppContext) {
         use crate::views::{sheet, terminal::viewer::FileSheet};
+        use serde_json::json;
         let daemon = FakeDaemon::new();
         daemon.returns::<methods::TerminalAttach>(conduit_protocol::TerminalAttached {
             handle: "h1".into(),
@@ -450,6 +470,17 @@ mod tests {
 
         vcx.update(|_, cx| sheet::dismiss(cx));
         vcx.run_until_parked();
+        let display = |model: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            let stores = stores.clone();
+            let request = TerminalDisplayFile {
+                chat_id: "c1".into(),
+                path: "shown.txt".into(),
+                page: None,
+                model_id: Some(model.into()),
+            };
+            vcx.update(|window, cx| display_file(stores, window.window_handle(), request, cx));
+            vcx.run_until_parked();
+        };
         daemon.returns::<methods::TerminalServers>(TerminalServers {
             servers: vec![terminal("box", "Bench", false)],
             selected_id: Some("box".into()),
@@ -459,14 +490,7 @@ mod tests {
             if clicked {
                 click("slow.txt", vcx);
             }
-            let stores = stores.clone();
-            let request = TerminalDisplayFile {
-                chat_id: "c1".into(),
-                path: "shown.txt".into(),
-                page: None,
-            };
-            vcx.update(|window, cx| display_file(stores, window.window_handle(), request, cx));
-            vcx.run_until_parked();
+            display("nova", vcx);
             assert_eq!(open(vcx), None);
             slow.release();
             vcx.run_until_parked();
@@ -474,5 +498,22 @@ mod tests {
             vcx.update(|_, cx| sheet::dismiss(cx));
             vcx.run_until_parked();
         }
+
+        // Shown before the click, its terminal looked up after it.
+        let lookup = daemon.hold_one::<methods::TerminalServers>(0);
+        display("nova", vcx);
+        click("quick.txt", vcx);
+        lookup.release();
+        vcx.run_until_parked();
+        assert_eq!(open(vcx).as_deref(), Some("quick.txt"));
+
+        // Each is on its own model's machine.
+        display("otter", vcx);
+        let models: Vec<_> = daemon
+            .calls::<methods::TerminalAttach>()
+            .into_iter()
+            .map(|asked| asked["modelId"].clone())
+            .collect();
+        assert_eq!(models, [json!(null), json!("nova"), json!("otter")]);
     }
 }

@@ -102,7 +102,10 @@ final class TerminalsService {
     // goes on sending a credential after its sign-out.
     _accountWatch = _container.listen<Object?>(
       openWebUiAuthSessionEpochProvider,
-      (previous, next) => unawaited(_closeHandles()),
+      (previous, next) {
+        _endedWithSession.addAll(_handles.keys);
+        unawaited(_closeHandles());
+      },
     );
   }
 
@@ -111,6 +114,9 @@ final class TerminalsService {
   final Future<String> Function(String? chatId)? _modelFor;
   late final ProviderSubscription<Object?> _accountWatch;
   final Map<String, _Handle> _handles = <String, _Handle>{};
+
+  /// The handles an ended session took along.
+  final Set<String> _endedWithSession = <String>{};
   final Random _random = Random.secure();
 
   TerminalService _service() =>
@@ -351,6 +357,7 @@ final class TerminalsService {
   }
 
   Future<TerminalFileContent> read(TerminalPath request) async {
+    if (_endedWithSession.contains(request.handle)) _sessionEnded();
     final h = _handle(request.handle);
     final session = _session();
     final TerminalFileReadResult result;
@@ -744,13 +751,13 @@ final class TerminalsService {
   Object _session() => _container.read(openWebUiAuthSessionEpochProvider);
 
   void _requireSession(Object session) {
-    if (!identical(session, _session())) {
-      throw const RpcError(
-        code: ConduitErrorCodes.sessionExpired,
-        debugMessage: 'the account changed',
-      );
-    }
+    if (!identical(session, _session())) _sessionEnded();
   }
+
+  static Never _sessionEnded() => throw const RpcError(
+    code: ConduitErrorCodes.sessionExpired,
+    debugMessage: 'the account changed',
+  );
 
   Future<void> _closeHandles() async {
     final handles = _handles.values.toList();

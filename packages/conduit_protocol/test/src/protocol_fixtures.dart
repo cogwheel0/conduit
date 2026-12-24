@@ -2474,6 +2474,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     chatId: 'c1',
     path: '/home/user/guide.pdf',
     page: 3,
+    modelId: 'nova',
   ),
   'terminalWatch': const TerminalWatch(handle: 'h1', path: '/home/ada/'),
   'terminalWatching': const TerminalWatching(live: true),

@@ -1762,10 +1762,13 @@ impl ChatPane {
                             .try_global::<crate::AppState>()
                             .and_then(|s| s.main_window)
                         {
+                            let mut request = request.clone();
+                            let picked = self.composer_store.read(cx).selected_model();
+                            request.model_id = request.model_id.or(picked.map(|m| m.id.clone()));
                             crate::views::terminal::chat::display_file(
                                 self.stores.clone(),
                                 window,
-                                request.clone(),
+                                request,
                                 cx,
                             );
                         }

@@ -44517,21 +44517,27 @@ public struct TerminalDisplayFile: Codable, Equatable, Sendable {
   public var path: String
   /// For a PDF, the 1-based page to open at; null for the first.
   public var page: Int?
+  /// The model whose answer shows it: a terminal made per model is its own.
+  /// Null when it is not known.
+  public var modelId: String?
 
   public init(
     chatId: String,
     path: String,
-    page: Int? = nil
+    page: Int? = nil,
+    modelId: String? = nil
   ) {
     self.chatId = chatId
     self.path = path
     self.page = page
+    self.modelId = modelId
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case path
     case page
+    case modelId
   }
 
   public init(from decoder: Decoder) throws {
@@ -44539,6 +44545,7 @@ public struct TerminalDisplayFile: Codable, Equatable, Sendable {
     self.chatId = try container.decode(String.self, forKey: .chatId)
     self.path = try container.decode(String.self, forKey: .path)
     self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44546,6 +44553,7 @@ public struct TerminalDisplayFile: Codable, Equatable, Sendable {
     try container.encode(self.chatId, forKey: .chatId)
     try container.encode(self.path, forKey: .path)
     try container.encodeIfPresent(self.page, forKey: .page)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
   }
 }
 
@@ -58628,7 +58636,7 @@ let wireEntries: [UInt64] = [
   0x57b3ecc4ab22, // dto TerminalAttach
   0x293406cd56ed, // dto TerminalAttached
   0x587ed68ef7be, // dto TerminalChanged
-  0xa4babacc67f9, // dto TerminalDisplayFile
+  0x60458438364c, // dto TerminalDisplayFile
   0xd948ee6e4f8a, // dto TerminalEntry
   0x1d58786f0f6a, // dto TerminalFileAction
   0x4504f15c7ba2, // dto TerminalFileContent

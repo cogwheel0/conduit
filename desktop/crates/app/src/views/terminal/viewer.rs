@@ -87,6 +87,9 @@ pub fn opens(window: AnyWindowHandle, clicked: bool, opening: Task<()>, cx: &mut
     }
 }
 
+/// The daemon's word for an account that changed: nothing is shown or said.
+pub const SESSION_ENDED: &str = "auth.sessionExpired";
+
 /// A file to show.
 pub struct Asked {
     pub path: String,
@@ -119,8 +122,10 @@ pub fn show(
         }
         let content = match read {
             Ok(content) => content,
-            // The account changed.
-            Err(e) if e.code.as_str() == "auth.sessionExpired" => return,
+            // A handle kept from that session is of no use any more.
+            Err(e) if e.code.as_str() == SESSION_ENDED => {
+                return cx.update(super::chat::forget_handles);
+            }
             Err(e) => {
                 log::warn!("terminal.read: {e}");
                 cx.update(|cx| {
