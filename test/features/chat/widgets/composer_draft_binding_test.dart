@@ -556,6 +556,30 @@ void main() {
     expect(store.values['birch'], snapshot('Fold another blue panel'));
   });
 
+  for (final left in [false, true]) {
+    test('words dictated during committed cleanup are kept'
+        '${left ? ', also with another chat open' : ''}', () async {
+      final origin = context('birch');
+      await binding.bind(origin);
+      controller.text = 'Sent text';
+      await tick();
+      final sent = controller.snapshotDraft();
+      final delayed = Completer<void>();
+      store.pendingClear = delayed;
+      final cleanup = binding.markSent(origin, sent);
+      await tick();
+      if (left) await binding.bind(context('cedar'));
+      final spoken = snapshot('Fold another blue panel');
+      expect(await binding.applyDictation(origin, sent, spoken), isTrue);
+      delayed.complete();
+      await cleanup;
+      expect(store.values['birch'], spoken);
+      await binding.bind(context('willow'));
+      await binding.bind(origin);
+      expect(controller.text, 'Fold another blue panel');
+    });
+  }
+
   test(
     'an exact native session remap carries the input to its new identity',
     () async {

@@ -571,7 +571,8 @@ class ComposerDraftBinding {
         if (!_restore(nextSnapshot)) return false;
         _draft!
           ..shown = _observed
-          ..putIn = false;
+          ..putIn = false
+          ..sent = false;
         _revision++;
         _edited = true;
         _prefill = null;
@@ -584,7 +585,8 @@ class ComposerDraftBinding {
     draft
       ..shown = nextSnapshot
       ..known = true
-      ..putIn = false;
+      ..putIn = false
+      ..sent = false;
     await _write(draft);
     return true;
   }
