@@ -183,10 +183,11 @@ extension _ChannelThreadTarget on _ChannelPageState {
     }
     if (!mounted || !wanted()) return;
     ref.read(refusedChannelsProvider.notifier).readEnded(channelId, refusal);
-    if (refusal != null) return;
+    // A server that can't say is asked again once the connection is back.
+    if (refusal != null && !channelRefused(ref.read, refusal)) return;
     _threadTarget = null;
     // Left for a page over this one, or another tab.
-    if (!TickerMode.valuesOf(context).enabled) return;
+    if (refusal != null || !TickerMode.valuesOf(context).enabled) return;
     _dropThreadSheet();
     AdaptiveSnackBar.show(
       context,

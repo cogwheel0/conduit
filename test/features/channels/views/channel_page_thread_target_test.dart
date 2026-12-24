@@ -13,16 +13,16 @@ import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../channel_connection.dart';
-
 final _apiOwner = NotifierProvider<_ApiOwner, ApiService?>(_ApiOwner.new);
 final _authEpoch = NotifierProvider<_AuthEpoch, Object>(_AuthEpoch.new);
+final _online = NotifierProvider<_Online, bool>(_Online.new);
 
 // A tapped thread notification while a channel page is already up: the
 // router keeps that page (its key is the route's path pattern), so the new
@@ -41,7 +41,8 @@ void main() {
           (ref) => ref.watch(_authEpoch),
         ),
         isAuthenticatedProvider2.overrideWithValue(true),
-        ...channelConnection(),
+        socketServiceProvider.overrideWithValue(null),
+        isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
       ],
     );
     addTearDown(container.dispose);
@@ -376,6 +377,34 @@ void main() {
     await leave();
   });
 
+  testWidgets('a thread refused with its channel is not asked for again once '
+      'the connection is back, and one the server could not say of is', (
+    tester,
+  ) async {
+    for (final (status, again) in const [(403, false), (500, true)]) {
+      final held = api.hold('root-1');
+      await tester.pumpWidget(
+        page('channel-1', thread: 'root-1', tap: '$status'),
+      );
+      await settle(tester);
+      api.channelRefusal = _refused(status);
+      held.completeError(_refused(403));
+      await settle(tester);
+
+      api
+        ..channelRefusal = null
+        ..hold('root-1').complete(_message('root-1', 'channel-1'));
+      container.read(_online.notifier).set(false);
+      await settle(tester);
+      container.read(_online.notifier).set(true);
+      await settle(tester);
+      check(shown(tester) != null, because: '$status').equals(again);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await settle(tester);
+    }
+  });
+
   testWidgets('a thread read that returns after the session or account '
       'changed opens nothing', (tester) async {
     for (final change in <void Function()>[
@@ -403,6 +432,13 @@ class _ApiOwner extends Notifier<ApiService?> {
   ApiService? build() => null;
 
   void set(ApiService? value) => state = value;
+}
+
+class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set(bool value) => state = value;
 }
 
 class _AuthEpoch extends Notifier<Object> {
