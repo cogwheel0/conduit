@@ -1,5 +1,10 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show OpenWebUiUserSettingsCache, openWebUiUserSettingsCacheProvider;
+import 'package:riverpod/misc.dart' show Override;
+
 /// A clock for [TurnsService]'s waits (its `now` and `pause`) that moves
 /// only while the test awaits a step ([during]), never with the wall clock.
 ///
@@ -81,3 +86,13 @@ final class StepClock {
     });
   }
 }
+
+/// Has the waits for the account's settings go by [clock]: a read a test holds
+/// is waited for until the test moves it on.
+Override settingsOnClock(StepClock clock) =>
+    openWebUiUserSettingsCacheProvider.overrideWith(
+      (ref) => OpenWebUiUserSettingsCache(
+        time: Clock(clock.now),
+        pause: clock.pause,
+      ),
+    );

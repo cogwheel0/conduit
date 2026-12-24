@@ -14,8 +14,6 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         pendingOpenWebUiChatSettingsProvider,
         openWebUiChatSettingsMenuEntryFor,
         recordChatSettingsReasoningPick,
-        rememberSavedOpenWebUiParamsEdit,
-        rememberSavedOpenWebUiUserSettings,
         saveOpenWebUiChatSettings;
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -235,23 +233,12 @@ final class ChatSettingsService {
         );
         sameAccount();
         if (document == null) {
-          // Saved but not read back: this edit over what was shown, and over
-          // the copy turns admitted offline carry.
+          // Saved but not read back: this edit over what was shown.
           saved = <String, dynamic>{...saved, ...set};
           for (final key in remove) {
             saved.remove(key);
           }
-          rememberSavedOpenWebUiParamsEdit(
-            _container,
-            api,
-            from: current,
-            set: set,
-            remove: remove,
-          );
         } else {
-          // Turns admitted offline carry the account's last-seen defaults:
-          // these, from now on.
-          rememberSavedOpenWebUiUserSettings(_container, api, document);
           saved = Map<String, dynamic>.of(
             openWebUiGlobalParamsFromSettings(document) ??
                 const <String, dynamic>{},
