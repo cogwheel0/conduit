@@ -334,6 +334,14 @@ class ChatRows {
         },
       for (final message in messages) message.id: message.parentId,
     };
+    final childrenOf = <String, Iterable<String>>{
+      for (final MapEntry(:key, :value) in [
+        ...unmappableMessages.entries,
+        for (final message in messages) MapEntry(message.id, message.payload),
+      ])
+        if (value case {'childrenIds': final List children})
+          key: children.whereType<String>(),
+    };
     final visited = <String>{};
     String? keptFrom(String? id) {
       visited.clear();
@@ -343,12 +351,26 @@ class ChatRows {
       return id;
     }
 
+    // In the order the removed messages list them, as Open WebUI's own delete
+    // takes them, then any that no message lists.
+    final order = <String>{};
+    void follow(String id) {
+      if (!order.add(id) || !ids.contains(id)) return;
+      (childrenOf[id] ?? const <String>[]).forEach(follow);
+    }
+
+    for (final MapEntry(key: id, value: parentId) in parents.entries) {
+      if (ids.contains(id) && !ids.contains(parentId)) follow(id);
+    }
+    final rowIds = {for (final message in messages) message.id};
+    order.addAll(rowIds);
     final moved = {
-      for (final message in messages)
-        if (!ids.contains(message.id) &&
-            ids.contains(message.parentId) &&
-            parents.containsKey(message.parentId))
-          message.id: keptFrom(message.parentId),
+      for (final id in order)
+        if (rowIds.contains(id) &&
+            !ids.contains(id) &&
+            ids.contains(parents[id]) &&
+            parents.containsKey(parents[id]))
+          id: keptFrom(parents[id]),
     };
     final kept = {
       for (final message in messages)

@@ -1007,6 +1007,31 @@ void main() {
       check(rows.chat.currentMessageId).equals('q3');
     });
 
+    test('what followed left-out messages keeps the order those gave it', () {
+      // The removed question's alternatives, stored in another order than it
+      // lists them, one of them removed too.
+      final rows = rowsOf({
+        'q1': message('q1', children: ['a1']),
+        'a1': message(
+          'a1',
+          parentId: 'q1',
+          role: 'assistant',
+          children: ['x', 'gone', 'z'],
+        ),
+        'z': message('z', parentId: 'a1'),
+        'y2': message('y2', parentId: 'gone'),
+        'y1': message('y1', parentId: 'gone'),
+        'x': message('x', parentId: 'a1'),
+        'gone': message('gone', parentId: 'a1', children: ['y1', 'y2']),
+      }, currentId: 'a1').withoutMessages({'a1', 'gone'});
+
+      final q1 = rows.messages.firstWhere((m) => m.id == 'q1');
+      check(q1.payload['childrenIds'])
+          .isA<List>()
+          .deepEquals(['x', 'y1', 'y2', 'z']);
+      check(rows.chat.currentMessageId).equals('z');
+    });
+
     test('an entry that is not a row leaves too, and its parent stops '
         'naming it', () {
       // `p1` has no role, so it cannot be a row; `x1` is unrelated garbage
