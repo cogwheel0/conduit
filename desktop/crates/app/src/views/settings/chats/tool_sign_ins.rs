@@ -105,7 +105,11 @@ impl ToolSignInsSection {
                 return;
             }
             // Gone with the account it was drawn for: nothing is asked then.
+            // Another account's tool can have the same id.
             let Ok(Some(call)) = this.update(cx, |s, cx| {
+                if accounts.read(cx).scope_key() != account {
+                    return None;
+                }
                 if s.asked.insert(id.clone(), SignOut::Pending) == Some(SignOut::Pending) {
                     return None;
                 }
@@ -118,17 +122,16 @@ impl ToolSignInsSection {
                 return;
             };
             let answer = call.await;
+            let current = cx.update(|cx| accounts.read(cx).scope_key() == account);
             match &answer {
-                // Another account's tool can have the same id.
-                Ok(_) => cx.update(|cx| {
-                    if accounts.read(cx).scope_key() == account {
-                        cx.set_global(ToolSignedOut(id.clone()));
-                    }
-                }),
+                Ok(_) if current => cx.update(|cx| cx.set_global(ToolSignedOut(id.clone()))),
+                Ok(_) => {}
                 Err(e) => log::warn!("composer.signOutTool: {e}"),
             }
             let _ = this.update(cx, |s, cx| {
-                if answer.is_ok() {
+                if !current {
+                    s.asked.remove(&id);
+                } else if answer.is_ok() {
                     // The daemon answers once its own list says so.
                     s.asked.remove(&id);
                     s.tools.retain(|t| t.id != id);
@@ -262,17 +265,36 @@ mod tests {
             assert_eq!(rows(vcx), expected);
         }
 
-        // Answered once another account is in charge: its tools stay on.
-        let held = daemon.hold_one::<methods::ComposerSignOutTool>(0);
-        sign_out("ferry", true, vcx);
-        accounts.update(vcx, |a, _| {
-            a.list = Some(conduit_protocol::AccountList {
-                active_account_id: Some("b".into()),
-                ..Default::default()
-            });
+        // Answered once another account is in charge: nothing is said of its
+        // tool of that id, whether it worked or not.
+        let signed_in_as = |id: &str| conduit_protocol::AccountList {
+            active_account_id: Some(id.into()),
+            ..Default::default()
+        };
+        for (account, refused) in [("b", false), ("c", true)] {
+            if refused {
+                daemon.once::<methods::ComposerSignOutTool>(Err(RpcError::new(
+                    ErrorCode::SessionExpired,
+                )));
+            }
+            let held = daemon.hold_one::<methods::ComposerSignOutTool>(0);
+            sign_out("ferry", true, vcx);
+            assert_eq!(rows(vcx), [row("ferry", Some(SignOut::Pending))]);
+            accounts.update(vcx, |a, _| a.list = Some(signed_in_as(account)));
+            held.release();
+            vcx.run_until_parked();
+            assert_eq!(rows(vcx), [row("ferry", None)]);
+            assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
+        }
+
+        // Another account by the time the user says so: nothing is asked.
+        let calls = daemon.calls::<methods::ComposerSignOutTool>().len();
+        view.update_in(vcx, |s, window, cx| {
+            s.sign_out(&tool("ferry", true), window, cx);
+            accounts.update(cx, |a, _| a.list = Some(signed_in_as("d")));
         });
-        held.release();
         vcx.run_until_parked();
-        assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
+        assert_eq!(daemon.calls::<methods::ComposerSignOutTool>().len(), calls);
+        assert_eq!(rows(vcx), [row("ferry", None)]);
     }
 }
