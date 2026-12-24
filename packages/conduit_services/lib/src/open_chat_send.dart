@@ -16,9 +16,10 @@ final class TurnAsked {
   final Conversation? _chat;
   final FutureOr<Model?> Function()? _modelOnceLeft;
 
-  /// Whether it still is: a call may end while its model is looked up, and
-  /// then changes nothing in the chat.
-  bool get isWanted => _wanted?.call() ?? true;
+  /// Whether it still is, and under its account: a call may end while its
+  /// model is looked up. Asked before anything found for it is selected (the
+  /// chat's model, another Hermes gateway), which then stays as it is.
+  bool get isWanted => account.isCurrent && (_wanted?.call() ?? true);
 
   /// Whether it is for the app's open chat, whose model the app decides.
   bool get inAppChat => _chat != null;
@@ -107,7 +108,10 @@ extension OpenChatSend on TurnsService {
       } on ChatBackendNotReadyException {
         // The Hermes connection the chat's session is on may still offer it:
         // the switch to it is offered before the turn is refused.
-        await prepareChatTurnBackend(_container);
+        await prepareChatTurnBackend(
+          _container,
+          wanted: () => asked.isWanted,
+        );
         return await chatTurnModel(
           _container,
           chat,
@@ -117,6 +121,7 @@ extension OpenChatSend on TurnsService {
     } on ChatBackendNotReadyException catch (error) {
       throw backendRefusal(error.reason, model: chat.model ?? '');
     } on ChatSendNotSent {
+      asked.account.require('the chat\'s model was read');
       if (mayLeave) return _leftChatModel(asked, chat);
       throw const RpcError(
         code: ConduitErrorCodes.conflict,
