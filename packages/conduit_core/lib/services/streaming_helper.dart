@@ -3738,23 +3738,24 @@ ActiveChatStream attachUnifiedChunkedStreaming({
               normalizedSources == null || normalizedSources.isEmpty
               ? const <ChatSourceReference>[]
               : parseOpenWebUISourceList(normalizedSources);
-          final metadataPatch =
-              selectedModelId != null && selectedModelId.isNotEmpty
-              ? <String, dynamic>{
-                  'selectedModelId': selectedModelId,
-                  'arena': true,
-                }
-              : null;
+          final metadataPatch = <String, dynamic>{
+            if (selectedModelId != null && selectedModelId.isNotEmpty) ...{
+              'selectedModelId': selectedModelId,
+              'arena': true,
+            },
+            if (payload['done'] == true && normalizedOutputItems.isNotEmpty)
+              'responseDone': true,
+          };
           if ((hasOutputSnapshot ||
-              metadataPatch != null ||
+              metadataPatch.isNotEmpty ||
               usagePatch != null ||
               parsedSources.isNotEmpty)) {
             applyAssistantServerPatch(
               targetId: completionTargetId,
               buildPatch: (current) => _AssistantServerPatch(
                 output: hasOutputSnapshot ? normalizedOutputItems : null,
-                metadata: metadataPatch,
-                mergeMetadata: metadataPatch != null,
+                metadata: metadataPatch.isEmpty ? null : metadataPatch,
+                mergeMetadata: metadataPatch.isNotEmpty,
                 usage: usagePatch,
                 sources: parsedSources.isEmpty
                     ? null

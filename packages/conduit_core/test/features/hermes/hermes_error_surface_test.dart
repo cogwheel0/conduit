@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
@@ -21,6 +23,8 @@ import 'package:dio/dio.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+import '../../support/on_fake_time.dart';
 
 final _now = DateTime.utc(2026, 11, 7, 12);
 
@@ -442,7 +446,7 @@ void main() {
     test('carries the card for its error', () {
       final failed = hermesFailedMessage(
         message,
-        'Synthetic overflow.',
+        const ChatMessageError(content: 'Synthetic overflow.'),
         surface: surface,
       );
 
@@ -453,8 +457,12 @@ void main() {
 
     test('drops the card when a later error has none', () {
       final failed = hermesFailedMessage(
-        hermesFailedMessage(message, 'First.', surface: surface),
-        'Second.',
+        hermesFailedMessage(
+          message,
+          const ChatMessageError(content: 'First.'),
+          surface: surface,
+        ),
+        const ChatMessageError(content: 'Second.'),
       );
 
       check(hermesErrorSurfaceOf(failed)).isNull();
@@ -464,7 +472,7 @@ void main() {
     test('shows no card for an error set some other way', () {
       final failed = hermesFailedMessage(
         message,
-        'First.',
+        const ChatMessageError(content: 'First.'),
         surface: surface,
       ).copyWith(error: const ChatMessageError(content: 'Other.'));
 
@@ -665,8 +673,8 @@ void main() {
         check(surface.kind).equals(HermesErrorKind.busy);
         check(surface.actionAt(_now)).equals(HermesErrorAction.retry);
         check(
-          hermesApiRefusalMessage(error),
-        ).equals('Hermes is restarting or busy. Try again in a moment.');
+          hermesTurnError(error, const AnswerSource('Hermes')).failure?.code,
+        ).equals('serverProblem');
       }
     });
 
@@ -759,6 +767,25 @@ void main() {
       return events.timeout(const Duration(seconds: 5));
     }
 
+    test('is unsure when the prompt got no answer and is not found', () {
+      onFakeTime(() async {
+        final gateway = _Gateway()..unanswered.add('prompt.submit');
+        final service = _service(gateway);
+        final response = await service.streamDesktopResponse(
+          HermesChatInput.text('Plan a synthetic picnic'),
+          sessionId: 'stored-1',
+          options: const HermesDesktopSessionOptions(),
+        );
+        final error = (await response.events.toList())
+            .whereType<HermesRunError>()
+            .single;
+        check(gateway.calls('prompt.submit')).isNotEmpty();
+        check(hermesRunErrorFor(error, const AnswerSource('Hermes')).failure!)
+            .has((it) => it.known, 'known')
+            .equals(AnswerErrorCode.hermesUnsure);
+      });
+    });
+
     test('reports the descriptor and not its copy as the answer', () async {
       final events = await run(
         _Gateway(),
@@ -849,6 +876,7 @@ final class _Gateway {
       final params = Map<String, dynamic>.from(
         (frame['params'] as Map?) ?? const {},
       );
+      if (unanswered.contains(method)) return;
       final refusal = refusals[method];
       scheduleMicrotask(
         () => incoming.add(
@@ -869,6 +897,9 @@ final class _Gateway {
 
   /// JSON-RPC errors answered instead of a result, by method.
   final refusals = <String, Map<String, Object?>>{};
+
+  /// Methods whose answer never comes.
+  final unanswered = <String>{};
   final channel = _MockWebSocketChannel();
   final sink = _MockWebSocketSink();
   final incoming = StreamController<dynamic>.broadcast();

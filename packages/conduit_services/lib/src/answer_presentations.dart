@@ -185,6 +185,7 @@ final class AnswerPresentations {
       allowsRegenerate: assistantAllowsRegenerate(
         terminalAgentChat: terminalAgentChat || _terminal,
         answerModel: message.model,
+        error: message.error,
       ),
       regenerateAvailable: writable && !voice && !temporary,
       copyAvailable: identified && !held,

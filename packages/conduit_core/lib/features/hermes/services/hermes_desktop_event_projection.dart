@@ -265,7 +265,7 @@ extension _HermesApprovalText on HermesDesktopApiService {
   String _approvalSummary(Map<Object?, Object?> payload) =>
       hermesSandboxApprovalSummary(
         payload,
-        sensitiveValues: config.sensitiveValues,
+        sensitiveValues: hermesSentSecrets(this),
       ) ??
       hermesApprovalSummary(payload);
 }
