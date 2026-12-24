@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for what a queued answer's card says (the core's queuedCard; the desktop's QueuedState with queued_words; ConduitScreens' TranscriptWords.queued). `waits` gives what holds, false or null when left out: failed, parentGone, offline, settingsUnread (the wire's errorType) and alwaysRefused (the refusal's reason, as the wire names it). `title` and `line` name what shows, not its words: the desktop says `failed` in its own.",
+  "about": "Shared cases for what a queued answer's card says (the core's queuedCard; the desktop's QueuedState with queued_words; ConduitScreens' TranscriptWords.queued). `waits` gives what holds, false or null when left out: failed, parentGone, offline, settingsUnread (the wire's errorType) and alwaysRefused (the refusal's reason, as the wire names it). `title` and `line` name what shows, not its words: the desktop says `failed` in its own. `httpsOnlyCases` are those the desktop and ConduitScreens still owe (docs/parity), and only the core runs them: httpsOnly is the wire's errorType too.",
   "cases": [
     {
       "name": "waits its turn",
@@ -80,6 +80,23 @@
       "name": "held up behind a message that is gone",
       "waits": {"failed": true, "parentGone": true, "offline": true, "alwaysRefused": "off"},
       "expected": {"title": "failed", "line": "none"}
+    }
+  ],
+  "httpsOnlyCases": [
+    {
+      "name": "its server takes messages at its https address only",
+      "waits": {"httpsOnly": true},
+      "expected": {"title": "pending", "line": "httpsOnly"}
+    },
+    {
+      "name": "without a connection, that is what it waits for, not https",
+      "waits": {"offline": true, "httpsOnly": true},
+      "expected": {"title": "offline", "line": "offline"}
+    },
+    {
+      "name": "Tailscale's refusal is said over https",
+      "waits": {"alwaysRefused": "off", "httpsOnly": true},
+      "expected": {"title": "pending", "line": "tailscaleNotConnected"}
     }
   ]
 }

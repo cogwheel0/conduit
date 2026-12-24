@@ -14092,6 +14092,10 @@
   "@tailscaleAlwaysNotConnected": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because inbuilt Tailscale is not connected (off, starting, needing a login, or in error)."
   },
+  "serverTakesHttpsOnly": "This server only takes messages at its https address. Change its address in Settings › Accounts › Addresses.",
+  "@serverTakesHttpsOnly": {
+    "description": "Why a message waits, or why an answer failed: the Open WebUI server is saved with an http:// address and sends it on to https://, so nothing sent there arrives. Settings, Accounts and Addresses are the places to go, named as settingsTitle, accountsTitle and accountsServerAddresses. Keep https in lower case."
+  },
   "tailscaleAlwaysNotInBuild": "This server is set to always use Tailscale, which isn't included in this build.",
   "@tailscaleAlwaysNotInBuild": {
     "description": "Shown where a request to a server whose Tailscale routing is Always was not sent because this build has no Tailscale library."

@@ -8044,6 +8044,7 @@
   "commandLost": "Spojení s příkazem ztraceno",
   "commandNoOutput": "Žádný výstup",
   "tailscaleAlwaysNotConnected": "Tento server je nastaven tak, aby vždy používal Tailscale, a Tailscale není připojen.",
+  "serverTakesHttpsOnly": "Tento server přijímá zprávy jen na své adrese https. Změňte jeho adresu v Nastavení › Účty › Adresy.",
   "tailscaleAlwaysNotInBuild": "Tento server je nastaven tak, aby vždy používal Tailscale, který však není součástí tohoto sestavení.",
   "tailscaleAlwaysNoRoute": "Tento server je nastaven tak, aby vždy používal Tailscale, ale Tailscale nemá trasu k jeho adrese.",
   "savedServersUnread": "Conduit se nemůže připojit, protože se nepodařilo načíst seznam uložených serverů: restartujte Conduit, nebo u tohoto serveru nastavte Směrování Tailscale na Pouze přímo.",

@@ -14928,8 +14928,9 @@ public struct QueuedCompletionDto: Codable, Equatable, Sendable {
   public var error: String?
   /// Why it stopped retrying, or why its last try failed while it waits for
   /// the next, when the apps have their own words for that, as
-  /// `MessageBlockDto.type` names it: `settingsUnread`. A type a screen does
-  /// not know reads as none. Absent otherwise.
+  /// `MessageBlockDto.type` names it: `settingsUnread`, or `httpsOnly` while
+  /// the server takes messages at its https address only. A type a screen
+  /// does not know reads as none. Absent otherwise.
   public var errorType: String?
   /// The provider refused the reasoning effort it was sent with: Retry
   /// Without Reasoning Effort is offered.

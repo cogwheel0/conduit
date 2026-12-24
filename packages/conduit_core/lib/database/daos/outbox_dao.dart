@@ -13,6 +13,7 @@ import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
 import 'outbox_completion_answers.dart' show kindsLetPast, kindsWaitingLetPast;
+import 'outbox_https_only.dart' show kHttpsOnlyError;
 import 'outbox_sent_creates.dart' show creationWasTried;
 import 'outbox_update_edits.dart';
 
@@ -164,7 +165,8 @@ class RequestCompletionPayload {
   /// carries the answer ([OutboxDao.answersKeptForQueue]). A chat's ops run
   /// in order, so none runs between this op's first attempt and its end.
   /// Taken as that attempt sends ([OutboxDao.takeQueueAsk]): a later one,
-  /// which may find the answer the first one stored, never asks.
+  /// which may find the answer the first one stored, never asks, unless the
+  /// first is known not to have arrived ([OutboxCompletionTries.deferNotTaken]).
   final bool queue;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -696,10 +698,14 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   }
 
   /// Connectivity-regained backoff reset (A6/A7): re-arms every pending op for
-  /// an immediate attempt. attempts/lastError are left intact.
+  /// an immediate attempt, but for those only another address helps
+  /// ([kHttpsOnlyError]). attempts/lastError are left intact.
   Future<void> resetBackoffForPending({required int nowEpochSeconds}) {
-    return (update(outboxOps)
-          ..where((t) => t.status.equals(OutboxStatus.pending)))
+    return (update(outboxOps)..where(
+          (t) =>
+              t.status.equals(OutboxStatus.pending) &
+              t.lastError.isNotValue(kHttpsOnlyError),
+        ))
         .write(OutboxOpsCompanion(nextAttemptAt: Value(nowEpochSeconds)));
   }
 

@@ -1708,6 +1708,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       parentGone: info.parentGone,
       offline: info.isOffline,
       settingsUnread: info.settingsUnread,
+      httpsOnly: info.httpsOnly,
       alwaysRefused: info.showsFailed
           ? null
           : ref.watch(queuedAlwaysRefusalProvider),
@@ -1724,6 +1725,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
       QueuedCardLine.savedServersUnread => l10n.savedServersUnread,
       QueuedCardLine.settingsUnread => l10n.settingsUnread,
+      QueuedCardLine.httpsOnly => l10n.serverTakesHttpsOnly,
       QueuedCardLine.failed => l10n.chatQueuedFailedMessage,
       QueuedCardLine.offline => l10n.chatQueuedOfflineMessage,
       QueuedCardLine.pending => l10n.chatQueuedPendingMessage,

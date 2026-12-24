@@ -47,12 +47,17 @@ final class ChatCompletionHttpException implements Exception {
   /// Not a failed relay to one of the user's devices, whose statuses look
   /// the same: the turn may have run there.
   bool get mayPassLater =>
+      httpsOnly ||
       (statusCode == 408 ||
-          statusCode == 429 ||
-          statusCode == 502 ||
-          statusCode == 503 ||
-          statusCode == 504) &&
-      relay == null;
+              statusCode == 429 ||
+              statusCode == 502 ||
+              statusCode == 503 ||
+              statusCode == 504) &&
+          relay == null;
+
+  /// Whether the server took no request at the address it is saved with, and
+  /// will at its https one.
+  bool get httpsOnly => failure?.known == AnswerErrorCode.httpsOnly;
 
   @override
   String toString() => 'Chat completion failed ($statusCode): $detail';
