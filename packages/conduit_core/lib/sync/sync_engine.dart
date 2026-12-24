@@ -1351,6 +1351,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
             completed: completed,
             total: total,
           ),
+          missing: _pullFetchMemo.missingNotes,
         );
         DebugLogger.log(
           'note-cycle-done',
@@ -1385,19 +1386,23 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
     // so there are no pre-existing local chats for the deletion reconcile to
     // purge right after it. Record it as the last full reconcile so the
     // background reconcile waits a full interval instead of redundantly
-    // re-enumerating every page on the very first cycle (§7.5).
-    final shouldAdvanceChatReconcile = result.success && previousWatermark == 0;
+    // re-enumerating every page on the very first cycle (§7.5). Once only: an
+    // entity that wasn't found keeps the watermark at 0 for another cycle.
+    final shouldAdvanceChatReconcile =
+        result.success &&
+        previousWatermark == 0 &&
+        await db.syncMetaDao.getLastFullReconcileAt() == 0;
     final shouldAdvanceNoteReconcile =
-        noteResult?.success == true && previousNotesWatermark == 0;
+        noteResult?.success == true &&
+        previousNotesWatermark == 0 &&
+        await db.syncMetaDao.getNotesLastFullReconcileAt() == 0;
     if (shouldAdvanceChatReconcile || shouldAdvanceNoteReconcile) {
       final nowSeconds = clock.nowEpochSeconds();
       if (shouldAdvanceChatReconcile) {
         await db.syncMetaDao.setLastFullReconcileAt(nowSeconds);
       }
       // Same for the NOTE reconcile gate: the first cycle's note pull already
-      // enumerated every note, so pre-advance its gate too (it otherwise reads
-      // 0 and runs a redundant getNoteListRaw + full-ID diff right after the
-      // first full pull).
+      // enumerated every note.
       if (shouldAdvanceNoteReconcile) {
         await db.syncMetaDao.setNotesLastFullReconcileAt(nowSeconds);
       }
