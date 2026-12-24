@@ -363,6 +363,150 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  // A server answers for no such id, and there is nothing to open. An old copy
+  // of the message may not say where the file went, only its id.
+  for (final (backend, file) in <(String, Map<String, dynamic>)>[
+    (
+      'a Direct model',
+      {'source': 'direct_local', 'url': 'direct-local:tides-1'},
+    ),
+    (
+      'a Direct model that reads PDFs',
+      {
+        'source': 'direct_openrouter_pdf',
+        'url': 'direct-openrouter-pdf:tides-1',
+      },
+    ),
+    ('Hermes, in an old copy', {'url': 'hermes-local:tides-1'}),
+  ]) {
+    testWidgets('a document sent to $backend shows its name and size, asks no '
+        'server and is no button', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final api = _FakeAttachmentInfoApiService(
+        onGetFileInfo: (_) => throw StateError('no server has it'),
+      );
+      await tester.pumpWidget(
+        buildHarness(
+          ChatMessage(
+            id: 'sent-document',
+            role: 'user',
+            content: 'When is low tide?',
+            timestamp: DateTime.utc(2026, 7, 13, 10),
+            attachmentIds: ['${file['url']}'],
+            files: [
+              {'type': 'file', 'name': 'tides.txt', 'size': 2048, ...file},
+            ],
+          ),
+          overrides: [apiServiceProvider.overrideWithValue(api)],
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('tides.txt'), findsOneWidget);
+      expect(find.textContaining('2'), findsOneWidget);
+      expect(api.fileInfoCalls, 0);
+      final row = tester.getSemantics(
+        find.bySemanticsLabel(RegExp(r'^tides\.txt, Document, ')),
+      );
+      expect(row, isNot(isSemantics(isButton: true)));
+      semantics.dispose();
+    });
+  }
+
+  testWidgets('a document of the device known by its id alone asks no server '
+      'and is no button', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final api = _FakeAttachmentInfoApiService(
+      onGetFileInfo: (_) => throw StateError('no server has it'),
+    );
+    await tester.pumpWidget(
+      buildHarness(
+        ChatMessage(
+          id: 'sent-document',
+          role: 'user',
+          content: 'When is low tide?',
+          timestamp: DateTime.utc(2026, 7, 13, 10),
+          attachmentIds: const ['direct-local:tides-1'],
+        ),
+        overrides: [apiServiceProvider.overrideWithValue(api)],
+      ),
+    );
+    await tester.pump();
+
+    expect(api.fileInfoCalls, 0);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Document')),
+      isNot(isSemantics(isButton: true)),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('an uploaded file shows the name the message knows until the '
+      'server answers, and when it cannot', (tester) async {
+    for (final answers in [true, false]) {
+      final info = Completer<Map<String, dynamic>>();
+      final api = _FakeAttachmentInfoApiService(
+        onGetFileInfo: (_) => info.future,
+      );
+      await tester.pumpWidget(
+        buildHarness(
+          ChatMessage(
+            id: 'uploaded-$answers',
+            role: 'user',
+            content: 'When is low tide?',
+            timestamp: DateTime.utc(2026, 7, 13, 10),
+            files: [
+              {'type': 'file', 'url': 'file-$answers', 'name': 'tides.txt'},
+            ],
+          ),
+          overrides: [apiServiceProvider.overrideWithValue(api)],
+        ),
+      );
+      expect(find.text('tides.txt'), findsOneWidget);
+      expect(find.byType(SkeletonLoader), findsNothing);
+      expect(find.textContaining('2.0 KB'), findsNothing);
+
+      answers
+          ? info.complete({
+              'filename': 'tides.txt',
+              'meta': {'size': 2048},
+            })
+          : info.completeError(StateError('gone'));
+      await tester.pump();
+      expect(find.text('tides.txt'), findsOneWidget);
+      expect(
+        find.textContaining('2.0 KB'),
+        answers ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('This file could not be loaded.'), findsNothing);
+    }
+  });
+
+  testWidgets('a file nothing is known of says that it could not be loaded', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      buildHarness(
+        ChatMessage(
+          id: 'unknown-file',
+          role: 'user',
+          content: '',
+          timestamp: DateTime.utc(2026, 7, 13, 10),
+          attachmentIds: const ['file-1'],
+        ),
+        overrides: [
+          apiServiceProvider.overrideWithValue(
+            _FakeAttachmentInfoApiService(
+              onGetFileInfo: (_) async => throw StateError('gone'),
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+    expect(find.text('This file could not be loaded.'), findsOneWidget);
+  });
+
   testWidgets('legacy non-image attachment ids stay on generic file cards', (
     WidgetTester tester,
   ) async {

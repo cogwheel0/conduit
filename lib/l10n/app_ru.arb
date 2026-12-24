@@ -50,6 +50,7 @@
   "autoSelect": "По умолчанию сервера",
   "loadingModels": "Загрузка моделей...",
   "failedToLoadModels": "Не удалось загрузить модели",
+  "attachmentLoadFailed": "Не удалось загрузить этот файл.",
   "failedToLoadFiles": "Не удалось загрузить файлы",
   "availableModels": "Доступные модели",
   "noResults": "Нет результатов",

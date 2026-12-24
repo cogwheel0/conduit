@@ -44,6 +44,7 @@
   "autoSelect": "Fourni par le serveur",
   "loadingModels": "Chargement des modèles...",
   "failedToLoadModels": "Échec du chargement des modèles",
+  "attachmentLoadFailed": "Impossible de charger ce fichier.",
   "failedToLoadFiles": "Échec du chargement des fichiers",
   "availableModels": "Modèles disponibles",
   "noResults": "Aucun résultat",

@@ -227,6 +227,7 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "Nie udało się wczytać tego pliku.",
   "failedToLoadFiles": "Nie udało się wczytać plików",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."

@@ -2414,6 +2414,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         return EnhancedAttachment(
           key: ValueKey('file_attachment_$attachmentId'),
           attachmentId: attachmentId,
+          file: file,
           isMarkdownFormat: true,
           constraints: const BoxConstraints(maxWidth: 300, maxHeight: 100),
           disableAnimation: _uiTreatsAsStreaming,

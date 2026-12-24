@@ -44,6 +44,7 @@
   "autoSelect": "Serverstandard",
   "loadingModels": "Modelle werden geladen...",
   "failedToLoadModels": "Modelle konnten nicht geladen werden",
+  "attachmentLoadFailed": "Diese Datei konnte nicht geladen werden.",
   "failedToLoadFiles": "Dateien konnten nicht geladen werden",
   "availableModels": "Verfügbare Modelle",
   "noResults": "Keine Ergebnisse",

@@ -38,6 +38,7 @@
   "autoSelect": "서버 기본값",
   "loadingModels": "모델 로딩 중...",
   "failedToLoadModels": "모델을 불러오지 못했습니다",
+  "attachmentLoadFailed": "이 파일을 불러오지 못했습니다.",
   "failedToLoadFiles": "파일을 불러오지 못했습니다",
   "availableModels": "사용 가능한 모델",
   "modelCapabilityMultimodal": "멀티모달",

@@ -111,6 +111,7 @@ class ChannelMessageAttachments extends StatelessWidget {
 
     return EnhancedAttachment(
       attachmentId: attachmentId,
+      file: file,
       isMarkdownFormat: true,
       constraints: constraints,
     );
