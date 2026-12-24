@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/auth/api_auth_interceptor.dart'
+    show ApiAuthSnapshot;
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, annotateConversationStorage;
@@ -24,6 +26,8 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../support/on_fake_time.dart';
 
 // ---------------------------------------------------------------------------
 // Test doubles
@@ -111,6 +115,13 @@ class _FakeApiService extends ApiService {
         ),
         workerManager: WorkerManager(),
       );
+
+  Map<String, dynamic> permissions = const {};
+
+  @override
+  Future<Map<String, dynamic>> getUserPermissions({
+    ApiAuthSnapshot? authSnapshot,
+  }) async => permissions;
 
   Set<String> nextActive = const <String>{};
   Set<String> nextPendingApproval = const <String>{};
@@ -824,6 +835,37 @@ void main() {
         check(container.read(activeChatIdsProvider)).deepEquals({'c1'});
       },
     );
+
+    test('access changed by an administrator is read again, as is what a lost '
+        'connection can have missed', () => onFakeTime(() async {
+      final socket = _MockSocketService();
+      addTearDown(socket.disposeController);
+      final api = _FakeApiService();
+      final container = _makeContainer(
+        socket: socket,
+        api: api,
+        conversations: const [],
+      );
+      container.read(activeChatsSyncProvider);
+      await container.read(userPermissionsProvider.future);
+
+      api.permissions = const {
+        'chat': {'call': false},
+      };
+      socket.registrations.single.handler(const {
+        'data': {'type': 'access:updated'},
+      }, null);
+      await pumpEventQueue();
+      check(container.read(userPermissionsProvider).value)
+          .isNotNull()
+          .deepEquals(api.permissions);
+
+      api.permissions = const {};
+      await Future<void>.delayed(const Duration(minutes: 3));
+      socket.emitReconnect();
+      await pumpEventQueue();
+      check(container.read(userPermissionsProvider).value).isNotNull().isEmpty();
+    }));
 
     test('another way to the same account asks for its chats again, and '
         'another account is not asked about them', () async {

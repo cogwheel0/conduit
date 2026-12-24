@@ -88,6 +88,11 @@ Future<TemporaryChatSaveOutcome> _saveTemporaryChat(
     // saved once the folders can be read.
     if (!folder.known) return TemporaryChatSaveOutcome.failed;
 
+    // An administrator can have ruled it out during those waits.
+    if (ref.read(temporaryChatEnforcedProvider) == true) {
+      return TemporaryChatSaveOutcome.failed;
+    }
+
     final Model? selectedModel = ref.read(selectedModelProvider);
     final Conversation created = await api.createConversation(
       title: temporaryChatTitle(messages),
