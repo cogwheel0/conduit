@@ -28,10 +28,12 @@ final class _Server extends HermesApiService {
 
   final Map<String, Map<String, dynamic>> rows;
 
-  /// While set, no list can be read.
+  /// While set, no list can be read, or not the archived one.
   bool gone = false;
+  bool archivedGone = false;
 
-  List<Map<String, dynamic>> _list({required bool archived}) => gone
+  List<Map<String, dynamic>> _list({required bool archived}) =>
+      gone || archived && archivedGone
       ? throw StateError('gone')
       : [
           for (final row in rows.values)
@@ -180,6 +182,52 @@ void main() {
     addTearDown(container.dispose);
     return container;
   }
+
+  test('a read mark confirmed after an archive leaves it archived, also in a '
+      'list that was never read', () async {
+    final server = _Server({
+      'open': {'id': 'open', 'title': 'Tide tables', 'unread': true},
+    })..archivedGone = true;
+    final lists = container(server)
+      ..listen(hermesSessionsProvider, (_, _) {})
+      ..listen(hermesArchivedSessionsProvider, (_, _) {});
+    final open = (await lists.read(hermesSessionsProvider.future)).single;
+    await check(
+      lists.read(hermesArchivedSessionsProvider.future),
+    ).throws<StateError>();
+
+    List<HermesSessionSummary> shown({required bool archived}) =>
+        hermesSessionRowsOf(
+          server,
+          lists.read(
+            archived ? hermesArchivedSessionsProvider : hermesSessionsProvider,
+          ),
+          archived: archived,
+        );
+    Future<void> readsFail() async {
+      for (final list in [
+        hermesSessionsProvider.future,
+        hermesArchivedSessionsProvider.future,
+      ]) {
+        await check(lists.read(list)).throws<StateError>();
+      }
+    }
+
+    server.gone = true;
+    final chats = lists.read(hermesSessionsProvider.notifier);
+    await chats.setArchived(open, true);
+    await readsFail();
+    check(shown(archived: false)).isEmpty();
+    check(shown(archived: true)).single.has((s) => s.id, 'id').equals('open');
+
+    // Asked with the row from before it was archived.
+    await chats.setUnread(open, false);
+    await readsFail();
+    check(shown(archived: false)).isEmpty();
+    check(shown(archived: true)).single
+      ..has((s) => s.archived, 'archived').isTrue()
+      ..has((s) => s.unread, 'unread').equals(false);
+  });
 
   _Server archivedUnread() => _Server({
     'arch-1': {

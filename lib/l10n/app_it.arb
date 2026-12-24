@@ -4765,6 +4765,8 @@
   "hermesUndoLastTurnDone": "Ultimo scambio annullato.",
   "hermesUndoLastTurnFailed": "Impossibile annullare l’ultimo scambio. Riprova.",
   "hermesArchivedLoadError": "Impossibile caricare le chat archiviate.",
+  "hermesBotsLoadError": "Impossibile caricare i bot.",
+  "hermesRoomsLoadError": "Impossibile caricare le stanze.",
   "hermesClarifyProgress": "{answered} di {total} completate",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "Impossibile inviare le risposte. Riprova.",

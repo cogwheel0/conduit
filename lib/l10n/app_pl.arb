@@ -9052,6 +9052,8 @@
   "@hermesArchivedLoadError": {
     "description": "Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows."
   },
+  "hermesBotsLoadError": "Nie można wczytać botów.",
+  "hermesRoomsLoadError": "Nie można wczytać pokojów.",
   "hermesClarifyProgress": "Gotowe: {answered} z {total}",
   "@hermesClarifyProgress": {
     "description": "Counter on a Hermes question form: how many of its questions have an answer or were skipped, out of all of them.",

@@ -4765,6 +4765,8 @@
   "hermesUndoLastTurnDone": "Se deshizo el último turno.",
   "hermesUndoLastTurnFailed": "No se pudo deshacer el último turno. Inténtalo de nuevo.",
   "hermesArchivedLoadError": "No se pudieron cargar los chats archivados.",
+  "hermesBotsLoadError": "No se pudieron cargar los bots.",
+  "hermesRoomsLoadError": "No se pudieron cargar las salas.",
   "hermesClarifyProgress": "{answered} de {total} resueltas",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "No se pudieron enviar tus respuestas. Inténtalo de nuevo.",

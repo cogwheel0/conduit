@@ -2,7 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
+import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
@@ -16,6 +18,7 @@ import '../../../shared/widgets/sidebar_layout_contract.dart';
 import '../../navigation/widgets/chats_drawer.dart'
     show sidebarSectionDisclosureIcon;
 import '../../navigation/widgets/conversation_tile.dart';
+import 'hermes_list_load_error.dart';
 import 'hermes_room_avatars.dart';
 import 'hermes_room_create_sheet.dart';
 
@@ -28,18 +31,35 @@ void openHermesRoom(BuildContext context, String roomId) {
 /// The Hermes tab's Rooms section: the gateway's Group Chats, and "+" to
 /// seat bots in a new one. Absent where Hermes has no rooms to offer.
 class HermesRoomsSection extends ConsumerWidget {
-  const HermesRoomsSection({super.key});
+  const HermesRoomsSection({super.key, this.tellFailure = true});
+
+  /// Whether to say that the rooms could not be read.
+  final bool tellFailure;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final capabilities = ref.watch(hermesRoomCapabilitiesProvider).value;
-    if (capabilities == null) {
+    final service = ref.watch(hermesApiServiceProvider);
+    final capabilitiesAsync = ref.watch(hermesRoomCapabilitiesProvider);
+    final capabilities = hermesStillRead(service, capabilitiesAsync);
+    // A gateway that has no rooms answered null.
+    final offered =
+        capabilities != null ||
+        capabilitiesAsync.hasError &&
+            !(capabilitiesAsync.hasValue && capabilitiesAsync.value == null);
+    if (!offered) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
-    final rooms = ref.watch(hermesRoomsProvider).value ?? const [];
-    final bots = ref.watch(hermesBotsProvider).value ?? const [];
-    final canCreate = hermesRoomsCanCreate(capabilities, bots);
-    if (rooms.isEmpty && !canCreate) {
+    final roomsAsync = ref.watch(hermesRoomsProvider);
+    final listed = hermesStillRead(service, roomsAsync);
+    final rooms = listed ?? const <HermesRoom>[];
+    final bots =
+        hermesStillRead(service, ref.watch(hermesBotsProvider)) ??
+        const <HermesBot>[];
+    final canCreate =
+        capabilities != null && hermesRoomsCanCreate(capabilities, bots);
+    final failed =
+        tellFailure && (capabilitiesAsync.hasError || roomsAsync.hasError);
+    if (rooms.isEmpty && !canCreate && (listed != null || !failed)) {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
     final expanded = ref.watch(hermesShowRoomsProvider);
@@ -58,6 +78,17 @@ class HermesRoomsSection extends ConsumerWidget {
                 : null,
           ),
         ),
+        if (failed)
+          SliverToBoxAdapter(
+            child: HermesListLoadError(
+              key: const ValueKey<String>('hermes-rooms-error'),
+              message: AppLocalizations.of(context)!.hermesRoomsLoadError,
+              onRetry: () {
+                ref.invalidate(hermesRoomCapabilitiesProvider);
+                ref.invalidate(hermesRoomsProvider);
+              },
+            ),
+          ),
         if (expanded)
           SliverPadding(
             padding: const EdgeInsets.symmetric(vertical: Spacing.xs),

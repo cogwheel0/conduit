@@ -1,29 +1,36 @@
 import 'dart:async';
 
+import 'package:riverpod/misc.dart' show ProviderBase;
 import 'package:riverpod/riverpod.dart';
 
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 
-/// Reads the conversations, or their archived ones, again when they could not
-/// be read and something makes that worth trying: the list comes on screen,
-/// the app comes to the front, the network is back, or the schedules, which
-/// ask on a timer of their own, can be read again. Watched only while the list
-/// is on screen.
+/// Reads what the Hermes tab lists (conversations, bots and rooms) again when
+/// it could not be read and something makes that worth trying: the list comes
+/// on screen, the app comes to the front, the network is back, or the
+/// schedules, which ask on a timer of their own, can be read again. Watched
+/// only while the list is on screen.
 ///
-/// Nothing tells that Hermes itself is back: both connections read these lists
-/// over plain requests, and an idle gateway socket stays closed. Until one of
+/// Nothing tells that Hermes itself is back: the conversations are read over
+/// plain requests, and an idle gateway socket stays closed. Until one of
 /// these happens, the person's Retry or pull reads them.
 final hermesFailedListReadsProvider = Provider.autoDispose<void>((ref) {
   void readAgain() {
     if (!ref.mounted) return;
-    for (final list in [
+    for (final list in <ProviderBase<AsyncValue<Object?>>>[
       hermesSessionsProvider,
       hermesArchivedSessionsProvider,
+      hermesBotsProvider,
+      hermesRoomCapabilitiesProvider,
+      hermesRoomsProvider,
     ]) {
+      // The rooms of a gateway that has none are never asked for.
+      if (!ref.read(list.exists)) continue;
       final state = ref.read(list);
       if (state.hasError && !state.isLoading) ref.invalidate(list);
     }

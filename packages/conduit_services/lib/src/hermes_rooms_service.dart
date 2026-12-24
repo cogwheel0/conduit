@@ -7,6 +7,7 @@ import 'package:conduit_core/features/hermes/models/hermes_room.dart' as core;
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart'
     as core;
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart'
     as core;
@@ -172,7 +173,9 @@ final class HermesRoomsService implements HermesBotChats {
     this.connection.require(connection);
     final began = this.connection.current;
     final service = _requireDesktop();
-    var bot = _botNamed(await _roster(), name);
+    // A roster that could not be read is read anew, not failed on again.
+    final unread = _container.read(hermesBotsProvider).hasError;
+    var bot = _botNamed(await _roster(fresh: unread), name);
     bot ??= _botNamed(await _roster(fresh: true), name);
     if (bot == null) {
       throw RpcError(
@@ -238,7 +241,10 @@ final class HermesRoomsService implements HermesBotChats {
   /// one the roster names as a bot's chat.
   ({core.HermesBot bot, String? avatar})? _botFor(String sessionId) {
     if (_botSessions[sessionId] case final opened?) return opened;
-    final roster = _container.read(hermesBotsProvider).value;
+    final roster = hermesStillRead(
+      _desktop,
+      _container.read(hermesBotsProvider),
+    );
     final bot = roster?.where((b) => b.ownsSession(sessionId)).firstOrNull;
     return bot == null ? null : (bot: bot, avatar: null);
   }
@@ -337,8 +343,12 @@ final class HermesRoomsService implements HermesBotChats {
         core.hermesRoomCapabilitiesProvider.future,
       );
     } on Object {
-      // A failed read hides the section until the list is read again.
-      return HermesRooms(failed: true, connection: key);
+      // The rooms last read stay, unless the connection changed meanwhile. A
+      // gateway known to have none has nothing that could be missing.
+      final last = connection.current == key ? _lastList : null;
+      if (last != null && !last.available) return last;
+      return last?.copyWith(failed: true) ??
+          HermesRooms(failed: true, connection: key);
     }
     if (capabilities == null) return HermesRooms(connection: key);
     final bots = await _roster().catchError((Object _) => <core.HermesBot>[]);
