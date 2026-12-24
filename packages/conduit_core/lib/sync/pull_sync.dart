@@ -1257,11 +1257,14 @@ class PullSync {
         await _db.outboxDao.hasPendingCreateContentHashes();
     if (!hasPendingCreate) return false;
 
-    // Hash the server-arrived rows under the SERVER id; createChatContentHash
-    // excludes the volatile id/timestamp, so this equals the digest recorded on
-    // the local op (the server preserves the client's history/message ids on
-    // create — only the top-level chat id is reminted).
-    final hash = createChatContentHash(rows);
+    // Hash the server-arrived rows under the SERVER id; the volatile
+    // id/timestamp and what the server adds are left out, so this equals the
+    // digest recorded on the local op (the server preserves the client's
+    // history/message ids on create — only the top-level chat id is reminted).
+    final local = await unsentChatWith(_db, rows.messages.first.id);
+    final hash = local == null
+        ? createChatContentHash(rows)
+        : createChatContentHashAsSent(rows, local: local);
     final op = await _db.outboxDao.claimPendingCreateForHash(hash);
     if (op == null) return false;
     final localId = op.chatId;

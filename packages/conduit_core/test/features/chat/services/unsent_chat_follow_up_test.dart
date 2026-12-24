@@ -211,6 +211,7 @@ void main() {
     });
 
     test('is asked for in the chat the server made already, its reply lost', () async {
+      client.addsAuthors = true;
       final stores = (db, device);
       // Stores of its own: what waits on the clock below closes on it too.
       onFakeTime(() async {
@@ -603,6 +604,7 @@ void main() {
 
     test('a message deleted while a pull waits to take the copy sent before '
         'does not come back with it', () async {
+      client.addsAuthors = true;
       final (app, localId) = await triedAndLost(['Any herons?']);
       final copy = server.getChatList().single['id'] as String;
       final turn = Completer<void>();
@@ -1170,6 +1172,7 @@ void main() {
 
     test('a pin set on another device stays when a chat with an old update '
         'waiting gets its id', () async {
+      client.addsAuthors = true;
       final app = start(online: false);
       final localId = await written(app, ['Any herons?']);
       await oldUpdate(localId);
@@ -1296,6 +1299,7 @@ void main() {
     for (final early in [true, false]) {
       test('they reach the copy the server made in a try whose reply was lost, '
           '${early ? 'made before' : 'made after'} it', () async {
+      client.addsAuthors = true;
         server.seedFolder('birds');
         final app = start(online: false);
         final localId = await written(app, ['Any herons?']);
@@ -1314,6 +1318,7 @@ void main() {
 
     test('they are kept when a pull stores the chat the server just made '
         'before its reply arrives', () async {
+      client.addsAuthors = true;
       server.seedFolder('birds');
       final app = start(online: false);
       final localId = await written(app, ['Any herons?']);

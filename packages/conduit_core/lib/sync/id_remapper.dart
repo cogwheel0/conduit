@@ -64,8 +64,59 @@ enum ChatRemapResult { rewritten, alreadyCommitted, sourceMissing }
 /// Excluding it makes "the same function run over `blobToRows(serverBlob)`
 /// after a pull yields the identical digest" actually hold. Envelope
 /// `created_at`/`updated_at` are not part of the blob and never participate.
-String createChatContentHash(ChatRows rows) {
-  final blob = ChatBlobMapper.rowsToBlob(rows);
+String createChatContentHash(ChatRows rows) =>
+    _contentHash(ChatBlobMapper.rowsToBlob(rows));
+
+/// The [createChatContentHash] of [server], a server's copy of a chat, counting
+/// only what the app sends: a field that [local], the chat as it is here, has
+/// not got is the server's own (since Open WebUI 0.12.4 each message's author)
+/// and is left out, at any depth. A message [local] has not got still counts,
+/// and so does the mark of a clone or a fork, which keep the message ids.
+String createChatContentHashAsSent(ChatRows server, {required ChatRows local}) {
+  final theirs = ChatBlobMapper.rowsToBlob(server);
+  final ours = ChatBlobMapper.rowsToBlob(local);
+  final sent = _sentPart(theirs, ours) as Map<String, dynamic>;
+  if (theirs[_cloneOf] case final original?) sent[_cloneOf] = original;
+  if ((theirs['history'], sent['history'])
+      case ({'messages': final Map all}, final Map<String, dynamic> history)
+      when history['messages'] is Map) {
+    history['messages'] = {...all, ...history['messages'] as Map};
+  }
+  return _contentHash(sent);
+}
+
+const _cloneOf = 'originalChatId';
+
+/// The chat still to be created on the server that holds message [messageId].
+Future<ChatRows?> unsentChatWith(AppDatabase db, String messageId) async {
+  final held =
+      await (db.select(db.messages)
+            ..where(
+              // A range, for the index: every chat id that begins `local:`.
+              (t) =>
+                  t.chatId.isBiggerOrEqualValue('local:') &
+                  t.chatId.isSmallerThanValue('local;') &
+                  t.id.equals(messageId),
+            )
+            ..limit(1))
+          .getSingleOrNull();
+  final chat = held == null ? null : await db.chatsDao.getChat(held.chatId);
+  if (chat == null) return null;
+  return chatRowsFromDb(chat, await db.messagesDao.getForChat(chat.id));
+}
+
+Object? _sentPart(Object? theirs, Object? ours) => switch ((theirs, ours)) {
+  (final Map theirs, final Map ours) => <String, dynamic>{
+    for (final MapEntry(:key, :value) in theirs.entries)
+      if (ours.containsKey(key)) '$key': _sentPart(value, ours[key]),
+  },
+  (final List theirs, final List ours) when theirs.length == ours.length => [
+    for (final (index, value) in theirs.indexed) _sentPart(value, ours[index]),
+  ],
+  _ => theirs,
+};
+
+String _contentHash(Map<String, dynamic> blob) {
   final stable = Map<String, dynamic>.of(blob)
     ..remove('timestamp')
     ..remove('id');
@@ -200,13 +251,12 @@ class IdRemapper {
             );
           }
           final localMessages = await _messagesForChat(localId);
-          final localHash = createChatContentHash(
-            chatRowsFromDb(local, localMessages),
-          );
-          final serverHash = createChatContentHash(
+          final localRows = chatRowsFromDb(local, localMessages);
+          final serverHash = createChatContentHashAsSent(
             chatRowsFromDb(serverRow, serverMessages),
+            local: localRows,
           );
-          if (localHash != serverHash) {
+          if (createChatContentHash(localRows) != serverHash) {
             throw StateError(
               'Chat remap destination contains a different conversation: '
               '$localId -> $serverId',

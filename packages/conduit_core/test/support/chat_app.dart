@@ -175,6 +175,10 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   Completer<void>? holdReply;
   final made = Completer<void>();
 
+  /// Whether the server adds to each message of a new chat who wrote it, as
+  /// Open WebUI does since 0.12.4.
+  bool addsAuthors = false;
+
   /// What each creation sent.
   final sent = <String>[];
 
@@ -186,7 +190,17 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
     sent.add(jsonEncode(chatBlob));
     if (!creating.isCompleted) creating.complete();
     await holdCreate?.future;
-    final chat = await super.createChat(chatBlob, folderId: folderId);
+    var chat = await super.createChat(chatBlob, folderId: folderId);
+    if (addsAuthors) {
+      final history = (chat['chat'] as Map)['history'] as Map;
+      for (final message in (history['messages'] as Map).values) {
+        message['user_id'] = 'user-1';
+        if (message['role'] == 'user') {
+          message['user'] = {'id': 'user-1', 'name': 'Ada'};
+        }
+      }
+      chat = server.saveFromTask(chat['id'] as String, {'history': history})!;
+    }
     if (loseReply) throw StateError('the reply was lost');
     if (holdReply case final hold?) {
       made.complete();
