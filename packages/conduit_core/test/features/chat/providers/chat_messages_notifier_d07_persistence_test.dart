@@ -496,6 +496,91 @@ void main() {
       pull.complete();
     });
 
+    test('the other answer of a comparison stays while the end of the shown one '
+        'waits to be stored', () async {
+      const id = 'd07-compared';
+      Map<String, dynamic> stored(String message, int slot, String content) => {
+        'id': message,
+        'parentId': 'u-1',
+        'childrenIds': <String>[],
+        'role': 'assistant',
+        'content': content,
+        'model': 'model-$slot',
+        'modelIdx': slot,
+        'done': true,
+        'timestamp': 1704067201 + slot,
+      };
+      await db.chatsDao.upsertServerChat(
+        rows: ChatBlobMapper.blobToRows(
+          chatId: id,
+          blob: {
+            'history': {
+              'currentId': 'a-1',
+              'messages': {
+                'u-1': {
+                  'id': 'u-1',
+                  'parentId': null,
+                  'childrenIds': ['a-1', 'b-1'],
+                  'role': 'user',
+                  'content': 'Compare',
+                  'models': ['model-0', 'model-1'],
+                  'timestamp': 1704067200,
+                },
+                'a-1': stored('a-1', 0, ''),
+                'b-1': stored('b-1', 1, 'Second'),
+              },
+            },
+          },
+          title: 'Test chat',
+          createdAt: 1704067200,
+          updatedAt: 1704067200,
+        ),
+      );
+      final container = buildContainer();
+      container
+          .read(activeConversationProvider.notifier)
+          .set(
+            _conversation(id).copyWith(messages: [_user('u-1', 'Compare')]),
+          );
+      final notifier = container.read(chatMessagesProvider.notifier);
+      await pumpEventQueue();
+      ChatMessage answer(String message, int slot, String content) =>
+          _streamingAssistant(message, content).copyWith(
+            model: 'model-$slot',
+            metadata: {'parentId': 'u-1', 'modelIdx': slot},
+          );
+      notifier.setMessages([
+        _user('u-1', 'Compare'),
+        answer('a-1', 0, 'First'),
+        answer('b-1', 1, 'Second'),
+      ]);
+
+      final pull = Completer<void>();
+      unawaited(
+        container.read(chatLocksProvider).runExclusive(id, () => pull.future),
+      );
+      await db.chatsDao.recordCompletionSubmitted(chatId: id, messageId: 'a-1');
+      notifier
+        ..finishStreamingMessage('a-1')
+        ..finishStreamingMessage('b-1');
+      await pumpEventQueue();
+
+      Map<String, String> shown() => {
+        for (final message in container.read(chatMessagesProvider))
+          if (message.role == 'assistant') ...{
+            message.id: message.content,
+            for (final version in message.versions) version.id: version.content,
+          },
+      };
+      check(shown()).deepEquals({'a-1': 'First', 'b-1': 'Second'});
+      check(container.read(isChatStreamingProvider)).isFalse();
+
+      pull.complete();
+      await container.read(chatLocksProvider).runExclusive(id, () async {});
+      await pumpEventQueue();
+      check(shown()).deepEquals({'a-1': 'First', 'b-1': 'Second'});
+    });
+
     test('an end waiting to be stored in one chat holds nothing back in '
         'another that has the same ids', () async {
       final (container, pull) = await endedWhilePulled('d07-first');
