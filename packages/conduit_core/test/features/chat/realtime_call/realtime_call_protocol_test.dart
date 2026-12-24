@@ -63,16 +63,18 @@ void main() {
     });
 
     test('words nobody answers are taken out of the voice history', () {
-      check(
-        protocol.observe({
-          'type': 'conversation.item.input_audio_transcription.completed',
+      for (final transcript in ['  ', 'Hmm.']) {
+        check(
+          protocol.observe({
+            'type': 'conversation.item.input_audio_transcription.completed',
+            'item_id': 'item-1',
+            'transcript': transcript,
+          }),
+        ).isNotNull().deepEquals({
+          'type': 'conversation.item.delete',
           'item_id': 'item-1',
-          'transcript': '  ',
-        }),
-      ).isNotNull().deepEquals({
-        'type': 'conversation.item.delete',
-        'item_id': 'item-1',
-      });
+        });
+      }
       check(
         protocol.observe({
           'type': 'conversation.item.input_audio_transcription.failed',

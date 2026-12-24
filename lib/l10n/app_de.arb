@@ -37,7 +37,6 @@
   "releaseNotesReviewButton": "Conduit bewerten",
   "releaseNotesDoneButton": "Fertig",
   "signOut": "Abmelden",
-  "endYourSession": "Sitzung beenden",
   "signOutOptionsDescription": "Beim Abmelden werden App-Einstellungen sowie Direct- und Hermes-Verbindungen von diesem Gerät gelöscht. Gespeicherte Unterhaltungen und Daten auf deinem Server bleiben erhalten.",
   "keepServerDetails": "Serverdetails behalten",
   "keepServerDetailsDescription": "Serveradresse und nicht vertrauliche Verbindungseinstellungen; Tokens und Cookie-Header werden gelöscht",
@@ -5706,5 +5705,7 @@
   "tailscaleAlwaysNotConnected": "Dieser Server soll immer Tailscale verwenden, und Tailscale ist nicht verbunden.",
   "tailscaleAlwaysNotInBuild": "Dieser Server soll immer Tailscale verwenden, das in diesem Build nicht enthalten ist.",
   "tailscaleAlwaysNoRoute": "Dieser Server soll immer Tailscale verwenden, aber Tailscale hat keine Route zu seiner Adresse.",
-  "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht."
+  "tailscaleAlwaysNote": "Conduit verbindet sich mit diesem Server nur über Tailscale. Solange Tailscale nicht verbunden ist, verbindet es sich gar nicht.",
+  "toolSignInNotSetUp": "Die Anmeldung für dieses Werkzeug ist auf dem Server nicht richtig eingerichtet. Wende dich an einen Administrator.",
+  "toolSignInMessageSentWithout": "Für {tool} musst du dich anmelden, deshalb wurde deine Nachricht ohne dieses Werkzeug gesendet."
 }

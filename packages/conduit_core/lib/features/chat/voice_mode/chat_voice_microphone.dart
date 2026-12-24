@@ -83,6 +83,8 @@ final class MicrophoneFacts {
   /// Paused by the person, or by the system until it gives the audio back.
   bool get paused => _pausedByPerson || _holds.isNotEmpty;
 
+  bool get over => _over;
+
   /// Whether a reply may be heard.
   bool get maySpeak => !paused && !_over;
 
