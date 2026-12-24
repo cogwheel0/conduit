@@ -988,6 +988,16 @@ const Map<String, String> protocolGoldens = <String, String>{
   "provider": "example-sso"
 }''',
 
+  'webSignInStartThroughProxy': r'''
+{
+  "account": "server-1",
+  "proxyCookies": {
+    "oauth2_proxy": "opaque-session-value"
+  },
+  "proxyOrigin": "https://chat.example.com",
+  "proxyRefusal": "refusal-1"
+}''',
+
   'webSignInStarted': r'''
 {
   "approvalUrl": "https://chat.example.com/auth/sessions/00000000-0000-4000-8000-000000000000?provider=example-sso",

@@ -1,5 +1,9 @@
 part of 'api_service.dart';
 
+/// Whether [status] is a proxy's answer for a server it could not reach.
+bool isGatewayErrorStatus(int? status) =>
+    status == 502 || status == 503 || status == 504;
+
 /// Gives [dio] the TLS settings and the route of [api]'s server.
 void _configureServerDio(_ApiServiceBase api, Dio dio, {String? userAgent}) =>
     ServerTlsHttpClientFactory.configureDio(

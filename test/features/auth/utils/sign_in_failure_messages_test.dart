@@ -15,4 +15,15 @@ void main() {
       browserSignInFailureMessage(l10n, failure),
     );
   });
+
+  test('a server\'s own reason is one plain line of bounded length', () {
+    expect(serverReasonText('Not\u202e\u061c allowed.\r\n\tAsk.'), 'Not allowed. Ask.');
+    expect(serverReasonText('x' * 200), 'x' * 200);
+    expect(serverReasonText('x' * 201), '${'x' * 199}…');
+    // One letter under thousands of accents is one character.
+    final piled = serverReasonText('No: a${'\u0301' * 5000}');
+    expect(piled, startsWith('No: a\u0301'));
+    expect(piled, endsWith('…'));
+    expect(piled.length, lessThanOrEqualTo(1001));
+  });
 }

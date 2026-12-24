@@ -65,10 +65,13 @@ void main() {
           account({
             'Authorization': 'Bearer made-up',
             'X-Forwarded-Email': 'a@example.test',
-            'Cookie': 'ok=1; bad name=2; quote="3"; space=a b; =4; tab=a\tb',
+            'Cookie':
+                'ok=1; bad name=2; quoted="3"; none=""; space=a b; =4; '
+                'tab=a\tb; open="5; close=6"; inside=7"8; both="9"0"; '
+                'quotedSpace="a b"; one="',
           }),
         ),
-      ).deepEquals({'ok': '1'});
+      ).deepEquals({'ok': '1', 'quoted': '"3"', 'none': '""'});
       check(webSignInProxyCookies(account(const {}))).isEmpty();
     });
   });
