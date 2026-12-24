@@ -2,12 +2,13 @@ import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/navigation/providers/sidebar_providers.dart';
 import 'package:conduit/features/settings/pages/scheduled_task_settings_pages.dart';
 import 'package:conduit/features/settings/settings_page_module.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:dio/dio.dart' show RequestOptions;
-import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:flutter/widgets.dart' show AppLifecycleState, Locale;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../automations/automation_harness.dart';
@@ -162,6 +163,32 @@ void main() {
       expect(session.row(_list, _pageA), isNull);
       expect(session.page(_list).search!.value, 'weekly');
     });
+
+    for (final page in ['refreshed', 'given its next page']) {
+      testWidgets('$page as the language changes, it stays in the new one', (
+        tester,
+      ) async {
+        final german = lookupAppLocalizations(const Locale('de'));
+        final session = await pumpAutomations(
+          tester,
+          tasks: [taskJson('a'), taskJson('b')],
+          configureWire: (wire) => wire.pageSize = 1,
+        );
+        await session.open(_list);
+        final hold = session.wire.hold('GET', '/api/v1/automations/list');
+        final work = page == 'refreshed'
+            ? session.module.hydrate(_list, _l10n)
+            : session.module.handleChange(_listRow('more'), true, _l10n);
+        await reach(tester, hold);
+        await session.settle(session.module.hydrate(_list, german));
+        hold.release();
+        await session.settle(work);
+        await session.idle();
+        expect(session.page(_list).title, german.scheduledTasksTitle);
+        // Read again meanwhile, the list takes no late page.
+        expect(session.row(_list, scheduledTaskPageId('b')), isNull);
+      });
+    }
 
     testWidgets('a search that matches nothing offers the whole list', (
       tester,
