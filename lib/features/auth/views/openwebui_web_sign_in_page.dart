@@ -298,7 +298,7 @@ class _OpenWebUiWebSignInPageState
     );
   }
 
-  void _fail(OpenWebUiWebSignInFailure? failure) {
+  void _fail(OpenWebUiWebSignInFailure? failure, {String? why}) {
     // Left: leaving wiped the store, and a page opened since may own it.
     if (!mounted || _left) return;
     final l10n = AppLocalizations.of(context)!;
@@ -314,9 +314,18 @@ class _OpenWebUiWebSignInPageState
         OpenWebUiWebSignInFailure.proxySignInRequired => l10n.proxyAuthFailed,
         OpenWebUiWebSignInFailure.signOutUnfinished =>
           l10n.earlierSignInNotCleared,
-        _ => l10n.webSignInNotFinished,
+        _ => why ?? l10n.webSignInNotFinished,
       };
     });
+  }
+
+  void _stopAt(String host, _ShownSignIn started) {
+    if (!_isCurrent(started)) return;
+    _manager.cancelOpenWebUiWebSignIn(callbackPrefix: started.callbackPrefix);
+    _fail(
+      null,
+      why: AppLocalizations.of(context)!.signInNeedsTailscale(host),
+    );
   }
 
   Future<NavigationActionPolicy?> _onNavigation(
@@ -350,7 +359,14 @@ class _OpenWebUiWebSignInPageState
         }
         return NavigationActionPolicy.CANCEL;
       case WebSignInNavigation.allow:
-        return NavigationActionPolicy.ALLOW;
+        // Not the callback: the web view never loads it.
+        final stopped = await _gate!.stops(
+          action,
+          (host) => _stopAt(host, started),
+        );
+        return stopped || !_isCurrent(started)
+            ? NavigationActionPolicy.CANCEL
+            : NavigationActionPolicy.ALLOW;
     }
   }
 

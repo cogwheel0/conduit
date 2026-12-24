@@ -2590,6 +2590,7 @@
     "description": "Error message when LDAP is not configured on the server."
   },
   "openWebUiAppSessionsDisabled": "このサーバーはアプリからのサインインを許可していません。管理者が ENABLE_BEARER_SESSIONS=true で有効にできます。",
+  "signInNeedsTailscale": "サインインが {host} に進みましたが、ここには Tailscale が必要です。このデバイスのサインインウィンドウでは、その方法で開けません。",
   "webSignInNotFinished": "サインインが完了しませんでした。もう一度お試しください。",
   "earlierSignInNotCleared": "以前のサインインをこのデバイスから消去できませんでした。もう一度試すか、Conduitを再起動してください。",
   "openWebUiPastedTokenRetired": "このサーバーは貼り付けたトークンを受け付けなくなりました。別のサインイン方法を選んでください。",

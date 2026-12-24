@@ -612,13 +612,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
 
   Future<void> _initializeWebView() async {
     if (!isWebViewSupported) {
-      if (!mounted) return;
-      final l10n = AppLocalizations.of(context)!;
-      setState(() {
-        _error = l10n.proxyAuthPlatformNotSupported;
-        _isLoading = false;
-      });
-      return;
+      return _shut(AppLocalizations.of(context)!.proxyAuthPlatformNotSupported);
     }
     if (_error != null) setState(() => _error = null);
     final serverUrl = widget.config.serverConfig.url;
@@ -642,17 +636,14 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
     final webViewDataReady = cleared && await gate.ready();
     if (!mounted) return;
     if (!webViewDataReady) {
-      setState(() {
-        final l10n = AppLocalizations.of(context)!;
-        _error = cleared
+      final l10n = AppLocalizations.of(context)!;
+      return _shut(
+        cleared
             ? l10n.pleaseCheckConnection
             : widget.config.storeIsOpeners
             ? l10n.webSignInNotFinished
-            : l10n.earlierSignInNotCleared;
-        _isLoading = false;
-        _shouldRenderWebView = false;
-      });
-      return;
+            : l10n.earlierSignInNotCleared,
+      );
     }
 
     setState(() {
@@ -663,6 +654,21 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       _cookiesCaptured = false;
       _isOnTargetServer = false;
     });
+  }
+
+  /// Closes the window and says [why]; Retry starts over.
+  void _shut(String why) => setState(() {
+    _error = why;
+    _controller = null;
+    _isLoading = false;
+    _shouldRenderWebView = false;
+  });
+
+  void _stopAt(String host) {
+    if (!mounted) return;
+    _invalidateCaptureQueue();
+    _sessionCleared = false;
+    _shut(AppLocalizations.of(context)!.signInNeedsTailscale(host));
   }
 
   Future<void> _loadInitialServerPage(InAppWebViewController controller) async {
@@ -676,11 +682,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (!mounted) return;
-      setState(() {
-        _error = AppLocalizations.of(context)!.pleaseCheckConnection;
-        _isLoading = false;
-      });
+      if (mounted) _shut(AppLocalizations.of(context)!.pleaseCheckConnection);
     }
   }
 
@@ -1471,7 +1473,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       },
     );
 
-    if (request.isForMainFrame ?? false) {
+    if ((request.isForMainFrame ?? false) && _shouldRenderWebView) {
       setState(() {
         _error = error.description;
         _isLoading = false;
@@ -1488,7 +1490,9 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
       'Proxy auth navigation request: ${webViewOriginForLog(url?.toString())}',
       scope: 'auth/proxy',
     );
-    return NavigationActionPolicy.ALLOW;
+    return await _gate?.stops(request, _stopAt) ?? false
+        ? NavigationActionPolicy.CANCEL
+        : NavigationActionPolicy.ALLOW;
   }
 
   Future<void> _refresh() async {
@@ -1524,11 +1528,7 @@ class _ProxyAuthPageState extends ConsumerState<ProxyAuthPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (!mounted) return;
-      setState(() {
-        _error = AppLocalizations.of(context)!.pleaseCheckConnection;
-        _isLoading = false;
-      });
+      if (mounted) _shut(AppLocalizations.of(context)!.pleaseCheckConnection);
     }
   }
 

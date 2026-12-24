@@ -149,35 +149,45 @@ final class TailscaleWebViewGate {
     TailscaleRouter? router,
     WebViewProxySync<TailscaleRouter>? sync,
   }) {
-    final proxy = sync ?? _platformSync;
+    final proxy = sync ?? debugEmbedRule?.sync ?? _platformSync;
     if (proxy == null) {
       _ready = () async => true;
+      _refuses = (_) async => false;
       return;
     }
-    final active = router ?? TailscaleRouter.instance;
+    final active = router ?? debugEmbedRule?.router ?? TailscaleRouter.instance;
     final letGo = active.holdDraft(url, routing);
     _release = () {
       letGo();
       proxy.request(active);
     };
+    // A platform that never acknowledges the rule is not waited on for
+    // ever: what needs the rule then stays shut.
+    Future<bool> applied() =>
+        proxy.applied.timeout(kTailscaleNodeWait, onTimeout: () => false);
+    // A web view's rule is by host: one the rule covers needs it, even
+    // for a page whose own server goes direct (another server on the
+    // host set to Always), as the page could go on to that server.
+    bool needsRule(Uri page, ServerTailscaleRouting routing) =>
+        active.decide(page, explicitOverride: routing, waited: true)
+            is! TailscaleDirectRoute ||
+        _ruleCovers(active, tailscaleHostKey(page.host));
+    final page = Uri.tryParse(url);
     _ready = () async {
       await active.waitForServers();
       proxy.request(active);
-      // A platform that never acknowledges the rule is not waited on for
-      // ever: its page then stays shut if it needs the rule.
-      final applied = proxy.applied.timeout(
-        kTailscaleNodeWait,
-        onTimeout: () => false,
-      );
-      if (await applied) return true;
-      final page = Uri.tryParse(url);
-      if (page == null || page.host.isEmpty) return true;
-      // A web view's rule is by host: one the rule covers needs it, even
-      // for a page whose own server goes direct (another server on the
-      // host set to Always), as the page could go on to that server.
-      return active.decide(page, explicitOverride: routing, waited: true)
-              is TailscaleDirectRoute &&
-          !_ruleCovers(active, tailscaleHostKey(page.host));
+      if (await applied()) return true;
+      return page == null || page.host.isEmpty || !needsRule(page, routing);
+    };
+    _refuses = (later) async {
+      final own =
+          page != null &&
+          tailscaleHostKey(later.host) == tailscaleHostKey(page.host);
+      if (!needsRule(later, own ? routing : ServerTailscaleRouting.auto)) {
+        return false;
+      }
+      if (!proxy.isFor(active)) proxy.request(active);
+      return !await applied();
     };
   }
 
@@ -225,6 +235,7 @@ final class TailscaleWebViewGate {
         !_ruleCovers(router, tailscaleHostKey(page.host));
   }
 
+  /// Stands in for the platform's, for embeds and for a page's own gate.
   @visibleForTesting
   static ({
     TailscaleRouter router,
@@ -257,11 +268,40 @@ final class TailscaleWebViewGate {
       : _webViewProxySync;
 
   late final Future<bool> Function() _ready;
+  late final Future<bool> Function(Uri later) _refuses;
   void Function()? _release;
 
   /// Whether the page may load: once the saved servers are read and the
   /// rule is applied, true unless the page needs a rule not in force.
   Future<bool> ready() => _ready();
+
+  /// Whether [action], a navigation of the page this gate opened, must be
+  /// cancelled: it goes to a host that needs the rule, and the rule is not in
+  /// force. When it is the page itself, [onPage] is told the host first, for
+  /// the window to stop and say why; a frame alone stays empty.
+  ///
+  /// With no rule, this is all that keeps a redirect off the ordinary
+  /// network, and it hears of navigations only (#2143). iOS asks for every
+  /// hop of the page and its frames; Android for the page's own GETs, not
+  /// for a form it posts, a 307 or 308 after one, or a frame. Neither asks
+  /// for images, scripts and requests.
+  Future<bool> stops(
+    NavigationAction action,
+    void Function(String host) onPage,
+  ) async {
+    final url = action.request.url;
+    if (url == null || !(url.isScheme('http') || url.isScheme('https'))) {
+      return false;
+    }
+    if (url.host.isEmpty || !await _refuses(url)) return false;
+    DebugLogger.warning(
+      'webview-later-host-stopped',
+      scope: 'tailscale/webview',
+      data: {'frame': !action.isForMainFrame},
+    );
+    if (action.isForMainFrame) onPage(url.host);
+    return true;
+  }
 
   void dispose() {
     final release = _release;

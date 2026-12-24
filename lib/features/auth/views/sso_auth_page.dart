@@ -298,6 +298,14 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
     return after?.id == id ? after : opened;
   }
 
+  /// The sign-in went on to [host], which this device can't open the way it
+  /// must: the window closes, and Retry starts over.
+  void _stopAt(String host) {
+    if (!mounted) return;
+    _cancelPendingSessionReset();
+    _fail(AppLocalizations.of(context)!.signInNeedsTailscale(host));
+  }
+
   Future<void> _loadInitialAuthPage(InAppWebViewController controller) async {
     final serverUrl = _serverUrl;
     if (serverUrl == null) {
@@ -746,8 +754,11 @@ class _SsoAuthPageState extends ConsumerState<SsoAuthPage> {
       'SSO navigation request: ${webViewOriginForLog(url?.toString())}',
       scope: 'auth/sso',
     );
+    if (await _gate?.stops(request, _stopAt) ?? false) {
+      return NavigationActionPolicy.CANCEL;
+    }
 
-    // Allow all navigation - OAuth flows require redirects to external
+    // Allow all other navigation - OAuth flows require redirects to external
     // identity providers and back. Credential reads are separately bound to
     // the configured Open WebUI scheme, host, and effective port.
     //

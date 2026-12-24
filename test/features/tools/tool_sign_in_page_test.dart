@@ -6,9 +6,12 @@ import 'package:conduit/features/chat/widgets/composer_overflow_items.dart';
 import 'package:conduit/features/tools/tool_sign_in_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/features/tools/providers/tool_sign_in_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/tools/tool_sign_in.dart';
@@ -349,6 +352,63 @@ void main() {
     await tester.pump();
     expect(find.text(l10n.browserSignInErrorNetwork), findsOneWidget);
     expect(find.text(l10n.retry), findsOneWidget);
+  });
+
+  // #2143: as the other sign-in windows
+  // (sign_in_window_later_host_test.dart). The user's own server is set to
+  // Always too, as its callback is not the web view's to load.
+  testWidgets('it stops at a later server that needs Tailscale where web views '
+      'take no rule, says which, and after Retry the callback still signs in', (
+    tester,
+  ) async {
+    TailscaleWebViewGate.debugEmbedRule = (
+      router: TailscaleRouter()
+        ..updateState(
+          config: const TailscaleConfig(),
+          status: const TailscaleStatus(),
+        )
+        ..setServerOverrides(const [
+          (
+            url: 'https://ai.internal.lan',
+            routing: ServerTailscaleRouting.always,
+          ),
+          (url: 'https://chat.example', routing: ServerTailscaleRouting.always),
+        ]),
+      sync: WebViewProxySync<TailscaleRouter>((_, _) async => false),
+      takesRules: Future.value(false),
+    );
+    addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
+    await switchOn(tester);
+    const later = 'https://ai.internal.lan/login';
+    final sentence = find.text(l10n.signInNeedsTailscale('ai.internal.lan'));
+
+    check(
+      await navigate(later, mainFrame: false),
+    ).equals(NavigationActionPolicy.CANCEL);
+    await settle(tester);
+    expect(find.byType(InAppWebView), findsOneWidget);
+
+    check(await navigate(later)).equals(NavigationActionPolicy.CANCEL);
+    // iOS reports the cancelled navigation as a failed one.
+    rig.lastWebView!.onReceivedError!(
+      _NoController(),
+      WebResourceRequest(url: WebUri(later), isForMainFrame: true),
+      WebResourceError(
+        type: WebResourceErrorType.UNKNOWN,
+        description: 'domain=WebKitErrorDomain, code=102, interrupted',
+      ),
+    );
+    await settle(tester);
+    expect(sentence, findsOneWidget);
+    expect(find.byType(InAppWebView), findsNothing);
+    check(_SignIns.cancelled).deepEquals(['attempt-1']);
+
+    await tester.tap(find.text(l10n.retry));
+    await settle(tester);
+    expect(sentence, findsNothing);
+    await navigate('$_callback?code=c&state=s');
+    await settle(tester);
+    check(selected()).deepEquals([_ferry.id]);
   });
 
   testWidgets('a store that can\'t be made ready offers Retry', (tester) async {

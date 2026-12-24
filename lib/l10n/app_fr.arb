@@ -1080,6 +1080,7 @@
   "moreSignInOptions": "Plus d'options de connexion",
   "ldapNotEnabled": "L'authentification LDAP n'est pas activée sur ce serveur",
   "openWebUiAppSessionsDisabled": "Ce serveur n’autorise pas la connexion depuis des apps. Un administrateur peut l’activer avec ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "La connexion s'est poursuivie vers {host}, qui nécessite Tailscale. Cet appareil ne peut pas l'ouvrir ainsi dans une fenêtre de connexion.",
   "webSignInNotFinished": "La connexion n'a pas abouti. Réessayez.",
   "earlierSignInNotCleared": "Conduit n'a pas pu effacer une connexion précédente de cet appareil. Réessayez ou redémarrez Conduit.",
   "openWebUiPastedTokenRetired": "Ce serveur n'accepte plus les jetons collés. Choisissez une autre méthode de connexion.",

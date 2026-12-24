@@ -1079,6 +1079,7 @@
   "moreSignInOptions": "Meer aanmeldopties",
   "ldapNotEnabled": "LDAP-authenticatie is niet ingeschakeld op deze server",
   "openWebUiAppSessionsDisabled": "Deze server staat inloggen vanuit apps niet toe. Een beheerder kan het inschakelen met ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "Het inloggen ging verder naar {host}, waarvoor Tailscale nodig is. Dit apparaat kan dat in een aanmeldvenster niet zo openen.",
   "webSignInNotFinished": "Het inloggen is niet voltooid. Probeer het opnieuw.",
   "earlierSignInNotCleared": "Conduit kon een eerdere aanmelding niet van dit apparaat wissen. Probeer het opnieuw of start Conduit opnieuw.",
   "openWebUiPastedTokenRetired": "Deze server accepteert geen geplakte tokens meer. Kies een andere inlogmethode.",

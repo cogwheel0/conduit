@@ -68,6 +68,10 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   /// rule the page needs is not in force; nothing loads.
   bool _cleanupFailed = false;
 
+  /// Where the sign-in went on to and was stopped, as this device can't open
+  /// that host the way it must.
+  String? _stoppedAt;
+
   /// LibreChat's OAuth callback has loaded: the next page of LibreChat's is
   /// where the sign-in finished.
   bool _providerReturned = false;
@@ -108,6 +112,7 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
   /// otherwise sign this one in.
   Future<void> _prepare() async {
     if (_cleanupFailed) setState(() => _cleanupFailed = false);
+    _stoppedAt = null;
     final cleared =
         _sessionCleared || await (widget.prepareSession ?? _clearWebSession)();
     _sessionCleared = cleared;
@@ -126,6 +131,18 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
     });
   }
 
+  void _stopAt(String host) {
+    if (!mounted || _finishing) return;
+    setState(() {
+      _stoppedAt = host;
+      _cleanupFailed = true;
+      _ready = false;
+      _loading = true;
+      _providerReturned = false;
+      _sessionCleared = false;
+    });
+  }
+
   static Future<bool> _clearWebSession() async {
     final cookiesCleared = await WebViewCookieHelper.clearCookies();
     final websiteDataCleared = await WebViewCookieHelper.clearWebsiteData();
@@ -136,6 +153,9 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
     InAppWebViewController controller,
     NavigationAction action,
   ) async {
+    if (await _gate.stops(action, _stopAt)) {
+      return NavigationActionPolicy.CANCEL;
+    }
     final url = action.request.url;
     if (url == null || _finishing) return NavigationActionPolicy.ALLOW;
     switch (libreChatSsoNavigation(url, serverOrigins: _origins)) {
@@ -260,7 +280,10 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
                     if (mounted) setState(() => _loading = false);
                   },
                   onReceivedError: (_, request, _) {
-                    if (request.isForMainFrame ?? false) _close(null);
+                    // Not for the navigation [_stopAt] cancelled.
+                    if ((request.isForMainFrame ?? false) && _ready) {
+                      _close(null);
+                    }
                   },
                 ),
                 if (_loading) _loadingState(l10n),
@@ -282,7 +305,10 @@ class _LibreChatSsoPageState extends State<LibreChatSsoPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                l10n.ssoAuthFailed,
+                switch (_stoppedAt) {
+                  final host? => l10n.signInNeedsTailscale(host),
+                  null => l10n.ssoAuthFailed,
+                },
                 textAlign: TextAlign.center,
                 style: AppTypography.bodyMediumStyle.copyWith(
                   color: theme.textPrimary,

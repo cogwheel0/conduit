@@ -2590,6 +2590,7 @@
     "description": "Error message when LDAP is not configured on the server."
   },
   "openWebUiAppSessionsDisabled": "Tento server nepovoluje přihlášení z aplikací. Správce to může zapnout pomocí ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "Přihlášení pokračovalo na {host}, kde je potřeba Tailscale. Toto zařízení to v přihlašovacím okně takto otevřít nemůže.",
   "webSignInNotFinished": "Přihlášení nebylo dokončeno. Zkuste to znovu.",
   "earlierSignInNotCleared": "Conduit nemohl z tohoto zařízení odstranit dřívější přihlášení. Zkuste to znovu, nebo Conduit restartujte.",
   "openWebUiPastedTokenRetired": "Tento server už nepřijímá vložené tokeny. Zvolte jiný způsob přihlášení.",

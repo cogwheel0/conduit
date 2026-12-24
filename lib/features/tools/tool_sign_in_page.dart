@@ -225,7 +225,7 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
     }
   }
 
-  void _fail(Object? error, {bool reached = true}) {
+  void _fail(Object? error, {bool reached = true, String? why}) {
     if (!mounted || _left) return;
     final l10n = AppLocalizations.of(context)!;
     if (error is ToolSignInException &&
@@ -238,6 +238,7 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
       _loading = false;
       _finishing = false;
       _error = switch (error) {
+        _ when why != null => why,
         ToolSignInException(failure: ToolSignInFailure.declined) =>
           l10n.browserSignInErrorAccessDenied,
         ToolSignInException(failure: ToolSignInFailure.notSetUp) =>
@@ -381,7 +382,15 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
         if (!current()) return NavigationActionPolicy.CANCEL;
         switch (_classify(shown, url)) {
           case WebSignInNavigation.allow:
-            return NavigationActionPolicy.ALLOW;
+            // Not the callback: the core answers it, and goes its own way.
+            final stopped = await _gate!.stops(action, (host) {
+              if (!current()) return;
+              final l10n = AppLocalizations.of(context)!;
+              _fail(null, why: l10n.signInNeedsTailscale(host));
+            });
+            return stopped || !current()
+                ? NavigationActionPolicy.CANCEL
+                : NavigationActionPolicy.ALLOW;
           case WebSignInNavigation.callback when action.isForMainFrame:
             unawaited(_complete(shown, url));
           case WebSignInNavigation.callback || WebSignInNavigation.block:

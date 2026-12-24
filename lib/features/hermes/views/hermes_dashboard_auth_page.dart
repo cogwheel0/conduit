@@ -106,6 +106,17 @@ final class _HermesDashboardAuthPageState
     });
   }
 
+  void _stopAt(String host) {
+    if (!mounted) return;
+    setState(() {
+      _error = AppLocalizations.of(context)!.signInNeedsTailscale(host);
+      _gateOpen = false;
+      _controller = null;
+      _leftDashboard = false;
+      _returnedToDashboard = false;
+    });
+  }
+
   @override
   void dispose() {
     _gate.dispose();
@@ -213,6 +224,8 @@ final class _HermesDashboardAuthPageState
                 },
                 onReceivedError: (_, request, error) {
                   if (request.isForMainFrame != true || !mounted) return;
+                  // The navigation [_stopAt] cancelled.
+                  if (!_gateOpen) return;
                   DebugLogger.warning(
                     'webview-load-failed',
                     scope: 'hermes/desktop/auth',
@@ -225,6 +238,9 @@ final class _HermesDashboardAuthPageState
                   });
                 },
                 shouldOverrideUrlLoading: (controller, action) async {
+                  if (await _gate.stops(action, _stopAt)) {
+                    return NavigationActionPolicy.CANCEL;
+                  }
                   if (action.isForMainFrame != true) {
                     return NavigationActionPolicy.ALLOW;
                   }
