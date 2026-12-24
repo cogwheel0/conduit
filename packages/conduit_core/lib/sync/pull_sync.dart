@@ -235,6 +235,11 @@ class PullFetchMemo {
     }
   }
 
+  /// The listed chats the last cycle got a 404 for, by their dates. Open WebUI
+  /// answers 401 for a chat it does not have: a 404 can be a proxy's, for a
+  /// moment, so each is asked for once more.
+  Map<String, int> missing = const {};
+
   ({int server, int local})? _unsettledArchivedCounts;
 
   /// Whether a complete reading of the archived list left the server's
@@ -654,6 +659,9 @@ class PullSync {
       }
     }
 
+    final listed = {...changed.keys};
+    final missing = <String, int>{};
+
     // 3a. A chat held for the server's text that no pull has stored yet is
     // fetched whatever its date: the watermark may be past it already.
     for (final held in await _db.chatsDao.chatsAwaitingHeldText()) {
@@ -720,7 +728,7 @@ class PullSync {
             // provably holds this exact server state already.
             continue;
           }
-          // Server-deleted counts as success; no local change in Phase 1
+          // A chat that is gone counts as success; no local change in Phase 1
           // (deletion reconcile is Phase 3). Neither it nor a chat whose
           // every copy predated a push of it is recorded as fetched: nothing
           // of it was stored.
@@ -735,7 +743,17 @@ class PullSync {
               _fetchMemo?.recordFetched(item.id, item.updatedAt);
             case _ChatFetch.stale:
               staleFetches++;
-            case _ChatFetch.gone:
+            case _ChatFetch.missing || _ChatFetch.gone:
+              final memo = _fetchMemo;
+              if (fetched == _ChatFetch.missing && listed.contains(item.id)) {
+                missing[item.id] = item.updatedAt;
+                // Once: a date held for good would have every cycle read all
+                // since.
+                if (memo != null && memo.missing[item.id] != item.updatedAt) {
+                  staleFetches++;
+                  continue;
+                }
+              }
               // Or every cycle would ask for it again.
               await _db.chatsDao.forgetHeldText(item.id);
           }
@@ -758,6 +776,8 @@ class PullSync {
     await Future.wait([
       for (var i = 0; i < kPullFetchConcurrency; i++) worker(),
     ]);
+
+    _fetchMemo?.missing = missing;
 
     // Merged chats already hold their list read state and are skipped; a
     // chat whose download failed still gets it. Best effort: a failure here
@@ -983,7 +1003,7 @@ class PullSync {
   }) async {
     for (var read = 1; read <= _readsWhenStale; read++) {
       final resp = await fetchChatRaw(id);
-      if (resp == null) return _ChatFetch.gone;
+      if (resp == null) return _ChatFetch.missing;
       final merged = await _mergeChatResponse(
         resp,
         listLastReadAt: listLastReadAt,
@@ -1354,7 +1374,10 @@ enum _ChatFetch {
   /// A copy was stored.
   stored,
 
-  /// The server no longer has the chat, or it was deleted here meanwhile.
+  /// The server answered 404 for the chat.
+  missing,
+
+  /// The chat was deleted here meanwhile.
   gone,
 
   /// Every copy read predated a push of the chat or a turn stored here.
