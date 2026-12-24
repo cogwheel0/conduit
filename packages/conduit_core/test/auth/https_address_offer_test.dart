@@ -114,7 +114,10 @@ void main() {
           mtlsCertificateChainPem: certificate,
           mtlsPrivateKeyPem: privateKey,
         );
-        final (container, server) = await signedIn(config, savedToo: savedToo);
+        final (container, server) = await signedIn(
+          config.copyWith(url: example['savedAs'] as String? ?? address),
+          savedToo: savedToo,
+        );
         final network = await _Network.start(example);
 
         final saved = await HttpOverrides.runWithHttpOverrides(

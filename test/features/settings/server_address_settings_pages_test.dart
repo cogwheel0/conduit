@@ -27,6 +27,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
+import '../auth/views/support/in_memory_http.dart';
+
 /// A file picked from Files, held in memory.
 final class _File extends PlatformFile {
   _File(this.name, String text) : _bytes = utf8.encode(text);
@@ -80,6 +82,39 @@ final _home = OpenWebUiServer(
 
 final _page = serverAddressesPageId('home');
 
+/// A server that redirects http to https, and answers there as Open WebUI.
+final class _RedirectsToHttps extends InMemoryHttp {
+  /// The sessions sent, each with the address it went to.
+  final sessions = <String>[];
+
+  /// Whether Open WebUI answers at https.
+  var answers = true;
+
+  @override
+  String? redirectOf(Uri url) =>
+      url.isScheme('http') ? '${url.replace(scheme: 'https')}' : null;
+
+  @override
+  Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async {
+    final session = headers.value(HttpHeaders.authorizationHeader);
+    if (session != null) sessions.add('$session ${url.origin}');
+    if (!answers) return (status: 503, type: 'application/json', body: '{}');
+    return (
+      status: HttpStatus.ok,
+      type: 'application/json',
+      body:
+          '{"status":true,"version":"0.14.2","features":{},"id":"user-a",'
+          '"email":"ada@example.com","name":"Ada","role":"user"}',
+    );
+  }
+}
+
+final _plain = OpenWebUiServer(
+  id: 'home',
+  name: 'Home',
+  endpoints: [OpenWebUiEndpoint(id: 'plain', url: 'http://chat.example')],
+);
+
 typedef _Edit = List<OpenWebUiEndpoint> Function(List<OpenWebUiEndpoint>);
 
 final class _Storage extends Mock implements OptimizedStorageService {}
@@ -103,6 +138,9 @@ final class _Surface extends SettingsSurface {
   final asked = <String>[];
   String? answer;
 
+  /// What is agreed to wherever it is offered, before [answer].
+  final agreed = <String>{};
+
   @override
   Future<String?> ask({
     required String title,
@@ -110,6 +148,9 @@ final class _Surface extends SettingsSurface {
     required List<NativeSheetAlertAction> actions,
   }) async {
     asked.add(title);
+    for (final action in actions) {
+      if (agreed.contains(action.id)) return action.id;
+    }
     return answer;
   }
 }
@@ -156,6 +197,9 @@ final class _Rig {
     unawaited(work.whenComplete(() => done = true));
     while (!done) {
       await tester.pump(const Duration(milliseconds: 10));
+      // An address check lets go of an answer on the root zone's microtask
+      // queue: one turn of it, and no time.
+      await tester.runAsync(() async {});
     }
     await work;
   }
@@ -206,6 +250,7 @@ void main() {
     void Function()? onStopReplies,
     PushState? push,
     SettingsController? controller,
+    List<OpenWebUiAccount> accounts = const [],
   }) async {
     final shown = server ?? _home;
     stored = [...shown.endpoints];
@@ -221,6 +266,7 @@ void main() {
           if (stored.isNotEmpty)
             OpenWebUiServer(id: shown.id, name: shown.name, endpoints: stored),
         ],
+        accounts: accounts,
       );
       final gate = readGate;
       if (gate != null) {
@@ -232,7 +278,8 @@ void main() {
     when(() => storage.sessionRevocationRevision).thenReturn(0);
     when(storage.getEffectiveActiveServerId).thenAnswer((_) async => 'home');
     when(storage.accountIdsWithSession).thenAnswer((_) async => {'a'});
-    when(() => storage.vaultedTokenFor(any())).thenAnswer((_) async => null);
+    when(() => storage.vaultedTokenFor(any()))
+        .thenAnswer((_) async => accounts.isEmpty ? null : 'kept');
     when(
       () => storage.editServerEndpointsWithSession(
         any(),
@@ -516,6 +563,121 @@ void main() {
     await rig._settle(Future.wait([first, second]));
 
     expect(saved.last, ['c']);
+  });
+
+  group('an http address whose server answers at https too', () {
+    const secure = 'https://chat.example';
+    final row = serverAddressRowId(
+      'use-https',
+      serverAddressEditorKey('home', 'plain'),
+    );
+    late _RedirectsToHttps network;
+
+    setUp(() {
+      final previous = HttpOverrides.current;
+      HttpOverrides.global = network = _RedirectsToHttps();
+      addTearDown(() => HttpOverrides.global = previous);
+    });
+
+    Future<_Rig> shown(WidgetTester tester) async {
+      final rig = await pump(
+        tester,
+        server: _plain,
+        accounts: [
+          OpenWebUiAccount(id: 'a', serverId: 'home', userId: 'user-a'),
+        ],
+      );
+      await tester.pump(const Duration(seconds: 1));
+      return rig;
+    }
+
+    testWidgets('has a row that changes it, once the check of its account is '
+        'agreed to', (tester) async {
+      final rig = await shown(tester);
+      rig.surface.answer = 'check';
+      expect(rig.rows(_page).map((shown) => shown.id), contains(row));
+      expect(network.sessions, isEmpty);
+
+      await rig.change(row, true);
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(stored.single.url, secure);
+      expect(stored.single.id, 'plain');
+      expect(rig.surface.asked, [_l10n.accountsAddressConfirmTitle]);
+      expect(network.sessions, ['Bearer kept $secure']);
+      expect(rig.rows(_page).map((shown) => shown.id), isNot(contains(row)));
+    });
+
+    testWidgets('stays as it is when that check is declined, and no session '
+        'goes', (tester) async {
+      final rig = await shown(tester);
+      rig.surface.answer = 'cancel';
+
+      await rig.change(row, true);
+
+      expect(network.sessions, isEmpty);
+      expect(stored.single.url, 'http://chat.example');
+      expect(
+        rig.rows(_page).map((shown) => shown.id),
+        isNot(contains('$_page-notice')),
+      );
+    });
+
+    testWidgets('stays as it is when https stopped answering, and the page '
+        'says so', (tester) async {
+      final rig = await shown(tester);
+      network.answers = false;
+
+      await rig.change(row, true);
+
+      expect(stored.single.url, 'http://chat.example');
+      expect(rig.rows(_page).first.id, '$_page-notice');
+      // Its editor opens on the address as saved.
+      final editor = serverAddressPageId('home', 'plain');
+      await rig.open(editor);
+      expect(rig.page(editor).edited, isFalse);
+    });
+
+    for (final (answer, saved) in [
+      ('https', secure),
+      ('http', 'http://chat.example'),
+    ]) {
+      testWidgets('is asked about as its editor is done, and $answer chosen '
+          'is kept', (tester) async {
+        final rig = await shown(tester);
+        rig.surface.agreed.addAll([answer, 'check']);
+        await rig.open(serverAddressPageId('home', 'plain'));
+
+        await rig.change(
+          serverAddressRowId('save', serverAddressEditorKey('home', 'plain')),
+          true,
+        );
+
+        expect(rig.surface.asked.first, _l10n.serverHttpsOfferTitle);
+        expect(stored.single.url, saved);
+      });
+    }
+
+    testWidgets('chosen for another address typed there, still asks before a '
+        'session goes to it', (tester) async {
+      final rig = await shown(tester);
+      rig.surface.answer = 'https';
+      final key = serverAddressEditorKey('home', 'plain');
+      await rig.open(serverAddressPageId('home', 'plain'));
+      await rig.change(
+        serverAddressRowId('url', key),
+        'http://elsewhere.example',
+      );
+
+      await rig.change(serverAddressRowId('save', key), true);
+
+      expect(rig.surface.asked, [
+        _l10n.serverHttpsOfferTitle,
+        _l10n.accountsAddressConfirmTitle,
+      ]);
+      expect(network.sessions, isEmpty);
+      expect(stored.single.url, 'http://chat.example');
+    });
   });
 
   testWidgets('a server that is gone closes its page', (tester) async {

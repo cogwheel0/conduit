@@ -57,6 +57,7 @@ import 'proxy_auth_page.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/utility_components.dart';
+import '../services/https_address_question.dart';
 import '../utils/sign_in_attempts.dart';
 import '../widgets/auth_grouped_form.dart';
 import '../services/server_address_service.dart';
@@ -283,7 +284,8 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     if (authFlow != null) {
       unawaited(context.pushNamed(RouteNames.authentication, extra: authFlow));
     } else {
-      await _connectToServer();
+      // What the sheet checked, it asked about already.
+      await _connectToServer(askedForHttps: config != null);
     }
   }
 
@@ -313,7 +315,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     });
     // The proxy's page is pushed from this one, which must be in the tree.
     await WidgetsBinding.instance.endOfFrame;
-    if (mounted) await _connectToServer();
+    if (mounted) await _connectToServer(askedForHttps: true);
   }
 
   Future<void> _prefillFromRoute() async {
@@ -545,7 +547,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
     );
   }
 
-  Future<void> _connectToServer() async {
+  Future<void> _connectToServer({bool askedForHttps = false}) async {
     if (_isConnecting || _awaitingSavedAddress) return;
     final l10n = AppLocalizations.of(context)!;
     // Before anything is awaited: a sign-out from here on, during the checks
@@ -600,23 +602,31 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       );
       if (!mounted) return;
 
-      final tempConfig = withSessionHeadersOf(
-        _filledFrom,
-        ServerConfig(
-          id: const Uuid().v4(),
-          name: _serverNameFor(url),
-          url: url,
-          customHeaders: Map<String, String>.from(_customHeaders),
-          isActive: true,
-          allowSelfSignedCertificates: _allowSelfSignedCertificates,
-          tailscaleRouting: _tailscaleRouting,
-          mtlsCertificateChainPem: _mtlsCertificateChainPem,
-          mtlsCertificateLabel: _mtlsCertificateLabel,
-          mtlsPrivateKeyPem: _mtlsPrivateKeyPem,
-          mtlsPrivateKeyLabel: _mtlsPrivateKeyLabel,
-          mtlsPrivateKeyPassword: _normalizedMtlsPrivateKeyPassword,
+      final tempConfig = await atHttpsIfChosen(
+        context,
+        askedForHttps ? null : _urlController.text,
+        withSessionHeadersOf(
+          _filledFrom,
+          ServerConfig(
+            id: const Uuid().v4(),
+            name: _serverNameFor(url),
+            url: url,
+            customHeaders: Map<String, String>.from(_customHeaders),
+            isActive: true,
+            allowSelfSignedCertificates: _allowSelfSignedCertificates,
+            tailscaleRouting: _tailscaleRouting,
+            mtlsCertificateChainPem: _mtlsCertificateChainPem,
+            mtlsCertificateLabel: _mtlsCertificateLabel,
+            mtlsPrivateKeyPem: _mtlsPrivateKeyPem,
+            mtlsPrivateKeyLabel: _mtlsPrivateKeyLabel,
+            mtlsPrivateKeyPassword: _normalizedMtlsPrivateKeyPassword,
+          ),
         ),
+        serverId: widget.routesOfServerId,
+        endpointId: widget.endpointId,
       );
+      if (!mounted) return;
+      if (tempConfig.url != url) _urlController.text = tempConfig.url;
 
       // An edit that still reaches the address as stored passes its proxy
       // with the cookie the server's accounts keep there. A fresh proxy
@@ -628,7 +638,7 @@ class _ServerConnectionPageState extends ConsumerState<ServerConnectionPage> {
       final api = buildAddressCheckApi(
         container,
         checkConfig,
-        route: _checkRoute(url, _tailscaleRouting),
+        route: _checkRoute(tempConfig.url, _tailscaleRouting),
       );
       connectionApi = api;
 
