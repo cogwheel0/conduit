@@ -52,11 +52,14 @@ final class FakeOwuiAuthServer {
   Completer<void>? holdSessionCheck;
 
   /// While set, a read of the user's settings
-  /// (`GET /api/v1/users/user/settings`) waits for it, once [settingsToPass]
-  /// more reads have gone through; [settingsAsked] completes as one reaches
-  /// it.
+  /// (`GET /api/v1/users/user/settings`) waits for it, but for those
+  /// [settingsPass] lets through; [settingsAsked] completes as one reaches it.
   Completer<void>? holdSettings;
-  int settingsToPass = 0;
+  bool Function()? settingsPass;
+
+  /// Whether that read is refused with a 500 now, as [settingsBroken] refuses
+  /// every one.
+  bool Function()? settingsRefused;
 
   /// Whether that read is refused with a 500.
   bool settingsBroken = false;
@@ -547,11 +550,11 @@ final class FakeOwuiAuthServer {
       });
     }
     if (path == '/api/v1/users/user/settings' && request.method == 'GET') {
-      if (settingsBroken) return json(<String, dynamic>{}, 500);
+      if (settingsBroken || (settingsRefused?.call() ?? false)) {
+        return json(<String, dynamic>{}, 500);
+      }
       if (holdSettings case final hold?) {
-        if (settingsToPass > 0) {
-          settingsToPass--;
-        } else {
+        if (!(settingsPass?.call() ?? false)) {
           if (!settingsAsked.isCompleted) settingsAsked.complete();
           await hold.future;
         }
