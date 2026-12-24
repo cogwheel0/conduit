@@ -1305,12 +1305,14 @@ void main() {
 }
 
 ProviderContainer _durableShareContainer(AttachmentUploadQueue queue) {
+  const served = Model(id: 'server-model', name: 'Server model');
   return ProviderContainer(
     overrides: [
       fileAttachmentServiceProvider.overrideWithValue(Object()),
       apiServiceProvider.overrideWithValue(null),
       attachmentUploadQueueProvider.overrideWithValue(queue),
-      selectedModelProvider.overrideWith(() => _ShareSelectedModel(null)),
+      selectedModelProvider.overrideWith(() => _ShareSelectedModel(served)),
+      defaultModelProvider.overrideWith((ref) async => served),
     ],
   );
 }

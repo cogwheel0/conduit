@@ -23,9 +23,11 @@ class _Queue extends Fake implements AttachmentUploadQueue {
   final queue = <QueuedAttachment>[];
 }
 
-class _NoModel extends SelectedModel {
+const _served = Model(id: 'ruby', name: 'Ruby');
+
+class _ServedModel extends SelectedModel {
   @override
-  Model? build() => null;
+  Model? build() => _served;
 }
 
 class _Uploads extends Fake implements MediaUploadCoordinator {
@@ -229,7 +231,10 @@ void main() {
       'batch ownership and rollback ${row['items']} ${row['unlinkFailures'] ?? 0}',
       () async {
         final container = ProviderContainer(
-          overrides: [selectedModelProvider.overrideWith(_NoModel.new)],
+          overrides: [
+            selectedModelProvider.overrideWith(_ServedModel.new),
+            defaultModelProvider.overrideWith((ref) async => _served),
+          ],
         );
         addTearDown(container.dispose);
         final session = container.read(shareImportProvider);
