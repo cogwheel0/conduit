@@ -738,16 +738,16 @@ String formatServerAddressInput(String input, {String? saved}) {
     url = 'http://$url';
   }
   if (url.endsWith('/')) url = url.substring(0, url.length - 1);
-  // Read from the text: for a port too large for an int, Uri gives no address
-  // or throws only when its port is read.
-  final port = _typedPort.firstMatch(url)?.group(1);
-  if (port != null) {
-    final number = int.tryParse(port);
-    if (number == null || number < 1 || number > 65535) {
-      refuse(ServerAddressProblem.portOutOfRange);
-    }
-  }
-  final uri = Uri.tryParse(url);
+  // The port is read from the text, and the rest parsed with another in its
+  // place: with one too large for an int, Uri gives no address, or throws only
+  // when its port is read.
+  final typedPort = _typedPort.firstMatch(url);
+  final port = typedPort?.group(1);
+  final uri = Uri.tryParse(
+    port == null
+        ? url
+        : url.replaceRange(typedPort!.end - port.length, typedPort.end, '80'),
+  );
   if (uri == null) refuse(ServerAddressProblem.invalidAddress);
   if (uri.scheme != 'http' && uri.scheme != 'https') {
     refuse(ServerAddressProblem.unsupportedScheme);
@@ -759,6 +759,12 @@ String formatServerAddressInput(String input, {String? saved}) {
         return number != null && number >= 0 && number <= 255;
       })) {
     refuse(ServerAddressProblem.invalidIpAddress);
+  }
+  if (port != null) {
+    final number = int.tryParse(port);
+    if (number == null || number < 1 || number > 65535) {
+      refuse(ServerAddressProblem.portOutOfRange);
+    }
   }
   return networkAddress(url, saved: saved);
 }
