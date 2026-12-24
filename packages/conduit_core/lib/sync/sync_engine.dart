@@ -740,6 +740,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       folderLocks: folderLocks,
       clock: clock,
       remapper: remapper,
+      folderIdNow: folderIdNow,
     );
   }
 

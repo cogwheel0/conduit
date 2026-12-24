@@ -384,6 +384,12 @@ String? _folderIdNow(dynamic ref, String? folderId) => folderId == null
         folderId,
       );
 
+/// Whether the new chat's draft is still in folder [draftFolderId]: by the ids
+/// both have now, as whoever put the draft's folder back may hold the old one.
+bool _draftIsInFolder(dynamic ref, String? draftFolderId) =>
+    _folderIdNow(ref, ref.read(pendingFolderIdProvider) as String?) ==
+    _folderIdNow(ref, draftFolderId);
+
 /// [folderId] while the account in charge has that folder, else null. A
 /// temporary chat can outlast its folder, and one on a device's own model the
 /// account it was started under. Not [known] when the account's folders cannot

@@ -410,9 +410,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   // of this turn. Its own transcript is what it was composed from, never what
   // the screen holds now.
   if (chatMutationTokenStillActive(ref, sendMutationOwner) &&
-      (activeAtSendStart != null ||
-          ref.read(pendingFolderIdProvider) ==
-              _folderIdNow(ref, draftFolderId))) {
+      (activeAtSendStart != null || _draftIsInFolder(ref, draftFolderId))) {
     messagesNotifier.addMessages([userMessage, ...placeholders]);
   }
   final durableOptimisticMessages = List<ChatMessage>.unmodifiable([
@@ -483,7 +481,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     var activeConversation = activeAtSendStart as Conversation?;
     if (activeConversation == null) {
       _refuseComparisonKeptTemporary(ref, null);
-      final pendingFolderId = _folderIdNow(ref, draftFolderId);
+      final pendingFolderId = draftFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
       final blob = _buildDurableComparisonChatBlob(
@@ -520,7 +518,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       // while it shows the project the send began in and this turn's own rows.
       final stillOwnsDraft =
           chatMutationTokenStillActive(ref, sendMutationOwner) &&
-          ref.read(pendingFolderIdProvider) == pendingFolderId &&
+          _draftIsInFolder(ref, draftFolderId) &&
           (ref.read(chatMessagesProvider) as List<ChatMessage>).any(
             (shown) => shown.id == userMessageId,
           );
