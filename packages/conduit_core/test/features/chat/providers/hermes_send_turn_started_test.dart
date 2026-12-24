@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -19,6 +21,7 @@ import 'package:conduit_core/features/hermes/services/hermes_backend_service.dar
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
@@ -278,6 +281,63 @@ void main() {
     HermesLocalDocumentTrustStore.debugResetRuntimeState();
     HermesMixedSessionBindingTrustStore.debugResetRuntimeState();
     PreferencesStore.debugReset();
+  });
+
+  test('a question to Hermes in a stored chat its server has not made yet is '
+      'kept in it', () async {
+    const chatId = 'local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10';
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final stored = ChatBlobMapper.blobToRows(
+      chatId: chatId,
+      title: 'Herons',
+      createdAt: 1,
+      updatedAt: 1,
+      blob: const {'title': 'Herons'},
+    );
+    await database.chatsDao.insertLocalChatWithCreateOp(
+      chat: stored.chat,
+      messages: stored.messages,
+      blobRows: stored,
+      contentHash: 'herons',
+    );
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+        appDatabaseProvider.overrideWithValue(database),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+        hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
+        hermesApiServiceProvider.overrideWithValue(
+          _WaitingHermesApi(Stream.fromIterable(const [HermesRunDone()])),
+        ),
+        selectedModelProvider.overrideWith(_SelectedHermesModel.new),
+        reviewerModeProvider.overrideWithValue(false),
+        webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
+        imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
+        codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container
+      ..read(hermesConfigProvider)
+      ..read(activeConversationProvider.notifier).set(
+        withChatStorageProvenance(
+          Conversation(
+            id: chatId,
+            title: 'Herons',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+          ),
+          ChatStorageKind.openWebUi,
+        ),
+      );
+
+    await durableSend(container, 'Any herons?', null);
+
+    final rows = await database.messagesDao.getForChat(chatId);
+    check(rows.where((row) => row.role == 'user').map((row) => row.content))
+        .deepEquals(['Any herons?']);
   });
 
   // The composer gives up a sent message's words when the turn starts. A

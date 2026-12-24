@@ -194,31 +194,39 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
     // Streaming-conflict guard (R5): if a LIVE interactive stream owns this
     // exact chat, unsent work defers so it can never clobber that stream. The
     // answers of one comparison own their turn together, so a stream that is
-    // any of them is not a conflict.
-    void deferIfTargetIsBusy({Set<String>? ownedAssistantIds}) {
+    // any of them is not a conflict. Nor is one that only waits its turn behind
+    // this work in the outbox: returns whether the page shows such an answer,
+    // which the work then leaves alone by running headless.
+    Future<bool> deferIfTargetIsBusy({Set<String>? ownedAssistantIds}) async {
+      final waiting = await _answersWaiting(db, chatId);
       requireCurrentConversationOwner();
       // The chat's live owner: the root's own open chat, or a chat session
       // scope that has it open. Neither streaming is no conflict.
       final live = _liveOwnerOf(owner);
       if (live == null || !live.read(isChatStreamingProvider)) {
-        return;
+        return false;
       }
       final activeMessages = live.read(chatMessagesProvider);
       final ownIds = ownedAssistantIds ?? <String>{assistantMessageId};
       final activeStreamingAssistantIds = <String>{};
+      var othersWait = false;
       for (var i = activeMessages.length - 1; i >= 0; i -= 1) {
         final candidate = activeMessages[i];
         if (candidate.role != 'assistant') break;
-        if (candidate.isStreaming) {
-          activeStreamingAssistantIds.add(candidate.id);
+        if (!candidate.isStreaming) continue;
+        if (!ownIds.contains(candidate.id) && waiting.contains(candidate.id)) {
+          othersWait = true;
+          continue;
         }
+        activeStreamingAssistantIds.add(candidate.id);
       }
       final activeStreamingAssistantId =
           activeStreamingAssistantIds.isNotEmpty &&
               ownIds.containsAll(activeStreamingAssistantIds)
           ? assistantMessageId
           : activeStreamingAssistantIds.firstOrNull;
-      if (activeStreamingAssistantId != assistantMessageId) {
+      if (activeStreamingAssistantId != assistantMessageId &&
+          !(othersWait && activeStreamingAssistantIds.isEmpty)) {
         DebugLogger.log(
           'completion-deferred-busy',
           scope: 'chat/completion',
@@ -230,6 +238,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
         );
         throw CompletionBusyException(chatId);
       }
+      return othersWait;
     }
 
     final comparison = decoded.comparison;
@@ -279,7 +288,7 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
     // Once the POST crossed the server boundary this op is pull-only recovery;
     // another live stream must not prevent collecting the accepted response.
     if (!completionWasSubmitted) {
-      deferIfTargetIsBusy();
+      await deferIfTargetIsBusy();
       switch (await _sentBefore(decoded, owner, [assistantMessageId])) {
         case SentTurn.held:
           return;
@@ -334,10 +343,11 @@ class ChatRequestCompletionRunner implements RequestCompletionRunner {
 
     // Both database reads above are async. Re-read the global owner and stream
     // state now; the user may have navigated while either query was queued.
-    deferIfTargetIsBusy();
+    final othersWait = await deferIfTargetIsBusy();
     final live = _liveOwnerOf(owner);
 
     if (live != null &&
+        !othersWait &&
         live
             .read(chatMessagesProvider)
             .any((message) => message.id == assistantMessageId)) {
@@ -490,7 +500,7 @@ extension on ChatRequestCompletionRunner {
     required AppDatabase db,
     required OpenWebUiCompletionOwner owner,
     required void Function() requireCurrentConversationOwner,
-    required void Function({Set<String>? ownedAssistantIds})
+    required Future<bool> Function({Set<String>? ownedAssistantIds})
     deferIfTargetIsBusy,
     required Future<bool> Function(Iterable<String> answers) settledIfStopped,
   }) async {
@@ -548,7 +558,7 @@ extension on ChatRequestCompletionRunner {
     // Once the POST crossed the server boundary this op is pull-only recovery;
     // another live stream must not prevent collecting the accepted answers.
     if (!accepted) {
-      deferIfTargetIsBusy(ownedAssistantIds: ownIds);
+      await deferIfTargetIsBusy(ownedAssistantIds: ownIds);
       switch (await _sentBefore(decoded, owner, slotIds)) {
         case SentTurn.held:
           return;
@@ -601,13 +611,14 @@ extension on ChatRequestCompletionRunner {
       return;
     }
 
-    deferIfTargetIsBusy(ownedAssistantIds: ownIds);
+    final othersWait = await deferIfTargetIsBusy(ownedAssistantIds: ownIds);
     final liveOwner = _liveOwnerOf(owner);
     final List<ChatMessage> activeMessages = liveOwner == null
         ? const <ChatMessage>[]
         : liveOwner.read(chatMessagesProvider);
     final live =
         liveOwner != null &&
+        !othersWait &&
         slotIds.every(
           (id) => activeMessages.any((message) => message.id == id),
         );
@@ -735,3 +746,22 @@ Map<String, dynamic> _asJsonMap(Object? value) {
 @Riverpod(keepAlive: true)
 RequestCompletionRunner chatRequestCompletionRunner(Ref ref) =>
     ChatRequestCompletionRunner(ref);
+
+/// The answers of chat [chatId] whose requests still wait in the outbox.
+Future<Set<String>> _answersWaiting(AppDatabase db, String chatId) async {
+  final ops = await db.outboxDao.pendingForChat(chatId);
+  final waiting = <String>{};
+  for (final op in ops) {
+    if (op.kind != OutboxKind.requestCompletion.name) continue;
+    final turn = RequestCompletionPayload.fromJson(
+      jsonDecode(op.payload) as Map<String, dynamic>,
+    );
+    if (turn.submitted) continue;
+    waiting
+      ..add(turn.assistantMessageId)
+      ..addAll([
+        ...?turn.comparison?.slots.map((slot) => slot.assistantMessageId),
+      ]);
+  }
+  return waiting;
+}

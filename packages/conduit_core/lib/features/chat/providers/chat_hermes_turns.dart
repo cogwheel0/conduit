@@ -177,7 +177,7 @@ class _HermesConversationOwner {
   }
 }
 
-Future<String?> _resolveDurableHermesChatOwner(
+Future<String?> _resolveDurableChatOwner(
   AppDatabase database,
   String candidateChatId,
 ) {
@@ -335,7 +335,7 @@ Future<_HermesCommittedTurnStart?> _persistHermesOpenWebUiTurnStart(
       recordedChatId: recordedChatId,
       resolveCurrentId: (candidate) async {
         if (!owner.backendContextIsCurrent(ref)) return null;
-        final resolved = await _resolveDurableHermesChatOwner(
+        final resolved = await _resolveDurableChatOwner(
           database,
           candidate,
         );
