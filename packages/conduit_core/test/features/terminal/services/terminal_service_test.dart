@@ -9,6 +9,20 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('normalizes and navigates terminal paths', () {
+    expect(
+      normalizeTerminalPath(r'C:\Users\ava\workspace'),
+      'C:/Users/ava/workspace',
+    );
+    // No folder on a machine that is no Windows: a part of the name.
+    expect(normalizeTerminalPath(r'/srv//pier\log'), r'/srv/pier\log');
+    expect(joinTerminalPath('/srv', r'pier\log'), r'/srv/pier\log');
+    expect(joinTerminalPath('C:/srv', r'pier\log'), 'C:/srv/pier/log');
+    expect(ensureTerminalDirectoryPath('/tmp/data'), '/tmp/data/');
+    expect(joinTerminalPath('/tmp/data', 'notes.md'), '/tmp/data/notes.md');
+    expect(parentTerminalPath('/tmp/data/project/'), '/tmp/data/');
+  });
+
   test("the server's terminal opens outside a chat and inside one", () async {
     // As Open WebUI 0.13.4's terminal proxy does: an id without a
     // `local:`, `temporary:` or `channel:` prefix names a saved chat, and

@@ -9,7 +9,10 @@ import 'voice_mode_ports.dart';
 /// pauses or resumes it. It asks again after every wait: a call paused
 /// meanwhile stays quiet.
 final class ChatVoiceSpeech {
-  ChatVoiceSpeech(this._engine, this._facts);
+  ChatVoiceSpeech(this._engine, this._facts, this._lost);
+
+  /// Told why a reply can't be begun anew: nothing more is heard of it.
+  final void Function(Object error, StackTrace stackTrace) _lost;
 
   final VoiceModeSpeech _engine;
   final MicrophoneFacts _facts;
@@ -25,6 +28,10 @@ final class ChatVoiceSpeech {
   /// and how often, or how often the reply changed, to tell after a wait.
   var _held = false;
   var _changes = 0;
+
+  /// Whether the engine gave up what it had of the reply before it was heard,
+  /// and is to begin anew before it is given anything.
+  var _anew = false;
 
   /// Whether a reply is being spoken or waited for.
   bool get isOpen => _open;
@@ -51,6 +58,7 @@ final class ChatVoiceSpeech {
     _whole = false;
     _finished = false;
     _held = false;
+    _anew = false;
   }
 
   /// The call is over: the reply stops now. A pause would miss one the engine
@@ -73,12 +81,14 @@ final class ChatVoiceSpeech {
     _text = text;
     _whole = _whole || whole;
     // Held, it waits; coming back, it is taken along.
-    if (!_held && _facts.maySpeak) await _give();
+    if (!_held && !_anew && _facts.maySpeak) await _give();
   }
 
   /// The engine begins. One told to pause while it still prepared had nothing
   /// to pause then.
   Future<void> begins() async {
+    // Told late, of what was stopped since.
+    if (_anew) return;
     _begun = true;
     if (!_facts.maySpeak) {
       _held = true;
@@ -94,13 +104,29 @@ final class ChatVoiceSpeech {
     } else if (!_held) {
       _held = true;
       ++_changes;
-      await _engine.pause();
+      // One still prepared has nothing to pause yet, and would be heard.
+      if (_begun || !_finished && _given.isEmpty) return _engine.pause();
+      _anew = true;
+      _given = '';
+      _finished = false;
+      await _engine.stop();
     }
   }
 
   Future<void> _comeBack() async {
     _held = false;
     final changes = ++_changes;
+    if (_anew) {
+      try {
+        await _engine.startStreamingTts(again: true);
+      } catch (error, stackTrace) {
+        if (changes == _changes) _lost(error, stackTrace);
+        return;
+      }
+      // Held again, or another reply: whoever comes next begins it.
+      if (changes != _changes || !_facts.maySpeak) return;
+      _anew = false;
+    }
     await _give();
     if (changes == _changes && _begun && _facts.maySpeak) {
       await _engine.resume();

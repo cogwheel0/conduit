@@ -1,9 +1,45 @@
-part of 'unsent_chat_follow_up_test.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/database_provider.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
+import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/backoff.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart';
+import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/sync/request_completion_runner_provider.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
+import 'package:conduit_core/sync/sync_engine.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
+
+const model1 = Model(id: 'model-1', name: 'Model 1');
+const model2 = Model(id: 'model-2', name: 'Model 2');
+const model3 = Model(id: 'model-3', name: 'Model 3');
+
+class ChatModels extends Models {
+  @override
+  Future<List<Model>> build() async => const [model1, model2, model3];
+}
 
 /// Every request made outside the sync client. It reaches nothing, or only the
 /// account's settings with [settings], or, with a [server], one that answers
 /// every question at once.
-class _NoConnection implements HttpClientAdapter {
+class ChatWeb implements HttpClientAdapter {
   final asked = <String>[];
   FakeOpenWebUiServer? server;
   bool settings = false;
@@ -69,12 +105,9 @@ class _NoConnection implements HttpClientAdapter {
           },
         ],
       };
-    } else if (options.path.split('/') case [
-      ...,
-      final chatId,
-      'messages',
-      final messageId,
-    ] when options.method == 'DELETE') {
+    } else if (options.path.split('/')
+        case [..., final chatId, 'messages', final messageId]
+        when options.method == 'DELETE') {
       server.deleteChatMessage(chatId, messageId);
     } else if (options.method == 'DELETE') {
       body = server.deleteChat(options.path.split('/').last);
@@ -102,7 +135,7 @@ class _NoConnection implements HttpClientAdapter {
 }
 
 /// Notes the answers the outbox asks for, and the chat it asks them in.
-class _Runner implements RequestCompletionRunner {
+class NotedRunner implements RequestCompletionRunner {
   final asked = <({String chat, String answer})>[];
 
   @override
@@ -115,8 +148,13 @@ class _Runner implements RequestCompletionRunner {
   ));
 }
 
-class _Client extends FakeSyncApiClient {
-  _Client(super.server);
+class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
+  ChatSyncClient(super.server);
+
+  /// Whose the server says a chat is, asked for a delete it refused.
+  @override
+  Future<ChatOwnership> chatOwnership(String chatId) async =>
+      ChatOwnership.owns;
 
   /// Holds back a chat's creation while set; [creating] says it was asked.
   Completer<void>? holdCreate;
@@ -152,6 +190,24 @@ class _Client extends FakeSyncApiClient {
   /// Why the server does not delete messages, while it does not.
   Object? deleteError;
 
+  /// The updates sent, as they went.
+  final updates = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>?> updateChat(
+    String id,
+    Map<String, dynamic> fullBlob,
+  ) {
+    updates.add(fullBlob);
+    return super.updateChat(id, fullBlob);
+  }
+
+  /// While set, a delete is made as for a server without one of its own: the
+  /// chat is read, and written back whole once this completes. [rewriting] says
+  /// it was read.
+  Completer<void>? holdRewrite;
+  final rewriting = Completer<void>();
+
   /// Told as messages are deleted on the server.
   void Function()? onDelete;
 
@@ -161,16 +217,22 @@ class _Client extends FakeSyncApiClient {
     List<String> messageIds,
   ) async {
     if (deleteError case final error?) throw error;
+    if (holdRewrite case final hold?) {
+      final read = server.getChatById(chatId)!['chat'] as Map<String, dynamic>;
+      rewriting.complete();
+      await hold.future;
+      server.saveFromTask(chatId, read);
+    }
     onDelete?.call();
     await super.deleteChatMessages(chatId, messageIds);
   }
 }
 
-class _App {
-  _App(
+class ChatApp {
+  ChatApp(
     this.db,
     AppDatabase device,
-    _Client client, {
+    ChatSyncClient client, {
     required this.online,
     FakeOpenWebUiServer? answering,
   }) {
@@ -202,8 +264,8 @@ class _App {
         reviewerModeProvider.overrideWithValue(false),
         apiServiceProvider.overrideWithValue(api),
         socketServiceProvider.overrideWithValue(null),
-        selectedModelProvider.overrideWithValue(_model),
-        modelsProvider.overrideWith(_Models.new),
+        selectedModelProvider.overrideWithValue(model1),
+        modelsProvider.overrideWith(ChatModels.new),
         syncApiClientProvider.overrideWithValue(client),
         isOnlineProvider.overrideWith((ref) => online),
         // A failed try goes again only when a test asks for a drain.
@@ -237,8 +299,8 @@ class _App {
   }
 
   final AppDatabase db;
-  final web = _NoConnection();
-  final runner = _Runner();
+  final web = ChatWeb();
+  final runner = NotedRunner();
   late final ProviderContainer container;
 
   /// One pull, beside whatever the outbox does, without the engine's debounce.

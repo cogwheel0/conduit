@@ -136,18 +136,20 @@ Future<({String id, T answer})> changeOpenWebUiChatOnServer<T>(
   });
 }
 
-/// Deletes [messageIds] of Open WebUI chat [conversationId], made here, and
-/// all that is [shown] as deleted, from this device. The server is told once it
-/// has the chat ([UnsentChatDeletes.deleteUnsentMessages]). Gives the id the
-/// chat went by.
-Future<String> deleteUnsentOpenWebUiMessages(
+/// Deletes [messageIds] of Open WebUI chat [conversationId], and all that is
+/// [shown] as deleted, from this device, and has the outbox tell the server
+/// ([UnsentChatDeletes.deleteMessagesHere]). Gives the id the chat went by.
+/// Null, and nothing done, for a chat that is not whole on this device or not
+/// the account's own: only the server can say whether that may be.
+Future<String?> deleteOpenWebUiMessagesHere(
   dynamic ref,
   String conversationId,
   List<String> messageIds, {
   required Set<String> shown,
 }) => OpenWebUiAccountHold.during(ref, (account) async {
   final database = account.database;
-  if (database == null) throw StateError('The chat is not stored.');
+  if (database == null) return null;
+  final chats = database.chatsDao;
   String? title;
   final id = await _inLockOfChat(
     _readProvider(ref, chatLocksProvider),
@@ -155,20 +157,29 @@ Future<String> deleteUnsentOpenWebUiMessages(
     ChatStorageIdentity.parse(conversationId).rawId,
     (rawId) async {
       account.require();
-      final chats = database.chatsDao;
-      await chats.deleteUnsentMessages(rawId, messageIds, shown: shown);
+      final chat = await chats.getChat(rawId);
+      if (chat == null ||
+          !chat.bodySynced ||
+          isReadOnlySharedOwner(
+            chat.userId,
+            _readProvider(ref, currentUserProvider2)?.id,
+          )) {
+        return null;
+      }
+      await chats.deleteMessagesHere(rawId, messageIds, shown: shown);
       title = (await chats.getChat(rawId))?.title;
       return rawId;
     },
   );
-  if (!account.isCurrent) return id;
+  if (id == null || !account.isCurrent) return id;
   // Its first question names a chat not sent yet, and may be gone.
   if (title case final title?) {
     _readProvider(ref, conversationsProvider.notifier).showTitle(id, title);
   }
   if (!id.startsWith('local:')) {
     final sync = _readProvider(ref, syncEngineProvider.notifier);
-    unawaited(sync.drainNowForDatabase(database));
+    // The account may leave, and its database close, while this runs.
+    sync.drainNowForDatabase(database).ignore();
   }
   return id;
 });
