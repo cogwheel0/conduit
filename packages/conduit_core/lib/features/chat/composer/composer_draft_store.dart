@@ -33,6 +33,14 @@ String coverDraft(String shown, String? covered) {
   );
 }
 
+/// [stored] with the draft [row] under everything it covers already.
+String coverRow(String stored, String row) {
+  if (row.isEmpty) return stored;
+  final (:shown, :covered) = uncoverDraft(stored);
+  if (covered == null && shown == uncoverDraft(row).shown) return row;
+  return coverDraft(shown, covered == null ? row : coverRow(covered, row));
+}
+
 Map<String, dynamic>? _draftMap(String stored) {
   try {
     final draft = jsonDecode(stored);
@@ -64,12 +72,33 @@ class ComposerDraftStore {
   Future<String> resolveChatId(String scope, String chatId) =>
       _database.composerDraftsDao.resolveChatId(scope, chatId);
 
-  Future<void> save(String scope, String chatId, String content) {
-    final updatedAt = math.max(
-      DateTime.now().millisecondsSinceEpoch,
-      _lastUpdatedAt + 1,
+  int _stamp() => _lastUpdatedAt = math.max(
+    DateTime.now().millisecondsSinceEpoch,
+    _lastUpdatedAt + 1,
+  );
+
+  /// Saves what [content] makes of the row as it is.
+  Future<void> saveOver(
+    String scope,
+    String chatId,
+    String Function(String row) content,
+  ) {
+    final updatedAt = _stamp();
+    return _queue(
+      () => _database.transaction(() async {
+        final row = await _database.composerDraftsDao.readDraft(scope, chatId);
+        await _database.composerDraftsDao.saveDraft(
+          scope: scope,
+          chatId: chatId,
+          content: content(row?.content ?? ''),
+          updatedAt: updatedAt,
+        );
+      }),
     );
-    _lastUpdatedAt = updatedAt;
+  }
+
+  Future<void> save(String scope, String chatId, String content) {
+    final updatedAt = _stamp();
     return _queue(
       () => _database.composerDraftsDao.saveDraft(
         scope: scope,

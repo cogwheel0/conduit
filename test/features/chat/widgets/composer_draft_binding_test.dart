@@ -40,6 +40,13 @@ class _Store extends ComposerDraftStore {
   }
 
   @override
+  Future<void> saveOver(
+    String scope,
+    String chatId,
+    String Function(String row) content,
+  ) => save(scope, chatId, content(values[chatId] ?? ''));
+
+  @override
   Future<void> save(String scope, String chatId, String content) async {
     if (failWrite) throw StateError('Synthetic disk failure');
     final held = heldSaves;
@@ -378,6 +385,9 @@ void main() {
       expect(controller.text, 'Inserted prefill');
       controller.clear();
       await tick();
+      expect(controller.text, 'An earlier draft');
+      controller.clear();
+      await tick();
       await binding.bind(context('cedar'));
       await binding.bind(context('birch'));
       expect(controller.text, isEmpty);
@@ -401,7 +411,10 @@ void main() {
       await tick();
       await binding.bind(context('birch'));
       expect(controller.text, 'Edited while loading');
-      expect(store.values['birch'], snapshot('Edited while loading'));
+      controller.clear();
+      await tick();
+      expect(controller.text, 'Previously saved');
+      expect(store.values['birch'], snapshot('Previously saved'));
     },
   );
 
@@ -703,12 +716,16 @@ void main() {
       await tick();
 
       expect(controller.text, 'Shared prompt');
-      expect(store.values[''], snapshot('Shared prompt'));
       expect(hermesStore.values[''], '');
 
       controller.text = 'Shared prompt, then edited';
       await binding.bind(hermesNew);
       expect(controller.text, '');
+      await binding.bind(accountNew);
+      expect(controller.text, 'Shared prompt, then edited');
+      controller.clear();
+      await tick();
+      expect(controller.text, 'Older unsent new-chat draft');
     });
 
     test('keeps the old draft when the new one fails to save', () async {

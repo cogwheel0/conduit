@@ -544,6 +544,41 @@ void main() {
       expect(await drafts.read('new:', ''), snapshot('My draft'));
     });
 
+    test('moves between two chats with drafts of their own and back, and takes '
+        'neither along', () async {
+      final other = ComposerDraftStore(local);
+      final there = (
+        owner: (backend: 'hermes', account: 'h', principal: 'p', session: null),
+        scope: 'new:hermes:h:',
+        chatId: '',
+        store: other as ComposerDraftStore?,
+        temporary: false,
+      );
+      await drafts.save('new:', '', snapshot('My draft'));
+      await other.save('new:hermes:h:', '', snapshot('Hermes draft'));
+      await binding.bind(there);
+      expect(input.text, 'Hermes draft');
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared', follows: (_) => true);
+      for (final (next, draft) in [
+        (there, 'Hermes draft'),
+        (newChat(), 'My draft'),
+        (there, 'Hermes draft'),
+      ]) {
+        await binding.bind(next);
+        await binding.flush();
+        expect(input.text, 'Shared');
+        expect(
+          uncoverDraft((await next.store!.read(next.scope, ''))!),
+          (shown: snapshot('Shared'), covered: snapshot(draft)),
+        );
+      }
+      await drafts.flush();
+      expect(await drafts.read('new:', ''), snapshot('My draft'));
+      await empty();
+      expect(input.text, 'Hermes draft');
+    });
+
     for (final away in [false, true]) {
       test('is posted${away ? ' while another chat shows' : ''}, and the draft '
           'is back', () async {
@@ -646,8 +681,94 @@ void main() {
         await bound;
         await binding.flush();
         expect(input.text, emptied ? 'My draft' : 'Typed here');
-        expect(await drafts.read('new:', ''), input.snapshotDraft());
         expect(failures, emptied ? isEmpty : [true]);
+        if (!emptied) {
+          await restart();
+          expect(input.text, 'Typed here');
+          await empty();
+        }
+        expect(input.text, 'My draft');
+      });
+    }
+
+    // Each writes the row before its draft was read in this run, the read
+    // being held back until the box has moved on.
+    for (final (what, shows) in [
+      ('brought from a temporary chat, then another chat opens', 'Typed'),
+      ('brought from a temporary chat, then temporary again', 'My draft'),
+      ('brought from a temporary chat, then the box closes', 'Typed'),
+      ('typed at once, then another chat opens', 'Typed'),
+      ('typed at once and emptied, then another chat opens', 'My draft'),
+      ('typed at once, then temporary', 'My draft'),
+      ('typed before the storage was there', 'Typed'),
+      ('put in and moved here with its backend', 'Typed'),
+    ]) {
+      test('keeps the unread draft: $what', () async {
+        final slow = _SlowStore(server);
+        await drafts.save('new:', '', snapshot('My draft'));
+        final here = (
+          owner: newChat().owner,
+          scope: 'new:',
+          chatId: '',
+          store: slow as ComposerDraftStore?,
+          temporary: false,
+        );
+        final first = switch (what) {
+          _ when what.startsWith('brought') => temporary(),
+          'typed before the storage was there' => (
+            owner: here.owner,
+            scope: here.scope,
+            chatId: '',
+            store: null,
+            temporary: false,
+          ),
+          'put in and moved here with its backend' => (
+            owner: (
+              backend: 'hermes',
+              account: 'h',
+              principal: 'p',
+              session: null,
+            ),
+            scope: 'new:hermes:h:',
+            chatId: '',
+            store: ComposerDraftStore(local),
+            temporary: false,
+          ),
+          _ => here,
+        };
+        final opened = binding.bind(first);
+        await pumpEventQueue();
+        if (what.startsWith('put in')) {
+          await binding.applyPrefill(first, 'Typed', follows: (_) => true);
+        } else {
+          input.replacePlainText('Typed');
+        }
+        await pumpEventQueue();
+        final bound = first == here ? opened : binding.bind(here);
+        await pumpEventQueue();
+        if (what.contains('emptied')) {
+          input.replacePlainText('');
+          await pumpEventQueue();
+        }
+        if (what.contains('another chat')) {
+          await binding.bind(at('chat', 'other'));
+          expect(input.text, isEmpty);
+        } else if (what.endsWith('temporary') || what.endsWith('again')) {
+          await binding.bind(temporary());
+          expect(input.text, 'Typed');
+        } else if (what.endsWith('closes')) {
+          await binding.dispose();
+        }
+        slow.gate.complete();
+        await bound;
+        await binding.flush();
+        await pumpEventQueue();
+        await slow.flush();
+
+        await restart();
+        expect(input.text, shows);
+        if (shows != 'My draft') await empty();
+        expect(input.text, 'My draft');
       });
     }
 

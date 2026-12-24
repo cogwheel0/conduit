@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'composer_draft_context.dart';
-import 'composer_draft_store.dart' show coverDraft, uncoverDraft;
+import 'composer_draft_store.dart'
+    show ComposerDraftStore, coverDraft, coverRow, uncoverDraft;
 
 /// An editor owns the rendering and serialization of mentions. The binding
 /// compares its opaque snapshots and decides which changes may be applied.
@@ -43,6 +44,10 @@ class ComposerDraftBinding {
   /// chat has one as a temporary chat and one as an ordinary chat: neither
   /// draft is seen in the other.
   final _memory = <_DraftSlot, ({String shown, String? covered})>{};
+
+  /// What each row held when it was first read here. Until then nothing is
+  /// written to it but with that under it ([_write]).
+  final _rows = <({_DraftSlot slot, ComposerDraftStore? store}), String>{};
   ComposerDraftContext? _context;
   ComposerDraftContext? _requested;
   String _observed = '';
@@ -148,6 +153,29 @@ class ComposerDraftBinding {
     return _restore(shown);
   }
 
+  /// The row of [context], read for the first time after the input or its
+  /// memory may have gone on without it.
+  String _firstRead(ComposerDraftContext context, String row) {
+    final slot = _slot(context);
+    return _rows.putIfAbsent((slot: slot, store: context.store), () {
+      if (_memory[slot] case (:final shown, :final covered)) {
+        _memory[slot] = uncoverDraft(coverRow(coverDraft(shown, covered), row));
+      }
+      final current = _context;
+      if (_disposed || current == null || _slot(current) != slot) return row;
+      final now = coverRow(
+        coverDraft(_controller.snapshotDraft(), _covered),
+        row,
+      );
+      if (_controller.snapshotDraft().isEmpty) {
+        _open(now);
+      } else {
+        _covered = uncoverDraft(now).covered;
+      }
+      return row;
+    });
+  }
+
   Future<void> bind(
     ComposerDraftContext next, {
     bool reload = false,
@@ -223,7 +251,10 @@ class ComposerDraftBinding {
           }
           _memory[_slot(next)] = (shown: _observed, covered: _covered);
           _queued = saved ?? '';
+        } else {
+          _covered ??= uncoverDraft(saved ?? '').covered;
         }
+        _rows[(slot: _slot(next), store: next.store)] = '';
       } catch (error) {
         _logFailure('draft-move-failed', error);
         if (_current(next, version)) {
@@ -263,6 +294,12 @@ class ComposerDraftBinding {
       final previousKey = composerDraftKey(previous);
       final nextKey = composerDraftKey(next);
       _memory.remove(_slot(previous));
+      // Cleared below, after what is known of it.
+      _rows.remove((slot: _slot(previous), store: previous.store));
+      if (_memory[_slot(next)] case (:final shown, :final covered)) {
+        final there = coverDraft(shown, covered);
+        if (there.isNotEmpty) _covered = there;
+      }
       // Drafts the prompt left earlier now wait for this one instead.
       _movedFrom.updateAll(
         (_, moved) => moved.to == previousKey
@@ -309,16 +346,21 @@ class ComposerDraftBinding {
     try {
       final saved = cached ?? await next.store?.read(next.scope, next.chatId);
       if (!_current(next, version)) return;
-      if (brought && _controller.snapshotDraft().isNotEmpty) {
-        if ((saved ?? '').isNotEmpty) _covered = saved;
-      } else if (brought || revision == _revision) {
+      if (brought && cached != null) {
+        _covered = cached.isEmpty ? null : cached;
+      } else if (brought || revision != _revision) {
+        _firstRead(next, saved ?? '');
+      } else {
         if (!_open(saved ?? '')) {
           throw const FormatException('Invalid local draft');
         }
         if (next.store != null || cached != null) {
           _memory[_slot(next)] = (shown: _observed, covered: _covered);
         }
-        _queued = cached == null && revision == _revision ? saved ?? '' : null;
+        _queued = cached == null ? saved ?? '' : null;
+        if (cached == null) {
+          _rows[(slot: _slot(next), store: next.store)] = saved ?? '';
+        }
       }
     } catch (error) {
       _logFailure('draft-read-failed', error);
@@ -358,7 +400,15 @@ class ComposerDraftBinding {
   Future<void> _write(ComposerDraftContext context, String snapshot) async {
     final write = ++_writes;
     try {
-      await context.store?.save(context.scope, context.chatId, snapshot);
+      if (_rows.containsKey((slot: _slot(context), store: context.store))) {
+        await context.store?.save(context.scope, context.chatId, snapshot);
+      } else {
+        await context.store?.saveOver(
+          context.scope,
+          context.chatId,
+          (row) => coverRow(snapshot, _firstRead(context, row)),
+        );
+      }
       if (context == _context) _failureSaid?.cancel();
       _clearMovedFrom(context, write);
     } catch (error) {
