@@ -11,8 +11,9 @@
 //!
 //! * **The strip:** the state (Connecting…, Listening with the meter,
 //!   Thinking…, Speaking, Paused, Muted) and the time; what the user said
-//!   or the answer being said; Pause or Resume, Mute or Unmute, Stop
-//!   Speaking while it speaks, Minimize, and End Call.
+//!   or the answer being said; in a realtime call, that its voice answered
+//!   by itself; Pause or Resume, Mute or Unmute, Stop Speaking while it
+//!   speaks, Minimize, and End Call.
 //! * **The capsule:** the state and the time, Expand (Show Call when the
 //!   call is in another chat), and End Call.
 //! * **A failed call:** why, with what to do about it, and Dismiss.
@@ -29,6 +30,7 @@ use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::kit::{Button, IconButton};
 use conduit_protocol::{
     CallErrorKind, CallListenFailure, CallMode, CallPhase, CallRefusal, CallStandardReason,
+    CallState,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -209,14 +211,18 @@ fn mark(store: &CallStore, size: f32, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// What the strip shows as the words: the answer while it is said, else
-/// what the user said; the end of a long one.
-fn caption(store: &CallStore) -> Option<(String, bool)> {
-    let state = store.state();
-    let (text, reply) = match state.phase {
-        CallPhase::Speaking if !state.reply.trim().is_empty() => (state.reply.as_str(), true),
-        _ if !state.transcript.trim().is_empty() => (state.transcript.as_str(), false),
-        _ => return None,
+/// What the strip shows as the words: the answer while it is said, else what
+/// the user said. The end of a long one. In a Realtime call the core says
+/// which words of the voice show, by sending no others: its phase is `Muted`
+/// while the voice goes on, and an answer of its own stays once it was said.
+fn caption(state: &CallState) -> Option<(String, bool)> {
+    let replies = state.phase == CallPhase::Speaking || state.mode == Some(CallMode::Realtime);
+    let (text, reply) = if replies && !state.reply.trim().is_empty() {
+        (state.reply.as_str(), true)
+    } else if !state.transcript.trim().is_empty() {
+        (state.transcript.as_str(), false)
+    } else {
+        return None;
     };
     let text = text.trim();
     let chars: Vec<char> = text.chars().collect();
@@ -345,24 +351,76 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
     }
     controls.push(end_button("call-end", call, cx));
 
-    let words = caption(store).map(|(text, reply)| {
+    let realtime = state.mode == Some(CallMode::Realtime);
+    let words = caption(&state).map(|(text, reply)| {
         div()
             .id("call-words")
+            .debug_selector(|| "call-words".into())
             .role(Role::Status)
             .aria_label(SharedString::from(text.clone()))
             .text_size(px(m.body))
             .line_height(px(m.body * 1.4))
             .text_color(if reply { r.text } else { r.text_subtle })
-            .line_clamp(2)
-            .child(SharedString::from(text))
+            // Its last two lines: they follow what is being said.
+            .max_h(px(m.body * 1.4 * 2.))
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .justify_end()
+            .child(
+                div()
+                    .debug_selector(|| "call-words-all".into())
+                    .flex_none()
+                    .w_full()
+                    .child(SharedString::from(text)),
+            )
     });
+    // Read when the pointer or the keyboard comes to it, not announced: the
+    // call's microphone could take VoiceOver for the user.
+    let own_answer = state
+        .model_name
+        .as_deref()
+        .filter(|_| state.answered_by_voice)
+        .map(|model| {
+            let text = l10n.voice_call_answered_by_voice(model);
+            // A long name is cut, so that the sentence is read to its end.
+            const NAME: &str = "\u{1}";
+            let around = l10n.voice_call_answered_by_voice(NAME);
+            let (before, after) = around.split_once(NAME).unwrap_or((&around, ""));
+            let (before, after) = (before.to_string(), after.to_string());
+            div()
+                .id("call-own-answer")
+                .debug_selector(|| "call-own-answer".into())
+                .role(Role::Label)
+                .aria_label(SharedString::from(text.clone()))
+                .text_size(px(m.small))
+                .line_height(px(m.small * 1.4))
+                .text_color(r.text_subtle)
+                .flex()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .child(div().flex_none().child(SharedString::from(before)))
+                .child(
+                    div()
+                        .debug_selector(|| "call-own-answer-model".into())
+                        .min_w_0()
+                        .truncate()
+                        .child(SharedString::from(model.to_string())),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "call-own-answer-end".into())
+                        .flex_none()
+                        .child(SharedString::from(after)),
+                )
+        });
     let note = takes_turns(state.standard_reason).then(|| {
         div()
             .text_size(px(m.small))
             .text_color(r.text_subtle)
             .child(SharedString::from(l10n.desktop_call_realtime_unavailable()))
     });
-    let mode = (state.mode == Some(CallMode::Realtime)).then(|| {
+    let mode = realtime.then(|| {
         div()
             .px(px(7.))
             .py(px(1.))
@@ -376,6 +434,7 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
 
     div()
         .id("call-strip")
+        .debug_selector(|| "call-strip".into())
         .role(Role::Group)
         .aria_label(SharedString::from(l10n.voice_call_title()))
         .w_full()
@@ -417,7 +476,24 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
                 )
                 .child(div().flex().items_center().gap(px(4.)).children(controls)),
         )
-        .children(words.map(|w| div().pl(px(42.)).child(w)))
+        .map(|strip| {
+            if realtime {
+                // Room for two lines of words and who answered, so that
+                // nothing moves as they come and go.
+                strip.child(
+                    div()
+                        .pl(px(42.))
+                        .h(px(m.body * 1.4 * 2. + 4. + m.small * 1.4))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.))
+                        .children(words)
+                        .children(own_answer),
+                )
+            } else {
+                strip.children(words.map(|w| div().pl(px(42.)).child(w)))
+            }
+        })
         .children(note.map(|n| div().pl(px(42.)).child(n)))
         .into_any_element()
 }
@@ -592,6 +668,110 @@ mod tests {
             .as_millis() as i64;
         let ran = elapsed(Some(now - 42_000));
         assert!(ran >= Duration::from_secs(42) && ran < Duration::from_secs(44));
+    }
+
+    #[test]
+    fn the_voices_own_answer_stays_once_it_was_said() {
+        let said = CallState {
+            phase: CallPhase::Listening,
+            transcript: "Create a note".into(),
+            reply: "I've created the note.".into(),
+            ..Default::default()
+        };
+        assert_eq!(caption(&said), Some(("Create a note".into(), false)));
+        // In a Realtime call the voice's words show whenever there are some:
+        // after an answer of its own, and while the microphone is muted.
+        for phase in [CallPhase::Listening, CallPhase::Muted] {
+            let realtime = CallState {
+                phase,
+                mode: Some(CallMode::Realtime),
+                ..said.clone()
+            };
+            assert_eq!(
+                caption(&realtime),
+                Some(("I've created the note.".into(), true))
+            );
+        }
+        let heard = CallState {
+            mode: Some(CallMode::Realtime),
+            reply: String::new(),
+            ..said
+        };
+        assert_eq!(caption(&heard), Some(("Create a note".into(), false)));
+    }
+
+    struct Strip(Entity<CallStore>);
+
+    impl gpui_kit::Render for Strip {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            cx: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            // At its own height: a window stretches what it holds.
+            div().flex().flex_col().child(strip(&self.0, cx))
+        }
+    }
+
+    /// Laid out, not only there: with room to paint in, one under the other,
+    /// and nothing moves as they come and go.
+    #[gpui_kit::test]
+    fn the_voices_own_answer_has_room_and_moves_nothing(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let call = stores.call.clone();
+        let (_, vcx) = vcx.add_window_view(|_, _| Strip(call));
+        let width = px(640.);
+        vcx.simulate_resize(gpui_kit::size(width, px(320.)));
+        let mut show = |state: serde_json::Value| {
+            daemon.returns::<conduit_protocol::methods::CallsGet>(
+                serde_json::from_value(state).unwrap(),
+            );
+            stores.call.update(vcx, |c, cx| c.refresh(cx));
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            [
+                "call-strip",
+                "call-words",
+                "call-own-answer",
+                "call-words-all",
+                "call-own-answer-model",
+                "call-own-answer-end",
+            ]
+            .map(|s| vcx.debug_bounds(s))
+        };
+        let quiet = show(serde_json::json!({
+            "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1"
+        }));
+        assert!(quiet[1].is_none() && quiet[2].is_none());
+        let own = show(serde_json::json!({
+            "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1",
+            "modelName": "Kestrel 8B", "transcript": "Create a note",
+            "reply": "I've created the note about the shelf. ".repeat(8),
+            "answeredByVoice": true
+        }));
+        let [strip, words, line, all, _, _] = own.map(|b| b.expect("not drawn"));
+        assert!(strip.size.height < px(200.), "stretched");
+        assert_eq!(Some(strip), quiet[0], "the strip moved");
+        for shown in [words, line] {
+            assert!(shown.size.width > width / 2., "{:?} wide", shown.size.width);
+            assert!(shown.size.height > px(0.));
+        }
+        assert!(words.bottom() <= line.top() && line.bottom() <= strip.bottom());
+        // Of a long reply its end is seen.
+        assert!(all.size.height > words.size.height, "not a long reply");
+        assert_eq!(all.bottom(), words.bottom());
+
+        // Of a long name the end is cut, not of the sentence.
+        let long = show(serde_json::json!({
+            "phase": "listening", "call": 1, "mode": "realtime", "chatId": "c1",
+            "modelName": "Kestrel 8B Instruct Preview ".repeat(8),
+            "reply": "Done.", "answeredByVoice": true
+        }));
+        let [strip, _, line, _, name, end] = long.map(|b| b.expect("not drawn"));
+        assert_eq!(Some(strip), quiet[0], "the strip moved");
+        assert!(name.size.width > px(100.) && end.size.width > px(40.));
+        assert!(name.right() <= end.left() && end.right() <= line.right());
+        assert!(line.right() <= strip.right());
     }
 
     #[test]
