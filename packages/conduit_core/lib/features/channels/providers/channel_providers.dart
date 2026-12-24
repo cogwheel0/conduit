@@ -62,9 +62,6 @@ final class _AskedList {
   /// How often it was requested; only the latest request answers.
   int requests = 0;
 
-  /// The server's answer to the latest request.
-  Future<void>? latest;
-
   /// The list was changed here since the latest request, whose answer may not
   /// have the change.
   bool outdated = false;
@@ -113,22 +110,15 @@ class ChannelsList extends _$ChannelsList {
   }
 
   /// Requests the list for [asked]. The latest request answers, unless the
-  /// list was changed here meanwhile: then it is requested again. One that
-  /// another replaced ends with that one's answer, or when the list is there.
+  /// list was changed here meanwhile: then it is requested again.
   Future<void> _request(ApiService api, _AskedList asked) async {
     final request = ++asked.requests;
     asked.outdated = false;
-    final read = AsyncValue.guard(() async {
+    final result = await AsyncValue.guard(() async {
       final (rows, enabled) = await api.getChannels();
       return (rows.map(Channel.fromJson).toList(), enabled);
     });
-    asked.latest = read;
-    final result = await read;
-    if (!identical(asked, _asked)) return;
-    if (request != asked.requests) {
-      await Future.any([asked.latest!, asked.answer.future]);
-      return;
-    }
+    if (!identical(asked, _asked) || request != asked.requests) return;
     if (_account() != asked.account) return _dropAsked();
     if (asked.outdated) {
       // Not waited for: a busy channel can outdate each answer in turn.
@@ -178,8 +168,8 @@ class ChannelsList extends _$ChannelsList {
 
   /// Reads the list again. A [quiet] read, one nobody asked for, leaves the
   /// list that is there when it fails, unless it joins one that was asked
-  /// for. Ends as its own request is answered, or a later one that replaced
-  /// it, though a change made here meanwhile has the list requested once more.
+  /// for. Ends as its own request is answered, though a change made here
+  /// meanwhile has the list requested once more.
   Future<void> refresh({bool quiet = false}) async {
     final api = ref.read(apiServiceProvider);
     if (api == null) {
@@ -394,9 +384,9 @@ class ChannelMessages extends _$ChannelMessages {
   /// posted: the page holds none.
   int _replyHeardAt = 0;
 
-  /// The messages that have come and are not in the list yet, each as
-  /// whether the visit it came in goes on.
-  final _coming = <bool Function()>{};
+  /// The messages that have come and whose data is still being read. While
+  /// one is not in the list, nothing counts as seen.
+  final _coming = <String>{};
 
   /// The server and session [_replyHeardAt] is from.
   (Object?, Object?)? _session;
@@ -436,12 +426,9 @@ class ChannelMessages extends _$ChannelMessages {
       );
       return;
     }
-    _readUpTo(message.createdAt ?? 0, socket);
-  }
-
-  /// Reads the channel up to [newest], with nothing before it missed.
-  void _readUpTo(int newest, SocketService socket) {
-    if (!_raiseShown(newest)) return;
+    // With what came while this one's data was read.
+    final held = max(_newestOf(state.value ?? const []), _replyHeardAt);
+    if (!_raiseShown(max(message.createdAt ?? 0, held))) return;
     sendChannelRead(socket, channelId);
     ref.read(channelsListProvider.notifier).markRead(channelId);
   }
@@ -451,22 +438,13 @@ class ChannelMessages extends _$ChannelMessages {
   /// screen, whether or not its thread is open. One that comes while the page
   /// is read counts once the page is there.
   void noteReply(ChannelMessage reply) {
+    _coming.remove(reply.id);
     _replyHeardAt = max(_replyHeardAt, reply.createdAt ?? 0);
     _noteArrived(reply);
   }
 
-  /// A message has come, and is shown once its data is read: until the
-  /// answer is called, and while [visited], nothing after it counts as seen.
-  void Function() messageComing(bool Function() visited) {
-    _coming.add(visited);
-    return () {
-      _coming.remove(visited);
-      if (!ref.mounted || !_whole || state.isLoading || !state.hasValue) return;
-      final socket = _joinedSocket();
-      if (socket == null || !identical(socket, _liveOn)) return;
-      _readUpTo(max(_newestOf(state.requireValue), _replyHeardAt), socket);
-    };
-  }
+  /// Message [messageId] has come, and is shown once its data is read.
+  void messageComing(String messageId) => _coming.add(messageId);
 
   static int _newestOf(List<ChannelMessage> messages) =>
       messages.fold(0, (at, message) => max(at, message.createdAt ?? 0));
@@ -474,7 +452,7 @@ class ChannelMessages extends _$ChannelMessages {
   /// Whether the channel is on screen and [newest] goes further than what was
   /// shown, with no message still to come.
   bool _raiseShown(int newest) =>
-      !_coming.any((visited) => visited()) &&
+      _coming.every((id) => state.value?.any((m) => m.id == id) ?? false) &&
       ref.read(shownChannelsProvider).containsValue(channelId) &&
       raiseNewestShown(
         ref.read(newestShownInChannelsProvider),
@@ -487,7 +465,10 @@ class ChannelMessages extends _$ChannelMessages {
     // Seen once the channel is on screen and its messages are there,
     // whichever comes second.
     listenSelf((_, _) => _noteShown());
-    ref.listen(shownChannelsProvider, (_, _) => _noteShown());
+    ref.listen(shownChannelsProvider, (_, shown) {
+      if (!shown.containsValue(channelId)) _coming.clear();
+      _noteShown();
+    });
     // A sign-in renewed on the same connection has missed nothing.
     ref.listen(channelRoomsJoinedProvider, (_, _) {
       if (!identical(_joinedSocket(), _liveOn)) ref.invalidateSelf();
@@ -611,6 +592,7 @@ class ChannelMessages extends _$ChannelMessages {
   /// the list newest-first so async socket hydration cannot reorder
   /// delayed attachment messages ahead of newer messages.
   void prependMessage(ChannelMessage message) {
+    _coming.remove(message.id);
     final current = state.value ?? [];
     final index = current.indexWhere((m) => m.id == message.id);
     if (index >= 0) {
@@ -690,6 +672,7 @@ class ChannelMessages extends _$ChannelMessages {
 
   /// Removes a message from the list.
   void removeMessage(String messageId) {
+    if (_coming.remove(messageId)) _noteShown();
     final current = state.value ?? [];
     if (!current.any((message) => message.id == messageId)) return;
     _invalidatePendingFetchForMutation(includePagination: true);

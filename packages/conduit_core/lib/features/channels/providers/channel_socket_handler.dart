@@ -442,13 +442,11 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
     Map<String, dynamic> data,
     int generation,
   ) async {
-    void Function()? come;
     try {
       final channel = channelMessagesProvider(channelId);
-      if (data['data'] == true && ref.read(channel.exists)) {
-        come = ref
-            .read(channel.notifier)
-            .messageComing(() => _ownsSubscription(channelId, generation));
+      if (data case {'id': final String id, 'data': true}
+          when ref.read(channel.exists)) {
+        ref.read(channel.notifier).messageComing(id);
       }
       final message = await _parseHydratedMessage(channelId, data, generation);
       if (message == null || !_ownsSubscription(channelId, generation)) {
@@ -465,8 +463,6 @@ class ChannelSocketHandler extends _$ChannelSocketHandler {
       }
     } catch (e, st) {
       _logHydratedMessageError('prepend', channelId, data, e, st);
-    } finally {
-      come?.call();
     }
   }
 

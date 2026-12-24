@@ -417,49 +417,6 @@ void main() {
     check(badge()).equals(server.unread);
   });
 
-  test('a list the user pulls does not end before the later request that '
-      'replaced its own', () async {
-    container.read(newestShownInChannelsProvider)['c2'] = 1;
-    var ended = false;
-    unawaited(list().refresh().whenComplete(() => ended = true));
-    final held = server.holdsList = Completer<void>();
-    server.post('m3');
-    list().onRoomsJoined();
-    await pumpEventQueue();
-    check(ended).isFalse();
-
-    held.complete();
-    await pumpEventQueue();
-    check(ended).isTrue();
-    check(badge()).equals(3);
-  });
-
-  for (final (name, published) in [
-    ('once a still later one has brought the list', true),
-    ("once the list is another session's", false),
-  ]) {
-    test('a list the user pulls ends $name', () async {
-      var ended = false;
-      final first = server.holdsList = Completer<void>();
-      unawaited(list().refresh().whenComplete(() => ended = true));
-      server.holdsList = Completer<void>();
-      unawaited(list().refresh(quiet: true));
-      first.complete();
-      await pumpEventQueue();
-      check(ended).isFalse();
-
-      server.holdsList = null;
-      if (published) {
-        await list().refresh(quiet: true);
-      } else {
-        container.read(session.notifier).another();
-        await container.read(channelsListProvider.future);
-      }
-      await pumpEventQueue();
-      check(ended).isTrue();
-    });
-  }
-
   for (final (name, fails, leaves) in [
     ('until its data is there', false, false),
     ('until reading its data has failed', true, false),
@@ -498,40 +455,37 @@ void main() {
     });
   }
 
-  test('a message still on its way when the channel was left does not hold the '
-      'reads of the next visit', () async {
-    final events = container.read(channelSocketHandlerProvider.notifier);
-    events.subscribe('c1');
-    server.socket.inRooms = true;
-    await open();
-    server.messageData = Completer<Map<String, dynamic>>();
-    server.send('m3', hasData: true);
-    await pumpEventQueue();
-    show(null);
-    events.unsubscribe();
+  for (final (name, meanwhile) in <(String, void Function())>[
+    ('the channel is left, on the next visit', () {
+      show(null);
+      show('c1');
+    }),
+    ("the answer to one's own post has brought it", () => arrive()),
+    ('it is deleted', () => server.deleteLive('m3')),
+    ('the messages are read again', () {
+      container.invalidate(channelMessagesProvider);
+    }),
+  ]) {
+    test('a message whose data is still being read holds no reads once $name',
+        () async {
+      container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
+      server.socket.inRooms = true;
+      await open();
+      await pumpEventQueue();
+      server.messageData = Completer<Map<String, dynamic>>();
+      server.send('m3', hasData: true);
+      await pumpEventQueue();
+      check(server.unread).equals(1);
 
-    events.subscribe('c1');
-    show('c1');
-    server.send('m4');
-    await pumpEventQueue();
-    check(server.unread).equals(0);
-  });
-
-  test('a message of one\'s own is read once its data is there, though the '
-      'answer to the post brought it before', () async {
-    container.read(channelSocketHandlerProvider.notifier).subscribe('c1');
-    server.socket.inRooms = true;
-    await open();
-    await pumpEventQueue();
-    final data = server.messageData = Completer<Map<String, dynamic>>();
-    server.send('m3', hasData: true);
-    arrive();
-    check(server.unread).equals(1);
-    data.complete({});
-    await pumpEventQueue();
-    check(shown()).deepEquals(['m3', 'm2', 'm1']);
-    check(server.unread).equals(0);
-  });
+      meanwhile();
+      await pumpEventQueue();
+      server.reply('r1', to: 'm1');
+      server.send('m4');
+      await pumpEventQueue();
+      check(server.unread).equals(0);
+      check(badge()).equals(0);
+    });
+  }
 
   for (final (name, opened) in [('an open', true), ('a closed', false)]) {
     test('a reply in $name thread is read as it comes, but not over a message '
@@ -677,6 +631,18 @@ class _Server implements ApiService {
     }, null);
   }
 
+  /// Someone deletes [id], which the live connection tells.
+  void deleteLive(String id) {
+    delete(id);
+    socket._handler?.call({
+      'channel_id': 'c1',
+      'data': {
+        'type': 'message:delete',
+        'data': {'id': id},
+      },
+    }, null);
+  }
+
   /// Holds the data of a message until completed.
   Completer<Map<String, dynamic>>? messageData;
 
@@ -685,9 +651,6 @@ class _Server implements ApiService {
     String channelId,
     String messageId,
   ) async => messageData?.future;
-
-  /// Holds the channel list until completed.
-  Completer<void>? holdsList;
 
   /// Runs while the list is read.
   void Function()? whileListed;
@@ -700,7 +663,6 @@ class _Server implements ApiService {
   @override
   Future<(List<Map<String, dynamic>>, bool)> getChannels() async {
     requests += 1;
-    await holdsList?.future;
     if (failsList case final held?) {
       await held.future;
       if (damagesList) {
