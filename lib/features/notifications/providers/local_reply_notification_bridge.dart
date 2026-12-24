@@ -68,29 +68,32 @@ class LocalReplyNotificationBridge extends _$LocalReplyNotificationBridge {
   /// its question opened.
   void _route(AppNotification? notification) {
     if (notification == null) return;
+    final signOuts = ref
+        .read(notificationRouterProvider)
+        .signOutMark(notification.scope);
     switch (openableNotification(ref, notification)) {
       case final Future<AppNotification?> openable:
-        unawaited(openable.then(_send));
+        unawaited(openable.then((found) => _send(found, signOuts)));
       case final AppNotification? openable:
-        _send(openable);
+        _send(openable, signOuts);
     }
   }
 
-  void _send(AppNotification? notification) {
+  void _send(AppNotification? notification, (int, int) signOuts) {
     if (notification == null || !ref.mounted) return;
     unawaited(
-      ref.read(notificationRouterProvider).route(notification).catchError((
-        Object e,
-        StackTrace st,
-      ) {
-        DebugLogger.error(
-          'local reply notification routing failed',
-          error: e,
-          stackTrace: st,
-          scope: 'notifications/center',
-        );
-        return NotificationSurface.suppressed;
-      }),
+      ref
+          .read(notificationRouterProvider)
+          .route(notification, signOuts: signOuts)
+          .catchError((Object e, StackTrace st) {
+            DebugLogger.error(
+              'local reply notification routing failed',
+              error: e,
+              stackTrace: st,
+              scope: 'notifications/center',
+            );
+            return NotificationSurface.suppressed;
+          }),
     );
   }
 }

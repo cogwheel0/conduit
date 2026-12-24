@@ -3130,6 +3130,10 @@
   "@proxyAuthSignInAgain": {
     "description": "Button on the connection issue page that reopens the reverse-proxy sign-in without signing out of Conduit."
   },
+  "proxySignInEnded": "Your proxy sign-in has ended.",
+  "@proxySignInEnded": {
+    "description": "Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain."
+  },
   "proxyAuthFailed": "Proxy authentication failed",
   "@proxyAuthFailed": {
     "description": "Error message when proxy authentication fails."
@@ -5261,6 +5265,10 @@
   "shareImportInterrupted": "Shared content import was interrupted. Please share the files again.",
   "@shareImportInterrupted": {
     "description": "Notice after files were shared to Conduit from another app and the import stopped before it was done."
+  },
+  "shareImportTimedOut": "Conduit stopped waiting for the shared files. They may still arrive, so check your chat before you share them again.",
+  "@shareImportTimedOut": {
+    "description": "Notice after files were shared to Conduit from another app and the app no longer waits for them. Whether they still come is not known."
   },
   "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
   "@shareImportOnlyFirst": {

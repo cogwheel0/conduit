@@ -26,14 +26,16 @@ void _noteWhoAnswered(
   final status = response.statusCode;
   // Only asked about, so in doubt it can be a proxy's: a body taken as bytes
   // or still to be read, or a page in place of JSON.
-  api.onAnswered?.call(
-    byProxy:
-        refused ||
-        ((status == 401 || status == 403) && !isOpenWebUiError(response)) ||
-        (status == 200 &&
-            options.responseType == ResponseType.json &&
-            answeredWithWebPage(response.headers)),
-  );
+  final byProxy =
+      refused ||
+      ((status == 401 || status == 403) && !isOpenWebUiError(response)) ||
+      (status == 200 &&
+          options.responseType == ResponseType.json &&
+          answeredWithWebPage(response.headers));
+  // Any other failure tells nothing: a gateway's, or an address not there.
+  if (byProxy || (status != null && status >= 200 && status < 300)) {
+    api.onAnswered?.call(byProxy: byProxy);
+  }
 }
 
 /// Whether [response] is a proxy in front of the server turning the request
