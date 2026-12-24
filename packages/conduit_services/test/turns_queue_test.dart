@@ -1167,7 +1167,7 @@ void main() {
     );
     // Only then does the connection count as gone.
     runtime.reportNetwork(online: false);
-    await until(() => !runtime.container.read(isOnlineProvider));
+    await until(() => endedQueued.isNotEmpty);
 
     expect(endedQueued, [sent.assistantMessageId]);
     expect(queued.isQueued(chatId, sent.assistantMessageId), isTrue);
