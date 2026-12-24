@@ -1313,38 +1313,41 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
   /// Makes [connectionId] the active connection.
   ///
-  /// Its secrets are read before anything changes, so a keychain failure
-  /// leaves the current connection intact. Live runs of the previous
-  /// connection are cancelled and its session is released.
-  Future<void> setActiveConnection(String connectionId) =>
-      _serializeMutation(() async {
-        await _secretsHydration;
-        _throwIfSecretsUnavailable();
-        final target = _profile(connectionId);
-        if (target == null) {
-          throw StateError('This Hermes connection no longer exists.');
-        }
-        if (state.connectionId == connectionId) return;
-        final secrets = await _readSecrets(connectionId);
-        await _withRunAdmissionBlocked(() async {
-          await _cancelActiveRuns();
-          await HermesConnectionStore.writeActiveId(connectionId);
-          final used = target.copyWith(lastUsedAt: DateTime.now().toUtc());
-          try {
-            await _writeProfiles(_replacing(used));
-          } catch (error) {
-            // Recency only orders the fallback after a delete; the switch
-            // itself is already durable.
-            DebugLogger.warning(
-              'last-used-write-failed',
-              scope: 'hermes/connections',
-              data: {'errorType': error.runtimeType.toString()},
-            );
-          }
-          _activateRuntime(_profile(connectionId) ?? used, secrets);
-          DebugLogger.log('connection-switched', scope: 'hermes/connections');
-        });
-      });
+  /// Its secrets are read first: a keychain failure, or being no longer
+  /// [wanted] by then, changes nothing. Live runs of the previous connection
+  /// are cancelled and its session is released.
+  Future<void> setActiveConnection(
+    String connectionId, {
+    bool Function()? wanted,
+  }) => _serializeMutation(() async {
+    await _secretsHydration;
+    _throwIfSecretsUnavailable();
+    final target = _profile(connectionId);
+    if (target == null) {
+      throw StateError('This Hermes connection no longer exists.');
+    }
+    if (state.connectionId == connectionId) return;
+    final secrets = await _readSecrets(connectionId);
+    if (!(wanted?.call() ?? true)) return;
+    await _withRunAdmissionBlocked(() async {
+      await _cancelActiveRuns();
+      await HermesConnectionStore.writeActiveId(connectionId);
+      final used = target.copyWith(lastUsedAt: DateTime.now().toUtc());
+      try {
+        await _writeProfiles(_replacing(used));
+      } catch (error) {
+        // Recency only orders the fallback after a delete; the switch
+        // itself is already durable.
+        DebugLogger.warning(
+          'last-used-write-failed',
+          scope: 'hermes/connections',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      _activateRuntime(_profile(connectionId) ?? used, secrets);
+      DebugLogger.log('connection-switched', scope: 'hermes/connections');
+    });
+  });
 
   /// Deletes a saved connection with its secrets and local trust records.
   ///
