@@ -377,6 +377,13 @@ Future<String?> _temporaryChatFolderId(dynamic ref, Conversation? chat) async =>
     ? (await folderOfAccount(ref, chat?.folderId)).id
     : null;
 
+/// The id [folderId] has now ([SyncEngine.folderIdNow]).
+String? _folderIdNow(dynamic ref, String? folderId) => folderId == null
+    ? null
+    : (ref.read(syncEngineProvider.notifier) as SyncEngine).folderIdNow(
+        folderId,
+      );
+
 /// [folderId] while the account in charge has that folder, else null. A
 /// temporary chat can outlast its folder, and one on a device's own model the
 /// account it was started under. Not [known] when the account's folders cannot
@@ -385,6 +392,7 @@ Future<({String? id, bool known})> folderOfAccount(
   dynamic ref,
   String? folderId,
 ) async {
+  folderId = _folderIdNow(ref, folderId);
   if (folderId == null || folderId.isEmpty) return (id: null, known: true);
   try {
     final folders = await ref.read(foldersProvider.future) as List<Folder>;

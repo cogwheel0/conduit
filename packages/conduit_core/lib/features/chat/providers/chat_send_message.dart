@@ -1109,7 +1109,7 @@ Future<void> _sendMessageInternal(
   var mintedTemporaryChat = false;
 
   if (activeConversation == null) {
-    final pendingFolderId = newChatFolderId;
+    final pendingFolderId = _folderIdNow(ref, newChatFolderId);
     if (startsTemporary || _chatsAreKeptTemporary(ref)) {
       // Temporary chat: use local ID, skip server creation entirely. The id
       // names the socket session the request below is sent from, so on Open

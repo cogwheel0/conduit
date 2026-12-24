@@ -789,7 +789,7 @@ Future<void> durableSend(
         await databaseLease?.release();
         return await inlineSend(shown: sendHandle);
       }
-      final pendingFolderId = storageFolderId;
+      final pendingFolderId = _folderIdNow(ref, storageFolderId);
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
       if (voiceReply != null) voiceCreatedChat = (id: localId, title: title);
@@ -832,7 +832,8 @@ Future<void> durableSend(
       // while it shows the project the send began in and this turn's own rows.
       presentingDraft =
           chatMutationTokenStillActive(ref, sendMutationOwner) &&
-          ref.read(pendingFolderIdProvider) == draftFolderId &&
+          ref.read(pendingFolderIdProvider) ==
+              _folderIdNow(ref, draftFolderId) &&
           (ref.read(chatMessagesProvider) as List<ChatMessage>).any(
             (shown) => shown.id == userMessageId,
           );

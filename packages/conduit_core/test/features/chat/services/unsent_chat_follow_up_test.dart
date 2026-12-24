@@ -539,4 +539,35 @@ void main() {
     check(onServer(chatId)).unorderedEquals(['Any herons?', 'And egrets?']);
     check(app.runner.asked.map((ask) => ask.chat)).deepEquals([chatId, chatId]);
   });
+
+  test('a message asked for in a folder made here goes to the folder the '
+      'server made of it meanwhile', () async {
+    final app = start(online: false);
+    const localId = 'local:0f0c6a52-51f4-4f57-9d0e-3f1f2b0c7a11';
+    await db.foldersDao.upsertFolderWithOutbox(
+      id: localId,
+      name: 'Marsh',
+      createIfAbsent: true,
+    );
+    // As the app does: the draft's folder takes its server id in place.
+    final folder = app.container.read(pendingFolderIdProvider.notifier)
+      ..set(localId);
+    app.engine.remapEvents
+        .where((event) => event.entityKind == 'folder')
+        .listen((event) => folder.set(event.toId));
+    final asked = captureChatSendOwner(app.container);
+    app.goOnline();
+    await app.engine.drainNow();
+    final made = app.container.read(pendingFolderIdProvider)!;
+    check(made).not((it) => it.startsWith('local:'));
+
+    await durableSend(app.container, 'Any herons?', null, askedBy: asked);
+    await app.engine.drainNow();
+
+    final chatId = app.container.read(activeConversationProvider)!.id;
+    check(server.getChatById(chatId)?['folder_id']).equals(made);
+    // As a temporary chat asks for its own.
+    check(await folderOfAccount(app.container, localId))
+        .equals((id: made, known: true));
+  });
 }
