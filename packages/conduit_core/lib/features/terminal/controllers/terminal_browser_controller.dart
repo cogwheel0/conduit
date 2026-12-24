@@ -245,7 +245,8 @@ class TerminalBrowserController with TerminalChangeNotifier {
 
     TerminalEventsWatcher watch({String? path, bool ports = false}) =>
         TerminalEventsWatcher(
-          openChannel: _gateway.openChannel,
+          openChannel: (uri, {required kind}) =>
+              _gateway.openChannel(uri, kind: kind, service: service),
           uri: service.buildEventsWebSocketUri(server),
           kind: server.kind,
           authPayload: () => buildTerminalWebSocketAuthPayload(
