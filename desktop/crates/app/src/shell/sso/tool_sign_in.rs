@@ -40,10 +40,11 @@ pub fn nav(url: &str, callback: &str, sign_in_url: &str) -> Nav {
 pub enum PageEnd {
     /// The navigation to the callback, for the daemon.
     Caught(String),
-    /// The user closed it, or it ran out of time.
+    /// The user closed it.
     Closed,
-    /// Another sign-in, or another account, took its place: there is
-    /// nothing left of it to end.
+    TimedOut,
+    /// Another sign-in, or another account, took its place, or the daemon
+    /// it began with is gone.
     Replaced,
     Failed(String),
 }
@@ -61,7 +62,7 @@ pub async fn follow(
     futures::select_biased! {
         _ = stop => PageEnd::Replaced,
         _ = closed => PageEnd::Closed,
-        _ = timeout => PageEnd::Closed,
+        _ = timeout => PageEnd::TimedOut,
         url = callbacks.next() => url.map_or(PageEnd::Closed, PageEnd::Caught),
     }
 }
@@ -152,7 +153,7 @@ mod tests {
         let (_open, none) = mpsc::unbounded::<String>();
         assert_eq!(
             block_on(follow(none, pending(), stopped, ready(()))),
-            PageEnd::Closed
+            PageEnd::TimedOut
         );
     }
 }

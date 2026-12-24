@@ -1009,7 +1009,7 @@ pub struct ComposerStore {
     _options: Option<Task<()>>,
     _searches: [Option<Task<()>>; 5],
     _draft: Option<Task<()>>,
-    tool_sign_in: tool_sign_in::ToolSignIn,
+    tool_sign_in_page: tool_sign_in::Page,
 }
 
 /// Which composition an async result belongs to: the account scope and
@@ -1142,7 +1142,7 @@ impl ComposerStore {
             _verdict_retry: [None, None],
             _searches: [None, None, None, None, None],
             _draft: None,
-            tool_sign_in: Default::default(),
+            tool_sign_in_page: crate::shell::sso::tool_sign_in::show,
         }
     }
 
@@ -1345,6 +1345,8 @@ impl ComposerStore {
     /// options are its own, not a model's.
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
         self.session += 1;
+        // The new daemon knows nothing of it.
+        self.end_tool_sign_in(true, cx);
         if self.channel.is_some() {
             return;
         }
@@ -5089,7 +5091,7 @@ impl ComposerStore {
         self.context.clear();
         self.say_context_left_out(cx);
         self.tool_ids.clear();
-        self.tool_sign_in.drop_page();
+        self.end_tool_sign_in(false, cx);
         self.filter_ids.clear();
         self.filters_touched = false;
         self.web_search = false;

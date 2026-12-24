@@ -77,7 +77,7 @@ fn run_with_proxy(
 pub fn run_tool(
     started: ToolSignInStarted,
     title: String,
-    stop: oneshot::Receiver<()>,
+    mut stop: oneshot::Receiver<()>,
     cx: &mut App,
 ) -> Task<tool_sign_in::PageEnd> {
     tailscale_proxy::with_current_rule(
@@ -85,6 +85,10 @@ pub fn run_tool(
         None,
         cx,
         move |proxy, cx| {
+            // Ended while the rule was asked for.
+            if stop.try_recv().is_err() {
+                return Task::ready(tool_sign_in::PageEnd::Replaced);
+            }
             let ToolSignInStarted {
                 approval_url: start,
                 callback_prefix,
@@ -189,4 +193,45 @@ fn open_page(
         callbacks,
         closed,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use conduit_protocol::TailscaleWebViewProxyDto;
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    #[gpui_kit::test]
+    fn a_tool_sign_in_ended_during_the_tailscale_look_up_opens_no_window(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::TailscaleWebviewProxy>(TailscaleWebViewProxyDto {
+            enabled: false,
+            host: "127.0.0.1".into(),
+            port: 0,
+            username: String::new(),
+            password: String::new(),
+            match_domains: vec![],
+            excluded_domains: vec![],
+        });
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        let held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        let started = ToolSignInStarted {
+            attempt_id: "attempt-1".into(),
+            approval_url: "https://login.example/authorize".into(),
+            callback_prefix: "https://chat.example/callback".into(),
+        };
+        let (open, stop) = oneshot::channel();
+        let window = cx.update(|cx| run_tool(started, "Ferry desk".into(), stop, cx));
+        cx.run_until_parked();
+        drop(open);
+        held.release();
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+        let end = cx.foreground_executor().block_test(window);
+        assert_eq!(end, tool_sign_in::PageEnd::Replaced);
+    }
 }

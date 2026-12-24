@@ -1,6 +1,5 @@
 //! Switching on a tool that wants a sign-in of the user's own: its page
-//! opens, and the tool is on once the user is signed in, in the chat it was
-//! switched on in.
+//! opens, and the tool is on once the user is signed in.
 
 use std::collections::BTreeSet;
 
@@ -8,42 +7,48 @@ use conduit_daemon::RpcError;
 use conduit_protocol::{ErrorCode, ToolSignInStart, WebSignInCallback, methods};
 use conduit_protocol::{ToolSignInCancel, ToolSignInStarted, ToolSummary};
 use futures::channel::oneshot;
-use gpui_kit::{App, AsyncApp, Context, Task, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, Global, Task, WeakEntity};
 
 use super::{ComposerEvent, ComposerStore};
 use crate::l10n::L10n;
-use crate::shell::sso::tool_sign_in::{PageEnd, show};
+use crate::shell::sso::tool_sign_in::PageEnd;
 
-type Page = fn(ToolSignInStarted, String, oneshot::Receiver<()>, &mut App) -> Task<PageEnd>;
+pub(super) type Page =
+    fn(ToolSignInStarted, String, oneshot::Receiver<()>, &mut App) -> Task<PageEnd>;
 
-/// The tool sign-in of one composer: at most one, whose window closes when
-/// this lets go of it.
-pub(super) struct ToolSignIn {
-    page: Page,
-    open: Option<oneshot::Sender<()>>,
+/// The one sign-in to a tool there can be, for every window: the daemon keeps
+/// one too. Whoever takes it from here ends it, and does what follows. What
+/// comes back later finds it gone, and changes nothing.
+#[derive(Default)]
+struct ToolSignIns {
+    last: u64,
+    open: Option<Attempt>,
 }
 
-impl Default for ToolSignIn {
-    fn default() -> Self {
-        Self {
-            page: show,
-            open: None,
-        }
-    }
+impl Global for ToolSignIns {}
+
+struct Attempt {
+    id: u64,
+    tool_id: String,
+    composer: WeakEntity<ComposerStore>,
+    /// The window closes when this goes.
+    _page: oneshot::Sender<()>,
 }
 
-impl ToolSignIn {
-    /// Another account is in charge: the window is not theirs.
-    pub(super) fn drop_page(&mut self) {
-        self.open = None;
-    }
-}
-
-/// What came of a tool's sign-in that did not fail.
-enum Answer {
+/// What came of a tool's sign-in.
+enum Outcome {
     SignedIn(ToolSummary),
     Closed,
-    Replaced,
+    Failed(Option<RpcError>),
+    /// Handed to the server, with no word on whether it counts.
+    Unknown(RpcError),
+}
+
+/// Whether another account, or another session of it, took over: nothing is
+/// said. The account's own session ran out without that reason.
+fn replaced(error: &RpcError) -> bool {
+    error.code == ErrorCode::SessionExpired
+        && error.args.get("reason").is_some_and(|r| r == "superseded")
 }
 
 /// Why a tool's sign-in did not finish, as the notice says it.
@@ -72,91 +77,128 @@ pub(crate) fn row_label(l10n: &L10n, tool: &ToolSummary) -> String {
 
 impl ComposerStore {
     /// Opens `id`'s sign-in when it needs one before it can be on, and says
-    /// whether it did.
+    /// whether it did. The tool is picked meanwhile, and reads as off
+    /// ([`Self::tools_on`]).
     pub(super) fn sign_in_to_tool(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        let Some(tool) = self
-            .options
-            .tools
-            .iter()
-            .find(|t| t.id == id && t.needs_sign_in)
-            .cloned()
-        else {
+        let mut tools = self.options.tools.iter();
+        let Some(tool) = tools.find(|t| t.id == id && t.needs_sign_in).cloned() else {
             return false;
         };
-        // The last window closes: one at a time.
-        let (open, stop) = oneshot::channel();
-        self.tool_sign_in.open = Some(open);
-        let page = self.tool_sign_in.page;
+        self.end_tool_sign_in(false, cx);
+        self.tool_ids.insert(tool.id.clone());
+        let (page_open, mut stop) = oneshot::channel();
+        let composer = cx.weak_entity();
+        let sign_ins = cx.default_global::<ToolSignIns>();
+        sign_ins.last += 1;
+        let id = sign_ins.last;
+        sign_ins.open = Some(Attempt {
+            id,
+            tool_id: tool.id.clone(),
+            composer,
+            _page: page_open,
+        });
+        let page = self.tool_sign_in_page;
         let rpc = self.rpc.clone();
-        let (scope, chat) = (self.scope, self.options_key().0);
         let begin = rpc.call::<methods::ComposerBeginToolSignIn>(&ToolSignInStart {
             tool_id: tool.id.clone(),
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let mut stop = stop;
-            let answer = async {
-                let started = begin.await.map_err(Some)?;
-                if stop.try_recv().is_err() {
-                    return Ok(Answer::Replaced);
-                }
+            let outcome = 'ended: {
+                let started = match begin.await {
+                    Ok(started) => started,
+                    Err(e) => break 'ended Outcome::Failed(Some(e)),
+                };
                 let attempt_id = started.attempt_id.clone();
-                let window = cx.update(|cx| page(started, tool.name.clone(), stop, cx));
-                let end = window.await;
-                let failed = match end {
+                let end = if stop.try_recv().is_err() {
+                    PageEnd::Replaced
+                } else {
+                    let window = cx.update(|cx| page(started, tool.name.clone(), stop, cx));
+                    window.await
+                };
+                let outcome = match end {
                     PageEnd::Caught(callback_url) => {
-                        return rpc
-                            .call::<methods::ComposerCompleteToolSignIn>(&WebSignInCallback {
-                                callback_url,
-                            })
-                            .await
-                            .map(Answer::SignedIn)
-                            .map_err(Some);
+                        let callback = WebSignInCallback { callback_url };
+                        let done = rpc.call::<methods::ComposerCompleteToolSignIn>(&callback);
+                        break 'ended match done.await {
+                            Ok(tool) => Outcome::SignedIn(tool),
+                            Err(e) if e.code == ErrorCode::SignInFailed || replaced(&e) => {
+                                Outcome::Failed(Some(e))
+                            }
+                            Err(e) => Outcome::Unknown(e),
+                        };
                     }
-                    PageEnd::Replaced => return Ok(Answer::Replaced),
-                    PageEnd::Closed => false,
+                    PageEnd::Closed | PageEnd::Replaced => Outcome::Closed,
+                    PageEnd::TimedOut => Outcome::Failed(None),
                     PageEnd::Failed(why) => {
                         log::warn!("tool sign-in: no window ({why})");
-                        true
+                        Outcome::Failed(None)
                     }
                 };
                 let cancel = ToolSignInCancel { attempt_id };
                 let _ = rpc.call::<methods::ComposerCancelToolSignIn>(&cancel).await;
-                if failed {
-                    Err(None)
-                } else {
-                    Ok(Answer::Closed)
-                }
-            }
-            .await;
-            let _ = this.update(cx, |s, cx| {
-                // Another account's by now: nothing of it is said or kept.
-                if s.scope != scope {
-                    return;
-                }
-                // Left without a sign-in it is off for good, not only shown so.
-                if matches!(answer, Ok(Answer::Closed) | Err(_)) && s.options_key().0 == chat {
-                    s.tool_ids.remove(&tool.id);
-                    cx.notify();
-                }
-                match answer {
-                    Ok(Answer::SignedIn(tool)) => {
-                        if s.options_key().0 == chat {
-                            s.tool_ids.insert(tool.id.clone());
-                        }
-                        if let Some(known) = s.options.tools.iter_mut().find(|t| t.id == tool.id) {
-                            *known = tool;
-                        }
-                        s.refresh_options(cx);
-                        cx.notify();
-                    }
-                    Ok(Answer::Closed | Answer::Replaced) => {}
-                    Err(Some(e)) if e.code == ErrorCode::SessionExpired => {}
-                    Err(e) => cx.emit(ComposerEvent::ToolSignInFailed(e)),
-                }
-            });
+                outcome
+            };
+            let _ = this.update(cx, |s, cx| s.tool_sign_in_ended(id, &tool.id, outcome, cx));
         })
         .detach();
         true
+    }
+
+    /// Attempt `id` came back with `outcome`.
+    fn tool_sign_in_ended(
+        &mut self,
+        id: u64,
+        tool_id: &str,
+        outcome: Outcome,
+        cx: &mut Context<Self>,
+    ) {
+        let open = &mut cx.default_global::<ToolSignIns>().open;
+        if open.take_if(|attempt| attempt.id == id).is_none() {
+            return;
+        }
+        match outcome {
+            Outcome::SignedIn(tool) => {
+                if let Some(known) = self.options.tools.iter_mut().find(|t| t.id == tool.id) {
+                    *known = tool;
+                }
+                self.refresh_options(cx);
+            }
+            Outcome::Closed => {
+                self.tool_ids.remove(tool_id);
+            }
+            Outcome::Failed(error) => {
+                self.tool_ids.remove(tool_id);
+                if !error.as_ref().is_some_and(replaced) {
+                    cx.emit(ComposerEvent::ToolSignInFailed(error));
+                }
+            }
+            // The tools' next list says whether it is on.
+            Outcome::Unknown(error) => {
+                self.refresh_options(cx);
+                cx.emit(ComposerEvent::ToolSignInFailed(Some(error)));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Ends the sign-in there is, this composer's or another's: its window
+    /// closes and its tool is off. `say` tells the user it did not finish.
+    pub(super) fn end_tool_sign_in(&mut self, say: bool, cx: &mut Context<Self>) {
+        let Some(attempt) = cx.default_global::<ToolSignIns>().open.take() else {
+            return;
+        };
+        let end = |s: &mut Self, cx: &mut Context<Self>| {
+            s.tool_ids.remove(&attempt.tool_id);
+            if say {
+                cx.emit(ComposerEvent::ToolSignInFailed(None));
+            }
+            cx.notify();
+        };
+        if attempt.composer.entity_id() == cx.entity_id() {
+            end(self, cx);
+        } else {
+            let _ = attempt.composer.update(cx, end);
+        }
     }
 
     /// The tools that read as on: picked, and not waiting for a sign-in. A
@@ -174,18 +216,25 @@ impl ComposerStore {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
 
+    use conduit_protocol::ComposerOptions;
+    use futures::FutureExt as _;
     use gpui_kit::{Entity, TestAppContext};
 
+    use super::super::DraftKey;
     use super::super::tests::store;
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    const FERRY: &str = "server:mcp:ferry";
+
     thread_local! {
-        /// What the next page ends with, and the pages shown.
-        static END: RefCell<Option<PageEnd>> = const { RefCell::new(None) };
+        /// The pages shown, what ends the last, and how many are open.
         static SHOWN: RefCell<Vec<(String, String)>> = const { RefCell::new(vec![]) };
+        static LAST: RefCell<Option<oneshot::Sender<PageEnd>>> = const { RefCell::new(None) };
+        static OPEN: Cell<usize> = const { Cell::new(0) };
     }
 
     fn page(
@@ -195,19 +244,33 @@ mod tests {
         cx: &mut App,
     ) -> Task<PageEnd> {
         SHOWN.with(|s| s.borrow_mut().push((title, started.approval_url)));
-        match END.with(|e| e.borrow_mut().take()) {
-            Some(end) => Task::ready(end),
-            // Open until it is replaced.
-            None => cx.spawn(async move |_| {
-                let _ = stop.await;
-                PageEnd::Replaced
-            }),
-        }
+        OPEN.set(OPEN.get() + 1);
+        let (last, ended) = oneshot::channel();
+        LAST.with(|l| *l.borrow_mut() = Some(last));
+        cx.spawn(async move |_| {
+            let (mut stop, mut ended) = (stop.fuse(), ended.fuse());
+            let end = futures::select_biased! {
+                _ = stop => PageEnd::Replaced,
+                end = ended => end.unwrap_or(PageEnd::Replaced),
+            };
+            OPEN.set(OPEN.get() - 1);
+            end
+        })
+    }
+
+    fn end_page(end: PageEnd, cx: &mut TestAppContext) {
+        LAST.with(|l| l.borrow_mut().take().expect("a page").send(end))
+            .expect("still open");
+        cx.run_until_parked();
+    }
+
+    fn caught() -> PageEnd {
+        PageEnd::Caught("https://chat.example/callback?code=c".into())
     }
 
     fn ferry(needs_sign_in: bool) -> ToolSummary {
         ToolSummary {
-            id: "server:mcp:ferry".into(),
+            id: FERRY.into(),
             name: "Ferry desk".into(),
             description: None,
             device: false,
@@ -215,121 +278,256 @@ mod tests {
         }
     }
 
+    fn composer(daemon: &FakeDaemon, cx: &mut TestAppContext) -> Entity<ComposerStore> {
+        let store = store(daemon, Default::default(), cx);
+        store.update(cx, |s, _| {
+            s.tool_sign_in_page = page;
+            s.options.tools = vec![ferry(true)];
+        });
+        store
+    }
+
     fn setup(cx: &mut TestAppContext) -> (FakeDaemon, Entity<ComposerStore>) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ComposerBeginToolSignIn>(ToolSignInStarted {
-            attempt_id: "attempt-1".into(),
-            approval_url: "https://login.example/authorize".into(),
-            callback_prefix: "https://chat.example/callback".into(),
+        let begun = std::sync::atomic::AtomicUsize::new(1);
+        daemon.on::<methods::ComposerBeginToolSignIn>(move |_| {
+            let nth = begun.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(serde_json::to_value(ToolSignInStarted {
+                attempt_id: format!("attempt-{nth}"),
+                approval_url: "https://login.example/authorize".into(),
+                callback_prefix: "https://chat.example/callback".into(),
+            })
+            .unwrap())
         });
         daemon.returns::<methods::ComposerCompleteToolSignIn>(ferry(false));
         daemon.returns::<methods::ComposerCancelToolSignIn>(conduit_protocol::CancelledResult {
             cancelled: true,
         });
-        let store = store(&daemon, Default::default(), cx);
-        store.update(cx, |s, _| {
-            s.tool_sign_in.page = page;
-            s.options.tools = vec![ferry(true)];
-        });
         SHOWN.with(|s| s.borrow_mut().clear());
-        END.with(|e| *e.borrow_mut() = None);
+        LAST.with(|l| *l.borrow_mut() = None);
+        OPEN.set(0);
+        let store = composer(&daemon, cx);
         (daemon, store)
     }
 
-    fn events(
-        store: &Entity<ComposerStore>,
-        cx: &mut TestAppContext,
-    ) -> std::rc::Rc<RefCell<Vec<ComposerEvent>>> {
-        let seen = std::rc::Rc::new(RefCell::new(vec![]));
+    type Said = Rc<RefCell<Vec<Option<ErrorCode>>>>;
+
+    /// Why each sign-in of `store` was said not to have finished.
+    fn said(store: &Entity<ComposerStore>, cx: &mut TestAppContext) -> Said {
+        let seen = Said::default();
         let into = seen.clone();
         cx.update(|cx| {
             cx.subscribe(store, move |_, event: &ComposerEvent, _| {
-                into.borrow_mut().push(event.clone())
+                if let ComposerEvent::ToolSignInFailed(e) = event {
+                    into.borrow_mut().push(e.as_ref().map(|e| e.code.clone()));
+                }
             })
             .detach()
         });
         seen
     }
 
+    fn choose(store: &Entity<ComposerStore>, cx: &mut TestAppContext) {
+        store.update(cx, |s, cx| s.toggle_tool(FERRY, cx));
+        cx.run_until_parked();
+    }
+
+    fn picked(store: &Entity<ComposerStore>, cx: &mut TestAppContext) -> bool {
+        store.read_with(cx, |s, _| s.tool_ids.contains(FERRY))
+    }
+
     fn is_on(store: &Entity<ComposerStore>, cx: &mut TestAppContext) -> bool {
-        store.read_with(cx, |s, _| s.tool_ids.contains("server:mcp:ferry"))
+        store.read_with(cx, |s, _| s.tools_on().contains(FERRY))
+    }
+
+    fn cancelled(daemon: &FakeDaemon) -> Vec<String> {
+        let calls = daemon.calls::<methods::ComposerCancelToolSignIn>();
+        let id = |c: &serde_json::Value| c["attemptId"].as_str().unwrap().to_string();
+        calls.iter().map(id).collect()
+    }
+
+    fn superseded() -> RpcError {
+        let mut error = RpcError::new(ErrorCode::SessionExpired);
+        error.args.insert("reason".into(), "superseded".into());
+        error
     }
 
     #[gpui_kit::test]
     fn a_tool_that_wants_a_sign_in_is_on_once_it_is_done(cx: &mut TestAppContext) {
         let (daemon, store) = setup(cx);
-        END.with(|e| {
-            *e.borrow_mut() = Some(PageEnd::Caught(
-                "https://chat.example/callback?code=c".into(),
-            ))
-        });
-        store.update(cx, |s, cx| s.toggle_tool("server:mcp:ferry", cx));
+        choose(&store, cx);
         assert!(!is_on(&store, cx));
-        cx.run_until_parked();
+        end_page(caught(), cx);
         assert!(is_on(&store, cx));
         SHOWN.with(|s| {
-            assert_eq!(
-                *s.borrow(),
-                [(
-                    "Ferry desk".to_string(),
-                    "https://login.example/authorize".to_string()
-                )]
-            )
+            let page = ("Ferry desk", "https://login.example/authorize");
+            assert_eq!(*s.borrow(), [(page.0.to_string(), page.1.to_string())])
         });
-        assert_eq!(
-            daemon.calls::<methods::ComposerCompleteToolSignIn>().len(),
-            1
-        );
+        assert!(cancelled(&daemon).is_empty());
         // On, it is switched off as any other tool.
-        store.update(cx, |s, cx| s.toggle_tool("server:mcp:ferry", cx));
-        assert!(!is_on(&store, cx));
+        choose(&store, cx);
+        assert!(!picked(&store, cx));
+    }
+
+    /// A tool whose sign-in ran out was picked before: closing the page
+    /// leaves it off all the same.
+    #[gpui_kit::test]
+    fn a_closed_page_leaves_the_tool_off_and_says_nothing(cx: &mut TestAppContext) {
+        for ran_out in [false, true] {
+            let (daemon, store) = setup(cx);
+            let said = said(&store, cx);
+            if ran_out {
+                store.update(cx, |s, _| s.tool_ids.insert(FERRY.into()));
+                assert!(!is_on(&store, cx));
+            }
+            choose(&store, cx);
+            end_page(PageEnd::Closed, cx);
+            assert!(!picked(&store, cx) && said.borrow().is_empty());
+            assert_eq!(cancelled(&daemon), ["attempt-1"]);
+            store.read_with(cx, |s, _| {
+                let row = row_label(&L10n::new("en"), &s.options.tools[0]);
+                assert_eq!(row, "Ferry desk — Sign In");
+            });
+        }
     }
 
     #[gpui_kit::test]
-    fn a_closed_page_ends_the_sign_in_and_says_nothing(cx: &mut TestAppContext) {
+    fn a_sign_in_out_of_time_or_without_a_window_says_so(cx: &mut TestAppContext) {
+        for end in [PageEnd::TimedOut, PageEnd::Failed("none".into())] {
+            let (daemon, store) = setup(cx);
+            let said = said(&store, cx);
+            choose(&store, cx);
+            end_page(end, cx);
+            assert!(!picked(&store, cx));
+            assert_eq!(*said.borrow(), [None]);
+            assert_eq!(cancelled(&daemon), ["attempt-1"]);
+        }
+    }
+
+    /// The daemon keeps one attempt for every window.
+    #[gpui_kit::test]
+    fn a_second_sign_in_ends_the_first_wherever_it_was_begun(cx: &mut TestAppContext) {
+        for another_window in [true, false] {
+            let (daemon, first) = setup(cx);
+            let second = match another_window {
+                true => composer(&daemon, cx),
+                false => first.clone(),
+            };
+            let said = said(&first, cx);
+            choose(&first, cx);
+            choose(&second, cx);
+            assert_eq!((SHOWN.with(|s| s.borrow().len()), OPEN.get()), (2, 1));
+            assert_eq!(picked(&first, cx), !another_window);
+            assert_eq!(cancelled(&daemon), ["attempt-1"]);
+            end_page(caught(), cx);
+            assert!(is_on(&second, cx) && said.borrow().is_empty());
+        }
+    }
+
+    #[gpui_kit::test]
+    fn what_comes_back_of_a_replaced_sign_in_changes_nothing(cx: &mut TestAppContext) {
+        for at_the_end in [true, false] {
+            let (daemon, store) = setup(cx);
+            let said = said(&store, cx);
+            let refused = RpcError::new(ErrorCode::SignInFailed);
+            let late = if at_the_end {
+                choose(&store, cx);
+                daemon.once::<methods::ComposerCompleteToolSignIn>(Err(refused));
+                let late = daemon.hold_one::<methods::ComposerCompleteToolSignIn>(0);
+                end_page(caught(), cx);
+                late
+            } else {
+                daemon.once::<methods::ComposerBeginToolSignIn>(Err(refused));
+                let late = daemon.hold_one::<methods::ComposerBeginToolSignIn>(0);
+                choose(&store, cx);
+                late
+            };
+            choose(&store, cx);
+            late.release();
+            cx.run_until_parked();
+            assert!(picked(&store, cx) && said.borrow().is_empty());
+            assert_eq!(OPEN.get(), 1);
+            end_page(caught(), cx);
+            assert!(is_on(&store, cx));
+        }
+    }
+
+    /// Whichever window hears of the new daemon first.
+    #[gpui_kit::test]
+    fn a_new_daemon_ends_the_sign_in_and_says_so_once(cx: &mut TestAppContext) {
         let (daemon, store) = setup(cx);
-        let seen = events(&store, cx);
-        END.with(|e| *e.borrow_mut() = Some(PageEnd::Closed));
-        store.update(cx, |s, cx| s.toggle_tool("server:mcp:ferry", cx));
-        cx.run_until_parked();
-        assert!(!is_on(&store, cx) && seen.borrow().is_empty());
-        assert_eq!(daemon.calls::<methods::ComposerCancelToolSignIn>().len(), 1);
-        assert!(
-            daemon
-                .calls::<methods::ComposerCompleteToolSignIn>()
-                .is_empty()
-        );
+        let other = composer(&daemon, cx);
+        let (said, elsewhere) = (said(&store, cx), said(&other, cx));
+        choose(&store, cx);
+        for composer in [&other, &store] {
+            composer.update(cx, |s, cx| s.reconnected(cx));
+            cx.run_until_parked();
+        }
+        assert_eq!(OPEN.get(), 0);
+        assert!(!picked(&store, cx) && elsewhere.borrow().is_empty());
+        assert_eq!(*said.borrow(), [None]);
     }
 
     #[gpui_kit::test]
-    fn a_second_sign_in_takes_the_firsts_place_without_ending_its_own(cx: &mut TestAppContext) {
+    fn the_accounts_own_session_is_said_to_have_ended(cx: &mut TestAppContext) {
+        let ended = RpcError::new(ErrorCode::SessionExpired);
+        for (error, says) in [
+            (ended, vec![Some(ErrorCode::SessionExpired)]),
+            (superseded(), vec![]),
+        ] {
+            let (daemon, store) = setup(cx);
+            let said = said(&store, cx);
+            daemon.once::<methods::ComposerBeginToolSignIn>(Err(error));
+            choose(&store, cx);
+            assert!(!picked(&store, cx));
+            assert_eq!(*said.borrow(), says);
+        }
+    }
+
+    /// The server may have taken it: the tools' next list says.
+    #[gpui_kit::test]
+    fn an_answer_lost_after_the_callback_leaves_the_tool_picked(cx: &mut TestAppContext) {
         let (daemon, store) = setup(cx);
-        store.update(cx, |s, cx| s.toggle_tool("server:mcp:ferry", cx));
-        cx.run_until_parked();
-        store.update(cx, |s, cx| s.toggle_tool("server:mcp:ferry", cx));
-        cx.run_until_parked();
-        SHOWN.with(|s| assert_eq!(s.borrow().len(), 2));
-        // Both wait for one callback address: ending the first would end
-        // the second.
-        assert!(
-            daemon
-                .calls::<methods::ComposerCancelToolSignIn>()
-                .is_empty()
-        );
-    }
-
-    #[gpui_kit::test]
-    fn a_tool_whose_sign_in_ended_reads_as_off_and_is_still_asked_for(cx: &mut TestAppContext) {
-        let (_daemon, store) = setup(cx);
+        let said = said(&store, cx);
+        choose(&store, cx);
+        let lost = RpcError::new(ErrorCode::ConnectionFailed);
+        daemon.once::<methods::ComposerCompleteToolSignIn>(Err(lost));
+        end_page(caught(), cx);
+        assert_eq!(*said.borrow(), [Some(ErrorCode::ConnectionFailed)]);
+        assert!(picked(&store, cx) && !is_on(&store, cx));
         store.update(cx, |s, cx| {
-            s.tool_ids.insert("server:mcp:ferry".into());
-            assert!(s.tools_on().is_empty());
-            // Left without a sign-in, it is off.
-            END.with(|e| *e.borrow_mut() = Some(PageEnd::Closed));
-            s.toggle_tool("server:mcp:ferry", cx);
-            assert!(s.tool_ids.contains("server:mcp:ferry"));
+            let tools = vec![ferry(false)];
+            s.set_options(
+                ComposerOptions {
+                    tools,
+                    ..Default::default()
+                },
+                cx,
+            );
         });
-        cx.run_until_parked();
-        assert!(!is_on(&store, cx));
+        assert!(is_on(&store, cx));
+    }
+
+    /// The server answers without the tool and says so. The new chat is the
+    /// draft's: the tool is on there, and the answer under way stays.
+    #[gpui_kit::test]
+    fn a_message_sent_meanwhile_names_the_tool(cx: &mut TestAppContext) {
+        let (daemon, store) = setup(cx);
+        choose(&store, cx);
+        let key = |chat: Option<&str>| DraftKey {
+            chat_id: chat.map(Into::into),
+            folder_id: None,
+        };
+        let sent = store.update(cx, |s, cx| {
+            s.draft = Some(key(None));
+            let sent = s.turn_options(vec![]);
+            s.adopt_draft(key(Some("harbour")), "", cx);
+            sent
+        });
+        assert_eq!(sent.tool_ids, [FERRY]);
+        end_page(caught(), cx);
+        assert!(is_on(&store, cx));
+        let turns = daemon.log().into_iter().filter(|m| m.starts_with("turns."));
+        assert_eq!(turns.count(), 0);
     }
 }
