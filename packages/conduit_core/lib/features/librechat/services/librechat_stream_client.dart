@@ -344,10 +344,12 @@ final class LibreChatStreamClient {
 
   /// Whether [conversationId] has a generation running, with the snapshot
   /// a resume would start from: `{active, streamId, createdAt, status,
-  /// resumeState, pendingAction}`, or `{active: false}`.
+  /// resumeState, pendingAction}`, or `{active: false}`. [receiveTimeout] is
+  /// for one who asks whether the server is still there at all.
   Future<Map<String, dynamic>> status(
     String conversationId, {
     CancelToken? cancelToken,
+    Duration? receiveTimeout,
   }) async {
     try {
       final response = await _dio.get<dynamic>(
@@ -356,7 +358,10 @@ final class LibreChatStreamClient {
           'generationProtocolVersion': kLibreChatGenerationProtocol,
         },
         cancelToken: cancelToken,
-        options: Options(headers: _protocolHeader),
+        options: Options(
+          headers: _protocolHeader,
+          receiveTimeout: receiveTimeout,
+        ),
       );
       final data = response.data;
       // A captive portal's page, or a proxy's JSON, says nothing of the reply.

@@ -3210,6 +3210,8 @@
   "notificationWaitingTitle": "Ждёт вас",
   "notificationWaitingDescription": "Уведомлять, когда чату нужно ваше подтверждение или ответ. Hermes может уведомлять, даже когда Conduit закрыт; другие бэкенды — только пока он запущен.",
   "notificationTargetUnavailable": "Аккаунта или подключения из этого уведомления больше нет на этом устройстве.",
+  "notificationDeviceChatGone": "Этого чата больше нет на этом устройстве.",
+  "notificationTemporaryChatGone": "Этот чат был временным и больше недоступен.",
   "notificationsEnabledDescription": "Получать уведомления, когда приложение работает в фоне и внутри приложения.",
   "notificationsEnabledTitle": "Включить уведомления",
   "notificationsPermissionDenied": "Уведомления отключены в системных настройках.",
@@ -5184,6 +5186,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Новое уведомление",
+  "appIntentStartVoiceCallTitle": "Начать голосовой вызов",
+  "appIntentSendTextTitle": "Отправить в Conduit",
+  "appIntentSendLinkTitle": "Отправить ссылку в Conduit",
+  "appIntentSendImageTitle": "Отправить изображение в Conduit",
+  "appIntentAskDescription": "Начинает чат Conduit с необязательным запросом.",
+  "appIntentStartVoiceCallDescription": "Начинает голосовой вызов с Conduit.",
+  "appIntentSendTextDescription": "Начинает чат Conduit с указанным текстом.",
+  "appIntentSendLinkDescription": "Отправляет URL в Conduit для сводки или анализа.",
+  "appIntentSendImageDescription": "Отправляет изображение в Conduit для анализа.",
+  "appIntentPromptField": "Запрос",
+  "appIntentTextField": "Текст",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Изображение",
+  "appIntentAskPrompt": "На что должен ответить Conduit?",
+  "appIntentSendTextPrompt": "Что должен обработать Conduit?",
+  "appIntentSendLinkPrompt": "Какую ссылку должен проанализировать Conduit?",
+  "appIntentSendImagePrompt": "Выберите изображение для Conduit.",
+  "appIntentAppNotReady": "Приложение не готово",
+  "appIntentOnlyImagesSupported": "Поддерживаются только файлы изображений.",
+  "appIntentImageTooLarge": "Изображение слишком большое (не более 20 МБ).",
+  "appIntentOpeningChat": "Открытие чата",
+  "appIntentStartingVoiceCall": "Запуск голосового вызова",
+  "appIntentSentText": "Отправлено в Conduit",
+  "appIntentSentLink": "Ссылка отправлена в Conduit",
+  "appIntentSentImage": "Изображение отправлено в Conduit",
+  "appIntentUnableOpenChat": "Не удалось открыть чат Conduit",
+  "appIntentUnableStartVoiceCall": "Не удалось начать голосовой вызов",
+  "appIntentUnableSendText": "Не удалось отправить текст",
+  "appIntentUnableSendLink": "Не удалось отправить ссылку",
+  "appIntentUnableSendImage": "Не удалось отправить изображение",
+  "iosProfileAvatar": "Аватар",
+  "iosChooseModel": "Выбрать модель",
+  "iosClear": "Очистить",
+  "iosProfileCustomGender": "Пользовательский пол",
+  "iosProfileDateOfBirth": "Дата рождения",
+  "iosDone": "Готово",
+  "iosProfileEdit": "Изменить профиль",
+  "iosProfileGenderPreferNotToSay": "Предпочитаю не указывать",
+  "iosKeepServerDetails": "Сохранить данные сервера",
+  "iosMessage": "Сообщение",
+  "iosDropdownNoOptions": "Нет вариантов раскрывающегося списка",
+  "iosProfileNoEmail": "Нет эл. почты",
+  "iosOk": "OK",
+  "iosProfileSave": "Сохранить профиль",
+  "iosSelect": "Выбрать",
+  "iosSelectDateTitle": "Выбрать дату",
+  "iosStatusSearches": "Поисковые запросы",
+  "iosStatusSources": "Источники",
+  "iosDropdownUnavailable": "Не удалось показать системное меню",
+  "iosProfileUpload": "Загрузить",
+  "iosPushFallbackBody": "Новое уведомление",
+  "iosWidgetDescription": "Быстрый доступ к чату, камере, фото и голосу.",
+  "voiceShortcut": "Голос",
+  "homeWidgetClipboard": "Буфер обмена",
+  "iosRecordingAudio": "Идёт запись аудио",
+  "iosRecordingInterrupted": "Запись прервана",
+  "iosRecordingSecondsSaved": "Сохранено: {seconds} с",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Остановить запись",
+  "iosRecordingInterruptedDetail": "Запись прервана. Откройте Conduit, чтобы восстановить сохранённое аудио.",
+  "carPlayUpdateIos": "Обновите iOS, чтобы использовать Conduit в CarPlay",
+  "carPlayRequiresIos": "Для CarPlay нужна iOS 26.4",
+  "carPlayStarting": "Conduit запускается",
+  "carPlayStartingShort": "Запуск",
+  "carPlayListening": "Conduit слушает",
+  "carPlayListeningShort": "Слушаю",
+  "carPlayPaused": "Разговор на паузе",
+  "carPlayOpenOnPhone": "Откройте Conduit на iPhone",
+  "carPlayUnavailable": "Conduit недоступен",
+  "carPlayStart": "Начать",
+  "carPlayEnd": "Завершить",
+  "shareExtensionTimedOut": "Время импорта истекло до загрузки всех вложений.",
+  "shareImportOnlyFirst": "Импортированы только первые вложения (не более {count}).",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "Обработаны только первые объекты (не более {count}).",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Не удалось выделить место для переданного содержимого.",
+  "shareExtensionImageOverLimit": "Переданное изображение превышает допустимый размер.",
+  "shareExtensionImageTooLarge": "Переданное изображение слишком большое для импорта.",
+  "shareExtensionAttachmentFailedReason": "Не удалось импортировать вложение: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Не удалось импортировать переданный файл.",
+  "shareExtensionTextTooLarge": "Переданный текст слишком длинный для импорта.",
+  "shareExtensionTextUnreadable": "Не удалось прочитать переданный текст.",
+  "shareExtensionUrlTooLarge": "Переданный URL слишком длинный для импорта.",
+  "shareExtensionTotalOverLimit": "Вложения превышают допустимый общий размер.",
+  "shareExtensionFileOverLimit": "Файл превышает допустимый размер: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "Не удалось импортировать: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Новый ответ",
   "pushReplyFailedTitle": "Ошибка ответа",
   "pushReplyFailedBody": "Не удалось завершить ответ.",

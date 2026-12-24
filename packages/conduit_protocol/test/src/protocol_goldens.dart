@@ -614,6 +614,14 @@ const Map<String, String> protocolGoldens = <String, String>{
     "tailscaleRouting": "auto",
     "headers": [],
     "clearMutualTls": false
+  },
+  "filledWith": {
+    "url": "http://chat.example.com",
+    "label": "",
+    "allowSelfSignedCertificates": false,
+    "tailscaleRouting": "auto",
+    "headers": [],
+    "clearMutualTls": false
   }
 }''',
 
@@ -621,7 +629,8 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "outcome": "answered",
   "checkId": "5d4c3b2a-1908-4f7e-a6d5-c4b3a2918070",
-  "url": "http://chat.home.example.net:8080"
+  "url": "http://chat.home.example.net:8080",
+  "tailscaleRouting": "never"
 }''',
 
   'serverAddressCheckUnusable': r'''

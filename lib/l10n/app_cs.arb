@@ -5325,6 +5325,8 @@
   "notificationWaitingTitle": "Čeká na vás",
   "notificationWaitingDescription": "Upozornit, když chat potřebuje vaše schválení nebo odpověď. Hermes může upozornit i při zavřeném Conduitu; ostatní backendy jen dokud běží.",
   "notificationTargetUnavailable": "Účet nebo připojení tohoto oznámení už v tomto zařízení není.",
+  "notificationDeviceChatGone": "Tento chat už v tomto zařízení není.",
+  "notificationTemporaryChatGone": "Tento chat byl dočasný a už není k dispozici.",
   "notificationsEnabledDescription": "Dostávat upozornění, když je aplikace na pozadí i v aplikaci.",
   "notificationsEnabledTitle": "Zapnout oznámení",
   "notificationsPermissionDenied": "Oznámení jsou vypnutá v nastavení systému.",
@@ -7281,6 +7283,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "Nové oznámení",
+  "appIntentStartVoiceCallTitle": "Zahájit hlasový hovor",
+  "appIntentSendTextTitle": "Odeslat do Conduitu",
+  "appIntentSendLinkTitle": "Odeslat odkaz do Conduitu",
+  "appIntentSendImageTitle": "Odeslat obrázek do Conduitu",
+  "appIntentAskDescription": "Zahájí chat v Conduitu s volitelným promptem.",
+  "appIntentStartVoiceCallDescription": "Zahájí živý hlasový hovor s Conduitem.",
+  "appIntentSendTextDescription": "Zahájí chat v Conduitu se zadaným textem.",
+  "appIntentSendLinkDescription": "Odešle URL do Conduitu ke shrnutí nebo analýze.",
+  "appIntentSendImageDescription": "Odešle obrázek do Conduitu k analýze.",
+  "appIntentPromptField": "Prompt",
+  "appIntentTextField": "Text",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "Obrázek",
+  "appIntentAskPrompt": "Na co má Conduit odpovědět?",
+  "appIntentSendTextPrompt": "Co má Conduit zpracovat?",
+  "appIntentSendLinkPrompt": "Který odkaz má Conduit analyzovat?",
+  "appIntentSendImagePrompt": "Vyberte obrázek pro Conduit.",
+  "appIntentAppNotReady": "Aplikace není připravena",
+  "appIntentOnlyImagesSupported": "Podporovány jsou pouze obrázky.",
+  "appIntentImageTooLarge": "Obrázek je příliš velký (maximum je 20 MB).",
+  "appIntentOpeningChat": "Otevírání chatu",
+  "appIntentStartingVoiceCall": "Zahajování hlasového hovoru",
+  "appIntentSentText": "Odesláno do Conduitu",
+  "appIntentSentLink": "Odkaz odeslán do Conduitu",
+  "appIntentSentImage": "Obrázek odeslán do Conduitu",
+  "appIntentUnableOpenChat": "Chat v Conduitu nelze otevřít",
+  "appIntentUnableStartVoiceCall": "Hlasový hovor nelze zahájit",
+  "appIntentUnableSendText": "Text nelze odeslat",
+  "appIntentUnableSendLink": "Odkaz nelze odeslat",
+  "appIntentUnableSendImage": "Obrázek nelze odeslat",
+  "iosProfileAvatar": "Avatar",
+  "iosChooseModel": "Vybrat model",
+  "iosClear": "Vymazat",
+  "iosProfileCustomGender": "Vlastní pohlaví",
+  "iosProfileDateOfBirth": "Datum narození",
+  "iosDone": "Hotovo",
+  "iosProfileEdit": "Upravit profil",
+  "iosProfileGenderPreferNotToSay": "Nechci uvádět",
+  "iosKeepServerDetails": "Ponechat údaje o serveru",
+  "iosMessage": "Zpráva",
+  "iosDropdownNoOptions": "Chybí možnosti rozbalovací nabídky",
+  "iosProfileNoEmail": "Žádný e-mail",
+  "iosOk": "OK",
+  "iosProfileSave": "Uložit profil",
+  "iosSelect": "Vybrat",
+  "iosSelectDateTitle": "Vybrat datum",
+  "iosStatusSearches": "Hledání",
+  "iosStatusSources": "Zdroje",
+  "iosDropdownUnavailable": "Nativní rozbalovací nabídku nelze zobrazit",
+  "iosProfileUpload": "Nahrát",
+  "iosPushFallbackBody": "Nové oznámení",
+  "iosWidgetDescription": "Rychlý přístup k chatu, fotoaparátu, fotkám a hlasu.",
+  "voiceShortcut": "Hlas",
+  "homeWidgetClipboard": "Schránka",
+  "iosRecordingAudio": "Nahrává se zvuk",
+  "iosRecordingInterrupted": "Nahrávání přerušeno",
+  "iosRecordingSecondsSaved": "Uloženo: {seconds} s",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "Zastavit nahrávání",
+  "iosRecordingInterruptedDetail": "Nahrávání bylo přerušeno. Otevřete Conduit a obnovte uložený zvuk.",
+  "carPlayUpdateIos": "Pro Conduit v CarPlay aktualizujte iOS",
+  "carPlayRequiresIos": "CarPlay vyžaduje iOS 26.4",
+  "carPlayStarting": "Conduit se spouští",
+  "carPlayStartingShort": "Spouštění",
+  "carPlayListening": "Conduit poslouchá",
+  "carPlayListeningShort": "Poslouchám",
+  "carPlayPaused": "Konverzace je pozastavena",
+  "carPlayOpenOnPhone": "Otevřete Conduit na iPhonu",
+  "carPlayUnavailable": "Conduit není k dispozici",
+  "carPlayStart": "Spustit",
+  "carPlayEnd": "Ukončit",
+  "shareExtensionTimedOut": "Import vypršel dřív, než se načetly všechny přílohy.",
+  "shareImportOnlyFirst": "Počet importovaných sdílených příloh: {count}. Další se do limitu nevešly.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "Počet zpracovaných sdílených položek: {count}. Další se do limitu nevešly.",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "Pro sdílený obsah se nepodařilo vyhradit úložiště.",
+  "shareExtensionImageOverLimit": "Sdílený obrázek překračuje limit velikosti.",
+  "shareExtensionImageTooLarge": "Sdílený obrázek je na import příliš velký.",
+  "shareExtensionAttachmentFailedReason": "Sdílenou přílohu se nepodařilo importovat: {reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "Sdílený soubor se nepodařilo importovat.",
+  "shareExtensionTextTooLarge": "Sdílený text je na import příliš dlouhý.",
+  "shareExtensionTextUnreadable": "Sdílený text se nepodařilo přečíst.",
+  "shareExtensionUrlTooLarge": "Sdílená adresa URL je na import příliš dlouhá.",
+  "shareExtensionTotalOverLimit": "Sdílené přílohy překračují celkový limit velikosti.",
+  "shareExtensionFileOverLimit": "Soubor překračuje limit velikosti: {name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "Import se nezdařil: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "Nová odpověď",
   "pushReplyFailedTitle": "Odpověď selhala",
   "pushReplyFailedBody": "Odpověď se nepodařilo dokončit.",
