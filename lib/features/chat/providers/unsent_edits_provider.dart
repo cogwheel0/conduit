@@ -2,7 +2,10 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionHandleProvider;
 import 'package:conduit_core/providers/app_providers.dart'
-    show activeConversationProvider, openWebUiAuthSessionEpochProvider;
+    show
+        activeConversationProvider,
+        isLibreChatConversation,
+        openWebUiAuthSessionEpochProvider;
 import 'package:conduit_core/providers/backend_mode_providers.dart'
     show PrimaryAccountKind, primaryAccountKindProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +21,12 @@ final class UnsentEdit {
 
   /// The account, its session and the chat the words were typed in.
   final ChatSendOwner _owner;
+
+  /// Whether its chat is kept on this device or by a Hermes agent, which no
+  /// account's session has a part in.
+  bool get _isOfNoSession =>
+      !_owner.chat.usesOpenWebUiContext &&
+      !isLibreChatConversation(_owner.chat.conversation);
 
   /// What refused it; null while its send still waits.
   Object? refusal;
@@ -49,12 +58,16 @@ final unsentEditsProvider = NotifierProvider<UnsentEdits, List<UnsentEdit>>(
 class UnsentEdits extends Notifier<List<UnsentEdit>> {
   @override
   List<UnsentEdit> build() {
-    // Another session's words are nobody's here.
+    // Another session's words are nobody's here, but for those of a chat that
+    // depends on none.
     ref.watch(openWebUiAuthSessionEpochProvider);
     if (ref.watch(primaryAccountKindProvider) == PrimaryAccountKind.libreChat) {
       ref.watch(libreChatSessionHandleProvider);
     }
-    return const [];
+    return [
+      for (final edit in stateOrNull ?? const <UnsentEdit>[])
+        if (edit._isOfNoSession) edit,
+    ];
   }
 
   /// Holds [messageId]'s edit to [words] in the chat that is open, in place

@@ -35,6 +35,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
+import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
@@ -184,7 +185,15 @@ class _Transcript extends ConsumerWidget {
 /// The chat `chat`, its question edited and saved, while the send still waits
 /// for [hydration].
 class _Edited {
-  _Edited(this.tester, {this.answers = false, this.libreChat = false});
+  _Edited(
+    this.tester, {
+    this.answers = false,
+    this.libreChat = false,
+    this.kind = ChatStorageKind.directLocal,
+  });
+
+  /// Where the chat is kept.
+  final ChatStorageKind kind;
 
   /// Whether a LibreChat account is in charge, its session [session].
   final bool libreChat;
@@ -210,6 +219,10 @@ class _Edited {
       reviewerModeProvider.overrideWithValue(false),
       apiServiceProvider.overrideWithValue(null),
       socketServiceProvider.overrideWithValue(null),
+      if (kind == ChatStorageKind.openWebUi) ...[
+        isAuthenticatedProvider2.overrideWithValue(true),
+        ...openWebUiStorageOpenOverrides(),
+      ],
       if (libreChat) ...[
         primaryAccountKindProvider.overrideWithValue(
           PrimaryAccountKind.libreChat,
@@ -237,8 +250,14 @@ class _Edited {
     bool reusesRows = false,
     bool answers = false,
     bool libreChat = false,
+    ChatStorageKind kind = ChatStorageKind.directLocal,
   }) async {
-    final edited = _Edited(tester, answers: answers, libreChat: libreChat);
+    final edited = _Edited(
+      tester,
+      answers: answers,
+      libreChat: libreChat,
+      kind: kind,
+    );
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: edited.container,
@@ -302,7 +321,7 @@ class _Edited {
                       ),
                     ],
                   ),
-                  ChatStorageKind.directLocal,
+                  kind,
                 ),
         );
     await tester.pump();
@@ -530,7 +549,10 @@ void main() {
   ]) {
     testWidgets('an edit refused $name ${back == null ? 'is gone' : 'comes '
         'back only where it was typed'}', (tester) async {
-      final edited = await _Edited.waiting(tester);
+      final edited = await _Edited.waiting(
+        tester,
+        kind: ChatStorageKind.openWebUi,
+      );
       await meanwhile(edited);
       await tester.pump();
       edited.hydration.complete();
@@ -623,18 +645,35 @@ void main() {
     await edited.close();
   });
 
-  testWidgets('an edit refused in a LibreChat session is gone with it',
-      (tester) async {
-    final edited = await _Edited.waiting(tester, libreChat: true);
-    await edited.refuse();
-    check(edited.editor()).equals('Edited');
-    edited.container.read(edited.session.notifier).another();
-    await tester.pump();
-    await tester.pump();
-    check(edited.container.read(unsentEditsProvider)).isEmpty();
-    check(edited.editor()).isNull();
-    await edited.close();
-  });
+  // The words of a chat on this device are no session's.
+  for (final (session, kind, stays) in [
+    ('LibreChat', ChatStorageKind.libreChat, false),
+    ('LibreChat', ChatStorageKind.directLocal, true),
+    ('Open WebUI', ChatStorageKind.openWebUi, false),
+    ('Open WebUI', ChatStorageKind.directLocal, true),
+  ]) {
+    testWidgets('an edit refused in a ${kind.name} chat ${stays ? 'outlives' : ''
+        'is gone with'} the $session session', (tester) async {
+      final edited = await _Edited.waiting(
+        tester,
+        libreChat: session == 'LibreChat',
+        kind: kind,
+      );
+      await edited.refuse();
+      check(edited.editor()).equals('Edited');
+      edited.container
+          .read(
+            (session == 'LibreChat' ? edited.session : edited.epoch).notifier,
+          )
+          .another();
+      await tester.pump();
+      await tester.pump();
+      check(edited.container.read(unsentEditsProvider)).length
+          .equals(stays ? 1 : 0);
+      check(edited.editor()).equals(stays ? 'Edited' : null);
+      await edited.close();
+    });
+  }
 
   testWidgets('an edit on its way is not saved again, and keeps its words',
       (tester) async {
