@@ -6,6 +6,8 @@ import 'package:collection/collection.dart';
 
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider;
 import 'package:conduit_core/database/local_conversation_loader.dart'
     show readStoredConversation;
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -2581,8 +2583,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       // Reserved before the first await: the core writes the shorter
-      // transcript before the server answers, and puts the old one back if
-      // it refuses, so a turn or merge started meanwhile would be lost.
+      // transcript before the delete is made, and puts the old one back if
+      // it fails, so a turn or merge started meanwhile would be lost.
       session.deleting = reserved = true;
       claim = await _requireIdle(session, deleting: true);
       // Counted or deleted for the account that asked, or not at all.
@@ -2625,8 +2627,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         case ChatMessageDeleteOutcome.deleted:
           break;
       }
-      // Deleted on the server; the chat was closed meanwhile (an account
-      // change closes it), so nothing of it is left to update.
+      // The chat was closed meanwhile (an account change closes it), so
+      // nothing of it is left to update.
       if (session.scope.isDisposed) return count;
       _forgetDeletedEnd(session);
       if (temporary.contains(chatId())) {
@@ -2637,8 +2639,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
         _announce(chatId());
       } else if (account.isCurrent) {
-        // Deleted; another account in charge since is told nothing of it.
-        await _pull(chatId());
+        // Deleted; another account in charge since is told nothing of it. The
+        // chat is read again only while its store still has one of them: what
+        // is deleted here first shows at once, offline too.
+        final store = _container.read(appDatabaseProvider)?.messagesDao;
+        for (final id in request.messageIds) {
+          final stored = await store?.getMessage(chatId(), id);
+          if (!account.isCurrent) return count;
+          if (stored == null) continue;
+          await _pull(chatId());
+          break;
+        }
+        _container.invalidate(loadConversationProvider(chatId()));
         if (account.isCurrent) _announce(chatId());
       }
       return count;
@@ -6199,7 +6211,27 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// not.
   Future<Conversation?> readTemporary(String chatId) async {
     _refuseDeleted(chatId);
-    return temporary.contains(chatId) ? readChat(chatId) : null;
+    if (!_isTemporaryNow(chatId)) return null;
+    // From where a change goes ([_sessionFor]): a scope still answering keeps
+    // the chat, though the app has opened it since.
+    final open = _sessionOf(chatId);
+    final answering = open != null && !open.root && _busy(open);
+    return asItsOwners(
+      appChatTemporary(chatId) && !answering
+          ? _container.read(activeConversationProvider)!
+          : await readChat(chatId),
+    );
+  }
+
+  /// Whether [chatId] is a temporary chat, kept or open: [temporary] has it
+  /// only once its first turn has ended.
+  bool _isTemporaryNow(String chatId) {
+    final open = _sessionOf(chatId)?.scope;
+    return temporary.contains(chatId) ||
+        appChatTemporary(chatId) ||
+        open != null &&
+            !open.isDisposed &&
+            _isTemporaryConversation(open.conversation);
   }
 
   /// Runs [change] with [chatId]'s scope open, when it is a temporary chat:
@@ -6211,21 +6243,16 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// is refused.
   Future<T> inTemporary<T>(String chatId, Future<T> Function() change) async {
     _refuseDeleted(chatId);
-    // From its first turn on: [temporary] has it only once that has ended.
-    final open = _sessionOf(chatId)?.scope;
-    if (!temporary.contains(chatId) &&
-        !appChatTemporary(chatId) &&
-        (open == null ||
-            open.isDisposed ||
-            !_isTemporaryConversation(open.conversation))) {
-      return change();
-    }
+    if (!_isTemporaryNow(chatId)) return change();
     final session = await _sessionFor(chatId);
     final done = Completer<void>();
     session.changes.add(done.future);
     try {
       if (session.saving) _refuseSaving();
-      return await change();
+      final changed = await change();
+      // Deleted meanwhile, it keeps nothing.
+      _refuseDeleted(chatId);
+      return changed;
     } finally {
       session.changes.remove(done.future);
       done.complete();
