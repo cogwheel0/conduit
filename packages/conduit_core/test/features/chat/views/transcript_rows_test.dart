@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/views/queued_card.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRefusalReason;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:test/test.dart';
@@ -144,6 +147,26 @@ void main() {
       test('looks like an error: ${testCase['name']}', () {
         check(assistantContentLooksLikeError(testCase['content'] as String))
             .equals(testCase['expected'] as bool);
+      });
+    }
+  });
+
+  group('queued card', () {
+    for (final testCase in _cases('queued_card.json')) {
+      test(testCase['name'] as String, () {
+        final waits = testCase['waits'] as Map<String, dynamic>;
+        final card = queuedCard(
+          failed: waits['failed'] == true,
+          parentGone: waits['parentGone'] == true,
+          offline: waits['offline'] == true,
+          settingsUnread: waits['settingsUnread'] == true,
+          alwaysRefused: switch (waits['alwaysRefused']) {
+            final String reason => TailscaleRefusalReason.values.byName(reason),
+            _ => null,
+          },
+        );
+        check({'title': card.title.name, 'line': card.line.name})
+            .deepEquals(testCase['expected'] as Map<String, dynamic>);
       });
     }
   });
