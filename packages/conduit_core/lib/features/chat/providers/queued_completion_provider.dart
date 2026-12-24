@@ -798,13 +798,13 @@ class QueuedCompletionActions {
   }
 
   /// A Cancel that came as the request went out is Stop: whether [info]'s
-  /// answer is now being written in the open chat, and was stopped.
+  /// answer is now being written in the open chat, and was stopped. As for a
+  /// Stop, one the server did not take is owed, and asked again.
   Future<bool> _stoppedOnItsWay(QueuedCompletionInfo info) async {
     if (!info._isCurrent(_ref) || !info._ownsActiveConversation(_ref)) {
       return false;
     }
-    return await _ref.read(stopAnswerProvider)(info.assistantMessageId) ??
-        false;
+    return await _ref.read(stopAnswerProvider)(info.assistantMessageId) != null;
   }
 
   /// Holds a managed database lifetime lease and wraps the complete DAO write

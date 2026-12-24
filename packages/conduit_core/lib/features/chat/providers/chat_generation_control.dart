@@ -345,15 +345,22 @@ Future<T> _byOutboxNow<T>(
   );
 }
 
-/// [_byOutboxNow], at once where the outbox was read already: a Stop shows as
-/// it is pressed, and one pressed before then waits for the read, as which
-/// answer runs is not known without it.
+/// [_byOutboxNow], at once where the outbox was read already, or has nothing to
+/// say of what runs: a Stop shows as it is pressed. One pressed before that
+/// waits for the read, as which answer runs is not known without it.
 Future<bool> _byOutbox(
   Ref ref,
   Future<bool> Function(Map<String, AnswerState> outbox) act,
 ) {
   final outbox = _outboxAnswersIfRead(ref);
-  return outbox == null ? _byOutboxNow(ref, act, gone: false) : act(outbox);
+  if (outbox != null) return act(outbox);
+  final newest = ref
+      .read(chatMessagesProvider)
+      .where((message) => message.isStreaming)
+      .lastOrNull;
+  return newest == null || !chatReplyGoesToOpenWebUi(newest)
+      ? act(const {})
+      : _byOutboxNow(ref, act, gone: false);
 }
 
 /// Stops the Open WebUI response the visible chat is streaming and completes

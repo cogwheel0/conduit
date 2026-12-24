@@ -10657,6 +10657,9 @@ void main() {
         'request, and no answer shows as streaming again', () async {
       final (:api, :socket, :container) = await open();
       final (:ids, :payload) = await claimed(container);
+      // As the composer does.
+      container.listen(openChatAnswersProvider, (_, _) {});
+      await pumpEventQueue();
       api.holdSettings = Completer<void>();
 
       final running = runnerFor(container)
@@ -10685,6 +10688,9 @@ void main() {
         'its op sends no request, and no answer streams again', () async {
       final (:api, :socket, :container) = await open();
       final (:ids, :payload) = await claimed(container);
+      // As the composer does.
+      container.listen(openChatAnswersProvider, (_, _) {});
+      await pumpEventQueue();
       final wire = _HeldCompletionAdapter();
       api.sendOverWire(wire);
       // Taken as the answers' send is registered, right before the check

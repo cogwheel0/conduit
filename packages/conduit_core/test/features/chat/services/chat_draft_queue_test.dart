@@ -2461,7 +2461,8 @@ void main() {
       await pumpEventQueue();
 
       // While it is out, a message is sent and stopped; the server has not
-      // taken that Stop yet.
+      // taken that Stop yet. The composer has the outbox read.
+      s.container.listen(openChatAnswersProvider, (_, _) {});
       await s.container.read(_sendOrdinaryMessage)('sent meanwhile');
       final stop = s.api.stopGate = Completer<void>();
       addTearDown(() {

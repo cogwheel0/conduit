@@ -289,7 +289,7 @@ void main() {
   // and before it removes it: nothing is removed, and the answer, going out
   // now, is still followed as the queued turn it was.
   test(
-    'a Cancel that loses the answer to the drain keeps following it',
+    'a Cancel that loses the answer to the drain stops it, and it is not sent',
     () async {
       final answerId = await queuedAnswer();
       expect(queued.wasQueued(chatId, answerId), isTrue);
@@ -315,14 +315,20 @@ void main() {
         turns.removeQueued(QueuedTurnRef(chatId: chatId, messageId: answerId)),
       );
 
-      expect(removed, const OkResult(ok: false));
-      expect(queued.wasQueued(chatId, answerId), isTrue);
+      expect(removed, const OkResult(ok: true));
 
-      // The drain sends it once the server is back: the window hears it.
+      // The attempt it lost to fails, and the server is back: every later one
+      // reads the mark, and sends nothing.
+      expect((await db.outboxDao.opBySeq(answerSeq!))!.payload, contains('"stopped":true'));
       await db.outboxDao.markOfflineDeferred(answerSeq!, nextAttemptAt: 0);
+      final asked = owui.chats.completions.length;
       owui.chats.startServer();
       runtime.reportNetwork(online: true);
-      await until(() => completed.contains(answerId));
+      while (await db.outboxDao.opBySeq(answerSeq!) != null) {
+        await pumpEventQueue();
+      }
+      expect(owui.chats.completions, hasLength(asked));
+      expect(completed, isNot(contains(answerId)));
     },
   );
 
