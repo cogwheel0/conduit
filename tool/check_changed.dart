@@ -780,8 +780,8 @@ String _label(String member) =>
 const _dartTestFilesPerRun = 20;
 
 /// The steps that run [files], tests of [member]: none for no files, since
-/// `dart test` without any runs the whole suite. `flutter test` keeps one
-/// program for all its files.
+/// `dart test` without any runs the whole suite. `flutter test` removes each
+/// file's program once its tests are through, so it takes them all.
 List<Step> _testSteps(String member, List<String> files) {
   final inApp = member == appMember;
   final perRun = inApp ? files.length : _dartTestFilesPerRun;
