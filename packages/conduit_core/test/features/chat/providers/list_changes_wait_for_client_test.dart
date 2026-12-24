@@ -10,12 +10,15 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
     show OpenWebUiNotConnectedException;
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
+    show deliveredNotificationsPortProvider;
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -153,6 +156,19 @@ final class _Engine extends SyncEngine {
   Future<PullResult?> requestPull({required String reason}) async => null;
 }
 
+/// The notifications the system shows, by id.
+final class _Notifications extends NoDeliveredNotifications {
+  final shown = <String>{};
+
+  @override
+  Future<List<DeliveredNotification>> delivered() async => [
+    for (final id in shown) (id: id, thread: 'owui:server-1|chat:chat'),
+  ];
+
+  @override
+  Future<void> cancel(List<String> ids) async => shown.removeAll(ids);
+}
+
 /// The folders, whose reading a test can hold.
 final class _HeldFolders extends Folders {
   static Completer<void>? held;
@@ -176,6 +192,7 @@ void main() {
   late AppDatabase onDevice;
   late Completer<ServerConfig?> configRead;
   late AppDatabase Function() openDatabase;
+  late _Notifications notifications;
   late ProviderContainer container;
 
   setUp(() async {
@@ -194,6 +211,7 @@ void main() {
     configRead = Completer()..complete(_server);
     openDatabase = () => db;
     _HeldFolders.held = null;
+    notifications = _Notifications();
     await db.foldersDao.replaceServerFolders([
       for (final (id, parent) in [('work', null), ('q3', 'work')])
         {
@@ -217,6 +235,7 @@ void main() {
         isAuthenticatedProvider2.overrideWithValue(true),
         currentUserProvider2.overrideWith((ref) => user),
         directLocalDatabaseProvider.overrideWithValue(onDevice),
+        deliveredNotificationsPortProvider.overrideWithValue(notifications),
         foldersAvailableProvider.overrideWith(
           (ref) => ref.watch(apiServiceProvider) != null,
         ),
@@ -656,18 +675,24 @@ void main() {
     }
 
     test("waits for the connection made again, and reads the account's chats "
-        'through it', () async {
+        'through it, while a reply that arrives meanwhile keeps its '
+        'notification', () async {
+      notifications.shown.add('seen');
+      container.read(settledActiveAccountIdProvider);
       loseClient();
 
       final marking = markAllConversationsRead(container);
       await pumpEventQueue();
       check(await read(onDevice)).isFalse();
+      notifications.shown.add('late');
       setClient(rebuilt);
       configRead.complete(_server);
       await marking;
 
       check(rebuilt.sent).deepEquals(['mark all read']);
       check((await read(db), await read(onDevice))).equals((true, false));
+      await pumpEventQueue();
+      check(notifications.shown).deepEquals({'late'});
     });
 
     for (final (state, then, refused) in [
