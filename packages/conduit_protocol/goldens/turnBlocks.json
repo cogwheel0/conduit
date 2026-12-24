@@ -27,5 +27,6 @@
       "content": "Read the DAO",
       "status": "pending"
     }
-  ]
+  ],
+  "openWebUiLinks": true
 }

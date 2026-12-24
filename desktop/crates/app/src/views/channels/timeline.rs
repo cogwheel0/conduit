@@ -240,7 +240,7 @@ impl ChannelTimeline {
                         .map(|t| t.list.version(id))
                         .unwrap_or(0),
                 },
-                TimelineRow::Parent(id) => store.list.version(id),
+                TimelineRow::Parent(id) => store.parent_version(id),
                 TimelineRow::AppReply {
                     message_id, app_id, ..
                 } => store

@@ -15,6 +15,7 @@ use gpui_kit::{App, AsyncApp};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
+use crate::views::channels::link::Click;
 
 /// Whether `url` is a shared chat's link: http(s), a host, and a path that
 /// ends in `/s/{id}` (the core's `parseSharedChatLink` decides the rest).
@@ -108,18 +109,21 @@ pub fn plan(result: Result<SharedLinkOpened, conduit_daemon::RpcError>, l: &L10n
 /// Opens `url`, a shared chat's link, as [`plan`] says. `clicked`: a link
 /// clicked in a chat, which goes to the browser as any link does when no
 /// account of the user's is on its server, or when the lookup itself fails
-/// ([`clicked_plan`]).
+/// ([`clicked_plan`]), and does nothing once another link was clicked.
 pub fn open(url: String, clicked: bool, cx: &mut App) {
     let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
         return;
     };
     let target = url.clone();
+    let click = clicked.then(|| Click::new(cx));
     resolve(
         &stores,
         url,
         clicked,
         move |plan, cx| {
-            if let Some(plan) = plan {
+            if let Some(plan) = plan
+                && click.is_none_or(|c| c.is_last(cx))
+            {
                 apply(plan, target, cx);
             }
         },

@@ -47,6 +47,7 @@ final Map<String, Object> channelFixtures = <String, Object>{
       ),
     ],
     hasOlder: true,
+    parent: ChannelMessageDto(id: 'm1', channelId: 'c1', createdAtMs: 0),
   ),
   'channelPost': const ChannelPost(
     channelId: 'c1',

@@ -195,6 +195,9 @@ impl MessageList {
 #[derive(Clone, Debug)]
 pub struct Thread {
     pub parent_id: String,
+    /// The message it hangs off, as it was when the thread was read: shown
+    /// while the channel's page does not hold it. One message at most.
+    pub parent: MessageList,
     pub list: MessageList,
     pub loading: bool,
     pub loading_older: bool,
@@ -485,7 +488,12 @@ impl ChannelStore {
         let thread = self.thread.as_ref();
         self.app_replies.retain(|r| {
             list.get(&r.message_id).is_some()
-                || thread.is_some_and(|t| t.list.get(&r.message_id).is_some())
+                || thread.is_some_and(|t| {
+                    t.list
+                        .get(&r.message_id)
+                        .or(t.parent.get(&r.message_id))
+                        .is_some()
+                })
         });
     }
 
@@ -592,9 +600,27 @@ impl ChannelStore {
 
     /// A message the timeline or the open thread holds.
     pub fn message(&self, id: &str) -> Option<&ChannelMessageDto> {
-        self.list
-            .get(id)
-            .or_else(|| self.thread.as_ref().and_then(|t| t.list.get(id)))
+        self.list.get(id).or_else(|| {
+            let thread = self.thread.as_ref()?;
+            thread.list.get(id).or_else(|| thread.parent.get(id))
+        })
+    }
+
+    /// The version of the open thread's first message.
+    pub fn parent_version(&self, id: &str) -> u64 {
+        match (self.list.get(id), &self.thread) {
+            (None, Some(thread)) => thread.parent.version(id),
+            _ => self.list.version(id),
+        }
+    }
+
+    /// The daemon tells of changes to what its lists hold. The open thread's
+    /// first message, when only the thread has it, is read again instead.
+    fn reread_parent(&mut self, id: &str, cx: &mut Context<Self>) {
+        let held = |t: &Thread| t.parent.get(id).is_some();
+        if self.list.get(id).is_none() && self.thread.as_ref().is_some_and(held) {
+            self.fetch_thread(cx);
+        }
     }
 
     pub fn start_editing(&mut self, id: Option<String>, cx: &mut Context<Self>) {
@@ -650,10 +676,12 @@ impl ChannelStore {
     fn patch(&mut self, message: ChannelMessageDto) {
         if self.list.get(&message.id).is_some() {
             self.list.upsert(message);
-        } else if let Some(t) = self.thread.as_mut()
-            && t.list.get(&message.id).is_some()
-        {
-            t.list.upsert(message);
+        } else if let Some(t) = self.thread.as_mut() {
+            if t.list.get(&message.id).is_some() {
+                t.list.upsert(message);
+            } else if t.parent.get(&message.id).is_some() {
+                t.parent.upsert(message);
+            }
         }
     }
 
@@ -703,13 +731,16 @@ impl ChannelStore {
             emoji: emoji.to_string(),
             add,
         });
+        let id = id.to_string();
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Err(e) = call.await {
-                log::warn!("channels.react: {e}");
-                let _ = this.update(cx, |_, cx| {
-                    cx.emit(ChannelStoreEvent::Failed(Failure::React))
-                });
-            }
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| match result {
+                Ok(_) => s.reread_parent(&id, cx),
+                Err(e) => {
+                    log::warn!("channels.react: {e}");
+                    cx.emit(ChannelStoreEvent::Failed(Failure::React));
+                }
+            });
         });
         self.keep(task);
     }
@@ -720,11 +751,16 @@ impl ChannelStore {
             message_id: id.to_string(),
             pinned,
         });
+        let id = id.to_string();
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Err(e) = call.await {
-                log::warn!("channels.pin: {e}");
-                let _ = this.update(cx, |_, cx| cx.emit(ChannelStoreEvent::Failed(Failure::Pin)));
-            }
+            let result = call.await;
+            let _ = this.update(cx, |s, cx| match result {
+                Ok(_) => s.reread_parent(&id, cx),
+                Err(e) => {
+                    log::warn!("channels.pin: {e}");
+                    cx.emit(ChannelStoreEvent::Failed(Failure::Pin));
+                }
+            });
         });
         self.keep(task);
     }
@@ -804,6 +840,7 @@ impl ChannelStore {
         }
         self.thread = parent_id.map(|parent_id| Thread {
             parent_id,
+            parent: MessageList::default(),
             list: MessageList::default(),
             loading: true,
             loading_older: false,
@@ -865,6 +902,9 @@ impl ChannelStore {
                         Ok(page) if older => t.list.prepend_older(page.messages, page.has_older),
                         Ok(page) => {
                             t.list.replace(page.messages, page.has_older);
+                            if let Some(parent) = page.parent {
+                                t.parent.replace(vec![parent], false);
+                            }
                             t.older_failed = false;
                         }
                         Err(e) => {
@@ -927,6 +967,7 @@ pub mod tests {
 
     pub fn page(newest_first: Vec<ChannelMessageDto>, has_older: bool) -> ChannelMessages {
         ChannelMessages {
+            parent: None,
             channel_id: "c1".into(),
             parent_id: None,
             messages: newest_first,
@@ -1218,6 +1259,7 @@ pub mod tests {
         let mut reply = message("r1", 15, "re");
         reply.parent_id = Some("m1".into());
         daemon.once::<methods::ChannelsMessages>(Ok(ChannelMessages {
+            parent: None,
             channel_id: "c1".into(),
             parent_id: Some("m1".into()),
             messages: vec![reply.clone()],
@@ -1245,5 +1287,45 @@ pub mod tests {
         });
         store.update(cx, |s, cx| s.open_thread(None, cx));
         store.read_with(cx, |s, _| assert!(s.thread.is_none()));
+    }
+
+    /// A thread opened by a link can hang off a message older than the
+    /// channel's page: it is shown with that message, which is read again
+    /// once a reaction to it is in, as no list the daemon follows holds it.
+    #[gpui_kit::test]
+    fn a_threads_first_message_older_than_the_page_shows(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChannelsReact>(OkResult { ok: true });
+        daemon.on::<methods::ChannelsMessages>(|params| {
+            let page = match params["parentId"].as_str() {
+                Some(_) => ChannelMessages {
+                    parent: Some(message("m1", 1, "Who waters plot B4?")),
+                    ..page(vec![message("r1", 9, "Me")], false)
+                },
+                None => page(vec![message("m9", 9, "Newest")], true),
+            };
+            Ok(serde_json::to_value(page).unwrap())
+        });
+        let rpc = daemon.rpc();
+        let store = cx.new(|cx| ChannelStore::new(rpc, Rc::new(|_, _| {}), "c1".into(), cx));
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.open_thread(Some("m1".into()), cx));
+        cx.run_until_parked();
+        let shown = store.read_with(cx, |s, _| s.parent_version("m1"));
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.message("m1").unwrap().display, "Who waters plot B4?");
+        });
+        let reads = daemon.calls::<methods::ChannelsMessages>().len();
+        store.update(cx, |s, cx| s.toggle_reaction("m9", "👍", cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChannelsMessages>().len(), reads);
+        store.update(cx, |s, cx| s.toggle_reaction("m1", "👍", cx));
+        cx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::ChannelsMessages>().len(), reads + 1);
+        store.update(cx, |s, _| s.patch(message("m1", 1, "Who waters it now?")));
+        store.read_with(cx, |s, _| {
+            assert_eq!(s.message("m1").unwrap().display, "Who waters it now?");
+            assert_ne!(s.parent_version("m1"), shown);
+        });
     }
 }

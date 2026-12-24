@@ -46,14 +46,13 @@ pub fn chat_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
 /// [`chat_text`] for words Open WebUI holds (a channel's, an app's, a report
 /// its server wrote): a link in them to a channel there opens here.
 pub fn server_text(state: &Entity<TextViewState>, key: SharedString) -> TextView {
-    let link_key = key.clone();
-    chat_text(state, key).on_link_click(move |url, event, window, cx| {
-        if link::may_be_channel(url) {
-            link::open(url, cx);
-        } else {
-            open_link(&link_key, url, event.position(), window, cx);
-        }
-    })
+    chat_text_of(state, key, true)
+}
+
+/// [`chat_text`] whose links are Open WebUI's when `server` says so, as an
+/// answer carries it.
+pub fn chat_text_of(state: &Entity<TextViewState>, key: SharedString, server: bool) -> TextView {
+    chat_text_in(state, key, server, None, false)
 }
 
 /// [`chat_text`] for a message that may still be `streaming`: a diagram's
@@ -63,7 +62,7 @@ pub fn chat_text_live(
     key: SharedString,
     streaming: bool,
 ) -> TextView {
-    chat_text_in(state, key, None, streaming)
+    chat_text_in(state, key, false, None, streaming)
 }
 
 /// [`chat_text_live`] for one stretch of an answer's text, whose Python
@@ -72,15 +71,17 @@ pub fn chat_text_live(
 pub fn chat_answer_text(
     state: &Entity<TextViewState>,
     key: SharedString,
+    server: bool,
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
 ) -> TextView {
-    chat_text_in(state, key, part, streaming)
+    chat_text_in(state, key, server, part, streaming)
 }
 
 fn chat_text_in(
     state: &Entity<TextViewState>,
     key: SharedString,
+    server: bool,
     part: Option<super::code_runs::RunPart>,
     streaming: bool,
 ) -> TextView {
@@ -100,7 +101,17 @@ fn chat_text_in(
         .plugin(CitePlugin { key })
         .image_source(resolve_image)
         .on_link_click(move |url, event, window, cx| {
-            open_link(&link_key, url, event.position(), window, cx)
+            if let Some(target) = url.strip_prefix(CITE_SCHEME) {
+                show_citation(
+                    &link_key,
+                    cite_numbers(target),
+                    event.position(),
+                    window,
+                    cx,
+                );
+            } else {
+                link::clicked(url, server, cx);
+            }
         })
 }
 
@@ -125,26 +136,6 @@ pub fn cite_numbers(target: &str) -> Vec<usize> {
         .collect()
 }
 
-/// A link in a message was clicked.
-pub fn open_link(key: &str, url: &str, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    if let Some(target) = url.strip_prefix(CITE_SCHEME) {
-        show_citation(key, cite_numbers(target), position, window, cx);
-    } else if crate::views::shared_link::is_shared_chat_link(url) {
-        // A shared chat's link opens here when it is on the user's server.
-        crate::views::shared_link::open(url.to_string(), true, cx);
-    } else if link::may_be_channel(url) && answer_is_open_web_ui(key, cx) {
-        link::open(url, cx);
-    } else {
-        open_web_link(url, cx);
-    }
-}
-
-fn answer_is_open_web_ui(key: &str, cx: &App) -> bool {
-    cx.try_global::<CitationTarget>()
-        .and_then(|t| t.0.upgrade())
-        .is_some_and(|t| link::answer_is_open_web_ui(t.read(cx).store.read(cx), key))
-}
-
 /// `url` when the system may open it from a chat: http, https or mailto.
 /// Whatever a server or model wrote is checked here before it reaches the
 /// system (no `file:`, no other app's scheme).
@@ -155,8 +146,10 @@ pub fn web_link(url: &str) -> Option<url::Url> {
 }
 
 /// Opens `url` from a chat (a link, a source, a status link) if
-/// [`web_link`] allows it.
+/// [`web_link`] allows it. A click like any other: a link still being looked
+/// up opens nothing after it.
 pub fn open_web_link(url: &str, cx: &mut App) {
+    link::Click::new(cx);
     match web_link(url) {
         Some(parsed) => cx.open_url(parsed.as_str()),
         None => log::info!("ignored a link that is not http(s) or mailto"),

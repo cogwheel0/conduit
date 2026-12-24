@@ -102,7 +102,9 @@ fn actions(
                 let url = url.clone();
                 Button::new(ElementId::Name(id.into()), label)
                     .icon(IconName::ExternalLink)
-                    .on_click(Rc::new(move |_, _, cx| super::link::open(&url, cx)))
+                    .on_click(Rc::new(move |_, _, cx| {
+                        super::link::clicked(&url, true, cx)
+                    }))
             }
             (None, Some(action_id)) => {
                 let action_id = action_id.clone();
@@ -162,7 +164,7 @@ fn embed_card<V: 'static>(
                     .underline()
                     .child(SharedString::from(embed.title.clone()))
                     .tip(url.clone(), None)
-                    .on_click(move |_, _, cx| super::link::open(&url, cx))
+                    .on_click(move |_, _, cx| super::link::clicked(&url, true, cx))
                     .into_any_element()
             }
             None => title

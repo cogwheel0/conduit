@@ -10,9 +10,9 @@ use gpui_kit::{App, AsyncApp, Global};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
-use crate::stores::chat::ChatStore;
 use crate::stores::navigation::AreaItem;
 use crate::views::chat::markdown::open_web_link;
+use crate::views::{panes, shared_link};
 
 /// What a clicked link does here.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,31 +27,41 @@ pub enum Plan {
     Web,
 }
 
-/// Whether `url` can be a channel's link: only then is the daemon asked, so
-/// any other link opens at once.
-pub fn may_be_channel(url: &str) -> bool {
-    url.contains("/channels/")
+/// A link clicked, of whatever kind: the newest one decides what opens, and
+/// one still being looked up then opens nothing.
+#[derive(Clone, Copy)]
+pub struct Click(u64);
+
+#[derive(Default)]
+struct Clicks(u64);
+
+impl Global for Clicks {}
+
+impl Click {
+    pub fn new(cx: &mut App) -> Self {
+        let clicks = cx.default_global::<Clicks>();
+        clicks.0 += 1;
+        Self(clicks.0)
+    }
+
+    pub fn is_last(self, cx: &App) -> bool {
+        cx.global::<Clicks>().0 == self.0
+    }
 }
 
-/// Whether the links in the answer drawn under `key` are its Open WebUI
-/// server's: the core's `answerLinksAreOpenWebUi`. An account also keeps
-/// chats a Direct model or a Hermes agent answered.
-pub fn answer_is_open_web_ui(store: &ChatStore, key: &str) -> bool {
-    store.abilities().open_web_ui
-        && store
-            .row_for_key(key)
-            .and_then(|row| store.item(row))
-            .is_some_and(|item| {
-                let model = item.model.as_deref().unwrap_or_default();
-                !model.starts_with("direct:") && !model.starts_with("hermes:agent:")
-            })
-}
-
-/// Opens `url`, clicked in words Open WebUI holds.
-pub fn open(url: &str, cx: &mut App) {
+/// The one way a clicked link opens, from every text and button: a shared
+/// chat's here when it is on the user's server; one to a channel of the
+/// account's server here too, from words Open WebUI holds (`server`); any
+/// other in the browser.
+pub fn clicked(url: &str, server: bool, cx: &mut App) {
+    if shared_link::is_shared_chat_link(url) {
+        return shared_link::open(url.to_string(), true, cx);
+    }
+    // Only a link that can be a channel's is asked about: any other opens at
+    // once.
     let stores = cx
         .try_global::<crate::AppState>()
-        .filter(|_| may_be_channel(url))
+        .filter(|_| server && url.contains("/channels/"))
         .map(|s| s.stores.clone());
     let Some(stores) = stores else {
         return open_web_link(url, cx);
@@ -65,15 +75,14 @@ pub fn open(url: &str, cx: &mut App) {
                 channel_id,
                 thread_id,
             } => {
-                let item = AreaItem::Channel(channel_id);
-                crate::desktop::open_item(item.clone(), cx);
-                stores.navigation.update(cx, |n, cx| {
-                    if let Some(thread) = thread_id
-                        && n.selected_item() == Some(&item)
-                    {
-                        n.ask_channel_thread(thread, cx);
-                    }
-                });
+                crate::desktop::open_item(AreaItem::Channel(channel_id.clone()), cx);
+                if let Some(thread) = thread_id {
+                    crate::with_main_view(cx, move |main, window, cx| {
+                        main.area_pane.update(cx, |pane, cx| {
+                            panes::channels::open_thread(pane, &channel_id, thread, window, cx)
+                        });
+                    });
+                }
             }
             Plan::Unavailable => {
                 let text = cx.l10n().channel_link_unavailable();
@@ -86,12 +95,6 @@ pub fn open(url: &str, cx: &mut App) {
         cx,
     );
 }
-
-/// The links asked about so far: only the last one clicked does something.
-#[derive(Default)]
-struct Clicks(u64);
-
-impl Global for Clicks {}
 
 /// Asks the daemon about `url` and hands `done` what to do. Nothing once
 /// another account is in charge than the one the link was clicked under, or
@@ -109,13 +112,11 @@ pub fn resolve(
         .call::<methods::ChannelsResolveLink>(&ChannelLinkRef { url });
     let stores = stores.clone();
     let asked = stores.accounts.read(cx).scope_key();
-    let clicks = cx.default_global::<Clicks>();
-    clicks.0 += 1;
-    let click = clicks.0;
+    let click = Click::new(cx);
     cx.spawn(async move |cx: &mut AsyncApp| {
         let result = call.await;
         cx.update(|cx| {
-            if stores.accounts.read(cx).scope_key() != asked || cx.global::<Clicks>().0 != click {
+            if stores.accounts.read(cx).scope_key() != asked || !click.is_last(cx) {
                 return;
             }
             let plan = match result {
@@ -202,7 +203,14 @@ mod tests {
         vcx.run_until_parked();
         assert_eq!(*plans.borrow(), said, "the next account's screen is left");
 
-        // A slow answer comes after a later link has opened.
+        // A slow answer comes after a later link has opened: one that goes
+        // straight to the browser, or another of these.
+        let held = daemon.hold_one::<methods::ChannelsResolveLink>(0);
+        click(vcx);
+        vcx.update(|_, cx| open_web_link("https://example.com/tides", cx));
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(*plans.borrow(), said, "the browser's link came later");
         let held = daemon.hold_one::<methods::ChannelsResolveLink>(0);
         click(vcx);
         daemon.returns::<methods::ChannelsResolveLink>(ChannelLinkTarget {

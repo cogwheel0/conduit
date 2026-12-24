@@ -140,6 +140,7 @@ fn chat_value() -> Value {
                 format!("Question {i}: how long is a day on moon {i}?")
             };
             ChatMessageDto {
+                open_web_ui_links: false,
                 context_summary: None,
                 sibling_ids: vec![],
                 parent_id: None,
@@ -411,6 +412,7 @@ fn ticker(store: Entity<ChatStore>, cx: &mut App) {
             }
             let markdown = answer[..revealed.max(1)].to_string();
             let event = Event::TurnBlocks(TurnBlocks {
+                open_web_ui_links: None,
                 chat_id: "fixture".into(),
                 message_id: "live".into(),
                 artifacts: vec![],
@@ -532,6 +534,7 @@ pub fn run(
     cx.spawn(async move |cx: &mut AsyncApp| {
         cx.background_executor().timer(Duration::from_secs(2)).await;
         let event = Event::TurnBlocks(TurnBlocks {
+            open_web_ui_links: None,
             chat_id: "fixture".into(),
             message_id: "live".into(),
             artifacts: vec![],
@@ -715,6 +718,7 @@ fn shots_run(
                     revealed += 1;
                 }
                 let event = Event::TurnBlocks(TurnBlocks {
+                    open_web_ui_links: None,
                     chat_id: "fixture".into(),
                     message_id: "live".into(),
                     artifacts: vec![],

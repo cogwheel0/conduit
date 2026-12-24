@@ -339,6 +339,65 @@ void main() {
     ]);
   });
 
+  test('each answer being written says whose its links are', () async {
+    final dir = Directory.systemTemp.createTempSync('comparison-links');
+    addTearDown(() => dir.delete(recursive: true));
+    final runtime = await startTestCore(dir);
+    addTearDown(runtime.dispose);
+    final events = EventBus();
+    final heard = <EventEnvelope>[];
+    events.attach('window', heard.add);
+    final turns = TurnsService(runtime.container, events, followsAppChat: true);
+    addTearDown(turns.dispose);
+    final now = DateTime.utc(2026, 1, 1);
+    // An ordinary model's name, but a Hermes run's answer.
+    ChatMessage answer(int slot, {String? transport}) => ChatMessage(
+      id: 'slot-$slot',
+      role: 'assistant',
+      timestamp: now,
+      content: 'Part',
+      isStreaming: true,
+      model: 'model-$slot',
+      metadata: {
+        'parentId': 'question',
+        kMessageModelIdxMetadataKey: slot,
+        'transport': ?transport,
+      },
+    );
+    final chat = Conversation(
+      id: 'wood',
+      title: 'Garden',
+      createdAt: now,
+      updatedAt: now,
+      messages: [
+        ChatMessage(
+          id: 'question',
+          role: 'user',
+          timestamp: now,
+          content: 'Trees',
+        ),
+      ],
+    );
+    runtime.container.read(activeConversationProvider.notifier).set(chat);
+    subscribeWindow(events, turns, 'window', [chat.id]);
+    runtime.container.read(chatMessagesProvider.notifier).setMessages([
+      ...chat.messages,
+      answer(0),
+      answer(1, transport: 'hermesRun'),
+    ]);
+    final late = <EventEnvelope>[];
+    events.attach('late', late.add);
+    subscribeWindow(events, turns, 'late', [chat.id]);
+    expect(
+      {
+        for (final e in [...heard, ...late])
+          if (e.event == ConduitEvents.turnBlocks)
+            e.payload['messageId']: e.payload['openWebUiLinks'],
+      },
+      {'slot-0': true, 'slot-1': false},
+    );
+  });
+
   test('an account change tells the end of every column still being written, '
       'and of none twice', () async {
     final c = await comparing();

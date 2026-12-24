@@ -12,5 +12,6 @@
     }
   ],
   "artifacts": [],
-  "streaming": false
+  "streaming": false,
+  "openWebUiLinks": true
 }

@@ -42,6 +42,7 @@ use gpui_kit::{
 use super::actions::{MessageAction, RowCommand, RowContext, RunRowCommand};
 use super::blocks::{ACTIVITY_GAP, error_text, file_list, spinner};
 use super::lazy_chunk::ChunkPlace;
+use super::markdown::chat_text_of;
 use super::pace::Pace;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{AnswerGroup, ChatStore, Role as MessageRole, RowItem, shows};
@@ -1353,6 +1354,7 @@ impl AssistantRow {
         let md = item.merged.clone().unwrap_or_default();
         let state = (!md.trim().is_empty()).then(|| self.text_state("merged", &md, window, cx));
         let title = l10n.chat_merged_response_title();
+        let server = item.open_web_ui_links;
         div()
             .id(ElementId::Name(format!("merged-{key}").into()))
             .role(Role::Group)
@@ -1391,7 +1393,7 @@ impl AssistantRow {
                     .text_size(px(m.body))
                     .line_height(relative(m.leading))
                     .text_color(r.text)
-                    .child(super::markdown::chat_text(&state, key.clone().into()))
+                    .child(chat_text_of(&state, key.clone().into(), server))
             }))
             .into_any_element()
     }
@@ -1439,6 +1441,7 @@ impl AssistantRow {
                 role: MessageRole::Assistant,
                 text: col.text.clone(),
                 blocks: col.blocks.clone(),
+                open_web_ui_links: col.open_web_ui_links,
                 model: col.model.clone(),
                 streaming: col.streaming,
                 stored: item.stored,
@@ -3957,39 +3960,14 @@ mod activity_tests {
 
     fn answer(blocks: Vec<conduit_protocol::MessageBlockDto>, text: &str) -> RowItem {
         RowItem {
-            server_rows: vec![],
-            group: AnswerGroup::Alone,
-            group_hovered: false,
-            turn_running: false,
-            server_written: false,
-            context_summary: None,
-            usage: None,
-            merged: None,
-            merging: false,
-            retry_without_effort: false,
-            columns: vec![],
-            mergeable: vec![],
-            siblings: vec![],
             key: "a1".into(),
             role: MessageRole::Assistant,
             text: text.into(),
             blocks,
-            files: vec![],
-            sources: vec![],
-            model: None,
-            model_name: None,
-            timestamp_ms: None,
-            streaming: false,
-            rating: None,
-            version: None,
             stored: true,
             last_answer: true,
             continuable: true,
-            stale: false,
-            queued: None,
-            held: false,
-            editing: false,
-            code_runs: 0,
+            ..Default::default()
         }
     }
 

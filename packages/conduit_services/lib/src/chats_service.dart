@@ -54,6 +54,7 @@ import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     show serverWrittenRows;
 import 'package:conduit_core/features/chat/utils/conversation_unread.dart';
+import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
     show stripAssistantContentPlaceholders;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart'
@@ -151,6 +152,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'account_scope.dart';
 import 'answer_presentations.dart';
+import 'conversation_reader.dart';
 export 'answer_presentations.dart' show answerModelNameOf;
 import 'folder_summaries.dart';
 export 'folder_summaries.dart';
@@ -3499,6 +3501,11 @@ final class ChatsService {
             errorCode: version.error == null
                 ? null
                 : ConduitErrorCodes.serverError,
+            openWebUiLinks: answerLinksAreOpenWebUi(
+              conversation,
+              message,
+              versionIndex: index,
+            ),
           ),
       ],
       sources: chatSourceDtos([...message.sources, ...carriedHere]),
@@ -3543,6 +3550,8 @@ final class ChatsService {
       siblingIds: siblingIdsOf(message, parent),
       queued: assistant ? queued : null,
       held: message.isHeldByServer,
+      openWebUiLinks:
+          assistant && answerLinksAreOpenWebUi(conversation, message),
     );
   }
 
@@ -3560,7 +3569,7 @@ final class ChatsService {
     if (error == null && !assistantContentLooksLikeError(content)) return false;
     try {
       return isReasoningEffortRejection(
-        _ConversationReader(_container, conversation),
+        ConversationReader(_container, conversation),
         errorText: '${error ?? ''}\n$content',
         retryModel: models[message.model],
       );
@@ -3573,19 +3582,4 @@ final class ChatsService {
 String? _nonEmpty(String? value) {
   final trimmed = value?.trim();
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
-}
-
-/// A reader that answers [activeConversationProvider] with one chat and
-/// everything else from the account's container: how the daemon asks a
-/// core rule written for the open chat about any chat.
-final class _ConversationReader {
-  _ConversationReader(this._container, this._conversation);
-
-  final ProviderContainer _container;
-  final Conversation _conversation;
-
-  T read<T>(ProviderListenable<T> provider) =>
-      identical(provider, activeConversationProvider)
-      ? _conversation as T
-      : _container.read(provider);
 }

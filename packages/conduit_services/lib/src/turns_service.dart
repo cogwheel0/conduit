@@ -40,6 +40,7 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/utils/message_targeting.dart';
 import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
+import 'package:conduit_core/features/chat/views/answer_links.dart';
 import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart';
 import 'package:conduit_core/features/chat/views/chat_page_rules.dart'
     show ChatBarTemporaryAction, chatBarActions;
@@ -869,6 +870,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return TurnBlocks(
         chatId: turn.chatId,
         messageId: turn.messageId,
+        openWebUiLinks: _openWebUiLinks(session, turn),
         blocks: turn.lastBlocks,
         artifacts: turn.lastArtifacts,
         tasks: _tasksOf(session),
@@ -4033,6 +4035,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       return TurnBlocks(
         chatId: turn.chatId,
         messageId: id,
+        openWebUiLinks: _openWebUiLinks(session, turn, id),
         blocks: companion.lastBlocks,
         artifacts: companion.lastArtifacts,
       );
@@ -4076,6 +4079,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return TurnBlocks(
       chatId: turn.chatId,
       messageId: id,
+      openWebUiLinks: _openWebUiLinks(session, turn, id),
       blocks: companion.lastBlocks,
       artifacts: companion.lastArtifacts,
     );
@@ -4542,6 +4546,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         TurnBlocks(
           chatId: turn.chatId,
           messageId: turn.messageId,
+          openWebUiLinks: _openWebUiLinks(session, turn),
           blocks: turn.lastBlocks,
           artifacts: turn.lastArtifacts,
           tasks: _tasksOf(session),
@@ -4636,6 +4641,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       TurnBlocks(
         chatId: turn.chatId,
         messageId: turn.messageId,
+        openWebUiLinks: _openWebUiLinks(session, turn),
         blocks: parsed.blocks,
         artifacts: parsed.artifacts,
         tasks: _tasksOf(session),
@@ -4670,6 +4676,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         TurnBlocks(
           chatId: turn.chatId,
           messageId: id,
+          openWebUiLinks: _openWebUiLinks(session, turn, id),
           blocks: companion.lastBlocks,
           artifacts: companion.lastArtifacts,
         ),
@@ -4770,6 +4777,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       TurnBlocks(
         chatId: turn.chatId,
         messageId: id,
+        openWebUiLinks: _openWebUiLinks(session, turn, id),
         blocks: parsed.blocks,
         artifacts: parsed.artifacts,
       ),
@@ -4814,6 +4822,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     return TurnBlocks(
       chatId: turn.chatId,
       messageId: turn.messageId,
+      openWebUiLinks: _openWebUiLinks(session, turn),
       blocks: turn.lastBlocks,
       artifacts: turn.lastArtifacts,
       tasks: _tasksOf(session),

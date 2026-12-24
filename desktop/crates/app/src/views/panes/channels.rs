@@ -10,29 +10,29 @@ use crate::l10n::L10n;
 use crate::stores::navigation::AreaItem;
 use crate::views::channels::ChannelPane;
 
-/// Keeps the area pane's channel pane on the channel shown (`item`), at the
-/// thread a link asked for, or closes it.
-pub fn sync(
+/// Opens the thread under message `thread` in channel `id`, the item just
+/// selected: its pane is made here if it isn't drawn yet, so nothing waits
+/// for it to be.
+pub fn open_thread(
     pane: &mut AreaPane,
-    item: Option<&AreaItem>,
+    id: &str,
+    thread: String,
     window: &mut Window,
     cx: &mut Context<AreaPane>,
 ) {
-    sync_pane(pane, item, window, cx);
-    let Some(view) = pane.channel.clone() else {
+    let item = AreaItem::Channel(id.to_string());
+    if pane.stores.navigation.read(cx).selected_item() != Some(&item) {
         return;
-    };
-    let id = view.read(cx).channel_id.clone();
-    let navigation = pane.stores.navigation.clone();
-    if let Some(thread) = navigation.update(cx, |n, _| n.take_channel_thread(&id)) {
-        // After this frame: opening it moves the focus.
-        window.defer(cx, move |window, cx| {
-            view.update(cx, |p, cx| p.open_thread(thread, window, cx));
-        });
+    }
+    sync(pane, Some(&item), window, cx);
+    if let Some(view) = &pane.channel {
+        view.update(cx, |p, cx| p.open_thread(thread, window, cx));
     }
 }
 
-fn sync_pane(
+/// Keeps the area pane's channel pane on the channel shown (`item`), or
+/// closes it.
+pub fn sync(
     pane: &mut AreaPane,
     item: Option<&AreaItem>,
     window: &mut Window,
@@ -118,20 +118,28 @@ mod tests {
     use crate::views::sheet::bench::bench;
 
     /// A link's thread opens in its channel, whether the channel is shown
-    /// already or not, and only there.
+    /// already or not, and goes with it: whatever is opened next has none.
     #[gpui_kit::test]
     fn a_links_thread_opens_in_its_channel(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, stores, vcx) = bench(cx);
         let temp = crate::temp_dir_for_test();
         let layout = vcx.new(|_| LayoutStore::load(temp.path().join("layout.json")));
         let s = stores.clone();
-        let (_area, vcx) =
+        let (area, vcx) =
             vcx.add_window_view(move |window, cx| AreaPane::new(s, layout, window, cx));
-        let ask = |channel: &str, thread: &str, vcx: &mut gpui_kit::VisualTestContext| {
-            stores.navigation.update(vcx, |n, cx| {
-                n.open_item(AreaItem::Channel(channel.into()), cx);
-                n.ask_channel_thread(thread.into(), cx);
+        let show = |selection: Option<&str>, vcx: &mut gpui_kit::VisualTestContext| {
+            stores.navigation.update(vcx, |n, cx| match selection {
+                Some(id) => n.open_item(AreaItem::Channel(id.into()), cx),
+                None => n.open("chat-a", cx),
             });
+        };
+        let thread = |channel: &str, thread: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|window, cx| {
+                area.update(cx, |p, cx| {
+                    open_thread(p, channel, thread.into(), window, cx)
+                })
+            });
+            vcx.run_until_parked();
         };
         let threads = || -> Vec<(String, String)> {
             daemon
@@ -143,20 +151,20 @@ mod tests {
                 })
                 .collect()
         };
-        ask("c1", "m7", vcx);
-        vcx.run_until_parked();
+        show(Some("c1"), vcx);
+        thread("c1", "m7", vcx);
         assert_eq!(threads(), [("c1".into(), "m7".into())]);
-        ask("c1", "m8", vcx);
-        vcx.run_until_parked();
+        thread("c1", "m8", vcx);
         assert_eq!(threads().last(), Some(&("c1".into(), "m8".into())));
 
-        // Another channel is opened before the pane is drawn at the link's.
-        stores.navigation.update(vcx, |n, cx| {
-            n.open_item(AreaItem::Channel("c1".into()), cx);
-            n.ask_channel_thread("m9".into(), cx);
-            n.open_item(AreaItem::Channel("c2".into()), cx);
-        });
-        vcx.run_until_parked();
-        assert_eq!(threads().len(), 2);
+        // Another channel, or a chat, was opened before the thread could be;
+        // the channel itself later opens without it.
+        for next in [Some("c2"), None] {
+            show(next, vcx);
+            thread("c1", "m9", vcx);
+            show(Some("c1"), vcx);
+            vcx.run_until_parked();
+            assert_eq!(threads().len(), 2, "{next:?}");
+        }
     }
 }

@@ -5,6 +5,7 @@
       "role": "user",
       "content": "Earlier question",
       "timestampMs": 1758412700000,
+      "openWebUiLinks": false,
       "streaming": false,
       "versions": [],
       "sources": [],

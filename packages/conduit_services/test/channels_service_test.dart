@@ -401,6 +401,37 @@ void main() {
     expect(gone.upserts, isEmpty);
   });
 
+  for (final (name, older, reads, expected) in [
+    ('older than the page, read from the server', false, true, 'Sow in May'),
+    ('one the server will not give', false, false, null),
+    ("not again with the thread's earlier page", true, true, null),
+  ]) {
+    test('a thread comes with its first message: $name', () async {
+      final api = ApiService(
+        serverConfig: _server,
+        workerManager: WorkerManager(),
+        authToken: 'token-a',
+      )..dio.httpClientAdapter = _ThreadRoot(reads: reads);
+      addTearDown(api.dispose);
+      container.updateOverrides([
+        socketServiceProvider.overrideWithValue(socket),
+        apiServiceProvider.overrideWithValue(api),
+        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        currentUserProvider2.overrideWithValue(null),
+        channelsListProvider.overrideWith(_Listed.new),
+        userPermissionsProvider.overrideWith((ref) async => const {}),
+      ]);
+
+      final thread = await channels.messages(
+        ChannelMessagesQuery(channelId: 'c1', parentId: 'm1', older: older),
+      );
+
+      expect(thread.messages, isEmpty);
+      expect(thread.parent?.content, expected);
+    });
+  }
+
   test('an app answering the user alone reaches the channel', () async {
     socket.app(<String, dynamic>{
       'app_id': 'a1',
@@ -658,6 +689,42 @@ final class _EditedChannel implements HttpClientAdapter {
     return ResponseBody.fromString(
       jsonEncode(answer),
       200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// A thread with no replies yet, and the message it hangs off.
+final class _ThreadRoot implements HttpClientAdapter {
+  _ThreadRoot({required this.reads});
+
+  final bool reads;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final thread = options.path.endsWith('/thread');
+    return ResponseBody.fromString(
+      jsonEncode(
+        thread
+            ? const <Object?>[]
+            : {
+                'id': 'm1',
+                'channel_id': 'c1',
+                'user_id': 'u2',
+                'content': 'Sow in May',
+                'created_at': 1790000000000000000,
+              },
+      ),
+      thread || reads ? 200 : 403,
       headers: {
         Headers.contentTypeHeader: [Headers.jsonContentType],
       },

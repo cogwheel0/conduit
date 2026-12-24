@@ -17,5 +17,19 @@
       "files": []
     }
   ],
-  "hasOlder": true
+  "hasOlder": true,
+  "parent": {
+    "id": "m1",
+    "channelId": "c1",
+    "content": "",
+    "pinned": false,
+    "replyCount": 0,
+    "createdAtMs": 0,
+    "reactions": [],
+    "mine": false,
+    "senderKey": "",
+    "senderKind": "user",
+    "display": "",
+    "files": []
+  }
 }

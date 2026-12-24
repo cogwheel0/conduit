@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:collection/collection.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart'
     as cm;
@@ -24,6 +25,7 @@ import 'package:conduit_core/network/openwebui_channel_link.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_markdown/conduit_markdown.dart' as md;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:dio/dio.dart';
@@ -419,7 +421,33 @@ final class ChannelsService {
           if (message.id != parentId) _message(message),
       ],
       hasOlder: _container.read(provider.notifier).hasMore(),
+      parent: query.older ? null : await _threadRoot(channelId, parentId),
     );
+  }
+
+  /// The message the thread [parentId] hangs off: the one the channel's page
+  /// shows, or, older than that page, as the server has it now.
+  Future<ChannelMessageDto?> _threadRoot(
+    String channelId,
+    String parentId,
+  ) async {
+    final shown = _snapshots[channelId]?.firstWhereOrNull(
+      (message) => message.id == parentId,
+    );
+    if (shown != null) return _message(shown);
+    final session = _session();
+    ChannelMessage? root;
+    try {
+      root = await readThreadRoot(_api(), channelId, parentId);
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'thread-root-failed',
+        scope: 'daemon/channels',
+        data: {'error': error.runtimeType.toString()},
+      );
+    }
+    _sameAccount(session);
+    return root == null ? null : _message(root);
   }
 
   Future<ChannelMessageDto> post(ChannelPost post) async {

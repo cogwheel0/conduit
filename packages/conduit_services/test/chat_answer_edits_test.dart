@@ -239,6 +239,30 @@ void main() {
     expect(serverCurrentId(), 'reply');
   });
 
+  test('an answer and its versions each say whose their links are', () async {
+    await signIn();
+    await answeredChat();
+    final chat = owui.chats.stored[chatId]!['chat'] as Map<String, dynamic>;
+    final messages =
+        (chat['history'] as Map)['messages'] as Map<String, dynamic>;
+    messages['glaze-b'] = <String, dynamic>{
+      ...messages['glaze-a'] as Map<String, dynamic>,
+      'id': 'glaze-b',
+      'model': 'direct:studio:kiln-model',
+      'content': 'Two days.',
+    };
+    (messages['glaze-q'] as Map)['childrenIds'] = ['glaze-b', 'glaze-a'];
+    await runtime.container
+        .read(syncEngineProvider.notifier)
+        .pullChatNow(chatId);
+
+    final [question, answer] = (await chats.get(chatId))!.messages;
+    expect(question.openWebUiLinks, isFalse);
+    expect(answer.id, 'glaze-a');
+    expect(answer.openWebUiLinks, isTrue);
+    expect(answer.versions.single.openWebUiLinks, isFalse);
+  });
+
   test('reading an ordinary chat does not inherit another active chat\'s terminal-agent selection', () async {
     await signIn();
     await answeredChat();
