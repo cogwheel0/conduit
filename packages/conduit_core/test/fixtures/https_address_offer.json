@@ -1,5 +1,5 @@
 {
-  "about": "The https address offered for a typed or saved http one, or null. 'location' is where /health at the http address redirects, null for an answer of its own. 'secure' is what answers at https: openWebUi, signInPage, anotherApp, or badCertificate. 'savedToo' is an address saved beside it. 'needsHeader' says that https answers nobody without the server's own header, 'needsCertificate' without a client certificate. Read by https_address_offer_test.dart.",
+  "about": "The https address offered for a typed or saved http one, or null. 'location' is where /health at the http address redirects, null for an answer of its own. 'secure' is what answers at https: openWebUi, signInPage, anotherApp, or badCertificate. 'savedAs' is the address being edited, as saved: the one typed when left out. 'savedToo' is an address saved beside it. 'needsHeader' says that https answers nobody without the server's own header, 'needsCertificate' without a client certificate. Read by https_address_offer_test.dart.",
   "cases": [
     {"name": "a server that redirects to its https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "offer": "https://chat.example"},
     {"name": "the default ports written out", "address": "http://chat.example:80", "location": "https://chat.example:443/health", "secure": "openWebUi", "offer": "https://chat.example"},
@@ -14,6 +14,8 @@
     {"name": "a sign-in page at https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "signInPage", "offer": null},
     {"name": "another app at https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "anotherApp", "offer": null},
     {"name": "a certificate that is not accepted", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "badCertificate", "offer": null},
+    {"name": "the https address being edited back to http", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedAs": "https://chat.example", "offer": "https://chat.example"},
+    {"name": "the same, with https saved at another address too", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedAs": "https://chat.example", "savedToo": "https://chat.example/", "offer": null},
     {"name": "the https address is saved already", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://chat.example/", "offer": null},
     {"name": "the https address is saved already, with its port", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://chat.example:443", "offer": null},
     {"name": "the https address is saved already, and the one typed has a query", "address": "http://chat.example/owui/?from=mail#top", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://Chat.example/owui", "offer": null},

@@ -515,6 +515,66 @@ void main() {
     );
   });
 
+  // Settings asks about https, then hands an address that seems to be behind
+  // a proxy to this page, which connects anew.
+  testWidgets('an edited address handed over by Settings goes on as it is, '
+      'without a question about https', (tester) async {
+    debugIsWebViewSupportedOverride = true;
+    addTearDown(() => debugIsWebViewSupportedOverride = null);
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = _RedirectsToHttps();
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    final server = (await tester.runAsync(() async {
+      await storage.saveServerConfigs([
+        const ServerConfig(id: 'a', name: 'Chat', url: 'http://chat.example'),
+      ]);
+      return (await storage.getOpenWebUiRegistryStrict()).servers.single;
+    }))!;
+    ProxyAuthConfig? opened;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => ServerConnectionPage(
+            routesOfServerId: server.id,
+            endpointId: server.endpoints.single.id,
+            routeDraft: ServerAddressDraft.of(server.endpoints.single),
+          ),
+        ),
+        GoRoute(
+          path: Routes.proxyAuth,
+          name: RouteNames.proxyAuth,
+          builder: (_, state) {
+            opened = state.extra! as ProxyAuthConfig;
+            return const SizedBox();
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(() async {});
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('Use https?'), findsNothing);
+    check(opened)
+        .isNotNull()
+        .has((it) => it.serverConfig.url, 'url')
+        .equals('http://chat.example');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the proxy page an edited address opens keeps the session of '
       'whoever is signed in there', (tester) async {
     debugIsWebViewSupportedOverride = true;
@@ -614,6 +674,19 @@ void main() {
 }
 
 /// Answers every request with a sign-in proxy's page.
+final class _RedirectsToHttps extends InMemoryHttp {
+  @override
+  String? redirectOf(Uri url) =>
+      url.isScheme('http') ? '${url.replace(scheme: 'https')}' : null;
+
+  @override
+  Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async => (
+    status: HttpStatus.ok,
+    type: 'application/json',
+    body: '{"status":true,"version":"0.14.2","features":{}}',
+  );
+}
+
 final class _Proxied extends InMemoryHttp {
   @override
   Future<InMemoryAnswer> answer(Uri url, HttpHeaders headers) async => (
