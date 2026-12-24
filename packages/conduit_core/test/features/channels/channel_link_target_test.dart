@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
@@ -27,6 +29,12 @@ void main() {
   late Object session;
   late ProviderContainer container;
 
+  // The client, none while the account's server is read again.
+  late ApiService? client;
+  late Completer<ServerConfig?> serverRead;
+  late bool signedIn;
+  late bool signingOut;
+
   ProviderContainer open({
     PrimaryAccountKind kind = PrimaryAccountKind.openWebUi,
   }) {
@@ -36,10 +44,13 @@ void main() {
       authToken: 'token-a',
     )..dio.httpClientAdapter = server;
     addTearDown(api.dispose);
+    client = api;
     final container = ProviderContainer(
       overrides: [
-        apiServiceProvider.overrideWithValue(api),
-        activeServerProvider.overrideWith((ref) => _inUse),
+        apiServiceProvider.overrideWith((ref) => client),
+        activeServerProvider.overrideWith((ref) => serverRead.future),
+        isAuthenticatedProvider2.overrideWith((ref) => signedIn),
+        isAuthLoadingProvider2.overrideWith((ref) => signingOut),
         primaryAccountKindProvider.overrideWithValue(kind),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
         openWebUiAccountsProvider.overrideWith(
@@ -54,11 +65,30 @@ void main() {
     return container;
   }
 
-  setUp(() {
+  setUp(() async {
     server = _Server();
     session = Object();
+    serverRead = Completer()..complete(_inUse);
+    signedIn = true;
+    signingOut = false;
     container = open();
+    await container.read(activeServerProvider.future);
   });
+
+  /// As a new route or new proxy cookies do; gives what brings the next one.
+  void Function() loseClient() {
+    final next = client;
+    client = null;
+    serverRead = Completer();
+    container
+      ..invalidate(apiServiceProvider)
+      ..invalidate(activeServerProvider);
+    return () {
+      client = next;
+      container.invalidate(apiServiceProvider);
+      serverRead.complete(_inUse);
+    };
+  }
 
   test('a channel, and a thread by another address of the server, open once '
       'the server has given them', () async {
@@ -89,6 +119,67 @@ void main() {
     expect(await readChannelLink(libreChat, '/channels/c-42'), isNull);
     expect(server.asked, isEmpty);
   });
+
+  for (final link in [_thread, 'https://garden.example.test$_thread']) {
+    test('$link, clicked while the connection is made again, waits for it',
+        () async {
+      final bringBack = loseClient();
+      final reading = readChannelLink(container, link);
+      await pumpEventQueue();
+      expect(server.asked, isEmpty);
+      bringBack();
+
+      expect(await reading, (channelId: 'c-42', threadId: 'm-7'));
+      expect(server.asked, ['GET /api/v1/channels/c-42/messages/m-7']);
+    });
+  }
+
+  test("a link to no server of the account's does not wait for the connection",
+      () async {
+    loseClient();
+    expect(
+      await readChannelLink(container, 'https://chat.example.test/channels/1/2'),
+      isNull,
+    );
+  });
+
+  test('no account asks nothing: its links open as any other', () async {
+    signedIn = false;
+    container.invalidate(isAuthenticatedProvider2);
+    expect(await readChannelLink(container, _thread), isNull);
+    expect(server.asked, isEmpty);
+  });
+
+  test('an account being signed out is asked nothing, and no channel is '
+      'called missing', () async {
+    signedIn = false;
+    signingOut = true;
+    container
+      ..invalidate(isAuthenticatedProvider2)
+      ..invalidate(isAuthLoadingProvider2);
+    await expectLater(
+      readChannelLink(container, _thread),
+      throwsA(isA<OpenWebUiAccountChangedException>()),
+    );
+    expect(
+      await readChannelLink(container, 'https://chat.example.test/channels/1/2'),
+      isNull,
+    );
+    expect(server.asked, isEmpty);
+  });
+
+  for (final status in [401, 403, 404]) {
+    test("a sign-in proxy's page with a $status is not the server's answer",
+        () async {
+      server
+        ..status = status
+        ..page = true;
+      expect(
+        await readChannelLink(container, _thread),
+        (channelId: 'c-42', threadId: 'm-7'),
+      );
+    });
+  }
 
   for (final status in [400, 401, 403, 404]) {
     test('a $status is a channel or message the account cannot see', () async {
@@ -146,6 +237,9 @@ OpenWebUiAccountEntry _account(String id, List<String> addresses) =>
 final class _Server implements HttpClientAdapter {
   int status = 200;
   bool offline = false;
+
+  /// Whether a proxy in front answers, with a page of its own.
+  bool page = false;
   void Function()? whileReading;
   final asked = <String>[];
 
@@ -166,7 +260,9 @@ final class _Server implements HttpClientAdapter {
       ),
       status,
       headers: {
-        Headers.contentTypeHeader: [Headers.jsonContentType],
+        Headers.contentTypeHeader: [
+          page ? 'text/html; charset=utf-8' : Headers.jsonContentType,
+        ],
       },
     );
   }

@@ -1,9 +1,14 @@
+import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/network/openwebui_channel_link.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/connectivity_service.dart'
+    show answeredWithWebPage;
 import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
 
 /// The channel or the message a link names is not there for this account:
 /// deleted, or not open to it.
@@ -14,11 +19,11 @@ final class ChannelLinkUnavailableException implements Exception {
   String toString() => 'The linked channel or message is not available';
 }
 
-/// Every address saved for the server of [api]'s account: a link can name one
-/// the account is not using now, such as its public address at home.
+/// Every address saved for the server of account [accountId]: a link can name
+/// one the account is not using now, such as its public address at home.
 Future<List<String>> savedOpenWebUiAddresses(
   dynamic ref,
-  ApiService api,
+  String accountId,
 ) async {
   try {
     final accounts = await ref.read(
@@ -26,7 +31,7 @@ Future<List<String>> savedOpenWebUiAddresses(
     ) as List<OpenWebUiAccountEntry>;
     return [
       for (final account in accounts)
-        if (account.id == api.serverConfig.id)
+        if (account.id == accountId)
           for (final endpoint in account.server.endpoints) endpoint.url,
     ];
   } on Object {
@@ -40,15 +45,20 @@ Future<List<String>> savedOpenWebUiAddresses(
 /// Asks the server first whether the account in charge may read what the link
 /// names, and changes nothing there. Throws [ChannelLinkUnavailableException]
 /// when the server says no, and [OpenWebUiAccountChangedException] when
-/// another account took charge meanwhile. When the server can't say, such as
-/// offline, the channel is given all the same: its page shows its own state.
+/// another account took charge meanwhile, or this one is being signed in or
+/// out. When the server can't say, such as offline, the channel is given all
+/// the same: its page shows its own state.
 Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
-  final api = ref.read(apiServiceProvider) as ApiService?;
-  if (api == null ||
-      ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat ||
+  if (ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat ||
       !url.contains('/channels/')) {
     return null;
   }
+  // While the account's client is made again its server is still known, so
+  // only a link to that server waits for the next one ([sendInOpenWebUiSession]).
+  final api = ref.read(apiServiceProvider) as ApiService?;
+  final AsyncValue<ServerConfig?> active = ref.read(activeServerProvider);
+  final server = api?.serverConfig ?? active.value;
+  if (server == null) return null;
   final Object session = ref.read(openWebUiAuthSessionEpochProvider);
   void requireAccount() {
     if (!identical(session, ref.read(openWebUiAuthSessionEpochProvider))) {
@@ -57,13 +67,21 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
   }
 
   final link =
-      openWebUiChannelLink(url, serverUrls: [api.serverConfig.url]) ??
+      openWebUiChannelLink(url, serverUrls: [server.url]) ??
       openWebUiChannelLink(
         url,
-        serverUrls: await savedOpenWebUiAddresses(ref, api),
+        serverUrls: await savedOpenWebUiAddresses(ref, server.id),
       );
   requireAccount();
   if (link == null) return null;
+  // The client outlives a sign-out: asked for nobody, the server refuses every
+  // channel.
+  if (!(ref.read(isAuthenticatedProvider2) as bool)) {
+    if (ref.read(isAuthLoadingProvider2) as bool) {
+      throw const OpenWebUiAccountChangedException();
+    }
+    return null;
+  }
 
   var there = true;
   try {
@@ -79,7 +97,12 @@ Future<OpenWebUiChannelLink?> readChannelLink(dynamic ref, String url) async {
     rethrow;
   } on DioException catch (error) {
     // 400: the message is another channel's. 401: no permission for channels.
-    there = !const {400, 401, 403, 404}.contains(error.response?.statusCode);
+    // A web page is a proxy's in front of the server, which was not asked.
+    final response = error.response;
+    there =
+        response == null ||
+        !const {400, 401, 403, 404}.contains(response.statusCode) ||
+        answeredWithWebPage(response.headers);
   } on Object {
     // No client, or an answer that is not Open WebUI's.
   }

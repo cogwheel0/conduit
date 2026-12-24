@@ -440,6 +440,7 @@ void main() {
         socketServiceProvider.overrideWithValue(socket),
         apiServiceProvider.overrideWithValue(api),
         settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        isAuthenticatedProvider2.overrideWithValue(true),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => account),
         currentUserProvider2.overrideWithValue(
           const User(

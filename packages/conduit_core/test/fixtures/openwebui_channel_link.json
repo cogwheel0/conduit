@@ -111,6 +111,60 @@
       "thread": null
     },
     {
+      "name": "two threads: the first opens, as on the web",
+      "link": "/channels/c-42?thread=m-7&thread=m-8",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
+      "name": "an empty thread before another opens the channel, as on the web",
+      "link": "/channels/c-42?thread=&thread=m-7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "a thread that is no id before another opens the channel",
+      "link": "/channels/c-42?thread=%FF&thread=m-7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "a thread without a value",
+      "link": "/channels/c-42?thread&thread=m-7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": null
+    },
+    {
+      "name": "an encoded thread, name and id",
+      "link": "/channels/c-42?%74hread=m%2D7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
+      "name": "a query with bad encoding beside the thread",
+      "link": "/channels/c-42?%zz=%&%FF=1&thread=m-7",
+      "servers": [
+        "https://owui.example.test"
+      ],
+      "channel": "c-42",
+      "thread": "m-7"
+    },
+    {
       "name": "a parameter that only ends in thread",
       "link": "/channels/c-42?rethread=m-7",
       "servers": [
