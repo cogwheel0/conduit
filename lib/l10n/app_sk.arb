@@ -5317,6 +5317,8 @@
   "notificationWaitingTitle": "Čaká na vás",
   "notificationWaitingDescription": "Upozorniť, keď chat potrebuje vaše schválenie alebo odpoveď. Hermes môže upozorniť aj pri zatvorenom Conduite; ostatné backendy len kým beží.",
   "notificationTargetUnavailable": "Účet alebo pripojenie tohto oznámenia už v tomto zariadení nie je.",
+  "notificationDeviceChatGone": "Tento chat už v tomto zariadení nie je.",
+  "notificationTemporaryChatGone": "Tento chat bol dočasný a už nie je k dispozícii.",
   "notificationsEnabledDescription": "Dostávať upozornenia, keď je aplikácia na pozadí a v aplikácii.",
   "notificationsEnabledTitle": "Zapnúť upozornenia",
   "notificationsPermissionDenied": "Upozornenia sú vypnuté v systémových nastaveniach.",

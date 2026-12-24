@@ -5011,6 +5011,8 @@
   "notificationWaitingTitle": "あなたの対応待ち",
   "notificationWaitingDescription": "チャットがあなたの承認や回答を必要としているときに通知します。Hermes は Conduit を閉じていても通知できます。ほかのバックエンドは Conduit の実行中のみです。",
   "notificationTargetUnavailable": "この通知のアカウントまたは接続は、このデバイスにもうありません。",
+  "notificationDeviceChatGone": "このチャットは、このデバイスにもうありません。",
+  "notificationTemporaryChatGone": "このチャットは一時チャットだったため、もうありません。",
   "notificationsEnabledDescription": "アプリがバックグラウンドにあるときやアプリ内で通知を受け取ります。",
   "notificationsEnabledTitle": "通知を有効にする",
   "notificationsPermissionDenied": "通知はシステム設定でオフになっています。",

@@ -3183,6 +3183,8 @@
   "notificationWaitingTitle": "In attesa di te",
   "notificationWaitingDescription": "Avvisa quando una chat ha bisogno della tua approvazione o di una risposta. Hermes può avvisare anche con Conduit chiuso; gli altri backend solo mentre è in esecuzione.",
   "notificationTargetUnavailable": "L'account o la connessione di questa notifica non è più su questo dispositivo.",
+  "notificationDeviceChatGone": "Questa chat non è più su questo dispositivo.",
+  "notificationTemporaryChatGone": "Questa chat era temporanea e non è più disponibile.",
   "notificationsEnabledDescription": "Ricevi avvisi quando l'app è in background e all'interno dell'app.",
   "notificationsEnabledTitle": "Abilita le notifiche",
   "notificationsPermissionDenied": "Le notifiche sono disattivate nelle impostazioni di sistema.",
