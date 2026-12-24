@@ -12,7 +12,8 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
   RTCPeerConnection? _peer;
   MediaStream? _microphone;
 
-  /// One only the offer of a held call needs, let go with it.
+  /// The one an offer under way is made with. Released meanwhile, it is let go
+  /// once the offer is made, so that none has to be opened during a hold.
   MediaStream? _offerMicrophone;
   RTCDataChannel? _channel;
   RTCRtpSender? _sender;
@@ -54,6 +55,7 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
   }
 
   Future<String> _createOffer(String dataChannel) async {
+    var microphone = _offerMicrophone = _microphone;
     final peer = await createPeerConnection({'sdpSemantics': 'unified-plan'});
     if (_closed) {
       await _release(peer: peer);
@@ -73,7 +75,6 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
       if (!_states.isClosed) _states.add(mapped);
     };
     // The voice is the call's remote audio, which plays on its own.
-    var microphone = _microphone;
     if (microphone == null) {
       microphone = await _getMicrophone();
       if (_closed) {
@@ -84,6 +85,8 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
     }
     final track = microphone.getAudioTracks().first;
     _sender = await peer.addTrack(track, microphone);
+    // From here on a release takes it from the call itself.
+    if (identical(microphone, _microphone)) _offerMicrophone = null;
     // Made before the offer, so the offer carries it.
     final channel = _channel = await peer.createDataChannel(
       dataChannel,
@@ -170,7 +173,9 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
       // Without a track to send, WebRTC stops recording.
       await _sendMicrophone();
     } finally {
-      await _release(microphone: microphone);
+      if (!identical(microphone, _offerMicrophone)) {
+        await _release(microphone: microphone);
+      }
       await _playVoice();
     }
   }
@@ -181,6 +186,7 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
   Future<void> _dropOfferMicrophone() async {
     final microphone = _offerMicrophone;
     _offerMicrophone = null;
+    if (identical(microphone, _microphone)) return;
     await _release(microphone: microphone);
   }
 
@@ -200,6 +206,7 @@ final class WebRtcRealtimeMedia implements RealtimeWebRtcMediaPort {
     final channel = _channel;
     final peer = _peer;
     final microphone = _microphone;
+    if (identical(microphone, _offerMicrophone)) _offerMicrophone = null;
     _channel = null;
     _peer = null;
     _microphone = null;
