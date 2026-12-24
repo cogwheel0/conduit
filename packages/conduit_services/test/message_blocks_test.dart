@@ -24,8 +24,6 @@ import 'package:test/test.dart';
 
 import 'support/thread_cpu_time.dart';
 
-/// Stored answers' blocks on the wire: how they map, when the cache answers,
-/// and what one streaming frame of a long answer costs.
 /// What Open WebUI stores of a file shown from a terminal.
 final List<Map<String, dynamic>> _shownFile = [
   {
@@ -47,6 +45,8 @@ final List<Map<String, dynamic>> _shownFile = [
   },
 ];
 
+/// Stored answers' blocks on the wire: how they map, when the cache answers,
+/// and what one streaming frame of a long answer costs.
 void main() {
   ChatMessage answer({
     String content = 'High water is at 06:12 [1].',
