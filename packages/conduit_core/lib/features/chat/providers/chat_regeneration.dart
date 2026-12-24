@@ -1068,6 +1068,19 @@ bool modelCanRegenerateIn(Conversation? conversation, Model model) {
   return !isHermesModel(model) && !isLibreChatModel(model);
 }
 
+/// Refuses to answer the last question again on an Open WebUI server when it
+/// has a document only this device has: the server's model cannot read it.
+void _refuseRegeneratingDeviceDocuments(dynamic ref) {
+  final question = (ref.read(chatMessagesProvider) as List<ChatMessage>)
+      .where((message) => message.role == 'user')
+      .lastOrNull;
+  if (question == null) return;
+  if (!messageFileIds(question).any(isDeviceDocumentId)) return;
+  throw const DirectFileRefusedException(
+    FileRefusal(FileRefusalReason.notRegenerated),
+  );
+}
+
 Future<void> regenerateMessage(
   dynamic ref,
   String userMessageContent,
@@ -1235,6 +1248,7 @@ Future<void> regenerateMessage(
     await _regenerateDirectMessage(ref, route: directRoute);
     return;
   }
+  _refuseRegeneratingDeviceDocuments(ref);
   if (!reviewerMode) await _requireServerHasChat(ref, regenerationMutationOwner);
   if (!ownsCurrentPreparationState()) return;
   activeConversation = ref.read(activeConversationProvider);

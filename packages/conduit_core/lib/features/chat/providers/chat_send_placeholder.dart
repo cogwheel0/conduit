@@ -614,6 +614,7 @@ Future<void> durableSend(
   if (selectedModel != null && hasReservedDirectIdentity(selectedModel)) {
     throw StateError('The selected direct connection is no longer available.');
   }
+  _refuseDeviceDocuments(attachments, sentStates);
 
   // No durable backend (reviewer mode, no active server, no model) OR a
   // temporary chat (never persisted): the inline send path.
@@ -1465,4 +1466,17 @@ void _refuseHermesFilesOutsideHermesChats(
     attachmentIds: attachments,
     states: states,
   );
+  // Every model compared is the Open WebUI server's.
+  if (comparison) _refuseDeviceDocuments(attachments, states);
 }
+
+/// Refuses a message to an Open WebUI server that names a document only
+/// this device has, before anything of it is stored or sent.
+void _refuseDeviceDocuments(
+  List<String>? attachments,
+  List<FileUploadState> states,
+) => refuseOtherModelFiles(
+  attachments,
+  taken: (id) => !isDeviceDocumentId(id),
+  states: states,
+);

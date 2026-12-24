@@ -766,15 +766,27 @@ void main() {
     await edited.close();
   });
 
-  // Whatever refuses it: here, that no model is selected.
-  testWidgets('an edit that is not sent keeps its editor open with its words',
-      (tester) async {
+  // Whatever refuses it: here, that no model is selected, or that the
+  // question's document is only on this device.
+  for (final (why, model, says) in [
+    ('', null, null),
+    (
+      ', and says why its file is refused',
+      const Model(id: 'server-model', name: 'Server model'),
+      "tides.txt can't go with an edit to this model. "
+          'Send a new message with the file attached.',
+    ),
+  ]) {
+    testWidgets('an edit that is not sent keeps its editor open with its words'
+        '$why', (tester) async {
     final container = ProviderContainer(
       overrides: [
         activeConversationProvider.overrideWith(_ActiveConversation.new),
-        selectedModelProvider.overrideWithValue(null),
+        selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
-        apiServiceProvider.overrideWithValue(null),
+        apiServiceProvider.overrideWithValue(model == null ? null : _Server()),
+        if (model != null) isAuthenticatedProvider2.overrideWithValue(true),
+        ...openWebUiStorageOpenOverrides(),
         socketServiceProvider.overrideWithValue(null),
       ],
     );
@@ -783,6 +795,16 @@ void main() {
       role: 'user',
       content: 'Original prompt',
       timestamp: DateTime.utc(2026, 9, 30),
+      attachmentIds: model == null ? null : const ['direct-local:tides'],
+      files: model == null
+          ? null
+          : const [
+              {
+                'type': 'file',
+                'url': 'direct-local:tides',
+                'name': 'tides.txt',
+              },
+            ],
     );
     container
         .read(activeConversationProvider.notifier)
@@ -795,7 +817,9 @@ void main() {
               updatedAt: DateTime.utc(2026, 9, 30),
               messages: [question],
             ),
-            ChatStorageKind.directLocal,
+            model == null
+                ? ChatStorageKind.directLocal
+                : ChatStorageKind.openWebUi,
           ),
         );
     await tester.pumpWidget(
@@ -811,7 +835,7 @@ void main() {
     );
     await tester.pump();
     await tester
-        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu))
+        .widget<ConduitContextMenu>(find.byType(ConduitContextMenu).first)
         .actions
         .first
         .onSelected();
@@ -825,9 +849,11 @@ void main() {
     check(container.read(chatMessagesProvider).map((m) => m.content))
         .deepEquals(['Original prompt']);
     check(find.text('Edited prompt').evaluate()).length.equals(1);
+    if (says != null) check(find.text(says).evaluate()).length.equals(1);
 
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
     await tester.pump(const Duration(seconds: 10));
-  });
+    });
+  }
 }

@@ -171,6 +171,12 @@ void hermesFileTests() {
       kHermesFilesOnlyForHermesModelsMessage,
     ),
     (
+      'one this device keeps for a Direct model, to a server\'s model',
+      false,
+      _file('tides.txt', 'direct-local:tides'),
+      l10n.fileRefusalAttachedForAnotherModel('tides.txt'),
+    ),
+    (
       'one on another server',
       true,
       _file('tides.txt', 'server-file'),
@@ -213,6 +219,38 @@ void hermesFileTests() {
       expect(chats!.where((chat) => chat.id.startsWith('local:')), isEmpty);
     });
   }
+
+  testWidgets('a comparison refused for its file says why in the folder', (
+    tester,
+  ) async {
+    final file = _file('tides.txt', 'direct-local:tides');
+    final container = await open(
+      tester,
+      file,
+      db: AppDatabase(NativeDatabase.memory()),
+      toHermes: false,
+    );
+    final composer = tester.widget<ModernChatInput>(
+      find.byType(ModernChatInput),
+    );
+    final files = container
+        .read(mediaUploadControllerProvider)
+        .captureSentAttachments();
+    await tester.runAsync(
+      () async => composer.onCompareSend!('When is high tide?', const [
+        Model(id: 'one', name: 'One'),
+        Model(id: 'two', name: 'Two'),
+      ], files, (_) {}),
+    );
+    await tester.pumpAndSettle();
+
+    expect(path(), '/folder/work');
+    expect(
+      find.text(l10n.fileRefusalAttachedForAnotherModel('tides.txt')),
+      findsOneWidget,
+    );
+    expect(container.read(attachedFilesProvider), [same(file)]);
+  });
 
   /// Sends a file whose reading waits for the result's [finish].
   Future<
