@@ -738,7 +738,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.byKey(const Key('librechat-sign-in-accounts')));
+    await tester.tap(find.byKey(const Key('sign-in-accounts')));
     await tester.pumpAndSettle();
 
     expect(find.text('saved accounts'), findsOneWidget);
@@ -835,7 +835,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      final accounts = find.byKey(const Key('librechat-sign-in-accounts'));
+      final accounts = find.byKey(const Key('sign-in-accounts'));
       check(tester.widget<AuthGroupedRow>(accounts).showChevron).isTrue();
       await tester.tap(accounts);
       await tester.pumpAndSettle();
