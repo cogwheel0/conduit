@@ -74,15 +74,16 @@ mixin _UserSettingsApi on _ApiServiceBase {
     );
     final data = response.data;
     // Only the server's own document: a proxy may give its error with a 200
-    // ([ApiErrorInterceptor]).
-    if (data is Map<String, dynamic> &&
-        response.statusCode == 200 &&
-        response.extra['apiError'] == null) {
+    // ([ApiErrorInterceptor]), or an empty 204.
+    final answered =
+        response.statusCode == 200 && response.extra['apiError'] == null;
+    if (answered && data is Map<String, dynamic>) {
       read?.call(data);
       return data;
     }
     // Open WebUI answers null for an account that has saved nothing yet.
-    if (data == null || (data is String && data.trim().isEmpty)) {
+    if (answered &&
+        (data == null || (data is String && data.trim().isEmpty))) {
       read?.call(const <String, dynamic>{});
       return <String, dynamic>{};
     }

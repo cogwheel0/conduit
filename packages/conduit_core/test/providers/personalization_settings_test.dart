@@ -31,15 +31,20 @@ const _serverConfig = ServerConfig(
   isActive: true,
 );
 
-final class _ProxyError implements HttpClientAdapter {
+final class _Proxy implements HttpClientAdapter {
+  _Proxy(this.status, this.body);
+
+  final int status;
+  final String body;
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async => ResponseBody.fromString(
-    '{"success":false,"error":"upstream unavailable"}',
-    200,
+    body,
+    status,
     headers: {
       Headers.contentTypeHeader: ['application/json'],
     },
@@ -202,20 +207,36 @@ void main() {
     }
   }
 
-  test("a proxy's error with a 200 is no answer to a read of the settings",
-      () async {
-    final api = ApiService(
-      serverConfig: _serverConfig,
-      workerManager: WorkerManager(),
-      authToken: 'account-a',
-    )..dio.httpClientAdapter = _ProxyError();
-    addTearDown(api.dispose);
-    var told = false;
-    api.onUserSettingsRead = (_) =>
-        (_) => told = true;
-    await check(api.getUserSettings()).throws<DioException>();
-    check(told).isFalse();
-  });
+  for (final (what, status, body, none) in [
+    (
+      "a proxy's error with a 200",
+      200,
+      '{"success":false,"error":"upstream unavailable"}',
+      false,
+    ),
+    ("a proxy's empty 204", 204, '', false),
+    ('null, from an account that saved nothing,', 200, 'null', true),
+  ]) {
+    test('$what is ${none ? 'an' : 'no'} answer to a read of the settings',
+        () async {
+      final api = ApiService(
+        serverConfig: _serverConfig,
+        workerManager: WorkerManager(),
+        authToken: 'account-a',
+      )..dio.httpClientAdapter = _Proxy(status, body);
+      addTearDown(api.dispose);
+      Map<String, dynamic>? told;
+      api.onUserSettingsRead = (_) =>
+          (settings) => told = settings;
+      if (none) {
+        check(await api.getUserSettings()).isEmpty();
+        check(told).isNotNull().isEmpty();
+      } else {
+        await check(api.getUserSettings()).throws<DioException>();
+        check(told).isNull();
+      }
+    });
+  }
 
   group('PersonalizationSettings with server Interface defaults', () {
     setUp(() {
