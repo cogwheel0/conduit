@@ -1589,6 +1589,15 @@
     "description": "Helper text explaining use-cases for custom headers."
   },
   "savedHeadersNotSent": "Nagłówki niewysyłane do tego serwera: {names}. Dodaj je ponownie, jeśli ich potrzebuje.",
+  "@savedHeadersNotSent": {
+    "description": "In the editor of a saved Hermes or Direct connection whose address was changed to another server: the names of its saved custom headers, which stay with the old server. They can be added again with Add Header.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "CF-Access-Client-Id, X-Gate"
+      }
+    }
+  },
   "allowSelfSignedCertificates": "Zezwól na niezweryfikowany certyfikat",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
