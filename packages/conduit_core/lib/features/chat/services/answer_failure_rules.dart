@@ -5,6 +5,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show TlsException;
 
 import 'package:dio/dio.dart';
 
@@ -337,6 +338,7 @@ AnswerErrorCode answerErrorCodeOfException(Object error) {
     DioExceptionType.receiveTimeout => AnswerErrorCode.timedOut,
     DioExceptionType.connectionError ||
     DioExceptionType.badCertificate => AnswerErrorCode.unreachable,
+    _ when error.error is TlsException => AnswerErrorCode.unreachable,
     _ => AnswerErrorCode.unknown,
   };
 }
