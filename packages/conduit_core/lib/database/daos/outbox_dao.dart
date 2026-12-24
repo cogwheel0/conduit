@@ -972,10 +972,13 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     });
   }
 
-  Future<ChatUpdateEdits> pendingChatEdits(String chatId) async =>
-      ChatUpdateEdits.union(
-        (await _updateOpsFor(chatId)).map((op) => op.payload),
-      );
+  Future<ChatUpdateEdits> pendingChatEdits(
+    String chatId, {
+    int? exceptSeq,
+  }) async => ChatUpdateEdits.union([
+    for (final op in await _updateOpsFor(chatId))
+      if (op.seq != exceptSeq) op.payload,
+  ]);
 
   Future<List<OutboxOp>> _updateOpsFor(String chatId) =>
       (select(outboxOps)..where(
