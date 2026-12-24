@@ -229,10 +229,6 @@
   "@signOut": {
     "description": "Button/title for signing out of the app."
   },
-  "endYourSession": "End your session",
-  "@endYourSession": {
-    "description": "Subtitle explaining the sign-out action."
-  },
   "signOutOptionsDescription": "Signing out clears app preferences and Direct and Hermes connections from this device. Saved conversations and data on your server aren't affected.",
   "@signOutOptionsDescription": {
     "description": "Explains the scope of the local data wipe shown before signing out."
@@ -13390,5 +13386,18 @@
   "tailscaleAlwaysNote": "Conduit connects to this server only through Tailscale. While Tailscale isn't connected, it doesn't connect at all.",
   "@tailscaleAlwaysNote": {
     "description": "Note under a server's Tailscale routing setting while Always is chosen: nothing goes to the server except through Tailscale."
+  },
+  "toolSignInNotSetUp": "This tool's sign-in isn't set up correctly on the server. Ask an administrator.",
+  "@toolSignInNotSetUp": {
+    "description": "Shown on the sign-in page of a tool (an MCP server of an Open WebUI server that wants a sign-in of the user's own) when the server can't start that sign-in."
+  },
+  "toolSignInMessageSentWithout": "{tool} needs you to sign in, so your message was sent without it.",
+  "@toolSignInMessageSentWithout": {
+    "description": "Status line in an answer: Open WebUI could not reach this tool because the user isn't signed in to it, and answered without it.",
+    "placeholders": {
+      "tool": {
+        "type": "String"
+      }
+    }
   }
 }

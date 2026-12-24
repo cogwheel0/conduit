@@ -372,13 +372,6 @@ class _OpenWebUiWebSignInPageState
 
   static Future<bool> _wipeStore() => WebViewCookieHelper.wipeSignInStore();
 
-  String _userAgent() => Platform.isIOS
-      ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
-            'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
-            'Mobile/15E148 Safari/604.1'
-      : 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 '
-            '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
-
   /// Whether auth now holds a session it did not hold when this page
   /// opened: this page's sign-in, done.
   String? _tokenAtStart;
@@ -423,7 +416,7 @@ class _OpenWebUiWebSignInPageState
             useShouldOverrideUrlLoading: true,
             javaScriptCanOpenWindowsAutomatically: false,
             supportMultipleWindows: false,
-            userAgent: _userAgent(),
+            userAgent: signInWebViewUserAgent(),
           ),
           onReceivedHttpAuthRequest: answerTailscaleProxyChallenge,
           // Each callback answers for this web view's own request only.
@@ -547,3 +540,12 @@ final class _ShownSignIn {
   final Uri approvalUrl;
   final String callbackPrefix;
 }
+
+/// What a sign-in page's web view calls itself: the phone's own browser, as
+/// sign-in sites turn an app's web view away.
+String signInWebViewUserAgent() => Platform.isIOS
+    ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
+          'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
+          'Mobile/15E148 Safari/604.1'
+    : 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 '
+          '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
