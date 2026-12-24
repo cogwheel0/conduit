@@ -173,6 +173,38 @@ void main() {
     }
   });
 
+  test('a list stored as null is cleared as a list too', () async {
+    await start(older: true);
+    final stored = {
+      ...answer('The old answer.'),
+      for (final MapEntry(:key) in old.entries) key: null,
+    };
+    await db.customStatement('UPDATE messages SET payload = ? WHERE id = ?', [
+      jsonEncode(stored),
+      'a1',
+    ]);
+    await db.messagesDao.upsertLocalEcho(row(answer('The new answer.')));
+    for (final MapEntry(:key, :value) in old.entries) {
+      check(because: key, (await here())[key] is List).equals(value is List);
+    }
+  });
+
+  test('the output of an answer stored again with the same words stays on the '
+      'server, and comes back with the next sync', () async {
+    await start(older: false);
+    await db.chatsDao.appendMessagesWithUpdateOp(
+      chatId: 'c1',
+      enqueueCompletion: false,
+      messages: [row(answer('The old answer.'))],
+    );
+    now += 100;
+    await push.pushUpdateChat('c1');
+    await syncAgain();
+    for (final message in [onServer(), await here()]) {
+      check(message['output'] as List).deepEquals(old['output']! as List);
+    }
+  });
+
   test('what an answer still has goes as it is, and what it never had is not '
       'named', () async {
     await start(older: false);
