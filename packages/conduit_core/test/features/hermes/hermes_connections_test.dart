@@ -352,7 +352,8 @@ void main() {
     );
 
     test(
-      'keeps the current connection when the target secrets are unreadable',
+      'keeps the current connection when the target secrets are unreadable, '
+      'or it is no longer wanted once they are read',
       () async {
         _seedConnections([
           _profile(_a, 'Alpha', 'https://alpha.example'),
@@ -367,11 +368,10 @@ void main() {
               legacyHermesRunKey('alpha-run'),
               onCancelled: () {},
             );
+        final controller = container.read(hermesConfigProvider.notifier);
+        await controller.setActiveConnection(_b, wanted: () => false);
         secrets.failReadPrefixes.add('hermes_api_key_v1:$_b');
-
-        await check(
-          container.read(hermesConfigProvider.notifier).setActiveConnection(_b),
-        ).throws<StateError>();
+        await check(controller.setActiveConnection(_b)).throws<StateError>();
 
         check(run.isCancelled).isFalse();
         check(container.read(hermesConfigProvider).connectionId).equals(_a);
