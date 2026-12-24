@@ -363,6 +363,7 @@ void main() {
     });
 
     group('whose outcome could not be read', () {
+      tearDown(ConnectivityService.debugResetTrafficSignals);
       final address = Uri.parse('https://chat.example');
       bool needsSignIn() =>
           container.read(toolsListProvider).requireValue.single.needsSignIn;
@@ -386,11 +387,14 @@ void main() {
         check(needsSignIn()).isTrue();
 
         server.listFails = false;
-        ConnectivityService.noteSuccessfulTraffic(
-          Uri.parse('https://other.example'),
-        );
-        await pumpEventQueue();
-        check(server.requests).isEmpty();
+        for (final other in [
+          'https://other.example',
+          'https://chat.example/other',
+        ]) {
+          ConnectivityService.noteSuccessfulTraffic(Uri.parse(other));
+          await pumpEventQueue();
+          check(server.requests).isEmpty();
+        }
 
         ConnectivityService.noteSuccessfulTraffic(address);
         await pumpEventQueue();

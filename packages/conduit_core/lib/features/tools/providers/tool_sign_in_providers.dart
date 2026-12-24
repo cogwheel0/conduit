@@ -176,12 +176,15 @@ class ToolSignIns extends Notifier<String?> {
   /// Reads the tools as soon as the server answers anything again. Once: a
   /// proxy's page counts as an answer too, and could go on for ever.
   void _readOnceAnswered(OpenWebUiCacheOwnershipSnapshot owner) {
-    final server = ConnectivityService.originKey(
-      Uri.tryParse(owner.api.baseUrl),
-    );
+    // With its path: another server can be at the same host.
+    String? address(Uri? uri) => uri == null
+        ? null
+        : '${ConnectivityService.originKey(uri)}'
+              '${uri.path.replaceFirst(RegExp(r'/+$'), '')}';
+    final server = address(Uri.tryParse(owner.api.baseUrl));
     unawaited(_unread?.cancel());
     _unread = ConnectivityService.successfulTraffic.listen((uri) {
-      if (ConnectivityService.originKey(uri) != server) return;
+      if (address(uri) != server) return;
       unawaited(_unread?.cancel());
       _unread = null;
       if (!openWebUiCacheOwnershipIsCurrent(ref, owner)) return;
