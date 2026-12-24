@@ -40,9 +40,9 @@ use crate::actions::SettingsChoice;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::views::forms::{
-    self, HeaderError, HeaderRow, PemError, PemFile, PemLabels, field, form_error, form_group,
-    form_note, form_row, header_rows, headers_edit, headers_from_rows, normalize_url, pem_picker,
-    pick_pem,
+    self, HeaderError, HeaderRow, PemError, PemFile, PemLabels, field_locked, form_error,
+    form_group, form_note, form_row, header_rows_locked, headers_edit, headers_from_rows,
+    normalize_url, pem_picker, pick_pem,
 };
 use crate::views::settings::controls::{self, Choice};
 use crate::views::words;
@@ -880,6 +880,8 @@ impl DirectView {
         cx.notify();
     }
 
+    /// What a click does, but for one while a Save is out: the form is then
+    /// filled with what was saved, over what changed meanwhile.
     fn listener(
         &self,
         cx: &Context<Self>,
@@ -889,7 +891,11 @@ impl DirectView {
         let f = Rc::new(f);
         Rc::new(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             let f = f.clone();
-            let _ = this.update(cx, |s, cx| f(s, window, cx));
+            let _ = this.update(cx, |s, cx| {
+                if !s.busy {
+                    f(s, window, cx)
+                }
+            });
         })
     }
 
@@ -933,13 +939,14 @@ impl DirectView {
                 .into_any_element(),
             );
             rows.push(
-                field(
+                field_locked(
                     l10n.desktop_connection_name(),
                     &self.name,
                     None,
                     (self.invalid == Some(Invalid::Name))
                         .then(|| self.error.clone().map(Into::into))
                         .flatten(),
+                    self.busy,
                     window,
                     cx,
                 )
@@ -954,13 +961,14 @@ impl DirectView {
             url_help
         };
         rows.push(
-            field(
+            field_locked(
                 l10n.desktop_server_address(),
                 &self.base_url,
                 Some(url_help),
                 (self.invalid == Some(Invalid::Url))
                     .then(|| self.error.clone().map(Into::into))
                     .flatten(),
+                self.busy,
                 window,
                 cx,
             )
@@ -969,8 +977,11 @@ impl DirectView {
         if let Some(picker) = crate::views::settings::tailscale::peer_picker_bar(
             &self.stores,
             {
-                let base_url = self.base_url.clone();
+                let (base_url, busy) = (self.base_url.clone(), self.busy);
                 Rc::new(move |url, window, cx| {
+                    if busy {
+                        return;
+                    }
                     base_url.update(cx, |i, cx| {
                         i.set_value(url, window, cx);
                         let handle = gpui_kit::Focusable::focus_handle(i, cx);
@@ -1014,13 +1025,14 @@ impl DirectView {
                 _ => None,
             };
             rows.push(
-                field(
+                field_locked(
                     l10n.desktop_api_key(),
                     &self.api_key,
                     help,
                     (self.invalid == Some(Invalid::Key))
                         .then(|| self.error.clone().map(Into::into))
                         .flatten(),
+                    self.busy,
                     window,
                     cx,
                 )
@@ -1077,11 +1089,12 @@ impl DirectView {
                     .into_any_element(),
                 );
                 rows.push(
-                    field(
+                    field_locked(
                         l10n.direct_api_version(),
                         &self.api_version,
                         Some(l10n.desktop_direct_api_version_help().into()),
                         None,
+                        self.busy,
                         window,
                         cx,
                     )
@@ -1173,12 +1186,13 @@ impl DirectView {
                             .px_0(),
                         )
                         .children(configured)
-                        .child(header_rows(
+                        .child(header_rows_locked(
                             &self.headers,
                             l10n.desktop_header_name().into(),
                             l10n.desktop_header_value().into(),
                             l10n.desktop_remove_header().into(),
                             remove,
+                            self.busy,
                             cx,
                         ))
                         .when_some(header_error, |d, e| {
@@ -1226,20 +1240,22 @@ impl DirectView {
         groups.push(
             form_group(
                 vec![
-                    field(
+                    field_locked(
                         l10n.direct_model_id_prefix(),
                         &self.model_prefix,
                         Some(l10n.desktop_direct_prefix_help().into()),
                         None,
+                        self.busy,
                         window,
                         cx,
                     )
                     .into_any_element(),
-                    field(
+                    field_locked(
                         l10n.direct_model_tags(),
                         &self.tags,
                         Some(l10n.desktop_direct_tags_help().into()),
                         None,
+                        self.busy,
                         window,
                         cx,
                     )
@@ -1374,11 +1390,12 @@ impl DirectView {
             ];
             if self.private_key.is_some() {
                 rows.push(
-                    field(
+                    field_locked(
                         l10n.desktop_private_key_password(),
                         &self.key_password,
                         None,
                         None,
+                        self.busy,
                         window,
                         cx,
                     )

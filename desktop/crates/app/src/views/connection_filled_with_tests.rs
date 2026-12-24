@@ -247,6 +247,60 @@ fn a_direct_form_is_for_what_it_saved_last(cx: &mut TestAppContext) {
     assert_eq!(ids, [&Value::Null, &json!("made"), &json!("made")]);
 }
 
+/// While a save or the step after it is out the form takes no typing: it is
+/// filled with what was saved then, and a correction would be lost.
+#[gpui_kit::test]
+fn a_direct_form_takes_no_typing_while_it_saves(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::DirectSave>(|edit| {
+        Ok(json!({"savedId": "made", "connections": [{
+            "id": "made", "name": edit["name"], "kind": "openai",
+            "baseUrl": edit["baseUrl"], "hasApiKey": true,
+        }]}))
+    });
+    daemon.on::<methods::DirectSetPreferred>(|_| Err(RpcError::new(ErrorCode::Timeout)));
+    let held = daemon.hold::<methods::DirectSetPreferred>();
+    let scratch = crate::temp_dir_kept_for_test();
+    let stores = cx.update(|cx| {
+        crate::views::test_globals(cx);
+        Stores::for_test(daemon.rpc(), &scratch, cx)
+    });
+    let (view, vcx) =
+        cx.add_window_view(move |window, cx| DirectView::new(stores, true, window, cx));
+    let types = |vcx: &mut VisualTestContext| {
+        let fields: [fn(&DirectView) -> _; 2] = [
+            |v: &DirectView| v.name.clone(),
+            |v: &DirectView| v.base_url.clone(),
+        ];
+        for field in fields {
+            view.update_in(vcx, |v, window, cx| {
+                field(v).update(cx, |i, cx| i.focus(window, cx))
+            });
+            vcx.run_until_parked();
+            vcx.simulate_input("7");
+        }
+        view.read_with(vcx, |v, cx| {
+            [&v.name, &v.base_url].map(|f| f.read(cx).value().to_string())
+        })
+    };
+    view.update_in(vcx, |v, window, cx| {
+        for (field, value) in [
+            (&v.name, "Kite"),
+            (&v.base_url, "https://models.example.com/v"),
+            (&v.api_key, "typed-key"),
+        ] {
+            field.update(cx, |i, cx| i.set_value(value, window, cx));
+        }
+        v.save(window, cx);
+    });
+    vcx.run_until_parked();
+    let saved = ["Kite", "https://models.example.com/v"];
+    assert_eq!(types(vcx), saved);
+    held.release();
+    vcx.run_until_parked();
+    assert_ne!(types(vcx), saved, "it takes typing again");
+}
+
 /// What was typed as a secret is saved by then: with the address changed
 /// after it, the form has none to send to the other server.
 #[gpui_kit::test]
