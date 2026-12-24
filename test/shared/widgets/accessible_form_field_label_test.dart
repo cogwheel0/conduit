@@ -39,8 +39,9 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
 
-  // Named by its label, the field is one stop of a screen reader, which says
-  // that it is required too.
+  // Named by its label, the field is one stop of a screen reader, and voice
+  // control finds it by the name on the screen. That it is required is in the
+  // words: TalkBack and VoiceOver are not told the flag.
   testWidgets(
     "a field's label is not a stop of its own beside the field",
     (tester) async {
@@ -55,6 +56,7 @@ void main() {
                   explicitChildNodes: true,
                   child: AccessibleFormField(
                     label: 'Code',
+                    semanticLabel: 'Enter the code from your app',
                     isRequired: true,
                     iosSettingsRow: true,
                     controller: TextEditingController(),
@@ -74,10 +76,10 @@ void main() {
       }
 
       visit(tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!);
-      expect(said.map((node) => node.label), ['Code']);
+      expect(said.map((node) => node.label), ['Code, Required field']);
       expect(
         said.single,
-        isSemantics(label: 'Code', isTextField: true, isRequired: true),
+        isSemantics(isTextField: true, hint: 'Enter the code from your app'),
       );
       semantics.dispose();
     },
