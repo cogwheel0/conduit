@@ -4,7 +4,8 @@ import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/jwt_claims.dart';
-import 'package:conduit_core/auth/openwebui_web_sign_in.dart';
+import 'package:conduit_core/auth/sign_in_failure.dart';
+import 'package:conduit_core/models/browser_sign_in_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -27,8 +28,10 @@ import '../support/sign_out_device.dart';
 void main() {
   late SignOutDevice device;
 
+  late _HeldPreferences preferences;
+
   setUp(() async {
-    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    PreferencesStore.debugOverride(preferences = _HeldPreferences());
     device = await SignOutDevice.open(inMemory: true);
   });
 
@@ -64,34 +67,159 @@ void main() {
     check(because: 'still waiting after $bound', done).isTrue();
   }
 
-  test('a sign-in says within 15 seconds that an earlier sign-out is '
-      'unfinished while a delete of it holds storage, and so does the next', () {
+  for (final (what, signIn)
+      in <(String, Future<Object?> Function(AuthStateManager))>[
+        (
+          'through the server\'s page',
+          (auth) => auth.beginOpenWebUiWebSignIn(),
+        ),
+        (
+          'with a password',
+          (auth) => auth.login('a@example.test', 'invented-a'),
+        ),
+        (
+          'in the browser',
+          (auth) => auth.loginWithBrowser(
+            config: const BrowserSignInConfig(
+              provider: 'oidc',
+              clientId: 'demo-client',
+            ),
+          ),
+        ),
+        (
+          'to another server, chosen',
+          (auth) => auth.selectUnauthenticatedServerConfig(serverC),
+        ),
+        ('with LDAP', (auth) => auth.ldapLogin('a@example.test', 'invented-a')),
+      ]) {
+    for (final read in [false, true]) {
+      test(
+        '$what: a sign-in says within 15 seconds that an earlier sign-out is '
+        'unfinished while ${read ? 'the accounts, read again after it,' : 'a '
+                  'delete of it'} holds storage, and so does the next',
+        () {
+          const account = ServerConfig(
+            id: 'a',
+            name: 'A',
+            url: 'https://a.example',
+          );
+          final server = FakeOpenWebUiSessions();
+          final took = <Duration>[];
+          finishesWithinBound(() async {
+            await device.storage.saveServerConfigs([account, serverB]);
+            await device.storage.setActiveServerId('a');
+            final process = await device.start(openWebUi: server);
+            await process.container
+                .read(incompleteLogoutFenceProvider.notifier)
+                .persist(true);
+            if (read) {
+              await process.container.read(activeServerProvider.future);
+              // Not in storage's cache, as five minutes after they were read.
+              device.beforeNextClear = () async => device.storage.clearCache();
+              device.afterClear = () =>
+                  device.secure.gate('openwebui_registry_v1');
+            } else {
+              device.secure.stalledDeleteKey = 'auth_token_v2';
+            }
+            for (var i = 0; i < 2; i++) {
+              final began = clock.now();
+              final said = await signIn(process.auth)
+                  .then<Object?>((_) => null, onError: (Object error) => error);
+              check(classifySignInFailure('$said'))
+                  .equals(SignInFailure.signOutUnfinished);
+              took.add(clock.now().difference(began));
+            }
+          });
+          check(took)
+              .every((it) => it.isLessOrEqual(const Duration(seconds: 15)));
+          check(server.webSignIns).isEmpty();
+        },
+      );
+    }
+  }
+
+  test('a token from a window says within 15 seconds that an earlier '
+      'sign-out is unfinished while a delete of it holds storage, and clears '
+      'nothing itself', () {
     const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
-    final server = FakeOpenWebUiSessions();
-    final took = <Duration>[];
+    late Duration took;
     finishesWithinBound(() async {
       await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      final process = await device.start();
+      await process.container.read(activeServerProvider.future);
+      await process.container
+          .read(incompleteLogoutFenceProvider.notifier)
+          .persist(true);
+      device.secure.stalledDeleteKey = 'auth_token_v2';
+      unawaited(device.storage.clearAuthDataIf(canClear: () => true));
+      await pumpEventQueue();
+      var asked = false;
+      device.beforeNextClear = () async => asked = true;
+      final began = clock.now();
+      final said = await process.auth
+          .loginWithApiKey(
+            tokenNew,
+            authType: 'sso',
+            expectedServerConfig: account,
+          )
+          .then<Object?>((it) => it, onError: (Object error) => error);
+      took = clock.now().difference(began);
+      check(classifySignInFailure('$said'))
+          .equals(SignInFailure.signOutUnfinished);
+      check(asked).isFalse();
+    });
+    check(took).isLessOrEqual(const Duration(seconds: 15));
+  });
+
+  test('a pasted token that waits for storage with no sign-out unfinished is '
+      'told as too slow, not as an earlier sign-in', () {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    finishesWithinBound(() async {
+      await device.storage.saveServerConfigs([account, serverB]);
+      await device.storage.setActiveServerId('a');
+      final process = await device.start();
+      await process.container.read(activeServerProvider.future);
+      device.secure.stalledDeleteKey = 'auth_token_v2';
+      unawaited(device.storage.clearAuthDataIf(canClear: () => true));
+      await pumpEventQueue();
+      final said = await process.auth
+          .loginWithApiKey(tokenNew)
+          .then<Object?>((it) => it, onError: (Object error) => error);
+      check(classifySignInFailure('$said')).equals(SignInFailure.timedOut);
+    });
+  });
+
+  test('a sign-in says within 15 seconds that an earlier sign-out is '
+      'unfinished while the mark for it cannot be taken away, and works once '
+      'that late write is done', () {
+    const account = ServerConfig(id: 'a', name: 'A', url: 'https://a.example');
+    final server = FakeOpenWebUiSessions()
+      ..users['a@example.test'] = (id: 'user-a', password: 'invented-a');
+    final took = <Duration>[];
+    finishesWithinBound(() async {
+      await device.storage.saveServerConfigs([account]);
       await device.storage.setActiveServerId('a');
       final process = await device.start(openWebUi: server);
       await process.container
           .read(incompleteLogoutFenceProvider.notifier)
           .persist(true);
-      device.secure.stalledDeleteKey = 'auth_token_v2';
+      final held = preferences.holdRemoval = Completer<void>();
+      Future<Object?> signIn() => process.auth
+          .login('a@example.test', 'invented-a')
+          .then<Object?>((it) => it, onError: (Object error) => error);
       for (var i = 0; i < 2; i++) {
         final began = clock.now();
-        await check(process.auth.beginOpenWebUiWebSignIn())
-            .throws<OpenWebUiWebSignInException>(
-              (e) => e
-                  .has((e) => e.failure, 'failure')
-                  .equals(OpenWebUiWebSignInFailure.signOutUnfinished),
-            );
+        check(classifySignInFailure('${await signIn()}'))
+            .equals(SignInFailure.signOutUnfinished);
         took.add(clock.now().difference(began));
       }
+      held.complete();
+      await pumpEventQueue();
+      check(device.markerSet).isFalse();
+      check(await signIn()).equals(true);
     });
-    check(took).every(
-      (it) => it.isLessOrEqual(const Duration(seconds: 15)),
-    );
-    check(server.webSignIns).isEmpty();
+    check(took).every((it) => it.isLessOrEqual(const Duration(seconds: 15)));
   });
 
   test('a sign-in goes on in bounded time while the web view\'s clean-up for '
@@ -117,34 +245,30 @@ void main() {
     check(device.markerSet).isTrue();
   });
 
-  final ways =
-      <String, Future<void> Function(SignOutProcess process)>{
-        'a sign-out': (process) => process.auth.logout(),
-        'the account\'s removal': (process) =>
-            process.auth.signOutAccount('a', thenActivate: 'b'),
-        // As the sign-out flow runs it: every account's renewals held until
-        // the wipe is done.
-        'the wipe of the app\'s data': (process) async {
-          final wiped = Completer<void>();
-          await process.auth.browserSignInSessionsForRevocation(
-            holdRenewalsUntil: wiped.future,
-          );
-          await process.auth
-              .logoutAndClearAppData(
-                keepServerDetails: false,
-                beforeClear: () async {},
-              )
-              .whenComplete(wiped.complete);
-        },
-      };
+  final ways = <String, Future<void> Function(SignOutProcess process)>{
+    'a sign-out': (process) => process.auth.logout(),
+    'the account\'s removal': (process) =>
+        process.auth.signOutAccount('a', thenActivate: 'b'),
+    // As the sign-out flow runs it: every account's renewals held until
+    // the wipe is done.
+    'the wipe of the app\'s data': (process) async {
+      final wiped = Completer<void>();
+      await process.auth.browserSignInSessionsForRevocation(
+        holdRenewalsUntil: wiped.future,
+      );
+      await process.auth
+          .logoutAndClearAppData(
+            keepServerDetails: false,
+            beforeClear: () async {},
+          )
+          .whenComplete(wiped.complete);
+    },
+  };
 
   for (final MapEntry(key: way, value: signOut) in ways.entries) {
     for (final (kind, token) in [
       ('signed in with a password before sessions', tokenA),
-      (
-        'with a session',
-        sessionToken(user: 'user-a', session: 'session-a'),
-      ),
+      ('with a session', sessionToken(user: 'user-a', session: 'session-a')),
     ]) {
       test('$way of an account $kind ends on the device while the server '
           'never answers', () async {
@@ -652,3 +776,14 @@ enum _Answer {
 /// throws (as storage does when it cannot restore the server details it was
 /// asked to keep), with the server details kept or not.
 enum _Clear { clears, throws, throwsKeepingServers }
+
+/// Preferences whose disk can hold the removal of the sign-out's mark.
+final class _HeldPreferences extends InMemoryKeyValueStore {
+  Completer<void>? holdRemoval;
+
+  @override
+  Future<bool> remove(String key) async {
+    if (key == PreferenceKeys.incompleteLogoutFence) await holdRemoval?.future;
+    return super.remove(key);
+  }
+}

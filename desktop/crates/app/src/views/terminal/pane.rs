@@ -323,6 +323,7 @@ impl TerminalPane {
         let call = rpc.call::<methods::TerminalAttach>(&TerminalAttach {
             server_id: self.server_id.clone(),
             scope_id: String::new(),
+            model_id: None,
         });
         self._tasks = vec![cx.spawn(async move |this, cx| {
             let result = call.await;

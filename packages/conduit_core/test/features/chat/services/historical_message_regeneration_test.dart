@@ -289,6 +289,7 @@ class _RecordingCompletionApi extends ApiService {
     required List<Map<String, dynamic>> messages,
     required String model,
     String? conversationId,
+    String? folderId,
     String? terminalId,
     List<String>? toolIds,
     List<String>? filterIds,

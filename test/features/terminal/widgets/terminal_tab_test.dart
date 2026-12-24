@@ -333,7 +333,7 @@ void main() {
         _buildHarnessWithActivity(
           fakeService,
           isActive,
-          channelConnector: (_, {required kind}) {
+          channelConnector: (_, {required kind, required service}) {
             expect(kind, TerminalServerKind.direct);
             return channels[channelConnectCount++].channel;
           },
@@ -538,7 +538,7 @@ void main() {
       await tester.pumpWidget(
         _buildHarness(
           fakeService,
-          channelConnector: (uri, {required kind}) {
+          channelConnector: (uri, {required kind, required service}) {
             opened.add(uri);
             return (opened.length == 1 ? fileEvents : portEvents).channel;
           },
@@ -637,7 +637,7 @@ void main() {
         _buildHarness(
           fakeService,
           liveFeatures: relays,
-          channelConnector: (uri, {required kind}) {
+          channelConnector: (uri, {required kind, required service}) {
             opened.add(uri);
             return sockets[opened.length - 1].channel;
           },
@@ -699,7 +699,8 @@ void main() {
             }),
             terminalAutoConnectProvider.overrideWithValue(false),
             terminalChannelConnectorProvider.overrideWithValue(
-              (uri, {required kind}) => sockets[opened++].channel,
+              (uri, {required kind, required service}) =>
+                  sockets[opened++].channel,
             ),
             systemTerminalLiveFeaturesProvider.overrideWithValue(true),
           ],
@@ -988,7 +989,7 @@ void main() {
           terminalServiceProvider.overrideWithValue(service),
           terminalAutoConnectProvider.overrideWithValue(false),
           terminalChannelConnectorProvider.overrideWithValue(
-            (_, {required kind}) => channel.channel,
+            (_, {required kind, required service}) => channel.channel,
           ),
           selectedModelProvider.overrideWith(() => _Picked(_novaA)),
         ],
