@@ -106,21 +106,16 @@ impl Shown {
             }
     }
 
-    /// What the window has once `next` was `attached`, or not, and its
-    /// first page, `target`, loaded again or not. A rule that could not be
-    /// attached leaves the window as it was. A first page that shows none
-    /// loaded again is pending. One that shows a page still shows it until
+    /// What the window has once `next` was attached, and its first page,
+    /// `target`, loaded again or not. A first page that shows none loaded
+    /// again is pending. One that shows a page still shows it until
     /// the new one commits, and keeps it if that fails.
     pub fn after(
         &self,
         next: Option<TailscaleWebViewProxyDto>,
-        attached: bool,
         reloaded: bool,
         target: &str,
     ) -> Self {
-        if !attached {
-            return self.clone();
-        }
         let page = match self.page {
             Page::Shown => Page::Shown,
             _ if reloaded => Page::Pending,
@@ -284,7 +279,7 @@ mod tests {
         let refused =
             Shown::opened(None, true, T)
                 .seen(true)
-                .after(Some(refusing.clone()), true, false, T);
+                .after(Some(refusing.clone()), false, T);
         assert_eq!(refused.page, Page::Shown);
         assert!(!refused.takes(Some(&refusing)));
         assert!(refused.takes(Some(&working)));
@@ -298,7 +293,7 @@ mod tests {
     fn a_page_that_commits_after_a_refusing_rule_is_not_loaded_again() {
         let refusing = proxy(1, "");
         let working = proxy(54321, "u");
-        let refused = Shown::opened(None, true, T).after(Some(refusing), true, false, T);
+        let refused = Shown::opened(None, true, T).after(Some(refusing), false, T);
         assert_eq!(refused.page, Page::Pending);
         let typed = refused.seen(true);
         assert!(typed.takes(Some(&working)));
@@ -314,7 +309,7 @@ mod tests {
         let refusing = proxy(1, "");
         let working = proxy(54321, "u");
         let refused = Shown::opened(None, true, T)
-            .after(Some(refusing.clone()), true, false, T)
+            .after(Some(refusing.clone()), false, T)
             .seen(false);
         assert_eq!(refused.page, Page::Pending);
         let no_read = || -> Option<String> { panic!("no URL is read before a page commits") };
@@ -433,13 +428,11 @@ mod tests {
         assert!(failed.loads_again(None, true, T));
         assert!(!failed.loads_again(Some(&refusing), true, T));
 
-        // Not attached again: still kept off.
-        assert!(failed.after(Some(working.clone()), false, false, T) == failed);
         // A refusing rule attached: nothing loads, the page stays kept off.
-        let refused = failed.after(Some(refusing.clone()), true, false, T);
+        let refused = failed.after(Some(refusing.clone()), false, T);
         assert_eq!(refused.page, Page::KeptOff);
         // A working proxy attached and the page asked for: taken no more.
-        let loading = failed.after(Some(working.clone()), true, true, T);
+        let loading = failed.after(Some(working.clone()), true, T);
         assert_eq!(loading.page, Page::Pending);
         assert!(!loading.takes(Some(&working)));
     }
@@ -473,7 +466,7 @@ mod tests {
         assert!(shown.at_start(no_read, T));
         assert!(shown.takes(Some(&working)));
         assert!(shown.loads_again(Some(&working), shown.at_start(no_read, T), T));
-        let after = shown.after(Some(working.clone()), true, true, T);
+        let after = shown.after(Some(working.clone()), true, T);
         assert_eq!(after.page, Page::Pending);
     }
 
@@ -498,7 +491,7 @@ mod tests {
         let mut elsewhere = proxy(54321, "u");
         elsewhere.match_domains = vec!["notes.internal.lan".into()];
         let shown = Shown::opened(Some(working.clone()), true, T).seen(true);
-        let moved = shown.after(Some(elsewhere), true, false, T);
+        let moved = shown.after(Some(elsewhere), false, T);
         assert!(moved.covered);
         assert!(moved.takes(Some(&working)));
         assert!(!moved.loads_again(Some(&working), true, T));
@@ -512,7 +505,7 @@ mod tests {
         let working = proxy(54321, "u");
         let shown = Shown::opened(None, true, T).seen(true);
         assert!(shown.loads_again(Some(&working), true, T));
-        let reloading = shown.after(Some(working), true, true, T);
+        let reloading = shown.after(Some(working), true, T);
         assert_eq!(reloading.page, Page::Shown);
         let failed = reloading.seen(false);
         assert!(!failed.loads_again(Some(&proxy(54322, "u2")), true, T));

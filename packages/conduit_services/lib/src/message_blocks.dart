@@ -32,6 +32,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
         isSettingsUnreadError,
+        isSavedServersUnreadError,
         isTailscaleNotConnectedError,
         isTailscaleNoRouteError,
         isTailscaleNotInBuildError;
@@ -869,12 +870,13 @@ List<ChangedFileDto> changedFileDtos(List<HermesDiffFile> files) =>
     ];
 
 /// The windows' type for a reply refused because its server is set to
-/// Always use Tailscale (#1860), told by the core's English text; null for
-/// any other error.
+/// Always use Tailscale (#1860), or the saved servers were unread, told by the
+/// core's English text; null for any other error.
 String? tailscaleAlwaysErrorType(String? text) {
   if (isTailscaleNotConnectedError(text)) return 'tailscaleAlwaysNotConnected';
   if (isTailscaleNotInBuildError(text)) return 'tailscaleAlwaysNotInBuild';
   if (isTailscaleNoRouteError(text)) return 'tailscaleAlwaysNoRoute';
+  if (isSavedServersUnreadError(text)) return 'savedServersUnread';
   return null;
 }
 

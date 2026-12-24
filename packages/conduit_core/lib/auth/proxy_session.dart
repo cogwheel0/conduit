@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart' show InterceptorsWrapper;
 
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
+    show withFreshProxyCookies;
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/openwebui_registry.dart'
     show isCapturedSessionHeader;
@@ -107,6 +109,8 @@ final class ProxySessionRejected extends ProxySessionPrevalidation {
 ///    or a server switch;
 ///  * the server is confirmed to be Open WebUI before any credential is
 ///    treated as meaningful;
+///  * the cookies in the returned [ServerConfig] are the ones that were
+///    checked, and all of them;
 ///  * the token is validated by an actual authenticated call before the
 ///    caller is allowed to commit it.
 Future<ProxySessionPrevalidation> prevalidateProxySession({
@@ -133,15 +137,18 @@ Future<ProxySessionPrevalidation> prevalidateProxySession({
     authToken: capture.token,
   );
 
-  // The check answers null for a server out of reach too: seen here, as the
-  // request itself fails, never asked again. First in line: the client's own
-  // error interceptor ends the chain.
+  // The check answers null for a server out of reach too, a proxy saying so
+  // included: seen here, as the request itself fails, never asked again.
+  // First in line: the client's own error interceptor ends the chain.
   Object? unanswered;
   api.dio.interceptors.insert(
     0,
     InterceptorsWrapper(
       onError: (error, handler) {
-        if (error.response == null) unanswered ??= error;
+        final response = error.response;
+        if (response == null || isGatewayErrorStatus(response.statusCode)) {
+          unanswered ??= error;
+        }
         handler.next(error);
       },
     ),
@@ -170,6 +177,24 @@ Future<ProxySessionPrevalidation> prevalidateProxySession({
     }
     if (backendConfig == null) {
       return const ProxySessionRejected(ProxySessionFailure.notOpenWebUi);
+    }
+
+    // A server with sessions for apps refuses an app that sends a browser's,
+    // so none of those is kept. What stays is checked in its turn: it alone
+    // has to get through. Told from the cookies as captured: in a header, one
+    // whose value holds a `;` reads as several.
+    final checked = capture.cookies.isEmpty
+        ? cookiesFromHeaders(serverConfig.customHeaders)
+        : capture.cookies;
+    final kept = withFreshProxyCookies(serverConfig, checked);
+    if (backendConfig.hasAppSessions &&
+        cookiesFromHeaders(kept.customHeaders).length != checked.length) {
+      return await prevalidateProxySession(
+        serverConfig: kept,
+        capture: ProxyAuthCapture(cookies: const {}, token: capture.token),
+        workerManager: workerManager,
+        createApi: createApi,
+      );
     }
 
     if (!capture.isFullyAuthenticated) {

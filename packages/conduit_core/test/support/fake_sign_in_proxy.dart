@@ -4,6 +4,7 @@
 /// there, so its redirect is the answer.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -36,6 +37,11 @@ final class FakeSignInProxy implements HttpClientAdapter {
   /// Lets every request through: no proxy in front of the server at all.
   var open = false;
 
+  /// While set, a request it turns away waits for it; [asked] completes when
+  /// one does.
+  Completer<void>? hold;
+  var asked = Completer<void>();
+
   /// Each request that arrived, let through or not: its host and `Cookie`.
   final sent = <({String host, String? cookie})>[];
 
@@ -57,6 +63,10 @@ final class FakeSignInProxy implements HttpClientAdapter {
       return server.fetch(options, requestStream, cancelFuture);
     }
     turnedAway.add('${options.method} ${options.uri.path}');
+    if (hold case final held?) {
+      if (!asked.isCompleted) asked.complete();
+      await held.future;
+    }
     if (answers case final answer?) {
       return ResponseBody.fromString(
         answer.page ? '<html><body>Back soon</body></html>' : '',

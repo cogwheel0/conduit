@@ -2049,6 +2049,12 @@ abstract final class ConduitMethodSpecs {
     params: ChannelRef.fromJson,
     result: ChannelDetails.fromJson,
   );
+  static const channelsResolveLink =
+      ConduitMethodSpec<ChannelLinkRef, ChannelLinkTarget>(
+        ConduitMethods.channelsResolveLink,
+        params: ChannelLinkRef.fromJson,
+        result: ChannelLinkTarget.fromJson,
+      );
   static const channelsFocus = ConduitMethodSpec<ChannelFocus, OkResult>(
     ConduitMethods.channelsFocus,
     params: ChannelFocus.fromJson,
@@ -3411,6 +3417,7 @@ abstract final class ConduitMethodSpecs {
         channelsMarkRead,
         channelsMembers,
         channelsOpen,
+        channelsResolveLink,
         channelsFocus,
         channelsSetMuted,
         channelsMentions,

@@ -348,7 +348,7 @@ class ActiveChatsSync extends _$ActiveChatsSync {
   /// value have it: only then does the list say whether it is the new one.
   /// Waited for, not brought on: reading them now would build the socket and
   /// more ahead of their turn, in the middle of a sign-in too.
-  void _refreshSoon() => _refreshWaits ??= ref.container.pump().then((_) {
+  void _refreshSoon() => _refreshWaits ??= afterRefresh(ref.container, () {
     _refreshWaits = null;
     if (ref.mounted) _refreshListed();
   });

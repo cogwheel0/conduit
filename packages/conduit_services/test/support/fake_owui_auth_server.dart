@@ -135,6 +135,12 @@ final class FakeOwuiAuthServer {
   /// (`name=value`) is sent to the proxy's sign-in page, health checks too.
   final String? proxyCookie;
 
+  /// Lets every request through all the same.
+  bool proxyOpen = false;
+
+  /// Another cookie it lets through.
+  String? proxyAlsoTakes;
+
   /// Takes [other]'s sessions as its own, from now on: the same server
   /// reached another way (here, through a sign-in proxy).
   void shareSessionsOf(FakeOwuiAuthServer other) => _sessions = other._sessions;
@@ -216,6 +222,15 @@ final class FakeOwuiAuthServer {
   /// the legacy request shape, saving the pending turn first.
   String version = '0.13.1';
 
+  /// While set, a proxy in front answers every request with this status: it
+  /// could not reach the server.
+  int? gatewayStatus;
+
+  /// Whether it takes sign-ins from apps through its own page (0.14.2 and
+  /// later), and the `Cookie` of each request for one it accepted.
+  bool webSignIn = false;
+  final webSignInsAccepted = <String?>[];
+
   /// The folders `GET /api/v1/folders/` lists.
   List<Map<String, dynamic>> folders = const <Map<String, dynamic>>[];
 
@@ -279,6 +294,14 @@ final class FakeOwuiAuthServer {
         );
       return response.close();
     }
+    if (gatewayStatus case final status?) {
+      await request.drain<void>();
+      response
+        ..statusCode = status
+        ..headers.contentType = ContentType.html
+        ..write('<html><body>Bad gateway</body></html>');
+      return response.close();
+    }
     final accepted = proxyAccepts;
     final renewed =
         accepted != null &&
@@ -305,8 +328,9 @@ final class FakeOwuiAuthServer {
     }
     final proxy = proxyCookie;
     if (proxy != null &&
-        !(request.headers.value(HttpHeaders.cookieHeader) ?? '').contains(
-          proxy,
+        !proxyOpen &&
+        ![proxy, ?proxyAlsoTakes].any(
+          (request.headers.value(HttpHeaders.cookieHeader) ?? '').contains,
         )) {
       await request.drain<void>();
       if (path == '/oauth2/start') {
@@ -357,6 +381,17 @@ final class FakeOwuiAuthServer {
           'audio': {
             'tts': {'engine': ttsEngine},
           },
+      });
+    }
+    if (path == '/api/v1/auths/sessions/requests') {
+      await request.drain<void>();
+      if (!webSignIn) {
+        return json(<String, dynamic>{'detail': 'Not Found'}, 404);
+      }
+      webSignInsAccepted.add(request.headers.value('cookie'));
+      final n = '${webSignInsAccepted.length}'.padLeft(12, '0');
+      return json(<String, dynamic>{
+        'session_id': '00000000-0000-4000-8000-$n',
       });
     }
     if (path == '/api/v1/auths/signin' && request.method == 'POST') {
