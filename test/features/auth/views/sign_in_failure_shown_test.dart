@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit/platform/webview_cookie_helper.dart';
+import 'package:conduit/shared/widgets/connection_components.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -285,14 +286,20 @@ void main() {
       }
       await tester.pumpAndSettle();
       final before = fields();
-      expect(find.textContaining(shown), findsNothing);
+      // Android's token form names API keys in its hint as well.
+      final message = ios
+          ? find.textContaining(shown)
+          : find.descendant(
+              of: find.byType(ConnectionAttemptBanner),
+              matching: find.textContaining(shown),
+            );
+      expect(message, findsNothing);
 
       held.complete();
       await tester.pumpAndSettle();
 
       expect(find.byKey(ValueKey(form)), findsOneWidget);
-      // Android's token form names API keys in its hint as well.
-      expect(find.textContaining(shown), ios ? findsOneWidget : findsWidgets);
+      expect(message, findsOneWidget);
       if (form == 'api_key_form') {
         // The keyboard stays, and the token is hidden.
         expect(fields(), [('', true)]);

@@ -71,6 +71,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'apiKeyLogin': ApiKeyLogin.fromJson,
       'externalAuthCompletion': ExternalAuthCompletion.fromJson,
       'webSignInStart': WebSignInStart.fromJson,
+  'webSignInStartThroughProxy': WebSignInStart.fromJson,
       'webSignInStarted': WebSignInStarted.fromJson,
       'webSignInCallback': WebSignInCallback.fromJson,
       'webSignInCancel': WebSignInCancel.fromJson,

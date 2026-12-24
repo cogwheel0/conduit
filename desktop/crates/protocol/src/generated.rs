@@ -2330,7 +2330,9 @@ pub struct ApiKeyLogin {
 /// key. It captures what the session left behind and hands it over here;
 /// the daemon validates it against the server before committing, so a
 /// window that was closed early cannot leave a half-authenticated state.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// Its cookies and token are secret: no description of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalAuthCompletion {
     /// Origin the cookies belong to, so they cannot be attached to a
@@ -2353,16 +2355,51 @@ pub struct ExternalAuthCompletion {
     pub account: Option<String>,
 }
 
+impl std::fmt::Debug for ExternalAuthCompletion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ExternalAuthCompletion(<redacted>)")
+    }
+}
+
 /// Params for `auth.beginWebSignIn`: which account signs in, the one in
 /// use when absent, and the identity provider to sign in with at once,
 /// when the server offers several and the user chose one.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+///
+/// Refused with `auth.signInFailed`, reason `proxySignInRequired`, when a
+/// sign-in proxy in front of the server turns the request away: the window
+/// opens the server's address, where the proxy shows its page, and asks
+/// again with what that left. The refusal names itself (`refusal`) and that
+/// address (`address`) in its args. It goes on once: turned away again, the
+/// sign-in has a new one, and a sign-out, another account or a newer
+/// sign-in ends it, answered `expired`. A refusal leaves nothing on the
+/// server; an accepted request does, for ten minutes.
+///
+/// Its cookies are secret: no description of it prints them.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSignInStart {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    /// The cookies the window would itself send to the account's address,
+    /// by name. They take the place of the proxy session the account kept,
+    /// for this sign-in, and are kept only once it is signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_cookies: Option<BTreeMap<String, String>>,
+    /// The origin `proxyCookies` belong to, required with them: refused
+    /// when it is not the address of `proxyRefusal`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_origin: Option<String>,
+    /// The refusal the window opened with, required with `proxyCookies`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy_refusal: Option<String>,
+}
+
+impl std::fmt::Debug for WebSignInStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WebSignInStart(<redacted>)")
+    }
 }
 
 /// Reply to `auth.beginWebSignIn`: the server's page to show in the sign-in
@@ -33709,7 +33746,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x0de53fb8c378, // dto WebSearchSettingsPatch
     0x844d51801f4c, // dto WebSignInCallback
     0xb48e0f164720, // dto WebSignInCancel
-    0x2d1bbd459adb, // dto WebSignInStart
+    0x228c52d7c4f7, // dto WebSignInStart
     0xbb9ca6bb5269, // dto WebSignInStarted
     0x3b2ad48717fa, // dto WebhookCreate
     0x4687b3197704, // dto WebhookDto

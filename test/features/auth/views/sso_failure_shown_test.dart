@@ -1,10 +1,12 @@
 import 'package:checks/checks.dart';
+import 'package:conduit/features/auth/views/proxy_auth_page.dart';
 import 'package:conduit/features/auth/views/sso_auth_page.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart' hide Fake;
@@ -12,8 +14,8 @@ import 'package:mocktail/mocktail.dart' hide Fake;
 import 'support/web_sign_in_rig.dart';
 
 /// What the SSO page (before Open WebUI 0.14.2) says once its window has a
-/// token and the sign-in with it fails, or its page can't be loaded: a
-/// sentence, never the error's own text.
+/// token and the sign-in with it fails, and what it and the proxy's page say
+/// when a page can't be loaded: a sentence, never the error's own text.
 void main() {
   const server = ServerConfig(
     id: 'server-1',
@@ -23,14 +25,15 @@ void main() {
   );
 
   Future<(WebSignInRig, InAppWebViewController)> open(
-    WidgetTester tester, [
+    WidgetTester tester, {
+    Widget page = const SsoAuthPage(serverConfig: server),
     Object? failure,
-  ]) async {
+  }) async {
     final rig = WebSignInRig(server);
     InAppWebViewPlatform.instance = rig.webViews;
     await tester.pumpWidget(
       rig.app(
-        const SsoAuthPage(serverConfig: server),
+        page,
         actions: _FailingActions(failure ?? 'unused'),
       ),
     );
@@ -44,7 +47,7 @@ void main() {
   }
 
   AppLocalizations l10n(WidgetTester tester) =>
-      AppLocalizations.of(tester.element(find.byType(SsoAuthPage)))!;
+      AppLocalizations.of(tester.element(find.byType(Text).first))!;
 
   for (final (failure, shown)
       in <(Object, String Function(AppLocalizations l10n))>[
@@ -61,7 +64,7 @@ void main() {
     testWidgets('a sign-in that fails with "$failure" says so in words', (
       tester,
     ) async {
-      final (rig, window) = await open(tester, failure);
+      final (rig, window) = await open(tester, failure: failure);
       rig.lastWebView!.onLoadStop!(window, WebUri('${server.url}/auth'));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -127,21 +130,46 @@ void main() {
     });
   }
 
-  testWidgets('a page that cannot be loaded says to check the connection', (
-    tester,
-  ) async {
-    final (rig, window) = await open(tester);
-    rig.lastWebView!.onReceivedError!(
-      window,
-      WebResourceRequest(url: WebUri(server.url), isForMainFrame: true),
-      WebResourceError(
-        type: WebResourceErrorType.HOST_LOOKUP,
-        description: 'net::ERR_NAME_NOT_RESOLVED',
-      ),
-    );
-    await tester.pump();
-    expect(find.text(l10n(tester).pleaseCheckConnection), findsOneWidget);
-  });
+  for (final page in const <Widget>[
+    SsoAuthPage(serverConfig: server),
+    ProxyAuthPage(config: ProxyAuthConfig(serverConfig: server)),
+  ]) {
+    testWidgets('${page.runtimeType}: a page that cannot be loaded says to '
+        'check the connection', (tester) async {
+      final (rig, window) = await open(tester, page: page);
+      rig.lastWebView!.onReceivedError!(
+        window,
+        WebResourceRequest(url: WebUri(server.url), isForMainFrame: true),
+        WebResourceError(
+          type: WebResourceErrorType.HOST_LOOKUP,
+          description: 'net::ERR_NAME_NOT_RESOLVED',
+        ),
+      );
+      await tester.pump();
+      expect(find.text(l10n(tester).pleaseCheckConnection), findsOneWidget);
+    });
+
+    testWidgets('${page.runtimeType}: the server\'s own reason is shown on one '
+        'line of bounded length', (tester) async {
+      final (rig, window) = await open(tester, page: page);
+      final url = WebUri(
+        Uri.parse('${server.url}/auth')
+            .replace(queryParameters: {'error': 'Not allowed.\n${'x' * 5000}'})
+            .toString(),
+      );
+      (window.platform as _Window).url = url;
+      rig.lastWebView!.onLoadStart!(window, url);
+      rig.lastWebView!.onPageCommitVisible?.call(window, url);
+      rig.lastWebView!.onLoadStop!(window, url);
+      await tester.pump();
+      await tester.pump();
+      final shown = tester
+          .widget<Text>(find.textContaining('Not allowed. x'))
+          .data!;
+      expect(shown.length, lessThanOrEqualTo(200));
+      expect(shown, endsWith('…'));
+    });
+  }
 }
 
 class _FailingActions extends Fake implements AuthActions {
@@ -173,7 +201,12 @@ final class _Window extends PlatformInAppWebViewController {
       );
 
   @override
-  Future<WebUri?> getUrl() async => WebUri('https://open-webui.example/auth');
+  Future<bool> isLoading() async => false;
+
+  WebUri url = WebUri('https://open-webui.example/auth');
+
+  @override
+  Future<WebUri?> getUrl() async => url;
 
   @override
   Future<void> loadUrl({

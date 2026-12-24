@@ -810,7 +810,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto WebSearchSettingsPatch': 0x0de53fb8c378,
   'dto WebSignInCallback': 0x844d51801f4c,
   'dto WebSignInCancel': 0xb48e0f164720,
-  'dto WebSignInStart': 0x2d1bbd459adb,
+  'dto WebSignInStart': 0x228c52d7c4f7,
   'dto WebSignInStarted': 0xbb9ca6bb5269,
   'dto WebhookCreate': 0x3b2ad48717fa,
   'dto WebhookDto': 0x4687b3197704,

@@ -389,7 +389,7 @@ impl SignInView {
         // For the account this form is for: refused once another is in use.
         let begin = rpc.call::<methods::AuthBeginWebSignIn>(&WebSignInStart {
             account: scope.0.clone(),
-            provider: None,
+            ..Default::default()
         });
         cx.spawn_in(
             window,
