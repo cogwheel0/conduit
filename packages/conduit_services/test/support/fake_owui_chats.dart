@@ -722,8 +722,9 @@ final class FakeOwuiChats {
         if (!newChatAsked.isCompleted) newChatAsked.complete();
         await held.future;
       }
+      final asked = await body();
       final chat = Map<String, dynamic>.of(
-        (await body())['chat'] as Map<String, dynamic>? ?? const {},
+        asked['chat'] as Map<String, dynamic>? ?? const {},
       );
       final id = 'chat-${++_made}';
       chat['id'] = id;
@@ -752,7 +753,7 @@ final class FakeOwuiChats {
         'archived': false,
         'pinned': false,
         'meta': <String, dynamic>{},
-        'folder_id': null,
+        'folder_id': asked['folder_id'],
         'current_message_id': history is Map ? history['currentId'] : null,
         'tasks': null,
         'summary': null,

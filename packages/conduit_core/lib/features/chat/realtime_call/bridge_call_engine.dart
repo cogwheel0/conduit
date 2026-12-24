@@ -116,6 +116,11 @@ final class BridgeCallEngine implements RealtimeCallEngine {
   Future<void> _writes = Future.value();
   final _heldExchanges = <RealtimeVoiceExchange>[];
 
+  final _audioEnded = Completer<void>();
+
+  @override
+  Future<void> get audioEnded => _audioEnded.future;
+
   @override
   RealtimeCallState get state => _state;
 
@@ -1026,6 +1031,7 @@ final class BridgeCallEngine implements RealtimeCallEngine {
     try {
       await _transport.close();
       await _audio.stop();
+      _audioEnded.complete();
     } catch (error, stackTrace) {
       DebugLogger.error(
         'close-failed',

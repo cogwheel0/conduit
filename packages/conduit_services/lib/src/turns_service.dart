@@ -478,7 +478,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _PendingTurn pending, {
     bool Function(_Turn turn)? where,
   }) async {
-    pending.dropped = true;
+    if (!pending.dropped) pending.drop.complete();
     if (!session.scope.isDisposed) {
       try {
         await session.scope.container.read(stopGenerationSettledProvider)();
@@ -1465,6 +1465,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // Checked again here, as they are stored: the rights were the
         // asking account's, and the waits since could have let another in.
         account.require('the chat settings were stored');
+        if (appAsked != null) _requireAppDraft(appAsked);
         final folderBefore = scope.read(pendingFolderIdProvider);
         final paramsBefore = scope.read(pendingOpenWebUiChatSettingsProvider);
         final folderId = request.folderId;
@@ -3514,7 +3515,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
             }
           }
 
-          await _untilQuiet(session, ownPending: true);
+          // Stopped, they wait for nothing more: what holds the chat goes on.
+          await _untilQuiet(
+            session,
+            ownPending: true,
+            givenUp: session.pending?.drop.future,
+          );
           refuseIfStopped();
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
@@ -5403,13 +5409,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// [chatId]'s scope, opened with the chat in it; a new one for a new chat.
   /// A temporary chat the user deleted is answered no more.
   void _refuseDeleted(String? chatId) {
-    if (chatId != null && temporary.isDeleted(chatId)) {
-      throw RpcError(
-        code: ConduitErrorCodes.notFound,
-        debugMessage: 'chat $chatId was deleted',
-      );
-    }
+    if (chatId != null && temporary.isDeleted(chatId)) throw _gone(chatId);
   }
+
+  static RpcError _gone(String chatId) => RpcError(
+    code: ConduitErrorCodes.notFound,
+    debugMessage: 'chat $chatId is no longer kept',
+  );
 
   /// [account]: the account the request began under, captured at its entry
   /// (now, when not given).
@@ -5687,10 +5693,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The conversation [chatId] names, as a scope opens it.
   Future<Conversation> _conversation(String chatId) async {
     if (temporary.contains(chatId)) {
-      final kept = temporary.conversation(chatId)?.folderId;
-      final folder = await folderOfAccount(_container, kept);
-      // It may have been deleted meanwhile.
-      _refuseDeleted(chatId);
+      final folderId = await temporary.folderOf(_container, chatId);
+      // Deleted meanwhile, or forgotten with its account.
+      if (!temporary.contains(chatId)) throw _gone(chatId);
       final messages = temporary.transcript(chatId);
       final now = DateTime.now();
       final chat =
@@ -5712,8 +5717,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
             'backend': kDirectTransport,
         },
         title: messages.isEmpty ? '' : messages.first.content.split('\n').first,
-        // Kept while nobody can say: what uses it asks again.
-        folderId: folder.known ? folder.id : kept,
+        folderId: folderId,
       );
     }
     if (hermesSessionOf(chatId) case final sessionId?) {
@@ -6486,12 +6490,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _ChatSession session, {
     bool ownPending = false,
     Set<Future<void>>? waitedOut,
+    Future<void>? givenUp,
   }) async {
     if (session.scope.isDisposed) return;
     await untilChatQuietForTurn(
       session.scope.container,
       ownPending: ownPending,
       waitedOut: waitedOut,
+      givenUp: givenUp,
     );
   }
 

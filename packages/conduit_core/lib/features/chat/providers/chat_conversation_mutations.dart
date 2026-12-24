@@ -864,7 +864,7 @@ Future<void> deleteDirectLocalConversation(
   _readProvider(
     ref,
     conversationsProvider.notifier,
-  ).removeConversation(selectionId);
+  ).removeConversation(selectionId, alreadyDeleted: true);
 }
 
 /// Deletes a chat from where it is kept: an on-device chat here, a LibreChat
