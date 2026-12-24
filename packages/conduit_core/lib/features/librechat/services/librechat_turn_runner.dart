@@ -97,11 +97,17 @@ final class LibreChatTurnFinished extends LibreChatTurnUpdate {
   final bool lostTrack;
 }
 
-/// The turn failed with what the server said.
+/// The turn failed: with [message], what the server put in its stream (null
+/// for nothing), or with the [refusal] of a request that followed it.
 final class LibreChatTurnFailed extends LibreChatTurnUpdate {
-  const LibreChatTurnFailed(this.message, {this.illegalRequest = false});
+  const LibreChatTurnFailed(
+    this.message, {
+    this.refusal,
+    this.illegalRequest = false,
+  });
 
-  final String message;
+  final String? message;
+  final LibreChatApiException? refusal;
 
   /// The server refused this client's User-Agent. A bug, and a ban risk.
   final bool illegalRequest;
@@ -478,7 +484,7 @@ final class LibreChatTurnRunner {
   static LibreChatTurnFailed? _refusal(LibreChatApiException error) {
     if (error is LibreChatSessionExpiredException) throw error;
     return _isRefusal(error.statusCode)
-        ? LibreChatTurnFailed(error.message)
+        ? LibreChatTurnFailed(error.message, refusal: error)
         : null;
   }
 
