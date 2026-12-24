@@ -76,7 +76,10 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
-    show clearHermesSessionThread, notificationsDeliveredNow;
+    show
+        clearHermesSessionThread,
+        hermesReadStateProvider,
+        notificationsDeliveredNow;
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
 part 'hermes_connection_save.dart';
@@ -3119,6 +3122,7 @@ class HermesSessionsController
     // it to the connection left behind.
     final before = unread ? null : shown ?? notificationsDeliveredNow(ref);
     await service.setSessionFlags(session.id, unread: unread);
+    if (unread) ref.read(hermesReadStateProvider).changed();
     if (before != null) {
       clearHermesSessionThread(ref, service, session.id, before);
     }

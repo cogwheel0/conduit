@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart';
@@ -17,9 +18,11 @@ void main() {
   late _Port port;
   late _Gateway gateway;
   late FakeAppLifecycle lifecycle;
+  late _Config config;
   late ProviderContainer container;
 
   setUp(() {
+    config = _Config();
     port = _Port();
     gateway = _Gateway();
     lifecycle = FakeAppLifecycle();
@@ -30,6 +33,7 @@ void main() {
         appLifecycleProvider.overrideWithValue(lifecycle),
         hermesApiServiceProvider.overrideWith((ref) => ref.watch(_service)),
         _service.overrideWith(() => _Service(gateway)),
+        hermesConfigProvider.overrideWith(() => config),
       ],
     );
     addTearDown(container.dispose);
@@ -106,7 +110,7 @@ void main() {
     check(port.shown.keys).unorderedEquals(['chat', 'waiting']);
   });
 
-  for (final (what, change) in <(String, void Function())>[
+  for (final (what, change) in <(String, FutureOr<void> Function())>[
     (
       'another connection is in use',
       () {
@@ -114,6 +118,31 @@ void main() {
       },
     ),
     ('the request fails', () => gateway.failure = TimeoutException('list')),
+    (
+      'a switch to another connection is under way',
+      () {
+        config.changing = true;
+      },
+    ),
+    (
+      'a later look found it marked unread',
+      () async {
+        final first = gateway.answer;
+        gateway
+          ..sessions = [
+            {'id': 's1', 'last_read_at': 0.0},
+          ]
+          ..answer = null;
+        await comeBack();
+        gateway.answer = first;
+      },
+    ),
+    (
+      'the session was marked unread here',
+      () => container
+          .read(hermesSessionsProvider.notifier)
+          .setUnread(_session, true),
+    ),
   ]) {
     test('nothing goes when $what by the answer', () async {
       port
@@ -125,12 +154,23 @@ void main() {
         ]
         ..answer = Completer<void>();
       await start();
-      change();
+      await change();
       gateway.answer!.complete();
       await pumpEventQueue();
       check(port.shown).isNotEmpty();
     });
   }
+
+  test('nothing is asked for while the app is hidden', () async {
+    port
+      ..shown['reply'] = 'hermes:home|hermes:s1'
+      ..builtAt['reply'] = 100;
+    lifecycle.emit(AppLifecyclePhase.hidden);
+    await start();
+    check(gateway.asked).equals(0);
+    await comeBack();
+    check(gateway.asked).equals(1);
+  });
 
   test('the API server, which says no read time, is not asked', () async {
     port
@@ -140,6 +180,22 @@ void main() {
     await start();
     check(gateway.asked).equals(0);
   });
+}
+
+const _session = HermesSessionSummary(id: 's1', title: 'Kiln', unread: false);
+
+class _Config extends HermesConfigController {
+  /// Whether a switch to another connection is under way.
+  bool changing = false;
+
+  @override
+  HermesConfig build() => const HermesConfig(connectionId: 'home');
+
+  @override
+  int? captureSessionActionAdmission() => changing ? null : 0;
+
+  @override
+  bool sessionActionAdmissionIsCurrent(int admission) => !changing;
 }
 
 final class _Port extends NoDeliveredNotifications {
@@ -179,10 +235,20 @@ final class _Gateway implements HermesBackendService {
     bool excludeScheduledRuns = false,
   }) async {
     asked += 1;
+    final listed = sessions;
     await answer?.future;
     if (failure case final failure?) throw failure;
-    return sessions;
+    return listed;
   }
+
+  @override
+  Future<void> setSessionFlags(
+    String id, {
+    bool? pinned,
+    bool? archived,
+    bool? hidden,
+    bool? unread,
+  }) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;

@@ -187,6 +187,18 @@ void _logged(Future<void> clear) => unawaited(
   }),
 );
 
+/// Tells an answer about read Hermes sessions that is out of date: asked for
+/// before a newer one, or before a session was marked unread here.
+final class HermesReadState {
+  int _changes = 0;
+
+  int changed() => ++_changes;
+
+  bool isNewest(int change) => change == _changes;
+}
+
+final hermesReadStateProvider = Provider((ref) => HermesReadState());
+
 /// Removes the pushes for replies in Hermes sessions that were read after the
 /// push was built, on whatever device, as [repliesReadElsewhereClearer] does
 /// for chats. The sessions are asked for as the app starts or comes back, and
@@ -205,14 +217,26 @@ final hermesRepliesReadElsewhereProvider = Provider<void>((ref) {
         notificationThreadOfHermesSession(connectionId, id);
     final shown = await _timedReplies(_port(ref));
     if (!shown.any((push) => push.thread.startsWith(threadOf('')))) return;
-    bool stillInUse() =>
-        ref.mounted && identical(ref.read(hermesApiServiceProvider), service);
-    if (!stillInUse()) return;
+    // Hidden meanwhile, it asks as it comes back.
+    if (!ref.mounted ||
+        (ref.read(appLifecycleProvider).current?.isBackground ?? false)) {
+      return;
+    }
+    final reads = ref.read(hermesReadStateProvider);
+    final asked = reads.changed();
+    bool stillCounts() =>
+        ref.mounted &&
+        reads.isNewest(asked) &&
+        identical(ref.read(hermesApiServiceProvider), service) &&
+        ref
+                .read(hermesConfigProvider.notifier)
+                .captureSessionActionAdmission() !=
+            null;
     await _clearReadBefore(ref, {
       for (final session in await service.listSessions())
         if (session case {'id': final String id, 'last_read_at': final num at})
           threadOf(id): at.floor(),
-    }, stillInUse);
+    }, stillCounts);
   }
 
   ref.listen(
