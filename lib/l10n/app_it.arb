@@ -1431,6 +1431,7 @@
   "channelLoadError": "Impossibile caricare i canali",
   "channelSendError": "Impossibile inviare il messaggio",
   "channelDeleted": "Questo canale è stato eliminato",
+  "channelLinkUnavailable": "Questo canale o messaggio non è disponibile per te.",
   "searchChannels": "Cerca canali...",
   "channelUnreadCount": "{count, plural, =1{1 messaggio non letto} other{{count} messaggi non letti}}",
   "channelCreateError": "Impossibile creare il canale",
@@ -5876,5 +5877,10 @@
   "savedServersUnread": "Conduit non può connettersi perché non è riuscito a leggere l'elenco dei server salvati: riavvia Conduit o imposta il Routing Tailscale di questo server su Solo diretto.",
   "tailscaleAlwaysNote": "Conduit si collega a questo server solo tramite Tailscale. Finché Tailscale non è connesso, non si collega affatto.",
   "toolSignInNotSetUp": "L'accesso a questo strumento non è configurato correttamente sul server. Rivolgiti a un amministratore.",
-  "toolSignInMessageSentWithout": "{tool} richiede il tuo accesso, quindi il messaggio è stato inviato senza questo strumento."
+  "toolSignInMessageSentWithout": "{tool} richiede il tuo accesso, quindi il messaggio è stato inviato senza questo strumento.",
+  "toolSignInsTitle": "Accessi agli strumenti",
+  "toolSignInsDescription": "Strumenti di questo server a cui hai effettuato l'accesso",
+  "toolSignInsNone": "Non hai effettuato l'accesso a nessuno strumento.",
+  "toolSignOutConfirm": "Uscire da {tool}? Per usarlo di nuovo dovrai accedere.",
+  "toolSignOutFailed": "Impossibile uscire. Riprova."
 }

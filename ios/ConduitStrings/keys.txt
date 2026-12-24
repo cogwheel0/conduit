@@ -123,6 +123,7 @@ hermesSchedulesSummary
 # The Hermes list's Bots section (hermes_sessions_tab.dart's _botSlivers and
 # hermes_bot_tile.dart): its header, and what VoiceOver says of a bot
 # opening.
+hermesBotsLoadError
 hermesBotsTitle
 loadingShort
 
@@ -149,6 +150,7 @@ hermesNotEncrypted
 # The Hermes list's Rooms section (hermes_rooms_section.dart): its header and
 # "+", each room's "N bots" and "Yesterday", and what VoiceOver says of a
 # room's marks, in the Mac's words for them.
+hermesRoomsLoadError
 hermesRoomsTitle
 hermesRoomNew
 hermesRoomBotCount

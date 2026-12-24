@@ -7519,10 +7519,14 @@ pub struct ToolSummary {
     /// the answer that it could not reach it.
     #[serde(default)]
     pub needs_sign_in: bool,
+    /// The user is signed in to it themselves: `composer.signOutTool` ends
+    /// that.
+    #[serde(default)]
+    pub signed_in: bool,
 }
 
-/// Params for `composer.beginToolSignIn`: the tool (`ToolSummary.id`) to
-/// sign in to.
+/// Params for `composer.beginToolSignIn` and `composer.signOutTool`: the
+/// tool (`ToolSummary.id`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolSignInStart {
@@ -8826,6 +8830,11 @@ pub struct DirectConnectionEdit {
     pub private_key_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_key_password: Option<String>,
+    /// The connection as the window was given it when its form was filled.
+    /// The edit is refused (`resource.conflict`) once anything the form can
+    /// edit is saved otherwise by now. Null asks nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<DirectConnectionSummary>,
 }
 
 fn default_direct_connection_edit_api_mode() -> DirectApiMode {
@@ -10373,6 +10382,9 @@ pub struct HermesConnectionEdit {
     /// saved one, empty clears it (the daemon makes one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_key: Option<String>,
+    /// As `DirectConnectionEdit.filledWith`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<HermesConnectionDto>,
 }
 
 fn default_hermes_connection_edit_mode() -> String {
@@ -18790,8 +18802,8 @@ pub struct TerminalChanged {
 }
 
 /// Where a terminal's file is (`ChatFileDto.terminal`), for
-/// `terminal.attach` with `serverId`, the open chat's id and the answer's
-/// model, then `terminal.read` with `path`. Both are a tool's word: a
+/// `terminal.attach` with `serverId`, the open chat's id and `modelId`,
+/// then `terminal.read` with `path`. The first and last are a tool's word: a
 /// `serverId` the account has no terminal for is refused there, and a file
 /// that is not on it now cannot be opened.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18802,6 +18814,10 @@ pub struct ChatFileTerminalDto {
     /// For a document, the 1-based page to open at; null for the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<i64>,
+    /// The model of the answer that shows it, for a terminal made per model:
+    /// a window needs to look for none, also while the answer is made again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
 }
 
 /// Params for `turns.send`.
@@ -23362,6 +23378,19 @@ pub mod methods {
         const NAME: &'static str = "composer.cancelToolSignIn";
         type Params = super::ToolSignInCancel;
         type Result = super::CancelledResult;
+    }
+
+    /// Signs the user out of a tool with `signedIn`, on the server. Answers
+    /// once `composer.options` says so.
+    ///
+    /// `composer.signOutTool`: ToolSignInStart -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ComposerSignOutTool;
+
+    impl RpcMethod for ComposerSignOutTool {
+        const NAME: &'static str = "composer.signOutTool";
+        type Params = super::ToolSignInStart;
+        type Result = super::OkResult;
     }
 
     /// The composer's draft for a chat (or a new chat), as the account's
@@ -28475,6 +28504,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("CancelledResult"),
     },
     MethodSpec {
+        name: "composer.signOutTool",
+        params: Some("ToolSignInStart"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "drafts.get",
         params: Some("DraftRef"),
         result: Some("Draft"),
@@ -33143,7 +33177,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xdb92df149098, // dto ChatElicitationValueDto
     0xd186d05b2f2f, // dto ChatExportFile
     0x57c733a6d73b, // dto ChatFileDto
-    0x865b85f29ce2, // dto ChatFileTerminalDto
+    0xffa4223b7f3e, // dto ChatFileTerminalDto
     0x115cd2bbfcba, // dto ChatForked
     0xa362ec6f1e1a, // dto ChatList
     0xd288bd07e677, // dto ChatMenuAbilities
@@ -33221,7 +33255,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x94c74b64d5e5, // dto DictationTarget
     0x0f4a9ea5d895, // dto DiffLineDto
     0x6a788db65439, // dto DirectAttachmentLimitsDto
-    0x728888795415, // dto DirectConnectionEdit
+    0xe0e259967dce, // dto DirectConnectionEdit
     0xa376b6dcb3ba, // dto DirectConnectionList
     0x35fbe5da3857, // dto DirectConnectionSummary
     0xe102756a4960, // dto DirectContextLimit
@@ -33299,7 +33333,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x004dceb26e22, // dto HermesCompletionDto
     0x5bf5a5ea5f63, // dto HermesCompletions
     0x3ea234366203, // dto HermesConnectionDto
-    0x8e46b4e9b728, // dto HermesConnectionEdit
+    0x616d1120dbe6, // dto HermesConnectionEdit
     0x10ac77edcd7d, // dto HermesConnectionRef
     0x9a850cb0a605, // dto HermesConnectionTestResult
     0x19c6a4528f38, // dto HermesConnections
@@ -33697,7 +33731,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7e6b8544d87c, // dto ToolSignInCancel
     0x120b0c1d078f, // dto ToolSignInStart
     0x9dd41ef34a3d, // dto ToolSignInStarted
-    0xe846faa59b9a, // dto ToolSummary
+    0x61487160ed1b, // dto ToolSummary
     0x68bcdf1b1951, // dto TurnBlocks
     0x88c41af1414d, // dto TurnCompleted
     0xc27d3b12cefc, // dto TurnDelta
@@ -34158,6 +34192,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x962b9a4ef6a2, // method composer.knowledge
     0x31e918d298c8, // method composer.options
     0x4c0ff9bea147, // method composer.setTemporary
+    0x50c641b2c03f, // method composer.signOutTool
     0xedb2f88c5d2b, // method computer.close
     0x242ec516c45c, // method computer.closeTab
     0xbce48e883e92, // method computer.open
@@ -34805,6 +34840,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc5b0b36606b5, // name ConduitMethods.composerOptions
     0x070c935fd415, // name ConduitMethods.composerPrefix
     0x6c1d972f5d2d, // name ConduitMethods.composerSetTemporary
+    0xa36a56e0506e, // name ConduitMethods.composerSignOutTool
     0xc6c8c7dda83a, // name ConduitMethods.computerClose
     0x6b9c80bd36dd, // name ConduitMethods.computerCloseTab
     0x746191535cd1, // name ConduitMethods.computerOpen

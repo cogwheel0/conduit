@@ -1209,6 +1209,7 @@
   "channelLoadError": "채널을 불러올 수 없습니다",
   "channelSendError": "메시지를 보내지 못했습니다",
   "channelDeleted": "이 채널이 삭제되었습니다",
+  "channelLinkUnavailable": "이 채널 또는 메시지를 볼 수 없습니다.",
   "searchChannels": "채널 검색...",
   "channelUnreadCount": "{count, plural, =1{읽지 않은 메시지 1개} other{읽지 않은 메시지 {count}개}}",
   "channelCreateError": "채널을 만들지 못했습니다",
@@ -5648,5 +5649,10 @@
   "savedServersUnread": "저장된 서버 목록을 읽지 못해 Conduit이 연결할 수 없습니다. Conduit을 다시 시작하거나 이 서버의 Tailscale 라우팅을 '직접 연결만'으로 설정하세요.",
   "tailscaleAlwaysNote": "Conduit은 이 서버에 Tailscale을 통해서만 연결합니다. Tailscale이 연결되지 않은 동안에는 전혀 연결하지 않습니다.",
   "toolSignInNotSetUp": "이 도구의 로그인이 서버에 올바르게 설정되지 않았습니다. 관리자에게 문의하세요.",
-  "toolSignInMessageSentWithout": "{tool}에 로그인해야 하므로 메시지가 이 도구 없이 전송되었습니다."
+  "toolSignInMessageSentWithout": "{tool}에 로그인해야 하므로 메시지가 이 도구 없이 전송되었습니다.",
+  "toolSignInsTitle": "도구 로그인",
+  "toolSignInsDescription": "이 서버에서 직접 로그인한 도구",
+  "toolSignInsNone": "로그인한 도구가 없습니다.",
+  "toolSignOutConfirm": "{tool}에서 로그아웃할까요? 다시 사용하려면 로그인해야 합니다.",
+  "toolSignOutFailed": "로그아웃하지 못했습니다. 다시 시도하세요."
 }

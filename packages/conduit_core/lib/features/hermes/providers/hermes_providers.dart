@@ -44,6 +44,7 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
@@ -78,6 +79,7 @@ import 'package:conduit_core/features/notifications/services/notification_thread
     show clearHermesSessionThread, notificationsDeliveredNow;
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
+part 'hermes_connection_save.dart';
 part 'hermes_session_lists.dart';
 
 final class _HermesCredentialRollbackFailure implements Exception {
@@ -825,10 +827,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
             ? _HermesConnectionTarget.create(
                 activate: state.connectionId == null,
               )
-            : _HermesConnectionTarget.existing(
-                targetId,
-                active: targetId == state.connectionId,
-              ),
+            : _existing(targetId),
         trimmedUrl: trimmedUrl,
         nextOrigin: nextOrigin,
         name: name,
@@ -899,6 +898,8 @@ class HermesConfigController extends Notifier<HermesConfig> {
     });
     return created!;
   }
+
+  bool _isActive(String id) => id == state.connectionId;
 
   Future<String> _commitConnection(
     _HermesConnectionTarget target, {
@@ -3054,11 +3055,13 @@ class HermesSessionsController
     // announced) may end last, with the title from before it.
     var replaced = false;
     ref.onDispose(() => replaced = true);
+    final read = _beginListRead(service, archived: false);
     final raw = await service.listSessions(
       excludeScheduledRuns: !showScheduled,
     );
     final sessions = _hermesSessionSummaries(raw);
     if (!replaced) {
+      read();
       for (final session in sessions) {
         _noteHermesSessionTitle(service, session.id, session.title);
       }
@@ -4002,26 +4005,6 @@ Future<List<HermesSessionSummary>> _hermesSetAsideSessions(
   }
   return _newestFirst(sessions);
 }
-
-/// Archived Hermes sessions, newest first. Hermes lists them on the
-/// dashboard and a gateway's Webapp listener; on the API server, which
-/// cannot, they are the ones archived from this device.
-final hermesArchivedSessionsProvider =
-    FutureProvider<List<HermesSessionSummary>>((ref) async {
-      final service = ref.watch(hermesApiServiceProvider);
-      if (service == null) return const [];
-      return hermesArchivedSessionsListedBy(service);
-    }, retry: doNotRetryHermesListRead);
-
-/// Hermes sessions hidden from this device that are still hidden, newest
-/// first. Hermes lists no hidden sessions (Bot Mode keeps its own chats
-/// hidden), so only those hidden here are offered back.
-final hermesHiddenSessionsProvider =
-    FutureProvider.autoDispose<List<HermesSessionSummary>>((ref) async {
-      final service = ref.watch(hermesApiServiceProvider);
-      if (service == null) return const [];
-      return _hermesSetAsideSessions(service, HermesSetAsideKind.hidden);
-    });
 
 /// Bot Mode roster, newest activity first. Empty on gateways without Bot Mode
 /// and on the API server, which hides the sidebar section entirely.

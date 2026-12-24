@@ -12,6 +12,7 @@ import '../app_database.dart';
 import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
+import 'outbox_completion_answers.dart' show kindsLetPast;
 
 export '../../sync/chat_update_edits.dart';
 
@@ -400,7 +401,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// True when no still-live (pending|inFlight) OR parked (failed) op with a
   /// smaller seq shares [op]'s chat. A parked predecessor is NOT success, so it
   /// must block a dependent op (a requestCompletion behind a parked createChat,
-  /// say; §7.2), but for one nothing after it needs ([parkedOpHoldsUpLaterOps]).
+  /// say; §7.2), but for one of the [kindsLetPast]. [requeueParked] re-arms it.
   Future<bool> _isChatHead(OutboxOp op) async {
     final live = [OutboxStatus.pending, OutboxStatus.inFlight];
     final predecessor =
@@ -415,7 +416,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                     (_failedPredecessorsBlock(op)
                         ? t.status.isIn(live) |
                               (t.status.equals(OutboxStatus.failed) &
-                                  t.kind.isNotValue('deleteMessages'))
+                                  t.kind.isNotIn(kindsLetPast(op.kind)))
                         : t.status.isIn(live)),
               )
               ..limit(1))

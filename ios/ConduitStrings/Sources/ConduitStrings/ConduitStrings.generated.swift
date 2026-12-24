@@ -101,6 +101,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Plány nejsou k dispozici"),
         "hermesNoSchedulesYet": .text("Žádné plány"),
         "hermesSchedulesSummary": .plural("Aktivní: %1$ld · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 plán", .few: "%2$ld plány", .other: "%2$ld plánů"])]),
+        "hermesBotsLoadError": .text("Boty se nepodařilo načíst."),
         "hermesBotsTitle": .text("Boti"),
         "loadingShort": .text("Načítání"),
         "moveFolder": .text("Přesunout složku"),
@@ -115,6 +116,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Nešifrováno"),
+        "hermesRoomsLoadError": .text("Místnosti se nepodařilo načíst."),
         "hermesRoomsTitle": .text("Místnosti"),
         "hermesRoomNew": .text("Nová místnost"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld botu", .other: "%1$ld botů"])]),
@@ -718,6 +720,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Zeitpläne nicht verfügbar"),
         "hermesNoSchedulesYet": .text("Keine Zeitpläne"),
         "hermesSchedulesSummary": .plural("%1$ld aktiv · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 Zeitplan", .other: "%2$ld Zeitpläne"])]),
+        "hermesBotsLoadError": .text("Bots konnten nicht geladen werden."),
         "hermesBotsTitle": .text("Bots"),
         "loadingShort": .text("Laden"),
         "moveFolder": .text("Ordner verschieben"),
@@ -732,6 +735,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Nicht verschlüsselt"),
+        "hermesRoomsLoadError": .text("Räume konnten nicht geladen werden."),
         "hermesRoomsTitle": .text("Räume"),
         "hermesRoomNew": .text("Neuer Raum"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld Bot", .other: "%1$ld Bots"])]),
@@ -1335,6 +1339,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Las programaciones no están disponibles"),
         "hermesNoSchedulesYet": .text("Aún no hay programaciones"),
         "hermesSchedulesSummary": .plural("%1$ld activas · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 programación", .other: "%2$ld programaciones"])]),
+        "hermesBotsLoadError": .text("No se pudieron cargar los bots."),
         "hermesBotsTitle": .text("Bots"),
         "loadingShort": .text("Cargando"),
         "moveFolder": .text("Mover carpeta"),
@@ -1349,6 +1354,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Sin cifrar"),
+        "hermesRoomsLoadError": .text("No se pudieron cargar las salas."),
         "hermesRoomsTitle": .text("Salas"),
         "hermesRoomNew": .text("Nueva sala"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
@@ -1952,6 +1958,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Planifications indisponibles"),
         "hermesNoSchedulesYet": .text("Aucune planification pour le moment"),
         "hermesSchedulesSummary": .plural("%1$ld actives · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 planification", .other: "%2$ld planifications"])]),
+        "hermesBotsLoadError": .text("Impossible de charger les bots."),
         "hermesBotsTitle": .text("Bots"),
         "loadingShort": .text("Chargement"),
         "moveFolder": .text("Déplacer le dossier"),
@@ -1966,6 +1973,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Non chiffré"),
+        "hermesRoomsLoadError": .text("Impossible de charger les salons."),
         "hermesRoomsTitle": .text("Salons"),
         "hermesRoomNew": .text("Nouveau salon"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
@@ -2569,6 +2577,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Pianificazioni non disponibili"),
         "hermesNoSchedulesYet": .text("Nessuna pianificazione"),
         "hermesSchedulesSummary": .plural("%1$ld attive · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 pianificazione", .other: "%2$ld pianificazioni"])]),
+        "hermesBotsLoadError": .text("Impossibile caricare i bot."),
         "hermesBotsTitle": .text("Bot"),
         "loadingShort": .text("Caricamento"),
         "moveFolder": .text("Sposta cartella"),
@@ -2583,6 +2592,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Non crittografato"),
+        "hermesRoomsLoadError": .text("Impossibile caricare le stanze."),
         "hermesRoomsTitle": .text("Stanze"),
         "hermesRoomNew": .text("Nuova stanza"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bot"])]),
@@ -3186,6 +3196,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("スケジュールを利用できません"),
         "hermesNoSchedulesYet": .text("スケジュールはありません"),
         "hermesSchedulesSummary": .plural("%1$ld 件が有効 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "%2$ld 件のスケジュール"])]),
+        "hermesBotsLoadError": .text("ボットを読み込めませんでした。"),
         "hermesBotsTitle": .text("ボット"),
         "loadingShort": .text("読み込み中"),
         "moveFolder": .text("フォルダーを移動"),
@@ -3200,6 +3211,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("暗号化なし"),
+        "hermesRoomsLoadError": .text("ルームを読み込めませんでした。"),
         "hermesRoomsTitle": .text("ルーム"),
         "hermesRoomNew": .text("新しいルーム"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld体のボット"])]),
@@ -3803,6 +3815,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("일정을 사용할 수 없음"),
         "hermesNoSchedulesYet": .text("아직 일정 없음"),
         "hermesSchedulesSummary": .plural("활성 %1$ld개 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "일정 %2$ld개"])]),
+        "hermesBotsLoadError": .text("봇을 불러올 수 없습니다."),
         "hermesBotsTitle": .text("봇"),
         "loadingShort": .text("로딩 중"),
         "moveFolder": .text("폴더 이동"),
@@ -3817,6 +3830,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("암호화되지 않음"),
+        "hermesRoomsLoadError": .text("룸을 불러올 수 없습니다."),
         "hermesRoomsTitle": .text("룸"),
         "hermesRoomNew": .text("새 룸"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "봇 %1$ld개"])]),
@@ -4420,6 +4434,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Planningen niet beschikbaar"),
         "hermesNoSchedulesYet": .text("Geen planningen"),
         "hermesSchedulesSummary": .plural("%1$ld actief · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 planning", .other: "%2$ld planningen"])]),
+        "hermesBotsLoadError": .text("Bots konden niet worden geladen."),
         "hermesBotsTitle": .text("Bots"),
         "loadingShort": .text("Laden"),
         "moveFolder": .text("Map verplaatsen"),
@@ -4434,6 +4449,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Niet versleuteld"),
+        "hermesRoomsLoadError": .text("Ruimtes konden niet worden geladen."),
         "hermesRoomsTitle": .text("Ruimtes"),
         "hermesRoomNew": .text("Nieuwe ruimte"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
@@ -5037,6 +5053,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Harmonogramy niedostępne"),
         "hermesNoSchedulesYet": .text("Brak harmonogramów"),
         "hermesSchedulesSummary": .plural("%1$#@active_1@ · %2$#@total_2@", [.init(name: "active_1", argument: 1, cases: [.one: "%1$ld aktywny", .few: "%1$ld aktywne", .many: "%1$ld aktywnych", .other: "%1$ld aktywnych"]), .init(name: "total_2", argument: 2, cases: [.one: "%2$ld harmonogram", .few: "%2$ld harmonogramy", .many: "%2$ld harmonogramów", .other: "%2$ld harmonogramu"])]),
+        "hermesBotsLoadError": .text("Nie można wczytać botów."),
         "hermesBotsTitle": .text("Boty"),
         "loadingShort": .text("Wczytywanie"),
         "moveFolder": .text("Przenieś folder"),
@@ -5051,6 +5068,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Bez szyfrowania"),
+        "hermesRoomsLoadError": .text("Nie można wczytać pokojów."),
         "hermesRoomsTitle": .text("Pokoje"),
         "hermesRoomNew": .text("Nowy pokój"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boty", .many: "%1$ld botów", .other: "%1$ld bota"])]),
@@ -5654,6 +5672,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Расписания недоступны"),
         "hermesNoSchedulesYet": .text("Пока нет расписаний"),
         "hermesSchedulesSummary": .format("Активно %1$ld из %2$ld"),
+        "hermesBotsLoadError": .text("Не удалось загрузить ботов."),
         "hermesBotsTitle": .text("Боты"),
         "loadingShort": .text("Загрузка"),
         "moveFolder": .text("Переместить папку"),
@@ -5668,6 +5687,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Без шифрования"),
+        "hermesRoomsLoadError": .text("Не удалось загрузить комнаты."),
         "hermesRoomsTitle": .text("Комнаты"),
         "hermesRoomNew": .text("Новая комната"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld бот", .few: "%1$ld бота", .many: "%1$ld ботов", .other: "%1$ld бота"])]),
@@ -6271,6 +6291,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Plány nie sú k dispozícii"),
         "hermesNoSchedulesYet": .text("Žiadne plány"),
         "hermesSchedulesSummary": .plural("Aktívne: %1$ld · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 plán", .few: "%2$ld plány", .other: "%2$ld plánov"])]),
+        "hermesBotsLoadError": .text("Botov sa nepodarilo načítať."),
         "hermesBotsTitle": .text("Boti"),
         "loadingShort": .text("Načítava sa"),
         "moveFolder": .text("Presunúť priečinok"),
@@ -6285,6 +6306,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Nešifrované"),
+        "hermesRoomsLoadError": .text("Miestnosti sa nepodarilo načítať."),
         "hermesRoomsTitle": .text("Miestnosti"),
         "hermesRoomNew": .text("Nová miestnosť"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .few: "%1$ld boti", .many: "%1$ld bota", .other: "%1$ld botov"])]),
@@ -6888,6 +6910,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("定时任务不可用"),
         "hermesNoSchedulesYet": .text("暂无定时任务"),
         "hermesSchedulesSummary": .plural("%1$ld 个已启用 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "共 %2$ld 个定时任务"])]),
+        "hermesBotsLoadError": .text("无法加载机器人。"),
         "hermesBotsTitle": .text("机器人"),
         "loadingShort": .text("加载中"),
         "moveFolder": .text("移动文件夹"),
@@ -6902,6 +6925,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("未加密"),
+        "hermesRoomsLoadError": .text("无法加载房间。"),
         "hermesRoomsTitle": .text("房间"),
         "hermesRoomNew": .text("新建房间"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 个机器人"])]),
@@ -7505,6 +7529,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("無法使用排程"),
         "hermesNoSchedulesYet": .text("沒有排程"),
         "hermesSchedulesSummary": .plural("%1$ld 個已啟用 · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.other: "共 %2$ld 個排程"])]),
+        "hermesBotsLoadError": .text("無法載入機器人。"),
         "hermesBotsTitle": .text("機器人"),
         "loadingShort": .text("加載中"),
         "moveFolder": .text("移動資料夾"),
@@ -7519,6 +7544,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("未加密"),
+        "hermesRoomsLoadError": .text("無法載入房間。"),
         "hermesRoomsTitle": .text("房間"),
         "hermesRoomNew": .text("新增房間"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.other: "%1$ld 個機器人"])]),
@@ -8122,6 +8148,7 @@ extension ConduitStrings {
         "hermesSchedulesUnavailable": .text("Schedules unavailable"),
         "hermesNoSchedulesYet": .text("No schedules"),
         "hermesSchedulesSummary": .plural("%1$ld active · %2$#@total_1@", [.init(name: "total_1", argument: 2, cases: [.one: "1 schedule", .other: "%2$ld schedules"])]),
+        "hermesBotsLoadError": .text("Couldn't load bots."),
         "hermesBotsTitle": .text("Bots"),
         "loadingShort": .text("Loading"),
         "moveFolder": .text("Move Folder"),
@@ -8136,6 +8163,7 @@ extension ConduitStrings {
         "hermesDesktopGateway": .text("Desktop Gateway"),
         "hermesModeResponsesApi": .text("Responses API"),
         "hermesNotEncrypted": .text("Not encrypted"),
+        "hermesRoomsLoadError": .text("Couldn't load rooms."),
         "hermesRoomsTitle": .text("Rooms"),
         "hermesRoomNew": .text("New Room"),
         "hermesRoomBotCount": .plural("%1$#@count_1@", [.init(name: "count_1", argument: 1, cases: [.one: "%1$ld bot", .other: "%1$ld bots"])]),
@@ -8740,6 +8768,7 @@ extension ConduitStrings {
     ("hermesSchedulesLoading", \.hermesSchedulesLoading),
     ("hermesSchedulesUnavailable", \.hermesSchedulesUnavailable),
     ("hermesNoSchedulesYet", \.hermesNoSchedulesYet),
+    ("hermesBotsLoadError", \.hermesBotsLoadError),
     ("hermesBotsTitle", \.hermesBotsTitle),
     ("loadingShort", \.loadingShort),
     ("moveFolder", \.moveFolder),
@@ -8754,6 +8783,7 @@ extension ConduitStrings {
     ("hermesDesktopGateway", \.hermesDesktopGateway),
     ("hermesModeResponsesApi", \.hermesModeResponsesApi),
     ("hermesNotEncrypted", \.hermesNotEncrypted),
+    ("hermesRoomsLoadError", \.hermesRoomsLoadError),
     ("hermesRoomsTitle", \.hermesRoomsTitle),
     ("hermesRoomNew", \.hermesRoomNew),
     ("yesterday", \.yesterday),
@@ -9645,6 +9675,11 @@ extension ConduitStrings {
     self.table.format("hermesSchedulesSummary", [a1, a2])
   }
 
+  /// Couldn't load bots.
+  ///
+  /// Shown under the Bots header in the Hermes sidebar tab when that list could not be loaded; a Retry button follows.
+  public var hermesBotsLoadError: String { self.table.text("hermesBotsLoadError") }
+
   /// Bots
   ///
   /// Section title above the Hermes Bot Mode roster.
@@ -9714,6 +9749,11 @@ extension ConduitStrings {
   ///
   /// Marker added to a Hermes connection's summary line when it sends credentials over plain HTTP to another device.
   public var hermesNotEncrypted: String { self.table.text("hermesNotEncrypted") }
+
+  /// Couldn't load rooms.
+  ///
+  /// Shown under the Rooms header in the Hermes sidebar tab when that list could not be loaded; a Retry button follows.
+  public var hermesRoomsLoadError: String { self.table.text("hermesRoomsLoadError") }
 
   /// Rooms
   ///

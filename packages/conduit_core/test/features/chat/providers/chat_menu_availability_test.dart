@@ -111,7 +111,7 @@ void main() {
       account.values[foldersAvailableProvider] = row['folders'] != false;
       account.values[chatMarkUnreadSupportedProvider] =
           row['markUnread'] != false;
-      final storage = row['storage'] as String;
+      final storage = row['storage'] as String?;
       final chat = Conversation(
         id: row['id'] as String? ?? 'c1',
         title: 'Garden',
@@ -124,6 +124,8 @@ void main() {
         account,
         storage == 'hermes'
             ? markNativeHermesConversation(chat)
+            : storage == null
+            ? chat
             : withChatStorageProvenance(
                 chat,
                 ChatStorageKind.values.byName(storage),

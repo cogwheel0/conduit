@@ -3215,6 +3215,10 @@
   "@channelDeleted": {
     "description": "Snackbar message when a viewed channel is deleted"
   },
+  "channelLinkUnavailable": "このチャンネルまたはメッセージにはアクセスできません。",
+  "@channelLinkUnavailable": {
+    "description": "Notice after tapping a link to a channel or a message on the user's own server that was deleted or that their account may not see."
+  },
   "searchChannels": "チャンネルを検索...",
   "@searchChannels": {
     "description": "Hint text for the channel search field"
@@ -7704,5 +7708,10 @@
   "savedServersUnread": "保存済みサーバーの一覧を読み取れなかったため、Conduit は接続できません。Conduit を再起動するか、このサーバーの「Tailscale ルーティング」を「直接接続のみ」に設定してください。",
   "tailscaleAlwaysNote": "Conduit はこのサーバーに Tailscale 経由でのみ接続します。Tailscale が接続されていない間は、まったく接続しません。",
   "toolSignInNotSetUp": "このツールのサインインがサーバーで正しく設定されていません。管理者に問い合わせてください。",
-  "toolSignInMessageSentWithout": "{tool} にはサインインが必要なため、メッセージはこのツールなしで送信されました。"
+  "toolSignInMessageSentWithout": "{tool} にはサインインが必要なため、メッセージはこのツールなしで送信されました。",
+  "toolSignInsTitle": "ツールへのサインイン",
+  "toolSignInsDescription": "このサーバーで自分でサインインしたツール",
+  "toolSignInsNone": "サインインしているツールはありません。",
+  "toolSignOutConfirm": "{tool} からサインアウトしますか？もう一度使うにはサインインが必要です。",
+  "toolSignOutFailed": "サインアウトできませんでした。もう一度お試しください。"
 }

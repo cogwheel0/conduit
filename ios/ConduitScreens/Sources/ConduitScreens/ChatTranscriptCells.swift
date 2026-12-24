@@ -134,7 +134,7 @@
           install(label)
         case .files:
           let strip = view("files", FileStrip.init)
-          strip.show(block.drawnFiles, trailing: false, actions: actions, strings: context.strings)
+          strip.show(block.files ?? [], trailing: false, actions: actions, strings: context.strings)
           install(strip)
         case .changedFiles:
           let files = block.changedFiles ?? []
@@ -549,7 +549,7 @@
           let button = FileButton(configuration: configuration)
           button.accessibilityValue = Self.words(kind, strings)
           switch ChatFileWay(file) {
-          case .server:
+          case .server, .terminal:
             button.accessibilityHint = strings.nativeChatPageOpensFile
             button.addAction(UIAction { _ in actions.openFile(file) }, for: .primaryActionTriggered)
           case .nameOnly:

@@ -6806,6 +6806,20 @@ void main() {
           check(api.tagged).deepEquals([('server-chat', 'Travel')]);
         });
 
+        test('keeps a name given here the server has not heard of', () async {
+          final api = _VoiceMetadataApi();
+          final engine = _RemappingSyncEngine(db, api, remapOnDrain: false);
+          final app = opened(api, engine: engine);
+          await say(app);
+          final id = app.read(activeConversationProvider)!.id;
+          await renameOpenWebUiConversation(app, id, 'My trip');
+          await engine.landCreation();
+          await made;
+
+          check(api.requests).not((it) => it.containsKey('title'));
+          check(api.renamed).isEmpty();
+        });
+
         test('waits for a rename still reaching the server', () async {
           final api = _VoiceMetadataApi();
           final container = opened(api);

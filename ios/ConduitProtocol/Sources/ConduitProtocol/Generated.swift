@@ -17551,19 +17551,24 @@ public struct ToolSummary: Codable, Equatable, Sendable {
   /// can name it all the same: the server answers without it, and says in
   /// the answer that it could not reach it.
   public var needsSignIn: Bool
+  /// The user is signed in to it themselves: `composer.signOutTool` ends
+  /// that.
+  public var signedIn: Bool
 
   public init(
     id: String,
     name: String,
     description: String? = nil,
     device: Bool = false,
-    needsSignIn: Bool = false
+    needsSignIn: Bool = false,
+    signedIn: Bool = false
   ) {
     self.id = id
     self.name = name
     self.description = description
     self.device = device
     self.needsSignIn = needsSignIn
+    self.signedIn = signedIn
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -17572,6 +17577,7 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     case description
     case device
     case needsSignIn
+    case signedIn
   }
 
   public init(from decoder: Decoder) throws {
@@ -17581,6 +17587,7 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     self.description = try container.decodeIfPresent(String.self, forKey: .description)
     self.device = try container.decodeIfPresent(Bool.self, forKey: .device) ?? false
     self.needsSignIn = try container.decodeIfPresent(Bool.self, forKey: .needsSignIn) ?? false
+    self.signedIn = try container.decodeIfPresent(Bool.self, forKey: .signedIn) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -17590,11 +17597,12 @@ public struct ToolSummary: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.description, forKey: .description)
     try container.encode(self.device, forKey: .device)
     try container.encode(self.needsSignIn, forKey: .needsSignIn)
+    try container.encode(self.signedIn, forKey: .signedIn)
   }
 }
 
-/// Params for `composer.beginToolSignIn`: the tool ([ToolSummary.id]) to
-/// sign in to.
+/// Params for `composer.beginToolSignIn` and `composer.signOutTool`: the
+/// tool ([ToolSummary.id]).
 public struct ToolSignInStart: Codable, Equatable, Sendable {
   public var toolId: String
 
@@ -20611,6 +20619,10 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
   public var privateKeyPem: String?
   public var privateKeyLabel: String?
   public var privateKeyPassword: String?
+  /// The connection as the window was given it when its form was filled.
+  /// The edit is refused (`resource.conflict`) once anything the form can
+  /// edit is saved otherwise by now. Null asks nothing.
+  public var filledWith: DirectConnectionSummary?
 
   public init(
     id: String? = nil,
@@ -20633,7 +20645,8 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     certificateLabel: String? = nil,
     privateKeyPem: String? = nil,
     privateKeyLabel: String? = nil,
-    privateKeyPassword: String? = nil
+    privateKeyPassword: String? = nil,
+    filledWith: DirectConnectionSummary? = nil
   ) {
     self.id = id
     self.name = name
@@ -20656,6 +20669,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.privateKeyPem = privateKeyPem
     self.privateKeyLabel = privateKeyLabel
     self.privateKeyPassword = privateKeyPassword
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20680,6 +20694,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     case privateKeyPem
     case privateKeyLabel
     case privateKeyPassword
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -20705,6 +20720,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     self.privateKeyPem = try container.decodeIfPresent(String.self, forKey: .privateKeyPem)
     self.privateKeyLabel = try container.decodeIfPresent(String.self, forKey: .privateKeyLabel)
     self.privateKeyPassword = try container.decodeIfPresent(String.self, forKey: .privateKeyPassword)
+    self.filledWith = try container.decodeIfPresent(DirectConnectionSummary.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20730,6 +20746,7 @@ public struct DirectConnectionEdit: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.privateKeyPem, forKey: .privateKeyPem)
     try container.encodeIfPresent(self.privateKeyLabel, forKey: .privateKeyLabel)
     try container.encodeIfPresent(self.privateKeyPassword, forKey: .privateKeyPassword)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -24294,6 +24311,8 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
   /// An API server's memory key (`X-Hermes-Session-Key`): null keeps the
   /// saved one, empty clears it (the daemon makes one).
   public var memoryKey: String?
+  /// As `DirectConnectionEdit.filledWith`.
+  public var filledWith: HermesConnectionDto?
 
   public init(
     id: String? = nil,
@@ -24308,7 +24327,8 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     tailscaleRouting: String = "auto",
     allowPlainHttp: Bool = false,
     accessHeaders: [HermesAccessHeaderEdit]? = nil,
-    memoryKey: String? = nil
+    memoryKey: String? = nil,
+    filledWith: HermesConnectionDto? = nil
   ) {
     self.id = id
     self.name = name
@@ -24323,6 +24343,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     self.allowPlainHttp = allowPlainHttp
     self.accessHeaders = accessHeaders
     self.memoryKey = memoryKey
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -24339,6 +24360,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     case allowPlainHttp
     case accessHeaders
     case memoryKey
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -24356,6 +24378,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     self.allowPlainHttp = try container.decodeIfPresent(Bool.self, forKey: .allowPlainHttp) ?? false
     self.accessHeaders = try container.decodeIfPresent([HermesAccessHeaderEdit].self, forKey: .accessHeaders)
     self.memoryKey = try container.decodeIfPresent(String.self, forKey: .memoryKey)
+    self.filledWith = try container.decodeIfPresent(HermesConnectionDto.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -24373,6 +24396,7 @@ public struct HermesConnectionEdit: Codable, Equatable, Sendable {
     try container.encode(self.allowPlainHttp, forKey: .allowPlainHttp)
     try container.encodeIfPresent(self.accessHeaders, forKey: .accessHeaders)
     try container.encodeIfPresent(self.memoryKey, forKey: .memoryKey)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -44618,8 +44642,8 @@ public struct TerminalChanged: Codable, Equatable, Sendable {
 }
 
 /// Where a terminal's file is (`ChatFileDto.terminal`), for
-/// `terminal.attach` with [serverId], the open chat's id and the answer's
-/// model, then `terminal.read` with [path]. Both are a tool's word: a
+/// `terminal.attach` with [serverId], the open chat's id and [modelId],
+/// then `terminal.read` with [path]. The first and last are a tool's word: a
 /// [serverId] the account has no terminal for is refused there, and a file
 /// that is not on it now cannot be opened.
 public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
@@ -44627,21 +44651,27 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
   public var path: String
   /// For a document, the 1-based page to open at; null for the first.
   public var page: Int?
+  /// The model of the answer that shows it, for a terminal made per model:
+  /// a window needs to look for none, also while the answer is made again.
+  public var modelId: String?
 
   public init(
     serverId: String,
     path: String,
-    page: Int? = nil
+    page: Int? = nil,
+    modelId: String? = nil
   ) {
     self.serverId = serverId
     self.path = path
     self.page = page
+    self.modelId = modelId
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case path
     case page
+    case modelId
   }
 
   public init(from decoder: Decoder) throws {
@@ -44649,6 +44679,7 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.path = try container.decode(String.self, forKey: .path)
     self.page = try container.decodeIfPresent(Int.self, forKey: .page)
+    self.modelId = try container.decodeIfPresent(String.self, forKey: .modelId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -44656,6 +44687,7 @@ public struct ChatFileTerminalDto: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encode(self.path, forKey: .path)
     try container.encodeIfPresent(self.page, forKey: .page)
+    try container.encodeIfPresent(self.modelId, forKey: .modelId)
   }
 }
 
@@ -51703,6 +51735,16 @@ public enum Methods {
     public typealias Result = ConduitProtocol.CancelledResult
   }
 
+  /// Signs the user out of a tool with `signedIn`, on the server. Answers
+  /// once `composer.options` says so.
+  ///
+  /// `composer.signOutTool`: ToolSignInStart -> OkResult.
+  public enum ComposerSignOutTool: ConduitMethod {
+    public static let name = "composer.signOutTool"
+    public typealias Params = ConduitProtocol.ToolSignInStart
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// The composer's draft for a chat (or a new chat), as the account's
   /// database keeps it.
   ///
@@ -55041,6 +55083,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "composer.beginToolSignIn", params: "ToolSignInStart", result: "ToolSignInStarted"),
   MethodSpec(name: "composer.completeToolSignIn", params: "WebSignInCallback", result: "ToolSummary"),
   MethodSpec(name: "composer.cancelToolSignIn", params: "ToolSignInCancel", result: "CancelledResult"),
+  MethodSpec(name: "composer.signOutTool", params: "ToolSignInStart", result: "OkResult"),
   MethodSpec(name: "drafts.get", params: "DraftRef", result: "Draft"),
   MethodSpec(name: "drafts.save", params: "DraftSave", result: "Draft"),
   MethodSpec(name: "queue.get", params: "ChatRef", result: "QueueState"),
@@ -58046,7 +58089,7 @@ let wireEntries: [UInt64] = [
   0xdb92df149098, // dto ChatElicitationValueDto
   0xd186d05b2f2f, // dto ChatExportFile
   0x57c733a6d73b, // dto ChatFileDto
-  0x865b85f29ce2, // dto ChatFileTerminalDto
+  0xffa4223b7f3e, // dto ChatFileTerminalDto
   0x115cd2bbfcba, // dto ChatForked
   0xa362ec6f1e1a, // dto ChatList
   0xd288bd07e677, // dto ChatMenuAbilities
@@ -58124,7 +58167,7 @@ let wireEntries: [UInt64] = [
   0x94c74b64d5e5, // dto DictationTarget
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
-  0x728888795415, // dto DirectConnectionEdit
+  0xe0e259967dce, // dto DirectConnectionEdit
   0xa376b6dcb3ba, // dto DirectConnectionList
   0x35fbe5da3857, // dto DirectConnectionSummary
   0xe102756a4960, // dto DirectContextLimit
@@ -58202,7 +58245,7 @@ let wireEntries: [UInt64] = [
   0x004dceb26e22, // dto HermesCompletionDto
   0x5bf5a5ea5f63, // dto HermesCompletions
   0x3ea234366203, // dto HermesConnectionDto
-  0x8e46b4e9b728, // dto HermesConnectionEdit
+  0x616d1120dbe6, // dto HermesConnectionEdit
   0x10ac77edcd7d, // dto HermesConnectionRef
   0x9a850cb0a605, // dto HermesConnectionTestResult
   0x19c6a4528f38, // dto HermesConnections
@@ -58600,7 +58643,7 @@ let wireEntries: [UInt64] = [
   0x7e6b8544d87c, // dto ToolSignInCancel
   0x120b0c1d078f, // dto ToolSignInStart
   0x9dd41ef34a3d, // dto ToolSignInStarted
-  0xe846faa59b9a, // dto ToolSummary
+  0x61487160ed1b, // dto ToolSummary
   0x68bcdf1b1951, // dto TurnBlocks
   0x88c41af1414d, // dto TurnCompleted
   0xc27d3b12cefc, // dto TurnDelta
@@ -59061,6 +59104,7 @@ let wireEntries: [UInt64] = [
   0x962b9a4ef6a2, // method composer.knowledge
   0x31e918d298c8, // method composer.options
   0x4c0ff9bea147, // method composer.setTemporary
+  0x50c641b2c03f, // method composer.signOutTool
   0xedb2f88c5d2b, // method computer.close
   0x242ec516c45c, // method computer.closeTab
   0xbce48e883e92, // method computer.open
@@ -59708,6 +59752,7 @@ let wireEntries: [UInt64] = [
   0xc5b0b36606b5, // name ConduitMethods.composerOptions
   0x070c935fd415, // name ConduitMethods.composerPrefix
   0x6c1d972f5d2d, // name ConduitMethods.composerSetTemporary
+  0xa36a56e0506e, // name ConduitMethods.composerSignOutTool
   0xc6c8c7dda83a, // name ConduitMethods.computerClose
   0x6b9c80bd36dd, // name ConduitMethods.computerCloseTab
   0x746191535cd1, // name ConduitMethods.computerOpen

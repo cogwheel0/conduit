@@ -8,6 +8,11 @@ final Map<String, Object> toolFixtures = <String, Object>{
     description: 'Timetables and tickets',
     needsSignIn: true,
   ),
+  'toolSummarySignedIn': const ToolSummary(
+    id: 'server:mcp:ferry',
+    name: 'Ferry desk',
+    signedIn: true,
+  ),
   'toolSignInStart': const ToolSignInStart(toolId: 'server:mcp:ferry'),
   'toolSignInStarted': const ToolSignInStarted(
     attemptId: 'a1',

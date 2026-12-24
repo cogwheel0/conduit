@@ -1056,6 +1056,12 @@ abstract final class ConduitMethodSpecs {
         params: ToolSignInCancel.fromJson,
         result: CancelledResult.fromJson,
       );
+  static const composerSignOutTool =
+      ConduitMethodSpec<ToolSignInStart, OkResult>(
+        ConduitMethods.composerSignOutTool,
+        params: ToolSignInStart.fromJson,
+        result: OkResult.fromJson,
+      );
   // drafts.*, queue.*, mentions.*, skills.*, context.*, files.*
 
   static const draftsGet = ConduitMethodSpec<DraftRef, Draft>(
@@ -3242,6 +3248,7 @@ abstract final class ConduitMethodSpecs {
         composerBeginToolSignIn,
         composerCompleteToolSignIn,
         composerCancelToolSignIn,
+        composerSignOutTool,
         draftsGet,
         draftsSave,
         queueGet,

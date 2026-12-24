@@ -61,18 +61,35 @@ final class PreviewFilesTests: XCTestCase {
     XCTAssertFalse(exists(ferry))
   }
 
-  /// A preview UIKit would not show (a sheet still closing under it): its
-  /// file goes at once. One it showed keeps its file until it ends.
-  func testAFileWhosePreviewNeverAppearedGoesAtOnce() throws {
+  /// Quick Look comes up a second after it is asked for. Nothing else asked
+  /// for meanwhile: the file is there, shown, and stays when the page's turn
+  /// ends, until its preview does.
+  func testAFileIsKeptWhileItsPreviewIsOnItsWay() throws {
     let files = PreviewFiles(root: root)
     let tides = try files.write(Data("tides".utf8), name: "tide-table.pdf")
-    files.presented(tides, accepted: false)
+    XCTAssertTrue(exists(tides))
+    XCTAssertTrue(files.shown(tides))
+    files.leave()
+    XCTAssertTrue(exists(tides), "on screen until its preview has gone")
+    files.ended(tides)
+    XCTAssertFalse(exists(tides))
+  }
+
+  /// Another tap, or another chat, while a preview is on its way: its file
+  /// goes at once, and the preview is told to go as it comes up. It takes
+  /// nothing from the one asked for since.
+  func testAPreviewThatComesUpTooLateIsNotShown() throws {
+    let files = PreviewFiles(root: root)
+    let tides = try files.write(Data("tides".utf8), name: "tide-table.pdf")
+    files.leave()
     XCTAssertFalse(exists(tides))
     XCTAssertNil(files.current)
+    XCTAssertFalse(files.shown(tides))
     let ferry = try files.write(Data("ferry".utf8), name: "ferry-times.pdf")
-    files.presented(ferry, accepted: true)
+    XCTAssertFalse(files.shown(tides))
+    files.ended(tides)
     XCTAssertTrue(exists(ferry))
-    XCTAssertEqual(files.current, ferry)
+    XCTAssertTrue(files.shown(ferry))
   }
 
   /// A file asked for before another chat showed is not written for the

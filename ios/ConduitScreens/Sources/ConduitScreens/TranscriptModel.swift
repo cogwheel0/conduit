@@ -1380,7 +1380,7 @@ public final class TranscriptModel {
         case .block(let block):
           switch block.kind {
           case .status: counts.statuses += block.statuses?.count ?? 0
-          case .files: counts.files += block.drawnFiles.count
+          case .files: counts.files += block.files?.count ?? 0
           case .error: counts.error = true
           case .codeExecution: counts.code += 1
           case .embeds: counts.embeds += 1
@@ -1431,7 +1431,7 @@ public final class TranscriptModel {
         content: answer == nil ? shown?.content ?? "" : "",
         hasStreamedContent: !streamedText.isEmpty,
         visibleStatuses: blocks.filter { $0.kind == .status }.reduce(0) { $0 + ($1.statuses?.count ?? 0) },
-        files: blocks.filter { $0.kind == .files }.reduce(0) { $0 + $1.drawnFiles.count },
+        files: blocks.filter { $0.kind == .files }.reduce(0) { $0 + ($1.files?.count ?? 0) },
         codeExecutions: blocks.filter { $0.kind == .codeExecution }.count)
       {
         parts.append(.thinking)
@@ -1477,7 +1477,7 @@ public final class TranscriptModel {
       case .text, .alert: .markdown(block.markdown ?? "")
       case .reasoning, .toolCalls, .details, .codeInterpreter, .codeExecution, .status, .error, .compaction:
         .block(block)
-      case .files: block.drawnFiles.isEmpty ? nil : .block(block)
+      case .files: (block.files ?? []).isEmpty ? nil : .block(block)
       case .changedFiles: (block.changedFiles ?? []).isEmpty ? nil : .block(block)
       case .embeds: (block.embeds ?? []).isEmpty ? nil : .block(block)
       // In the row, not among its parts; a kind this build does not know

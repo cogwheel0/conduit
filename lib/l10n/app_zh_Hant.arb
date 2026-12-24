@@ -1431,6 +1431,7 @@
   "channelLoadError": "無法載入頻道",
   "channelSendError": "無法傳送訊息",
   "channelDeleted": "此頻道已被刪除",
+  "channelLinkUnavailable": "無法檢視此頻道或訊息。",
   "searchChannels": "搜尋頻道...",
   "channelUnreadCount": "{count} 則未讀訊息",
   "channelCreateError": "無法建立頻道",
@@ -5876,5 +5877,10 @@
   "savedServersUnread": "Conduit 無法連線，因為無法讀取已儲存的伺服器清單：請重新啟動 Conduit，或將此伺服器的「Tailscale 路由」設為「僅直連」。",
   "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。",
   "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
-  "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。"
+  "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。",
+  "toolSignInsTitle": "工具登入",
+  "toolSignInsDescription": "你在此伺服器上自行登入的工具",
+  "toolSignInsNone": "你未登入任何工具。",
+  "toolSignOutConfirm": "要登出 {tool} 嗎？再次使用時需要重新登入。",
+  "toolSignOutFailed": "無法登出。請再試一次。"
 }

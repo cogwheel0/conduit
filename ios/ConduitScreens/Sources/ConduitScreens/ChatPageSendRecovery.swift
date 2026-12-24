@@ -27,5 +27,28 @@
         heldText = held
       }
     }
+
+    /// Says why an edit did not go; it stays open with its words, which the
+    /// standard page would not get (`TranscriptWords.editRefusal`). Said once
+    /// nothing over the page moves, over a sheet opened meanwhile.
+    func editRefused(_ reason: NotSent) {
+      guard let message = TranscriptWords(strings).editRefusal(reason) else { return }
+      say(message, conversation: model?.conversation)
+    }
+
+    /// Past the page, which goes as the standard page or another screen comes.
+    private static var keptEdits: SentEdits?
+
+    var sentEdits: SentEdits {
+      let edits = Self.keptEdits ?? SentEdits(client)
+      Self.keptEdits = edits
+      return edits
+    }
+
+    /// Cancel: the edit's words are not kept either.
+    func giveEditUp() {
+      if let editingQuestion { sentEdits.ended(editingQuestion.messageId) }
+      cancelEdit()
+    }
   }
 #endif
