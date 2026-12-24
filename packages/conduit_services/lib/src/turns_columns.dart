@@ -68,7 +68,8 @@ extension _TurnColumns on TurnsService {
     final told = turn.told;
     // Over by itself before the turn was: a stop or a loss is the others'.
     if (told != null && (answer == null || answer.isStreaming)) return told;
-    final error = (told == null ? failure : null) ?? answer?.error?.content;
+    final error =
+        TurnsService._shownError(answer) ?? (told == null ? failure : null);
     final failed = error != null || answer?.error != null;
     final from = (
       answer?.content,

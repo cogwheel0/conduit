@@ -249,10 +249,12 @@ final class OpenWebUiDirectCompletionRelay {
       final normalized = expectedDrainFailure
           ? null
           : normalizeDirectProviderError(error);
-      final safeMessage = sanitizeDirectProviderErrorMessage(
-        normalized?.message ?? '',
-        sensitiveValues: sensitiveValues,
-      );
+      final safeMessage = normalized == null
+          ? ''
+          : safeDirectProviderError(
+              normalized,
+              sensitiveValues: sensitiveValues,
+            ).message;
       if (!expectedDrainFailure && !acknowledged) {
         _acknowledge(acknowledge, <String, dynamic>{
           'status': false,
@@ -776,7 +778,7 @@ final class _BoundedRawLineScanner {
         continue;
       }
       if (_buffer.length >= maxLineCharacters) {
-        throw const DirectProviderException(
+        throw const DirectProviderException.unreadable(
           'The provider response exceeded Conduit\'s size limit.',
         );
       }
