@@ -5236,8 +5236,6 @@
   "iosProfileUpload": "上传",
   "iosPushFallbackBody": "新通知",
   "iosWidgetDescription": "快速使用聊天、相机、照片和语音。",
-  "voiceShortcut": "语音",
-  "homeWidgetClipboard": "剪贴板",
   "iosRecordingAudio": "正在录音",
   "iosRecordingInterrupted": "录音已中断",
   "iosRecordingSecondsSaved": "已保存 {seconds} 秒",
@@ -5262,14 +5260,6 @@
   "carPlayStart": "开始",
   "carPlayEnd": "结束",
   "shareExtensionTimedOut": "导入超时，部分附件尚未加载完成。",
-  "shareImportOnlyFirst": "仅导入了前 {count} 个共享附件。",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "仅处理了前 {count} 个共享项目。",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5296,14 +5286,6 @@
   "shareExtensionTotalOverLimit": "共享附件超过总大小限制。",
   "shareExtensionFileOverLimit": "文件超过大小限制：{name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "无法导入：{name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

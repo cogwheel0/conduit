@@ -5273,8 +5273,6 @@
   "iosProfileUpload": "Загрузить",
   "iosPushFallbackBody": "Новое уведомление",
   "iosWidgetDescription": "Быстрый доступ к чату, камере, фото и голосу.",
-  "voiceShortcut": "Голос",
-  "homeWidgetClipboard": "Буфер обмена",
   "iosRecordingAudio": "Идёт запись аудио",
   "iosRecordingInterrupted": "Запись прервана",
   "iosRecordingSecondsSaved": "Сохранено: {seconds} с",
@@ -5299,14 +5297,6 @@
   "carPlayStart": "Начать",
   "carPlayEnd": "Завершить",
   "shareExtensionTimedOut": "Время импорта истекло до загрузки всех вложений.",
-  "shareImportOnlyFirst": "Импортированы только первые вложения (не более {count}).",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Обработаны только первые объекты (не более {count}).",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5333,14 +5323,6 @@
   "shareExtensionTotalOverLimit": "Вложения превышают допустимый общий размер.",
   "shareExtensionFileOverLimit": "Файл превышает допустимый размер: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Не удалось импортировать: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

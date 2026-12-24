@@ -5236,8 +5236,6 @@
   "iosProfileUpload": "Subir",
   "iosPushFallbackBody": "Nueva notificación",
   "iosWidgetDescription": "Acceso rápido al chat, la cámara, las fotos y la voz.",
-  "voiceShortcut": "Voz",
-  "homeWidgetClipboard": "Portapapeles",
   "iosRecordingAudio": "Grabando audio",
   "iosRecordingInterrupted": "Grabación interrumpida",
   "iosRecordingSecondsSaved": "Guardado: {seconds} s",
@@ -5262,14 +5260,6 @@
   "carPlayStart": "Iniciar",
   "carPlayEnd": "Finalizar",
   "shareExtensionTimedOut": "La importación agotó el tiempo antes de que se cargaran todos los archivos adjuntos.",
-  "shareImportOnlyFirst": "Solo se importaron los primeros {count} archivos adjuntos compartidos.",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Solo se procesaron los primeros {count} elementos compartidos.",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5296,14 +5286,6 @@
   "shareExtensionTotalOverLimit": "Los archivos adjuntos compartidos superan el límite de tamaño total.",
   "shareExtensionFileOverLimit": "El archivo supera el límite de tamaño: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "No se pudo importar: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

@@ -5236,8 +5236,6 @@
   "iosProfileUpload": "上傳",
   "iosPushFallbackBody": "新通知",
   "iosWidgetDescription": "快速使用聊天、相機、照片和語音。",
-  "voiceShortcut": "語音",
-  "homeWidgetClipboard": "剪貼簿",
   "iosRecordingAudio": "正在錄音",
   "iosRecordingInterrupted": "錄音已中斷",
   "iosRecordingSecondsSaved": "已儲存 {seconds} 秒",
@@ -5262,14 +5260,6 @@
   "carPlayStart": "開始",
   "carPlayEnd": "結束",
   "shareExtensionTimedOut": "匯入逾時，部分附件尚未載入完成。",
-  "shareImportOnlyFirst": "僅匯入了前 {count} 個分享的附件。",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "僅處理了前 {count} 個分享的項目。",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5296,14 +5286,6 @@
   "shareExtensionTotalOverLimit": "分享的附件超過總大小限制。",
   "shareExtensionFileOverLimit": "檔案超過大小限制：{name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "無法匯入：{name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

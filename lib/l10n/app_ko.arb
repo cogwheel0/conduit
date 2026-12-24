@@ -5008,8 +5008,6 @@
   "iosProfileUpload": "업로드",
   "iosPushFallbackBody": "새 알림",
   "iosWidgetDescription": "채팅, 카메라, 사진, 음성을 빠르게 이용하세요.",
-  "voiceShortcut": "음성",
-  "homeWidgetClipboard": "클립보드",
   "iosRecordingAudio": "오디오 녹음 중",
   "iosRecordingInterrupted": "녹음이 중단됨",
   "iosRecordingSecondsSaved": "{seconds}초 저장됨",
@@ -5034,14 +5032,6 @@
   "carPlayStart": "시작",
   "carPlayEnd": "종료",
   "shareExtensionTimedOut": "모든 첨부 파일을 불러오기 전에 가져오기 시간이 초과되었습니다.",
-  "shareImportOnlyFirst": "공유한 첨부 파일 중 처음 {count}개만 가져왔습니다.",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "공유한 항목 중 처음 {count}개만 처리했습니다.",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5068,14 +5058,6 @@
   "shareExtensionTotalOverLimit": "공유한 첨부 파일이 전체 크기 제한을 초과합니다.",
   "shareExtensionFileOverLimit": "파일이 크기 제한을 초과함: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "가져올 수 없음: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

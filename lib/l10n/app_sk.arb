@@ -7370,8 +7370,6 @@
   "iosProfileUpload": "Nahrať",
   "iosPushFallbackBody": "Nové upozornenie",
   "iosWidgetDescription": "Rýchly prístup k chatu, fotoaparátu, fotkám a hlasu.",
-  "voiceShortcut": "Hlas",
-  "homeWidgetClipboard": "Schránka",
   "iosRecordingAudio": "Nahráva sa zvuk",
   "iosRecordingInterrupted": "Nahrávanie prerušené",
   "iosRecordingSecondsSaved": "Uložené: {seconds} s",
@@ -7396,14 +7394,6 @@
   "carPlayStart": "Spustiť",
   "carPlayEnd": "Ukončiť",
   "shareExtensionTimedOut": "Čas importu vypršal skôr, ako sa načítali všetky prílohy.",
-  "shareImportOnlyFirst": "Počet importovaných zdieľaných príloh: {count}. Ďalšie sa do limitu nezmestili.",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Počet spracovaných zdieľaných položiek: {count}. Ďalšie sa do limitu nezmestili.",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -7430,14 +7420,6 @@
   "shareExtensionTotalOverLimit": "Zdieľané prílohy prekračujú celkový limit veľkosti.",
   "shareExtensionFileOverLimit": "Súbor prekračuje limit veľkosti: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Import zlyhal: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

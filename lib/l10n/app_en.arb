@@ -12178,14 +12178,6 @@
   "@iosWidgetDescription": {
     "description": "iPhone: the home screen widget's description in the widget gallery."
   },
-  "voiceShortcut": "Voice",
-  "@voiceShortcut": {
-    "description": "Label of the Android Quick Settings tile, and of the home screen widget's button, that starts a voice conversation. One short word."
-  },
-  "homeWidgetClipboard": "Clipboard",
-  "@homeWidgetClipboard": {
-    "description": "Android home screen widget: what a screen reader calls the button that starts a chat with the clipboard's content."
-  },
   "iosRecordingAudio": "Recording audio",
   "@iosRecordingAudio": {
     "description": "iPhone: on the Lock Screen while an audio recording runs."
@@ -12259,15 +12251,6 @@
   "@shareExtensionTimedOut": {
     "description": "iPhone: notice after a share from another app took too long to load."
   },
-  "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
-  "@shareImportOnlyFirst": {
-    "description": "Notice after more files were shared to Conduit from another app than it takes at once. {count} is that limit, a fixed number (6).",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Only the first {count} shared items were processed.",
   "@shareExtensionOnlyFirstItems": {
     "description": "iPhone: notice after more things were shared from another app than it takes at once. {count} is that limit, a fixed number.",
@@ -12321,15 +12304,6 @@
   "shareExtensionFileOverLimit": "{name} exceeds the share import size limit.",
   "@shareExtensionFileOverLimit": {
     "description": "iPhone: notice after a shared file over the size limit. {name} is the file's name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Could not import {name}.",
-  "@shareImportFailed": {
-    "description": "Notice after a file was shared to Conduit from another app and could not be copied. {name} is the file's name, or shareImportUnnamedFile.",
     "placeholders": {
       "name": {
         "type": "String"

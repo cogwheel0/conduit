@@ -7064,8 +7064,6 @@
   "iosProfileUpload": "アップロード",
   "iosPushFallbackBody": "新しい通知",
   "iosWidgetDescription": "チャット、カメラ、写真、音声にすばやくアクセスできます。",
-  "voiceShortcut": "音声",
-  "homeWidgetClipboard": "クリップボード",
   "iosRecordingAudio": "音声を録音中",
   "iosRecordingInterrupted": "録音が中断されました",
   "iosRecordingSecondsSaved": "{seconds} 秒を保存済み",
@@ -7090,14 +7088,6 @@
   "carPlayStart": "開始",
   "carPlayEnd": "終了",
   "shareExtensionTimedOut": "すべての添付ファイルを読み込む前に、取り込みがタイムアウトしました。",
-  "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "共有された項目のうち、最初の {count} 件のみ処理しました。",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -7124,14 +7114,6 @@
   "shareExtensionTotalOverLimit": "共有された添付ファイルが合計サイズの上限を超えています。",
   "shareExtensionFileOverLimit": "ファイルがサイズの上限を超えています: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "取り込めませんでした: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

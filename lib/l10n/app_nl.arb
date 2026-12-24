@@ -5235,8 +5235,6 @@
   "iosProfileUpload": "Uploaden",
   "iosPushFallbackBody": "Nieuwe melding",
   "iosWidgetDescription": "Snelle toegang tot chat, camera, foto’s en spraak.",
-  "voiceShortcut": "Spraak",
-  "homeWidgetClipboard": "Klembord",
   "iosRecordingAudio": "Audio wordt opgenomen",
   "iosRecordingInterrupted": "Opname onderbroken",
   "iosRecordingSecondsSaved": "Opgeslagen: {seconds} s",
@@ -5261,14 +5259,6 @@
   "carPlayStart": "Start",
   "carPlayEnd": "Stop",
   "shareExtensionTimedOut": "De import duurde te lang; niet alle bijlagen zijn geladen.",
-  "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Alleen de eerste {count} gedeelde items zijn verwerkt.",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5295,14 +5285,6 @@
   "shareExtensionTotalOverLimit": "De gedeelde bijlagen zijn samen groter dan de limiet.",
   "shareExtensionFileOverLimit": "Bestand is groter dan de limiet: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Importeren mislukt: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"
