@@ -5,13 +5,19 @@ import Foundation
 /// whichever way it ends (Quick Look's callback, its view going, a
 /// dismissal the page asked for). An ending is for its own file: a late one
 /// never deletes a newer preview's. A file still held when another is
-/// written, or when the page lets go of these, is deleted then.
+/// written, or when the page lets go of these, is deleted then. One the app
+/// ended over goes before the next run writes its first.
 @MainActor
 final class PreviewFiles {
   struct File: Hashable {
     let folder: URL
     let url: URL
   }
+
+  /// The start of every folder's name here, and after it which run of the
+  /// app made it: the pages of one run leave each other's alone.
+  private static let prefix = "conduit-preview-"
+  private static let run = prefix + UUID().uuidString + "-"
 
   private let root: URL
   /// The file of the one preview, on screen or on its way there: Quick Look
@@ -51,7 +57,8 @@ final class PreviewFiles {
   /// nothing is left behind then.
   func write(_ data: Data, name: String) throws -> File {
     if let current { ended(current) }
-    let folder = root.appendingPathComponent("conduit-preview-\(UUID().uuidString)", isDirectory: true)
+    removeEarlierRuns()
+    let folder = root.appendingPathComponent(Self.run + UUID().uuidString, isDirectory: true)
     let file = File(folder: folder, url: folder.appendingPathComponent(name))
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -63,6 +70,19 @@ final class PreviewFiles {
     current = file
     isShown = false
     return file
+  }
+
+  /// Folders alone: a link by such a name is not ours, nor what it leads to.
+  private func removeEarlierRuns() {
+    let entries = try? FileManager.default.contentsOfDirectory(
+      at: root, includingPropertiesForKeys: [.isDirectoryKey])
+    for entry in entries ?? [] {
+      let name = entry.lastPathComponent
+      guard name.hasPrefix(Self.prefix), !name.hasPrefix(Self.run),
+        (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+      else { continue }
+      try? FileManager.default.removeItem(at: entry)
+    }
   }
 
   /// `file`'s preview has come up. False when it is not the one asked for any

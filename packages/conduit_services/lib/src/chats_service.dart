@@ -23,6 +23,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         editChatAnswer,
         editableChatAnswerText,
         addChatMessagePair,
+        storedAnswersBeingWritten,
         isReasoningEffortRejection,
         markAllConversationsRead,
         markAllConversationsReadOffered,
@@ -47,6 +48,8 @@ import 'package:conduit_core/features/librechat/services/librechat_sync_engine.d
 import 'package:conduit_core/services/connectivity_service.dart'
     show isOnlineProvider;
 import 'package:conduit_core/features/chat/providers/conversation_title_generation.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
+    show AnswerState;
 import 'package:conduit_core/features/chat/services/chat_branch_service.dart'
     show ChatBranchException, ChatBranchFailure;
 import 'package:conduit_core/features/chat/utils/chat_share_url.dart';
@@ -167,6 +170,7 @@ import 'shared_link_chats.dart';
 import 'temporary_chats.dart';
 import 'hermes_service.dart';
 
+part 'chats_service_message.dart';
 part 'chats_service_on_server.dart';
 part 'chats_service_share.dart';
 
@@ -930,8 +934,7 @@ final class ChatsService {
         : conversation.systemPrompt?.trim();
     final opened = _summarize(conversation);
     final shareId = conversation.shareId;
-    final queued =
-        await _queued?.forChat(id) ?? const <String, QueuedCompletionDto>{};
+    final outbox = await _queued?.forChat(id);
     var abilities = await _abilities(conversation, temporary: appTemporary);
     final parsedMessages = await _messages(
       conversation.messages,
@@ -942,7 +945,8 @@ final class ChatsService {
       temporary: appTemporary,
       abilities: abilities,
       conversation: conversation,
-      queued: queued,
+      queued: outbox?.queued ?? const <String, QueuedCompletionDto>{},
+      states: outbox?.states ?? const <String, AnswerState>{},
     );
     if (abilities.branch && !opened.readOnly && account.isCurrent) {
       await includeRootQuestions(
@@ -1899,6 +1903,7 @@ final class ChatsService {
   static RpcError branchError(ChatBranchException error) => RpcError(
     code: switch (error.reason) {
       ChatBranchFailure.responseRunning ||
+      ChatBranchFailure.responseWaiting ||
       ChatBranchFailure.forkConflict => ConduitErrorCodes.conflict,
       ChatBranchFailure.messageNotFound ||
       ChatBranchFailure.notAnAlternative ||
@@ -3280,6 +3285,7 @@ final class ChatsService {
     Conversation? conversation,
     Map<String, QueuedCompletionDto> queued =
         const <String, QueuedCompletionDto>{},
+    Map<String, AnswerState> states = const <String, AnswerState>{},
     List<core.ChatMessage>? within,
   }) async {
     final byId = <String, core.ChatMessage>{
@@ -3333,6 +3339,10 @@ final class ChatsService {
       versionEntryIndices.add(vIndices);
     }
 
+    final written = {
+      for (final answer in storedAnswersBeingWritten(messages, states))
+        answer.id,
+    };
     final prepared = await blocks.prepare(entries, _blockParser);
 
     final selectedModel =
@@ -3379,6 +3389,8 @@ final class ChatsService {
           conversation: conversation,
           models: models,
           queued: queued[messages[i].id],
+          states: states,
+          written: written,
           answerParts: parts[messages[i].id],
           carriedHere: carriedByMessage[i],
           versionsCarried: versionCarriedByMessage[i],
@@ -3422,170 +3434,9 @@ final class ChatsService {
       return const <Model>[];
     }
   }
-
-  ChatMessageDto _message(
-    core.ChatMessage message, {
-    required int index,
-    required AnswerPresentations answers,
-    core.ChatMessage? parent,
-    Conversation? conversation,
-    Map<String, Model> models = const <String, Model>{},
-    QueuedCompletionDto? queued,
-    List<String>? answerParts,
-    required List<core.ChatSourceReference> carriedHere,
-    required List<List<core.ChatSourceReference>> versionsCarried,
-    required ParsedBlocks? parsedMessage,
-    required List<ParsedBlocks?> parsedVersions,
-  }) {
-    final assistant = message.role == 'assistant';
-    // A question more than one model answered: its answers, by column.
-    final group = assistant && message.versions.isNotEmpty
-        ? ChatComparisonGroup.fromMessage(message)
-        : null;
-    final compared = group != null && group.isComparison;
-    final unfinished = <String>{
-      ...?(message.metadata?[kMessageUnfinishedAnswersMetadataKey] as List?)
-          ?.whereType<String>(),
-    };
-    final merged = message.mergedResponse?.content.trim();
-    final retry = _retryWithoutEffort(message, conversation, models);
-    final mergeableIds = !compared
-        ? const <String>[]
-        : [
-            for (final a in group.mergeableAnswers(shownId: message.id))
-              a.messageId,
-          ];
-    return ChatMessageDto(
-      id: message.id,
-      role: message.role,
-      answerParts: answerParts,
-      content: message.content,
-      timestampMs: message.timestamp.millisecondsSinceEpoch,
-      model: message.model,
-      modelName: answerModelNameOf(message),
-      questionActions: answers.questionActionsAt(index),
-      streaming: message.isStreaming,
-      errorCode: message.error == null ? null : ConduitErrorCodes.serverError,
-      contextSummary: message.contextSummary,
-      serverRows: serverRowDtos(serverWrittenRows(message)),
-      serverWritten: serverWrittenDto(message),
-      hidden: transcriptRowIsSkipped(message),
-      versions: <ChatMessageVersionDto>[
-        for (final (index, version) in message.versions.indexed)
-          ChatMessageVersionDto(
-            id: version.id,
-            content: version.content,
-            timestampMs: version.timestamp.millisecondsSinceEpoch,
-            model: version.model,
-            modelName: _nonEmpty(version.modelName),
-            sources: chatSourceDtos([
-              ...version.sources,
-              ...versionsCarried[index],
-            ]),
-            usage: answerUsage(
-              version.usage,
-              contextLength: answerContextLength(
-                _container,
-                version.model,
-                models,
-              ),
-            ),
-            blocks: parsedVersions[index]?.blocks ?? const <MessageBlockDto>[],
-            artifacts:
-                parsedVersions[index]?.artifacts ?? const <ArtifactDto>[],
-            slot: compared ? (version.modelIdx ?? 0) : null,
-            merged: mergedAnswerText(version.merged),
-            streaming: unfinished.contains(version.id),
-            errorCode: version.error == null
-                ? null
-                : ConduitErrorCodes.serverError,
-          ),
-      ],
-      sources: chatSourceDtos([...message.sources, ...carriedHere]),
-      usage: answerUsage(
-        message.usage,
-        contextLength: answerContextLength(_container, message.model, models),
-      ),
-      rating: switch (message.metadata?[kMessageRatingMetadataKey]) {
-        final int rating => rating,
-        _ => null,
-      },
-      files: chatFileDtos(message.files),
-      blocks: parsedMessage?.blocks ?? const <MessageBlockDto>[],
-      artifacts: parsedMessage?.artifacts ?? const <ArtifactDto>[],
-      parentId: message.metadata?['parentId']?.toString(),
-      slot: compared ? message.modelSlot : null,
-      merged: merged == null || merged.isEmpty ? null : merged,
-      retryWithoutEffort: retry,
-      answer: answers.at(
-        index,
-        message,
-        queued: queued != null,
-        retryWithoutEffort: retry,
-        mergeable:
-            group?.parentId != null &&
-            mergeableIds.length >= 2 &&
-            mergeableIds.contains(message.id),
-      ),
-      comparison: !compared
-          ? const <ComparisonSlotDto>[]
-          : <ComparisonSlotDto>[
-              for (final slot in group.slots)
-                ComparisonSlotDto(
-                  index: slot.index,
-                  answerIds: <String>[
-                    for (final answer in slot.answers) answer.messageId,
-                  ],
-                  model: slot.current.model,
-                ),
-            ],
-      mergeableIds: mergeableIds,
-      siblingIds: siblingIdsOf(message, parent),
-      queued: assistant ? queued : null,
-      held: message.isHeldByServer,
-    );
-  }
-
-  /// Whether [message], a failed answer of [conversation], was refused over
-  /// the reasoning effort the chat or the picker sent (the core's
-  /// [isReasoningEffortRejection], as a phone's footer asks it).
-  bool _retryWithoutEffort(
-    core.ChatMessage message,
-    Conversation? conversation,
-    Map<String, Model> models,
-  ) {
-    if (message.role != 'assistant' || conversation == null) return false;
-    final error = message.error?.content;
-    final content = message.content;
-    if (error == null && !assistantContentLooksLikeError(content)) return false;
-    try {
-      return isReasoningEffortRejection(
-        _ConversationReader(_container, conversation),
-        errorText: '${error ?? ''}\n$content',
-        retryModel: models[message.model],
-      );
-    } on Object {
-      return false;
-    }
-  }
 }
 
 String? _nonEmpty(String? value) {
   final trimmed = value?.trim();
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
-}
-
-/// A reader that answers [activeConversationProvider] with one chat and
-/// everything else from the account's container: how the daemon asks a
-/// core rule written for the open chat about any chat.
-final class _ConversationReader {
-  _ConversationReader(this._container, this._conversation);
-
-  final ProviderContainer _container;
-  final Conversation _conversation;
-
-  T read<T>(ProviderListenable<T> provider) =>
-      identical(provider, activeConversationProvider)
-      ? _conversation as T
-      : _container.read(provider);
 }

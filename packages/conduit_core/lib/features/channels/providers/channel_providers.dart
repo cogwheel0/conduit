@@ -10,6 +10,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 
 part 'channel_providers.g.dart';
 
@@ -330,11 +331,14 @@ class ChannelsList extends _$ChannelsList {
   }
 }
 
-/// Tracks the currently active/viewed channel.
+/// Tracks the currently active/viewed channel, of the session signed in now.
 @Riverpod(keepAlive: true)
 class ActiveChannel extends _$ActiveChannel {
   @override
-  Channel? build() => null;
+  Channel? build() {
+    ref.watch(openWebUiAuthSessionEpochProvider);
+    return null;
+  }
 
   void set(Channel? channel) => state = channel;
 
@@ -360,6 +364,13 @@ class ChannelMessages extends _$ChannelMessages {
   int _buildRequestsInFlight = 0;
   bool _refreshAfterMutation = false;
   int _requestGeneration = 0;
+  Object? _readIn;
+
+  /// Whether the messages held were read in the session signed in now: a read
+  /// that fails later leaves them to be shown, and none of another account's.
+  bool get holdsOwnMessages =>
+      _readIn != null &&
+      identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
 
   /// Whether no message is missing between those loaded, newest to oldest.
   bool _whole = false;
@@ -481,7 +492,14 @@ class ChannelMessages extends _$ChannelMessages {
       if (messages.length < _pageSize) _hasMore = false;
       _whole = true;
       _liveOn = joined;
+      _readIn = authSessionEpoch;
+      ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
+    } catch (error) {
+      if (_ownsRequest(api, authSessionEpoch, generation)) {
+        ref.read(refusedChannelsProvider.notifier).readEnded(channelId, error);
+      }
+      rethrow;
     } finally {
       _buildRequestsInFlight -= 1;
       _scheduleReplacementFetchIfNeeded(generation);
@@ -716,6 +734,12 @@ class ThreadMessages extends _$ThreadMessages {
   int _buildRequestsInFlight = 0;
   bool _refreshAfterMutation = false;
   int _requestGeneration = 0;
+  Object? _readIn;
+
+  /// As [ChannelMessages.holdsOwnMessages].
+  bool get holdsOwnMessages =>
+      _readIn != null &&
+      identical(_readIn, ref.read(openWebUiAuthSessionEpochProvider));
 
   @override
   Future<List<ChannelMessage>> build(
@@ -751,7 +775,14 @@ class ThreadMessages extends _$ThreadMessages {
       if (messages.length < _pageSize) {
         _hasMore = false;
       }
+      _readIn = authSessionEpoch;
+      ref.read(refusedChannelsProvider.notifier).readEnded(channelId);
       return messages;
+    } catch (error) {
+      if (_ownsRequest(api, authSessionEpoch, generation)) {
+        ref.read(refusedChannelsProvider.notifier).readEnded(channelId, error);
+      }
+      rethrow;
     } finally {
       _buildRequestsInFlight -= 1;
       _scheduleReplacementFetchIfNeeded(generation);
