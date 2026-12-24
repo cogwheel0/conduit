@@ -132,7 +132,10 @@ class RefusedChatChanges {
           pinned: server['pinned'] == true,
           archived: server['archived'] == true,
           folderId: Value(server['folder_id'] as String?),
+          settledSeq: op.seq,
         );
+        // Undone: the update waits for the session in use now.
+        if (!identical(_session(), session)) throw _Waits(refused);
       });
       if (!identical(_session(), session)) return;
       _tell?.call(ChatRefusal.changed, chat.title);
