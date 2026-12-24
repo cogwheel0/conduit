@@ -344,6 +344,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     _titlesWrittenHere[chatId] = title;
   }
 
+  /// Whether [title] is the last this device wrote to chat [chatId].
+  bool titleWrittenHere(String chatId, String title) =>
+      _titlesWrittenHere[chatId] == title;
+
   /// Whether [title], from a copy of chat [chatId] read at a time not known
   /// here, would change [storedTitle] where this device's last title is one
   /// of the two: a copy older than that title, or one of that title older

@@ -68,6 +68,9 @@ class _NoConnection implements HttpClientAdapter {
   /// The chat each answer was asked for in.
   final answersAskedIn = <Object?>[];
 
+  /// What each answer asked the server to do beside it.
+  final tasksAsked = <Object?>[];
+
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -96,6 +99,7 @@ class _NoConnection implements HttpClientAdapter {
       final {'chat_id': String chatId, 'id': String answerId} =
           options.data as Map;
       answersAskedIn.add(chatId);
+      tasksAsked.add((options.data as Map)['background_tasks']);
       final chat = server.getChatById(chatId)!['chat'] as Map;
       final history = Map<String, dynamic>.from(chat['history'] as Map);
       final messages = Map<String, dynamic>.from(history['messages'] as Map);
@@ -172,11 +176,15 @@ class _Client extends FakeSyncApiClient {
   Completer<void>? holdReply;
   final made = Completer<void>();
 
+  /// What each creation sent.
+  final sent = <String>[];
+
   @override
   Future<Map<String, dynamic>> createChat(
     Map<String, dynamic> chatBlob, {
     String? folderId,
   }) async {
+    sent.add(jsonEncode(chatBlob));
     if (!creating.isCompleted) creating.complete();
     await holdCreate?.future;
     final chat = await super.createChat(chatBlob, folderId: folderId);
@@ -1246,6 +1254,43 @@ void main() {
       await checkArranged(localId);
       await app.pull();
       await checkArranged(localId);
+    });
+
+    test('the first answer still asks for a title when nobody named the chat, '
+        'an update of it sent before', () async {
+      final app = start(online: false, answering: server);
+      final localId = await written(app, ['Any herons?', 'And egrets?']);
+      await pinConversation(app.container, localId, true);
+      await deleteQuestion(app, 'Any herons?');
+
+      app.goOnline();
+      await app.engine.drainNow();
+      await pumpEventQueue();
+      check(app.web.tasksAsked.single)
+          .isA<Map<String, dynamic>>()
+          .containsKey('title_generation');
+    });
+
+    test('a name given stays when a message is deleted after it, which sends '
+        'the answers left behind it', () async {
+      final app = start(online: false, answering: server);
+      final localId = await written(app, ['Any herons?', 'And egrets?']);
+      await renameOpenWebUiConversation(app.container, localId, 'Birds');
+      await deleteQuestion(app, 'Any herons?');
+      check((await db.chatsDao.getChat(localId))!.title).equals('Birds');
+
+      app.goOnline();
+      await app.engine.drainNow();
+      await pumpEventQueue();
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      check((server.getChatById(chatId)!['chat'] as Map)['title'])
+          .equals('Birds');
+      check(client.sent.single).not((it) => it.contains('herons'));
+      check(held()).not((it) => it.contains('herons'));
+      check(app.web.tasksAsked).length.equals(1);
+      check(app.web.tasksAsked.single)
+          .isA<Map<String, dynamic>>()
+          .deepEquals({'tags_generation': true, 'follow_up_generation': true});
     });
 
     for (final early in [true, false]) {
