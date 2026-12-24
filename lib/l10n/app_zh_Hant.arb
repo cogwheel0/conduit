@@ -37,7 +37,6 @@
   "releaseNotesReviewButton": "評價 Conduit",
   "releaseNotesDoneButton": "完成",
   "signOut": "退出登錄",
-  "endYourSession": "結束您的會話",
   "signOutOptionsDescription": "登出會清除此裝置上的應用程式偏好設定以及 Direct 和 Hermes 連線。已儲存的對話和伺服器上的資料不受影響。",
   "keepServerDetails": "保留伺服器詳細資訊",
   "keepServerDetailsDescription": "伺服器位址與非敏感連線設定；權杖和 Cookie 標頭會被刪除",
@@ -5706,5 +5705,7 @@
   "tailscaleAlwaysNotConnected": "此伺服器設定為一律使用 Tailscale，但 Tailscale 未連線。",
   "tailscaleAlwaysNotInBuild": "此伺服器設定為一律使用 Tailscale，但此建置未包含 Tailscale。",
   "tailscaleAlwaysNoRoute": "此伺服器設定為一律使用 Tailscale，但 Tailscale 沒有通往其位址的路由。",
-  "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。"
+  "tailscaleAlwaysNote": "Conduit 只會透過 Tailscale 連線到此伺服器。Tailscale 未連線時，完全不會連線。",
+  "toolSignInNotSetUp": "此工具的登入未在伺服器上正確設定。請聯絡管理員。",
+  "toolSignInMessageSentWithout": "{tool} 需要你登入，因此訊息已在不使用該工具的情況下傳送。"
 }

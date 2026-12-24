@@ -190,7 +190,10 @@ final class _Tools extends ToolsList {
   Future<List<Tool>> build() async => const [];
 
   @override
-  Future<void> refresh() async => reads++;
+  Future<bool> refresh() async {
+    reads++;
+    return true;
+  }
 }
 
 void main() {

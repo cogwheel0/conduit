@@ -3,7 +3,6 @@ import 'package:conduit/features/navigation/providers/chat_back_provider.dart';
 import 'package:conduit/features/navigation/utils/chat_list_back.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/l10n/app_localizations.dart';
-import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
@@ -27,8 +26,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
-final _en = AppLocalizationsEn();
 
 class _Conversations extends Conversations {
   @override
@@ -88,8 +85,6 @@ class _Rig {
 
   bool get listOpen => drawer.currentState!.isOpen;
 
-  bool get asksToClose => find.text(_en.endYourSession).evaluate().isNotEmpty;
-
   /// Opens [chat] the way the list does.
   Future<void> switchTo(Conversation chat) async {
     container
@@ -109,11 +104,6 @@ class _Rig {
 
   Future<void> back() async {
     await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> answer(String button) async {
-    await tester.tap(find.text(button));
     await tester.pumpAndSettle();
   }
 }
@@ -211,7 +201,7 @@ void main() {
     return _Rig(tester, container, drawer, exits);
   }
 
-  testWidgets('back on the chat the app opened into asks to close', (
+  testWidgets('back on the chat the app opened into leaves the app', (
     tester,
   ) async {
     final rig = await mount(tester);
@@ -219,51 +209,29 @@ void main() {
     // The first back clears the composer focused on start.
     await rig.back();
     expect(FocusManager.instance.primaryFocus, isA<FocusScopeNode>());
-    expect(rig.asksToClose, isFalse);
+    expect(rig.exits, isEmpty);
 
     // The scope left holding focus is not an input, so back gets through.
     await rig.back();
-    expect(rig.asksToClose, isTrue);
     expect(rig.listOpen, isFalse);
-    await rig.answer(_en.confirm);
     expect(rig.exits, ['exit']);
   });
 
-  testWidgets('back on a switched chat opens the list, then asks to close', (
+  testWidgets('back on a switched chat opens the list, then leaves the app', (
     tester,
   ) async {
     final rig = await mount(tester);
     await rig.switchTo(_chat('older'));
 
     await rig.back();
-    expect(rig.listOpen, isTrue);
-    expect(rig.asksToClose, isFalse);
-
-    // Back on the list asks rather than closing it onto the same chat, which
-    // the next back would open the list over again.
-    await rig.back();
-    expect(rig.asksToClose, isTrue);
-    await rig.answer(_en.cancel);
     expect(rig.listOpen, isTrue);
     expect(rig.exits, isEmpty);
 
+    // Back on the list leaves rather than closing it onto the same chat,
+    // which the next back would open the list over again.
     await rig.back();
-    await rig.answer(_en.confirm);
-    expect(rig.exits, ['exit']);
-  });
-
-  testWidgets('back with a list opened by hand asks to close, as before', (
-    tester,
-  ) async {
-    final rig = await mount(tester);
-    await rig.switchTo(_chat('older'));
-    rig.drawer.currentState!.open();
-    await rig.settle();
-
-    await rig.back();
-
-    expect(rig.asksToClose, isTrue);
     expect(rig.listOpen, isTrue);
+    expect(rig.exits, ['exit']);
   });
 
   testWidgets('a list closed by hand opens again on the next back', (
@@ -271,17 +239,18 @@ void main() {
   ) async {
     final rig = await mount(tester);
     await rig.switchTo(_chat('older'));
-    await rig.back();
+    rig.drawer.currentState!.open();
+    await rig.settle();
     rig.drawer.currentState!.close();
     await rig.settle();
 
     await rig.back();
 
     expect(rig.listOpen, isTrue);
-    expect(rig.asksToClose, isFalse);
+    expect(rig.exits, isEmpty);
   });
 
-  testWidgets('a new chat after a switch asks to close again', (tester) async {
+  testWidgets('back after a new chat leaves the app again', (tester) async {
     final rig = await mount(tester);
     await rig.switchTo(_chat('older'));
     startNewChat(rig.container);
@@ -289,8 +258,8 @@ void main() {
 
     await rig.back();
 
-    expect(rig.asksToClose, isTrue);
     expect(rig.listOpen, isFalse);
+    expect(rig.exits, ['exit']);
   });
 
   testWidgets('the predictive back gesture opens the list too', (tester) async {
@@ -319,11 +288,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(rig.listOpen, isTrue);
-    expect(rig.asksToClose, isFalse);
     expect(rig.exits, isEmpty);
   });
 
-  testWidgets('a tablet keeps its docked list and asks to close', (
+  testWidgets('a tablet keeps its docked list and leaves the app', (
     tester,
   ) async {
     final rig = await mount(tester, size: const Size(1200, 900));
@@ -332,7 +300,7 @@ void main() {
 
     await rig.back();
 
-    expect(rig.asksToClose, isTrue);
+    expect(rig.exits, ['exit']);
   });
 
   testWidgets('without a system back button the list never opens', (
@@ -344,8 +312,6 @@ void main() {
     await rig.back();
 
     expect(rig.listOpen, isFalse);
-    expect(rig.asksToClose, isTrue);
-    await rig.answer(_en.confirm);
     expect(rig.exits, isEmpty);
   });
 }
