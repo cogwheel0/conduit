@@ -98,7 +98,8 @@ ChatRows _chatRowsFromResponse(Map<String, dynamic> response) {
   final id = response['id'] as String;
   final createdAt = _parseServerEpochSeconds(response['created_at']) ?? 0;
   final updatedAt = _parseServerEpochSeconds(response['updated_at']) ?? 0;
-  final blob = response['chat'];
+  // A server's answer: a reason it claims to have is not this device's.
+  final blob = withoutAnswerFailures(response['chat']);
   return ChatBlobMapper.blobToRows(
     chatId: id,
     blob: blob is Map<String, dynamic>

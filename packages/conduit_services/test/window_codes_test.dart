@@ -73,6 +73,22 @@ void main() {
     expect(blocks.first.error, appleFailureMessage(AppleFailure.guardrail));
   });
 
+  test('a known reason decides before what its text mentions', () {
+    AssistantErrorBlock block(AnswerFailure? failure) => AssistantErrorBlock(
+      text: 'HTTP 400: too many images',
+      toolsUnsupported: false,
+      failure: failure,
+    );
+    expect(
+      MessageBlocks.toDtos(<AssistantBlock>[
+        block(AnswerFailure(AnswerErrorCode.noCredit)),
+        block(AnswerFailure(AnswerErrorCode.tooManyImages)),
+        block(null),
+      ]).map((b) => b.type),
+      ['failure.noCredit', 'directTooManyImages', 'directTooManyImages'],
+    );
+  });
+
   test("a Hermes job's cadence goes out as read", () {
     expect(
       hermesCadenceDto(parseHermesCronSchedule('45 17 * * THU')),

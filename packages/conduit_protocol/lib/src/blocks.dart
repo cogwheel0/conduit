@@ -271,8 +271,19 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// terminal picked for the turn, could not be read; no answer was asked for),
     /// and a failed relay to one of the user's Tether devices:
     /// `tetherInterrupted` (it may have run; check before repeating it),
-    /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.
+    /// `tetherUnavailable`, `tetherBusy`. Or why the answer failed, as
+    /// `failure.<code>` (the core's `AnswerErrorCode`): hosts say that
+    /// code's sentence, naming [errorName], and [error] for a code they do
+    /// not know. Absent otherwise.
     String? type,
+
+    /// `error` of a `failure.<code>` [type]: the connection or server it is
+    /// about, as the person named it, else its kind.
+    String? errorName,
+
+    /// `error` of a `failure.<code>` [type]: what the server said, for a
+    /// second line. Untrusted: plain text, never markdown or a link.
+    String? serverWords,
 
     /// `status`: the timeline, oldest first.
     List<MessageStatusDto>? statuses,
@@ -474,6 +485,10 @@ enum StatusPhrase {
 
   /// "Retrieved N sources", with [MessageStatusDto.count].
   sourcesRetrieved,
+
+  /// Hermes saved the message during a restart and runs it later: it must
+  /// not be sent again.
+  hermesSavedMessage,
   processing,
 }
 
