@@ -364,7 +364,22 @@ pub fn field_hinted(
     window: &Window,
     cx: &App,
 ) -> Div {
-    field_with(label, state, hint, help, error, false, 0, window, cx)
+    field_hinted_locked(label, state, hint, help, error, false, window, cx)
+}
+
+/// [`field_hinted`] that takes no typing while `locked` ([`field_locked`]).
+#[allow(clippy::too_many_arguments)]
+pub fn field_hinted_locked(
+    label: impl Into<SharedString>,
+    state: &Entity<InputState>,
+    hint: Option<SharedString>,
+    help: Option<SharedString>,
+    error: Option<SharedString>,
+    locked: bool,
+    window: &Window,
+    cx: &App,
+) -> Div {
+    field_with(label, state, hint, help, error, locked, 0, window, cx)
 }
 
 #[allow(clippy::too_many_arguments)]

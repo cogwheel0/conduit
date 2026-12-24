@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_gateway_fallbacks.dart'
@@ -421,7 +422,7 @@ final class HermesAdminService {
   /// Hermes cannot use (`invalidUrl`), an API server without its key
   /// (`keyRequired`), or credentials that would go unencrypted without
   /// the user's agreement (`plainHttpConsent`).
-  ({HermesConfig config, HermesConfig saved, HermesConnectionForm form}) _draft(
+  static HermesConnectionDraft _draft(
     HermesConnectionEdit edit,
     HermesConfig saved,
   ) {
@@ -442,29 +443,35 @@ final class HermesAdminService {
       case null:
         break;
     }
-    final config = buildHermesConnectionDraft(saved, form).config;
-    if (!config.mayUsePlainHttp) {
+    final draft = buildHermesConnectionDraft(saved, form);
+    if (!draft.config.mayUsePlainHttp) {
       throw const RpcError(
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{'reason': 'plainHttpConsent'},
         debugMessage: 'credentials would travel unencrypted',
       );
     }
-    return (config: config, saved: saved, form: form);
+    return draft;
   }
 
   /// Saves a connection, as the phone's editor does. The first saved is
   /// put in use and turns Hermes on (the account sheet's Connect), joining
   /// the backend already in use, or becoming it when there is none.
   Future<HermesConnections> saveConnection(HermesConnectionEdit edit) async {
-    final saved = await _saved(edit.id);
-    final draft = _draft(edit, saved);
+    final existing = edit.id;
+    final saved = await _saved(existing);
     final hadActive = _container.read(hermesConfigProvider).connectionId;
     final String? id;
     try {
-      id = await _container
-          .read(hermesConnectionGatewayProvider)
-          .persist(buildHermesConnectionDraft(draft.saved, draft.form));
+      id = existing == null
+          ? await _container
+                .read(hermesConnectionGatewayProvider)
+                .persist(_draft(edit, saved))
+          // Over what is saved once the saves before this one are done.
+          : await _config.saveConnectionMerged(
+              existing,
+              (saved) => _draft(edit, saved),
+            );
     } on ArgumentError catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,

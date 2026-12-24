@@ -44,6 +44,7 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job.dart';
 import 'package:conduit_core/features/hermes/models/hermes_job_delivery.dart';
@@ -71,13 +72,13 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/hermes/services/hermes_set_aside_session_store.dart';
 
 import 'package:conduit_core/providers/host_ports.dart';
-
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show clearHermesSessionThread;
 
+part 'hermes_connection_merge.dart';
 part 'hermes_session_lists.dart';
 
 final class _HermesCredentialRollbackFailure implements Exception {
@@ -825,10 +826,7 @@ class HermesConfigController extends Notifier<HermesConfig> {
             ? _HermesConnectionTarget.create(
                 activate: state.connectionId == null,
               )
-            : _HermesConnectionTarget.existing(
-                targetId,
-                active: targetId == state.connectionId,
-              ),
+            : _existing(targetId),
         trimmedUrl: trimmedUrl,
         nextOrigin: nextOrigin,
         name: name,
@@ -899,6 +897,9 @@ class HermesConfigController extends Notifier<HermesConfig> {
     });
     return created!;
   }
+
+  _HermesConnectionTarget _existing(String id) =>
+      _HermesConnectionTarget.existing(id, active: id == state.connectionId);
 
   Future<String> _commitConnection(
     _HermesConnectionTarget target, {

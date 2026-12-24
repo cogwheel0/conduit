@@ -12,10 +12,10 @@ T unlessChanged<T>(T now, T filled, T saved) =>
     const DeepCollectionEquality().equals(now, filled) ? saved : now;
 
 /// [unlessChanged] for a base URL, which a window may write without the
-/// slash at its end.
+/// slash at its end. Changed, it is sent as typed.
 String urlUnlessChanged(String now, String filled, String saved) {
   String bare(String url) => url.trim().replaceFirst(RegExp(r'/+$'), '');
-  return unlessChanged(bare(now), bare(filled), saved);
+  return bare(now) == bare(filled) ? saved : now;
 }
 
 String _key(String header) => header.trim().toLowerCase();
@@ -72,9 +72,11 @@ Map<String, String>? headerValuesOver(
     : {for (final name in filled) name: ''};
 
 /// The connection was moved to another server since the window was filled:
-/// what was typed, another address included, was meant for the old one.
+/// what was typed, another address included, was meant for the old one. The
+/// `reason` tells a form it can only be closed.
 const RpcError connectionMovedElsewhere = RpcError(
   code: ConduitErrorCodes.conflict,
+  args: <String, String>{'reason': 'moved'},
   debugMessage: 'the connection changed elsewhere; reopen it',
 );
 

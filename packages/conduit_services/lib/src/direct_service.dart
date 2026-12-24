@@ -232,7 +232,7 @@ final class DirectService {
     if (record != null || (edit.id == null && edit.openWebUi)) {
       return _saveToAccount(edit, record);
     }
-    final previous = await _existing(edit.id);
+    final previous = await _existing(edit.id, filledWith: edit.filledWith);
     final profile = apply(edit, previous);
     try {
       await _container
@@ -340,7 +340,7 @@ final class DirectService {
 
   /// The connection as edited, tried without being saved.
   Future<DirectTestResult> test(DirectConnectionEdit edit) async {
-    final previous = await _existing(edit.id);
+    final previous = await _existing(edit.id, filledWith: edit.filledWith);
     final profile = apply(edit, previous);
     final invalid = profile.validateOrNull();
     if (invalid != null) {
@@ -512,7 +512,12 @@ final class DirectService {
     return adapter as DirectModelLifecycleAdapter;
   }
 
-  Future<DirectConnectionProfile?> _existing(String? id) async {
+  /// An account's connection is known by its settings, so one changed in
+  /// another window is not found again: with [filledWith], that is said.
+  Future<DirectConnectionProfile?> _existing(
+    String? id, {
+    DirectConnectionSummary? filledWith,
+  }) async {
     if (id == null) return null;
     if (await _accountRecord(id) case final record?) return record.profile;
     final profiles = await readSettled(
@@ -521,6 +526,7 @@ final class DirectService {
     );
     final found = profiles.where((profile) => profile.id == id).firstOrNull;
     if (found == null) {
+      if (filledWith != null) throw connectionMovedElsewhere;
       throw RpcError(
         code: ConduitErrorCodes.notFound,
         debugMessage: 'no connection $id',

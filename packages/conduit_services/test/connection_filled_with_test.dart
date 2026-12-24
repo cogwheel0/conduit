@@ -26,7 +26,9 @@ void main() {
   });
 
   final changedElsewhere = throwsA(
-    isA<RpcError>().having((e) => e.code, 'code', ConduitErrorCodes.conflict),
+    isA<RpcError>()
+        .having((e) => e.code, 'code', ConduitErrorCodes.conflict)
+        .having((e) => e.args['reason'], 'reason', 'moved'),
   );
 
   group('Direct', () {
@@ -127,10 +129,8 @@ void main() {
         ),
       );
       await direct.save(
-        untouched(filled).copyWith(
-          baseUrl: 'https://mine.example.org/v1',
-          apiKey: 'mine',
-        ),
+        untouched(filled)
+            .copyWith(baseUrl: 'https://mine.example.org/v1', apiKey: 'mine'),
       );
       final now = await stored();
       expect(now.baseUrl, 'https://mine.example.org/v1');
@@ -180,6 +180,23 @@ void main() {
       final now = await stored();
       expect(now.baseUrl, 'https://elsewhere.example.net/v1');
       expect(now.apiKey, 'their-key');
+    });
+
+    test('is refused once its id is gone, as changed elsewhere to the window '
+        'that showed it', () async {
+      final gone = untouched(filled).copyWith(id: 'gone', apiKey: 'typed');
+      await expectLater(direct.save(gone), changedElsewhere);
+      await expectLater(direct.test(gone), changedElsewhere);
+      await expectLater(
+        direct.save(gone.copyWith(filledWith: null)),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.notFound,
+          ),
+        ),
+      );
     });
   });
 
@@ -278,9 +295,8 @@ void main() {
         ),
       );
       await admin.saveConnection(
-        untouched(
-          filled,
-        ).copyWith(baseUrl: 'https://mine.example.org', apiKey: 'mine'),
+        untouched(filled)
+            .copyWith(baseUrl: 'https://mine.example.org', apiKey: 'mine'),
       );
       final now = await stored();
       expect(now.baseUrl, 'https://mine.example.org');
@@ -386,12 +402,50 @@ void main() {
       final old = untouched(filled).copyWith(name: 'Mine', apiKey: 'typed');
       await expectLater(admin.saveConnection(old), changedElsewhere);
       await expectLater(admin.testConnection(old), changedElsewhere);
+      await expectLater(admin.profiles(old), changedElsewhere);
       // Moved here too, to a third server.
       final moved = old.copyWith(baseUrl: 'https://mine.example.org');
       await expectLater(admin.saveConnection(moved), changedElsewhere);
       final now = await stored();
       expect(now.baseUrl, 'https://elsewhere.example.net');
       expect(now.apiKey, 'their-key');
+    });
+
+    test('two saves at once are both kept', () async {
+      await Future.wait([
+        admin.saveConnection(
+          untouched(filled).copyWith(tailscaleRouting: 'always'),
+        ),
+        admin.saveConnection(
+          untouched(filled).copyWith(allowSelfSignedCertificates: true),
+        ),
+      ]);
+      final now = await stored();
+      expect(now.tailscaleRouting.storageValue, 'always');
+      expect(now.allowSelfSignedCertificates, isTrue);
+    });
+
+    test('is refused behind a save that moves it', () async {
+      final moves = admin.saveConnection(
+        untouched(
+          filled,
+        ).copyWith(baseUrl: 'https://elsewhere.example.net', apiKey: 'theirs'),
+      );
+      await expectLater(
+        admin.saveConnection(untouched(filled).copyWith(apiKey: 'typed')),
+        changedElsewhere,
+      );
+      await moves;
+      final now = await stored();
+      expect(now.baseUrl, 'https://elsewhere.example.net');
+      expect(now.apiKey, 'theirs');
+    });
+
+    test('an address changed here is saved as typed', () async {
+      await admin.saveConnection(
+        untouched(filled).copyWith(baseUrl: 'https://agent.example.com/lab/'),
+      );
+      expect((await stored()).baseUrl, 'https://agent.example.com/lab/');
     });
   });
 }
