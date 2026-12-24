@@ -1112,12 +1112,22 @@ void main() {
       check(accounts.switches).isEmpty();
     });
 
-    test('a test push opens nothing', () async {
-      final router = build();
+    fakeTimeTest('a test push opens nothing, and a channel tapped before it '
+        'still opens', () async {
+      final router = build(
+        activeAccountId: 'acct-2',
+        results: [OpenWebUiAccountChangeResult.alreadyActive],
+      );
+      final channel = router.openTap(
+        tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-1'),
+      );
       await router.openTap(
         tap(NotificationKind.pushTest, 'nonce', scope: 'owui:acct-1'),
       );
       check(navigator.calls).isEmpty();
+      settled.settle('acct-1');
+      await channel;
+      check(navigator.calls).deepEquals(['channel:ch-9']);
     });
 
     test('a tapped cp/1 push opens in the scope it arrived for', () async {

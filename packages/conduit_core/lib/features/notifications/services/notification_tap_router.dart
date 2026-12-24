@@ -226,7 +226,7 @@ class NotificationTapRouter {
   final NotificationTapNavigator _navigator;
   final Duration _settleTimeout;
 
-  /// Notifications tapped so far: the last one wins.
+  /// Notifications tapped so far that open something: the last one wins.
   int _taps = 0;
 
   /// Opens a tapped system notification.
@@ -264,12 +264,12 @@ class NotificationTapRouter {
     required String title,
     String? threadId,
   }) async {
-    final tapped = ++_taps;
     // Fire-and-forget from tap streams / cold launch — never let a navigation
     // failure surface as an uncaught async error.
     try {
       final target = notificationDestination(kind, scope);
       if (target == null || sourceId.isEmpty) return;
+      final tapped = ++_taps;
       switch (target.scope) {
         case OpenWebUiNotificationScope(:final accountId):
           if (!await _enterOpenWebUiAccount(accountId) ||
