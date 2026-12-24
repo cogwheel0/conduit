@@ -87,7 +87,11 @@ NativeSheetDetailConfig buildDirectConnectionAdvancedPage(
         ),
       NativeSheetSectionConfig(
         title: l10n.directCustomHeaders,
-        footer: l10n.customHeadersDescription,
+        footer: headersNotSent(
+          l10n,
+          form.headers.notSent,
+          l10n.customHeadersDescription,
+        ),
         items: [
           for (final header in form.customHeaders.entries)
             NativeSheetItemConfig(

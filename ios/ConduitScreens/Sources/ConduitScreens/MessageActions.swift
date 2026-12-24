@@ -62,7 +62,6 @@ public struct AnswerActionState: Equatable, Sendable {
 public struct FooterFacts: Equatable, Sendable {
   public var responseCompleted = true
   public var uiStreaming = false
-  public var rowStreaming = false
   public var chatStreaming = false
   public var readOnly = false
   public var voiceReply = false
@@ -89,7 +88,7 @@ public struct FooterFacts: Equatable, Sendable {
   public var hasShareableText = true
 
   public init(
-    responseCompleted: Bool = true, uiStreaming: Bool = false, rowStreaming: Bool = false,
+    responseCompleted: Bool = true, uiStreaming: Bool = false,
     chatStreaming: Bool = false, readOnly: Bool = false, voiceReply: Bool = false,
     allowsRegenerate: Bool = true, regenerateAvailable: Bool = true, copyAvailable: Bool = true,
     deleteAvailable: Bool = true, hasError: Bool = false, hasText: Bool = true,
@@ -101,7 +100,6 @@ public struct FooterFacts: Equatable, Sendable {
   ) {
     self.responseCompleted = responseCompleted
     self.uiStreaming = uiStreaming
-    self.rowStreaming = rowStreaming
     self.chatStreaming = chatStreaming
     self.readOnly = readOnly
     self.voiceReply = voiceReply
@@ -142,8 +140,7 @@ public enum FooterActions {
     let showsTts = (showsStop || facts.preparingTts || facts.hasText) && facts.hasMessageId
     let canStartTts = showsTts && !blockedByStreaming && ttsUsable && !facts.preparingTts
     let canRegenerate =
-      facts.allowsRegenerate && facts.regenerateAvailable
-      && (!facts.chatStreaming || (facts.rowStreaming && facts.responseCompleted))
+      facts.allowsRegenerate && facts.regenerateAvailable && !facts.chatStreaming
 
     var actions = [
       AnswerActionState(action: .copy, enabled: facts.responseCompleted && facts.copyAvailable)
@@ -242,16 +239,23 @@ public struct MessageFacts: Equatable, Sendable {
   public var readAloudUsable: Bool
   /// The question being edited in the composer.
   public var editing: String?
+  /// Whether a reply is being written in the chat `chatId`, as the app says
+  /// (the core's `isChatStreamingProvider`); nil when it doesn't.
+  public var answering: Bool?
+  public var chatId: String?
 
   public init(
     deletes: Bool = true, inlineActions: [String]? = nil, readAloudMessageId: String? = nil,
-    readAloud: ReadAloud = .idle, readAloudUsable: Bool = true, editing: String? = nil
+    readAloud: ReadAloud = .idle, readAloudUsable: Bool = true, editing: String? = nil,
+    answering: Bool? = nil, chatId: String? = nil
   ) {
     self.deletes = deletes
     self.inlineActions = inlineActions
     self.readAloudMessageId = readAloudMessageId
     self.readAloud = readAloud
     self.readAloudUsable = readAloudUsable
+    self.answering = answering
+    self.chatId = chatId
     self.editing = editing
   }
 }

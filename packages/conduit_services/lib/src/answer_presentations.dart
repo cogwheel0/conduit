@@ -179,7 +179,6 @@ final class AnswerPresentations {
     final actions = assistantFooterActions((
       responseCompleted: chatTurnPhaseShowsCompletedFooter(phase),
       uiStreaming: chatTurnPhaseShowsRunningFooter(phase),
-      rowStreaming: message.isStreaming,
       chatStreaming: _busy,
       readOnly: readOnly,
       voiceReply: voice,

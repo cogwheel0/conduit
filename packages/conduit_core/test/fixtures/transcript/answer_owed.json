@@ -1,0 +1,16 @@
+{
+  "about": "Shared cases for whether a chat still has an answer to come (the core's isChatAnswerOwedProvider): one is being written, or waits to be sent. Regenerate is refused then. answers: the chat's answers in order, each under a question of its own. streaming: it is still being written. waits: its request waits in the outbox. columns: a comparison's other answers, side by side with it; a page may hold them among the answer's versions. leftOver: the saved chat still names the column as unfinished, after the server was restarted, though nothing writes it. writing: what the core says of a reply being written (isChatStreamingProvider), which a page is told. ended: answers the app has just seen end; a page's copy of the chat, read before that, may still say they stream.",
+  "cases": [
+    {"name": "no answer yet", "answers": [], "writing": false, "owed": false},
+    {"name": "every answer has ended", "answers": [{"id": "a1"}, {"id": "a2"}], "writing": false, "owed": false},
+    {"name": "one is being written", "answers": [{"id": "a1"}, {"id": "a2", "streaming": true}], "writing": true, "owed": true},
+    {"name": "one waits to be sent", "answers": [{"id": "a1"}, {"id": "a2", "streaming": true, "waits": true}], "writing": false, "owed": true},
+    {"name": "one that waits is followed by an ended one", "answers": [{"id": "a1", "streaming": true, "waits": true}, {"id": "a2"}], "writing": false, "owed": true},
+    {"name": "one has just ended", "answers": [{"id": "a1", "streaming": true}], "ended": ["a1"], "writing": false, "owed": false},
+    {"name": "one has just ended, and another waits behind it", "answers": [{"id": "a1", "streaming": true}, {"id": "a2", "streaming": true, "waits": true}], "ended": ["a1"], "writing": false, "owed": true},
+    {"name": "a comparison's first answer has just ended before its second", "answers": [{"id": "a1", "streaming": true, "columns": [{"id": "b1", "streaming": true}]}], "ended": ["a1"], "writing": true, "owed": true},
+    {"name": "a comparison's second answer is written, the first long ended", "answers": [{"id": "a1", "columns": [{"id": "b1", "streaming": true}]}], "writing": true, "owed": true},
+    {"name": "both of a comparison's answers have just ended", "answers": [{"id": "a1", "streaming": true, "columns": [{"id": "b1", "streaming": true}]}], "ended": ["a1", "b1"], "writing": false, "owed": false},
+    {"name": "a comparison was cut short, and the saved chat names one of its answers still", "answers": [{"id": "a1", "columns": [{"id": "b1", "streaming": true, "leftOver": true}]}], "writing": false, "owed": false}
+  ]
+}
