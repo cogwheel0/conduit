@@ -31,6 +31,7 @@ void main() {
   late CoreRuntime runtime;
   late ProviderContainer app;
   late FakeOwuiAuthServer owui;
+  late EventBus events;
   late TurnsService turns;
   late ChatsService chats;
   late AuthService auth;
@@ -73,7 +74,7 @@ void main() {
           )
           ..models = const ['gpt-5'];
     addTearDown(owui.close);
-    final events = EventBus();
+    events = EventBus();
     final accounts = AccountsService(app, events: events);
     addTearDown(accounts.dispose);
     auth = AuthService(app);
@@ -172,6 +173,14 @@ void main() {
       cleared.complete();
       final store = await opened.future;
       await store.foldersDao.watchFolders().firstWhere((all) => all.isNotEmpty);
+      // A temporary chat is kept once its turn has ended.
+      final kept = Completer<void>();
+      final untap = events.tap((_, _, _) {
+        if (!kept.isCompleted && turns.temporary.ids.isNotEmpty) {
+          kept.complete();
+        }
+      });
+      addTearDown(untap);
       final sent = await turns.send(
         SendTurn(
           text: 'Herons?',
@@ -186,6 +195,7 @@ void main() {
       if (temporary) {
         expect(owui.chats.completions.single['folder_id'], 'folder-kiln');
         expect(owui.chats.stored, isEmpty);
+        await kept.future;
         final shown = await chats.get(chatId);
         expect(shown?.summary.folderId, 'folder-kiln');
         chatId = (await turns.saveTemporary(chatId)).chatId;
