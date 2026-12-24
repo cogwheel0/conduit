@@ -98,6 +98,7 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "Tento súbor sa nepodarilo načítať.",
   "failedToLoadFiles": "Súbory sa nepodarilo načítať",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."

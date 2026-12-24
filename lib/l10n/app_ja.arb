@@ -98,6 +98,7 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "このファイルを読み込めませんでした。",
   "failedToLoadFiles": "ファイルの読み込みに失敗しました",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."

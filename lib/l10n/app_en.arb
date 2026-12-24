@@ -257,6 +257,10 @@
   "@failedToLoadModels": {
     "description": "Error message shown when model list cannot be retrieved."
   },
+  "attachmentLoadFailed": "This file could not be loaded.",
+  "@attachmentLoadFailed": {
+    "description": "On a file in a chat message, when the server could not give it: in place of the file's name and size, or under the name when it could not be opened."
+  },
   "failedToLoadFiles": "Failed to load files",
   "@failedToLoadFiles": {
     "description": "Error message shown when the user file list cannot be retrieved."
