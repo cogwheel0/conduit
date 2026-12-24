@@ -555,7 +555,7 @@ final defaultModelSettingSelectionProvider = Provider<void>((ref) {
           selected = models.firstWhere((model) => model.id == current.id);
         }
 
-        selected ??= models.isNotEmpty ? models.first : null;
+        selected ??= automaticModel(ref.read, models);
 
         if (selected != null) {
           ref.read(selectedModelProvider.notifier).offer(selected);
