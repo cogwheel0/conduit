@@ -466,6 +466,48 @@ final class HermesSessionsConnectionChangeTests: XCTestCase {
     XCTAssertFalse(ids(model).contains("roomsFailed"))
   }
 
+  /// Where the host opens no session, every Retry in the list asks for one.
+  func testEveryRetryReconnectsWhereTheHostOpensNoSession() async {
+    host.fail(Methods.HermesBotsList.self, .connectionFailed)
+    host.fail(Methods.HermesRoomsList.self, .connectionFailed)
+    let model = await opened("a")
+    XCTAssertTrue(ids(model).contains("botsFailed") && ids(model).contains("roomsFailed"))
+    let asked = host.calls.count
+    var reconnects = 0
+    for state in [HostConnectionState.disconnected(.refused(.unavailable)), .disconnected(.handshakeFailed(.internal))] {
+      host.state = state
+      if case .disconnected(let why) = state { host.emit(.disconnected(why)) }
+      for retry in [model.retry, model.retryArchived, model.retryBots, model.retryRooms] {
+        retry()
+        reconnects += 1
+        XCTAssertEqual(host.reconnects, reconnects)
+      }
+    }
+    await model.settled()
+    XCTAssertEqual(host.calls.count, asked)
+  }
+
+  /// The conversations' failure speaks for the archived ones, which the same
+  /// request reads, and goes with the next lists shown, an action's too.
+  func testTheConversationsFailureIsSaidOnceAndGoesWithTheNextLists() async {
+    host.answer(
+      Methods.HermesSessions.self, HermesSessions(sessions: [session("a")], archivedFailed: true))
+    let model = HermesSessionsModel(client: host, wait: { [clock] in await clock!.wait($0) })
+    model.onScreen = true
+    await model.settled()
+    let kept = ["header:conversations", "session:a", "header:archived", "archivedFailed"]
+    XCTAssertEqual(ids(model), kept)
+
+    host.fail(Methods.HermesSessions.self, .connectionFailed)
+    await model.refresh()
+    XCTAssertEqual(ids(model), ["sessionsFailed", "header:conversations", "session:a"])
+
+    host.answer(Methods.HermesSessionsUpdate.self, HermesSessions(sessions: [session("a")], archivedFailed: true))
+    await model.setPinned("a", true)
+    XCTAssertNil(model.loadError)
+    XCTAssertEqual(ids(model), kept)
+  }
+
   /// Schedules ask on their own timer; once they can be read, the
   /// conversations are read again too.
   func testConversationsAreReadAgainOnceTheSchedulesCanBe() async {

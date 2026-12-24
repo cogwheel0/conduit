@@ -497,28 +497,36 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     }
   }
 
-  /// Retry: a session again where the host refused one, else the list. Here
-  /// and below, a read on its way is waited for, not followed by another.
-  public func retry() {
+  /// Asks for a session again where the host would not open one; says
+  /// whether it did, as nothing can be read then.
+  private func reconnected() -> Bool {
     switch connection {
     case .disconnected(.refused), .disconnected(.handshakeFailed):
       client?.reconnect()
+      return true
     default:
-      retryArchived()
-      // The sessions' failure spoke for these too.
-      if rosterFailed { retryBots() }
-      if roomsFailed { retryRooms() }
+      return false
     }
   }
 
+  /// Retry: a session again where the host refused one, else the list. Here
+  /// and below, a read on its way is waited for, not followed by another.
+  public func retry() {
+    guard !reconnected() else { return }
+    retryArchived()
+    // The sessions' failure spoke for these too.
+    if rosterFailed { retryBots() }
+    if roomsFailed { retryRooms() }
+  }
+
   /// The archived sessions' Retry: Hermes reads both lists again.
-  public func retryArchived() { if listing == nil { relist() } }
+  public func retryArchived() { if !reconnected(), listing == nil { relist() } }
 
   /// The bots' Retry.
-  public func retryBots() { if rostering == nil { readRoster() } }
+  public func retryBots() { if !reconnected(), rostering == nil { readRoster() } }
 
   /// The rooms' Retry.
-  public func retryRooms() { if rooming == nil { readRooms() } }
+  public func retryRooms() { if !reconnected(), rooming == nil { readRooms() } }
 
   // MARK: Listing
 
@@ -941,10 +949,6 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
     let request = sent
     do {
       let answer = try await client.call(Methods.HermesSessions.self)
-      if request > shownAnswer, loadError != nil {
-        loadError = nil
-        loadRefusal = nil
-      }
       show(answer, answering: request)
     } catch {
       guard request > shownAnswer else { return }
@@ -959,13 +963,7 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   /// each time), then, with a query, the search; a failed read keeps the
   /// rows and says so.
   public func refresh() async {
-    switch connection {
-    case .disconnected(.refused), .disconnected(.handshakeFailed):
-      client?.reconnect()
-      return
-    default:
-      break
-    }
+    guard !reconnected() else { return }
     // The lists first, also during a search: a title match reads them.
     relist()
     readSchedules()
@@ -1196,6 +1194,11 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
   private func show(_ answer: HermesSessions, answering request: Int) -> Bool {
     guard request > shownAnswer else { return false }
     shownAnswer = request
+    // An action's lists end the failure of a read too.
+    if loadError != nil {
+      loadError = nil
+      loadRefusal = nil
+    }
     list = answer
     publish()
     return true
@@ -1353,7 +1356,8 @@ public final class HermesSessionsModel: ObservableObject, HermesRowActing {
       archivedRows.append(.header(.archived, count: archived.count, open: archivedOpen))
       if archivedOpen { archivedRows += archived.map { line($0) } }
     }
-    if list.archivedFailed {
+    // The sessions' failure speaks for theirs: one request reads both.
+    if list.archivedFailed, loadError == nil {
       if archived.isEmpty { archivedRows.append(.header(.archived, count: nil, open: nil)) }
       archivedRows.append(.archivedFailed)
     }
