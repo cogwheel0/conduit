@@ -17,7 +17,7 @@ use conduit_components::views::kit::Button;
 use conduit_protocol::{TerminalFileContent, TerminalPath, methods};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ClipboardItem, Context, FocusHandle, Role, SharedString, Window, div, px,
+    AnyElement, App, ClipboardItem, Context, FocusHandle, Role, SharedString, Task, Window, div, px,
 };
 
 use super::files;
@@ -85,16 +85,18 @@ pub fn undisguised_name(name: &str) -> String {
 
 /// Reads `path` through `handle` and shows it. `page` is where a PDF
 /// opens (1-based; the first when none), and `failed` what is said when it
-/// cannot be read.
+/// cannot be read. Read too late for `still`, it shows and says nothing; the
+/// task dropped, neither.
 pub fn show(
     stores: Stores,
     handle: String,
     path: String,
     page: Option<i64>,
     failed: String,
+    still: impl Fn(&App) -> bool + 'static,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> Task<()> {
     let rpc = stores.connection.read(cx).rpc();
     let call = rpc.call::<methods::TerminalRead>(&TerminalPath {
         handle: handle.clone(),
@@ -102,7 +104,11 @@ pub fn show(
     });
     let window_handle = window.window_handle();
     cx.spawn(async move |cx| {
-        let content = match call.await {
+        let read = call.await;
+        if !cx.update(|cx| still(cx)) {
+            return;
+        }
+        let content = match read {
             Ok(content) => content,
             Err(e) => {
                 log::warn!("terminal.read: {e}");
@@ -180,7 +186,6 @@ pub fn show(
             }
         }
     })
-    .detach();
 }
 
 /// A text file (or one with no preview) in a sheet.

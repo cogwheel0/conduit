@@ -13,7 +13,7 @@ use conduit_protocol::{
     ChatFileTerminalDto, ComputerScope, ComputerStatus, TerminalAttach, TerminalDisplayFile,
     TerminalScope, TerminalSelect, TerminalServerDto, TerminalServers, methods,
 };
-use gpui_kit::{AnyWindowHandle, App, AsyncApp, Global, Task, Window};
+use gpui_kit::{AnyWindowHandle, App, AsyncApp, Global, Task, Window, WindowId};
 
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
@@ -28,6 +28,13 @@ type ShowKey = (String, String, Option<String>);
 struct ShowHandles(HashMap<ShowKey, String>);
 
 impl Global for ShowHandles {}
+
+/// The file being opened from an answer, by window. Another click takes its
+/// place, and with its task goes all it would have shown or said.
+#[derive(Default)]
+struct Openings(HashMap<WindowId, Task<()>>);
+
+impl Global for Openings {}
 
 /// The server a chat's terminal tool uses: the selected one if the chat
 /// may use it, else none.
@@ -69,7 +76,7 @@ pub fn display_file(
         let page = request.page;
         let _ = window.update(cx, |_, window, cx| {
             let failed = cx.l10n().terminal_failed_to_load_files();
-            super::viewer::show(stores, handle, path, page, failed, window, cx);
+            super::viewer::show(stores, handle, path, page, failed, |_| true, window, cx).detach();
         });
     })
     .detach();
@@ -77,34 +84,44 @@ pub fn display_file(
 
 /// Opens a file an answer of `model` in `chat` shows, from the terminal it
 /// names (`at`): the daemon finds that among the account's own, selected or
-/// not, and refuses any other.
+/// not, and refuses any other. Nothing opens once `still` says that the
+/// answer isn't shown any more, or another file was clicked in `window`.
 pub fn open_shown_file(
+    stores: Stores,
     chat: String,
     at: ChatFileTerminalDto,
     model: Option<String>,
+    still: impl Fn(&App) -> bool + 'static,
     window: &mut Window,
     cx: &mut App,
 ) {
-    let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
-        return;
-    };
     let rpc = stores.connection.read(cx).rpc();
     let window = window.window_handle();
-    cx.spawn(async move |cx| {
+    let opening = cx.spawn(async move |cx| {
         let handle = attached(&rpc, (chat, at.server_id, model), cx).await;
-        let _ = window.update(cx, |_, window, cx| {
-            let failed = cx.l10n().native_chat_page_file_not_opened();
-            match handle {
-                Some(handle) => {
-                    super::viewer::show(stores, handle, at.path, at.page, failed, window, cx)
-                }
-                None => stores.toasts.update(cx, |t, cx| {
-                    t.show(conduit_protocol::NoticeLevel::Error, failed, cx)
-                }),
+        let shown = window.update(cx, |_, window, cx| {
+            if !still(cx) {
+                return None;
             }
+            let failed = cx.l10n().native_chat_page_file_not_opened();
+            let Some(handle) = handle else {
+                stores.toasts.update(cx, |t, cx| {
+                    t.show(conduit_protocol::NoticeLevel::Error, failed, cx)
+                });
+                return None;
+            };
+            let (path, page) = (at.path, at.page);
+            Some(super::viewer::show(
+                stores, handle, path, page, failed, still, window, cx,
+            ))
         });
-    })
-    .detach();
+        if let Ok(Some(shown)) = shown {
+            shown.await;
+        }
+    });
+    cx.default_global::<Openings>()
+        .0
+        .insert(window.window_id(), opening);
 }
 
 /// The handle kept for `key`, or a new one.
@@ -377,5 +394,69 @@ mod tests {
             ]
         );
         assert!(daemon.calls::<methods::TerminalSelect>().is_empty());
+    }
+
+    /// A slow file neither covers the one clicked after it nor opens over
+    /// another answer.
+    #[gpui_kit::test]
+    fn the_last_file_clicked_opens(cx: &mut TestAppContext) {
+        use crate::views::{sheet, terminal::viewer::FileSheet};
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::TerminalAttach>(conduit_protocol::TerminalAttached {
+            handle: "h1".into(),
+            cwd: "/".into(),
+            supported: true,
+            ports_open_in: conduit_protocol::TerminalPortsOpen::Preview,
+        });
+        daemon.on::<methods::TerminalRead>(|asked| {
+            Ok(serde_json::json!({
+                "name": asked["path"], "contentType": "text/plain", "text": "High water"
+            }))
+        });
+        let (stores, _, vcx) = crate::views::main_window::chat_menu_tests::bench(&daemon, cx);
+        let shown = std::rc::Rc::new(std::cell::Cell::new(true));
+        let click = |path: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            let at = ChatFileTerminalDto {
+                server_id: "box".into(),
+                path: path.into(),
+                page: None,
+            };
+            let (stores, shown) = (stores.clone(), shown.clone());
+            vcx.update(|window, cx| {
+                open_shown_file(
+                    stores,
+                    "c1".into(),
+                    at,
+                    None,
+                    move |_| shown.get(),
+                    window,
+                    cx,
+                )
+            });
+            vcx.run_until_parked();
+        };
+        let open = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| {
+                sheet::current::<FileSheet>(cx).map(|s| s.read(cx).name().to_string())
+            })
+        };
+
+        let slow = daemon.hold_one::<methods::TerminalRead>(0);
+        click("slow.txt", vcx);
+        assert_eq!(open(vcx), None);
+        click("quick.txt", vcx);
+        assert_eq!(open(vcx).as_deref(), Some("quick.txt"));
+        slow.release();
+        vcx.run_until_parked();
+        assert_eq!(open(vcx).as_deref(), Some("quick.txt"));
+
+        vcx.update(|_, cx| sheet::dismiss(cx));
+        vcx.run_until_parked();
+        let slow = daemon.hold_one::<methods::TerminalRead>(0);
+        click("slow.txt", vcx);
+        shown.set(false);
+        slow.release();
+        vcx.run_until_parked();
+        assert_eq!(open(vcx), None);
     }
 }

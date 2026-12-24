@@ -2,14 +2,19 @@
 //! nothing read before a click. A click reads it from the terminal it names,
 //! selected or not, and shows it in the terminal's viewer.
 
+use std::rc::Rc;
+
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::ConduitTheme;
 use conduit_protocol::{ChatFileDto, ChatFileTerminalDto};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, ElementId, Role, SharedString, div, px};
+use gpui_kit::{AnyElement, App, ElementId, Role, SharedString, div, px};
 
 use crate::l10n::L10n;
 use crate::views::terminal::chat::open_shown_file;
+
+/// Whether the page still shows the answer a file was clicked in.
+pub(super) type Shown = Rc<dyn Fn(&App) -> bool>;
 
 /// A chip for each of `files` that is on a terminal, in an answer of `model`
 /// in `chat`; `id` names the block they are in.
@@ -18,13 +23,15 @@ pub(super) fn terminal_file_chips(
     files: &[ChatFileDto],
     chat: Option<String>,
     model: Option<&String>,
+    shown: Shown,
     l10n: &L10n,
     t: &ConduitTheme,
 ) -> Vec<AnyElement> {
     let chip = |(n, file): (usize, &ChatFileDto)| {
         let id = ElementId::Name(format!("terminal-file-{id}-{n}").into());
         let at = file.terminal.clone()?;
-        Some(chip(id, file, at, chat.clone(), model.cloned(), l10n, t))
+        let of = (chat.clone(), model.cloned(), shown.clone());
+        Some(chip(id, file, at, of, l10n, t))
     };
     files.iter().enumerate().filter_map(chip).collect()
 }
@@ -33,8 +40,7 @@ fn chip(
     id: ElementId,
     file: &ChatFileDto,
     at: ChatFileTerminalDto,
-    chat: Option<String>,
-    model: Option<String>,
+    (chat, model, shown): (Option<String>, Option<String>, Shown),
     l10n: &L10n,
     t: &ConduitTheme,
 ) -> AnyElement {
@@ -68,7 +74,12 @@ fn chip(
         )
         .on_click(move |_, window, cx| {
             let Some(chat) = chat.clone() else { return };
-            open_shown_file(chat, at.clone(), model.clone(), window, cx);
+            let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) else {
+                return;
+            };
+            let shown = shown.clone();
+            let still = move |cx: &App| shown(cx);
+            open_shown_file(stores, chat, at.clone(), model.clone(), still, window, cx);
         })
         .into_any_element()
 }

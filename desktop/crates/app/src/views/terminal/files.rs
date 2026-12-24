@@ -291,9 +291,11 @@ impl FilesView {
             path.to_string(),
             None,
             failed,
+            |_| true,
             window,
             cx,
-        );
+        )
+        .detach();
     }
 
     /// Download…: the file's bytes, where the save panel says.
