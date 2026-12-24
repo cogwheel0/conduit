@@ -420,7 +420,8 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
 
     // Surface structured errors before transport binding.
     if (status < 200 || status >= 300) {
-      final error = await _decodeChatCompletionError(resp);
+      final refusal = await _decodeChatCompletionError(resp);
+      final error = refusal.detail;
       final shouldRetryWithLegacy =
           metadataFormat == _ChatRequestMetadataFormat.modernV09 &&
           _refusesRequestField(error, const ['user_message']);
@@ -441,12 +442,12 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       // A continued answer's saved copy is the answer as it was before, and
       // finished: never a reply to recover. The refusal is the outcome.
       if (continueAnswer && !shouldRetryWithoutClientModelFields) {
-        throw ChatCompletionHttpException(status, error, viaTether: viaTether);
+        throw _refusedCompletion(status, refusal, viaTether: viaTether);
       }
       if (!shouldRetryWithLegacy && !shouldRetryWithoutClientModelFields) {
         return _recoverSavedReplyOrThrow(
           status: status,
-          error: error,
+          refusal: refusal,
           messageId: messageId,
           sessionId: sessionId,
           conversationId: conversationId,
@@ -480,15 +481,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       if (status < 200 || status >= 300) {
         final retryError = await _decodeChatCompletionError(resp);
         if (continueAnswer) {
-          throw ChatCompletionHttpException(
-            status,
-            retryError,
-            viaTether: viaTether,
-          );
+          throw _refusedCompletion(status, retryError, viaTether: viaTether);
         }
         return _recoverSavedReplyOrThrow(
           status: status,
-          error: retryError,
+          refusal: retryError,
           messageId: messageId,
           sessionId: sessionId,
           conversationId: conversationId,
@@ -752,7 +749,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     );
     final status = resp.statusCode ?? 0;
     if (status < 200 || status >= 300) {
-      final detail = (await _decodeChatCompletionError(resp)).trim();
+      final detail = (await _decodeChatCompletionError(resp)).detail.trim();
       // FastAPI answers an unknown route with exactly "Not Found". A 404 that
       // names a model is the merge failing, not the endpoint being absent.
       final missingRoute =
@@ -1221,6 +1218,10 @@ final class TemporaryChatResume {
   /// The error a running reply shows when the chat resumes with no task left:
   /// the reply ended, or failed, while no session received it.
   static const String connectionLostMessage = 'Connection lost. Please retry.';
+  static final ChatMessageError connectionLost = ChatMessageError(
+    content: connectionLostMessage,
+    failure: AnswerFailure(AnswerErrorCode.cutOff),
+  );
 
   final List<String> taskIds;
   final List<Map<String, dynamic>> streams;

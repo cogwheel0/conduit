@@ -1366,10 +1366,7 @@ void main() {
             ChatVoiceModePhase.error,
       );
       check(container.read(chatVoiceModeControllerProvider).errorMessage)
-          .equals(
-            'An unexpected error occurred while processing your request. '
-            'Please try again or check your connection.',
-          );
+          .equals('Something went wrong with this answer. Try again.');
       check(tts.finishedTexts).isEmpty();
     },
   );
