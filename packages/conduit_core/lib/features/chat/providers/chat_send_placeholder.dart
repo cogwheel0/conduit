@@ -116,6 +116,20 @@ final class ChatSendPlaceholderHandle {
     _ownerConversationId = ownerConversationId;
   }
 
+  /// The turn is the chat's for good: its rows are committed on this device,
+  /// or its server has accepted it. Whatever fails after is the answer's.
+  bool accepted = false;
+
+  /// The caller takes the turn off the page again should it fail before it is
+  /// [accepted]: its failure is not stored then, as another send's is.
+  bool takenBackUnlessAccepted = false;
+
+  bool get _storesFailure => accepted || !takenBackUnlessAccepted;
+
+  /// What failed the send, also one that ends in its answer's error rather
+  /// than throwing it, whichever chat is open by then.
+  Object? failure;
+
   void _followOpenWebUiRemap(
     ActiveConversationInPlaceRemap? remap,
     Conversation? active,
@@ -199,12 +213,14 @@ void recoverFailedChatSend(
   Object error,
   ChatSendPlaceholderHandle? handle,
 ) {
+  handle?.failure ??= error;
   if (handle == null || !handle.ownsActiveChat(ref)) return;
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
   notifier.failLastStreamingAssistant(
     error,
     assistantMessageId: handle.assistantMessageId,
+    persistTurn: handle._storesFailure,
   );
 }
 
@@ -943,6 +959,7 @@ Future<void> durableSend(
 
     // The rows and the outbox operation are committed: the send is admitted,
     // whatever the drain below does. The placeholder above is only optimistic.
+    sendHandle.accepted = true;
     if (onAdmissionCommitted != null) {
       onAdmissionCommitted(
         ChatSendAdmissionReceipt._(
@@ -1006,54 +1023,6 @@ Future<void> durableSend(
     await databaseLease?.release();
   }
 });
-
-/// A chat a send makes and stores here, before its server has it: marked with
-/// its store from the start, since its id reads as a temporary chat's.
-Conversation _newStoredConversation({
-  required String id,
-  required String title,
-  required String model,
-  required List<ChatMessage> messages,
-  required String? folderId,
-  required Map<String, dynamic> chatParams,
-}) => withChatStorageProvenance(
-  Conversation(
-    id: id,
-    title: title,
-    createdAt: DateTime.now(),
-    updatedAt: DateTime.now(),
-    model: model,
-    messages: messages,
-    folderId: folderId,
-    chatParams: chatParams,
-  ),
-  ChatStorageKind.openWebUi,
-);
-
-/// Runs [store], which writes [chat] ([_newStoredConversation]). One it could
-/// not write is kept nowhere, so the open chat loses the mark again: its next
-/// message would look for a chat that is not there.
-Future<void> _whileStored(
-  dynamic ref,
-  Conversation chat,
-  Future<void> Function() store,
-) async {
-  try {
-    await store();
-  } catch (_) {
-    final open = ref.read(activeConversationProvider) as Conversation?;
-    if (open?.id == chat.id) {
-      ref
-          .read(activeConversationProvider.notifier)
-          .set(
-            open!.copyWith(
-              metadata: {...open.metadata}..remove(kChatStorageKindMetadataKey),
-            ),
-          );
-    }
-    rethrow;
-  }
-}
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,
