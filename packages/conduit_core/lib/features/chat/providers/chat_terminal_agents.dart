@@ -40,11 +40,14 @@ TerminalAgentScope? _terminalAgentScope(Ref ref) {
   if (ref.watch(reviewerModeProvider)) return null;
   if (!ref.watch(openWebUiAccountAvailableProvider)) return null;
   if (!ref.watch(terminalAgentsSupportedProvider)) return null;
-  if (ref.watch(temporaryChatEnabledProvider)) return null;
   final terminalId = ref.watch(selectedTerminalIdProvider)?.trim();
   if (terminalId == null || terminalId.isEmpty) return null;
   final chat = ref.watch(activeConversationProvider.select(_agentChatOf));
-  if (chat != null && !chat.eligible) return null;
+  if (chat == null
+      ? ref.watch(temporaryChatEnabledProvider)
+      : !chat.eligible) {
+    return null;
+  }
   final servers = ref.watch(terminalAvailableServersProvider).asData?.value;
   return _agentScopeOn(terminalId, chat, servers);
 }

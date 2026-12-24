@@ -145,4 +145,22 @@ void main() {
     expect(sentElsewhere.whereType<String>(), isEmpty);
     expect((await auth.status()).isAuthenticated, isFalse);
   });
+
+  test('a rename leaves an international address as saved; a typed one is '
+      'converted', () async {
+    // Loopback, on a port nothing answers.
+    const before = 'http://b\u00fccher.localhost:1';
+    await runtime.container
+        .read(optimizedStorageServiceProvider)
+        .editServerConfig(account, (stored) => stored.copyWith(url: before));
+    final renamed = await servers.update(
+      ServerDraft(id: account, name: 'Renamed again', url: before),
+    );
+    expect(renamed.name, 'Renamed again');
+    expect(renamed.url, before);
+    final moved = await servers.update(
+      ServerDraft(id: account, name: 'Moved', url: '$before/base'),
+    );
+    expect(moved.url, 'http://xn--bcher-kva.localhost:1/base');
+  });
 }

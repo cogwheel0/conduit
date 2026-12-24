@@ -1,5 +1,7 @@
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/theme/app_theme.dart';
+import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/markdown/markdown_config.dart';
@@ -186,6 +188,63 @@ void main() {
 
     expect(scaledCodeRichText, isNotEmpty);
     expect(scaledCodeRichText.first.textScaler.scale(10), 25);
+  });
+
+  testWidgets('switching Bold Text redraws cached prose and code, both ways', (
+    tester,
+  ) async {
+    // One theme throughout, as in the app: a new one would redraw by itself.
+    final theme = AppTheme.light(TweakcnThemes.t3Chat);
+    Widget harness({required bool boldText}) => ProviderScope(
+      child: MaterialApp(
+        theme: theme,
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(boldText: boldText),
+            child: const Scaffold(
+              body: SingleChildScrollView(
+                child: ConduitMarkdownWidget(
+                  data: 'Plain **strong**\n\n```dart\nfinal boldKey = 1;\n```',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // The weight each run asks for, by its text.
+    Map<String, FontWeight?> weights() {
+      final found = <String, FontWeight?>{};
+      void visit(InlineSpan span, FontWeight? inherited) {
+        if (span is! TextSpan) return;
+        final weight = span.style?.fontWeight ?? inherited;
+        final text = span.text?.trim();
+        if (text != null && text.isNotEmpty) found[text] = weight;
+        for (final child in span.children ?? const <InlineSpan>[]) {
+          visit(child, weight);
+        }
+      }
+
+      for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
+        visit(text.text, null);
+      }
+      return found;
+    }
+
+    await tester.pumpWidget(harness(boldText: false));
+    await tester.pumpAndSettle();
+    final regular = weights();
+    await tester.pumpWidget(harness(boldText: true));
+    await tester.pumpAndSettle();
+    final bold = weights();
+    await tester.pumpWidget(harness(boldText: false));
+    await tester.pumpAndSettle();
+
+    for (final run in ['Plain', 'strong', 'final']) {
+      expect(regular, contains(run));
+      expect(bold[run]!.value, greaterThan(regular[run]!.value), reason: run);
+    }
+    expect(weights(), regular);
   });
 
   group('code block header and lines', () {
