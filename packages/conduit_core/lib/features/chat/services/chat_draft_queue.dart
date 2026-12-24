@@ -26,6 +26,9 @@ import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'package:conduit_core/services/file_refusal.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart'
+    show chatSendTakesContext;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/chat/composer/composer_availability.dart'
@@ -668,6 +671,21 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
       return ChatDraftSendNowOutcome.blockedByUpload;
     }
 
+    // Refused before the running answer is stopped for it.
+    try {
+      _refuseDeviceDocuments(queue, draft, held);
+    } on FileRefusalException catch (error) {
+      _replace(
+        queue.id,
+        (queue) => queue._copyWith(
+          admissionFailed: true,
+          refusal: () => chatErrorContentForException(error),
+          fileRefusal: error.refusal,
+        ),
+      );
+      return ChatDraftSendNowOutcome.admissionFailed;
+    }
+
     // The cancellation is certified for the conversation and account that were
     // on screen when the user asked, however long the server takes to answer.
     final owner = captureChatMutationOwner(
@@ -736,14 +754,40 @@ class ChatDraftQueueController extends Notifier<List<ChatDraftQueue>> {
     }
   }
 
+  /// Refuses [draft] when a file of it is only on this device and the model
+  /// chosen now is the Open WebUI server's, as its send would.
+  void _refuseDeviceDocuments(
+    ChatDraftQueue queue,
+    QueuedChatDraft draft,
+    List<QueuedDraftAttachment> held,
+  ) {
+    final facts = chatSendRouteFactsFor(
+      ref,
+      chat: ref.read(activeConversationProvider),
+    );
+    // Only a send to the Open WebUI server takes context.
+    if (!chatSendTakesContext(facts)) return;
+    final states = [
+      for (final file in chatDraftFiles(queue, draft, held)) file!.upload,
+    ];
+    refuseOtherModelFiles(
+      [for (final state in states) state.fileId!],
+      taken: (id) => !isDeviceDocumentId(id),
+      states: states,
+    );
+  }
+
   /// Where a [kind] chat's files went when attached: a Direct model's (in an
-  /// Open WebUI chat too) stay on this device, as Hermes's and Apple's do.
+  /// Open WebUI chat too) stay on this device, as Hermes's and Apple's do. One
+  /// reached through Open WebUI has its documents there.
   AttachmentDestination _filesTo(ChatDraftQueueChat kind) {
     final model = ref.read(selectedModelProvider);
-    final direct =
-        model != null &&
-        (hasReservedDirectIdentity(model) ||
-            ref.read(directModelRegistryProvider).resolve(model) != null);
+    final binding = model == null
+        ? null
+        : ref.read(directModelRegistryProvider).resolve(model);
+    final direct = binding == null
+        ? model != null && hasReservedDirectIdentity(model)
+        : binding.source == DirectModelSource.device;
     return switch (kind) {
       ChatDraftQueueChat.libreChat => AttachmentDestination.libreChat,
       ChatDraftQueueChat.hermes => AttachmentDestination.hermes,

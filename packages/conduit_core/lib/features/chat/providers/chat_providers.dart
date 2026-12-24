@@ -149,6 +149,7 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
         answerStates,
         chatSessionScopedQueuedCompletionOverrides;
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart';
+import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart'

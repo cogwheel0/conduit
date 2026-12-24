@@ -224,6 +224,8 @@ fileRefusalFileLocked
 fileRefusalTooMuchText
 fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
+fileRefusalAttachedForAnotherModel
+fileRefusalNotSentWithEdit
 fileRefusalNotRegenerated
 
 # Settings › Chats › Tool Sign-Ins (features/settings_pages/tool_sign_ins_settings_page.dart).

@@ -10603,6 +10603,22 @@
   "fileRefusalTooMuchText": "Te pliki zawierają za dużo tekstu. Usuń jeden lub załącz krótsze.",
   "fileRefusalTooMuchChatPdfText": "Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz.",
   "fileRefusalAttachedElsewhere": "Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.",
+  "fileRefusalAttachedForAnotherModel": "Plik {name} załączono dla innego modelu. Usuń go, a następnie załącz ponownie.",
+  "@fileRefusalAttachedForAnotherModel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "fileRefusalNotSentWithEdit": "Pliku {name} nie można wysłać do tego modelu z edytowaną wiadomością. Wyślij nową wiadomość z załączonym plikiem.",
+  "@fileRefusalNotSentWithEdit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
   "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
   "@answerErrorUnreachable": {

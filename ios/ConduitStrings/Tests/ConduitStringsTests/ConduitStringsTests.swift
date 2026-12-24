@@ -43,6 +43,7 @@ final class ConduitStringsTests: XCTestCase {
       "fileRefusalTooManyImages", "fileRefusalTooManyFiles", "fileRefusalTooLargeTogether", "fileRefusalFileTooLarge",
       "fileRefusalFileUnreadable", "fileRefusalFileEmpty", "fileRefusalFileUnsupported", "fileRefusalFileLocked",
       "fileRefusalTooManyPages", "fileRefusalUnpacksTooLarge", "fileRefusalNotUtf8",
+      "fileRefusalAttachedForAnotherModel", "fileRefusalNotSentWithEdit",
       "chatStatusSearchingKnowledge", "chatStatusSources",
     ]
     XCTAssertEqual(

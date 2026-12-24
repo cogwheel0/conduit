@@ -5757,6 +5757,8 @@
   "fileRefusalTooMuchText": "這些檔案的文字過多。請移除一個，或附加較短的檔案。",
   "fileRefusalTooMuchChatPdfText": "此對話中的 PDF 過多或過長。請開始新對話，並附加仍需要的 PDF。",
   "fileRefusalAttachedElsewhere": "Hermes 無法使用這些檔案。請將其移除，然後從此裝置重新附加。",
+  "fileRefusalAttachedForAnotherModel": "{name} 是為其他模型附加的。請將其移除，然後重新附加。",
+  "fileRefusalNotSentWithEdit": "編輯訊息時無法將 {name} 傳送給此模型。請附加該檔案並傳送新訊息。",
   "fileRefusalNotRegenerated": "「重新生成」無法再次傳送檔案。請附上檔案重新傳送訊息。",
   "answerErrorUnreachable": "無法連線到 {name}。請檢查網路連線，然後再試一次。",
   "answerErrorTimedOut": "{name} 回應時間過長。請再試一次。",
