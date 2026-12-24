@@ -6200,8 +6200,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
   Future<Conversation?> readTemporary(String chatId) async {
     _refuseDeleted(chatId);
     if (!_isTemporaryNow(chatId)) return null;
+    // From where a change goes ([_sessionFor]): a scope still answering keeps
+    // the chat, though the app has opened it since.
+    final open = _sessionOf(chatId);
+    final answering = open != null && !open.root && _busy(open);
     return asItsOwners(
-      appChatTemporary(chatId)
+      appChatTemporary(chatId) && !answering
           ? _container.read(activeConversationProvider)!
           : await readChat(chatId),
     );

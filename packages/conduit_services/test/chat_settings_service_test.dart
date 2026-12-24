@@ -11,6 +11,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         durableSend,
         pendingOpenWebUiChatSettingsProvider,
         saveOpenWebUiChatSettings;
+import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart'
+    show localReasoningEffortsProvider;
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
@@ -493,6 +495,67 @@ void main() {
       check(await turns.readTemporary('chat-unknown')).isNull();
       held.complete();
     });
+
+    test('the settings of a temporary chat the app opened too are read where '
+        'they are saved, while a window\'s answer runs in it', () async {
+      final held = owui.chats.holdFirstWord = Completer<void>();
+      final chatId = (await turns.send(
+        const SendTurn(
+          model: 'harbor-model',
+          text: 'Hello',
+          temporary: true,
+          chatParams: <String, dynamic>{'top_p': 0.5},
+        ),
+      )).chatId;
+      final shown = turns.scopeOf(chatId)!.read(activeConversationProvider)!;
+      runtime.container.read(activeConversationProvider.notifier).set(shown);
+      check(turns.appChatTemporary(chatId)).isTrue();
+
+      await settings.save(prompt(chatId, 'Answer in Danish.'));
+      final read = await settings.get(ChatSettingsQuery(chatId: chatId));
+      check(read.systemPrompt.text).equals('Answer in Danish.');
+      final again = await settings.save(temperature(chatId, '0.25'));
+      check(again.params).deepEquals({
+        'top_p': 0.5,
+        'system': 'Answer in Danish.',
+        'temperature': 0.25,
+      });
+      held.complete();
+    });
+
+    for (final deleted in [true, false]) {
+      test('an effort saved in a temporary chat is ${deleted ? 'not ' : ''}the '
+          'model\'s pick${deleted ? ' once the chat was deleted' : ''}', () async {
+        final chatId = await temporaryChat();
+        final scope = await turns.holdScope(chatId);
+        final written = scope.listen(activeConversationProvider, (_, next) {
+          // Deleted as the chat takes it, with the rest of the save to come.
+          if (deleted && next!.chatParams.containsKey('reasoning_effort')) {
+            turns.temporary.delete(chatId);
+          }
+        });
+        addTearDown(written.close);
+        final saving = settings.save(
+          ChatSettingsEdit(
+            chatId: chatId,
+            modelId: 'harbor-model',
+            fields: const <ChatSettingFieldEdit>[
+              ChatSettingFieldEdit(
+                key: 'reasoning_effort',
+                mode: ChatSettingMode.custom,
+                text: 'high',
+              ),
+            ],
+          ),
+        );
+        deleted
+            ? await refused(saving, ConduitErrorCodes.notFound)
+            : await saving;
+        check(
+          runtime.container.read(localReasoningEffortsProvider).values,
+        ).deepEquals([if (!deleted) 'high']);
+      });
+    }
 
     test('a change to a temporary chat deleted meanwhile is not answered as '
         'saved', () async {
