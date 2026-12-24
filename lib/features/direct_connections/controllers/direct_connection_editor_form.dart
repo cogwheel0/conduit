@@ -21,6 +21,7 @@ final class DirectConnectionEditorForm extends ChangeNotifier
       onChanged: _handleHeaderChanged,
       apiKeyHeader: () =>
           authentication == DirectAuthenticationMode.apiKeyHeader,
+      anotherServer: () => originChanged,
     );
     name.addListener(_generalTextChanged);
     baseUrl.addListener(_baseUrlTextChanged);
@@ -60,7 +61,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
   bool _apiKeyDirty = false;
   bool _showApiKey = false;
   bool _showAdvancedSettings = false;
-  bool _originSecretsConfirmed = false;
   bool _updatingTextFields = false;
   DirectDraftErrors _errors = const DirectDraftErrors();
 
@@ -81,8 +81,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
   bool get apiKeyDirty => _apiKeyDirty;
   bool get showApiKey => _showApiKey;
   bool get showAdvancedSettings => _showAdvancedSettings;
-  @override
-  bool get originSecretsConfirmed => _originSecretsConfirmed;
   DirectDraftErrors get errors => _errors;
   DirectHeaderValidationError? get headerError {
     final conflict = _draftSnapshot.conflictingHeader;
@@ -110,21 +108,15 @@ final class DirectConnectionEditorForm extends ChangeNotifier
   @override
   int get draftRevision => _draftRevision;
 
-  @override
   bool get originChanged => directConnectionOriginChanged(
     savedProfile: savedProfile,
     baseUrl: baseUrl.text,
   );
 
-  @override
-  bool get savedHasOriginBoundSecrets =>
-      savedProfile?.hasOriginBoundSecrets ?? false;
-
   bool get originBoundSecretsReviewed => directOriginSecretsReviewed(
     saved: savedProfile,
     originChanged: originChanged,
     apiKeyDirty: apiKeyDirty,
-    headersDirty: headers.isDirty,
   );
 
   bool get apiKeyRequired => _draftSnapshot.apiKeyRequired;
@@ -222,7 +214,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
         };
       }
     });
-    _originSecretsConfirmed = false;
     _draftChanged();
   }
 
@@ -234,7 +225,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     headers.clearError();
     _authentication = value;
     _apiKeyDirty = true;
-    _originSecretsConfirmed = false;
     _errors = errors.copyWith(clearApiKey: true, clearForm: true);
     _draftChanged();
   }
@@ -324,13 +314,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
     tailscaleRouting: tailscaleRouting,
   );
 
-  @override
-  void confirmOriginSecrets() {
-    if (originSecretsConfirmed) return;
-    _originSecretsConfirmed = true;
-    notifyListeners();
-  }
-
   void _generalTextChanged() {
     if (_updatingTextFields) return;
     _errors = const DirectDraftErrors();
@@ -340,7 +323,6 @@ final class DirectConnectionEditorForm extends ChangeNotifier
 
   void _baseUrlTextChanged() {
     if (_updatingTextFields) return;
-    _originSecretsConfirmed = false;
     _followBaseUrlApiMode();
     _generalTextChanged();
   }
@@ -348,15 +330,11 @@ final class DirectConnectionEditorForm extends ChangeNotifier
   void _apiKeyTextChanged() {
     if (_updatingTextFields) return;
     _apiKeyDirty = true;
-    _originSecretsConfirmed = false;
     _errors = errors.copyWith(clearApiKey: true, clearForm: true);
     _draftChanged();
   }
 
   void _handleHeaderChanged(DirectCustomHeadersChange change) {
-    if (change == DirectCustomHeadersChange.collection) {
-      _originSecretsConfirmed = false;
-    }
     _errors = errors.copyWith(clearForm: true);
     _draftChanged();
   }

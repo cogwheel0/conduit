@@ -169,25 +169,88 @@ void main() {
     check(formNotifications).equals(1);
   });
 
-  test('editing pending header text does not review saved origin secrets', () {
+  test('a moved connection leaves its saved headers and asks for its key', () {
     final editor = _EditorHarness(isNew: false);
     addTearDown(editor.dispose);
-    editor.form.hydrate(
+    final form = editor.form;
+    DirectConnectionProfile? draft() => form
+        .buildDraft(validateFields: true, openWebUiFallbackName: 'Provider')
+        .profile;
+    form.hydrate(
       DirectConnectionProfile(
         id: 'profile',
         name: 'Provider',
         adapterKey: kOpenAiCompatibleAdapterKey,
         baseUrl: 'https://old.example/v1',
+        apiKey: 'old-key',
         customHeaders: {'X-Tenant': 'secret'},
       ),
     );
-    editor.form.baseUrl.text = 'https://new.example/v1';
-    editor.form.headerName.text = 'X-Pending';
+    form.baseUrl.text = 'https://new.example/v1';
+    check(form.headers.notSent).deepEquals(['X-Tenant']);
+    check(draft()).isNull();
 
-    check(editor.form.originBoundSecretsReviewed).isFalse();
+    // Choosing no sign-in answers for the key, whose field is then hidden.
+    form.setAuthentication(DirectAuthenticationMode.none);
+    check(draft()!.customHeaders).isEmpty();
+    check(draft()!.apiKey ?? '').isEmpty();
+
+    form.headerName.text = 'X-Tenant';
+    form.headerValue.text = 'secret';
+    check(form.addCustomHeader()).isTrue();
+    check(form.headers.notSent).isEmpty();
+    check(draft()!.customHeaders).deepEquals({'X-Tenant': 'secret'});
   });
 
-  test('adding a custom header reviews saved origin-bound headers', () {
+  test('asks once for each server that gets a key unencrypted', () async {
+    final editor = _EditorHarness(isNew: false);
+    addTearDown(editor.dispose);
+    final form = editor.form;
+    form.hydrate(
+      DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'http://192.168.1.5:8080/v1',
+        apiKey: 'old-key',
+      ),
+    );
+    var asked = 0;
+    Future<bool> may({bool agree = true}) =>
+        editor.workflow.mayUsePlainHttp(messages: _messages, () async {
+          asked++;
+          return agree;
+        });
+
+    check(await may()).isTrue();
+    check(asked, because: 'it is saved for this server').equals(0);
+
+    form.baseUrl.text = 'http://box.example/v1';
+    check(await may()).isTrue();
+    check(asked, because: 'without its key the draft is refused').equals(0);
+    form.apiKey.text = 'new-key';
+    check(await may(agree: false)).isFalse();
+    check(await may()).isTrue();
+    form.baseUrl.text = 'http://box.example/other';
+    check(await may()).isTrue();
+    check(asked, because: 'agreed for this server').equals(2);
+    form.baseUrl.text = 'http://den.example/v1';
+    check(await may()).isTrue();
+    form.baseUrl.text = 'http://box.example/v1';
+    check(await may()).isTrue();
+    check(asked, because: 'both are remembered').equals(3);
+
+    for (final url in ['https://box.example', 'http://localhost:1234/v1']) {
+      form.baseUrl.text = url;
+      check(await may()).isTrue();
+    }
+    form.baseUrl.text = 'http://10.0.0.7/v1';
+    form.setAuthentication(DirectAuthenticationMode.none);
+    check(await may()).isTrue();
+    check(asked, because: 'nothing secret goes there').equals(3);
+  });
+
+  test('a saved key of spaces is no consent to send a real one', () async {
     final editor = _EditorHarness(isNew: false);
     addTearDown(editor.dispose);
     editor.form.hydrate(
@@ -195,17 +258,34 @@ void main() {
         id: 'profile',
         name: 'Provider',
         adapterKey: kOpenAiCompatibleAdapterKey,
-        baseUrl: 'https://old.example/v1',
+        baseUrl: 'http://box.example/v1',
+        apiKey: '  ',
+      ),
+    );
+    editor.form.apiKey.text = 'new-key';
+    var asked = false;
+    await editor.workflow.mayUsePlainHttp(
+      messages: _messages,
+      () async => asked = true,
+    );
+    check(asked).isTrue();
+  });
+
+  test('a saved address that cannot be read keeps its headers from others', () {
+    final editor = _EditorHarness(isNew: false);
+    addTearDown(editor.dispose);
+    editor.form.hydrate(
+      DirectConnectionProfile(
+        id: 'profile',
+        name: 'Provider',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'not an address',
         customHeaders: {'X-Tenant': 'secret'},
       ),
     );
+    check(editor.form.headers.notSent).isEmpty();
     editor.form.baseUrl.text = 'https://new.example/v1';
-    editor.form.headerName.text = 'X-Replacement-Tenant';
-    editor.form.headerValue.text = 'replacement';
-
-    check(editor.form.originBoundSecretsReviewed).isFalse();
-    check(editor.form.addCustomHeader()).isTrue();
-    check(editor.form.originBoundSecretsReviewed).isTrue();
+    check(editor.form.headers.notSent).deepEquals(['X-Tenant']);
   });
 
   test(
@@ -222,14 +302,12 @@ void main() {
 
       final testFuture = editor.workflow.testConnection(
         messages: _messages,
-        confirmCredentialTransfer: (_) async => true,
       );
       check(editor.workflow.state.operation)
           .equals(DirectEditorOperation.testing);
 
       final concurrentSave = await editor.workflow.save(
         messages: _messages,
-        confirmCredentialTransfer: (_) async => true,
       );
       check(concurrentSave.outcome).equals(DirectEditorActionOutcome.cancelled);
 
@@ -254,7 +332,6 @@ void main() {
 
     final result = await editor.workflow.save(
       messages: _messages,
-      confirmCredentialTransfer: (_) async => true,
     );
 
     check(result.outcome).equals(DirectEditorActionOutcome.succeeded);
@@ -337,7 +414,6 @@ void main() {
 
       final result = editor.workflow.save(
         messages: _messages,
-        confirmCredentialTransfer: (_) async => true,
       );
       await Future<void>.delayed(Duration.zero);
       editor.dispose();
