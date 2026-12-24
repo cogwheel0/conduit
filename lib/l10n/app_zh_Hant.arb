@@ -5139,6 +5139,132 @@
   },
   "pushFallbackTitle": "Conduit",
   "pushFallbackBody": "新通知",
+  "appIntentStartVoiceCallTitle": "開始語音通話",
+  "appIntentSendTextTitle": "傳送到 Conduit",
+  "appIntentSendLinkTitle": "傳送連結到 Conduit",
+  "appIntentSendImageTitle": "傳送圖片到 Conduit",
+  "appIntentAskDescription": "使用選填提示詞啟動 Conduit 聊天。",
+  "appIntentStartVoiceCallDescription": "與 Conduit 開始即時語音通話。",
+  "appIntentSendTextDescription": "使用提供的文字啟動 Conduit 聊天。",
+  "appIntentSendLinkDescription": "將 URL 傳送到 Conduit 進行摘要或分析。",
+  "appIntentSendImageDescription": "將圖片傳送到 Conduit 進行分析。",
+  "appIntentPromptField": "提示詞",
+  "appIntentTextField": "文字",
+  "appIntentUrlField": "URL",
+  "appIntentImageField": "圖片",
+  "appIntentAskPrompt": "Conduit 應該回答什麼？",
+  "appIntentSendTextPrompt": "Conduit 應該處理什麼？",
+  "appIntentSendLinkPrompt": "Conduit 應該分析哪個連結？",
+  "appIntentSendImagePrompt": "為 Conduit 選擇一張圖片。",
+  "appIntentAppNotReady": "App 尚未就緒",
+  "appIntentOnlyImagesSupported": "僅支援圖片檔案。",
+  "appIntentImageTooLarge": "圖片過大（最大 20 MB）。",
+  "appIntentOpeningChat": "正在開啟聊天",
+  "appIntentStartingVoiceCall": "正在開始語音通話",
+  "appIntentSentText": "已傳送到 Conduit",
+  "appIntentSentLink": "連結已傳送到 Conduit",
+  "appIntentSentImage": "圖片已傳送到 Conduit",
+  "appIntentUnableOpenChat": "無法開啟 Conduit 聊天",
+  "appIntentUnableStartVoiceCall": "無法開始語音通話",
+  "appIntentUnableSendText": "無法傳送文字",
+  "appIntentUnableSendLink": "無法傳送連結",
+  "appIntentUnableSendImage": "無法傳送圖片",
+  "iosProfileAvatar": "頭像",
+  "iosChooseModel": "選擇模型",
+  "iosClear": "清除",
+  "iosProfileCustomGender": "自訂性別",
+  "iosProfileDateOfBirth": "出生日期",
+  "iosDone": "完成",
+  "iosProfileEdit": "編輯個人資料",
+  "iosProfileGenderPreferNotToSay": "不願透露",
+  "iosKeepServerDetails": "保留伺服器資訊",
+  "iosMessage": "訊息",
+  "iosDropdownNoOptions": "缺少下拉選項",
+  "iosProfileNoEmail": "無電子郵件",
+  "iosOk": "OK",
+  "iosProfileSave": "儲存個人資料",
+  "iosSelect": "選擇",
+  "iosSelectDateTitle": "選擇日期",
+  "iosStatusSearches": "搜尋",
+  "iosStatusSources": "來源",
+  "iosDropdownUnavailable": "無法顯示原生下拉選單",
+  "iosProfileUpload": "上傳",
+  "iosPushFallbackBody": "新通知",
+  "iosWidgetDescription": "快速使用聊天、相機、照片和語音。",
+  "voiceShortcut": "語音",
+  "homeWidgetClipboard": "剪貼簿",
+  "iosRecordingAudio": "正在錄音",
+  "iosRecordingInterrupted": "錄音已中斷",
+  "iosRecordingSecondsSaved": "已儲存 {seconds} 秒",
+  "@iosRecordingSecondsSaved": {
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
+  "iosRecordingStop": "停止錄音",
+  "iosRecordingInterruptedDetail": "錄音已中斷。開啟 Conduit 以復原已儲存的音訊。",
+  "carPlayUpdateIos": "請更新 iOS 以在 CarPlay 中使用 Conduit",
+  "carPlayRequiresIos": "CarPlay 需要 iOS 26.4",
+  "carPlayStarting": "Conduit 正在啟動",
+  "carPlayStartingShort": "正在啟動",
+  "carPlayListening": "Conduit 正在聆聽",
+  "carPlayListeningShort": "正在聆聽",
+  "carPlayPaused": "對話已暫停",
+  "carPlayOpenOnPhone": "請在 iPhone 上開啟 Conduit",
+  "carPlayUnavailable": "Conduit 無法使用",
+  "carPlayStart": "開始",
+  "carPlayEnd": "結束",
+  "shareExtensionTimedOut": "匯入逾時，部分附件尚未載入完成。",
+  "shareImportOnlyFirst": "僅匯入了前 {count} 個分享的附件。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionOnlyFirstItems": "僅處理了前 {count} 個分享的項目。",
+  "@shareExtensionOnlyFirstItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareExtensionNoStorage": "無法為分享內容保留儲存空間。",
+  "shareExtensionImageOverLimit": "分享的圖片超過大小限制。",
+  "shareExtensionImageTooLarge": "分享的圖片過大，無法匯入。",
+  "shareExtensionAttachmentFailedReason": "無法匯入分享的附件：{reason}",
+  "@shareExtensionAttachmentFailedReason": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "shareExtensionAttachmentFailed": "無法匯入分享的檔案。",
+  "shareExtensionTextTooLarge": "分享的文字過長，無法匯入。",
+  "shareExtensionTextUnreadable": "無法讀取分享的文字。",
+  "shareExtensionUrlTooLarge": "分享的 URL 過長，無法匯入。",
+  "shareExtensionTotalOverLimit": "分享的附件超過總大小限制。",
+  "shareExtensionFileOverLimit": "檔案超過大小限制：{name}",
+  "@shareExtensionFileOverLimit": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFailed": "無法匯入：{name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "pushReplyTitle": "新回覆",
   "pushReplyFailedTitle": "回覆失敗",
   "pushReplyFailedBody": "回覆未能完成。",

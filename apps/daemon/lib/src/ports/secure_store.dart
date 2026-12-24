@@ -58,43 +58,58 @@ final class DaemonSecureStore implements SecureKeyValueStore {
 
   final File _file;
   final SecretKey _key;
-  final Map<String, String> _values;
+
+  /// What the file holds. A change is made to a copy and is here once saved:
+  /// a caller told that its delete failed must not then find the entry gone,
+  /// as it would be back after a restart.
+  Map<String, String> _values;
 
   /// Serialises writes. Two concurrent `write` calls would otherwise both
   /// read-modify-write the same file and one would lose its entry. Never
-  /// failed: a failed flush is its caller's error, and the next flush, which
-  /// writes the whole map, still runs.
+  /// failed: a failed flush is its caller's error, and the next change still
+  /// runs. A read waits for the changes asked for before it.
   Future<void> _pending = Future<void>.value();
 
   @override
-  Future<String?> read({required String key}) async => _values[key];
+  Future<String?> read({required String key}) async {
+    await _pending;
+    return _values[key];
+  }
 
   @override
-  Future<bool> containsKey({required String key}) async =>
-      _values.containsKey(key);
+  Future<bool> containsKey({required String key}) async {
+    await _pending;
+    return _values.containsKey(key);
+  }
 
   @override
-  Future<Map<String, String>> readAll() async =>
-      Map<String, String>.unmodifiable(_values);
+  Future<Map<String, String>> readAll() async {
+    await _pending;
+    return Map<String, String>.unmodifiable(_values);
+  }
 
   @override
   Future<void> write({required String key, required String? value}) {
     // The interface treats a null value as a delete; matching
     // `InMemorySecureKeyValueStore` rather than storing the string "null".
     if (value == null) return delete(key: key);
-    return _mutate(() => _values[key] = value);
+    return _mutate((values) => values[key] = value);
   }
 
   @override
   Future<void> delete({required String key}) =>
-      _mutate(() => _values.remove(key));
+      _mutate((values) => values.remove(key));
 
   @override
-  Future<void> deleteAll() => _mutate(_values.clear);
+  Future<void> deleteAll() => _mutate((values) => values.clear());
 
-  Future<void> _mutate(void Function() change) {
-    change();
-    final flushed = _pending.then((_) => _flush());
+  Future<void> _mutate(void Function(Map<String, String> values) change) {
+    final flushed = _pending.then((_) async {
+      final values = {..._values};
+      change(values);
+      await _flush(values);
+      _values = values;
+    });
     _pending = flushed.then((_) {}, onError: (_) {});
     return flushed;
   }
@@ -104,12 +119,12 @@ final class DaemonSecureStore implements SecureKeyValueStore {
   /// A partial write here is a signed-out user, so the file is never
   /// truncated in place: `rename` is atomic within a filesystem, so a crash
   /// mid-flush leaves the previous store intact.
-  Future<void> _flush() async {
+  Future<void> _flush(Map<String, String> values) async {
     final nonce = Uint8List.fromList(
       List<int>.generate(_nonceLength, (_) => _random.nextInt(256)),
     );
     final box = await _algorithm.encrypt(
-      utf8.encode(jsonEncode(_values)),
+      utf8.encode(jsonEncode(values)),
       secretKey: _key,
       nonce: nonce,
     );

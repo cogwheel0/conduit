@@ -588,6 +588,7 @@
   "desktopEmbedDescription": "此回答中的交互式内容。打开后会显示在这里。",
   "desktopEmbedClose": "关闭预览",
   "desktopEmbedLoadFailed": "无法显示此内容。",
+  "desktopEmbedNeedsTailscale": "此页面需要 Tailscale，但 Tailscale 未连接。",
   "desktopImageViewerZoomIn": "放大",
   "desktopImageViewerZoomOut": "缩小",
   "desktopImageViewerActualSize": "实际大小",

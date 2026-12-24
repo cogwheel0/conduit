@@ -19,6 +19,7 @@ void main() {
   Completer<void>? upgradeHeld;
   Completer<void>? peerGone;
   var reject = false;
+  Uri? redirect;
 
   Future<ComputerSocketRelay> start({
     ComputerSurface surface = ComputerSurface.browser,
@@ -57,6 +58,7 @@ void main() {
     upgradeHeld = null;
     peerGone = null;
     reject = false;
+    redirect = null;
     backend = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     backend.listen((request) async {
       requests.add((
@@ -67,6 +69,10 @@ void main() {
       if (reject) {
         request.response.statusCode = HttpStatus.forbidden;
         await request.response.close();
+        return;
+      }
+      if (redirect case final elsewhere?) {
+        await request.response.redirect(elsewhere);
         return;
       }
       if (holdUpgrade) {
@@ -255,6 +261,26 @@ void main() {
     graceEnds!();
     await pumpEventQueue();
     await expectLater(connect(ended), throwsA(isA<SocketException>()));
+  });
+
+  test('a redirect ends the viewer, and the host it names is never asked',
+      () async {
+    final elsewhere = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => elsewhere.close(force: true));
+    final asked = <String?>[];
+    elsewhere.listen((request) async {
+      asked.add(request.headers.value('X-Proxy-Credential'));
+      request.response.statusCode = HttpStatus.forbidden;
+      await request.response.close();
+    });
+    redirect = Uri.parse('http://127.0.0.1:${elsewhere.port}/taken');
+
+    final socket = await connect(relay.streamUri);
+    await socket.drain<void>();
+
+    expect(socket.closeCode, 1011);
+    expect(requests, hasLength(1));
+    expect(asked, isEmpty);
   });
 
   test('proxy denial and backend permanent close reach the viewer', () async {

@@ -256,6 +256,34 @@ void main() {
       check(await credentials.getServerToken('b')).equals('token-for-b');
     });
 
+    test('what the device refuses to delete is emptied, and reads as none; '
+        'refused that too, it is an error', () async {
+      final refusing = _RefusingStore();
+      final credentials = SecureCredentialStorage(instance: refusing);
+      await credentials.saveServerToken('a', 'token-for-a');
+      await credentials.saveServerCredentialsPayload('a', '{"password":"p"}');
+      await credentials.saveBrowserSignInSession('a', '{"refresh":"r"}');
+
+      await credentials.deleteAllServerTokens();
+      await credentials.deleteAllServerCredentials();
+      await credentials.deleteAllBrowserSignInSessions();
+      check(await credentials.getServerToken('a')).isNull();
+      check(await credentials.getServerCredentialsPayload('a')).isNull();
+      check(await credentials.getBrowserSignInSession('a')).isNull();
+      check(await credentials.vaultedServerIds()).isEmpty();
+      check(await credentials.browserSignInSessions()).isEmpty();
+      // Nothing is left there for a later delete to fail on.
+      await credentials.deleteServerToken('a');
+      await credentials.deleteServerCredentials('a');
+      await credentials.deleteBrowserSignInSession('a');
+
+      await credentials.saveServerToken('a', 'again');
+      check(await credentials.getServerToken('a')).equals('again');
+      await check(credentials.deleteServerToken('a')).throws<StateError>();
+      refusing.writes = false;
+      await check(credentials.deleteAllServerTokens()).throws<StateError>();
+    });
+
     test('a server id containing the separator round-trips', () async {
       final credentials = SecureCredentialStorage(instance: secureStore);
       // Ids are UUIDs today, but a prefix scheme that breaks on an unexpected
@@ -266,4 +294,19 @@ void main() {
           .which((it) => it.contains('a:b:c'));
     });
   });
+}
+
+/// A device that deletes nothing, and writes only while [writes].
+final class _RefusingStore extends InMemorySecureKeyValueStore {
+  bool writes = true;
+
+  @override
+  Future<void> delete({required String key}) async =>
+      throw StateError('refused');
+
+  @override
+  Future<void> write({required String key, required String? value}) {
+    if (!writes) throw StateError('refused');
+    return super.write(key: key, value: value);
+  }
 }

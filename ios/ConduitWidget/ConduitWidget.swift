@@ -98,24 +98,28 @@ struct ConduitWidgetEntryView: View {
             HStack(spacing: 8) {
                 CircularIconButton(
                     symbol: "camera",
+                    name: "Camera",
                     destination: WidgetDeepLink.url(for: "camera"),
                     contentColor: contentColor,
                     buttonBackground: buttonBackground
                 )
                 CircularIconButton(
                     symbol: "photo.on.rectangle.angled",
+                    name: "Photos",
                     destination: WidgetDeepLink.url(for: "photos"),
                     contentColor: contentColor,
                     buttonBackground: buttonBackground
                 )
                 CircularIconButton(
                     symbol: "waveform",
+                    name: "Voice",
                     destination: WidgetDeepLink.url(for: "mic"),
                     contentColor: contentColor,
                     buttonBackground: buttonBackground
                 )
                 CircularIconButton(
                     symbol: "doc.on.clipboard",
+                    name: "Clipboard",
                     destination: WidgetDeepLink.url(for: "clipboard"),
                     contentColor: contentColor,
                     buttonBackground: buttonBackground
@@ -130,6 +134,8 @@ struct ConduitWidgetEntryView: View {
 
 struct CircularIconButton: View {
     let symbol: String
+    /// What VoiceOver calls the button.
+    let name: LocalizedStringKey
     let destination: URL
     let contentColor: Color
     let buttonBackground: Color
@@ -146,6 +152,7 @@ struct CircularIconButton: View {
                 )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(name)
     }
 }
 

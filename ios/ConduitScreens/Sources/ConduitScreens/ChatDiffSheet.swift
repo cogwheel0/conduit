@@ -144,9 +144,8 @@
       path.isHidden = shownPath.isEmpty || shownPath == name
       titleView.accessibilityLabel = path.isHidden ? name : "\(name), \(shownPath)"
       let said = strings.hermesDiffLineCounts(added: file.added, removed: file.removed)
-      counts.attributedText = LineCounts.text(added: file.added, removed: file.removed)
+      showCounts()
       counts.accessibilityLabel = said
-      counts.sizeToFit()
       empty.text = said
       empty.isHidden = !lines.isEmpty
       previousFile.isEnabled = index > 0
@@ -157,6 +156,22 @@
       // The rows keep their ids from file to file: every cell is drawn again.
       dataSource.applySnapshotUsingReloadData(snapshot)
       collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.adjustedContentInset.top), animated: false)
+    }
+
+    private func showCounts() {
+      counts.attributedText = LineCounts.text(added: files[index].added, removed: files[index].removed)
+      counts.sizeToFit()
+    }
+
+    /// Every line shown is drawn again in the new weight, where it is; the
+    /// rest take it as they come.
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+      super.traitCollectionDidChange(previous)
+      guard isViewLoaded, previous?.legibilityWeight != traitCollection.legibilityWeight else { return }
+      showCounts()
+      var snapshot = dataSource.snapshot()
+      snapshot.reconfigureItems(snapshot.itemIdentifiers)
+      dataSource.apply(snapshot, animatingDifferences: false)
     }
 
     private func copyFile() {
@@ -212,10 +227,7 @@
 
     override init(frame: CGRect) {
       super.init(frame: frame)
-      for label in [number, sign, text] {
-        label.adjustsFontForContentSizeCategory = true
-        label.font = UIFont.preferredFont(forTextStyle: .footnote).monospaced()
-      }
+      for label in [number, sign, text] { label.adjustsFontForContentSizeCategory = true }
       number.textAlignment = .right
       number.textColor = .tertiaryLabel
       sign.textAlignment = .center
@@ -270,6 +282,10 @@
     }
 
     func show(_ line: ChangedFiles.Line, digits: Int, strings: ConduitStrings) {
+      let mono = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traitCollection).monospaced()
+      number.font = mono
+      sign.font = mono
+      text.font = line.kind == .note ? mono.styled(.traitItalic) : mono
       self.digits = digits
       sizeNumbers()
       rule.isHidden = !line.separator
@@ -277,8 +293,6 @@
       number.text = line.number.map(String.init)
       sign.text = line.sign
       text.text = line.text
-      let mono = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traitCollection).monospaced()
-      text.font = line.kind == .note ? mono.styled(.traitItalic) : mono
       var ground: UIColor = .clear
       var ink: UIColor = .secondaryLabel
       switch line.kind {
