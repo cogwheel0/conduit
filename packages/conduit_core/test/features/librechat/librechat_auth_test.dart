@@ -224,6 +224,24 @@ void main() {
           }, statusCode: 401),
         ),
         (
+          'LibreChat\'s bare 401, which drops its cookie',
+          () => FakeLibreChatResponse(
+            401,
+            body: 'Unauthorized',
+            contentType: 'text/html; charset=utf-8',
+            setCookies: [
+              'session_hint=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+            ],
+          ),
+        ),
+        for (final status in [401, 403])
+          (
+            'LibreChat\'s $status as JSON',
+            () => FakeLibreChatResponse.json({
+              'message': 'Refresh token expired or not found for this user',
+            }, statusCode: status),
+          ),
+        (
           'LibreChat\'s own 403',
           () => FakeLibreChatResponse.text(
             'Invalid refresh token',
@@ -246,7 +264,12 @@ void main() {
       for (final (name, response) in [
         (
           'a proxy\'s bare 401',
-          () => FakeLibreChatResponse.text('Unauthorized\n', statusCode: 401),
+          () => FakeLibreChatResponse(
+            401,
+            body: 'Unauthorized',
+            contentType: 'text/plain; charset=utf-8',
+            setCookies: ['_proxy=; Path=/; Max-Age=0'],
+          ),
         ),
         (
           'a proxy\'s 401 page',

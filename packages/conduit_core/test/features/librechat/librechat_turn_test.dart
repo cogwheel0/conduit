@@ -482,6 +482,24 @@ void main() {
       ).throws<LibreChatSessionExpiredException>();
     });
 
+    test('a reply goes on while a proxy refuses the renewal', () async {
+      dropping();
+      statusAnswers([
+        FakeLibreChatResponse.json({'message': 'jwt expired'}, statusCode: 401),
+        FakeLibreChatResponse.json({'active': false}),
+      ]);
+      fake.on(
+        'POST',
+        '/api/auth/refresh',
+        (request, match) =>
+            FakeLibreChatResponse.text('Unauthorized', statusCode: 401),
+      );
+      final updates = await runner.run(request).toList();
+      check(updates.whereType<LibreChatTurnFailed>()).isEmpty();
+      check(updates.whereType<LibreChatTurnReach>().first.reached).isFalse();
+      check(updates.last).isA<LibreChatTurnFinished>();
+    });
+
     test('a pause only the status tells of is shown once, and cleared once '
         'answered elsewhere', () async {
       dropping();
