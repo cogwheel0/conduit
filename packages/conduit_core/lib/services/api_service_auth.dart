@@ -95,7 +95,20 @@ mixin _AuthApi on _ApiServiceBase {
       data: {'refresh_token': refreshToken, 'request_id': requestId},
       options: Options(extra: const {'suppressAuthFailureNotification': true}),
     );
-    return Map<String, dynamic>.from(response.data as Map);
+    return _jsonObject(response);
+  }
+
+  /// The object [response] carries. A page in place of it is a proxy's
+  /// answer, thrown as a refusal is.
+  Map<String, dynamic> _jsonObject(Response<dynamic> response) {
+    if (response.data case final Map<dynamic, dynamic> object) {
+      return Map<String, dynamic>.from(object);
+    }
+    throw DioException.badResponse(
+      statusCode: response.statusCode ?? 0,
+      requestOptions: response.requestOptions,
+      response: response,
+    );
   }
 
   /// Asks Open WebUI 0.14.2 for a web sign-in request
@@ -772,7 +785,7 @@ mixin _AuthApi on _ApiServiceBase {
       options: extra.isEmpty ? null : Options(extra: extra),
     );
     DebugLogger.log('user-info', scope: 'api/user');
-    return User.fromJson(response.data);
+    return User.fromJson(_jsonObject(response));
   }
 
   Future<AccountMetadata> getAccountMetadata() async {
