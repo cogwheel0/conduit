@@ -362,12 +362,10 @@ class ChatRows {
     for (final MapEntry(key: id, value: parentId) in parents.entries) {
       if (ids.contains(id) && !ids.contains(parentId)) follow(id);
     }
-    final rowIds = {for (final message in messages) message.id};
-    order.addAll(rowIds);
+    order.addAll(parents.keys);
     final moved = {
       for (final id in order)
-        if (rowIds.contains(id) &&
-            !ids.contains(id) &&
+        if (!ids.contains(id) &&
             ids.contains(parents[id]) &&
             parents.containsKey(parents[id]))
           id: keptFrom(parents[id]),
@@ -405,7 +403,16 @@ class ChatRows {
       messages: [...kept.values],
       unmappableMessages: {
         for (final entry in unmappableMessages.entries)
-          if (!ids.contains(entry.key)) entry.key: entry.value,
+          if (!ids.contains(entry.key))
+            entry.key: switch (entry.value) {
+              final Map<String, dynamic> raw => _relinkedPayload(
+                entry.key,
+                raw,
+                ids,
+                moved,
+              ),
+              final other => other,
+            },
       },
       unmappableMessageOrder: {
         for (final entry in unmappableMessageOrder.entries)
@@ -654,44 +661,54 @@ class ChatRows {
     return children is List && children.any(ids.contains);
   }
 
-  /// [message] without its children [ids], and with those [moved] to it or to
-  /// a parent of its own.
   static MessageRowData _relinked(
     MessageRowData message,
     Set<String> ids,
     Map<String, String?> moved,
   ) {
-    final adopted = [
-      for (final MapEntry(:key, :value) in moved.entries)
-        if (value == message.id) key,
-    ];
-    final moves = moved.containsKey(message.id);
-    if (!moves && adopted.isEmpty && !_namesChildren(message, ids)) {
-      return message;
-    }
-    final parentId = moves ? moved[message.id] : message.parentId;
-    final children = message.payload['childrenIds'];
+    final payload = _relinkedPayload(message.id, message.payload, ids, moved);
+    if (identical(payload, message.payload)) return message;
     return MessageRowData(
       id: message.id,
       chatId: message.chatId,
-      parentId: parentId,
+      parentId: moved.containsKey(message.id)
+          ? moved[message.id]
+          : message.parentId,
       role: message.role,
       content: message.content,
       model: message.model,
       createdAt: message.createdAt,
       orderIndex: message.orderIndex,
-      payload: <String, dynamic>{
-        ...message.payload,
-        if (moves) 'parentId': parentId,
-        if (children is List || adopted.isNotEmpty)
-          'childrenIds': [
-            if (children is List)
-              for (final child in children)
-                if (!ids.contains(child)) child,
-            ...adopted,
-          ],
-      },
+      payload: payload,
     );
+  }
+
+  /// The message [id] without its children [ids], and with those [moved] to it
+  /// or to a parent of its own; [payload] itself when that changes nothing.
+  static Map<String, dynamic> _relinkedPayload(
+    String id,
+    Map<String, dynamic> payload,
+    Set<String> ids,
+    Map<String, String?> moved,
+  ) {
+    final adopted = [
+      for (final MapEntry(:key, :value) in moved.entries)
+        if (value == id) key,
+    ];
+    final moves = moved.containsKey(id);
+    if (!moves && adopted.isEmpty && !_listsAny(payload, ids)) return payload;
+    final children = payload['childrenIds'];
+    return <String, dynamic>{
+      ...payload,
+      if (moves) 'parentId': moved[id],
+      if (children is List || adopted.isNotEmpty)
+        'childrenIds': [
+          if (children is List)
+            for (final child in children)
+              if (!ids.contains(child)) child,
+          ...adopted,
+        ],
+    };
   }
 }
 
