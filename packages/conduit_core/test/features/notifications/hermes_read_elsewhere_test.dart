@@ -161,6 +161,77 @@ void main() {
     });
   }
 
+  test(
+    'nothing goes by an answer from while the session is being marked unread '
+    'here',
+    () async {
+      await start();
+      port
+        ..shown['reply'] = 'hermes:home|hermes:s1'
+        ..builtAt['reply'] = 100;
+      gateway
+        ..sessions = [
+          {'id': 's1', 'last_read_at': 200.0},
+        ]
+        ..saved = Completer<void>();
+      final marked = container
+          .read(hermesSessionsProvider.notifier)
+          .setUnread(_session, true);
+      final asked = gateway.asked;
+      await comeBack();
+      check(gateway.asked).isGreaterThan(asked);
+      check(port.shown).isNotEmpty();
+      gateway.saved!.complete();
+      await marked;
+    },
+  );
+
+  test('marking a session unread keeps the alerts of no other one', () async {
+    port
+      ..shown.addAll({
+        'marked': 'hermes:home|hermes:s1',
+        'read': 'hermes:home|hermes:s2',
+      })
+      ..builtAt.addAll({'marked': 100, 'read': 100});
+    gateway
+      ..sessions = [
+        {'id': 's1', 'last_read_at': 200.0},
+        {'id': 's2', 'last_read_at': 200.0},
+      ]
+      ..answer = Completer<void>();
+    await start();
+    await container
+        .read(hermesSessionsProvider.notifier)
+        .setUnread(_session, true);
+    gateway.answer!.complete();
+    await pumpEventQueue();
+    check(port.shown.keys).unorderedEquals(['marked']);
+  });
+
+  test('a session marked unread on the connection left behind keeps no alert '
+      'of the one in use', () async {
+    await start();
+    gateway.saved = Completer<void>();
+    final marked = container
+        .read(hermesSessionsProvider.notifier)
+        .setUnread(_session, true);
+    port
+      ..shown['reply'] = 'hermes:work|hermes:s1'
+      ..builtAt['reply'] = 100;
+    final next = _Gateway(connectionId: 'work')
+      ..sessions = [
+        {'id': 's1', 'last_read_at': 200.0},
+      ]
+      ..answer = Completer<void>();
+    container.read(_service.notifier).use(next);
+    await pumpEventQueue();
+    gateway.saved!.complete();
+    await marked;
+    next.answer!.complete();
+    await pumpEventQueue();
+    check(port.shown).isEmpty();
+  });
+
   test('nothing is asked for while the app is hidden', () async {
     port
       ..shown['reply'] = 'hermes:home|hermes:s1'
@@ -226,6 +297,9 @@ final class _Gateway implements HermesBackendService {
   Object? failure;
   Completer<void>? answer;
 
+  /// What marking a session waits for.
+  Completer<void>? saved;
+
   @override
   HermesConfig get config =>
       HermesConfig(connectionId: connectionId, mode: mode);
@@ -248,7 +322,7 @@ final class _Gateway implements HermesBackendService {
     bool? archived,
     bool? hidden,
     bool? unread,
-  }) async {}
+  }) async => saved?.future;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;

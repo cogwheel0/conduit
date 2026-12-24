@@ -78,7 +78,7 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_r
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
     show
         clearHermesSessionThread,
-        hermesReadStateProvider,
+        markingHermesSessionUnread,
         notificationsDeliveredNow;
 import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
@@ -3121,8 +3121,10 @@ class HermesSessionsController
     // Nothing is waited for before the request: a switch meanwhile would send
     // it to the connection left behind.
     final before = unread ? null : shown ?? notificationsDeliveredNow(ref);
-    await service.setSessionFlags(session.id, unread: unread);
-    if (unread) ref.read(hermesReadStateProvider).changed();
+    Future<void> save() => service.setSessionFlags(session.id, unread: unread);
+    await (unread
+        ? markingHermesSessionUnread(ref, service, session.id, save)
+        : save());
     if (before != null) {
       clearHermesSessionThread(ref, service, session.id, before);
     }

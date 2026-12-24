@@ -143,24 +143,27 @@ void Function(Map<String, int> lastReadAts)? repliesReadElsewhereClearer(
       _clearReadBefore(ref, {
         for (final MapEntry(key: chatId, :value) in lastReadAts.entries)
           notificationThreadOfOpenWebUiChat(accountId, chatId): value,
-      }, stillInUse),
+      }, (_) => stillInUse()),
     );
   };
 }
 
 /// Removes the pushes for replies that were built before their thread was
-/// read, by the times of [readAt], while [stillInUse].
+/// read, by the times of [readAt], of the threads for which that
+/// [stillCounts].
 Future<void> _clearReadBefore(
   Ref ref,
   Map<String, int> readAt,
-  bool Function() stillInUse,
+  bool Function(String thread) stillCounts,
 ) async {
   final port = _port(ref);
   final ids = [
     for (final (:id, :thread, :built) in await _timedReplies(port))
-      if (readAt[thread] case final read? when built < read) id,
+      if (readAt[thread] case final read?
+          when built < read && stillCounts(thread))
+        id,
   ];
-  if (ids.isNotEmpty && stillInUse()) await port.cancel(ids);
+  if (ids.isNotEmpty) await port.cancel(ids);
 }
 
 /// The pushes for replies shown now, with when the server built each.
@@ -187,17 +190,54 @@ void _logged(Future<void> clear) => unawaited(
   }),
 );
 
-/// Tells an answer about read Hermes sessions that is out of date: asked for
-/// before a newer one, or before a session was marked unread here.
-final class HermesReadState {
-  int _changes = 0;
+/// Tells what an answer about read Hermes sessions no longer says: nothing
+/// once a newer one was asked for, and nothing of a session marked unread
+/// here after it was asked for, or being marked so now.
+final class _HermesReadState {
+  int _count = 0;
+  int _newest = 0;
+  final _marking = <String>[];
+  final _markedAt = <String, int>{};
 
-  int changed() => ++_changes;
+  int ask() => _newest = ++_count;
 
-  bool isNewest(int change) => change == _changes;
+  bool stillCounts(int asked, String thread) =>
+      asked == _newest &&
+      !_marking.contains(thread) &&
+      (_markedAt[thread] ?? 0) < asked;
+
+  Future<void> marking(String thread, Future<void> Function() save) async {
+    _marking.add(thread);
+    try {
+      await save();
+    } finally {
+      // One that failed may have reached Hermes too.
+      _marking.remove(thread);
+      _markedAt[thread] = ++_count;
+    }
+  }
 }
 
-final hermesReadStateProvider = Provider((ref) => HermesReadState());
+final _hermesReadStateProvider = Provider((ref) => _HermesReadState());
+
+/// Runs [save], which marks Hermes session [sessionId] of [service]'s
+/// connection unread: an answer from before it is stored takes none of the
+/// session's alerts away ([hermesRepliesReadElsewhereProvider]).
+Future<void> markingHermesSessionUnread(
+  Ref ref,
+  HermesBackendService service,
+  String sessionId,
+  Future<void> Function() save,
+) {
+  final connectionId = service.config.connectionId;
+  if (connectionId == null) return save();
+  return ref
+      .read(_hermesReadStateProvider)
+      .marking(
+        notificationThreadOfHermesSession(connectionId, sessionId),
+        save,
+      );
+}
 
 /// Removes the pushes for replies in Hermes sessions that were read after the
 /// push was built, on whatever device, as [repliesReadElsewhereClearer] does
@@ -222,11 +262,11 @@ final hermesRepliesReadElsewhereProvider = Provider<void>((ref) {
         (ref.read(appLifecycleProvider).current?.isBackground ?? false)) {
       return;
     }
-    final reads = ref.read(hermesReadStateProvider);
-    final asked = reads.changed();
-    bool stillCounts() =>
+    final reads = ref.read(_hermesReadStateProvider);
+    final asked = reads.ask();
+    bool stillCounts(String thread) =>
         ref.mounted &&
-        reads.isNewest(asked) &&
+        reads.stillCounts(asked, thread) &&
         identical(ref.read(hermesApiServiceProvider), service) &&
         ref
                 .read(hermesConfigProvider.notifier)
