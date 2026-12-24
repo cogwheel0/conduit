@@ -14,6 +14,9 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -96,6 +99,30 @@ Conversation _conversation(String id, {Map<String, dynamic>? chatParams}) =>
       ),
       ChatStorageKind.openWebUi,
     );
+
+/// A temporary chat a direct connection answered last, after the account when
+/// [accountsToo].
+Conversation _temporary({bool accountsToo = true}) {
+  final at = DateTime.utc(2026, 7, 13);
+  return Conversation(
+    id: 'local:socket_temp',
+    title: 'Chat',
+    createdAt: at,
+    updatedAt: at,
+    metadata: const {'backend': kDirectTransport},
+    messages: [
+      if (accountsToo)
+        ChatMessage(id: 'a1', role: 'assistant', content: 'One', timestamp: at),
+      ChatMessage(
+        id: 'a2',
+        role: 'assistant',
+        content: 'Two',
+        timestamp: at,
+        metadata: const {'transport': kDirectTransport},
+      ),
+    ],
+  );
+}
 
 Future<void> _seed(AppDatabase db, String id, {Map<String, dynamic>? params}) =>
     db
@@ -604,6 +631,16 @@ void main() {
         check(params['reasoning_effort']).isNull();
       },
     );
+
+    test('a pick in an account\'s temporary chat is saved on it, though a '
+        'direct connection answered last', () async {
+      final c = container(active: _temporary());
+
+      await persistOpenWebUiReasoningPick(c, model, 'high');
+
+      check(c.read(activeConversationProvider)!.chatParams)
+          .deepEquals({'reasoning_effort': 'high'});
+    });
 
     test('with no chat open it seeds the next chat\'s draft', () async {
       final c = container();
@@ -1172,6 +1209,14 @@ void main() {
         ).equals(OpenWebUiChatSettingsMenuEntry.applied);
       },
     );
+
+    test('a temporary chat has them for as long as it is the account\'s, '
+        'whoever answered last', () async {
+      check(await entry(menu(active: _temporary())))
+          .equals(OpenWebUiChatSettingsMenuEntry.editor);
+      check(await entry(menu(active: _temporary(accountsToo: false))))
+          .equals(OpenWebUiChatSettingsMenuEntry.none);
+    });
 
     test('an account that may edit nothing gets only the notice', () async {
       check(

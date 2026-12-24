@@ -784,7 +784,7 @@ void main() {
       ),
     ).isGreaterThan(0);
     check([for (final op in await db.select(db.outboxOps).get()) op.kind])
-        .deepEquals([OutboxKind.updateChat.name]);
+        .deepEquals(['deleteMessages', 'updateChat']);
     check((await db.messagesDao.getMessage('chat-1', 'q3'))?.parentId)
         .equals('chat-1-m1');
   });

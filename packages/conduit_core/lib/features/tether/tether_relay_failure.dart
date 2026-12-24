@@ -11,6 +11,8 @@ import 'dart:convert';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
     show keptAnswerError;
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/openwebui_answer_error.dart'
+    show savedAnswerError;
 
 export 'package:conduit_core/models/chat_message.dart' show TetherRelayFailure;
 
@@ -219,27 +221,21 @@ Map<String, dynamic> withStoredTetherRecord(
     return recorded(incoming, false);
   }
   if (earlier is! Map) return recorded(incoming, false);
-  final earlierError = earlier['error'];
-  final earlierRelay = earlierError is Map
-      ? tetherRelayFailureFromJson(earlierError[kTetherRelayErrorKey])
-      : null;
-  final earlierFailure = earlierError is Map
-      ? AnswerFailure.fromJson(earlierError[kAnswerFailureKey])
-      : null;
-  final kept =
-      unread &&
-          (earlierRelay != null || earlierFailure != null) &&
-          (earlierError['content'] ?? '') == (error['content'] ?? '')
-      ? <String, dynamic>{
-          ...incoming,
-          'error': <String, dynamic>{
-            for (final entry in error.entries)
-              entry.key.toString(): entry.value,
-            kTetherRelayErrorKey: ?earlierRelay?.name,
-            kAnswerFailureKey: ?earlierFailure?.toJson(),
-          },
-        }
-      : incoming;
+  var kept = incoming;
+  if (unread) {
+    final read = savedAnswerError(error)!;
+    final known = keptAnswerError(read, savedAnswerError(earlier['error']));
+    if (!identical(known, read)) {
+      kept = <String, dynamic>{
+        ...incoming,
+        'error': <String, dynamic>{
+          for (final entry in error.entries) entry.key.toString(): entry.value,
+          kTetherRelayErrorKey: ?known.relay?.name,
+          kAnswerFailureKey: ?known.failure?.toJson(),
+        },
+      };
+    }
+  }
   return recorded(kept, _payloadViaTether(earlier));
 }
 

@@ -7,12 +7,16 @@ import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show markAllConversationsRead;
+    show LibreChatTurnCompletion, markAllConversationsRead;
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesActiveConnectionIdProvider;
+import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
+    show activeLibreChatAccountProvider;
 import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/cp1_notification_mapper.dart';
 import 'package:conduit_core/features/notifications/services/local_reply_notifications.dart';
@@ -82,6 +86,20 @@ AppNotification _directReply(ChatStorageKind storage, {String? accountId}) =>
       ),
     )!;
 
+final _libreChatReply = appNotificationForLibreChatTurn(
+  LibreChatTurnCompletion(
+    accountId: 'libre-a',
+    conversationId: 'c1',
+    title: 'Weather',
+    message: ChatMessage(
+      id: 'm1',
+      role: 'assistant',
+      content: 'Sunny all week',
+      timestamp: DateTime(2026, 12, 1),
+    ),
+  ),
+);
+
 Conversation _chat(
   String id, {
   required int updated,
@@ -110,6 +128,7 @@ void main() {
         _directReply(ChatStorageKind.directLocal),
         _directReply(ChatStorageKind.openWebUi, accountId: 'acct-a'),
         _directReply(ChatStorageKind.openWebUi, accountId: 'acct-b'),
+        _libreChatReply,
       ];
       final cases = <(String, String?, Set<String>)>[
         // (shown id, account, dedup keys whose thread it holds)
@@ -130,12 +149,17 @@ void main() {
         ),
         // A Hermes session's thread follows the sessions shown instead.
         (shown('local:hermes_s1', null), 'acct-a', <String>{}),
-        (shown('c1', ChatStorageKind.libreChat), 'acct-a', <String>{}),
+        (
+          shown('c1', ChatStorageKind.libreChat),
+          'acct-a',
+          {_libreChatReply.dedupKey},
+        ),
       ];
       for (final (id, account, expected) in cases) {
         final threads = notificationThreadsOfChat(
           id,
           openWebUiAccountId: account,
+          libreChatAccountId: 'libre-a',
         );
         check(because: '$id in $account', {
           for (final n in notifications)
@@ -172,6 +196,13 @@ void main() {
           conversationsProvider.overrideWith(_Chats.new),
           settledActiveAccountIdProvider.overrideWith(_Account.new),
           hermesActiveConnectionIdProvider.overrideWithValue('conn-1'),
+          activeLibreChatAccountProvider.overrideWithValue(
+            LibreChatAccount(
+              id: 'libre-a',
+              server: LibreChatServer(baseUrl: 'https://libre.example.test'),
+              userId: 'me',
+            ),
+          ),
           channelsListProvider.overrideWith(_Channels.new),
           socketServiceProvider.overrideWithValue(socket),
         ],
@@ -217,6 +248,12 @@ void main() {
         'direct-local:2',
         ChatStorageKind.directLocal,
         'direct|chat:direct-local:2',
+      ),
+      (
+        'a LibreChat chat',
+        'c1',
+        ChatStorageKind.libreChat,
+        'librechat:libre-a|chat:c1',
       ),
       ('a Hermes session', 'local:hermes_s1', null, 'hermes:conn-1|hermes:s1'),
     ]) {
