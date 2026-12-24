@@ -5879,6 +5879,7 @@
   "chatShareUnavailableTemporary": "临时聊天不会被保存，因此没有可分享的链接。",
   "chatShareUnavailableHermes": "Hermes 聊天没有可分享的链接。",
   "chatShareUnavailableReadOnly": "此聊天属于其他人，因此你无法分享。",
+  "chatShareUnavailableUnsent": "此聊天尚未保存到你的服务器。保存后即可分享。",
   "chatContextNotTaken": "此模型无法使用笔记、知识或网页。请将其移除后再发送。",
   "visualizationFallbackTitle": "可视化",
   "visualizationDrawingPreview": "正在绘制预览…",

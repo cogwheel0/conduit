@@ -7710,6 +7710,7 @@
   "chatShareUnavailableTemporary": "一時チャットは保存されないため、共有するリンクがありません。",
   "chatShareUnavailableHermes": "Hermes のチャットには共有するリンクがありません。",
   "chatShareUnavailableReadOnly": "このチャットは他のユーザーのものなので、共有できません。",
+  "chatShareUnavailableUnsent": "このチャットはまだサーバーにありません。サーバーに保存されると共有できます。",
   "chatContextNotTaken": "このモデルはメモ、ナレッジ、Webページを使えません。送信するには削除してください。",
   "visualizationFallbackTitle": "ビジュアライゼーション",
   "visualizationDrawingPreview": "プレビューを描画中…",

@@ -19,6 +19,9 @@ import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.d
         LocalReasoningEfforts,
         localReasoningEffortForModel,
         localReasoningEffortsProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -1076,6 +1079,37 @@ void main() {
       });
       expect(await tester.runAsync(() => db.select(db.chats).get()), isEmpty);
     });
+  });
+
+  testWidgets('an account\'s temporary chat keeps what is saved though a '
+      'direct connection answered last', (tester) async {
+    final at = DateTime.utc(2026, 7, 13);
+    final c = await openSheet(
+      tester,
+      active: Conversation(
+        id: 'local:socket_temp',
+        title: 'Tides',
+        createdAt: at,
+        updatedAt: at,
+        metadata: const {'backend': kDirectTransport},
+        messages: [
+          for (final transport in [null, kDirectTransport])
+            ChatMessage(
+              id: 'answer-$transport',
+              role: 'assistant',
+              content: 'High at noon.',
+              timestamp: at,
+              metadata: {'transport': ?transport},
+            ),
+        ],
+      ),
+    );
+
+    await typeInto(tester, field('seed'), '3');
+    await tester.tap(saveButton());
+    await settle(tester);
+
+    expect(c.read(activeConversationProvider)!.chatParams, {'seed': 3});
   });
 
   group('unsaved edits', () {

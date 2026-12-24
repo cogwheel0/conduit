@@ -5916,6 +5916,7 @@
   "chatShareUnavailableTemporary": "Временный чат не сохраняется, поэтому у него нет ссылки для общего доступа.",
   "chatShareUnavailableHermes": "У чатов Hermes нет ссылок для общего доступа.",
   "chatShareUnavailableReadOnly": "Этот чат принадлежит другому пользователю, поэтому вы не можете им поделиться.",
+  "chatShareUnavailableUnsent": "Этого чата ещё нет на вашем сервере. Поделиться им можно будет, когда он там появится.",
   "chatContextNotTaken": "Эта модель не может использовать заметки, знания и веб-страницы. Удалите их, чтобы отправить.",
   "visualizationFallbackTitle": "Визуализация",
   "visualizationDrawingPreview": "Рисуется предпросмотр…",
