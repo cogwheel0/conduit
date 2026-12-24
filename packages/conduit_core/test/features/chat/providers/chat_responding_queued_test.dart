@@ -572,6 +572,10 @@ void main() {
 
       final queue = page.read(chatDraftQueueProvider.notifier);
       final draft = queue.enqueue('And egrets?')!;
+      // The queue looks again whenever the chat's state changes.
+      page.read(isLoadingConversationProvider.notifier)
+        ..set(true)
+        ..set(false);
       await pumpEventQueue();
       check(await queue.sendNow(draft.id))
           .equals(ChatDraftSendNowOutcome.unavailable);
