@@ -91,6 +91,19 @@ internal class PushNotifier(context: Context) {
             .forEach { (tag, id) -> manager.cancel(tag, id) }
     }
 
+    /** The group of each notification shown now, by the system's own key for it. */
+    fun delivered(): Map<String, String> = manager().activeNotifications.mapNotNull {
+        it.notification.group?.let { group -> it.key to group }
+    }.toMap()
+
+    /** Removes those [delivered] named [ids]; one posted since stays. */
+    fun cancelDelivered(ids: Collection<String>) {
+        val manager = manager()
+        manager.activeNotifications.filter { it.key in ids }.forEach { manager.cancel(it.tag, it.id) }
+    }
+
+    private fun manager() = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
     /**
      * [content]'s own channel when the app has created it (it creates the
      * calendar's at start-up, before push can be on), else the messages one.

@@ -11,6 +11,7 @@ import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
 import 'package:conduit_core/sync/backoff.dart';
 import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
@@ -87,6 +88,73 @@ void main() {
     check(completion.runs).equals(9);
     check(await db.outboxDao.pendingForChat('c1')).isEmpty();
   });
+
+  // Only what certainly never went out is free of a try: a request that was
+  // sent may have arrived, and must not be sent again without end.
+  for (final (what, error, attempts) in <(String, Object, int)>[
+    ('before it was sent', _NotSent(), 0),
+    (
+      'while its answer is waited for',
+      DioException.receiveTimeout(
+        timeout: const Duration(minutes: 10),
+        requestOptions: RequestOptions(),
+      ),
+      1,
+    ),
+    (
+      // Dio's type for a refused connection too.
+      'as its answer was to begin',
+      DioException.connectionError(
+        requestOptions: RequestOptions(),
+        reason: 'Connection closed before full header was received',
+      ),
+      1,
+    ),
+  ]) {
+    test(
+      'a completion whose connection goes $what counts $attempts tries',
+      () async {
+        await db.chatsDao.upsertServerChat(
+          rows: ChatBlobMapper.blobToRows(
+            chatId: 'c1',
+            title: 'Tide tables',
+            createdAt: 1,
+            updatedAt: 1,
+            blob: const <String, dynamic>{'title': 'Tide tables'},
+          ),
+        );
+        await db.transaction(
+          () => db.outboxDao.enqueue(
+            kind: OutboxKind.requestCompletion,
+            chatId: 'c1',
+            payload: const {
+              'assistantMessageId': 'a1',
+              'model': 'm',
+              'toolIds': <String>[],
+            },
+          ),
+        );
+        var online = true;
+        await OutboxDrainer(
+          db: db,
+          clock: clock,
+          backoff: Backoff(jitter: () => 0.0),
+          isOnline: () => online,
+          completion: _LostConnection(() => online = false, error),
+          adapters: const [],
+        ).drain();
+
+        check(online).isFalse();
+        final op = (await db.outboxDao.pendingForChat('c1')).single;
+        check(op.attempts).equals(attempts);
+        // Shown as waiting for the connection, sent or not.
+        check(queuedCompletionDisplayOf(op, isOnline: online))
+            .isNotNull()
+            .has((it) => it.isOffline, 'isOffline')
+            .isTrue();
+      },
+    );
+  }
 
   test('Tailscale becoming ready sends what its refusal held, and leaves a '
       'send that failed otherwise to wait out its delay', () async {
@@ -265,6 +333,24 @@ final class _HeldCompletion implements RequestCompletionRunner {
 
 /// Refuses the first run for chat `held` as Tailscale would, and fails the
 /// first for chat `failed` as an unreachable server would.
+final class _NotSent implements OfflineOutboxDeferral {}
+
+final class _LostConnection implements RequestCompletionRunner {
+  _LostConnection(this.lost, this.error);
+
+  final void Function() lost;
+  final Object error;
+
+  @override
+  Future<void> run({
+    required String chatId,
+    required Map<String, dynamic> payload,
+  }) async {
+    lost();
+    throw error;
+  }
+}
+
 final class _PerChatCompletion implements RequestCompletionRunner {
   final List<String> runs = [];
 

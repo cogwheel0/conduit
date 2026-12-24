@@ -20,8 +20,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:clock/clock.dart' show clock;
-import 'package:dio/dio.dart' show CancelToken, DioException;
+import 'package:clock/clock.dart' show Clock, clock;
+import 'package:dio/dio.dart'
+    show CancelToken, DioException, DioExceptionType, RequestOptions;
 import 'package:drift/drift.dart' show Value;
 import 'package:meta/meta.dart';
 import 'package:conduit_core/utils/openwebui_request_variables.dart';
@@ -120,10 +121,14 @@ import 'package:conduit_core/sync/clock.dart';
 
 import 'package:conduit_core/sync/id_remapper.dart';
 
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart'
+    show tailscaleRouterProvider;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show tailscaleRefusalIn;
+    show TailscaleRouteRefused, tailscaleRefusalIn;
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart'
+    show TailscaleRefusedRoute;
 import 'package:conduit_core/sync/outbox_drainer.dart'
-    show OutboxDeferralException, TimedOutboxDeferral;
+    show OfflineOutboxDeferral, OutboxDeferralException, TimedOutboxDeferral;
 import 'package:conduit_core/sync/pull_sync.dart'
     show parseChatRowsWorker, savedMessages, tookCopy, tookMessage;
 import 'package:conduit_core/sync/sync_engine.dart';
@@ -279,7 +284,8 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
 import 'package:conduit_core/features/chat/services/reviewer_mode_service.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
-    show clearReadChatThreads;
+    show clearReadChatThreads, notificationsDeliveredNow;
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/features/notifications/services/hermes_push_watches.dart'
