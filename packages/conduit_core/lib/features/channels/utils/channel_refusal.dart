@@ -52,7 +52,11 @@ class RefusedChannels extends Notifier<Map<String, Object>> {
   /// A read of channel [channelId] ended, with [error] or through.
   void readEnded(String channelId, [Object? error]) {
     if (error != null) {
-      if (refusesChannel(error)) state = {...state, channelId: error};
+      if (!refusesChannel(error)) return;
+      // A 401 may be the sign-in's, which takes no clearer no back.
+      final ranOut = (error as DioException).response?.statusCode == 401;
+      if (ranOut && state.containsKey(channelId)) return;
+      state = {...state, channelId: error};
     } else if (state.containsKey(channelId)) {
       state = {...state}..remove(channelId);
     }

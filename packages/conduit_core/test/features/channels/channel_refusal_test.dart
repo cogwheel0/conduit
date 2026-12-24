@@ -99,6 +99,9 @@ void main() {
       check(container.read(channelRefusedProvider('c2'))).isFalse();
       await again(_noConnection());
       check(refused()).isTrue();
+      // The sign-in ran out next: that says nothing of the channel.
+      await again(_refusal(401));
+      check(refused()).isTrue();
       await again(null);
       check(refused()).isFalse();
       check(own(container)).isTrue();

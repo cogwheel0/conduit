@@ -42,6 +42,7 @@ void main() {
   late bool signedIn;
   late bool signingOut;
   late String? token;
+  late bool channelsAllowed;
 
   ApiService clientFor(ServerConfig config) {
     final api = ApiService(
@@ -64,6 +65,11 @@ void main() {
         isAuthenticatedProvider2.overrideWith((ref) => signedIn),
         isAuthLoadingProvider2.overrideWith((ref) => signingOut),
         authTokenProvider3.overrideWith((ref) => token),
+        userPermissionsProvider.overrideWith(
+          (ref) async => {
+            'features': {'channels': channelsAllowed},
+          },
+        ),
         primaryAccountKindProvider.overrideWithValue(kind),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
         openWebUiAccountsProvider.overrideWith(
@@ -85,6 +91,7 @@ void main() {
     signedIn = true;
     signingOut = false;
     token = 'token-a';
+    channelsAllowed = true;
     container = open();
     await container.read(activeServerProvider.future);
   });
@@ -243,6 +250,9 @@ void main() {
   for (final status in [400, 401, 403, 404]) {
     test('a $status is a channel or message the account cannot see', () async {
       server.status = status;
+      // A 401 is one for an account without channels.
+      channelsAllowed = status != 401;
+      await container.read(userPermissionsProvider.future);
       for (final link in ['/channels/c-42', _thread]) {
         await expectLater(
           readChannelLink(container, link),
@@ -252,6 +262,15 @@ void main() {
       }
     });
   }
+
+  test('a sign-in that ran out is no word on the channel', () async {
+    server.status = 401;
+    await container.read(userPermissionsProvider.future);
+    expect(await readChannelLink(container, _thread), (
+      channelId: 'c-42',
+      threadId: 'm-7',
+    ));
+  });
 
   test('a server that cannot say leaves it to the channel page', () async {
     const link = (channelId: 'c-42', threadId: 'm-7');
