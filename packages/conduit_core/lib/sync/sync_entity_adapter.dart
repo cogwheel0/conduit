@@ -164,10 +164,15 @@ const int kAdapterPullFetchConcurrency = 4;
 /// (nanoseconds) clocks NEVER meet — seconds-vs-ns is structurally impossible
 /// here (R-09). Chat-only axes (archived, folders, crash-heal) are NOT here;
 /// the chat orchestrator wraps this call with those as pre/post hooks.
+///
+/// [missing] holds the listed entities the last cycle got no answer for, by
+/// their dates, as `PullFetchMemo.missing` does for chats: each is asked for
+/// once more before the watermark passes it.
 Future<AdapterPullResult> runPullFor(
   SyncEntityAdapter adapter, {
   required AppDatabase db,
   SyncItemProgressCallback? onProgress,
+  Map<String, int>? missing,
 }) async {
   final watermark = await _readWatermark(db, adapter.watermarkKey);
   final threshold = watermark - adapter.pullOverlap;
@@ -223,6 +228,8 @@ Future<AdapterPullResult> runPullFor(
   var nextIndex = 0;
   var completedFetches = 0;
   var failedFetches = 0;
+  var asksAgain = false;
+  final missingNow = <String, int>{};
   Future<void> worker() async {
     while (true) {
       if (nextIndex >= toFetch.length) return;
@@ -231,7 +238,14 @@ Future<AdapterPullResult> runPullFor(
         final resp = adapter.listEnvelopeIsFullRaw && item.envelope != null
             ? item.envelope
             : await adapter.fetchRaw(item.id);
-        if (resp == null) continue; // server-deleted: reconcile handles purge.
+        if (resp == null) {
+          // Server-deleted, and reconcile handles the purge; or a proxy's 404.
+          missingNow[item.id] = item.updatedAt;
+          if (missing != null && missing[item.id] != item.updatedAt) {
+            asksAgain = true;
+          }
+          continue;
+        }
         await adapter.mergeServer(resp);
       } catch (error, stackTrace) {
         failedFetches++;
@@ -253,9 +267,14 @@ Future<AdapterPullResult> runPullFor(
     for (var i = 0; i < kAdapterPullFetchConcurrency; i++) worker(),
   ]);
 
+  missing
+    ?..clear()
+    ..addAll(missingNow);
+
   final success = failedFetches == 0;
-  final watermarkAdvanced = success && maxSeen > watermark;
-  if (success) {
+  final advances = success && !asksAgain;
+  final watermarkAdvanced = advances && maxSeen > watermark;
+  if (advances) {
     await _writeWatermark(
       db,
       adapter.watermarkKey,
