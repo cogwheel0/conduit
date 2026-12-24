@@ -3183,6 +3183,7 @@
   "assistantSummarizePage": "Seite zusammenfassen",
   "assistantAskAboutPage": "Zur Seite fragen",
   "shareImportInterrupted": "Der Import der geteilten Inhalte wurde unterbrochen. Bitte teile die Dateien erneut.",
+  "shareImportTimedOut": "Conduit wartet nicht mehr auf die geteilten Dateien. Sie können noch ankommen. Sieh im Chat nach, bevor du sie erneut teilst.",
   "shareImportOnlyFirst": "Nur die ersten {count} geteilten Anhänge wurden importiert.",
   "@shareImportOnlyFirst": {
     "placeholders": {
