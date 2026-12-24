@@ -120,7 +120,7 @@ class _Sessions extends HermesSessionsController {
   Future<void> setUnread(
     HermesSessionSummary session,
     bool unread, {
-    List<DeliveredNotification>? shown,
+    Future<List<DeliveredNotification>>? shown,
   }) async => calls.add('setUnread ${session.id} $unread');
 
   @override
