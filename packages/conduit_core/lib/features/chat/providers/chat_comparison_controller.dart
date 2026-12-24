@@ -533,14 +533,16 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         }
       }
       activeConversation = localConversation;
-      await chatLocks.runExclusive(localId, () async {
-        await db.chatsDao.insertLocalChatWithCreateOp(
-          chat: rows.chat,
-          messages: rows.messages,
-          blobRows: rows,
-          contentHash: contentHash,
-          completion: completionFor(draftChatParams, legacyChatSystem: null),
-        );
+      await _whileStored(ref, localConversation, () async {
+        await chatLocks.runExclusive(localId, () async {
+          await db.chatsDao.insertLocalChatWithCreateOp(
+            chat: rows.chat,
+            messages: rows.messages,
+            blobRows: rows,
+            contentHash: contentHash,
+            completion: completionFor(draftChatParams, legacyChatSystem: null),
+          );
+        });
       });
     } else {
       final chatId = activeConversation.id;
