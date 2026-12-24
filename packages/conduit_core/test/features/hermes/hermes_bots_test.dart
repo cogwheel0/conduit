@@ -1,12 +1,44 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_pending_decision_store.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('a roster that could not be read is read again once, however often a '
+      'bot is tapped meanwhile', () async {
+    var reads = 0;
+    final again = Completer<List<HermesBot>>();
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        hermesBotsProvider.overrideWith(
+          (ref) async => reads++ == 0 ? throw StateError('gone') : again.future,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(hermesBotsProvider, (_, _) {});
+    await check(container.read(hermesBotsProvider.future)).throws<StateError>();
+
+    for (var tap = 0; tap < 2; tap++) {
+      readFailedHermesRosterAgain(container);
+      container.read(hermesBotsProvider);
+      await pumpEventQueue();
+    }
+    check(reads).equals(2);
+    again.complete(const []);
+    await container.read(hermesBotsProvider.future);
+    readFailedHermesRosterAgain(container);
+    container.read(hermesBotsProvider);
+    check(reads).equals(2);
+  });
+
   test('projects a bot roster row', () {
     final bot = HermesBot.fromJson({
       'name': 'researcher',

@@ -46,6 +46,31 @@ List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
     ..sort((a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch));
 }
 
+/// Archived Hermes sessions, newest first. Hermes lists them on the
+/// dashboard and a gateway's Webapp listener; on the API server, which
+/// cannot, they are the ones archived from this device.
+final hermesArchivedSessionsProvider =
+    FutureProvider<List<HermesSessionSummary>>((ref) async {
+      final service = ref.watch(hermesApiServiceProvider);
+      if (service == null) return const [];
+      var replaced = false;
+      ref.onDispose(() => replaced = true);
+      final read = _beginListRead(service, archived: true);
+      final sessions = await hermesArchivedSessionsListedBy(service);
+      if (!replaced) read();
+      return sessions;
+    }, retry: doNotRetryHermesListRead);
+
+/// Hermes sessions hidden from this device that are still hidden, newest
+/// first. Hermes lists no hidden sessions (Bot Mode keeps its own chats
+/// hidden), so only those hidden here are offered back.
+final hermesHiddenSessionsProvider =
+    FutureProvider.autoDispose<List<HermesSessionSummary>>((ref) async {
+      final service = ref.watch(hermesApiServiceProvider);
+      if (service == null) return const [];
+      return _hermesSetAsideSessions(service, HermesSetAsideKind.hidden);
+    });
+
 /// The changes the gateway confirmed since a list was read, by session: as it
 /// is now, or null once deleted. They go with the list: one read later has
 /// them itself.
@@ -72,9 +97,34 @@ List<HermesSessionSummary> hermesSessionRowsOf(
 }
 
 /// Session rows as the gateway last confirmed a change to them, by its
-/// client: only for [hermesOpenSession], never for a list.
-final Expando<Map<String, HermesSessionSummary?>> _hermesLastConfirmed =
-    Expando('hermes-last-confirmed-sessions');
+/// client: only for [hermesOpenSession], never for a list. With each, which
+/// lists (archived or not) were read since: once both were, they alone say
+/// what became of it.
+final Expando<
+  Map<String, ({HermesSessionSummary? row, Set<bool> readSince})>
+>
+_hermesLastConfirmed = Expando('hermes-last-confirmed-sessions');
+
+/// Begins a read of one of the two lists; the answer is to be called once it
+/// has been read, unless a newer read replaced it: its rows are shown nowhere.
+/// A change confirmed meanwhile is newer than the read.
+void Function() _beginListRead(
+  HermesBackendService service, {
+  required bool archived,
+}) {
+  final before = [
+    for (final known in (_hermesLastConfirmed[service] ??= {}).values)
+      known.readSince,
+  ];
+  return () {
+    for (final readSince in before) {
+      readSince.add(archived);
+    }
+    _hermesLastConfirmed[service]?.removeWhere(
+      (_, known) => known.readSince.length == 2,
+    );
+  };
+}
 
 /// Notes [change], confirmed by the gateway of session [id], on each of the
 /// two lists read, for as long as no newer read replaces it. [change] says
@@ -93,7 +143,9 @@ void _noteConfirmedChange(
       hermesListedSession(id, service, sessions: sessions, archived: archived) ??
       session;
   final confirmed = _hermesLastConfirmed[service] ??= {};
-  if (row ?? confirmed[id] case final known?) confirmed[id] = change(known);
+  if (row ?? confirmed[id]?.row case final known?) {
+    confirmed[id] = (row: change(known), readSince: {});
+  }
   if (row == null) return;
   for (final list in [
     ?hermesStillRead(service, sessions),
@@ -140,6 +192,5 @@ HermesSessionSummary? hermesOpenSession(
   );
   if (listed != null || service == null) return listed;
   if (!sessions.hasError && !archived.hasError) return null;
-  final confirmed = _hermesLastConfirmed[service];
-  return confirmed == null ? null : confirmed[id];
+  return (_hermesLastConfirmed[service] ?? const {})[id]?.row;
 }
