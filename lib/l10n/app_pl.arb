@@ -1588,6 +1588,16 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Nie jest wysyłane do tego serwera i zostanie usunięte przy zapisie: {names}. Dodaj ponownie, jeśli serwer tego potrzebuje.",
+  "@savedHeadersNotSent": {
+    "description": "In the editor of a saved Hermes or Direct connection whose address was changed to another server: the names of its saved custom headers, and of a saved session token (hermesLegacySessionToken), which are not sent to the new server and are removed for good by Save. They can be typed again.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "CF-Access-Client-Id, X-Gate"
+      }
+    }
+  },
   "allowSelfSignedCertificates": "Zezwól na niezweryfikowany certyfikat",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
@@ -6443,18 +6453,6 @@
   "directConnectionHeaderNameRequired": "Wpisz nazwę nagłówka, a następnie dodaj nagłówek.",
   "@directConnectionHeaderNameRequired": {
     "description": "Validation error shown when a pending direct provider header has a value but no name."
-  },
-  "directConnectionCredentialTransferTitle": "Użyć danych logowania z nowym serwerem?",
-  "@directConnectionCredentialTransferTitle": {
-    "description": "Title of the confirmation dialog shown before sending saved direct provider credentials to a new origin."
-  },
-  "directConnectionCredentialTransferMessage": "Spowoduje to wysłanie klucza API i pełnej mapy własnych nagłówków do nowego serwera. Kontynuuj tylko wtedy, gdy mu ufasz.",
-  "@directConnectionCredentialTransferMessage": {
-    "description": "Security warning shown before sending direct provider credentials to a new origin."
-  },
-  "directConnectionCredentialTransferConfirm": "Użyj danych logowania",
-  "@directConnectionCredentialTransferConfirm": {
-    "description": "Action that confirms sending direct provider credentials to a new origin."
   },
   "directConnectionSaveFailed": "Nie można zapisać tego połączenia.",
   "@directConnectionSaveFailed": {

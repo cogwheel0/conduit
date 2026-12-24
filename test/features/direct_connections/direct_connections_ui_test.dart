@@ -130,45 +130,6 @@ void main() {
       check(safe.mtlsPrivateKeyPem).isNull();
       check(safe.mtlsPrivateKeyPassword).isNull();
     });
-
-    test(
-      'origin edits require explicit confirmation for the whole header map',
-      () {
-        final previous = DirectConnectionProfile(
-          id: 'secure-profile',
-          name: 'Secure provider',
-          adapterKey: kOpenAiCompatibleAdapterKey,
-          baseUrl: 'https://old.example/v1',
-          customHeaders: const {'X-Api-Key': 'old-key', 'X-Tenant': 'tenant-a'},
-        );
-        final sameHeaders = previous.copyWith(
-          baseUrl: 'https://new.example/v1',
-          customHeaders: const {'X-Api-Key': 'old-key', 'X-Tenant': 'tenant-a'},
-        );
-        final oneHeaderEdited = sameHeaders.copyWith(
-          customHeaders: const {'X-Api-Key': 'new-key', 'X-Tenant': 'tenant-a'},
-        );
-
-        check(
-          requiresDirectOriginCredentialConfirmation(
-            previous: previous,
-            draft: sameHeaders,
-          ),
-        ).isTrue();
-        check(
-          requiresDirectOriginCredentialConfirmation(
-            previous: previous,
-            draft: oneHeaderEdited,
-          ),
-        ).isTrue();
-        check(
-          requiresDirectOriginCredentialConfirmation(
-            previous: previous,
-            draft: oneHeaderEdited.copyWith(customHeaders: const {}),
-          ),
-        ).isFalse();
-      },
-    );
   });
 
   test('direct model badge uses its configured profile name', () {

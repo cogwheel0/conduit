@@ -1652,6 +1652,16 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Not sent to this server, and removed when you save: {names}. Add them again if it needs them.",
+  "@savedHeadersNotSent": {
+    "description": "In the editor of a saved Hermes or Direct connection whose address was changed to another server: the names of its saved custom headers, and of a saved session token (hermesLegacySessionToken), which are not sent to the new server and are removed for good by Save. They can be typed again.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "CF-Access-Client-Id, X-Gate"
+      }
+    }
+  },
   "allowSelfSignedCertificates": "Allow Unverified Certificate",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
@@ -6247,18 +6257,6 @@
   "@directConnectionHeaderNameRequired": {
     "description": "Validation error shown when a pending direct provider header has a value but no name."
   },
-  "directConnectionCredentialTransferTitle": "Use credentials with new server?",
-  "@directConnectionCredentialTransferTitle": {
-    "description": "Title of the confirmation dialog shown before sending saved direct provider credentials to a new origin."
-  },
-  "directConnectionCredentialTransferMessage": "This sends the API key and complete custom-header map to the new server. Only continue if you trust it.",
-  "@directConnectionCredentialTransferMessage": {
-    "description": "Security warning shown before sending direct provider credentials to a new origin."
-  },
-  "directConnectionCredentialTransferConfirm": "Use Credentials",
-  "@directConnectionCredentialTransferConfirm": {
-    "description": "Action that confirms sending direct provider credentials to a new origin."
-  },
   "directConnectionSaveFailed": "Could not save this connection.",
   "@directConnectionSaveFailed": {
     "description": "Error shown when a direct connection profile cannot be saved."
@@ -10002,7 +10000,7 @@
   },
   "hermesInsecureCredentialsMessage": "This server uses unencrypted HTTP. Your API key, sign-in tokens, and access headers could be read or changed on the network.",
   "@hermesInsecureCredentialsMessage": {
-    "description": "Message of the dialog asking before a Hermes connection sends its credentials over plain HTTP to another device. Shown under directMcpInsecureCredentialsTitle."
+    "description": "Message of the dialog asking before a Hermes or Direct connection sends its credentials over plain HTTP to another device. Shown under directMcpInsecureCredentialsTitle."
   },
   "hermesNotEncrypted": "Not encrypted",
   "@hermesNotEncrypted": {

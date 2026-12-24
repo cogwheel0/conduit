@@ -308,6 +308,7 @@
   "advancedSettings": "高級設置",
   "customHeaders": "自定義標頭",
   "customHeadersDescription": "爲身份驗證、API 金鑰或特殊伺服器要求添加自定義 HTTP 標頭。",
+  "savedHeadersNotSent": "不會傳送到此伺服器，並會在儲存時移除：{names}。如果需要，請重新新增。",
   "allowSelfSignedCertificates": "信任自簽名證書",
   "@allowSelfSignedCertificates": {
     "description": "允许信任配置服务器的自签名 TLS 证书的切换标签。"
@@ -3354,9 +3355,6 @@
   "directConnectionCredentialsReentryRequired": "變更伺服器時，請重新輸入憑證。",
   "directConnectionApiKeyRequired": "請輸入 API 金鑰，或選擇「無驗證」。",
   "directConnectionHeaderNameRequired": "請輸入標頭名稱，然後新增該標頭。",
-  "directConnectionCredentialTransferTitle": "要在新伺服器上使用憑證嗎？",
-  "directConnectionCredentialTransferMessage": "這會將 API 金鑰和所有自訂標頭傳送到新伺服器。請僅在您信任該伺服器時繼續。",
-  "directConnectionCredentialTransferConfirm": "使用憑證",
   "directConnectionSaveFailed": "無法儲存此連線。",
   "directConnectionSaveConflict": "此連線已在其他位置變更。請重新開啟後再儲存。",
   "directConnectionReachFailed": "無法連線至供應商。",

@@ -308,6 +308,7 @@
   "advancedSettings": "Geavanceerde instellingen",
   "customHeaders": "Aangepaste headers",
   "customHeadersDescription": "Voeg aangepaste HTTP-headers toe voor authenticatie, API-sleutels of speciale serververeisten.",
+  "savedHeadersNotSent": "Wordt niet naar deze server verzonden en verwijderd wanneer je opslaat: {names}. Voeg het opnieuw toe als de server het nodig heeft.",
   "allowSelfSignedCertificates": "Vertrouw zelfondertekende certificaten",
   "@allowSelfSignedCertificates": {
     "description": "Schakelaar waarmee zelfondertekende TLS-certificaten voor de geconfigureerde server vertrouwd kunnen worden."
@@ -3353,9 +3354,6 @@
   "directConnectionCredentialsReentryRequired": "Voer de inloggegevens opnieuw in als je van server wisselt.",
   "directConnectionApiKeyRequired": "Voer een API-sleutel in of kies Geen authenticatie.",
   "directConnectionHeaderNameRequired": "Voer een headernaam in en voeg de header daarna toe.",
-  "directConnectionCredentialTransferTitle": "Inloggegevens gebruiken met nieuwe server?",
-  "directConnectionCredentialTransferMessage": "Hiermee worden de API-sleutel en alle aangepaste headers naar de nieuwe server gestuurd. Ga alleen verder als je deze server vertrouwt.",
-  "directConnectionCredentialTransferConfirm": "Inloggegevens gebruiken",
   "directConnectionSaveFailed": "Kan deze verbinding niet opslaan.",
   "directConnectionSaveConflict": "Deze verbinding is elders gewijzigd. Open deze opnieuw voordat je opslaat.",
   "directConnectionReachFailed": "Kan de aanbieder niet bereiken.",
