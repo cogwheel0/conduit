@@ -111,9 +111,7 @@ final class AnswerHistoryTests: XCTestCase {
     ]
     let model = await shown([Self.question, failed])
     XCTAssertTrue(actions(model.rows[1]).contains(.retryWithoutEffort), "the message itself")
-    let message = model.shownAnswer("a1")
     model.showVersion(of: "a1", step: -1)
-    XCTAssertNotEqual(model.shownAnswer("a1"), message, "what a file opened from the message goes by")
     XCTAssertEqual(model.rows[1].version, 0)
     XCTAssertTrue(actions(model.rows[1]).contains(.retry), "\(actions(model.rows[1]))")
     XCTAssertFalse(actions(model.rows[1]).contains(.retryWithoutEffort), "another version's error")

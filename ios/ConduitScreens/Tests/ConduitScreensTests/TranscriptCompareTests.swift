@@ -120,6 +120,29 @@ final class TranscriptCompareTests: XCTestCase {
     XCTAssertEqual(model.rows[1].parts, [.markdown("Blue.")])
   }
 
+  /// A file that has arrived opens only if an answer on screen draws it: the
+  /// chosen column's, not one behind it, and again once that one is back.
+  func testAPageDrawsTheFilesOfTheAnswerItShows() async {
+    func file(_ path: String, page: Int? = nil) -> ChatFileDto {
+      ChatFileDto(name: "tides.pdf", terminal: ChatFileTerminalDto(serverId: "box", path: path, page: page))
+    }
+    let (red, blue) = (file("/srv/red.pdf"), file("/srv/blue.pdf"))
+    var answer = Self.folded()
+    answer.blocks = [MessageBlockDto(kind: .files, files: [red])]
+    answer.versions[0].blocks = [MessageBlockDto(kind: .files, files: [blue])]
+    var question = Self.question
+    question.files = [ChatFileDto(id: "upload-1", name: "map.png")]
+    let model = await shown([question, answer])
+    func drawn() -> [Bool] { [red, blue].map { model.draws(ChatFileWay($0)) } }
+    XCTAssertEqual(drawn(), [true, false])
+    XCTAssertTrue(model.draws(ChatFileWay(file("/srv/red.pdf", page: 3))), "another page of it")
+    XCTAssertTrue(model.draws(.server(id: "upload-1")), "a question's")
+    model.showColumn(of: "a1", answer: "a2")
+    XCTAssertEqual(drawn(), [false, true])
+    model.showColumn(of: "a1", answer: "a1")
+    XCTAssertEqual(drawn(), [true, false])
+  }
+
   /// The first answer has ended and its column B, folded while it runs,
   /// is shown: once B's text so far is on screen, B's next words still ask
   /// the pace for frames.

@@ -1,15 +1,16 @@
 import ConduitProtocol
 
 extension TranscriptModel {
-  /// The model of the answer row `id` shows, or of the version chosen.
-  func shownModel(_ id: String) -> String? {
-    stored.first { $0.id == id }.flatMap { Shown($0, version: activeVersions[id]).model } ?? live[id]?.model
-  }
-
-  /// Which of its answers row `id` shows: another once one is chosen, or a
-  /// new one came.
-  func shownAnswer(_ id: String) -> [Int] {
-    [activeVersions[id] ?? -1, stored.first { $0.id == id }?.versions.count ?? 0]
+  /// Whether a row on screen draws `file`: a question, or the answer or
+  /// version its row shows now.
+  func draws(_ file: ChatFileWay) -> Bool {
+    rows.contains { row in
+      let drawn = row.parts.flatMap { part -> [ChatFileDto] in
+        guard case .block(let block) = part, block.kind == .files else { return [] }
+        return block.files ?? []
+      }
+      return (row.files + drawn).contains { ChatFileWay($0) == file }
+    }
   }
 
   /// What an answer shows: the message, or the version chosen.

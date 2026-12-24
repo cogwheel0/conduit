@@ -3,7 +3,6 @@
   import ConduitStrings
   import QuickLook
   import UIKit
-  import UniformTypeIdentifiers
 
   /// A message's files opened over the transcript in Quick Look: an image
   /// the chat holds inline, or a file a server holds, fetched through the
@@ -25,10 +24,8 @@
     private var source: PreviewSource?
     private weak var preview: QLPreviewController?
     private let previewFiles = PreviewFiles()
-    /// The fetch out, and which one it is: a cancelled fetch that ends
-    /// later does not clear a newer one.
-    private var task: (ticket: Int, answer: String, task: Task<Void, Never>)?
-    private var tickets = 0
+    /// The fetch out. `previewFiles.turn` says which opening it is for.
+    private var task: Task<Void, Never>?
 
     init(files: ChatFiles?, strings: ConduitStrings) {
       self.files = files
@@ -37,52 +34,50 @@
 
     /// Whether `file` is being fetched: its chip shows it.
     func isOpening(_ file: ChatFileDto) -> Bool {
-      guard let files, let opening = files.opening else { return false }
+      guard let opening = files?.opening else { return false }
       return opening == ChatFileWay(file)
     }
 
-    /// `model` is the answer's, which a terminal made per model is used for,
-    /// and `shown` whether the page still shows that answer, the row `answer`.
-    func open(_ file: ChatFileDto, in answer: String, model: String? = nil, shown: @escaping () -> Bool = { true }) {
+    /// One at a time, the last one tapped. Once it has come it shows if
+    /// `drawn`: an answer on screen draws this very file.
+    func open(_ file: ChatFileDto, drawn: @escaping () -> Bool) {
       switch ChatFileWay(file) {
       case .inline:
         guard let data = InlineImage.data(file.dataUrl) else { return stepAside() }
-        show(data, name: file.name, contentType: file.contentType)
+        let turn = begin()
+        show(data, name: file.name, contentType: file.contentType, turn: turn, drawn: drawn)
       case .server, .terminal:
         guard let files else { return stepAside() }
-        // One at a time, the last one tapped: its chip shows it.
         guard !isOpening(file) else { return }
-        task?.task.cancel()
-        tickets += 1
-        let ticket = tickets
-        task = (
-          ticket, answer,
-          Task { [weak self] in
-            let opened = await files.open(file, model: model, shown: shown)
-            guard let self else { return }
-            if self.task?.ticket == ticket { self.task = nil }
-            switch opened {
-            case .file(let data, let contentType)?: self.show(data, name: file.name, contentType: contentType)
-            case .words(let data)?: self.show(data, name: Self.textName(file.name), contentType: "text/plain")
-            case .failed?: self.say(self.strings.nativeChatPageFileNotOpened)
-            case .ignored?, nil: break
-            }
+        let turn = begin()
+        task = Task { [weak self] in
+          let opened = await files.open(file, drawn: drawn)
+          guard let self, self.previewFiles.turn == turn else { return }
+          self.task = nil
+          switch opened {
+          case .file(let data, let contentType, let name)?:
+            self.show(data, name: name ?? file.name, contentType: contentType, only: name != nil, turn: turn, drawn: drawn)
+          case .words(let data)?:
+            self.show(data, name: PreviewName.text(file.name), contentType: "text/plain", turn: turn, drawn: drawn)
+          case .failed?: self.say(self.strings.nativeChatPageFileNotOpened)
+          case .ignored?, nil: break
           }
-        )
+        }
       case .standardPage: stepAside()
       case .nameOnly: break
       }
     }
 
-    /// Row `answer` shows another version: a file tapped in the last one is
-    /// not opened, also when the person comes back to it.
-    func leave(_ answer: String) {
-      guard task?.answer == answer else { return }
+    /// Ends the opening before and gives the new one's turn.
+    private func begin() -> Int {
       endTap()
+      return previewFiles.turn
     }
 
     private func endTap() {
-      task?.task.cancel()
+      // One read already, waiting on a closing sheet, is not written then.
+      previewFiles.leave()
+      task?.cancel()
       task = nil
       files?.forget()
     }
@@ -91,9 +86,6 @@
     /// let go (the host is told at once), and a preview of the last chat's
     /// goes with its file once its dismissal completes.
     func leave() {
-      // A show still waiting on a closing sheet was for this chat: it is
-      // not written over the next one.
-      previewFiles.leave()
       endTap()
       guard let source else { return }
       guard let preview, let presenter = preview.presentingViewController, !preview.isBeingDismissed else {
@@ -111,8 +103,12 @@
       if self.source === source { self.source = nil }
     }
 
-    private func show(_ data: Data, name: String, contentType: String?, turn asked: Int? = nil) {
-      let turn = asked ?? previewFiles.turn
+    /// Shows `data` for the opening of `turn`, if `drawn`. With `only`,
+    /// one Quick Look has no view for says so instead of showing its icon.
+    private func show(
+      _ data: Data, name: String, contentType: String?, only: Bool = false, turn: Int, drawn: @escaping () -> Bool
+    ) {
+      guard drawn() else { return }
       // The page is not on screen: nothing is written that could not show.
       guard let host, host.viewIfLoaded?.window != nil else { return }
       // A sheet opened while the file arrived (an embed, a diff): the file
@@ -125,7 +121,7 @@
       // waits for that dismissal to end, then tries again.
       if let closing = presenter.presentedViewController, let coordinator = closing.transitionCoordinator {
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-          self?.show(data, name: name, contentType: contentType, turn: turn)
+          self?.show(data, name: name, contentType: contentType, only: only, turn: turn, drawn: drawn)
         }
         return
       }
@@ -133,10 +129,15 @@
       do {
         guard
           let written = try previewFiles.write(
-            data, name: Self.fileName(name, contentType: contentType, fallback: strings.file), turn: turn)
+            data, name: PreviewName.file(name, contentType: contentType, fallback: strings.file), turn: turn)
         else { return }
         file = written
       } catch {
+        say(strings.nativeChatPageFileNotOpened)
+        return
+      }
+      if only, !QLPreviewController.canPreview(file.url as NSURL) {
+        previewFiles.ended(file)
         say(strings.nativeChatPageFileNotOpened)
         return
       }
@@ -162,29 +163,6 @@
         end(source)
         say(strings.nativeChatPageFileNotOpened)
       }
-    }
-
-    /// `name` as plain text: Quick Look goes by the extension, and would draw
-    /// a page or a drawing a model wrote instead of showing its source.
-    static func textName(_ name: String) -> String {
-      ["txt", "csv", "log"].contains((name as NSString).pathExtension.lowercased()) ? name : "\(name).txt"
-    }
-
-    /// The name Quick Look shows, one path segment, with an extension that
-    /// says its type when the name has none.
-    static func fileName(_ name: String, contentType: String?, fallback: String) -> String {
-      var base = (name as NSString).lastPathComponent
-        .replacingOccurrences(of: ":", with: "-")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-      if base.isEmpty || base == "." || base == ".." { base = fallback }
-      var ext = (base as NSString).pathExtension
-      var stem = (base as NSString).deletingPathExtension
-      if ext.isEmpty, let type = contentType.flatMap({ UTType(mimeType: $0) }), let preferred = type.preferredFilenameExtension {
-        ext = preferred
-        stem = base
-      }
-      stem = String(stem.prefix(120))
-      return ext.isEmpty ? stem : "\(stem).\(ext.prefix(16))"
     }
   }
 

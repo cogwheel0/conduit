@@ -29,15 +29,14 @@ final class ChatFilesTests: XCTestCase {
     host.answer(Methods.TerminalDetach.self, OkResult(ok: true))
   }
 
-  /// Read from the terminal it names, for the open chat and the answer's
-  /// model; a page is its source, and the handle does not stay behind.
+  /// Read from the terminal it names, for the open chat; a page is its source, and the handle does not stay behind.
   func testATerminalsFileIsReadFromTheTerminalItNames() async {
     answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "<h1>Tides</h1>"))
-    let opened = await files().open(tides, model: "nova-reply")
+    let opened = await files().open(tides)
     XCTAssertEqual(opened, .words(Data("<h1>Tides</h1>".utf8)))
     XCTAssertEqual(
       host.params(Methods.TerminalAttach.self),
-      [TerminalAttach(serverId: "box", scopeId: "trip", modelId: "nova-reply")])
+      [TerminalAttach(serverId: "box", scopeId: "trip")])
     XCTAssertEqual(
       host.params(Methods.TerminalRead.self), [TerminalPath(handle: "h1", path: "/srv/harbour/tides.html")])
     for _ in 0..<50 where host.count(Methods.TerminalDetach.self) == 0 { await Task.yield() }
@@ -45,14 +44,120 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertTrue(host.fetches.isEmpty)
   }
 
-  /// A page or a drawing that comes as bytes is still never drawn; a PDF is.
-  func testOnlyBytesThatAreNoMarkupAreShownAsWhatTheyAre() async {
-    for (type, words) in [("text/html", true), ("image/svg+xml", true), ("application/pdf", false)] {
-      let data = Data("x".utf8)
-      answerTerminal(TerminalFileContent(name: "f", contentType: type, base64: data.base64EncodedString()))
-      let opened = await files().open(tides)
-      XCTAssertEqual(opened, words ? .words(data) : .file(data, contentType: type), type)
+  /// What a model wrote is never drawn as a page, whatever its name or the
+  /// terminal's type says; Quick Look goes by the ending, so what is shown
+  /// always has one of its kind; and any other file is not shown.
+  func testAFileIsShownByItsNameAndItsType() {
+    let octets = "application/octet-stream"
+    for (name, type, shown) in [
+      ("tides.html", "text/plain", .words),
+      ("tides", "text/html; charset=utf-8", .words),
+      ("chart.png", "image/svg+xml", .words),
+      ("tides.dat", "application/xhtml+xml", .words),
+      ("tides.html", octets, .words),
+      ("TIDES.HTM", "", .words),
+      ("tides.xhtml", octets, .words),
+      ("chart.svg", octets, .words),
+      ("feed.xml", "image/png", .words),
+      ("/srv/tides.html ", octets, .words),
+      ("notes.txt", octets, .words),
+      ("tides.json", "application/json", .words),
+      ("chart.png", "image/png", .file("chart.png")),
+      ("chart.png", octets, .file("chart.png")),
+      ("shanty.mp3", "audio/mpeg", .file("shanty.mp3")),
+      ("ferry.mov", "video/quicktime", .file("ferry.mov")),
+      ("ferry.pdf", "application/pdf", .file("ferry.pdf")),
+      ("ferry", "application/pdf", .file("ferry.pdf")),
+      ("ferry.docx", "application/pdf", .file("ferry.docx.pdf")),
+      ("ferry.webarchive", "image/png", .file("ferry.webarchive.png")),
+      ("ferry.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", .not),
+      ("harbour.zip", "application/zip", .not),
+      ("chart.png", "application/zip", .not),
+      ("harbour.webarchive", octets, .not),
+      ("harbour", octets, .not),
+    ] as [(String, String, PreviewName.Shown)] {
+      XCTAssertEqual(PreviewName.shown(name, contentType: type), shown, "\(name), \(type)")
     }
+  }
+
+  /// Read as bytes: a page as its text, a PDF as itself, and one not shown
+  /// here fails.
+  func testATerminalsBytesAreShownByThatRule() async {
+    let data = Data("x".utf8)
+    for (name, type, opened) in [
+      ("tides.html", "application/octet-stream", .words(data)),
+      ("ferry", "application/pdf", .file(data, contentType: "application/pdf", name: "ferry.pdf")),
+      ("harbour.zip", "application/zip", .failed),
+    ] as [(String, String, ChatFiles.Opened)] {
+      answerTerminal(TerminalFileContent(name: name, contentType: type, base64: data.base64EncodedString()))
+      let file = ChatFileDto(name: name, terminal: ChatFileTerminalDto(serverId: "box", path: "/srv/\(name)"))
+      let read = await files().open(file)
+      XCTAssertEqual(read, opened, name)
+    }
+  }
+
+  /// The tap ends while the terminal is attached: the host attaches it all
+  /// the same, so its handle is let go when it comes, and nothing is read.
+  func testATerminalAttachedForNobodyIsLetGo() async {
+    answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "High water"))
+    host.hold(Methods.TerminalAttach.self)
+    defer { host.unhold(Methods.TerminalAttach.self) }
+    let files = files()
+    let tap = Task { await files.open(tides) }
+    let held = await host.untilHeld(Methods.TerminalAttach.self)
+    XCTAssertTrue(held)
+    tap.cancel()
+    files.forget()
+    host.release(Methods.TerminalAttach.self)
+    let opened = await tap.value
+    XCTAssertEqual(opened, .ignored)
+    for _ in 0..<50 where host.count(Methods.TerminalDetach.self) == 0 { await Task.yield() }
+    XCTAssertEqual(host.params(Methods.TerminalDetach.self), [TerminalHandleRef(handle: "h1")])
+    XCTAssertEqual(host.count(Methods.TerminalRead.self), 0)
+  }
+
+  /// Out of sight for a while, as its answer's other version shows: the file
+  /// is read on, and opens when an answer draws it again by then.
+  func testAFileBackInSightWhenItArrivesOpens() async {
+    answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "High water"))
+    host.hold(Methods.TerminalAttach.self)
+    host.hold(Methods.TerminalRead.self)
+    defer {
+      host.unhold(Methods.TerminalAttach.self)
+      host.unhold(Methods.TerminalRead.self)
+    }
+    var drawn = false
+    let files = files()
+    let tap = Task { await files.open(tides, drawn: { drawn }) }
+    let attaching = await host.untilHeld(Methods.TerminalAttach.self)
+    XCTAssertTrue(attaching)
+    host.release(Methods.TerminalAttach.self)
+    let reading = await host.untilHeld(Methods.TerminalRead.self)
+    XCTAssertTrue(reading)
+    drawn = true
+    host.release(Methods.TerminalRead.self)
+    let opened = await tap.value
+    XCTAssertEqual(opened, .words(Data("High water".utf8)))
+  }
+
+  /// A PDF is one file whatever page of it is named, also while it arrives.
+  func testAnotherPageOfAFileIsTheSameFile() async {
+    answerTerminal(TerminalFileContent(name: "tides.html", contentType: "text/plain", text: "High water"))
+    host.hold(Methods.TerminalRead.self)
+    defer { host.unhold(Methods.TerminalRead.self) }
+    let files = files()
+    let first = Task { await files.open(tides) }
+    let held = await host.untilHeld(Methods.TerminalRead.self)
+    XCTAssertTrue(held)
+    host.unhold(Methods.TerminalRead.self)
+    var paged = tides
+    paged.terminal?.page = 3
+    XCTAssertEqual(files.opening, ChatFileWay(paged))
+    let again = await files.open(paged)
+    XCTAssertNil(again)
+    host.release(Methods.TerminalRead.self)
+    let opened = await first.value
+    XCTAssertEqual(opened, .words(Data("High water".utf8)))
   }
 
   /// A terminal the account does not have, or a file gone from it.
@@ -92,7 +197,7 @@ final class ChatFilesTests: XCTestCase {
     XCTAssertEqual(
       ways,
       [.server(id: "file-tides"), .server(id: "file-heron"), .inline, .standardPage, .nameOnly, .nameOnly,
-       .nameOnly, .nameOnly, .terminal(ChatFileTerminalDto(serverId: "box", path: "/srv/chart.png"))])
+       .nameOnly, .nameOnly, .terminal(serverId: "box", path: "/srv/chart.png")])
   }
 
   /// A chip says the kind the file's type gives; its name's extension only
@@ -223,10 +328,10 @@ final class ChatFilesTests: XCTestCase {
 
     /// Opens the report with its fetch held, does `meanwhile`, lets it go.
     func open(
-      shown: @escaping () -> Bool = { true }, meanwhile: (Task<ChatFiles.Opened?, Never>) -> Void
+      drawn: @escaping () -> Bool = { true }, meanwhile: (Task<ChatFiles.Opened?, Never>) -> Void
     ) async -> ChatFiles.Opened? {
       host.hold(path: path)
-      let opening = Task { await files.open(report, shown: shown) }
+      let opening = Task { await files.open(report, drawn: drawn) }
       let held = await host.untilHeld(path: path)
       XCTAssertTrue(held)
       meanwhile(opening)
@@ -240,9 +345,9 @@ final class ChatFilesTests: XCTestCase {
       host.send(.accountsChanged(AccountsChanged(activeAccountId: "account-a")), named: "accounts.changed")
     }
     XCTAssertEqual(otherAccount, .ignored)
-    var answerShown = true
-    let otherAnswer = await open(shown: { answerShown }) { _ in answerShown = false }
-    XCTAssertEqual(otherAnswer, .ignored)
+    var drawn = true
+    let undrawn = await open(drawn: { drawn }) { _ in drawn = false }
+    XCTAssertEqual(undrawn, .ignored)
     let ended = await open { _ in
       files.forget()
       XCTAssertNil(files.opening)

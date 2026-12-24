@@ -11,8 +11,9 @@ enum ChatFileWay: Equatable {
   /// account in use, opened in Quick Look.
   case server(id: String)
   /// A file the model showed from a terminal: read through the terminal it
-  /// names, opened in Quick Look. A picture is its name too.
-  case terminal(ChatFileTerminalDto)
+  /// names, opened in Quick Look. A picture is its name too. The page of a
+  /// PDF is left out: it is the same file at another one.
+  case terminal(serverId: String, path: String)
   /// A picture with nothing to load it by (LibreChat keeps its own; a
   /// Hermes one is its name): the standard page draws what it can.
   case standardPage
@@ -24,7 +25,7 @@ enum ChatFileWay: Equatable {
     if file.libraryKind != nil {
       self = .nameOnly
     } else if let terminal = file.terminal {
-      self = .terminal(terminal)
+      self = .terminal(serverId: terminal.serverId, path: terminal.path)
     } else if file.image, file.dataUrl?.hasPrefix("data:") == true {
       self = .inline
     } else if let id = file.id, !id.isEmpty {
@@ -83,16 +84,17 @@ enum ChatFileWay: Equatable {
 @MainActor
 final class ChatFiles {
   enum Opened: Equatable {
-    /// The bytes, held in memory only, with the type the host gave.
-    case file(Data, contentType: String)
+    /// The bytes, held in memory only, with the type the host gave. `name`
+    /// is what a terminal's file is shown under; nil is the file's own.
+    case file(Data, contentType: String, name: String? = nil)
     /// A terminal's file that is text, to show as written and never as the
     /// page or drawing it may be.
     case words(Data)
     /// The host refused or failed (another account's file, gone, too large,
     /// offline), or no account is in use.
     case failed
-    /// Asked for a chat, answer or account the page no longer shows, before
-    /// a later tap, or cancelled (the page left): nothing is shown or said.
+    /// Asked for a chat or account the page no longer shows, drawn nowhere on
+    /// it any more, before a later tap, or cancelled (the page left): nothing is shown or said.
     case ignored
   }
 
@@ -126,9 +128,8 @@ final class ChatFiles {
   }
 
   /// Nil when nothing was sent: no file to fetch, or it is arriving.
-  /// `model` is the answer's, for a terminal made per model, and `shown`
-  /// whether the page still shows that answer.
-  func open(_ file: ChatFileDto, model: String? = nil, shown: () -> Bool = { true }) async -> Opened? {
+  /// `drawn` says whether an answer on screen draws `file` once it has come.
+  func open(_ file: ChatFileDto, drawn: () -> Bool = { true }) async -> Opened? {
     let way = ChatFileWay(file)
     guard opening != way else { return nil }
     switch way {
@@ -148,12 +149,12 @@ final class ChatFiles {
       }
     }
     func still() -> Bool {
-      !Task.isCancelled && tap == taps && shown() && current().conversation == conversation
+      !Task.isCancelled && tap == taps && current().conversation == conversation
         && accounts.count == changes
     }
-    if case .terminal(let place) = way {
-      let read = await readTerminal(place, model: model)
-      return still() ? read : .ignored
+    if case .terminal(let serverId, let path) = way {
+      let read = await readTerminal(serverId, path, name: file.name, still: still)
+      return still() && drawn() ? read : .ignored
     }
     guard case .server(let id) = way else { return nil }
     do {
@@ -167,10 +168,10 @@ final class ChatFiles {
       }
       guard let accountId else { return .failed }
       let bytes = try await client.fetch(Routes.file(serverId: accountId, fileId: id))
-      guard still() else { return .ignored }
+      guard still(), drawn() else { return .ignored }
       return .file(bytes.body, contentType: bytes.contentType)
     } catch {
-      guard still() else { return .ignored }
+      guard still(), drawn() else { return .ignored }
       // Refused, perhaps for an account no longer in use: the host does not
       // repeat an account change the page missed while its session was
       // down, so the next tap reads the account in use again.
@@ -181,23 +182,24 @@ final class ChatFiles {
 
   /// The host finds the terminal among the account's own and refuses any
   /// other name; which one is selected does not matter, and stays.
-  private func readTerminal(_ place: ChatFileTerminalDto, model: String?) async -> Opened {
-    let handle: String
-    do {
-      handle = try await client.call(
-        Methods.TerminalAttach.self,
-        TerminalAttach(serverId: place.serverId, scopeId: current().chatId ?? "", modelId: model)
-      ).handle
-    } catch {
-      return .failed
-    }
-    let read = try? await client.call(Methods.TerminalRead.self, TerminalPath(handle: handle, path: place.path))
+  private func readTerminal(
+    _ serverId: String, _ path: String, name: String, still: () -> Bool
+  ) async -> Opened {
+    // Its own task, which the tap's end does not cancel: the host attaches
+    // all the same, and only the answer has the handle to let go.
+    let attach = TerminalAttach(serverId: serverId, scopeId: current().chatId ?? "")
+    let attaching = Task { [client] in try await client.call(Methods.TerminalAttach.self, attach).handle }
+    guard let handle = try? await attaching.value else { return .failed }
+    let read = still() ? try? await client.call(Methods.TerminalRead.self, TerminalPath(handle: handle, path: path)) : nil
     // Held only for this one read. Not part of the answer, so not waited for.
     Task { [client] in _ = try? await client.call(Methods.TerminalDetach.self, TerminalHandleRef(handle: handle)) }
     guard let read else { return .failed }
     if let text = read.text { return .words(Data(text.utf8)) }
     guard let data = read.base64.flatMap({ Data(base64Encoded: $0) }) else { return .failed }
-    let type = read.contentType.lowercased()
-    return type.hasPrefix("text/") || type.contains("xml") ? .words(data) : .file(data, contentType: read.contentType)
+    switch PreviewName.shown(name, contentType: read.contentType) {
+    case .words: return .words(data)
+    case .file(let name): return .file(data, contentType: read.contentType, name: name)
+    case .not: return .failed
+    }
   }
 }

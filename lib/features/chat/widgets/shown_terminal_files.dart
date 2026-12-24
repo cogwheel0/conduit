@@ -16,15 +16,15 @@ import '../../terminal/models/terminal_models.dart';
 import '../../terminal/providers/terminal_providers.dart';
 import '../../terminal/widgets/terminal_files_section.dart';
 
-/// The file a chip names.
-typedef _Chip = ({String server, String path});
+/// The file a chip names. A terminal made per model has another for each.
+typedef _Chip = ({String server, String path, String? model});
 
 /// One tap on a chip. Another tap is another opening, also on the same chip,
-/// and one from an answer that has gone from the screen is nobody's.
+/// and one from a reply that has gone is nobody's.
 final class _Opening {
-  const _Opening(this.answer, this.chip);
+  const _Opening(this.reply, this.chip);
 
-  final Object answer;
+  final State reply;
   final _Chip chip;
 }
 
@@ -69,9 +69,6 @@ class ShownTerminalFiles extends ConsumerStatefulWidget {
 }
 
 class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
-  /// This answer, for as long as it is on screen: another version, and this
-  /// one looked at again, are others.
-  Object _answer = Object();
   List<dynamic>? _output;
   List<ShownTerminalFile> _files = const [];
 
@@ -99,10 +96,6 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
   @override
   void didUpdateWidget(ShownTerminalFiles oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.id != widget.message.id ||
-        oldWidget.versionIndex != widget.versionIndex) {
-      _answer = Object();
-    }
     if (!identical(_shown.output, _output)) _readFiles();
   }
 
@@ -113,26 +106,25 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
   }
 
   _Chip _chipOf(ShownTerminalFile file) =>
-      (server: file.serverId, path: file.path);
+      (server: file.serverId, path: file.path, model: _shown.model);
 
-  /// The chip [opening] is for, when it is one shown here.
+  /// The chip [opening] is for, when it was tapped here.
   _Chip? _openingHere(_Opening? opening) =>
-      identical(opening?.answer, _answer) ? opening?.chip : null;
+      identical(opening?.reply, this) ? opening?.chip : null;
 
   Future<void> _open(ShownTerminalFile file) async {
     final chip = _chipOf(file);
     if (_openingHere(ref.read(_openingProvider)) == chip) return;
-    final opening = _Opening(_answer, chip);
+    final opening = _Opening(this, chip);
     final openings = ref.read(_openingProvider.notifier);
     final service = ref.read(terminalServiceProvider);
     final scope = ref.read(terminalSessionScopeIdProvider);
     openings.begin(opening);
-    // Not over a file tapped later, another answer in this one's place, or
+    // Not over a file tapped later, an answer that doesn't show this one, or
     // another account's or chat's page.
     bool current() =>
         mounted &&
         openings.holds(opening) &&
-        identical(opening.answer, _answer) &&
         _files.map(_chipOf).contains(chip) &&
         identical(ref.read(terminalServiceProvider), service) &&
         ref.read(terminalSessionScopeIdProvider) == scope;
@@ -145,7 +137,7 @@ class _ShownTerminalFilesState extends ConsumerState<ShownTerminalFiles> {
         service,
         file,
         sessionScopeId: scope,
-        modelId: _shown.model,
+        modelId: chip.model,
       );
       if (!current()) return;
       if (server == null) {

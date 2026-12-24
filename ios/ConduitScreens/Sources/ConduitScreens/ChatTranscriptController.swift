@@ -872,13 +872,11 @@
         version: { [weak self] step in
           // Another version's blocks share the row's ids: none starts open.
           self?.open = self?.open.filter { !$0.hasPrefix(rowId + "/") } ?? []
-          self?.filePreviews?.leave(rowId)
           self?.model.showVersion(of: rowId, step: step)
         },
         openSource: { [weak self] url in _ = self?.openAllowed(url) },
         openFile: { [weak self, weak model] file in
-          let answer = model?.shownAnswer(rowId)
-          self?.filePreviews?.open(file, in: rowId, model: model?.shownModel(rowId)) { model?.shownAnswer(rowId) == answer }
+          self?.filePreviews?.open(file) { model?.draws(ChatFileWay(file)) ?? false }
         },
         fileOpening: { [weak self] file in self?.filePreviews?.isOpening(file) ?? false },
         regenerate: { [weak self] in self?.regenerate(rowId) },
@@ -898,7 +896,6 @@
         showColumn: { [weak self] answer in
           // Another column's blocks share the row's ids: none starts open.
           self?.open = self?.open.filter { !$0.hasPrefix(rowId + "/") } ?? []
-          self?.filePreviews?.leave(rowId)
           self?.model.showColumn(of: rowId, answer: answer)
         },
         stopAnswer: { [weak self] answer in self?.onCompare?(.stop(answer)) },

@@ -16,8 +16,9 @@ final class PreviewFiles {
   private let root: URL
   /// The file a preview shows now.
   private(set) var current: File?
-  /// The page's turn: another chat showing, or the page stopping, ends it.
-  /// A file asked for in an earlier turn is the earlier chat's.
+  /// The page's turn: another file opened, another chat showing, or the page
+  /// stopping, ends it. A file asked for in an earlier turn is not
+  /// shown any more.
   private(set) var turn = 0
 
   init(root: URL = FileManager.default.temporaryDirectory) {
@@ -28,10 +29,8 @@ final class PreviewFiles {
     if let current { try? FileManager.default.removeItem(at: current.folder) }
   }
 
-  /// `data` as `name` in a new folder. Throws when it cannot be written;
-  /// nothing is left behind then.
-  /// Another chat shows, or the page stops: what was asked for until now
-  /// is not written.
+  /// Another file is opened, another chat shows, or the page stops: what
+  /// was asked for until now is not written.
   func leave() { turn += 1 }
 
   /// `data` as `name`, for a show asked for in `turn` (now when nil). Nil,
@@ -41,6 +40,8 @@ final class PreviewFiles {
     return try write(data, name: name)
   }
 
+  /// `data` as `name` in a new folder. Throws when it cannot be written;
+  /// nothing is left behind then.
   func write(_ data: Data, name: String) throws -> File {
     if let current { ended(current) }
     let folder = root.appendingPathComponent("conduit-preview-\(UUID().uuidString)", isDirectory: true)

@@ -294,11 +294,17 @@ void main() {
     const later = '/srv/later.html';
     final other = reply({later: 'box'}, id: 'a2');
     final gone = terminals.held[_page] = Completer<void>();
-    await pumpReplies(tester, [other, reply({_page: 'box'})]);
+    await pumpReplies(tester, [
+      other,
+      reply({_page: 'box'}),
+    ]);
     await tester.tap(find.text('tides.html'));
     await tester.pump();
     await pumpReplies(tester, [other]);
-    await pumpReplies(tester, [other, reply({_page: 'box'})]);
+    await pumpReplies(tester, [
+      other,
+      reply({_page: 'box'}),
+    ]);
     expect(find.byType(AdaptiveProgressIndicator), findsNothing);
 
     terminals.held.remove(_page);
@@ -312,8 +318,9 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets('a file does not open over another version of the reply, whose '
-      'own open meanwhile', (tester) async {
+  testWidgets('a file opens only while the version shown has it', (
+    tester,
+  ) async {
     const other = '/srv/other.html';
     final held = terminals.held[_page] = Completer<void>();
     Future<void> show(int version) => pumpReplies(tester, [
@@ -324,17 +331,54 @@ void main() {
     await tester.pump();
     await show(0);
     expect(find.byType(AdaptiveProgressIndicator), findsNothing);
-    // Back before it was read, the tap is over too.
-    await show(-1);
-    expect(find.byType(AdaptiveProgressIndicator), findsNothing);
     held.complete();
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
 
-    await show(0);
     await tester.tap(find.text('other.html'));
     await tester.pumpAndSettle();
     expect(find.text(other), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    // Back before it was read, it opens.
+    final late = terminals.held[_page] = Completer<void>();
+    await show(-1);
+    await tester.tap(find.text('tides.html'));
+    await tester.pump();
+    await show(0);
+    await show(-1);
+    expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
+    late.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(_page), findsOneWidget);
+  });
+
+  testWidgets('a file read for one model does not open in the answer another '
+      'one gave instead', (tester) async {
+    for (final (model, opens) in [('tide-1', true), ('tide-2', false)]) {
+      final held = terminals.held[_page] = Completer<void>();
+      await pumpReplies(tester, [
+        reply({_page: 'box'}, model: 'tide-1'),
+      ]);
+      await tester.tap(find.text('tides.html'));
+      await tester.pump();
+      // Regenerated: the same message shows a new answer, with this file.
+      await pumpReplies(tester, [
+        reply({_page: 'box'}, model: model, earlier: {_page: 'box'}),
+      ]);
+      expect(
+        find.byType(AdaptiveProgressIndicator),
+        opens ? findsOneWidget : findsNothing,
+      );
+      held.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), opens ? findsOneWidget : findsNothing);
+      if (opens) {
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+      }
+    }
   });
 
   testWidgets('a PDF opens at the page named last, also while it was '
@@ -346,10 +390,14 @@ void main() {
       bytes: utf8.encode('%PDF-1.4'),
     );
     final held = terminals.held[pdf] = Completer<void>();
-    await pumpReplies(tester, [reply({pdf: 'box'}, page: 1)]);
+    await pumpReplies(tester, [
+      reply({pdf: 'box'}, page: 1),
+    ]);
     await tester.tap(find.text('tides.pdf'));
     await tester.pump();
-    await pumpReplies(tester, [reply({pdf: 'box'}, page: 3)]);
+    await pumpReplies(tester, [
+      reply({pdf: 'box'}, page: 3),
+    ]);
     expect(find.byType(AdaptiveProgressIndicator), findsOneWidget);
     held.complete();
     await tester.pump();
