@@ -15,6 +15,7 @@
     {"name": "another app at https", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "anotherApp", "offer": null},
     {"name": "a certificate that is not accepted", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "badCertificate", "offer": null},
     {"name": "the https address is saved already", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://chat.example/", "offer": null},
+    {"name": "the https address is saved already, with its port", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "savedToo": "https://chat.example:443", "offer": null},
     {"name": "in use, and https knows the account", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "account": "same", "offer": "https://chat.example"},
     {"name": "in use, and https has another account for its session", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "account": "another", "offer": null},
     {"name": "in use, and https refuses its session", "address": "http://chat.example", "location": "https://chat.example/health", "secure": "openWebUi", "account": "refused", "offer": null}

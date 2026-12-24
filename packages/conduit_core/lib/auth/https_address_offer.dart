@@ -30,9 +30,6 @@ Future<String?> httpsAddressToOffer(
   String? endpointId,
   OpenWebUiEndpoint? savedAs,
 }) async {
-  // Not even asked: no redirect of it is one to take.
-  final typed = Uri.tryParse(address.url);
-  if (typed == null || !typed.isScheme('http') || typed.port != 80) return null;
   AddressCheckRoute routeAt(String url) => addressCheckRoute(
     container,
     url,
@@ -43,6 +40,10 @@ Future<String?> httpsAddressToOffer(
   );
   ApiService? api;
   try {
+    // Not even asked: no redirect of it is one to take. A port too large to
+    // be one throws as it is read.
+    final typed = Uri.parse(address.url);
+    if (!typed.isScheme('http') || typed.port != 80) return null;
     final plain = routeAt(address.url);
     final secure = await upgradeSchemeLessServerUrl(
       address.url,

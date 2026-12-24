@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/https_address_offer.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/hive_boxes.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -144,6 +146,134 @@ void main() {
         }
       },
     );
+  }
+
+  ProviderContainer signedOut() {
+    final container = ProviderContainer(
+      overrides: [
+        optimizedStorageServiceProvider.overrideWithValue(storage),
+        workerManagerProvider.overrideWithValue(workers),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  test('an address whose port is no number a port can be is offered '
+      'nothing', () async {
+    check(
+      await httpsAddressToOffer(
+        signedOut(),
+        const ServerConfig(
+          id: 'a',
+          name: 'Chat',
+          url: 'http://chat.example:99999999999999999999999',
+        ),
+      ),
+    ).isNull();
+  });
+
+  for (final connected in [true, false]) {
+    test('a saved address on Automatic that needs Tailscale is asked '
+        '${connected ? 'through it alone' : 'nothing while it is not '
+                  'connected'}', () async {
+      const url = 'http://chat.tail1234.ts.net';
+      await storage.saveServerConfigs([
+        const ServerConfig(id: 'a', name: 'Chat', url: url),
+      ]);
+      final registry = await storage.getOpenWebUiRegistryStrict();
+      final server = registry.server(registry.account('a')!.serverId)!;
+      final node = await _Node.start();
+      final router = TailscaleRouter.instance
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: TailscaleStatus(
+            state: connected
+                ? TailscaleConnectionState.connected
+                : TailscaleConnectionState.needsLogin,
+            magicDnsSuffix: 'tail1234.ts.net',
+            backendState: connected ? 'Running' : 'NeedsLogin',
+            selfIp: '100.64.0.1',
+            proxyPort: node.port,
+            proxyUsername: 'u-session',
+            proxyTailnetUsername: 'u-session-tailnet',
+            proxyPassword: 'synthetic',
+          ),
+        );
+      addTearDown(router.reset);
+
+      // As the app and the daemon install them.
+      final offer = await HttpOverrides.runWithHttpOverrides(
+        () => httpsAddressToOffer(
+          signedOut(),
+          const ServerConfig(id: 'a', name: 'Chat', url: url),
+          serverId: server.id,
+          endpointId: server.endpoints.single.id,
+          savedAs: server.endpoints.single,
+        ),
+        TailscaleHttpOverrides(previous: node),
+      );
+
+      check(node.dialed.toSet()).deepEquals({if (connected) node.port});
+      check(node.asked).deepEquals([
+        if (connected) ...[
+          'GET http://chat.tail1234.ts.net/health',
+          'CONNECT chat.tail1234.ts.net:443',
+        ],
+      ]);
+      // The stand-in lets nothing through to https.
+      check(offer).isNull();
+    });
+  }
+}
+
+/// The proxy of the inbuilt Tailscale: it answers an http request with the
+/// server's redirect, and lets no https one through. Every connection the
+/// client opens is noted, one past it too.
+final class _Node extends HttpOverrides {
+  _Node._(this._server);
+
+  static Future<_Node> start() async {
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final node = _Node._(server);
+    server.listen(node._answer);
+    return node;
+  }
+
+  final ServerSocket _server;
+  int get port => _server.port;
+
+  /// The proxy port of each connection opened; null for one past the proxy.
+  final dialed = <int?>[];
+  final asked = <String>[];
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..connectionFactory = (url, proxyHost, proxyPort) {
+          dialed.add(proxyPort);
+          return Socket.startConnect(_server.address, port);
+        };
+
+  Future<void> _answer(Socket socket) async {
+    var head = '';
+    await for (final data in socket) {
+      head += String.fromCharCodes(data);
+      if (!head.contains('\r\n\r\n')) continue;
+      final [method, target, ...] = head.split(' ');
+      asked.add('$method $target');
+      socket.write(
+        method == 'CONNECT'
+            ? 'HTTP/1.1 502 Bad Gateway\r\n'
+                  'Content-Length: 0\r\nConnection: close\r\n\r\n'
+            : 'HTTP/1.1 301 Moved Permanently\r\n'
+                  'Location: https://chat.tail1234.ts.net/health\r\n'
+                  'Content-Length: 0\r\nConnection: close\r\n\r\n',
+      );
+      await socket.close();
+      return;
+    }
   }
 }
 
