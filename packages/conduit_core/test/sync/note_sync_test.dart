@@ -23,6 +23,8 @@ import 'package:test/test.dart';
 
 import 'package:conduit_core/testing.dart';
 
+import '../support/interrupted_send.dart';
+
 const int kT1 = 1718000000000000000; // ns
 const int kT2 = kT1 + 60 * 1000 * 1000 * 1000; // +60s in ns, past the overlap
 
@@ -733,10 +735,9 @@ void main() {
       });
 
       final localOps = await db.outboxDao.pendingForChat(localId);
-      check(localOps).length.equals(1);
       check(localOps.single.kind).equals(OutboxKind.noteCreate.name);
       check(localOps.single.contentHash).isNotNull();
-
+      await interruptNextSend(db.outboxDao);
       server.seedNote(
         id: serverId,
         title: 'Draft',
@@ -747,7 +748,7 @@ void main() {
         updatedAt: kT2,
       );
 
-      final result = await pull();
+      final result = await pull(readerId: FakeOpenWebUiServer.userId);
 
       check(result.success).isTrue();
       check(await db.notesDao.getNote(localId)).isNull();
