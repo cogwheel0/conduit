@@ -124,8 +124,12 @@ Future<void> _requireServerHasChat(
     Future<void> make() async {
       // One tried before may have made the chat, its reply lost. A pull finds
       // it then, as on a reconnect; sent again first, it would make a second.
+      // What else the pull reads is not waited for once the chat is settled.
       if (create.attempts > 0) {
-        await engine.requestPull(reason: 'chat-needed');
+        await db.outboxDao.untilTried(
+          create,
+          orUntil: engine.requestPull(reason: 'chat-needed'),
+        );
       }
       // With a drain already running, this one returns at once.
       final drained = engine

@@ -3,7 +3,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart';
+import 'package:conduit_core/features/chat/services/chat_send_route.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
@@ -394,42 +398,44 @@ void main() {
       check(app.container.read(isChatStreamingProvider)).isFalse();
     });
 
-    test(
-      'is asked for in the chat the server made already, its reply lost',
-      () async {
-        final stores = (db, device);
-        // Stores of its own: what waits on the clock below closes on it too.
-        onFakeTime(() async {
-          db = AppDatabase(NativeDatabase.memory());
-          device = AppDatabase(NativeDatabase.memory());
-          final app = await opened(online: true);
-          final create = (await db.outboxDao.liveCreateForChat(localId))!;
-          final chat = (await db.chatsDao.getChat(localId))!;
-          final made = await client.createChat(
-            ChatBlobMapper.rowsToBlob(
-              chatRowsFromDb(chat, await db.messagesDao.getForChat(localId)),
-            )..['id'] = '',
-          );
-          await db.outboxDao.markFailedRetryable(
-            create.seq,
-            error: 'timeout',
-            nextAttemptAt: 0,
-          );
-          await regenerateHistoricalMessageById(
-            app.container,
-            'a1',
-          ).then((_) {}, onError: (Object _) {});
+    test('is asked for in the chat the server made already, its reply lost', () async {
+      final stores = (db, device);
+      // Stores of its own: what waits on the clock below closes on it too.
+      onFakeTime(() async {
+        db = AppDatabase(NativeDatabase.memory());
+        device = AppDatabase(NativeDatabase.memory());
+        final app = await opened(online: true);
+        final create = (await db.outboxDao.liveCreateForChat(localId))!;
+        final chat = (await db.chatsDao.getChat(localId))!;
+        final made = await client.createChat(
+          ChatBlobMapper.rowsToBlob(
+            chatRowsFromDb(chat, await db.messagesDao.getForChat(localId)),
+          )..['id'] = '',
+        );
+        await db.outboxDao.markFailedRetryable(
+          create.seq,
+          error: 'timeout',
+          nextAttemptAt: 0,
+        );
+        // The rest of the sync is slow, which is none of this chat's business.
+        client.noteListGate = Completer<void>().future;
+        final began = clock.now();
+        await regenerateHistoricalMessageById(
+          app.container,
+          'a1',
+        ).then((_) {}, onError: (Object _) {});
+        check(clock.now().difference(began))
+            .isLessThan(const Duration(seconds: 2));
 
-          check(await client.getChatListPage(1)).length.equals(1);
-          check(app.web.answersAskedIn).deepEquals([made['id']]);
-          app.container.dispose();
-          await Future<void>.delayed(Duration.zero);
-          await db.close();
-          await device.close();
-        });
-        (db, device) = stores;
-      },
-    );
+        check(await client.getChatListPage(1)).length.equals(1);
+        check(app.web.answersAskedIn).deepEquals([made['id']]);
+        app.container.dispose();
+        await Future<void>.delayed(Duration.zero);
+        await db.close();
+        await device.close();
+      });
+      (db, device) = stores;
+    });
   });
 
   for (final restarted in [true, false]) {
@@ -467,17 +473,52 @@ void main() {
     );
   }
 
-  test('a chat whose first message could not be stored is not taken for a '
-      'stored one', () async {
-    await db.customStatement(
-      'CREATE TRIGGER full BEFORE INSERT ON chats '
-      "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
-    );
-    final app = start(online: false);
-    await check(durableSend(app.container, 'Any herons?', null)).throws();
+  for (final compares in [false, true]) {
+    test('a chat whose first ${compares ? 'comparison' : 'message'} could not '
+        'be stored is not taken for a stored one', () async {
+      await db.customStatement(
+        'CREATE TRIGGER full BEFORE INSERT ON chats '
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      final app = start(online: false);
+      await app.container.read(modelsProvider.future);
+      await check(
+        compares
+            ? durableCompareSend(
+                app.container,
+                'Any herons?',
+                null,
+                models: const [_model, _other],
+              )
+            : durableSend(app.container, 'Any herons?', null),
+      ).throws();
 
-    check(isUnstoredChat(app.container.read(activeConversationProvider)))
-        .isTrue();
+      check(isUnstoredChat(app.container.read(activeConversationProvider)))
+          .isTrue();
+    });
+  }
+
+  test('only a chat kept nowhere is sent in as a temporary one', () {
+    final app = start(online: false);
+    Conversation chat(String id) => Conversation(
+      id: id,
+      title: 'Herons',
+      createdAt: DateTime.utc(2026),
+      updatedAt: DateTime.utc(2026),
+    );
+    final unsent = chat('local:0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10');
+    for (final (open, temporary) in [
+      (null, false),
+      (chat('chat-herons'), false),
+      (withChatStorageProvenance(unsent, ChatStorageKind.openWebUi), false),
+      (unsent, true),
+    ]) {
+      final facts = chatSendRouteFactsFor(app.container, chat: open);
+      check(facts.temporaryChat).equals(temporary);
+      check(
+        chatSendRoute(facts),
+      ).equals(temporary ? ChatSendRoute.temporaryChat : ChatSendRoute.outbox);
+    }
   });
 
   test('a second message sent while its chat is being created goes to the chat '

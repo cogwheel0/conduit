@@ -347,15 +347,9 @@ void main() {
         final engine =
             container.read(syncEngineProvider.notifier) as _NoDrainEngine;
         try {
-          // Drive both SQLite and widget callbacks while the network remains held.
-          final elapsed = Stopwatch()..start();
-          while (composerText(tester).isNotEmpty &&
-              elapsed.elapsed < const Duration(seconds: 10)) {
-            await tester.runAsync(
-              () => Future<void>.delayed(const Duration(milliseconds: 1)),
-            );
-            await tester.pump(const Duration(milliseconds: 1));
-          }
+          // The drain is asked for once the message is admitted, and is held.
+          await pumpDatabaseOperation(tester, () => engine.asked.future);
+          await tester.pump();
           expect(composerText(tester), isEmpty);
           expect(engine.gate.isCompleted, isFalse);
           expect(
@@ -1484,15 +1478,3 @@ class _QuietApi extends ApiService {
 }
 
 /// A server drain that sends nothing: the turn stays exactly as admitted.
-class _NoDrainEngine extends SyncEngine {
-  _NoDrainEngine({this.hold = false});
-  final bool hold;
-  final gate = Completer<void>();
-  @override
-  SyncStatus build() => const SyncStatus();
-
-  @override
-  Future<void> drainNowForDatabase(AppDatabase expectedDatabase) async {
-    if (hold) await gate.future;
-  }
-}
