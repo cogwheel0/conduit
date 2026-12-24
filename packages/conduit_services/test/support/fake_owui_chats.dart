@@ -115,8 +115,8 @@ final class FakeOwuiChats {
   Completer<String>? chatSaved;
 
   /// While set, a message delete (`DELETE /api/v1/chats/{id}/messages/{id}`)
-  /// is done, and its answer waits for it; [messageDeleteAsked] completes as
-  /// one reaches it.
+  /// is done, and its answer waits for it. [messageDeleteAsked] completes as
+  /// one is done, held or not.
   Completer<void>? holdMessageDeletes;
   Completer<void> messageDeleteAsked = Completer<void>();
 
@@ -949,10 +949,8 @@ final class FakeOwuiChats {
         }
         _touch(deleted[1]!);
       }
-      if (holdMessageDeletes case final held?) {
-        if (!messageDeleteAsked.isCompleted) messageDeleteAsked.complete();
-        await held.future;
-      }
+      if (!messageDeleteAsked.isCompleted) messageDeleteAsked.complete();
+      await holdMessageDeletes?.future;
       return json(row);
     }
     final chatId = RegExp(r'^/api/v1/chats/([^/]+)$').firstMatch(path)?[1];

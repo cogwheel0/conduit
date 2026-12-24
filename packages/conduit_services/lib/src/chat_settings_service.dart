@@ -144,6 +144,9 @@ final class ChatSettingsService {
     } else {
       saved = await _write(open, set: patch.set, remove: patch.remove);
     }
+    // Refused if the chat was deleted meanwhile, before the pick below, which
+    // is the model's in every chat.
+    if (edit.chatId case final chatId?) await _temporary?.read(chatId);
     await recordChatSettingsReasoningPick(
       open.ref.read,
       model: model,

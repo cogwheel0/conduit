@@ -36,10 +36,7 @@ Future<void> markAllConversationsRead(dynamic ref) async {
   try {
     await _inReadStateOrder(
       ref,
-      (turn) => OpenWebUiAccountHold.during(
-        ref,
-        (account) => _markAccountRead(ref, account, accountId, turn, shown),
-      ),
+      (account, turn) => _markAccountRead(ref, account, accountId, turn, shown),
     );
   } on OpenWebUiAccountChangedException {
     // Pressed before it was known that there is no account. One that was

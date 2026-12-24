@@ -14,12 +14,16 @@ import 'package:test/test.dart';
 /// A file a reply shows from a terminal, looked up and read as the account.
 /// The server answers from loopback; every name in it is invented.
 void main() {
+  late String cwd;
+  String? says;
   late HttpServer http;
   late TerminalService service;
   late List<HttpRequest> reads;
 
   setUp(() async {
     reads = [];
+    cwd = '/home/demo/tides';
+    says = null;
     http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => http.close(force: true));
     http.listen((request) async {
@@ -31,7 +35,7 @@ void main() {
         reads.add(request);
         if (path.endsWith('/cwd')) {
           request.response.headers.contentType = ContentType.json;
-          request.response.write(jsonEncode({'cwd': '/home/demo/tides'}));
+          request.response.write(jsonEncode({'cwd': cwd}));
           return request.response.close();
         }
         final file = request.uri.queryParameters['path']!;
@@ -69,7 +73,7 @@ void main() {
           request.response.statusCode = HttpStatus.unsupportedMediaType;
           return request.response.close();
         }
-        body = {'content': 'High water 06:12'};
+        body = {'content': 'High water 06:12', 'path': ?says};
       } else if (path == '/api/v1/machines/') {
         body = [
           {'id': 'box', 'name': 'Workbench'},
@@ -264,9 +268,11 @@ void main() {
       'notes.txt',
       '../b.png',
       r'pier\log.txt',
+      r'\notes.txt',
     ]) {
       reads.clear();
-      await service.readFile(box, path, sessionScopeId: 'c1');
+      final read = await service.readFile(box, path, sessionScopeId: 'c1');
+      expect(read.path, '/home/demo/tides/$path');
       await service.downloadFile(box, path, sessionScopeId: 'c1');
       final files = reads.where((r) => !r.uri.path.endsWith('/cwd'));
       expect(files, isNotEmpty);
@@ -279,5 +285,36 @@ void main() {
         {'c1'},
       );
     }
+
+    // On Windows a leading `\` is the drive's root.
+    cwd = r'C:\Users\demo';
+    for (final (path, read) in [
+      (r'pier\log.txt', 'C:/Users/demo/pier/log.txt'),
+      (r'\notes.txt', 'C:/notes.txt'),
+      // A share has no drive: which folder it is asked from may matter.
+      (r'\\pier\share\log.txt', null),
+      (r'D:\notes.txt', 'D:/notes.txt'),
+    ]) {
+      expect(
+        (await service.readFile(box, path, sessionScopeId: 'c1')).path,
+        read,
+      );
+    }
+
+    // The folder isn't known: each name is asked for as it is, and nothing
+    // says which file it was.
+    cwd = '';
+    for (final name in ['notes.txt', r'\notes.txt', r'\\pier\share\log.txt']) {
+      reads.clear();
+      final read = await service.readFile(box, name, sessionScopeId: 'c1');
+      expect(read.path, isNull);
+      expect(reads.last.uri.queryParameters['path'], name);
+    }
+    // Unless the terminal does.
+    says = '/srv/notes.txt';
+    expect(
+      (await service.readFile(box, 'notes.txt', sessionScopeId: 'c1')).path,
+      says,
+    );
   });
 }
