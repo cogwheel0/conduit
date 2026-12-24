@@ -257,6 +257,7 @@ class _ToolSignInPageState extends ConsumerState<ToolSignInPage> {
                 notConnected: l10n.tailscaleAlwaysNotConnected,
                 notInBuild: l10n.tailscaleAlwaysNotInBuild,
                 noRoute: l10n.tailscaleAlwaysNoRoute,
+                listUnread: l10n.savedServersUnread,
               ) ??
               switch (error) {
                 // As a request fails, and as the reading of the tools does.
