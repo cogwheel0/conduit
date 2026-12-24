@@ -240,6 +240,17 @@ abstract class _ApiServiceBase {
     // 1. Auth interceptor (must be first to add auth headers)
     _dio.interceptors.add(_authInterceptor);
 
+    // Here, where no request can pass it by: a message's stored error may
+    // name the user's own connections, which no server is told.
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          options.data = withoutAnswerFailures(options.data);
+          handler.next(options);
+        },
+      ),
+    );
+
     // 2. Same-origin redirect recovery. Base options disable redirect
     // following because Dart's client cannot guarantee credential stripping on
     // cross-origin Location hops. Reverse proxies still commonly redirect API

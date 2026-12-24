@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:meta/meta.dart';
 
 /// Why an answer (or a call) failed, one value per sentence the app says
@@ -61,8 +63,8 @@ enum AnswerErrorCode {
 }
 
 /// The key of [AnswerFailure] in a message's stored `error` map, beside Open
-/// WebUI's own `content`. Kept on the device: a chat push leaves it out
-/// ([withoutAnswerFailures]).
+/// WebUI's own `content`. Kept on the device: `ApiService` takes it out of
+/// every request and an export out of its file ([withoutAnswerFailures]).
 const String kAnswerFailureKey = 'conduitError';
 
 /// Why an answer failed: a code, and what its sentence names.
@@ -121,71 +123,36 @@ final class AnswerFailure {
   String toString() => 'AnswerFailure($code)';
 }
 
-/// [chat], a chat as it is pushed to its Open WebUI server, without the
-/// [AnswerFailure]s stored in it: they hold names a person gave their
-/// connections, which no server is told. [chat] itself is not changed.
-Map<String, dynamic> withoutAnswerFailures(Map<String, dynamic> chat) {
-  Object? strip(Object? value) {
-    if (value is Map) {
-      final error = value['error'];
-      final drop = error is Map && error.containsKey(kAnswerFailureKey);
-      Map<String, dynamic>? next;
-      for (final entry in value.entries) {
-        final Object? kept = drop && entry.key == 'error'
-            ? <String, dynamic>{
-                for (final field in error.entries)
-                  if (field.key != kAnswerFailureKey)
-                    field.key.toString(): field.value,
-              }
-            : entry.key == 'versions'
-            ? strip(entry.value)
-            : entry.value;
-        if (identical(kept, entry.value)) continue;
-        next ??= <String, dynamic>{
-          for (final field in value.entries) field.key.toString(): field.value,
-        };
-        next[entry.key.toString()] = kept;
-      }
-      return next ?? value;
+/// [json] without the [AnswerFailure]s stored in it, for everything that
+/// leaves the device: they hold names a person gave their connections. [json]
+/// itself is not changed, and is returned when it holds none.
+Object? withoutAnswerFailures(Object? json) {
+  if (json is TypedData) return json;
+  if (json is List) {
+    List<Object?>? next;
+    for (var i = 0; i < json.length; i++) {
+      final kept = withoutAnswerFailures(json[i]);
+      if (identical(kept, json[i])) continue;
+      next ??= List<Object?>.of(json);
+      next[i] = kept;
     }
-    if (value is List) {
-      List<Object?>? next;
-      for (var i = 0; i < value.length; i++) {
-        final kept = strip(value[i]);
-        if (identical(kept, value[i])) continue;
-        next ??= List<Object?>.of(value);
-        next[i] = kept;
-      }
-      return next ?? value;
-    }
-    return value;
+    return next ?? json;
   }
-
-  final history = chat['history'];
-  final messages = history is Map ? history['messages'] : null;
-  Map<String, dynamic>? strippedMessages;
-  if (messages is Map) {
-    for (final entry in messages.entries) {
-      final kept = strip(entry.value);
-      if (identical(kept, entry.value)) continue;
-      strippedMessages ??= <String, dynamic>{
-        for (final field in messages.entries) field.key.toString(): field.value,
+  if (json is! Map) return json;
+  Map<String, dynamic>? next;
+  for (final MapEntry(:key, :value) in json.entries) {
+    var kept = withoutAnswerFailures(value);
+    if (key == 'error' && kept is Map && kept.containsKey(kAnswerFailureKey)) {
+      kept = <String, dynamic>{
+        for (final field in kept.entries)
+          if (field.key != kAnswerFailureKey) field.key.toString(): field.value,
       };
-      strippedMessages[entry.key.toString()] = kept;
     }
+    if (identical(kept, value)) continue;
+    next ??= <String, dynamic>{
+      for (final field in json.entries) field.key.toString(): field.value,
+    };
+    next[key.toString()] = kept;
   }
-  final linear = strip(chat['messages']);
-  if (strippedMessages == null && identical(linear, chat['messages'])) {
-    return chat;
-  }
-  return <String, dynamic>{
-    ...chat,
-    if (chat.containsKey('messages')) 'messages': linear,
-    if (strippedMessages != null)
-      'history': <String, dynamic>{
-        for (final field in (history as Map).entries)
-          field.key.toString(): field.value,
-        'messages': strippedMessages,
-      },
-  };
+  return next ?? json;
 }

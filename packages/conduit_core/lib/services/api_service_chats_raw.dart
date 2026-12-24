@@ -279,7 +279,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
     try {
       final response = await _dio.post(
         '/api/v1/chats/new',
-        data: {'chat': withoutAnswerFailures(chatBlob), 'folder_id': ?folderId},
+        data: {'chat': chatBlob, 'folder_id': ?folderId},
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
       return _requireResponseMap(response.data, 'createChatRaw');
@@ -312,7 +312,7 @@ mixin _ChatsRawApi on _ApiServiceBase {
     try {
       final response = await _dio.post(
         '/api/v1/chats/$id',
-        data: {'chat': withoutAnswerFailures(chat)},
+        data: {'chat': chat},
         options: _withAuthSnapshot(Options(), authSnapshot),
       );
       return _requireResponseMap(response.data, 'updateChatRaw $id');

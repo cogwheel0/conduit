@@ -262,7 +262,7 @@ void main() {
         },
       };
       final before = jsonEncode(chat);
-      final pushed = withoutAnswerFailures(chat);
+      final pushed = withoutAnswerFailures(chat)! as Map<String, dynamic>;
       check(jsonEncode(chat)).equals(before);
       check(jsonEncode(pushed))
         ..not((it) => it.contains(kAnswerFailureKey))
