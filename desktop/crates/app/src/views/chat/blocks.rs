@@ -1798,10 +1798,10 @@ impl AssistantRow {
         let id = format!("{}-{i}", self.item.key);
         let chat = self.host.store.upgrade();
         let chat = chat.map(|s| s.read(cx).chat_id().to_string());
-        let (row, version) = (cx.entity().downgrade(), self.item.version);
+        let (row, answer) = (cx.entity().downgrade(), self.shown_answer.clone());
         let shown = Rc::new(move |cx: &App| {
             row.upgrade()
-                .is_some_and(|row| row.read(cx).item.version == version)
+                .is_some_and(|row| Rc::ptr_eq(&row.read(cx).shown_answer, &answer))
         });
         let model = self.item.model.as_ref();
         let shown = terminal_file_chips(&id, files, chat, model, shown, l10n, t);

@@ -126,6 +126,8 @@ pub fn show(
             content.name.clone()
         };
         let name = undisguised_name(&name);
+        // Download… takes this very file, wherever the shell has gone since.
+        let path = content.path.clone().unwrap_or(path);
         let bytes = content
             .base64
             .as_deref()
@@ -384,6 +386,7 @@ mod tests {
         TerminalFileContent {
             name: "f".into(),
             content_type: kind.into(),
+            path: None,
             text: text.map(Into::into),
             base64: b64.map(Into::into),
         }

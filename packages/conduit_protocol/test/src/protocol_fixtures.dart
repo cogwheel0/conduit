@@ -1560,6 +1560,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'terminalFileContent': const TerminalFileContent(
     name: 'logo.png',
     contentType: 'image/png',
+    path: '/srv/logo.png',
     text: 'hello',
     base64: 'iVBORw0K',
   ),

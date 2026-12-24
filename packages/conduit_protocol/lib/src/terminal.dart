@@ -166,6 +166,10 @@ abstract class TerminalFileContent with _$TerminalFileContent {
   const factory TerminalFileContent({
     required String name,
     @Default('application/octet-stream') String contentType,
+
+    /// The file that was read, for a download of the same one: what a
+    /// relative path names changes with the terminal's folder.
+    String? path,
     String? text,
     String? base64,
   }) = _TerminalFileContent;

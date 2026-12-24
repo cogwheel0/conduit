@@ -363,6 +363,7 @@ final class TerminalsService {
     return TerminalFileContent(
       name: result.fileName,
       contentType: result.contentType,
+      path: result.path,
       text: result.text,
       base64: bytes == null ? null : base64Encode(bytes),
     );

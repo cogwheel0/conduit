@@ -3743,6 +3743,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "name": "logo.png",
   "contentType": "image/png",
+  "path": "/srv/logo.png",
   "text": "hello",
   "base64": "iVBORw0K"
 }''',
