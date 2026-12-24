@@ -14,7 +14,8 @@ String coverDraft(String shown, String? covered) {
   return jsonEncode({...draft, 'covered': below});
 }
 
-/// What [coverDraft] joined; nothing covered when that can't be read.
+/// What [coverDraft] joined; nothing covered when that can't be read, as it is
+/// the whole draft once the text over it is gone.
 ({String shown, String? covered}) uncoverDraft(String stored) {
   final draft = _draftMap(stored);
   if (draft == null || !draft.containsKey('covered')) {
@@ -23,7 +24,12 @@ String coverDraft(String shown, String? covered) {
   final covered = draft.remove('covered');
   return (
     shown: jsonEncode(draft),
-    covered: covered is Map ? jsonEncode(covered) : null,
+    covered: switch (covered) {
+      {'v': 1, 'text': final String text} when text.isNotEmpty => jsonEncode(
+        covered,
+      ),
+      _ => null,
+    },
   );
 }
 
@@ -93,7 +99,7 @@ class ComposerDraftStore {
 
   /// A send may finish after its editor is unmounted or a new editor opens.
   /// Only retire the exact snapshot that the committed turn admitted; the
-  /// draft it covered is the draft again.
+  /// draft it covered is the draft again, unless its chat was deleted.
   Future<void> clearIfUnchanged(String scope, String chatId, String content) =>
       _queue(
         () => _database.transaction(() async {
@@ -103,13 +109,18 @@ class ComposerDraftStore {
           );
           if (row == null) return;
           final (:shown, :covered) = uncoverDraft(row.content);
-          if (shown == content) {
-            await _database.composerDraftsDao.saveDraft(
-              scope: scope,
-              chatId: chatId,
-              content: covered ?? '',
-              updatedAt: row.updatedAt,
-            );
+          if (shown != content) return;
+          Future<void> leave(String left) =>
+              _database.composerDraftsDao.saveDraft(
+                scope: scope,
+                chatId: chatId,
+                content: left,
+                updatedAt: row.updatedAt,
+              );
+          try {
+            await leave(covered ?? '');
+          } on StateError {
+            await leave('');
           }
         }),
       );

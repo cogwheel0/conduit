@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -40,6 +43,35 @@ class _Input implements ComposerDraftInput {
   bool restoreDraft(String snapshot) {
     replacePlainText(snapshot);
     return true;
+  }
+}
+
+String snapshot(String text) =>
+    text.isEmpty ? '' : jsonEncode({'v': 1, 'text': text, 'mentions': const []});
+
+/// Keeps its draft in the form the app's message box does.
+class _DraftInput extends _Input {
+  @override
+  String snapshotDraft() => snapshot(text);
+
+  @override
+  bool restoreDraft(String snapshot) {
+    if (snapshot.isEmpty) return super.restoreDraft('');
+    if (jsonDecode(snapshot) case {'v': 1, 'text': final String text}) {
+      return super.restoreDraft(text);
+    }
+    return false;
+  }
+}
+
+class _SlowStore extends ComposerDraftStore {
+  _SlowStore(super.database);
+  final gate = Completer<void>();
+
+  @override
+  Future<String?> read(String scope, String chatId) async {
+    await gate.future;
+    return super.read(scope, chatId);
   }
 }
 
@@ -269,5 +301,281 @@ void main() {
       await ComposerDraftStore(local).read('chat', 'direct-local:kites'),
       'And the string?',
     );
+  });
+
+  group('a text the app puts in', () {
+    late ComposerDraftStore drafts;
+    late _DraftInput input;
+    late ComposerDraftBinding binding;
+
+    ComposerDraftContext at(String scope, String id) => (
+      owner: (backend: 'account', account: 'a', principal: 'p', session: null),
+      scope: scope,
+      chatId: id,
+      store: drafts,
+      temporary: false,
+    );
+    ComposerDraftContext newChat() => at('new:', '');
+
+    /// The box as the app has it after a restart: nothing but the rows.
+    Future<void> restart() async {
+      await binding.dispose();
+      input = _DraftInput();
+      binding = ComposerDraftBinding(
+        input,
+        onFailure: (_, _) => fail('No'),
+      );
+      await binding.bind(newChat());
+    }
+
+    Future<void> empty() async {
+      input.replacePlainText('');
+      await pumpEventQueue();
+    }
+
+    /// Sends what the box holds from [origin], as the message box does.
+    Future<void> send(ComposerDraftContext origin, String text) async {
+      expect(input.text, text);
+      final sent = input.snapshotDraft();
+      expect(sent, snapshot(text));
+      await binding.bind(at('chat', 'made'), preserveInput: true);
+      await binding.markSent(origin, sent);
+      await empty();
+    }
+
+    setUp(() async {
+      drafts = ComposerDraftStore(server);
+      input = _DraftInput();
+      binding = ComposerDraftBinding(input, onFailure: (_, _) => fail('No'));
+      for (final id in ['made', 'other']) {
+        await store(server, id);
+      }
+    });
+    tearDown(() => binding.dispose());
+
+    for (final draft in ['saved', 'just typed', 'saved and still loading']) {
+      for (final (then, shown) in [
+        ('stays', 'Shared'),
+        ('is sent at once', 'My draft'),
+        ('is emptied', 'My draft'),
+        ('is left', 'Shared'),
+        ('is edited and left', 'Shared, and more'),
+      ]) {
+        test('over a draft $draft, when it $then', () async {
+          if (draft != 'just typed') {
+            await drafts.save('new:', '', snapshot('My draft'));
+          }
+          final bound = binding.bind(newChat());
+          if (draft != 'saved and still loading') await bound;
+          if (draft == 'just typed') input.replacePlainText('My draft');
+          await binding.applyPrefill(newChat(), 'Shared');
+          expect(input.text, 'Shared');
+          switch (then) {
+            case 'is sent at once':
+              await send(newChat(), 'Shared');
+              expect(input.text, isEmpty, reason: 'the created chat');
+              await binding.bind(newChat());
+            case 'is emptied':
+              await empty();
+            case 'is left' || 'is edited and left':
+              if (then != 'is left') input.replacePlainText(shown);
+              await binding.bind(at('chat', 'other'));
+              expect(input.text, isEmpty);
+              await binding.bind(newChat());
+          }
+          expect(input.text, shown);
+          await restart();
+          expect(input.text, shown);
+          if (shown != 'My draft') await empty();
+          expect(input.text, 'My draft');
+          await empty();
+          expect(await drafts.read('new:', ''), isNull);
+        });
+      }
+    }
+
+    test('is sent from a box that is closed meanwhile', () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared');
+      final sent = input.snapshotDraft();
+      await binding.dispose();
+      await binding.markSent(newChat(), sent);
+      expect(await drafts.read('new:', ''), snapshot('My draft'));
+    });
+
+    test('is dictated on, here and from another chat, over the draft', () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared');
+      Future<bool> say(String before, String after) => binding.applyDictation(
+        newChat(),
+        snapshot(before),
+        snapshot(after),
+      );
+      expect(await say('Shared', 'Shared one'), isTrue);
+      await binding.bind(at('chat', 'other'));
+      expect(await say('Shared one', 'Shared one two'), isTrue);
+      await restart();
+      expect(input.text, 'Shared one two');
+      await empty();
+      expect(input.text, 'My draft');
+    });
+
+    test('is back alone when a send that emptied the box is refused', () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared');
+      await pumpEventQueue();
+      binding.emptyForNow();
+      await pumpEventQueue();
+      expect(input.text, isEmpty);
+      await binding.flush();
+      expect(await drafts.read('new:', ''), snapshot('My draft'));
+
+      input.replacePlainText('Shared');
+      await pumpEventQueue();
+      await restart();
+      expect(input.text, 'Shared');
+      binding.emptyForNow();
+      await pumpEventQueue();
+      await binding.bind(at('chat', 'made'));
+      await binding.bind(newChat());
+      expect(input.text, 'My draft');
+    });
+
+    test('is not lost with a covered draft that cannot be read', () async {
+      for (final covered in [
+        3,
+        'My draft',
+        {'v': 9},
+        {'v': 1, 'text': 7},
+      ]) {
+        await drafts.save(
+          'new:',
+          '',
+          jsonEncode({
+            ...jsonDecode(snapshot('Shared')) as Map,
+            'covered': covered,
+          }),
+        );
+        await restart();
+        expect(input.text, 'Shared');
+        await empty();
+        expect(input.text, isEmpty);
+        await binding.flush();
+        expect(await drafts.read('new:', ''), isNull);
+
+        // Nor is it taken for the draft once the text was sent.
+        final shown = snapshot('Shared');
+        await drafts.save(
+          'new:',
+          '',
+          jsonEncode({...jsonDecode(shown) as Map, 'covered': covered}),
+        );
+        await drafts.clearIfUnchanged('new:', '', shown);
+        expect(await drafts.read('new:', ''), isNull);
+      }
+    });
+
+    for (final deleted in [true, false]) {
+      test('is sent though its draft cannot be put back, the chat being '
+          '${deleted ? 'deleted' : 'out of reach'}', () async {
+        final open = at('chat', 'made');
+        await binding.bind(open);
+        input.replacePlainText('My draft');
+        await binding.applyPrefill(open, 'Shared');
+        await binding.flush();
+        if (deleted) {
+          await server.customStatement(
+            "UPDATE chats SET deleted = 1 WHERE id = 'made'",
+          );
+        } else {
+          await server.customStatement(
+            'CREATE TRIGGER stuck BEFORE UPDATE ON composer_drafts '
+            "BEGIN SELECT RAISE(ABORT, 'stuck'); END",
+          );
+        }
+        await binding.markSent(open, input.snapshotDraft());
+        final left = await drafts.read('chat', 'made');
+        expect(left, deleted ? isNull : contains('My draft'));
+      });
+    }
+
+    test('gives way to a newer one, though the older one waited longer', () async {
+      final slow = _SlowStore(local);
+      ComposerDraftContext on(ComposerDraftStore store) => (
+        owner: newChat().owner,
+        scope: 'new:',
+        chatId: '',
+        store: store,
+        temporary: false,
+      );
+      final first = binding.bind(on(slow));
+      final older = binding.applyPrefill(newChat(), 'Older');
+      await pumpEventQueue();
+      final second = binding.bind(on(drafts));
+      await second;
+      expect(await binding.applyPrefill(newChat(), 'Newer'), isTrue);
+      slow.gate.complete();
+      await first;
+      expect(await older, isFalse);
+      expect(input.text, 'Newer');
+    });
+
+    test('moves to another backend without the draft, which stays in the chat '
+        'it was in', () async {
+      final other = ComposerDraftStore(local);
+      final moved = (
+        owner: (backend: 'hermes', account: 'h', principal: 'p', session: null),
+        scope: 'new:hermes:h:',
+        chatId: '',
+        store: other,
+        temporary: false,
+      );
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared', follows: (_) => true);
+      await binding.bind(moved);
+      await binding.flush();
+      await drafts.flush();
+      expect(input.text, 'Shared');
+      expect(await other.read('new:hermes:h:', ''), snapshot('Shared'));
+      expect(await drafts.read('new:', ''), snapshot('My draft'));
+    });
+
+    for (final away in [false, true]) {
+      test('is posted${away ? ' while another chat shows' : ''}, and the draft '
+          'is back', () async {
+        await drafts.save('new:', '', snapshot('My draft'));
+        await binding.bind(newChat());
+        await binding.applyPrefill(newChat(), 'Shared');
+        if (away) await binding.bind(at('chat', 'other'));
+        await binding.takeOutSent(
+          newChat(),
+          (draft) => draft == snapshot('Shared') ? '' : draft,
+        );
+        if (away) await binding.bind(newChat());
+        expect(input.text, 'My draft');
+        expect(await drafts.read('new:', ''), snapshot('My draft'));
+      });
+    }
+
+    test('goes along when the chat turns temporary, and the draft nobody sees '
+        'stays', () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared');
+      await binding.bind((
+        owner: newChat().owner,
+        scope: 'new:',
+        chatId: '',
+        store: null,
+        temporary: true,
+      ));
+      await drafts.flush();
+      expect(input.text, 'Shared');
+      expect(await drafts.read('new:', ''), snapshot('My draft'));
+    });
   });
 }

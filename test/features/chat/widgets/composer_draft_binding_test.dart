@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:conduit/features/chat/controllers/composer_draft_binding.dart';
 import 'package:conduit/features/chat/providers/composer_draft_provider.dart';
@@ -647,188 +646,22 @@ void main() {
     },
   );
 
-  group('a text the app puts in', () {
-    late ComposerDraftStore drafts;
-
-    ComposerDraftContext at(String scope, String id) => (
-      owner: context('a').owner,
-      scope: scope,
-      chatId: id,
-      store: drafts,
-      temporary: false,
-    );
-    ComposerDraftContext newChat() => at('new:', '');
-
-    /// The box as the app has it after a restart: nothing but the rows.
-    Future<void> restart() async {
-      await binding.dispose();
-      controller.dispose();
-      controller = MentionTextEditingController();
-      binding = ComposerDraftBinding(
-        controller,
-        onFailure: (_, _) => fail('No'),
-      );
-      await binding.bind(newChat());
-    }
-
-    Future<void> empty() async {
-      controller.clear();
-      await tick();
-    }
-
-    /// Sends what the box holds from [origin], as the message box does.
-    Future<void> send(ComposerDraftContext origin, String text) async {
-      expect(controller.toWireFormat(), text);
-      final sent = controller.snapshotDraft();
-      expect(sent, snapshot(text));
-      await binding.bind(at('chat', 'made'), preserveInput: true);
-      await binding.markSent(origin, sent);
-      await empty();
-    }
-
-    setUp(() async {
-      drafts = ComposerDraftStore(database);
-      for (final id in ['made', 'other']) {
-        await database
-            .into(database.chats)
-            .insert(
-              ChatsCompanion.insert(
-                id: id,
-                title: 'Example',
-                createdAt: 1,
-                updatedAt: 1,
-              ),
-            );
-      }
-    });
-
-    for (final draft in ['saved', 'just typed', 'saved and still loading']) {
-      for (final (then, shown) in [
-        ('stays', 'Shared'),
-        ('is sent at once', 'My draft'),
-        ('is emptied', 'My draft'),
-        ('is left', 'Shared'),
-        ('is edited and left', 'Shared, and more'),
-      ]) {
-        test('over a draft $draft, when it $then', () async {
-          if (draft != 'just typed') {
-            await drafts.save('new:', '', snapshot('My draft'));
-          }
-          final bound = binding.bind(newChat());
-          if (draft != 'saved and still loading') await bound;
-          if (draft == 'just typed') controller.text = 'My draft';
-          await binding.applyPrefill(newChat(), 'Shared');
-          expect(controller.text, 'Shared');
-          switch (then) {
-            case 'is sent at once':
-              await send(newChat(), 'Shared');
-              expect(controller.text, isEmpty, reason: 'the created chat');
-              await binding.bind(newChat());
-            case 'is emptied':
-              await empty();
-            case 'is left' || 'is edited and left':
-              if (then != 'is left') controller.text = shown;
-              await binding.bind(at('chat', 'other'));
-              expect(controller.text, isEmpty);
-              await binding.bind(newChat());
-          }
-          expect(controller.text, shown);
-          await restart();
-          expect(controller.text, shown);
-          if (shown != 'My draft') await empty();
-          expect(controller.text, 'My draft');
-          await empty();
-          expect(await drafts.read('new:', ''), isNull);
-        });
-      }
-    }
-
-    test('is sent alone from an open chat, whose draft is back in the box, '
-        'mentions too', () async {
-      final open = at('chat', 'made');
-      await binding.bind(open);
-      controller.text = 'Ask @Oak';
-      controller.addMention(4, 8, id: 'oak', label: 'Oak');
-      await tick();
-      await binding.applyPrefill(open, 'Shared');
-      await send(open, 'Shared');
-      expect(controller.toWireFormat(), 'Ask <@M:oak|Oak>');
-      await binding.flush();
-      expect(await drafts.read('chat', 'made'), controller.snapshotDraft());
-    });
-
-    test('is sent from a box that is closed meanwhile', () async {
-      await drafts.save('new:', '', snapshot('My draft'));
-      await binding.bind(newChat());
-      await binding.applyPrefill(newChat(), 'Shared');
-      final sent = controller.snapshotDraft();
-      await binding.dispose();
-      await binding.markSent(newChat(), sent);
-      expect(await drafts.read('new:', ''), snapshot('My draft'));
-    });
-
-    test('is dictated on, here and from another chat, over the draft', () async {
-      await drafts.save('new:', '', snapshot('My draft'));
-      await binding.bind(newChat());
-      await binding.applyPrefill(newChat(), 'Shared');
-      Future<bool> say(String before, String after) => binding.applyDictation(
-        newChat(),
-        snapshot(before),
-        snapshot(after),
-      );
-      expect(await say('Shared', 'Shared one'), isTrue);
-      await binding.bind(at('chat', 'other'));
-      expect(await say('Shared one', 'Shared one two'), isTrue);
-      await restart();
-      expect(controller.text, 'Shared one two');
-      await empty();
-      expect(controller.text, 'My draft');
-    });
-
-    test('is back alone when a send that emptied the box is refused', () async {
-      await drafts.save('new:', '', snapshot('My draft'));
-      await binding.bind(newChat());
-      await binding.applyPrefill(newChat(), 'Shared');
-      await tick();
-      binding.emptyForNow();
-      await tick();
-      expect(controller.text, isEmpty);
-      await binding.flush();
-      expect(await drafts.read('new:', ''), snapshot('My draft'));
-
-      controller.replacePlainText('Shared');
-      await tick();
-      await restart();
-      expect(controller.text, 'Shared');
-      binding.emptyForNow();
-      await tick();
-      await binding.bind(at('chat', 'made'));
-      await binding.bind(newChat());
-      expect(controller.text, 'My draft');
-    });
-
-    test('is not lost with a covered draft that cannot be read', () async {
-      for (final covered in [
-        3,
-        'My draft',
-        {'v': 9},
-      ]) {
-        await drafts.save(
-          'new:',
-          '',
-          jsonEncode({
-            ...jsonDecode(snapshot('Shared')) as Map,
-            'covered': covered,
-          }),
-        );
-        await restart();
-        expect(controller.text, 'Shared');
-        await empty();
-        expect(controller.text, isEmpty);
-        await binding.flush();
-        expect(await drafts.read('new:', ''), isNull);
-      }
-    });
+  test('a text the app puts in is posted alone from an open chat, whose draft '
+      'is back in the box, mentions too', () async {
+    final chat = context('birch');
+    await binding.bind(chat);
+    controller.text = 'Ask @Oak';
+    controller.addMention(4, 8, id: 'oak', label: 'Oak');
+    await tick();
+    await binding.applyPrefill(chat, 'Shared');
+    final sent = controller.snapshotDraft();
+    expect(sent, snapshot('Shared'));
+    await binding.markSent(chat, sent);
+    controller.clear();
+    await tick();
+    expect(controller.toWireFormat(), 'Ask <@M:oak|Oak>');
+    await binding.flush();
+    expect(store.values['birch'], controller.snapshotDraft());
   });
 
   group('a prefill when one new chat replaces another', () {

@@ -375,6 +375,51 @@ void main() {
     }
   });
 
+  testWidgets('the native page empties the box for a send, and the draft under '
+      'a shared text does not come up before the answer', (tester) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    final store = ComposerDraftStore(db);
+    final ComposerDraftContext owner = (
+      owner: (
+        backend: 'example',
+        account: 'paper',
+        principal: 'reader',
+        session: null,
+      ),
+      scope: 'new:',
+      chatId: '',
+      store: store,
+      temporary: false,
+    );
+    final link = NativeChatPageLink(
+      page: NativeChatPage(api: _PageApi()),
+      onCoveredChanged: () {},
+      handOffs: (_) => _noHandOffs,
+    );
+    addTearDown(link.dispose);
+    try {
+      await pump(tester, draftOwner: owner, nativePage: link);
+      await tester.enterText(find.byType(TextField), 'My draft');
+      await tester.pumpAndSettle();
+      container.read(prefilledInputTextProvider.notifier).set('Shared');
+      await tester.pumpAndSettle();
+      expect(composerText(tester), 'Shared');
+
+      expect(link.composer!.applyDraft(null, ''), isTrue);
+      await tester.pumpAndSettle();
+      expect(composerText(tester), isEmpty);
+      final kept = await pumpDatabaseOperation(
+        tester,
+        () => store.read('new:', ''),
+      );
+      expect(kept, contains('My draft'));
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
+      await pumpDatabaseOperation(tester, db.close);
+    }
+  });
+
   testWidgets(
     'a Cancel while a dictated draft is still saving puts the draft back as '
     'it was and keeps nothing said',

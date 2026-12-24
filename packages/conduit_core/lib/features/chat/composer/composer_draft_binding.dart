@@ -51,6 +51,8 @@ class ComposerDraftBinding {
   /// and its host know the text alone.
   String? _covered;
   bool _staysEmpty = false;
+  int _prefillsAsked = 0;
+  int _prefillShown = 0;
   Future<void>? _binding;
 
   /// Runs while a failure just reported is not said again: longer than its
@@ -416,6 +418,7 @@ class ComposerDraftBinding {
     bool Function(ComposerDraftContext current)? matchesTarget,
     bool Function(ComposerDraftContext next)? follows,
   }) async {
+    final asked = ++_prefillsAsked;
     // Let pending provider binds finish saving any outgoing input first.
     await Future<void>.value();
     while (!_disposed &&
@@ -430,7 +433,9 @@ class ComposerDraftBinding {
         matchesTarget?.call(current) ??
         (current.temporary == target.temporary &&
             composerDraftKey(current) == composerDraftKey(target));
-    if (!matches) return false;
+    // A bind overtaken by another can end last, and this with it.
+    if (!matches || asked < _prefillShown) return false;
+    _prefillShown = asked;
     final before = _controller.snapshotDraft();
     _restoring = true;
     try {
@@ -508,7 +513,13 @@ class ComposerDraftBinding {
     if (current != null && composerDraftKey(current) == key) {
       final shown = _controller.snapshotDraft();
       final left = without(shown);
-      if (left == shown || !_restore(left)) return;
+      if (left == shown) return;
+      final covered = _covered;
+      if (!(left.isEmpty && covered != null
+          ? _open(covered)
+          : _restore(left))) {
+        return;
+      }
       _revision++;
       _edited = true;
       _prefill = null;
@@ -517,7 +528,8 @@ class ComposerDraftBinding {
     }
     final kept = _memory[key];
     if (kept == null) return;
-    final left = _memory[key] = without(kept);
+    final (:shown, :covered) = uncoverDraft(kept);
+    final left = _memory[key] = coverDraft(without(shown), covered);
     if (!origin.temporary) await _write(origin, left);
   }
 
@@ -534,12 +546,15 @@ class ComposerDraftBinding {
     final kept = _memory[key];
     final draft = kept == null ? null : uncoverDraft(kept);
     if (!_disposed && draft?.shown != sentSnapshot) return;
-    if (origin.store != null) {
-      await origin.store!.clearIfUnchanged(
+    try {
+      await origin.store?.clearIfUnchanged(
         origin.scope,
         origin.chatId,
         sentSnapshot,
       );
+    } catch (error) {
+      // The message is sent, whatever becomes of its draft.
+      _logFailure('sent-draft-clear-failed', error);
     }
     if (kept != null && _memory[key] == kept) {
       _memory[key] = draft?.covered ?? '';
