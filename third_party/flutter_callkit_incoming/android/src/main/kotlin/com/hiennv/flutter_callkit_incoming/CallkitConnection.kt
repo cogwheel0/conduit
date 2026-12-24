@@ -108,12 +108,24 @@ class CallkitConnection(
         super.onDisconnect()
         Log.d(TAG, "onDisconnect id=$callId")
         finishWithCause(DisconnectCause.LOCAL)
+        broadcastEnded()
     }
 
     override fun onAbort() {
         super.onAbort()
         Log.d(TAG, "onAbort id=$callId")
         finishWithCause(DisconnectCause.UNKNOWN)
+        broadcastEnded()
+    }
+
+    /**
+     * Telecom ended the call, not the app: takes the notification down and
+     * tells Dart, as the notification's hang-up button does.
+     */
+    private fun broadcastEnded() {
+        appContext.sendBroadcast(
+            CallkitIncomingBroadcastReceiver.getIntentEnded(appContext, bundle),
+        )
     }
 
     // Telecom holds this self-managed connection when another call takes over

@@ -5,6 +5,7 @@ import android.os.Looper
 import android.telecom.Connection
 import android.telecom.TelecomManager
 import com.hiennv.flutter_callkit_incoming.CallkitConnection
+import com.hiennv.flutter_callkit_incoming.CallkitConstants
 import com.hiennv.flutter_callkit_incoming.CallkitIncomingBroadcastReceiver
 import com.hiennv.flutter_callkit_incoming.FlutterCallkitIncomingPlugin
 import io.flutter.plugin.common.BinaryMessenger
@@ -64,6 +65,17 @@ class TelecomCallBridgeFlowTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    /** The plugin's one instance keeps the application of the test before. */
+    private fun attachPlugin(): FlutterCallkitIncomingPlugin {
+        FlutterCallkitIncomingPlugin.getInstance()?.let { kept ->
+            for (field in listOf("context", "callkitNotificationManager", "callkitSoundPlayerManager")) {
+                kept.javaClass.getDeclaredField(field).apply { isAccessible = true }.set(kept, null)
+            }
+        }
+        FlutterCallkitIncomingPlugin.initSharedInstance(app, Messenger)
+        return FlutterCallkitIncomingPlugin.getInstance()!!
+    }
+
     private fun startCall(plugin: FlutterCallkitIncomingPlugin, id: String) {
         val params = hashMapOf<String, Any?>(
             "id" to id,
@@ -89,8 +101,7 @@ class TelecomCallBridgeFlowTest {
         shadowOf(app).grantPermissions(Manifest.permission.MANAGE_OWN_CALLS, Manifest.permission.CALL_PHONE)
         val telecom = shadowOf(app.getSystemService(TelecomManager::class.java))
         telecom.setCallRequestMode(ShadowTelecomManager.CallRequestMode.MANUAL)
-        FlutterCallkitIncomingPlugin.initSharedInstance(app, Messenger)
-        val plugin = FlutterCallkitIncomingPlugin.getInstance()!!
+        val plugin = attachPlugin()
         val bridge = TelecomCallBridge(app)
 
         // The plugin drops a connected signal that beats Telecom's connection,
@@ -113,6 +124,37 @@ class TelecomCallBridgeFlowTest {
         assertEquals(true, waited.value)
         markConnected(plugin, "waited")
         assertEquals(Connection.STATE_ACTIVE, state("waited"))
+    }
+
+    /**
+     * Answering a phone call while ours still dials ends ours, as does a
+     * headset's or a car's hang-up button.
+     */
+    @Test
+    fun tellsTheAppOnceThatACallHasEnded() {
+        shadowOf(app).grantPermissions(Manifest.permission.MANAGE_OWN_CALLS, Manifest.permission.CALL_PHONE)
+        val telecom = shadowOf(app.getSystemService(TelecomManager::class.java))
+        telecom.setCallRequestMode(ShadowTelecomManager.CallRequestMode.MANUAL)
+        val plugin = attachPlugin()
+        fun ended(id: String) = shadowOf(app).broadcastIntents.count {
+            it.action == "${app.packageName}.${CallkitConstants.ACTION_CALL_ENDED}" &&
+                it.getBundleExtra(CallkitConstants.EXTRA_CALLKIT_INCOMING_DATA)
+                    ?.getString(CallkitConstants.EXTRA_CALLKIT_ID) == id
+        }
+
+        startCall(plugin, "by-system")
+        telecom.allowOutgoingCall(telecom.allOutgoingCalls.last())
+        CallkitConnection.find("by-system")!!.onDisconnect()
+        deliverBroadcasts()
+        assertNull(state("by-system"))
+        assertEquals(1, ended("by-system"))
+
+        startCall(plugin, "by-app")
+        telecom.allowOutgoingCall(telecom.allOutgoingCalls.last())
+        plugin.onMethodCall(MethodCall("endCall", hashMapOf("id" to "by-app")), Answer())
+        deliverBroadcasts()
+        assertNull(state("by-app"))
+        assertEquals(1, ended("by-app"))
     }
 
     @Test
