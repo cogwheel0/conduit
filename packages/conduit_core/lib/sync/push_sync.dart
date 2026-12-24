@@ -31,6 +31,7 @@ import 'package:conduit_core/sync/clock.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/refused_answers.dart';
+import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 const int _sqliteVariableBatchSize = 900;
@@ -85,7 +86,12 @@ class PushSync {
   /// is acquired before releasing it so a pull cannot fast-forward the server
   /// row between POST and remap. The §7.3 transaction commits before the
   /// drainer marks the op done.
-  Future<String?> pushCreateChat(String localId, {String? contentHash}) async {
+  /// One that op [seq] tried before is looked for there first.
+  Future<String?> pushCreateChat(
+    String localId, {
+    String? contentHash,
+    int? seq,
+  }) async {
     // Re-run idempotency (§7.3): the remap repoints this op's chat_id from
     // local:<uuid> to the server id INSIDE the §7.3 transaction, which commits
     // BEFORE the drainer markDone()s the op. A crash (or a pull-side crash-heal)
@@ -145,9 +151,10 @@ class PushSync {
           'createChat deferred until folder remap completes: $localId',
         );
       }
+      final found = await findSentChatElseNote(client, _db, seq, rows, _clock);
       Map<String, dynamic> resp;
       try {
-        resp = await client.createChat(
+        resp = found?.raw ?? await client.createChat(
           blob,
           folderId: folderGone ? null : chat.folderId,
         );
@@ -165,7 +172,10 @@ class PushSync {
         serverId: serverId,
         serverCreatedAt: _epoch(resp['created_at']) ?? chat.createdAt,
         serverUpdatedAt: _epoch(resp['updated_at']) ?? chat.updatedAt,
-        capturedMessageIds: [for (final m in messages) m.id],
+        capturedMessageIds: [
+          for (final m in messages)
+            if (found?.messageIds.contains(m.id) ?? true) m.id,
+        ],
       );
 
       // Keep the local-id lock while acquiring the server-id lock for remap.

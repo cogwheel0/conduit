@@ -23,6 +23,7 @@ import 'package:conduit_core/sync/chat_merger.dart' show answerAt;
 
 import 'package:conduit_core/models/unlisted_chat.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/sent_chat_lookup.dart';
 import 'package:conduit_core/sync/pin_archive_sync.dart';
 import 'package:conduit_core/sync/read_state_sync.dart';
 import 'package:meta/meta.dart';
@@ -1156,7 +1157,13 @@ class PullSync {
         shareId: shareId,
       );
       _db.chatsDao.clearPendingServerTasks(id);
-      return (mustPush: false, staleRead: false, deletedHere: false);
+      final here = {
+        for (final message in await _db.messagesDao.getForChat(id)) message.id,
+      };
+      if (rows.messages.every((message) => here.contains(message.id))) {
+        return (mustPush: false, staleRead: false, deletedHere: false);
+      }
+      // It went on elsewhere meanwhile: what is new there is merged below.
     }
 
     // §7.4 three-way merge runs inside ONE drift transaction in the DAO
@@ -1257,14 +1264,18 @@ class PullSync {
         await _db.outboxDao.hasPendingCreateContentHashes();
     if (!hasPendingCreate) return false;
 
-    // Hash the server-arrived rows under the SERVER id; the volatile
-    // id/timestamp and what the server adds are left out, so this equals the
-    // digest recorded on the local op (the server preserves the client's
-    // history/message ids on create — only the top-level chat id is reminted).
-    final local = await unsentChatWith(_db, rows.messages.first.id);
-    final hash = local == null
-        ? createChatContentHash(rows)
-        : createChatContentHashAsSent(rows, local: local);
+    final local = await unsentChatWith(
+      _db,
+      rows.messages.take(100).map((message) => message.id),
+    );
+    final create = local == null
+        ? null
+        : await _db.outboxDao.liveCreateForChat(local.chat.id);
+    // With no chat here, the copy as it is may still name an orphaned op.
+    final hash =
+        create != null && isSentChat(rows, create: create, local: local!)
+        ? create.contentHash!
+        : createChatContentHash(rows);
     final op = await _db.outboxDao.claimPendingCreateForHash(hash);
     if (op == null) return false;
     final localId = op.chatId;

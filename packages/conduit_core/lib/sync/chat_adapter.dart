@@ -1,5 +1,6 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
+import 'package:conduit_core/database/daos/outbox_sent_creates.dart';
 
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
@@ -77,10 +78,16 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
     final kind = OutboxKind.fromName(op.kind);
     switch (kind) {
       case OutboxKind.createChat:
-        await _push.pushCreateChat(
+        final chatId = await _push.pushCreateChat(
           _requiredChatId(op, OutboxKind.createChat),
           contentHash: op.contentHash,
+          seq: op.seq,
         );
+        // Found from an earlier try, it may have gone on there since. A read
+        // that fails is the next pull's.
+        if (chatId != null && creationWasTried(op)) {
+          await _pull.pullChat(chatId).then((_) {}, onError: (Object _) {});
+        }
         break;
       case OutboxKind.updateChat:
         await _push.pushUpdateChat(

@@ -13,6 +13,7 @@ import '../mappers/conversation_assembler.dart';
 import '../mappers/note_mapper.dart';
 import '../tables/outbox.dart';
 import 'outbox_completion_answers.dart' show kindsLetPast;
+import 'outbox_sent_creates.dart' show creationWasTried;
 
 export '../../sync/chat_update_edits.dart';
 
@@ -1110,16 +1111,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // the server-created chat against the CURRENT rows pushCreateChat will
         // POST.
         //
-        // Not a create that was tried, or whose chat has its server id: it may
-        // have reached the server, so its fingerprint must stay the snapshot
-        // it sent, and the edit needs an update of its own.
+        // Not a create that may have reached the server, or whose chat has its
+        // server id: the edit needs an update of its own.
         final create = chatId.startsWith('local:')
             ? newestOfKind(OutboxKind.createChat)
             : null;
         // A create carries the original blob title and cannot settle
         // a queued rename, move or toggle.
         if (create != null &&
-            create.attempts == 0 &&
+            !creationWasTried(create) &&
             !payload.containsKey('titleEdit') &&
             !payload.containsKey('folderEdit') &&
             !payload.containsKey('pinEdit') &&
