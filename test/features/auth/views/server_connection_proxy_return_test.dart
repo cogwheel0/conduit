@@ -122,9 +122,8 @@ void main() {
           tester
               .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
               .config!
-              .serverConfig
-              .id,
-          isNot(server.id),
+              .freshSession,
+          isTrue,
         );
 
         if (refreshed) {

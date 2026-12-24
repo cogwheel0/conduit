@@ -516,8 +516,8 @@ void main() {
     );
   });
 
-  testWidgets('the proxy page an edited address opens is for the account in '
-      'use', (tester) async {
+  testWidgets('the proxy page an edited address opens keeps the session of '
+      'whoever is signed in there', (tester) async {
     debugIsWebViewSupportedOverride = true;
     addTearDown(() => debugIsWebViewSupportedOverride = null);
     final previousOverrides = HttpOverrides.current;
@@ -529,10 +529,6 @@ void main() {
       ]);
       return (await storage.getOpenWebUiRegistryStrict()).servers.single;
     }))!;
-    await tester.runAsync(() async {
-      await storage.setActiveServerId('a');
-      await container.read(openWebUiAccountsProvider.future);
-    });
     ProxyAuthConfig? opened;
     final router = GoRouter(
       routes: [
@@ -579,7 +575,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    check(opened).isNotNull().has((it) => it.serverConfig.id, 'for').equals('a');
+    check(opened).isNotNull().has((it) => it.freshSession, 'fresh').isFalse();
     await tester.pumpWidget(const SizedBox());
   });
 

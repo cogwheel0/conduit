@@ -122,14 +122,14 @@ void main() {
     await tester.tap(find.text('Sign In to Proxy Again'));
     await tester.pumpAndSettle();
     expect(find.text('Proxy page'), findsOneWidget);
-    // The page keeps the session if this account signed in there last.
+    // The same account goes on: the page keeps its session, unless a sign-out
+    // left it to be cleared.
     expect(
       tester
           .widget<ProxyPageStandIn>(find.byType(ProxyPageStandIn))
           .config!
-          .serverConfig
-          .id,
-      server.id,
+          .freshSession,
+      isFalse,
     );
     router.refresh();
     await tester.pumpAndSettle();
@@ -240,17 +240,9 @@ void main() {
 
       debugIsWebViewSupportedOverride = true;
       addTearDown(() => debugIsWebViewSupportedOverride = null);
-      final mark = Directory.systemTemp.createTempSync('proxy-again');
-      SignInStoreMark.debugDirectory = mark;
-      addTearDown(() async {
-        await resetWebViewCookieHelperForTesting();
-        SignInStoreMark.debugDirectory = null;
-        mark.deleteSync(recursive: true);
-      });
       await settle();
       await tester.tap(find.text('Sign In to Proxy Again'));
       await settle();
-      WebViewCookieHelper.claimSignInStore();
       // The window signed in to Open WebUI too: that session is adopted
       // once its cookies are saved.
       tester
@@ -291,12 +283,6 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(await saved(), 'proxy_session=$cookie');
-      // Only a renewal that worked says whose session the web views hold.
-      final note = File('${mark.path}/sign_in_store_in_use');
-      expect(
-        note.existsSync() ? note.readAsStringSync() : null,
-        cookie == 'signed' ? 'account:${server.id}' : null,
-      );
       // The app goes on with what the account has.
       final active = app.listen(activeServerProvider, (_, _) {});
       await settle();

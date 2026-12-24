@@ -12,6 +12,8 @@ import '../../../platform/tailscale_webview_proxy.dart';
 import '../../../platform/webview_cookie_helper.dart';
 
 import 'package:conduit_core/auth/webview_origin.dart';
+import 'package:conduit_core/providers/app_providers.dart'
+    show optimizedStorageServiceProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
@@ -628,6 +630,21 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     _historyUpdateQueue.reset();
   }
 
+  /// Whether one Open WebUI account is saved, so that nobody else's session
+  /// at the proxy can be the one the web views hold: a sign-out has them
+  /// cleared. With several, or when that can't be read, whose it is is not
+  /// known.
+  Future<bool> _isOnlyAccount() async {
+    try {
+      final saved = await ref
+          .read(optimizedStorageServiceProvider)
+          .getOpenWebUiRegistryStrict();
+      return saved.accounts.length == 1;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _initializeWebView() async {
     if (!isWebViewSupported) {
       return stop((l10n) => l10n.proxyAuthPlatformNotSupported);
@@ -649,9 +666,7 @@ class _ProxyWindowState extends ConsumerState<_ProxyWindow>
     // What the opener emptied is its own.
     if (cleared &&
         !widget.config.storeIsOpeners &&
-        !await WebViewCookieHelper.takeSessionOf(
-          widget.config.serverConfig.id,
-        )) {
+        (widget.config.freshSession || !await _isOnlyAccount())) {
       cleared =
           await WebViewCookieHelper.clearCookies(wanted: wanted) &&
           await WebViewCookieHelper.clearWebsiteData(wanted: wanted);
