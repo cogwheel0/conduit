@@ -14,6 +14,7 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
 import 'package:conduit_core/models/model.dart';
@@ -522,12 +523,26 @@ void main() {
   });
 
   test('a second message sent while its chat is being created goes to the chat '
-      'the server made', () async {
+      'the server made, and takes its note with it', () async {
     client.holdCreate = Completer<void>();
     final app = start(online: true);
+    ChatSendPlaceholderHandle? shown;
+    // As the composer does whenever the open chat changes.
+    app.container.listen(
+      activeConversationProvider,
+      (_, _) => shown?.ownsActiveChat(app.container),
+    );
     final first = durableSend(app.container, 'Any herons?', null);
     await client.creating.future;
-    final second = durableSend(app.container, 'And egrets?', null);
+    app.container
+        .read(contextAttachmentsProvider.notifier)
+        .addNote(noteId: 'marsh', displayName: 'Marsh walk');
+    final second = durableSend(
+      app.container,
+      'And egrets?',
+      null,
+      onAssistantPlaceholderCreated: (handle) => shown = handle,
+    );
     await pumpEventQueue();
     client.holdCreate!.complete();
     await Future.wait([first, second]);
@@ -538,5 +553,6 @@ void main() {
     check(await asked(chatId)).deepEquals(['Any herons?', 'And egrets?']);
     check(onServer(chatId)).unorderedEquals(['Any herons?', 'And egrets?']);
     check(app.runner.asked.map((ask) => ask.chat)).deepEquals([chatId, chatId]);
+    check(app.container.read(contextAttachmentsProvider)).isEmpty();
   });
 }

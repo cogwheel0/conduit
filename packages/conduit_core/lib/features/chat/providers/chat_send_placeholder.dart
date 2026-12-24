@@ -980,7 +980,9 @@ Future<void> durableSend(
     // this message took: any attached since stay for the next.
     if (contextAttachments == null &&
         (activeAtSendStart != null || presentingDraft) &&
-        sendHandle._owns(ref, activeConversation)) {
+        // By the id the chat has now, where the server made it meanwhile.
+        (sendHandle._owns(ref, activeConversation) ||
+            sendHandle.ownsActiveChat(ref))) {
       ref
           .read(contextAttachmentsProvider.notifier)
           .removeTaken(sentContextAttachments);
