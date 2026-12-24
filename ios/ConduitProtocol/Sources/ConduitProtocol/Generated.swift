@@ -20556,6 +20556,8 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
   /// this time (`direct.reload` tries again). The ones listed, if any,
   /// are the last that were.
   public var openWebUiLoadFailed: Bool
+  /// The connection a save wrote (`direct.save`).
+  public var savedId: String?
 
   public init(
     connections: [DirectConnectionSummary] = [],
@@ -20564,7 +20566,8 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     openWebUiMovedToTether: Bool = false,
     preferred: Bool = false,
     usable: Bool = false,
-    openWebUiLoadFailed: Bool = false
+    openWebUiLoadFailed: Bool = false,
+    savedId: String? = nil
   ) {
     self.connections = connections
     self.localHistory = localHistory
@@ -20573,6 +20576,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     self.preferred = preferred
     self.usable = usable
     self.openWebUiLoadFailed = openWebUiLoadFailed
+    self.savedId = savedId
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -20583,6 +20587,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     case preferred
     case usable
     case openWebUiLoadFailed
+    case savedId
   }
 
   public init(from decoder: Decoder) throws {
@@ -20594,6 +20599,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     self.preferred = try container.decodeIfPresent(Bool.self, forKey: .preferred) ?? false
     self.usable = try container.decodeIfPresent(Bool.self, forKey: .usable) ?? false
     self.openWebUiLoadFailed = try container.decodeIfPresent(Bool.self, forKey: .openWebUiLoadFailed) ?? false
+    self.savedId = try container.decodeIfPresent(String.self, forKey: .savedId)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -20605,6 +20611,7 @@ public struct DirectConnectionList: Codable, Equatable, Sendable {
     try container.encode(self.preferred, forKey: .preferred)
     try container.encode(self.usable, forKey: .usable)
     try container.encode(self.openWebUiLoadFailed, forKey: .openWebUiLoadFailed)
+    try container.encodeIfPresent(self.savedId, forKey: .savedId)
   }
 }
 
@@ -58192,7 +58199,7 @@ let wireEntries: [UInt64] = [
   0x0f4a9ea5d895, // dto DiffLineDto
   0x6a788db65439, // dto DirectAttachmentLimitsDto
   0xe0e259967dce, // dto DirectConnectionEdit
-  0xa376b6dcb3ba, // dto DirectConnectionList
+  0xe1aa0a07c10e, // dto DirectConnectionList
   0x35fbe5da3857, // dto DirectConnectionSummary
   0xe102756a4960, // dto DirectContextLimit
   0xbcb4483052b1, // dto DirectContextModel
