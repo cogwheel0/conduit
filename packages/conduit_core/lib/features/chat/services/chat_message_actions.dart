@@ -496,8 +496,10 @@ Future<bool> resendEditedUserMessage(
         (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
             .setMessages([
               // One changed since is newer than what was cut.
-              for (final (index, message) in page.indexed)
-                _linkedAs(messages[index], message),
+              if (page.isNotEmpty) ...[
+                ...page.take(page.length - 1),
+                _linkedAs(messages[page.length - 1], page.last),
+              ],
               ...messages.sublist(cut.length),
             ]);
       }

@@ -217,8 +217,9 @@ final class _Gate {
       (ref is Ref && !(ref as Ref).mounted);
   DateTime now() => (settings.now ?? DateTime.now)();
   Future<void> pause(Duration duration) =>
-      _orGivenUp((settings.pause ?? Future<void>.delayed)(duration));
+      (settings.pause ?? Future<void>.delayed)(duration);
 
+  /// Not for [pause]: every race leaves a listener on [givenUp].
   Future<void> _orGivenUp(Future<void> wait) =>
       givenUp == null ? wait : Future.any(<Future<void>>[wait, givenUp!]);
 
