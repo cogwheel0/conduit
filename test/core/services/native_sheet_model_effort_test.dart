@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/conduit_core.dart' show InMemoryKeyValueStore;
 import 'package:conduit/core/services/native_sheet_bridge.dart';
+import 'package:conduit/core/services/native_sheet_effort_row.dart';
 import 'package:conduit/core/services/native_sheet_hydration_service.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -15,9 +16,10 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/reasoning_effort_provider.dart'
-    show serverModelReasoningEffortProvider;
+    show serverModelReasoningEffortProvider, setReasoningEffortForModel;
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/model_controls.dart';
 import 'package:conduit_core/models/openwebui_chat_settings.dart';
@@ -84,6 +86,16 @@ class _UnsavableApi extends ApiService {
     required String? value,
   }) => Future.error(StateError('offline'));
 }
+
+/// The sign-in session, which [replace] ends.
+class _Session extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void replace() => state = Object();
+}
+
+final _session = NotifierProvider<_Session, Object>(_Session.new);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -367,5 +379,181 @@ void main() {
     dismissed.complete(<Object?>[null]);
     await tester.pump();
     await opened;
+  });
+
+  group('in a chat with an effort of its own', () {
+    const model = Model(id: 'gpt-5', name: 'GPT-5');
+
+    Conversation conversation(String id, String effort) {
+      final now = DateTime.utc(2026, 12, 24);
+      return Conversation(
+        id: id,
+        title: 'Kiln notes',
+        createdAt: now,
+        updatedAt: now,
+        chatParams: {'reasoning_effort': effort},
+      );
+    }
+
+    /// The model's own pick is High; the chat sends [effort], and can't change
+    /// it once [access] says so.
+    Future<ProviderContainer> chat({
+      String effort = 'low',
+      Future<OpenWebUiChatSettingsAccess> Function()? access,
+    }) async {
+      final api = _UnsavableApi();
+      addTearDown(api.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWithValue(api),
+          authTokenProvider3.overrideWithValue(null),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_session),
+          ),
+          personalizationSettingsProvider.overrideWith(_NoPersonalization.new),
+          appLocaleProvider.overrideWithValue(null),
+          appSettingsProvider.overrideWithValue(const AppSettings()),
+          openWebUiAccountAvailableProvider.overrideWithValue(true),
+          appDatabaseProvider.overrideWith((ref) => throw StateError('unused')),
+          openWebUiChatSettingsAccessProvider.overrideWith(
+            (ref) async =>
+                await access?.call() ?? OpenWebUiChatSettingsAccess.denied,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await setReasoningEffortForModel(container.read, model, 'high');
+      container
+          .read(activeConversationProvider.notifier)
+          .set(conversation('chat-kiln', effort));
+      return container;
+    }
+
+    /// The row of a sheet opened now; [onShow] runs before each answer.
+    NativeSheetEffortRow openRow(
+      ProviderContainer container,
+      List<String> shown, {
+      void Function(NativeSheetEffortRow row)? onShow,
+    }) {
+      late final NativeSheetEffortRow row;
+      return row = container.read(
+        Provider(
+          (ref) => NativeSheetEffortRow(ref, model, 'sheet', ({
+            required presentationId,
+            required value,
+            required options,
+            required allowsCustom,
+            onReasoningEffortChanged,
+          }) async {
+            check(onReasoningEffortChanged).isNotNull();
+            check(options).contains('high');
+            shown.add(value);
+            onShow?.call(row);
+          }),
+        ),
+      );
+    }
+
+    Future<void> refused(Future<void> pick) =>
+        check(pick).throws<OpenWebUiChatSettingsException>();
+
+    test('a refused pick puts back what its own chat sends', () async {
+      for (final (effort, shows) in [
+        ('low', 'low'),
+        // Saved elsewhere: not a value the sheet takes as it is.
+        ('Very High', 'very-high'),
+      ]) {
+        final container = await chat(effort: effort);
+        final shown = <String>[];
+        final row = openRow(container, shown);
+        await refused(row.pick('medium'));
+        check(shown).deepEquals([shows]);
+
+        // Another chat came to the front while the sheet stayed open.
+        container
+            .read(activeConversationProvider.notifier)
+            .set(conversation('chat-glaze', 'minimal'));
+        await refused(row.pick('medium'));
+        check(shown).deepEquals([shows, shows]);
+
+        // Another session: whose effort it is can't be told any more.
+        container.read(_session.notifier).replace();
+        await refused(row.pick('medium'));
+        check(shown).deepEquals([shows, shows]);
+      }
+    });
+
+    test('a refused pick never replaces a newer one', () async {
+      final answer = Completer<OpenWebUiChatSettingsAccess>();
+      var access = answer.future;
+      final container = await chat(access: () => access);
+      // Kept in memory only, so a pick can be saved without a database.
+      container
+          .read(activeConversationProvider.notifier)
+          .set(conversation('local:socket_kiln', 'low'));
+      final shown = <String>[];
+      Future<void>? crossing;
+      final row = openRow(
+        container,
+        shown,
+        // A tap on the sheet, accepted, as the refused picks are put back.
+        onShow: (row) {
+          if (crossing != null) return;
+          access = Future.value(OpenWebUiChatSettingsAccess.all);
+          container.invalidate(openWebUiChatSettingsAccessProvider);
+          crossing = row.pick('max');
+        },
+      );
+      final older = refused(row.pick('medium'));
+      final newer = refused(row.pick('minimal'));
+      answer.complete(OpenWebUiChatSettingsAccess.denied);
+      await older;
+      await newer;
+      await crossing;
+      check(shown).deepEquals(['low', 'max']);
+    });
+
+    testWidgets('the sheet opens with what goes out', (tester) async {
+      final container = await chat();
+      container.listen(serverModelReasoningEffortProvider(model), (_, _) {});
+      await container.read(serverModelReasoningEffortProvider(model).future);
+      late BuildContext context;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (value) {
+                context = value;
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      final shown = <String>[];
+      messenger.setMockDecodedMessageHandler<Object?>(presentChannel, (
+        message,
+      ) async {
+        final request =
+            (message! as List<Object?>).single!
+                as PlatformNativeSheetModelSelectorRequest;
+        shown.add(request.reasoningEffortValue);
+        return <Object?>[null];
+      });
+      final opened = container
+          .read(nativeSheetHydrationServiceProvider)
+          .presentModelSelector(
+            context,
+            title: 'Models',
+            models: [model],
+            selectedModelId: model.id,
+          );
+      await tester.runAsync(() => opened);
+      check(shown).deepEquals(['low']);
+    });
   });
 }
