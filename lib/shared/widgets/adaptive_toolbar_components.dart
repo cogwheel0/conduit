@@ -636,10 +636,8 @@ Widget buildConduitAdaptiveToolbarPillSurface({
 
   if (conduitUsesOpaqueGlassFallback()) {
     if (onPressed == null) {
-      return SizedBox(
-        width: width,
-        child: FloatingAppBarPill(child: sizedChild),
-      );
+      // The border goes around [width], which the child needs whole.
+      return FloatingAppBarPill(child: sizedChild);
     }
 
     return FloatingAppBarButton(
