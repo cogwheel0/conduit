@@ -121,6 +121,26 @@ void main() {
       expect(starts, isEmpty);
       expect(route.uses.last, 'release');
     });
+
+    test('starts no recognizer when it is stopped while the last one still '
+        'stops', () async {
+      final stopped = Completer<void>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'stop') await stopped.future;
+        if (call.method != 'start') return null;
+        starts.add(call.arguments as Map<Object?, Object?>);
+        return {'available': true};
+      });
+      final refused = expectLater(
+        service.startListening(),
+        throwsA(isA<NativeSttException>()),
+      );
+      final stopping = service.stopListening();
+      stopped.complete();
+      await stopping;
+      await refused;
+      expect(starts, isEmpty);
+    });
   });
 
   test('empty transcription reports a retryable failure', () async {

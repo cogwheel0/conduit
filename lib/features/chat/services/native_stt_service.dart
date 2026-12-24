@@ -104,12 +104,16 @@ class NativeSttService implements NativeSpeechPort {
       throw const NativeSttException('Unsupported platform');
     }
 
+    final Future<void> cleared;
     if (_eventsDetachedWithoutStop) {
       _eventsDetachedWithoutStop = false;
-      await _closeEventDelivery();
+      cleared = _closeEventDelivery();
     } else {
-      await stopListening();
+      cleared = stopListening();
     }
+    // From here on a stop is meant for this start.
+    final stops = _stops;
+    await cleared;
     final controller = StreamController<NativeSttEvent>.broadcast();
     _eventController = controller;
     _eventSub = _eventChannel.receiveBroadcastStream().listen(
@@ -128,7 +132,6 @@ class NativeSttService implements NativeSpeechPort {
 
     try {
       // A call's route belongs to its audio session coordinator.
-      final stops = _stops;
       final bluetoothRoute =
           !preserveAudioSession && await _dictationRoute.take();
       if (stops != _stops) {

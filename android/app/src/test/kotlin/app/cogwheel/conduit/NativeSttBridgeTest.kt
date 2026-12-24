@@ -425,6 +425,17 @@ class NativeSttBridgeTest {
 
     @Test
     @Config(sdk = [33])
+    fun dictationOnTheBluetoothRouteThatKeepsNoRecordingFeedsTheRecognizerTheCallMicrophone() {
+        ChunkGate().also { source -> gate = source; ShadowAudioRecord.setSourceProvider { source } }
+        val shadow = shadow(start("en-US", bluetoothRoute = true))
+        assertTrue(shadow.lastRecognizerIntent.hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE))
+        assertEquals(1, callMicrophoneLogs().count { it.startsWith("Call microphone: VOICE_COMMUNICATION,") })
+        ShadowLooper.idleMainLooper()
+        assertFalse(events.any { it["type"] == "audio" })
+    }
+
+    @Test
+    @Config(sdk = [33])
     fun dictationOffTheBluetoothRouteDoesNotRecordAsACallDoes() {
         ChunkGate().also { source -> gate = source; ShadowAudioRecord.setSourceProvider { source } }
         start("en-US", emitAudio = true)

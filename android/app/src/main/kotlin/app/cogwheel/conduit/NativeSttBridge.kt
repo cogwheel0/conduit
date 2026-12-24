@@ -254,11 +254,12 @@ class NativeSttBridge internal constructor(
         bluetoothRoute: Boolean,
         result: MethodChannel.Result
     ) {
-        // A call listens through its own echo-cancelled microphone, which
-        // recognizers only take as an input from Android 13 (ML Kit, which
-        // needs Android 12, always takes it). A call that keeps no recording
-        // lets the recognizer leave that audio unread.
-        val ownMicrophone = emitAudio || voiceCall
+        // A call, and dictation through a headset, listen through the call
+        // microphone, which recognizers only take as an input from Android 13
+        // (ML Kit, which needs Android 12, always takes it). One that keeps no
+        // recording lets the recognizer leave that audio unread.
+        val callMicrophone = voiceCall || bluetoothRoute
+        val ownMicrophone = emitAudio || callMicrophone
         val generation = recognitionGeneration + 1
         recognitionGeneration = generation
         stopInternal(emitDone = false, awaitCompletion = false)
@@ -295,10 +296,10 @@ class NativeSttBridge internal constructor(
                     val onDevice = usesSystemOnDeviceRecognizer(allowOnlineFallback)
                     val ignoresAudio = onDevice in platformRecognizersIgnoringAudio
                     val takesAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                    if (takesAudio && (emitAudio || (voiceCall && !ignoresAudio))) {
+                    if (takesAudio && (emitAudio || (callMicrophone && !ignoresAudio))) {
                         val source = createPcmSource(
                             generation,
-                            voiceCall || bluetoothRoute,
+                            callMicrophone,
                             emitAudio,
                             onUnread = if (emitAudio) null else {
                                 { platformRecognizerLeftAudioUnread(generation, onDevice) }
@@ -312,7 +313,7 @@ class NativeSttBridge internal constructor(
                         }
                         pcmSource = source
                         pcmGeneration = generation
-                    } else if (voiceCall) {
+                    } else if (callMicrophone) {
                         Log.i(
                             TAG,
                             if (takesAudio) {
@@ -373,7 +374,7 @@ class NativeSttBridge internal constructor(
             if (ownMicrophone) {
                 createPcmSource(
                     generation,
-                    voiceCall || bluetoothRoute,
+                    callMicrophone,
                     emitAudio,
                     // ML Kit reads its input in this process, so a gap is
                     // only a pause: audio is dropped until it reads again.

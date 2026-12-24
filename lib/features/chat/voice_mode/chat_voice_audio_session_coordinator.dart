@@ -868,7 +868,19 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       // Release the currently selected communication device before re-routing:
       // setCommunicationDevice replaces the route, but leaving SCO running
       // keeps the headset owning playback after switching to the speaker.
-      await clearAndroidVoiceRoute(manager, phase: phase);
+      await safeAndroidRouteCall(
+        () => manager.clearCommunicationDevice(),
+        operation: 'clear-communication-device',
+        phase: phase,
+      );
+      await safeAndroidRouteCall(
+        () async {
+          await manager.setBluetoothScoOn(false);
+          await manager.stopBluetoothSco();
+        },
+        operation: 'stop-bluetooth-sco',
+        phase: phase,
+      );
       applied = (await _configureAndroidVoiceRoute(phase: phase)).applied;
     }
     await _reapplyIosCallSessionOptions(phase: phase);
@@ -937,7 +949,21 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     // so the system is sending the call to the headset or earpiece on its own.
     // Grabbing SCO is a preference on top of that, and failing to get it (a
     // wired headset, no Bluetooth at all) is not a failed reroute.
-    final selected = await selectAndroidBluetoothRoute(manager, phase: phase);
+    final selected = await selectAndroidCommunicationDevice(
+      manager,
+      AndroidAudioDeviceType.bluetoothSco,
+      phase: phase,
+    );
+    if (!selected) {
+      await safeAndroidRouteCall(
+        () async {
+          await manager.startBluetoothSco();
+          await manager.setBluetoothScoOn(true);
+        },
+        operation: 'start-bluetooth-sco',
+        phase: phase,
+      );
+    }
 
     // Leaving the loudspeaker is no more certain than reaching it: the platform
     // can keep the call there (a phone with no earpiece, another app's route

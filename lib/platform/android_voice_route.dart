@@ -83,53 +83,11 @@ Future<bool> selectAndroidCommunicationDevice(
   return false;
 }
 
-/// Asks for the Bluetooth hands-free link, as a communication device or, where
-/// Android does not take that, as SCO. Reports whether it took the device.
-Future<bool> selectAndroidBluetoothRoute(
-  AndroidAudioManager manager, {
-  required String phase,
-}) async {
-  final selected = await selectAndroidCommunicationDevice(
-    manager,
-    AndroidAudioDeviceType.bluetoothSco,
-    phase: phase,
-  );
-  if (!selected) {
-    await safeAndroidRouteCall(
-      () async {
-        await manager.startBluetoothSco();
-        await manager.setBluetoothScoOn(true);
-      },
-      operation: 'start-bluetooth-sco',
-      phase: phase,
-    );
-  }
-  return selected;
-}
-
-/// Lets go of what [selectAndroidBluetoothRoute] or
-/// [selectAndroidCommunicationDevice] asked for.
-Future<void> clearAndroidVoiceRoute(
-  AndroidAudioManager manager, {
-  required String phase,
-}) async {
-  await safeAndroidRouteCall(
-    () => manager.clearCommunicationDevice(),
-    operation: 'clear-communication-device',
-    phase: phase,
-  );
-  await safeAndroidRouteCall(
-    () async {
-      await manager.setBluetoothScoOn(false);
-      await manager.stopBluetoothSco();
-    },
-    operation: 'stop-bluetooth-sco',
-    phase: phase,
-  );
-}
-
 /// The route of one dictation: the Bluetooth microphone when one is
 /// connected, taken as a call takes it, and nothing otherwise.
+///
+/// Only Android 12 and newer: they name the communication device and say when
+/// its link is up. Older ones have neither, and get no route from here.
 ///
 /// Communication mode is part of it. Outside that mode Android ignores the
 /// request while another app has the audio mode.
@@ -149,6 +107,9 @@ class AndroidDictationRoute {
   final bool _isAndroid;
   Future<bool>? _taking;
   Completer<void>? _givenUp;
+
+  /// The latest route handed back, or on its way back.
+  Future<void>? _released;
   var _linkFailed = false;
 
   /// Whether a headset was there and its link did not come up. The recorder
@@ -158,19 +119,21 @@ class AndroidDictationRoute {
   /// Takes the route and reports whether dictation has it. The recorder must
   /// then record as a call does and leave the mode and Bluetooth alone.
   /// False as well when [release] is called meanwhile.
-  Future<bool> take() => _taking ??= _take(_givenUp = Completer<void>());
+  Future<bool> take() =>
+      _taking ??= _take(_givenUp = Completer<void>(), _released);
 
-  Future<bool> _take(Completer<void> givenUp) async {
+  Future<bool> _take(Completer<void> givenUp, Future<void>? released) async {
     _linkFailed = false;
     if (!_isAndroid) return false;
+    await released;
     final manager = AndroidAudioManager();
-    final inputs = await safeAndroidRouteCall(
-      () => manager.getDevices(AndroidGetAudioDevicesFlags.inputs),
-      operation: 'get-inputs',
+    final devices = await safeAndroidRouteCall(
+      () => manager.getAvailableCommunicationDevices(),
+      operation: 'get-communication-devices',
       phase: _phase,
     );
     final connected =
-        inputs?.any((d) => d.type == AndroidAudioDeviceType.bluetoothSco) ??
+        devices?.any((d) => d.type == AndroidAudioDeviceType.bluetoothSco) ??
         false;
     if (!connected) return false;
     // Any other mode belongs to a call, whose route this must not move.
@@ -188,24 +151,21 @@ class AndroidDictationRoute {
       phase: _phase,
     );
     if (!modeSet) return false;
-    // Listened to from before the link is asked for: it can be up at once.
-    final link = StreamIterator(manager.scoAudioEventStream);
-    final bool selected;
-    final bool up;
-    try {
-      selected = await selectAndroidBluetoothRoute(manager, phase: _phase);
-      up = await Future.any([
-        selected ? _deviceActive(manager, givenUp) : _scoConnected(link),
-        givenUp.future.then((_) => false),
-        Future.delayed(_linkLimit, () => false),
-      ]);
-    } finally {
-      unawaited(link.cancel());
-    }
+    final up =
+        await selectAndroidCommunicationDevice(
+          manager,
+          AndroidAudioDeviceType.bluetoothSco,
+          phase: _phase,
+        ) &&
+        await Future.any([
+          _deviceActive(manager, givenUp),
+          givenUp.future.then((_) => false),
+          Future.delayed(_linkLimit, () => false),
+        ]);
     DebugLogger.info(
       'android-dictation-bluetooth-route',
       scope: 'voice/audio-route',
-      data: {'communicationDevice': selected, 'linkUp': up},
+      data: {'linkUp': up},
     );
     if (up && !givenUp.isCompleted) return true;
     _linkFailed = !givenUp.isCompleted;
@@ -213,7 +173,7 @@ class AndroidDictationRoute {
     return false;
   }
 
-  /// Android 12 and later name a Bluetooth device as the communication device
+  /// Android names a Bluetooth device as the communication device
   /// only while its link is up.
   Future<bool> _deviceActive(
     AndroidAudioManager manager,
@@ -238,30 +198,28 @@ class AndroidDictationRoute {
     }
   }
 
-  /// The older way says so in an event. The first may be about an earlier
-  /// link, so only one that is up counts there.
-  Future<bool> _scoConnected(StreamIterator<AndroidScoAudioEvent> link) async {
-    for (var first = true; await link.moveNext(); first = false) {
-      final state = link.current.currentState;
-      if (state == AndroidScoAudioState.connected) return true;
-      if (state == AndroidScoAudioState.error && !first) return false;
-    }
-    return false;
-  }
-
-  /// Hands the route back. A [take] still under way gives up and does so
-  /// itself.
+  /// Hands the route back, and waits for that also when an earlier release
+  /// began it. A [take] still under way gives up and does so itself.
   Future<void> release() async {
     final taking = _taking;
-    final givenUp = _givenUp;
     _taking = null;
-    if (givenUp != null && !givenUp.isCompleted) givenUp.complete();
-    if (taking == null || !await taking) return;
-    await _handBack(AndroidAudioManager());
+    if (_givenUp case final givenUp? when !givenUp.isCompleted) {
+      givenUp.complete();
+    }
+    if (taking != null) _released = _afterTaking(taking);
+    await _released;
+  }
+
+  Future<void> _afterTaking(Future<bool> taking) async {
+    if (await taking) await _handBack(AndroidAudioManager());
   }
 
   Future<void> _handBack(AndroidAudioManager manager) async {
-    await clearAndroidVoiceRoute(manager, phase: _phase);
+    await safeAndroidRouteCall(
+      () => manager.clearCommunicationDevice(),
+      operation: 'clear-communication-device',
+      phase: _phase,
+    );
     await safeAndroidRouteAction(
       () => manager.setMode(AndroidAudioHardwareMode.normal),
       operation: 'restore-mode',

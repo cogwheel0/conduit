@@ -689,9 +689,13 @@ abstract class VoiceCapture implements VoiceModeInput {
           iosAudioSessionManagedExternally: iosAudioSessionManagedExternally,
           nativeAccumulateResults: nativeAccumulateResults,
         );
-        if (_isListening && host == PhoneVoiceHost.android) onCaptureStarted();
+        if (listenGeneration == _listenGeneration &&
+            host == PhoneVoiceHost.android) {
+          onCaptureStarted();
+        }
       } catch (error) {
-        if (!_isListening) {
+        // A stop is still waiting for this start, which did not fail.
+        if (listenGeneration != _listenGeneration) {
           return _textStreamController?.stream ?? const Stream<String>.empty();
         }
         return _failStart(await nameStartFailure(_nameNativeFailure(error)));
@@ -977,28 +981,6 @@ abstract class VoiceCapture implements VoiceModeInput {
     if (_serverVadRecorderSession?.isHoldingForResponse != true) {
       _usingServerStt = false;
       _holdServerRecorderForResponseWait = false;
-    }
-  }
-
-  Future<void> _stopNativeLocalStt() async {
-    final pendingStart = _startingLocalStt;
-    if (pendingStart != null) {
-      try {
-        await pendingStart;
-      } catch (_) {}
-    }
-
-    _localSttActive = false;
-    _usingNativeLocalStt = false;
-    _nativeCaptureDetachedForResponseWait = false;
-    final subscription = _nativeSttSub;
-    _nativeSttSub = null;
-    if (_recording == null) await subscription?.cancel();
-    try {
-      await _nativeStt.stopListening();
-    } catch (_) {
-    } finally {
-      await subscription?.cancel();
     }
   }
 

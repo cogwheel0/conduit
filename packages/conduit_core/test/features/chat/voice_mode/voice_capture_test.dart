@@ -50,9 +50,15 @@ class _Speech extends Fake implements NativeSpeechPort {
   }) async {
     starts++;
     if (startError case final error?) throw error;
-    await startGate?.future;
+    final gate = startGate;
+    if (gate != null) {
+      _waiting = gate;
+      await gate.future;
+      _waiting = null;
+    }
     return events.stream;
   }
+  Completer<void>? _waiting;
   int stops = 0;
   int starts = 0;
   Completer<void>? startGate;
@@ -61,6 +67,10 @@ class _Speech extends Fake implements NativeSpeechPort {
   @override
   Future<void> stopListening() async {
     stops++;
+    // As the phone's: a start that is still waiting is refused.
+    if (_waiting case final waiting? when !waiting.isCompleted) {
+      waiting.completeError(const NativeSttException('Stopped as it started'));
+    }
     await stopGate?.future;
   }
 
@@ -348,6 +358,31 @@ void main() {
       expect(capture.vibrations, 1);
     });
   }
+
+  test('cancelling while Android waits for a headset ends the start, and it is '
+      'no failure', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    final gate = capture.speech.startGate = Completer<void>();
+    final sink = VoiceInputRecording(add: (_) {}, close: () async {});
+    final starting = capture.beginComposer(sink);
+    await pumpEventQueue();
+    expect(capture.speech.starts, 1);
+
+    var cancelled = false;
+    unawaited(
+      capture.endComposer(sink, cancel: true).then((_) => cancelled = true),
+    );
+    await pumpEventQueue();
+    expect(gate.isCompleted, isTrue);
+    expect(cancelled, isTrue);
+    expect(await (await starting).isEmpty, isTrue);
+    expect(capture.vibrations, 0);
+    expect(capture.isListening, isFalse);
+    expect(container.read(recorderOwnershipProvider).use, isNull);
+  });
 
   test('a recognizer refused as it starts says so to whoever listens to what '
       'it returned, and leaves nothing running', () async {

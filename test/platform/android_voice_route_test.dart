@@ -10,17 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// Type numbers are Android's `AudioDeviceInfo.TYPE_*`.
 const _builtInSpeaker = 2;
 const _bluetoothSco = 7;
-const _builtInMic = 15;
 
 const _normal = 0;
 const _inCall = 2;
 const _inCommunication = 3;
-
-/// `AudioManager.SCO_AUDIO_STATE_*`.
-const _linkError = -1;
-const _linkDown = 0;
-const _linkUp = 1;
-const _linkConnecting = 2;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -29,8 +22,10 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   late int mode;
-  late List<int> inputs;
-  late bool takesDevice;
+  late List<int> devices;
+
+  /// Android 11 and older have no communication devices.
+  late bool android12;
   late List<String> changes;
   Completer<void>? modeGate;
 
@@ -38,32 +33,23 @@ void main() {
   late int? active;
   late int reads;
 
-  /// Android's own word on the hands-free link.
-  void link(int state) => unawaited(
-    messenger.handlePlatformMessage(
-      channel.name,
-      channel.codec.encodeMethodCall(
-        MethodCall('onScoAudioStateUpdated', [state, _linkDown]),
-      ),
-      (_) {},
-    ),
-  );
-
   setUp(() {
     active = _bluetoothSco;
     reads = 0;
     mode = _normal;
-    inputs = [_builtInMic, _bluetoothSco];
-    takesDevice = true;
+    devices = [_builtInSpeaker, _bluetoothSco];
+    android12 = true;
     changes = [];
     modeGate = null;
     messenger.setMockMethodCallHandler(channel, (call) async {
       final args = call.arguments as List<dynamic>? ?? const [];
       switch (call.method) {
+        // Every Android lists the headset here.
         case 'getDevices':
-          return [for (final type in inputs) _device(type)];
+          return [for (final type in devices) _device(type)];
         case 'getAvailableCommunicationDevices':
-          return [_device(_builtInSpeaker), _device(_bluetoothSco)];
+          if (!android12) throw PlatformException(code: 'api');
+          return [for (final type in devices) _device(type)];
         case 'getMode':
           return mode;
         case 'setMode':
@@ -72,7 +58,7 @@ void main() {
           changes.add('mode $mode');
         case 'setCommunicationDevice':
           changes.add('device ${args.single}');
-          return takesDevice;
+          return true;
         case 'getCommunicationDevice':
           reads++;
           return active == null ? null : _device(active!);
@@ -99,7 +85,6 @@ void main() {
       await route.release();
       check(changes).deepEquals([
         'clearCommunicationDevice',
-        'stopBluetoothSco',
         'mode $_normal',
       ]);
 
@@ -120,7 +105,7 @@ void main() {
     };
   }
 
-  test('waits until Android 12 and later name the headset', () {
+  test('waits until Android names the headset', () {
     fakeAsync((async) {
       active = _builtInSpeaker;
       final taken = taking(async, AndroidDictationRoute(isAndroid: true));
@@ -132,56 +117,24 @@ void main() {
     });
   });
 
-  test('waits for the link where Android 11 and older only have SCO', () {
+  test('gives everything back when the headset never answers', () {
     fakeAsync((async) {
-      takesDevice = false;
-      // Left from an earlier link.
-      AndroidAudioManager();
-      link(_linkError);
-      async.flushMicrotasks();
-      final taken = taking(async, AndroidDictationRoute(isAndroid: true));
-      check(changes.last).equals('startBluetoothSco');
+      active = _builtInSpeaker;
+      final route = AndroidDictationRoute(isAndroid: true);
+      final taken = taking(async, route);
       check(taken()).isNull();
-      link(_linkConnecting);
-      check(taken()).isNull();
+      async.elapse(const Duration(seconds: 2));
 
-      link(_linkUp);
-      check(taken()).equals(true);
-      check(reads).equals(0);
+      check(taken()).equals(false);
+      check(route.linkFailed).isTrue();
+      check(changes.sublist(changes.length - 2))
+          .deepEquals(['clearCommunicationDevice', 'mode $_normal']);
+      changes.clear();
+      unawaited(route.release());
+      async.elapse(const Duration(seconds: 5));
+      check(changes).isEmpty();
     });
   });
-
-  for (final (name, device, end) in [
-    ('the device never becomes active', true, null),
-    ('the link never comes up', false, null),
-    ('the link fails', false, _linkError),
-  ]) {
-    test('gives everything back when $name', () {
-      fakeAsync((async) {
-        takesDevice = device;
-        active = _builtInSpeaker;
-        final route = AndroidDictationRoute(isAndroid: true);
-        link(_linkDown);
-        async.flushMicrotasks();
-        final taken = taking(async, route);
-        check(taken()).isNull();
-        end == null ? async.elapse(const Duration(seconds: 2)) : link(end);
-
-        check(taken()).equals(false);
-        check(route.linkFailed).isTrue();
-        check(mode).equals(_normal);
-        check(changes.sublist(changes.length - 3)).deepEquals([
-          'clearCommunicationDevice',
-          'stopBluetoothSco',
-          'mode $_normal',
-        ]);
-        changes.clear();
-        unawaited(route.release());
-        async.elapse(const Duration(seconds: 5));
-        check(changes).isEmpty();
-      });
-    });
-  }
 
   test('a stop while the link comes up ends the wait at once', () {
     fakeAsync((async) {
@@ -203,7 +156,8 @@ void main() {
   });
 
   for (final (name, arrange) in <(String, void Function())>[
-    ('no Bluetooth microphone', () => inputs = [_builtInMic]),
+    ('no headset', () => devices = [_builtInSpeaker]),
+    ('Android 11 and older', () => android12 = false),
     ('a call in progress', () => mode = _inCall),
   ]) {
     test('changes nothing with $name', () async {
@@ -211,10 +165,37 @@ void main() {
       final route = AndroidDictationRoute(isAndroid: true);
 
       check(await route.take()).isFalse();
+      check(route.linkFailed).isFalse();
       await route.release();
       check(changes).isEmpty();
     });
   }
+
+  test('a second release, and the next take, wait until the route is back', () async {
+    final route = AndroidDictationRoute(isAndroid: true);
+    await route.take();
+    changes.clear();
+    final gate = modeGate = Completer<void>();
+
+    final first = route.release();
+    var released = false;
+    final second = route.release().then((_) => released = true);
+    final next = route.take();
+    await pumpEventQueue();
+    check(released).isFalse();
+    check(changes).deepEquals(['clearCommunicationDevice']);
+
+    gate.complete();
+    await first;
+    await second;
+    check(await next).isTrue();
+    check(changes).deepEquals([
+      'clearCommunicationDevice',
+      'mode $_normal',
+      'mode $_inCommunication',
+      'device $_bluetoothSco',
+    ]);
+  });
 
   test('a stop while the route is being taken still gives it back', () async {
     final gate = modeGate = Completer<void>();
