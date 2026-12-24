@@ -3183,6 +3183,8 @@
   "notificationWaitingTitle": "En attente de vous",
   "notificationWaitingDescription": "Avertir quand une conversation attend votre approbation ou une réponse. Hermes peut avertir même quand Conduit est fermé ; les autres backends seulement pendant son exécution.",
   "notificationTargetUnavailable": "Le compte ou la connexion de cette notification n'est plus sur cet appareil.",
+  "notificationDeviceChatGone": "Cette conversation n'est plus sur cet appareil.",
+  "notificationTemporaryChatGone": "Cette conversation était temporaire et n'est plus disponible.",
   "notificationsEnabledDescription": "Recevoir des alertes lorsque l'application est en arrière-plan et dans l'application.",
   "notificationsEnabledTitle": "Activer les notifications",
   "notificationsPermissionDenied": "Les notifications sont désactivées dans les réglages du système.",
