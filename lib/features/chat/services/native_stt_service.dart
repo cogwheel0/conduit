@@ -133,7 +133,9 @@ class NativeSttService implements NativeSpeechPort {
     try {
       // A call's route belongs to its audio session coordinator.
       final bluetoothRoute =
-          !preserveAudioSession && await _dictationRoute.take();
+          !preserveAudioSession &&
+          stops == _stops &&
+          await _dictationRoute.take();
       if (stops != _stops) {
         throw const NativeSttException('Stopped as it started');
       }

@@ -689,10 +689,6 @@ abstract class VoiceCapture implements VoiceModeInput {
           iosAudioSessionManagedExternally: iosAudioSessionManagedExternally,
           nativeAccumulateResults: nativeAccumulateResults,
         );
-        if (listenGeneration == _listenGeneration &&
-            host == PhoneVoiceHost.android) {
-          onCaptureStarted();
-        }
       } catch (error) {
         // A stop is still waiting for this start, which did not fail.
         if (listenGeneration != _listenGeneration) {

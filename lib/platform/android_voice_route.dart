@@ -152,6 +152,7 @@ class AndroidDictationRoute {
     );
     if (!modeSet) return false;
     final up =
+        !givenUp.isCompleted &&
         await selectAndroidCommunicationDevice(
           manager,
           AndroidAudioDeviceType.bluetoothSco,

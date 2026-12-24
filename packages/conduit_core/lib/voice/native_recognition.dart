@@ -80,6 +80,7 @@ extension _NativeRecognition on VoiceCapture {
     if (_startingLocalStt != null) {
       await _startingLocalStt;
     }
+    final listenGeneration = _listenGeneration;
     final completer = Completer<void>();
     _startingLocalStt = completer.future;
     _localSttActive = false;
@@ -99,6 +100,11 @@ extension _NativeRecognition on VoiceCapture {
         allowOnlineFallback: allowOnlineFallback,
       );
       _localSttActive = true;
+      if (host == PhoneVoiceHost.android &&
+          _isListening &&
+          listenGeneration == _listenGeneration) {
+        onCaptureStarted();
+      }
     } catch (error) {
       _localSttActive = false;
       await _ensureLocalSttReset();

@@ -209,6 +209,8 @@ void main() {
     await releasing;
 
     check(mode).equals(_normal);
+    // The headset is not asked for any more.
+    check(changes).not((it) => it.contains('device $_bluetoothSco'));
   });
 }
 

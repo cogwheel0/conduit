@@ -140,6 +140,7 @@ void main() {
       await stopping;
       await refused;
       expect(starts, isEmpty);
+      expect(route.uses, isNot(contains('take')));
     });
   });
 

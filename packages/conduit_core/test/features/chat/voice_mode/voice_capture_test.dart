@@ -131,7 +131,7 @@ class _Capture extends VoiceCapture {
   @override
   String get deviceLocaleTag => 'en';
   @override
-  bool isDisposedRecorderError(Object error) => false;
+  bool isDisposedRecorderError(Object error) => error == _recorderDisposed;
   var vibrations = 0;
   @override
   void onCaptureStarted() => vibrations++;
@@ -168,6 +168,8 @@ class _Vad extends Fake implements VoiceActivityPort {
   @override
   Future<void> dispose() async {}
 }
+
+const _recorderDisposed = 'The recorder is disposed';
 
 /// Records once [started] completes, as one that waits for a headset.
 class _Recorder extends NullAudioCapture {
@@ -358,6 +360,29 @@ void main() {
       expect(capture.vibrations, 1);
     });
   }
+
+  test('Android vibrates once when the device takes over from a server '
+      'recorder that fails', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final recorder = _Recorder();
+    final capture = container.read(
+      Provider((ref) => _Capture.recording(ref, recorder)),
+    );
+    addTearDown(capture.dispose);
+    await capture.initialize();
+    capture.updatePreference(SttPreference.serverOnly);
+    await capture.beginListeningEvents();
+    await pumpEventQueue();
+    capture.updatePreference(SttPreference.deviceOnly);
+    expect(capture.vibrations, 0);
+
+    recorder.started.completeError(_recorderDisposed);
+    await pumpEventQueue();
+    expect(capture.speech.starts, 1);
+    expect(capture.vibrations, 1);
+    await capture.stopListening();
+  });
 
   test('cancelling while Android waits for a headset ends the start, and it is '
       'no failure', () async {
