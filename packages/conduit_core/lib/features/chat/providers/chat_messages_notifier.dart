@@ -177,8 +177,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       // indistinguishable from foreground and is treated as such.
       _isAppForeground = lifecycle.current?.isForeground ?? true;
       _subscriptions.add(lifecycle.changes.listen(_onLifecycleChanged));
-      final back = ref.read(messageDeletesTakenBackProvider).stream;
-      _subscriptions.add(back.listen(_showTakenBack));
       _captureActiveOpenWebUiContext();
       ref.listen(appDatabaseProvider, (_, _) => _onOpenWebUiContextChanged());
       ref.listen(apiServiceProvider, (_, _) => _onOpenWebUiContextChanged());

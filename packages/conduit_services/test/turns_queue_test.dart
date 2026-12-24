@@ -569,8 +569,8 @@ void main() {
     );
   }
 
-  test('a grouped delete the server refuses part of brings that part back, '
-      'and the windows are told', () async {
+  test('a grouped delete the server refuses part of is gone from the chat, and '
+      'the windows are told', () async {
     const chatId = 'chat-tide-shelf';
     final said = await answeredChat(chatId);
     var told = 0;
@@ -595,13 +595,9 @@ void main() {
       () => said.completed.length == 2 && told > 0 && !turns.isRunning(chatId),
     );
     final [first, second] = said.completed;
-    // Deleted bottom-up: the server takes the later answer and keeps the
-    // earlier one, however often it is asked.
+    // Deleted bottom-up: the server takes the later answer, not the earlier one.
     owui.chats.refusedMessageDeletes.add(first);
     told = 0;
-    final chats = ChatsService(runtime.container, events: events);
-    Future<Iterable<String>> shown() async =>
-        (await chats.get(chatId))!.messages.map((m) => m.id);
 
     final deleted = await clock.during(
       turns.deleteMessages(
@@ -610,19 +606,13 @@ void main() {
     );
     expect(deleted, 2);
     expect(told, greaterThan(0));
-    expect(await shown(), isNot(anyOf(contains(first), contains(second))));
-
-    told = 0;
-    final sync = runtime.container.read(syncEngineProvider.notifier);
-    // A drain asked for while one runs is part of that one.
-    for (var i = 0; told == 0 && i < 100; i++) {
-      await sync.drainNow();
-      await pumpEventQueue();
-    }
-    expect(owui.chats.deletedMessages, ['$chatId/$second']);
-    expect(told, greaterThan(0));
-    expect(await shown(), contains(first));
-    expect(await shown(), isNot(contains(second)));
+    final shown = (await ChatsService(
+      runtime.container,
+      events: events,
+    ).get(chatId))!.messages.map((m) => m.id);
+    expect(shown, isNot(anyOf(contains(first), contains(second))));
+    await runtime.container.read(syncEngineProvider.notifier).drainNow();
+    expect(owui.chats.deletedMessages, contains('$chatId/$second'));
 
     // A window that opens the chat now is not sent the deleted answer as
     // the turn that ended here last.

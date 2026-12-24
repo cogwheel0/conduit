@@ -1,12 +1,12 @@
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 
-import 'package:conduit_core/sync/message_deletes.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
+import 'package:dio/dio.dart' show DioException;
 
 /// `sync_meta` key for the chat pull watermark (epoch SECONDS). R-09: NEVER
 /// read against the note `notes_pull_watermark` (nanoseconds).
@@ -29,17 +29,12 @@ const String kChatPullWatermarkKey = 'pull_watermark';
 /// [pushOp]; the engine drives chat PULL through [PullSync.run] (not the
 /// generic `runPullFor`) so the archived/folders coupling is preserved.
 class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
-  ChatAdapter({
-    required PullSync pull,
-    required PushSync push,
-    MessageDeletes? deletes,
-  }) : _pull = pull,
-       _push = push,
-       _deletes = deletes;
+  ChatAdapter({required PullSync pull, required PushSync push})
+    : _pull = pull,
+      _push = push;
 
   final PullSync _pull;
   final PushSync _push;
-  final MessageDeletes? _deletes;
 
   @override
   String get watermarkKey => kChatPullWatermarkKey;
@@ -99,16 +94,30 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
         break;
       case OutboxKind.deleteMessages:
         final payload = decodeOutboxPayload(op.payload);
-        final chatId = _requiredChatId(op, OutboxKind.deleteMessages);
-        final ids = [
-          if (payload[kDeleteMessagesIdsKey] case final List ids)
-            ...ids.whereType<String>(),
-        ];
-        final deletes = _deletes;
-        if (deletes != null && payload[kDeleteMessagesAskedKey] == true) {
-          await deletes.send(op, chatId, ids);
-        } else {
-          await _push.pushDeleteMessages(chatId, ids);
+        final ids = payload[kDeleteMessagesIdsKey];
+        try {
+          await _push.pushDeleteMessages(
+            _requiredChatId(op, OutboxKind.deleteMessages),
+            [
+              if (ids is List)
+                for (final id in ids)
+                  if (id is String) id,
+            ],
+          );
+        } on DioException catch (error) {
+          // The session owns the chat, so it is asked again. One refused time
+          // after time would hold the chat's later ops up for ever: parked, it
+          // no longer does ([OutboxDao.parkedOpHoldsUpLaterOps]).
+          final status = error.response?.statusCode;
+          if (payload[kDeleteMessagesAskedKey] != true ||
+              op.attempts + 1 < kDeleteMessagesTries ||
+              (status != 401 && status != 403)) {
+            rethrow;
+          }
+          throw SyncTerminalException(
+            statusCode: status,
+            message: 'deleteChatMessages refused',
+          );
         }
         break;
       case OutboxKind.folderUpsert:

@@ -111,7 +111,6 @@ import 'features/push/push_host_bindings.dart';
 
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
 
-import 'features/chat/providers/message_delete_refused_notice.dart';
 import 'features/chat/providers/text_to_speech_provider.dart';
 import 'core/services/callkit_service.dart';
 import 'features/chat/services/lost_photo_pick.dart';
@@ -781,7 +780,6 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
     ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
     ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
-    ref.listenManual(messageDeleteRefusedNoticeProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the
     // Flutter Settings pages send theirs to.

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -48,9 +49,6 @@ class ChatWeb implements HttpClientAdapter {
   Completer<void>? holdSettings;
   final settingsAsked = Completer<void>();
 
-  /// The questions of the chat the server answered last, as it had them.
-  List<String> lastQuestions = const [];
-
   /// The chat each answer was asked for in.
   final answersAskedIn = <Object?>[];
 
@@ -88,14 +86,6 @@ class ChatWeb implements HttpClientAdapter {
       final chat = server.getChatById(chatId)!['chat'] as Map;
       final history = Map<String, dynamic>.from(chat['history'] as Map);
       final messages = Map<String, dynamic>.from(history['messages'] as Map);
-      // As Open WebUI does: from the answer up, whatever the request says.
-      final questions = <String>[];
-      for (Object? id = answerId; messages[id] is Map;) {
-        final message = messages[id] as Map;
-        if (message['role'] == 'user') questions.insert(0, '${message['content']}');
-        id = message['parentId'];
-      }
-      lastQuestions = questions;
       messages[answerId] = {
         ...messages[answerId] as Map,
         'content': 'Two.',
@@ -111,12 +101,9 @@ class ChatWeb implements HttpClientAdapter {
           },
         ],
       };
-    } else if (options.path.split('/') case [
-      ...,
-      final chatId,
-      'messages',
-      final messageId,
-    ] when options.method == 'DELETE') {
+    } else if (options.path.split('/')
+        case [..., final chatId, 'messages', final messageId]
+        when options.method == 'DELETE') {
       server.deleteChatMessage(chatId, messageId);
     } else if (options.method == 'DELETE') {
       body = server.deleteChat(options.path.split('/').last);
@@ -185,8 +172,17 @@ class ChatSyncClient extends FakeSyncApiClient {
   /// Why the server does not delete messages, while it does not.
   Object? deleteError;
 
-  /// Messages the server does not delete.
-  final refused = <String>{};
+  /// The updates sent, as they went.
+  final updates = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>?> updateChat(
+    String id,
+    Map<String, dynamic> fullBlob,
+  ) {
+    updates.add(fullBlob);
+    return super.updateChat(id, fullBlob);
+  }
 
   /// Told as messages are deleted on the server.
   void Function()? onDelete;
@@ -197,13 +193,6 @@ class ChatSyncClient extends FakeSyncApiClient {
     List<String> messageIds,
   ) async {
     if (deleteError case final error?) throw error;
-    if (messageIds.any(refused.contains)) {
-      throw DioException.badResponse(
-        statusCode: 403,
-        requestOptions: RequestOptions(),
-        response: Response(requestOptions: RequestOptions(), statusCode: 403),
-      );
-    }
     onDelete?.call();
     await super.deleteChatMessages(chatId, messageIds);
   }
@@ -294,4 +283,3 @@ class ChatApp {
 
   SyncEngine get engine => container.read(syncEngineProvider.notifier);
 }
-

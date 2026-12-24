@@ -235,8 +235,9 @@ class RequestCompletionPayload {
 /// Payload key of a `deleteMessages` op: the ids of the messages to delete.
 const String kDeleteMessagesIdsKey = 'messageIds';
 
-/// Payload key of a `deleteMessages` op the user asked for.
+/// Payload key of a `deleteMessages` op the user asked for, and its tries.
 const String kDeleteMessagesAskedKey = 'askedByUser';
+const int kDeleteMessagesTries = 5;
 
 /// Payload key of a `folderUpsert` op that opens or closes the folder in the
 /// sidebar (see [OutboxDao.folderIdsWithUnsentExpandedEdit]).
@@ -396,12 +397,11 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
 
   /// True when no still-live (pending|inFlight) OR parked (failed) op with a
   /// smaller seq shares [op]'s chat. A parked predecessor is NOT success, so it
-  /// must block a dependent op (e.g. a requestCompletion behind a parked
-  /// createChat) from running — §7.2 "requestCompletion executes only after the
-  /// chat's preceding ops succeeded" — but for one nothing after it needs
-  /// ([parkedOpHoldsUpLaterOps]). A manual retry ([requeueParked]) re-arms it.
+  /// must block a dependent op (a requestCompletion behind a parked createChat,
+  /// say; §7.2), but for one nothing after it needs ([parkedOpHoldsUpLaterOps]).
   Future<bool> _isChatHead(OutboxOp op) async {
     final live = [OutboxStatus.pending, OutboxStatus.inFlight];
+    const tries = Constant(kDeleteMessagesTries);
     final predecessor =
         await (select(outboxOps)
               ..where(
@@ -414,8 +414,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                     (_failedPredecessorsBlock(op)
                         ? t.status.isIn(live) |
                               (t.status.equals(OutboxStatus.failed) &
-                                  (t.payload.contains(kDeleteMessagesAskedKey) |
-                                      t.kind.isNotValue('deleteMessages')))
+                                  (t.kind.isNotValue('deleteMessages') |
+                                      t.attempts.isSmallerThan(tries) &
+                                      t.payload.contains(kDeleteMessagesAskedKey)))
                         : t.status.isIn(live)),
               )
               ..limit(1))
@@ -423,13 +424,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return predecessor == null;
   }
 
-  /// Whether [op], parked, holds up the later ops of its chat. A held answer's
-  /// delete does not: nothing after it needs that answer gone. One the user
-  /// asked for does: the server answers from what it still has. Either goes
-  /// again if the session owns the chat (`PushSync.rearmOwnedMessageDeletes`).
+  /// Whether [op], parked, holds up the later ops of its chat. A delete does only
+  /// if the user asked for it, and until the last of [kDeleteMessagesTries].
   static bool parkedOpHoldsUpLaterOps(OutboxOp op) =>
       op.kind != OutboxKind.deleteMessages.name ||
-      op.payload.contains(kDeleteMessagesAskedKey);
+      op.attempts < kDeleteMessagesTries &&
+          op.payload.contains(kDeleteMessagesAskedKey);
 
   /// The parked ops of [kind], oldest first.
   Future<List<OutboxOp>> parkedOfKind(OutboxKind kind) =>

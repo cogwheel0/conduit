@@ -10,7 +10,6 @@ import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
-import 'package:conduit_core/sync/message_deletes.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/account_scope.dart'
@@ -1274,24 +1273,6 @@ void main() {
       });
     },
   );
-
-  test('the windows read a chat again once a delete in it was taken back',
-      () async {
-    await signIn('ada@example.com', 'pw-ada');
-    holdSyncCycles();
-    final told = <String?>[];
-    final untap = events.tap((event, _, payload) {
-      if (event == ConduitEvents.chatsChanged) {
-        told.add(ChatsChanged.fromJson(payload).chatId);
-      }
-    });
-    addTearDown(untap);
-    runtime.container
-        .read(messageDeletesTakenBackProvider)
-        .add('chat-tide-shelf');
-    await pumpEventQueue();
-    expect(told, contains('chat-tide-shelf'));
-  });
 }
 
 /// Holds the lookups of a chat's move (its `chat_remap:` row) while [held]

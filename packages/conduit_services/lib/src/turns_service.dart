@@ -106,7 +106,6 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         tailscaleAlwaysRefusalMessage,
         ContinueAnswerUnsupported;
 import 'package:conduit_core/services/message_rating.dart';
-import 'package:conduit_core/sync/message_deletes.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/utils/conversation_citations.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -296,10 +295,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
         .remapEvents
         .where((event) => event.entityKind == 'chat')
         .listen((event) => _followRemap(event.fromId, event.toId));
-    _keptMessages = _container
-        .read(messageDeletesTakenBackProvider)
-        .stream
-        .listen(_announce);
   }
 
   final ProviderContainer _container;
@@ -375,7 +370,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
   late final List<ProviderSubscription<Object?>> _accountWatches;
   StreamSubscription<Object?>? _remaps;
-  StreamSubscription<Object?>? _keptMessages;
 
   /// Replaced, never changed in place: reading the app's open chat can close it
   /// (its account went), and with it its session, under a walk of this list.
@@ -2646,12 +2640,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
         _announce(chatId());
       } else if (account.isCurrent) {
         // Deleted; another account in charge since is told nothing of it. The
-        // chat is read again only for a store that still has the messages.
-        final stored = await _container
-            .read(appDatabaseProvider)
-            ?.messagesDao
-            .getMessage(chatId(), request.messageIds.first);
-        if (stored != null) await _pull(chatId());
+        // chat is read again only while its store still has one of them: what
+        // is deleted here first shows at once, offline too.
+        final store = _container.read(appDatabaseProvider)?.messagesDao;
+        for (final id in request.messageIds) {
+          if (await store?.getMessage(chatId(), id) == null) continue;
+          await _pull(chatId());
+          break;
+        }
         _container.invalidate(loadConversationProvider(chatId()));
         if (account.isCurrent) _announce(chatId());
       }
@@ -3643,7 +3639,6 @@ final class TurnsService implements ChatTurns, AddressReplies {
     if (_disposed) return;
     _disposed = true;
     await _remaps?.cancel();
-    await _keptMessages?.cancel();
     for (final watch in _accountWatches) {
       watch.close();
     }

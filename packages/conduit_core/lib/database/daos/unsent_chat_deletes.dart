@@ -9,7 +9,6 @@ import 'package:conduit_core/utils/message_tree_utils.dart'
 import 'package:drift/drift.dart';
 
 import 'chats_dao.dart';
-import 'message_delete_undo.dart';
 import 'outbox_completion_answers.dart';
 import 'outbox_dao.dart';
 
@@ -29,7 +28,7 @@ extension UnsentChatDeletes on ChatsDao {
   ///
   /// For a chat with its server id the server's delete is queued with it, ahead
   /// of the requests still to be made: Open WebUI answers from the messages it
-  /// has stored. That op can be taken back ([messageDeleteUndo]).
+  /// has stored.
   Future<void> deleteMessagesHere(
     String chatId,
     List<String> messageIds, {
@@ -37,8 +36,10 @@ extension UnsentChatDeletes on ChatsDao {
   }) => transaction(() async {
     final chat = await getChat(chatId);
     if (chat == null) return;
-    final before = await attachedDatabase.messagesDao.getForChat(chatId);
-    final rows = chatRowsFromDb(chat, before);
+    final rows = chatRowsFromDb(
+      chat,
+      await attachedDatabase.messagesDao.getForChat(chatId),
+    );
     final tree = {
       for (final row in rows.messages) row.id: {...row.payload},
     };
@@ -64,11 +65,11 @@ extension UnsentChatDeletes on ChatsDao {
     final title = chatId.startsWith('local:')
         ? _titleAfter(chat.title, rows.messages, removed)
         : chat.title;
-    final currentId =
-        kept.chat.currentMessageId ?? kept.messages.lastOrNull?.id;
     await (update(chats)..where((t) => t.id.equals(chatId))).write(
       ChatsCompanion(
-        currentMessageId: Value(currentId),
+        currentMessageId: Value(
+          kept.chat.currentMessageId ?? kept.messages.lastOrNull?.id,
+        ),
         title: Value(title),
         blobMeta: Value(
           jsonEncode({
@@ -82,32 +83,12 @@ extension UnsentChatDeletes on ChatsDao {
 
     final outbox = attachedDatabase.outboxDao;
     if (!chatId.startsWith('local:')) {
-      final requests =
-          await (outbox.select(outbox.outboxOps)..where(
-                (t) =>
-                    t.chatId.equals(chatId) &
-                    t.kind.equals(OutboxKind.requestCompletion.name),
-              ))
-              .get();
       await outbox.enqueue(
         kind: OutboxKind.deleteMessages,
         chatId: chatId,
         payload: {
           kDeleteMessagesIdsKey: {...messageIds, ...removed}.toList(),
           kDeleteMessagesAskedKey: true,
-          ...messageDeleteUndo(
-            before: before,
-            after: [
-              for (final row in kept.messages)
-                (id: row.id, parentId: row.parentId),
-            ],
-            current: (from: chat.currentMessageId, to: currentId),
-            unasked: {
-              for (final op in requests)
-                if (!requestCompletionSubmitted(op.payload))
-                  ...requestCompletionAnswerIds(op.payload),
-            },
-          ),
         },
       );
     }

@@ -3938,7 +3938,6 @@
   "personalToolSettingsOwnerChanged": "已登入的帳號已變更，因此未儲存任何內容。請重新開啟設定後繼續。",
   "personalToolSettingsInvalid": "伺服器未接受這些值。",
   "noteReadOnlyNotice": "此筆記為唯讀。您可以閱讀，但無法變更。",
-  "messageDeleteRefused": "伺服器沒有刪除你的訊息，因此它會重新顯示。",
   "noteDeleteRefused": "Conduit 無法刪除「{title}」。只有可以編輯該筆記的人才能刪除它。",
   "notePages": "頁面",
   "notePagesDescription": "選擇要閱讀或編輯的頁面。新增、重新命名或移動頁面請在網頁版 Open WebUI 中進行。",
