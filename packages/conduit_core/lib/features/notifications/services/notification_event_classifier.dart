@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:conduit_core/utils/persisted_message_content.dart';
 import 'package:crypto/crypto.dart';
 
 import '../models/app_notification.dart';
@@ -69,7 +70,13 @@ class NotificationEventClassifier {
     final chatId = _asNonEmptyString(event['chat_id']);
     if (chatId == null) return null;
 
-    final content = _asString(data['content']);
+    // Current servers send the reply as output items only, older ones as
+    // text. Mirrors the web client: `getOutputText(output) || content`.
+    final output = data['output'];
+    final outputText = output is List ? outputItemsMessageText(output) : '';
+    final content = outputText.isNotEmpty
+        ? outputText
+        : _asString(data['content']);
     final title = _asString(data['title']);
     // The envelope names the assistant message the frame belongs to, which is
     // what a push for the same reply keys on. Without it, key on a digest of
@@ -121,6 +128,7 @@ class NotificationEventClassifier {
 
     final messageId = _asNonEmptyString(data['id']);
     final content = _asString(data['content']);
+    final postedAt = data['created_at'];
 
     return AppNotification(
       kind: NotificationKind.channelMessage,
@@ -135,6 +143,7 @@ class NotificationEventClassifier {
       group: 'channel:$channelId',
       // A reply in a thread: its tap opens the thread, as the push's does.
       threadId: _asNonEmptyString(data['parent_id']),
+      postedAt: postedAt is int ? postedAt : null,
       sharesPushDedupKey: messageId != null,
     );
   }

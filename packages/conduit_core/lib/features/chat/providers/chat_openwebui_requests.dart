@@ -52,6 +52,10 @@ ChatMessageVersion _buildAssistantVersionSnapshot(ChatMessage message) {
             message.metadata![kMessageMergedMetadataKey] as Map,
           )
         : null,
+    transport: switch (message.metadata?['transport']) {
+      final String transport => transport,
+      _ => null,
+    },
   );
 }
 
@@ -81,7 +85,10 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
     return message.copyWith(isStreaming: false);
   }
   final completed = message.versions.last;
-  final metadata = <String, dynamic>{...?message.metadata};
+  final metadata = <String, dynamic>{...?message.metadata}..remove('transport');
+  if (completed.transport case final transport?) {
+    metadata['transport'] = transport;
+  }
   final modelName = completed.modelName?.trim();
   if (modelName != null && modelName.isNotEmpty) {
     metadata['modelName'] = modelName;
@@ -102,6 +109,54 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
     metadata: metadata.isEmpty ? null : metadata,
     isStreaming: false,
   );
+}
+
+/// A chat a send makes and stores here, before its server has it: marked with
+/// its store from the start, since its id reads as a temporary chat's.
+Conversation _newStoredConversation({
+  required String id,
+  required String title,
+  required String model,
+  required List<ChatMessage> messages,
+  required String? folderId,
+  required Map<String, dynamic> chatParams,
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: title,
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+    model: model,
+    messages: messages,
+    folderId: folderId,
+    chatParams: chatParams,
+  ),
+  ChatStorageKind.openWebUi,
+);
+
+/// Runs [store], which writes [chat] ([_newStoredConversation]). One it could
+/// not write is kept nowhere, so the open chat loses the mark again: its next
+/// message would look for a chat that is not there.
+Future<void> _whileStored(
+  dynamic ref,
+  Conversation chat,
+  Future<void> Function() store,
+) async {
+  try {
+    await store();
+  } catch (_) {
+    final open = ref.read(activeConversationProvider) as Conversation?;
+    if (open?.id == chat.id) {
+      ref
+          .read(activeConversationProvider.notifier)
+          .set(
+            open!.copyWith(
+              metadata: {...open.metadata}..remove(kChatStorageKindMetadataKey),
+            ),
+          );
+    }
+    rethrow;
+  }
 }
 
 /// How long [_requireServerHasChat] waits for a chat to be made.

@@ -43,86 +43,99 @@ void sendChannelRead(SocketService? socket, String channelId) {
   });
 }
 
+typedef _ListAccount = (ApiService?, String?, Object);
+
+/// A read of the channel list that was asked for, by one or by several.
+final class _AskedList {
+  _AskedList(this.account, {required this.byBuild, required this.showsFailure});
+
+  final _ListAccount account;
+
+  /// Whether the provider's own build waits for it, and so publishes it.
+  final bool byBuild;
+
+  /// Whether a failure is to be shown: somebody asked for the list, or none
+  /// was there.
+  bool showsFailure;
+
+  /// How often it was requested; only the latest request answers.
+  int requests = 0;
+
+  /// The list was changed here since the latest request, whose answer may not
+  /// have the change.
+  bool outdated = false;
+
+  /// What everyone who asked waits for; null when it was dropped, for another
+  /// account's or with the provider.
+  final answer = Completer<AsyncValue<List<Channel>>?>();
+}
+
 /// Fetches and manages the list of all channels.
 @Riverpod(keepAlive: true)
 class ChannelsList extends _$ChannelsList {
-  int _requestGeneration = 0;
-  int _requestsInFlight = 0;
-  bool _refreshAfterMutation = false;
-
-  /// Whether a failure is to be shown: somebody asked for the list, or none
-  /// was there, since it was last read. A later read may take over the
-  /// request that was to say so.
-  bool _showsFailure = false;
+  /// The list being read, until it is answered.
+  _AskedList? _asked;
 
   @override
   Future<List<Channel>> build() async {
     final api = ref.watch(apiServiceProvider);
-    final token = ref.watch(openWebUiSessionKeyProvider);
-    final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
+    ref.watch(openWebUiSessionKeyProvider);
+    ref.watch(openWebUiAuthSessionEpochProvider);
+    ref.onDispose(_dropAsked);
     if (api == null) return [];
-    _showsFailure = true;
-    final generation = _beginRequest();
-    try {
-      return await _fetch(api, token, authSessionEpoch, generation);
-    } finally {
-      _finishRequest(generation);
-    }
+    final asked = _asked = _AskedList(
+      _account(),
+      byBuild: true,
+      showsFailure: true,
+    );
+    unawaited(_request(api, asked));
+    final answer = await asked.answer.future;
+    // Dropped: another build or a state set since stands in its place.
+    return answer == null
+        ? state.value ?? const <Channel>[]
+        : answer.requireValue;
   }
 
-  int _beginRequest() {
-    _refreshAfterMutation = false;
-    _requestsInFlight += 1;
-    return ++_requestGeneration;
+  /// Whose list it is: the server, the sign-in and its session.
+  _ListAccount _account() => (
+    ref.read(apiServiceProvider),
+    ref.read(openWebUiSessionKeyProvider),
+    ref.read(openWebUiAuthSessionEpochProvider),
+  );
+
+  void _dropAsked() {
+    _asked?.answer.complete(null);
+    _asked = null;
   }
 
-  void _finishRequest(int generation) {
-    _requestsInFlight -= 1;
-    if (!ref.mounted ||
-        !_refreshAfterMutation ||
-        generation == _requestGeneration ||
-        _requestsInFlight != 0) {
+  /// Requests the list for [asked]. The latest request answers, unless the
+  /// list was changed here meanwhile: then it is requested again.
+  Future<void> _request(ApiService api, _AskedList asked) async {
+    final request = ++asked.requests;
+    asked.outdated = false;
+    final result = await AsyncValue.guard(() async {
+      final (rows, enabled) = await api.getChannels();
+      return (rows.map(Channel.fromJson).toList(), enabled);
+    });
+    if (!identical(asked, _asked) || request != asked.requests) return;
+    if (_account() != asked.account) return _dropAsked();
+    if (asked.outdated) {
+      // Not waited for: a busy channel can outdate each answer in turn.
+      unawaited(_request(api, asked));
       return;
     }
-    _refreshAfterMutation = false;
-    unawaited(
-      Future<void>.microtask(() async {
-        if (ref.mounted) await refresh(quiet: true);
-      }),
-    );
-  }
-
-  void _invalidatePendingRequestForMutation() {
-    if (_requestsInFlight == 0) return;
-    _requestGeneration += 1;
-    _refreshAfterMutation = true;
-  }
-
-  Future<List<Channel>> _fetch(
-    ApiService api,
-    String? token,
-    Object authSessionEpoch,
-    int generation,
-  ) async {
-    final (rawChannels, featureEnabled) = await api.getChannels();
-    if (!ref.mounted ||
-        generation != _requestGeneration ||
-        !identical(ref.read(apiServiceProvider), api) ||
-        ref.read(openWebUiSessionKeyProvider) != token ||
-        !identical(
-          ref.read(openWebUiAuthSessionEpochProvider),
-          authSessionEpoch,
-        )) {
-      return state.value ?? const <Channel>[];
+    _asked = null;
+    final answer = result.whenData((read) {
+      final (channels, enabled) = read;
+      ref.read(channelsFeatureEnabledProvider.notifier).setEnabled(enabled);
+      return channels.map(_readWhereShown).toList()
+        ..sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
+    });
+    // Here, not where it is awaited: the account may be another one by then.
+    if (!asked.byBuild && (!answer.hasError || asked.showsFailure)) {
+      state = answer;
     }
-    _showsFailure = false;
-    ref
-        .read(channelsFeatureEnabledProvider.notifier)
-        .setEnabled(featureEnabled);
-    return rawChannels
-        .map((json) => _readWhereShown(Channel.fromJson(json)))
-        .toList()
-      ..sort((a, b) => (b.updatedAt ?? 0).compareTo(a.updatedAt ?? 0));
+    asked.answer.complete(answer);
   }
 
   /// [row] without its unread count when everything in the channel has been
@@ -142,48 +155,47 @@ class ChannelsList extends _$ChannelsList {
     return row.copyWith(unreadCount: 0);
   }
 
-  /// The connection has joined its channels' rooms, so the server takes
-  /// reads: reads the list again, to tell those it has not taken.
+  /// The connection has joined its channels' rooms, or signed in again in
+  /// them: it brings every message, and the server takes reads. So messages
+  /// read before that are read again, as some may be missing, and the list,
+  /// to tell the server the reads it has not taken.
   void onRoomsJoined() {
+    ref.read(channelRoomsJoinedProvider.notifier).joined();
     if (ref.read(newestShownInChannelsProvider).isEmpty) return;
     unawaited(refresh(quiet: true));
   }
 
   /// Reads the list again. A [quiet] read, one nobody asked for, leaves the
-  /// list that is there when it fails, unless it took over one that was asked
-  /// for.
+  /// list that is there when it fails, unless it joins one that was asked
+  /// for. Ends as its own request is answered, though a change made here
+  /// meanwhile has the list requested once more.
   Future<void> refresh({bool quiet = false}) async {
     final api = ref.read(apiServiceProvider);
-    final token = ref.read(openWebUiSessionKeyProvider);
-    final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     if (api == null) {
-      _requestGeneration += 1;
+      _dropAsked();
       state = const AsyncValue.data(<Channel>[]);
       return;
     }
-    final generation = _beginRequest();
-    _showsFailure = _showsFailure || !quiet || state.value == null;
-    // Preserve the current list while refreshing so socket/local mutations can
-    // still be applied. Any such mutation invalidates this request below.
-    if (state.value == null) {
-      state = const AsyncValue.loading();
+    final account = _account();
+    final showsFailure = !quiet || state.value == null;
+    if (_asked case final asked? when asked.account == account) {
+      asked.showsFailure |= showsFailure;
+      return _request(api, asked);
     }
-    try {
-      final result = await AsyncValue.guard(
-        () => _fetch(api, token, authSessionEpoch, generation),
-      );
-      if (!ref.mounted || generation != _requestGeneration) return;
-      if (result.hasError && !_showsFailure) return;
-      _showsFailure = false;
-      state = result;
-    } finally {
-      _finishRequest(generation);
-    }
+    _dropAsked();
+    final asked = _asked = _AskedList(
+      account,
+      byBuild: false,
+      showsFailure: showsFailure,
+    );
+    // The list there stays while it is read again, for changes to it.
+    if (state.value == null) state = const AsyncValue.loading();
+    await _request(api, asked);
   }
 
   void addChannel(Channel channel) {
     final current = state.value ?? [];
-    _invalidatePendingRequestForMutation();
+    _asked?.outdated = true;
     state = AsyncValue.data([
       channel,
       ...current.where((item) => item.id != channel.id),
@@ -193,7 +205,7 @@ class ChannelsList extends _$ChannelsList {
   void removeChannel(String channelId) {
     final current = state.value ?? [];
     if (!current.any((channel) => channel.id == channelId)) return;
-    _invalidatePendingRequestForMutation();
+    _asked?.outdated = true;
     state = AsyncValue.data(current.where((c) => c.id != channelId).toList());
   }
 
@@ -201,7 +213,7 @@ class ChannelsList extends _$ChannelsList {
     final current = state.value ?? [];
     final index = current.indexWhere((channel) => channel.id == updated.id);
     if (index < 0 || current[index] == updated) return;
-    _invalidatePendingRequestForMutation();
+    _asked?.outdated = true;
     final next = List<Channel>.of(current);
     next[index] = updated;
     state = AsyncValue.data(next);
@@ -219,7 +231,7 @@ class ChannelsList extends _$ChannelsList {
       }
     }
     // A list still loading may bring the channel as it was before the edit.
-    if (!listed) _invalidatePendingRequestForMutation();
+    if (!listed) _asked?.outdated = true;
     final active = ref.read(activeChannelProvider);
     if (active?.id == response.id) {
       ref
@@ -264,7 +276,7 @@ class ChannelsList extends _$ChannelsList {
       }
     }
     // A list still loading may bring the channel with its old setting.
-    if (!listed) _invalidatePendingRequestForMutation();
+    if (!listed) _asked?.outdated = true;
     // The open channel may not be in the list yet, as when it was opened
     // from a notification.
     final active = ref.read(activeChannelProvider);
@@ -312,7 +324,7 @@ class ChannelsList extends _$ChannelsList {
       return c;
     }).toList();
     if (changed) {
-      _invalidatePendingRequestForMutation();
+      _asked?.outdated = true;
       state = AsyncValue.data(updated);
     }
   }
@@ -329,6 +341,15 @@ class ActiveChannel extends _$ActiveChannel {
   void clear() => state = null;
 }
 
+/// Counts the connection's sign-ins, each of which joins its channels' rooms.
+@Riverpod(keepAlive: true)
+class ChannelRoomsJoined extends _$ChannelRoomsJoined {
+  @override
+  int build() => 0;
+
+  void joined() => state += 1;
+}
+
 /// Fetches paginated messages for a channel using skip/limit
 /// pagination.
 @Riverpod(keepAlive: true)
@@ -340,30 +361,82 @@ class ChannelMessages extends _$ChannelMessages {
   bool _refreshAfterMutation = false;
   int _requestGeneration = 0;
 
-  /// The one place that takes messages as seen: [arrived] one on the live
-  /// connection, or all that are loaded.
-  ///
-  /// One that arrives is the newest there is, so the channel is read. A page
-  /// is as old as its request, and something may have been posted since: the
-  /// list says whether what was shown is all.
-  void _noteShown([ChannelMessage? arrived]) {
-    if (arrived == null && (state.isLoading || !state.hasValue)) return;
-    if (!ref.read(shownChannelsProvider).containsValue(channelId)) return;
-    final messages = arrived == null ? state.requireValue : [arrived];
-    final newest = messages.fold(
-      0,
-      (at, message) => max(at, message.createdAt ?? 0),
-    );
-    final newestShown = ref.read(newestShownInChannelsProvider);
-    if (!raiseNewestShown(newestShown, channelId, newest)) return;
-    final list = ref.read(channelsListProvider.notifier);
-    if (arrived == null) {
-      unawaited(list.refresh(quiet: true));
-    } else {
-      sendChannelRead(ref.read(socketServiceProvider), channelId);
-      list.markRead(channelId);
-    }
+  /// Whether no message is missing between those loaded, newest to oldest.
+  bool _whole = false;
+
+  /// The connection that has brought every message since the page was read;
+  /// null when some may have been missed, as before it was in the channel's
+  /// room.
+  SocketService? _liveOn;
+
+  /// When the latest reply heard of in one of the channel's threads was
+  /// posted: the page holds none.
+  int _replyHeardAt = 0;
+
+  /// The server and session [_replyHeardAt] is from.
+  (Object?, Object?)? _session;
+
+  /// The live connection, once it is in the channels' rooms.
+  SocketService? _joinedSocket() {
+    final socket = ref.read(socketServiceProvider);
+    return socket?.signedInUserId != null && socket!.isConnected
+        ? socket
+        : null;
   }
+
+  /// Takes the loaded messages as seen, if they are on screen. A page is as
+  /// old as its request, and something may have been posted since: the list
+  /// says whether what was shown is all.
+  void _noteShown() {
+    if (!_whole || state.isLoading || !state.hasValue) return;
+    if (!_raiseShown(max(_newestOf(state.requireValue), _replyHeardAt))) return;
+    unawaited(ref.read(channelsListProvider.notifier).refresh(quiet: true));
+  }
+
+  /// Takes [message] as seen as it arrives, if it is on screen, and with it
+  /// the channel as read: only when none before it can have been missed.
+  /// Otherwise the list starts over from the newest page, once, and tells.
+  void _noteArrived(ChannelMessage message) {
+    final socket = _joinedSocket();
+    if (socket == null || !identical(socket, _liveOn)) {
+      _whole = false;
+      _liveOn = null;
+      // One being read is read again for the message anyway, and a connection
+      // that comes back reads it.
+      if (socket == null || _buildRequestsInFlight != 0) return;
+      unawaited(
+        Future<void>.microtask(() {
+          if (ref.mounted) ref.invalidateSelf();
+        }),
+      );
+      return;
+    }
+    if (!_raiseShown(message.createdAt ?? 0)) return;
+    sendChannelRead(socket, channelId);
+    ref.read(channelsListProvider.notifier).markRead(channelId);
+  }
+
+  /// Takes a [reply] in one of the channel's threads as seen as it arrives,
+  /// as [_noteArrived] does: Open WebUI counts it as read with the channel on
+  /// screen, whether or not its thread is open. One that comes while the page
+  /// is read counts once the page is there.
+  void noteReply(ChannelMessage reply) {
+    _replyHeardAt = max(_replyHeardAt, reply.createdAt ?? 0);
+    _noteArrived(reply);
+  }
+
+  static int _newestOf(List<ChannelMessage> messages) =>
+      messages.fold(0, (at, message) => max(at, message.createdAt ?? 0));
+
+  /// Whether the channel is on screen and [newest] goes further than what was
+  /// shown.
+  bool _raiseShown(int newest) =>
+      ref.read(shownChannelsProvider).containsValue(channelId) &&
+      raiseNewestShown(
+        ref.read(newestShownInChannelsProvider),
+        channelId,
+        newest,
+      );
 
   @override
   Future<List<ChannelMessage>> build(String channelId) async {
@@ -371,6 +444,13 @@ class ChannelMessages extends _$ChannelMessages {
     // whichever comes second.
     listenSelf((_, _) => _noteShown());
     ref.listen(shownChannelsProvider, (_, _) => _noteShown());
+    // A sign-in renewed on the same connection has missed nothing.
+    ref.listen(channelRoomsJoinedProvider, (_, _) {
+      if (!identical(_joinedSocket(), _liveOn)) ref.invalidateSelf();
+    });
+    _whole = false;
+    _liveOn = null;
+    final joined = _joinedSocket();
     _hasMore = true;
     _loadMoreInFlight = false;
     _refreshAfterMutation = false;
@@ -378,8 +458,13 @@ class ChannelMessages extends _$ChannelMessages {
     final generation = ++_requestGeneration;
     final api = ref.watch(apiServiceProvider);
     final authSessionEpoch = ref.watch(openWebUiAuthSessionEpochProvider);
+    final session = (api, authSessionEpoch);
+    if (session != _session) _replyHeardAt = 0;
+    _session = session;
     if (api == null) {
       _buildRequestsInFlight -= 1;
+      _whole = true;
+      _liveOn = joined;
       return [];
     }
     try {
@@ -394,6 +479,8 @@ class ChannelMessages extends _$ChannelMessages {
           .map((json) => ChannelMessage.fromJson(json))
           .toList();
       if (messages.length < _pageSize) _hasMore = false;
+      _whole = true;
+      _liveOn = joined;
       return messages;
     } finally {
       _buildRequestsInFlight -= 1;
@@ -479,7 +566,7 @@ class ChannelMessages extends _$ChannelMessages {
       _adoptSender(index, message.user);
       return;
     }
-    _noteShown(message);
+    _noteArrived(message);
     _invalidatePendingFetchForMutation();
     state = AsyncValue.data(_insertNewestFirst(current, message));
   }

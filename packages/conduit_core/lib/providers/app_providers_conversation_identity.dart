@@ -191,24 +191,74 @@ FutureOr<String> currentChatId(dynamic ref, String chatId) {
     return raw;
   }
   if (location == null) return raw;
-  // Read under a lease, as the account's other reads are: an account change
-  // closes the database only once the read is over. One already closing is
-  // another account's turn, and nothing of it is read.
-  DatabaseLifetimeLease? lease;
-  try {
-    final DatabaseManager databases = ref.read(databaseManagerProvider);
-    lease = databases.tryAcquireLease(location.database);
-    if (lease == null &&
-        databases.serverIdForDatabase(location.database) != null) {
-      return Future<String>.value(raw);
-    }
-  } on Object {
-    // An unmanaged database (a test's) has no lifetime to hold.
-  }
+  final held = _holdForRead(ref, location.database);
+  if (held.closing) return Future<String>.value(raw);
   return repository
       .resolveCommittedChatRemapTarget(location, recordedChatId: raw)
       .then((moved) => moved ?? raw)
-      .whenComplete(() => lease?.release());
+      .whenComplete(() => held.lease?.release());
+}
+
+/// Read under a lease, as the account's other reads are: an account change
+/// closes the database only once the read is over. One already [closing] is
+/// another account's turn, and nothing of it is read.
+({DatabaseLifetimeLease? lease, bool closing}) _holdForRead(
+  dynamic ref,
+  AppDatabase database,
+) {
+  try {
+    final DatabaseManager databases = ref.read(databaseManagerProvider);
+    final lease = databases.tryAcquireLease(database);
+    return (
+      lease: lease,
+      closing: lease == null && databases.serverIdForDatabase(database) != null,
+    );
+  } on Object {
+    // An unmanaged database (a test's) has no lifetime to hold.
+    return (lease: null, closing: false);
+  }
+}
+
+/// Why a chat can't be opened ([openableChatId]).
+enum ChatGone {
+  /// A temporary chat that is not the open chat any more.
+  temporary,
+
+  /// A stored chat that was deleted, or a temporary one that can't be told
+  /// from it.
+  deleted,
+
+  /// The account's store is not open, so nothing is known of the chat.
+  notLoaded,
+}
+
+/// The id to open Open WebUI chat [chatId] under now, or why there is
+/// nothing to open. A temporary chat's id looks like that of a stored chat
+/// its server has not made yet ([isTemporaryChat]), so the account's store
+/// decides.
+Future<({String? id, ChatGone? gone})> openableChatId(
+  dynamic ref,
+  String chatId,
+) async {
+  if (!isTemporaryChat(chatId)) return (id: chatId, gone: null);
+  final open = ref.read(activeConversationProvider) as Conversation?;
+  if (open?.id == chatId) return (id: chatId, gone: null);
+  final repository =
+      ref.read(chatDatabaseRepositoryProvider) as ChatDatabaseRepository;
+  final location = repository.openWebUiLocation;
+  if (location == null) return (id: null, gone: ChatGone.notLoaded);
+  final held = _holdForRead(ref, location.database);
+  if (held.closing) return (id: null, gone: ChatGone.notLoaded);
+  try {
+    final (:id, :deleted) = await storedChatIdNow(location.database, chatId);
+    if (id != null) return (id: id, gone: null);
+    // One deleted before its server made it leaves no trace. A stored chat's
+    // id never names a socket session, as a temporary one's does.
+    final temporary = !deleted && chatId.split(':').length > 2;
+    return (id: null, gone: temporary ? ChatGone.temporary : ChatGone.deleted);
+  } finally {
+    held.lease?.release();
+  }
 }
 
 ChatStorageKind? chatStorageKindOf(Conversation? conversation) {
