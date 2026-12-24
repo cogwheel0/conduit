@@ -321,6 +321,27 @@ mod rules {
             .collect();
         verdict("hermes_connection_summary.json", results, &[]);
     }
+
+    /// The core's shared cases (`dictation_auto_send.json`, the core's
+    /// `sendsDictation`) against the message box's
+    /// [`sends_dictation`](crate::views::chat::composer::sends_dictation).
+    #[test]
+    fn the_core_shared_dictation_auto_send_cases() {
+        let results = cases("dictation_auto_send.json")
+            .iter()
+            .map(|case| {
+                let f = case.take(&["base", "text", "cancelled", "autoSend", "sends"]);
+                let got = crate::views::chat::composer::sends_dictation(
+                    str_at(f, "base"),
+                    str_at(f, "text").unwrap(),
+                    bool_at(f, "cancelled", false),
+                    bool_at(f, "autoSend", false),
+                );
+                (case.name.clone(), same(got, bool_at(f, "sends", false)))
+            })
+            .collect();
+        verdict("dictation_auto_send.json", results, &[]);
+    }
 }
 
 #[cfg(test)]
