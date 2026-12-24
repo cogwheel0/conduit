@@ -657,6 +657,8 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
         stackTrace: stackTrace,
       );
     }
+    // The session can close first. Who waits for the end gives the audio back.
+    await _audioEnded.future.timeout(closeTimeout, onTimeout: () {});
     await _states.close();
   }
 }

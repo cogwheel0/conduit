@@ -77,7 +77,11 @@ final class _Media implements RealtimeWebRtcMediaPort {
   Future<void> releaseMicrophone() async {
     sentBeforeHeld = sent.length;
     held = true;
+    await releaseGate?.future;
   }
+
+  /// Holds the microphone's release until it completes.
+  Completer<void>? releaseGate;
 
   @override
   Future<void> close() async => closed = true;
@@ -563,6 +567,39 @@ void main() {
     check(media.closed).isTrue();
     check(engine.state.phase).equals(RealtimeCallPhase.ended);
   });
+
+  for (final comes in [true, false]) {
+    test('a call has not ended before its microphone is let go'
+        '${comes ? '' : ', but is not kept by one that never is'}', () {
+      fakeAsync((async) {
+        media = _Media();
+        engine = GptLiveCallEngine(
+          media: media,
+          host: _Host(),
+          closeTimeout: const Duration(seconds: 15),
+          open: (_, _) async => 'v=0\r\nanswer\r\n',
+        );
+        unawaited(engine.connect(engine.openAudio()));
+        async.flushMicrotasks();
+        media.receive({'type': 'session.started'});
+        async.flushMicrotasks();
+
+        final release = media.releaseGate = Completer<void>();
+        var ended = false;
+        unawaited(engine.end().then((_) => ended = true));
+        media.receive({'type': 'session.closed'});
+        async.elapse(const Duration(seconds: 14));
+        check(ended).isFalse();
+        if (comes) {
+          release.complete();
+          async.flushMicrotasks();
+        } else {
+          async.elapse(const Duration(seconds: 1));
+        }
+        check(ended).isTrue();
+      });
+    });
+  }
 
   test('an answer handed over as the call ends goes on in the chat', () async {
     await start();
