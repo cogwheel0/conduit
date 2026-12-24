@@ -22,9 +22,14 @@ extension _TurnColumns on TurnsService {
   bool _endsAlone(_Turn turn, ChatMessage answer) =>
       _isOver(turn, answer) &&
       (answer.id != turn.messageId ||
-          (turn.stoppedTask != null &&
-              turn.stoppedTask == answer.metadata?['taskId']) ||
+          _stopped(turn, answer) ||
           !_goesOn(answer));
+
+  /// Whether [turn]'s own [answer] was stopped by itself, and does not go on
+  /// under another task. One adopted from the server may name none.
+  static bool _stopped(_Turn turn, ChatMessage answer) =>
+      turn.stoppedTask != null &&
+      (answer.metadata?['taskId'] ?? turn.stoppedTask) == turn.stoppedTask;
 
   /// Whether the server may write on in [answer] though it does not look so: a
   /// tool call in it waits for the user, or was just answered. Open WebUI says

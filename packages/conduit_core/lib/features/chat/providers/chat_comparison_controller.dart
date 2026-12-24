@@ -1441,10 +1441,12 @@ final comparisonAnswerStopPermittedProvider = Provider<bool>((ref) {
 /// different control and covers every task. The answer settles only once the
 /// server has acknowledged the stop, and whatever it had streamed so far stays
 /// on screen. A stop the server refuses leaves the answer running.
+/// [onStopped] gets that task before the stop is stored: another may start.
 Future<ComparisonAnswerStop> stopComparisonAnswer(
   dynamic ref,
-  String assistantMessageId,
-) async {
+  String assistantMessageId, {
+  void Function(String taskId)? onStopped,
+}) async {
   if (ref.read(comparisonAnswerStopPermittedProvider) != true) {
     return ComparisonAnswerStop.ignored;
   }
@@ -1481,17 +1483,19 @@ Future<ComparisonAnswerStop> stopComparisonAnswer(
       current == null) {
     return ComparisonAnswerStop.ignored;
   }
-  // Also when it does not show as running: one whose tool was approved while
-  // the stop was out goes on under another task.
-  if (current.metadata?['taskId']?.toString() != taskId) {
+  // Also when it does not show as running: once its tool is approved, it goes
+  // on under another task. One adopted from the server may name none.
+  if ((current.metadata?['taskId'] ?? taskId).toString() != taskId) {
     return ComparisonAnswerStop.ignored;
   }
   if (!current.isStreaming) {
     // The answer ended while the stop was out (the end the stop caused, its
     // reply lost or not): what the user asked for happened.
+    onStopped?.call(taskId);
     return ComparisonAnswerStop.stopped;
   }
   if (!acknowledged) return ComparisonAnswerStop.refused;
+  onStopped?.call(taskId);
   // The server keeps the stopped answer as its last running checkpoint, so it
   // is stored as finished before the caller goes on to a sibling or next turn.
   // What this reports is the server's acknowledgement; a failed local write is

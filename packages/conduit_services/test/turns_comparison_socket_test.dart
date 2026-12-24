@@ -9,6 +9,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show defaultModelProvider, modelsProvider;
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -70,7 +71,11 @@ void main() {
     // As a window's `models.current` does.
     await runtime.container.read(defaultModelProvider.future);
 
-    final comparison = _Comparison(owui.chats, turns);
+    final comparison = _Comparison(
+      owui.chats,
+      turns,
+      runtime.container.read(chatLocksProvider),
+    );
     events.attach('window', comparison.hear);
     final first = await turns.send(
       const SendTurn(model: 'heron', text: 'Good morning'),
@@ -161,6 +166,31 @@ void main() {
     expect(c.ended, isEmpty);
   });
 
+  test('a first answer goes on when its tool was approved while a stop of it '
+      'was being stored', () async {
+    final c = await compare();
+    c.say(0, {
+      'done': false,
+      'output': [_call('pending')],
+    });
+    await c.writes(1);
+    final stored = Completer<void>();
+    final storing = c.locks.runExclusive(c.chatId, () => stored.future);
+    final stop = c.turns.stopAnswer(c.chatId, c.server.compared[0]);
+    await c.heard(ConduitEvents.turnCompleted, slot: 0);
+    c.events.clear();
+    await c.approve(0);
+    stored.complete();
+    await storing;
+    expect(await stop, isTrue);
+    c.say(0, {
+      'done': false,
+      'output': [_call('completed'), _result],
+    });
+    await c.writes(1);
+    expect(c.ended, isEmpty);
+  });
+
   for (final byServer in [false, true]) {
     test('a first answer stopped in the middle of a tool ends at once'
         '${byServer ? ', stopped elsewhere' : ''}', () async {
@@ -215,10 +245,11 @@ Map<String, Object?> _message(String status) => {
 };
 
 final class _Comparison {
-  _Comparison(this.server, this.turns);
+  _Comparison(this.server, this.turns, this.locks);
 
   final FakeOwuiChats server;
   final TurnsService turns;
+  final ChatLocks locks;
   late String chatId;
   final events = <EventEnvelope>[];
   final _waiting = <(bool Function(EventEnvelope), Completer<void>)>[];
