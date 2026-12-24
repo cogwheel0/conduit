@@ -2,6 +2,7 @@ import 'package:collection/collection.dart';
 import 'package:meta/meta.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:conduit_core/utils/server_version_compat.dart';
 
 import 'api_service.dart';
 
@@ -71,8 +72,8 @@ class MessageRating {
   final ApiService _api;
 
   /// Each account's rating changes (one [ApiService] per account), run one
-  /// at a time per chat, in the order they were asked: every write posts
-  /// the whole chat, so a change of one answer never writes over another's,
+  /// at a time per chat, in the order they were asked: a write can post the
+  /// whole chat, so a change of one answer never writes over another's,
   /// and a removal never overtakes the rating before it.
   static final Expando<Map<String, Future<void>>> _queues = Expando();
 
@@ -298,6 +299,7 @@ class MessageRating {
     required Object? annotation,
     required String feedbackId,
   }) async {
+    final merges = await _serverMerges();
     final (raw: _, :chat, :history, :messages, :message) = await _open(
       chatId,
       messageId,
@@ -308,7 +310,11 @@ class MessageRating {
     }
     if (annotation != null) message['annotation'] = annotation;
     message['feedbackId'] = feedbackId;
-    await _save(chatId, chat, history, messages, messageId, message);
+    if (merges) {
+      await _saveAlone(chatId, messageId, message);
+    } else {
+      await _save(chatId, chat, history, messages, messageId, message);
+    }
     return true;
   }
 
@@ -321,6 +327,7 @@ class MessageRating {
     required Object? annotation,
     required Object? feedbackId,
   }) async {
+    final merges = await _serverMerges();
     final (raw: _, :chat, :history, :messages, :message) = await _open(
       chatId,
       messageId,
@@ -335,7 +342,11 @@ class MessageRating {
     } else {
       message['feedbackId'] = feedbackId;
     }
-    await _save(chatId, chat, history, messages, messageId, message);
+    if (merges) {
+      await _saveAlone(chatId, messageId, message);
+    } else {
+      await _save(chatId, chat, history, messages, messageId, message);
+    }
   }
 
   Future<
@@ -363,6 +374,32 @@ class MessageRating {
       message: Map<String, dynamic>.from(original),
     );
   }
+
+  /// Whether this account's server is known to keep the messages an update
+  /// leaves out ([ServerVersionCompat.mergesChatHistory]), as it says now: one
+  /// that has gone back to an older version would lose them.
+  Future<bool> _serverMerges() async {
+    try {
+      final config = await _api
+          .getBackendConfig(withAudio: false)
+          .timeout(const Duration(seconds: 5));
+      return ServerVersionCompat.mergesChatHistory(config?.version);
+    } on Object {
+      return false;
+    }
+  }
+
+  /// Writes [message] back and nothing else, so that a message deleted since
+  /// the chat was read is not sent again. Whole, as it replaces the stored one.
+  Future<void> _saveAlone(
+    String chatId,
+    String messageId,
+    Map<String, dynamic> message,
+  ) => _api.updateChatRaw(chatId, <String, dynamic>{
+    'history': <String, dynamic>{
+      'messages': <String, dynamic>{messageId: message},
+    },
+  });
 
   /// Writes [message] back into the chat, in the tree and in the flat list
   /// older clients read, kept in step with it.

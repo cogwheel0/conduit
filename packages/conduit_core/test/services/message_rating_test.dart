@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/message_rating.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -53,12 +55,23 @@ Map<String, dynamic> _copy(Map<String, dynamic> value) =>
 
 /// The server's copy of chat `c1`: reads answer what was last written, and
 /// a write keeps an assistant answer the server holds as unfinished, as Open
-/// WebUI 0.13.4's `update_chat_by_id` does.
+/// WebUI 0.13.4's `update_chat_by_id` does. Its keys go over the stored chat's;
+/// from 0.10.0 on (not 0.9.6) the messages it leaves out stay.
 class _Server {
-  _Server(this.chat);
+  _Server(this.chat, {this.version});
 
   Map<String, dynamic> chat;
   int reads = 0;
+
+  /// What `/api/config` says; an [Exception] is a config that can't be read.
+  final Object? version;
+  bool get _merges => version == '0.10.0' || version == '0.14.3';
+
+  /// The chat bodies written, as they came.
+  final writes = <Map<String, dynamic>>[];
+
+  /// Runs once a chat was read for a write, before that write arrives.
+  void Function(Map<String, dynamic> chat)? beforeWrite;
 
   /// Runs before each read is answered (another client's change).
   void Function(Map<String, dynamic> chat, int read)? meanwhile;
@@ -76,6 +89,11 @@ class _Server {
       ((chat['chat'] as Map)['history'] as Map)['messages'] as Map;
 
   void serve(_Api api) {
+    when(() => api.getBackendConfig(withAudio: false)).thenAnswer(
+      (_) async => version is Exception
+          ? throw version!
+          : BackendConfig.fromJson({'version': version}),
+    );
     when(() => api.getChatRaw('c1')).thenAnswer((_) async {
       final read = reads++;
       meanwhile?.call(chat, read);
@@ -85,26 +103,146 @@ class _Server {
       final incoming = _copy(
         call.positionalArguments[1] as Map<String, dynamic>,
       );
+      writes.add(_copy(incoming));
+      beforeWrite?.call(chat);
       final stored = messagesOf(chat);
-      final messages = (incoming['history'] as Map)['messages'] as Map;
+      final messages = {
+        if (_merges) ...stored,
+        ...(incoming['history'] as Map)['messages'] as Map,
+      };
+      incoming['history'] = {
+        if (_merges) ...(chat['chat'] as Map)['history'] as Map,
+        ...incoming['history'] as Map,
+        'messages': messages,
+      };
       for (final entry in stored.entries) {
         final m = entry.value as Map;
         if (m['role'] == 'assistant' && m['done'] == false) {
           messages[entry.key] = m;
         }
       }
-      chat = {...chat, 'chat': incoming};
+      chat = {
+        ...chat,
+        'chat': {...chat['chat'] as Map, ...incoming},
+      };
       return <String, dynamic>{};
     });
   }
 }
 
 void main() {
+  for (final version in ['0.9.6', '0.14.3']) {
+    group('on Open WebUI $version', () => _ratings(version));
+  }
+
+  group('a rating', () {
+    Future<_Server> rated(
+      Object? version, {
+      void Function(Map<String, dynamic> chat)? beforeWrite,
+    }) async {
+      final api = _Api();
+      final server = _Server(
+        _chat(answerExtra: {'content': 'Two spoons', 'sources': <Object?>[]}),
+        version: version,
+      )..beforeWrite = beforeWrite;
+      server.serve(api);
+      when(() => api.createFeedback(any()))
+          .thenAnswer((_) async => <String, dynamic>{'id': 'fb1'});
+      await MessageRating(api).rate(chatId: 'c1', messageId: 'a2', rating: 1);
+      return server;
+    }
+
+    for (final version in <Object?>[
+      null,
+      '',
+      'dev',
+      14,
+      '0.9.6',
+      '0.9.6-custom',
+      '0.10.0-dev',
+      '0.14.3-custom',
+      '0.14',
+      Exception('no config'),
+    ]) {
+      test('sends the whole chat to a server that says $version', () async {
+        final server = await rated(version);
+        final sent = server.writes.single;
+        expect((sent['history'] as Map)['currentId'], 'a2');
+        expect(((sent['history'] as Map)['messages'] as Map).keys, [
+          'q',
+          'a1',
+          'a2',
+        ]);
+        expect(_Server.messagesOf(server.chat).keys, ['q', 'a1', 'a2']);
+        expect(server.answer('a2')['feedbackId'], 'fb1');
+      });
+    }
+
+    for (final version in ['0.10.0', '0.14.3']) {
+      test(
+        'sends the rated message alone, whole, to Open WebUI $version, and a '
+        'message deleted meanwhile stays deleted',
+        () async {
+          final server = await rated(
+            version,
+            beforeWrite: (chat) => _Server.messagesOf(chat).remove('a1'),
+          );
+          expect(server.writes, [
+            {
+              'history': {
+                'messages': {
+                  'a2': {
+                    'id': 'a2',
+                    'role': 'assistant',
+                    'parentId': 'q',
+                    'model': 'm2',
+                    'done': true,
+                    'content': 'Two spoons',
+                    'sources': <Object?>[],
+                    'annotation': {
+                      'rating': 1,
+                      'reason': null,
+                      'details': null,
+                    },
+                    'feedbackId': 'fb1',
+                  },
+                },
+              },
+            },
+          ]);
+          expect(_Server.messagesOf(server.chat).keys, ['q', 'a2']);
+        },
+      );
+    }
+
+    test('goes by the version of its own account\'s server', () async {
+      expect((await rated('0.14.3')).writes.single.keys, ['history']);
+      expect((await rated('0.9.6')).writes.single, contains('messages'));
+    });
+
+    test('sends the whole chat when the version does not come', () {
+      fakeAsync((async) {
+        final api = _Api();
+        final server = _Server(_chat(), version: '0.14.3')..serve(api);
+        when(() => api.getBackendConfig(withAudio: false))
+            .thenAnswer((_) => Completer<BackendConfig?>().future);
+        when(() => api.createFeedback(any()))
+            .thenAnswer((_) async => <String, dynamic>{'id': 'fb1'});
+        MessageRating(api).rate(chatId: 'c1', messageId: 'a2', rating: 1);
+        async.elapse(const Duration(seconds: 5));
+        expect(server.writes.single, contains('messages'));
+      });
+    });
+  });
+}
+
+void _ratings(String version) {
   late _Api api;
 
   setUp(() => api = _Api());
 
-  _Server serve(Map<String, dynamic> chat) => _Server(chat)..serve(api);
+  _Server serve(Map<String, dynamic> chat) =>
+      _Server(chat, version: version)..serve(api);
 
   test('files an evaluation and records it on the message, with a score, a '
       'reason and a comment', () async {
@@ -145,8 +283,8 @@ void main() {
     expect(annotation['comment'], 'Clear steps');
     expect(annotation['details'], {'rating': 8});
     expect(message['feedbackId'], 'fb1');
-    // The flat list too.
-    expect(server.flat('a2')['feedbackId'], 'fb1');
+    // The flat list too, where the whole chat is sent.
+    if (version == '0.9.6') expect(server.flat('a2')['feedbackId'], 'fb1');
   });
 
   test('a second rating updates the same evaluation', () async {
@@ -269,6 +407,7 @@ void main() {
       expect(deleted, ['fb1']);
       expect(server.answer('a2').containsKey('annotation'), isFalse);
       expect(server.answer('a2').containsKey('feedbackId'), isFalse);
+      if (version != '0.9.6') return;
       expect(server.flat('a2').containsKey('annotation'), isFalse);
       expect(server.flat('a2').containsKey('feedbackId'), isFalse);
     });
