@@ -188,7 +188,12 @@ final class LibreChatStreamFailed extends LibreChatStreamEvent {
     if (json is Map) {
       final error = json['error'] ?? json['message'] ?? json['text'];
       if (error is String) {
-        return LibreChatStreamFailed(error);
+        // With its type, as the reply is saved: it says more than the words.
+        return LibreChatStreamFailed(
+          json['error'] == null && json['type'] is String
+              ? jsonEncode(json)
+              : error,
+        );
       }
       if (error is Map) {
         final nested = error['message'] ?? error['text'];

@@ -382,7 +382,7 @@ extension _HermesDesktopCanonical on HermesDesktopApiService {
       }
       if (pinned != null &&
           _kHermesCanonicalFenceRefusals.contains(error.reason)) {
-        throw StateError('The Hermes chat changed. Try again.');
+        throw HermesChatChanged();
       }
       if (retried || !_kHermesCanonicalFenceRefusals.contains(error.reason)) {
         rethrow;

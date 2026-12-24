@@ -106,6 +106,13 @@ abstract final class LibreChatMessageMapper {
     Set<String>? knownIds,
     AnswerSource source = _anyServer,
   }) {
+    final error = errorOf(message, source);
+    if (error != null) {
+      // The refusal's text is the reply's, and in the server's record too.
+      message = message.withWords(
+        (words) => withoutSecrets(words, source.secrets) ?? '',
+      );
+    }
     final parent = message.parentMessageId;
     final isUser = message.isCreatedByUser;
     final parts = message.content;
@@ -130,7 +137,6 @@ abstract final class LibreChatMessageMapper {
       if (items.isNotEmpty) payload['output'] = items;
     }
     if (citations.sources.isNotEmpty) payload['sources'] = citations.sources;
-    final error = errorOf(message, source);
     if (error != null) payload['error'] = error.toJson();
     payload[kLibreChatPayloadKey] = message.raw;
     return payload;

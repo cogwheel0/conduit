@@ -265,10 +265,13 @@ import 'package:conduit_core/features/integrations/providers/personal_connection
 import 'package:conduit_core/features/tether/tether_offers.dart'
     show isTetherModel, tetherAnswerRecord;
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart'
     show LibreChatStreamFinal;
 import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart'
+    show LibreChatApiService;
 import 'package:conduit_core/features/tether/tether_relay_failure.dart'
     show
         answerViaTether,

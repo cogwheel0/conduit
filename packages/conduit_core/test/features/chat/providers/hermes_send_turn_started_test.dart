@@ -10,6 +10,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/chat/providers/attached_files_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -150,11 +151,17 @@ final class _NoNewSessionDesktopApi extends HermesApiService
   }
 }
 
-/// A Desktop Gateway whose turn the user kept off a held model switch.
-final class _DeclinedSwitchDesktopApi extends HermesApiService
+/// A Desktop Gateway whose turn throws [failure] before its prompt is sent; by
+/// default the user kept it off a held model switch.
+final class _UnsentDesktopApi extends HermesApiService
     implements HermesDesktopTurnService {
-  _DeclinedSwitchDesktopApi()
-    : super(
+  _UnsentDesktopApi([
+    this.failure = const HermesModelSwitchDeclined(
+      model: 'pricier-model',
+      previousModel: 'other-model',
+      previousProvider: 'synthetic-provider',
+    ),
+  ]) : super(
         config: const HermesConfig(
           enabled: true,
           baseUrl: 'https://hermes.example',
@@ -162,6 +169,8 @@ final class _DeclinedSwitchDesktopApi extends HermesApiService
         ),
         dio: Dio(),
       );
+
+  final Object failure;
 
   @override
   Future<List<Map<String, dynamic>>> getCurrentSessionMessages(
@@ -184,12 +193,42 @@ final class _DeclinedSwitchDesktopApi extends HermesApiService
     String? voiceContext,
     int? truncateBeforeRowId,
     int? truncateSeenThroughRowId,
-  }) async => throw const HermesModelSwitchDeclined(
-    model: 'pricier-model',
-    previousModel: 'other-model',
-    previousProvider: 'synthetic-provider',
-  );
+  }) async => throw failure;
 }
+
+/// A Hermes API server that never answers a run's start.
+final class _SilentRunsApi extends HermesApiService {
+  _SilentRunsApi()
+    : super(
+        config: const HermesConfig(
+          enabled: true,
+          baseUrl: 'https://hermes.example',
+          apiKey: 'key',
+        ),
+        dio: Dio(),
+      );
+
+  @override
+  Future<String> createSession({
+    String? title,
+    CancelToken? cancelToken,
+  }) async => 'session-1';
+
+  @override
+  Future<String> createRun({
+    required String input,
+    String? sessionId,
+    String? instructions,
+    String? previousResponseId,
+    List<Map<String, dynamic>>? conversationHistory,
+    CancelToken? cancelToken,
+  }) async => throw _noAnswer;
+}
+
+final _noAnswer = DioException(
+  requestOptions: RequestOptions(path: '/api/status'),
+  type: DioExceptionType.receiveTimeout,
+);
 
 /// A Hermes over Responses that records what each turn asked and answers at
 /// once.
@@ -515,33 +554,32 @@ void main() {
   // Kept on its model over a switch Hermes held, the chat had sent nothing:
   // its words go back to the composer, and its picker to the model the
   // session is on, so sending again stays there.
-  test('a Hermes send kept off a held switch gives its words and model back',
-      () async {
-    final container = ProviderContainer(
-      overrides: [
-        openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
-        appDatabaseProvider.overrideWith((ref) {
-          final database = AppDatabase(NativeDatabase.memory());
-          ref.onDispose(() => unawaited(database.close()));
-          return database;
-        }),
-        apiServiceProvider.overrideWithValue(null),
-        socketServiceProvider.overrideWithValue(null),
-        hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
-        hermesApiServiceProvider.overrideWithValue(
-          _DeclinedSwitchDesktopApi(),
-        ),
-        modelsProvider.overrideWith(_HermesModels.new),
-        selectedModelProvider.overrideWith(_SelectedPricierModel.new),
-        reviewerModeProvider.overrideWithValue(false),
-        webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
-        imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
-        codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.read(hermesConfigProvider);
-    await container.read(modelsProvider.future);
+  test(
+    'a Hermes send kept off a held switch gives its words and model back',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+          appDatabaseProvider.overrideWith((ref) {
+            final database = AppDatabase(NativeDatabase.memory());
+            ref.onDispose(() => unawaited(database.close()));
+            return database;
+          }),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
+          hermesApiServiceProvider.overrideWithValue(_UnsentDesktopApi()),
+          modelsProvider.overrideWith(_HermesModels.new),
+          selectedModelProvider.overrideWith(_SelectedPricierModel.new),
+          reviewerModeProvider.overrideWithValue(false),
+          webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
+          imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
+          codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(hermesConfigProvider);
+      await container.read(modelsProvider.future);
 
     await durableSend(container, 'Remove the scratch folder', null);
 
@@ -559,6 +597,49 @@ void main() {
   });
 
   // A chat begun with only a picture is named for it, not "New Hermes chat".
+  // The gateway's status or session timed out before the prompt was sent: that
+  // warned that Hermes may have finished it. From the API server the same error
+  // is the run's own.
+  for (final (name, service, code, mayHaveRun) in [
+    (
+      'the Desktop gateway',
+      _UnsentDesktopApi(_noAnswer),
+      AnswerErrorCode.timedOut,
+      false,
+    ),
+    ('the API server', _SilentRunsApi(), AnswerErrorCode.hermesUnsure, true),
+  ]) {
+    test('a send that $name does not answer says ${code.name}', () async {
+      final container = ProviderContainer(
+        overrides: [
+          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+          appDatabaseProvider.overrideWith((ref) {
+            final database = AppDatabase(NativeDatabase.memory());
+            ref.onDispose(() => unawaited(database.close()));
+            return database;
+          }),
+          apiServiceProvider.overrideWithValue(null),
+          socketServiceProvider.overrideWithValue(null),
+          hermesConfigProvider.overrideWith(_FixedHermesConfig.new),
+          hermesApiServiceProvider.overrideWithValue(service),
+          selectedModelProvider.overrideWith(_SelectedHermesModel.new),
+          reviewerModeProvider.overrideWithValue(false),
+          webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
+          imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
+          codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(hermesConfigProvider);
+
+      await durableSend(container, 'Sort the scratch folder', null);
+
+      final error = container.read(chatMessagesProvider).last.error!;
+      check(error.failure!.known).equals(code);
+      check(error.turnMayHaveRun).equals(mayHaveRun);
+    });
+  }
+
   test('a Hermes send without words is titled by its files', () async {
     final image = 'data:image/png;base64,${base64Encode([1, 2, 3])}';
     final service = _AnsweringResponsesHermesApi();
