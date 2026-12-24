@@ -148,7 +148,7 @@ void main() {
     );
     server.seedChat(id: 'c1', blob: chat({}), createdAt: 1, updatedAt: 90);
     await pull.run();
-    await db.chatsDao.setLastReadAt('c1', clock.now);
+    await db.chatsDao.setLastReadAt('c1', 90);
     await db.outboxDao.enqueue(
       kind: OutboxKind.requestCompletion,
       chatId: 'c1',
@@ -184,7 +184,12 @@ void main() {
   ]) {
     test('never written stays away after $way, and is no news', () async {
       await takeBack();
-      await sync();
+      // The server dates the chat anew for the delete.
+      for (var i = 0; i < 2; i++) {
+        await sync();
+        final read = (await db.chatsDao.getChat('c1'))!;
+        check(read.lastReadAt!).isGreaterOrEqual(read.updatedAt);
+      }
       // Something else changes the chat.
       server.saveFromTask('c1', {'tags': <String>[]});
       await sync();
@@ -259,29 +264,96 @@ void main() {
     check(await shown()).deepEquals([question, ('a1', 'Three herons.')]);
   });
 
-  test('that holds only a tool call is not empty', () async {
-    final toolCall = {
-      'type': 'function_call',
-      'id': 'call-1',
-      'call_id': 'call-1',
-      'name': 'find_birds',
-      'arguments': '{}',
-      'status': 'completed',
-    };
-    server
-      ..seedChat(id: 'c2', blob: chat({}), createdAt: 1, updatedAt: 90)
-      ..seedChat(
-        id: 'c3',
-        blob: chat({
+  test('on another branch leaves the one on screen, after Stop', () async {
+    final other = chat({});
+    (other['history'] as Map<String, dynamic>)
+      ..['currentId'] = 'a2'
+      ..['messages'] = {
+        ...(other['history'] as Map)['messages'] as Map<String, dynamic>,
+        'u2': {
+          'id': 'u2',
+          'parentId': null,
+          'childrenIds': ['a2'],
+          'role': 'user',
+          'content': 'Any egrets?',
+          'timestamp': 2,
+        },
+        'a2': {
+          'id': 'a2',
+          'parentId': 'u2',
+          'childrenIds': <String>[],
+          'role': 'assistant',
+          'content': 'Two egrets.',
+          'timestamp': 2,
           'done': true,
-          'output': [toolCall],
-        }),
-        createdAt: 1,
-        updatedAt: 90,
-      );
+        },
+      };
+    server.saveFromTask('c1', other);
+    await pull.run();
+    await db.chatsDao.cancelPendingCompletion('c1');
+    clock.now += 100;
+    await sync();
+    check(await shown())
+        .deepEquals([('u2', 'Any egrets?'), ('a2', 'Two egrets.')]);
+    // The server's delete moved the chat's end to the other branch. The next
+    // save puts it back.
+    await sync();
 
-    check(await emptyAnswersAmong(client, db, 'c2', ['a1'])).deepEquals(['a1']);
-    check(await emptyAnswersAmong(client, db, 'c3', ['a1'])).isEmpty();
+    final stored = server.getChatById('c1');
+    check(_messages(stored).keys).unorderedEquals(['u1', 'u2', 'a2']);
+    check(((stored!['chat'] as Map)['history'] as Map)['currentId'])
+        .equals('a2');
+    check(await shown())
+        .deepEquals([('u2', 'Any egrets?'), ('a2', 'Two egrets.')]);
+  });
+
+  for (final part in [
+    'output',
+    'files',
+    'embeds',
+    'sources',
+    'code_executions',
+    'followUps',
+    'error',
+  ]) {
+    test('that holds only $part is not empty', () async {
+      server
+        ..seedChat(
+          id: 'c2',
+          blob: chat({part: []}),
+          createdAt: 1,
+          updatedAt: 90,
+        )
+        ..seedChat(
+          id: 'c3',
+          blob: chat({
+            'done': true,
+            part: [
+              {'type': 'function_call', 'name': 'find_birds'},
+            ],
+          }),
+          createdAt: 1,
+          updatedAt: 90,
+        );
+      Future<List<String>> empty(String id) =>
+          emptyAnswersAmong(client, db, id, ['a1']);
+
+      check(await empty('c2')).deepEquals(['a1']);
+      check(await empty('c3')).isEmpty();
+    });
+  }
+
+  test('that only its reply links to is not empty', () async {
+    final linked = chat(
+      {},
+      after: {'id': 'u2', 'parentId': 'a1', 'role': 'user', 'content': 'Hm?'},
+    );
+    (((linked['history'] as Map)['messages'] as Map)['a1'] as Map).remove(
+      'childrenIds',
+    );
+    server.seedChat(id: 'c2', blob: linked, createdAt: 1, updatedAt: 90);
+
+    check(await emptyAnswersAmong(client, db, 'c2', ['a1'])).isEmpty();
   });
 
   for (final (name, stored) in [
