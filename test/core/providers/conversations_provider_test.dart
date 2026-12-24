@@ -25,6 +25,8 @@ import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show deleteDirectLocalConversation;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
@@ -44,6 +46,20 @@ class _RecordingSyncEngine extends SyncEngine {
     pulls.add(reason);
     return Future.value(null);
   }
+}
+
+/// Lists what [_lists] sends.
+class _ListedRepository extends ChatDatabaseRepository {
+  _ListedRepository(AppDatabase server, AppDatabase direct, this._lists)
+    : super(openWebUiDatabase: server, directLocalDatabase: direct);
+
+  final Stream<List<LocatedChatListEntry>> _lists;
+
+  @override
+  Stream<List<LocatedChatListEntry>> watchMergedChatList({
+    int? regularLimit,
+    int? archivedLimit,
+  }) => _lists;
 }
 
 void main() {
@@ -780,6 +796,106 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       check(idsOf(container.read(conversationsProvider).requireValue))
           .deepEquals(['chat-2']);
+    });
+
+    for (final (gone, kind) in [
+      ('chat-1', ''),
+      ('local:pond', ', unsent'),
+      ('shelf', ', on this device only'),
+    ]) {
+      final onDevice = gone == 'shelf';
+      test(
+        'a chat deleted here$kind stays out of a list read before the delete, '
+        'and is listed once it is stored again',
+        () async {
+          await seedServerChat(gone, updatedAt: 100);
+          final lists = StreamController<List<LocatedChatListEntry>>();
+          addTearDown(lists.close);
+          final container = makeContainer(
+            extraOverrides: [
+              chatDatabaseRepositoryProvider.overrideWithValue(
+                _ListedRepository(db, directDb, lists.stream),
+              ),
+            ],
+          );
+          List<LocatedChatListEntry> listed(List<String> ids) => [
+            for (final id in ids)
+              LocatedChatListEntry(
+                storage: onDevice && id == gone
+                    ? ChatStorageKind.directLocal
+                    : ChatStorageKind.openWebUi,
+                entry: ChatListEntry(
+                  id: id,
+                  title: id,
+                  createdAt: 100,
+                  updatedAt: 100,
+                  pinned: false,
+                  archived: false,
+                  readStatesStored: (onDevice && id == gone ? directDb : db)
+                      .chatsDao
+                      .readStatesStored,
+                ),
+              ),
+          ];
+          List<String> shown() =>
+              idsOf(container.read(conversationsProvider).requireValue);
+
+          final before = listed([gone, 'chat-2']);
+          lists.add(before);
+          await container.read(conversationsProvider.future);
+          check(shown()).deepEquals([gone, 'chat-2']);
+
+          if (onDevice) {
+            await deleteDirectLocalConversation(
+              container,
+              ChatStorageIdentity(
+                rawId: gone,
+                storage: ChatStorageKind.directLocal,
+              ).scopedId,
+            );
+          } else {
+            await (kind.isEmpty
+                ? db.chatsDao.hardDelete(gone)
+                : db.chatsDao.dropLocalChat(gone));
+            container
+                .read(conversationsProvider.notifier)
+                .removeConversation(gone, alreadyDeleted: true);
+          }
+          // Another store changed: the last rows are sent again, also after a
+          // page that newer chats had filled.
+          for (final page in [
+            <LocatedChatListEntry>[],
+            listed(['chat-3']),
+            <LocatedChatListEntry>[],
+          ]) {
+            lists.add(page.isEmpty ? before : page);
+            await pumpEventQueue();
+            check(shown()).deepEquals([page.isEmpty ? 'chat-2' : 'chat-3']);
+          }
+
+          // Restored on the server, before any list came without it.
+          lists.add(listed([gone, 'chat-2']));
+          await pumpEventQueue();
+          check(shown()).deepEquals([gone, 'chat-2']);
+        },
+      );
+    }
+
+    test('a delete that went through does not fail on a database that cannot '
+        'be read', () {
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWith(
+            (ref) => throw StateError('unreadable'),
+          ),
+          isAuthenticatedProvider2.overrideWithValue(true),
+          reviewerModeProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(conversationsProvider.notifier)
+          .removeConversation('chat-1', alreadyDeleted: true);
     });
 
     test('trustConversation and exhausted loadMore are no-ops', () async {

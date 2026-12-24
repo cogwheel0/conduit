@@ -124,6 +124,7 @@ class Conversations extends _$Conversations {
         !identical(_paginationAuthSessionEpoch, authSessionEpoch)) {
       _lastSuccessfulDatabaseProjection = null;
       _lastSuccessfulDatabaseEntries = null;
+      _deletedHere.clear();
       _paginationRepository = repository;
       _paginationIncludesOpenWebUi = includeAccountDatabase;
       _paginationAuthSessionEpoch = authSessionEpoch;
@@ -179,8 +180,9 @@ class Conversations extends _$Conversations {
     );
     _archivedCountSubscription = archivedCountSubscription;
     final subscription = listStream.listen(
-      (entries) {
+      (listed) {
         if (generation != _databaseWatchGeneration) return;
+        final entries = _withoutDeletedHere(listed);
         final activeEntries = entries
             .where(
               (located) => !located.entry.pinned && !located.entry.archived,
@@ -377,6 +379,34 @@ class Conversations extends _$Conversations {
     await Future<void>.delayed(Duration.zero);
   }
 
+  /// The chats deleted here, by scoped id, with [ChatsDao.readStatesStored]
+  /// once each was gone. Kept for as long as the account is in charge: the
+  /// list is a page, and a list without an old row can be followed by one that
+  /// has it again.
+  final Map<String, int> _deletedHere = <String, int>{};
+
+  /// [entries] without rows read before their chat was deleted here: the
+  /// merged stores' list sends the account's last rows again whenever the
+  /// on-device list changes (`_combineChatLists`). A chat stored again since,
+  /// as one restored on the server, is listed.
+  List<LocatedChatListEntry> _withoutDeletedHere(
+    List<LocatedChatListEntry> entries,
+  ) {
+    if (_deletedHere.isEmpty) return entries;
+    final old = {
+      for (final located in entries)
+        if (located.entry.readStatesStored <
+            (_deletedHere[located.scopedId] ?? 0))
+          located.scopedId,
+    };
+    return old.isEmpty
+        ? entries
+        : [
+            for (final located in entries)
+              if (!old.contains(located.scopedId)) located,
+          ];
+  }
+
   void removeConversation(String id, {bool alreadyDeleted = false}) {
     final identity = ChatStorageIdentity.parse(id);
     final current = state.asData?.value;
@@ -390,10 +420,6 @@ class Conversations extends _$Conversations {
         _replaceState(updated);
       }
     }
-    if (alreadyDeleted) {
-      ref.read(_folderConversationRefreshTickProvider.notifier).bumpIfMounted();
-      return;
-    }
     // The caller already confirmed any required remote deletion. Drop the row
     // from the database that owns it. Local-only direct chats never touch the
     // active Open WebUI database or its outbox.
@@ -402,12 +428,30 @@ class Conversations extends _$Conversations {
         isDirectLocalConversation(removedConversation) ||
         (removedConversation == null &&
             identity.storage == ChatStorageKind.directLocal);
-    final db = directLocal
+    AppDatabase? owner() => directLocal
         ? ref.read(directLocalDatabaseProvider)
         : storage == ChatStorageKind.libreChat
         ? ref.read(chatDatabaseRepositoryProvider).libreChatLocation?.database
         : ref.read(appDatabaseProvider);
     final rawId = identity.rawId;
+    if (alreadyDeleted) {
+      AppDatabase? db;
+      try {
+        db = owner();
+      } catch (_) {
+        // One that can't be read lists nothing: there is no row to leave out.
+      }
+      if (db != null) {
+        final scoped = ChatStorageIdentity(
+          rawId: rawId,
+          storage: directLocal ? ChatStorageKind.directLocal : storage,
+        );
+        _deletedHere[scoped.scopedId] = db.chatsDao.readStatesStored;
+      }
+      ref.read(_folderConversationRefreshTickProvider.notifier).bumpIfMounted();
+      return;
+    }
+    final db = owner();
     if (db == null || isTemporaryChat(rawId)) return;
     final locks = storage == ChatStorageKind.libreChat
         ? ref.read(libreChatChatLocksProvider)
