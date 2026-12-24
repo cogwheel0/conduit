@@ -21,7 +21,8 @@ import 'fake_desktop_frame.dart';
 /// * `/events` reports file and port changes, as Open Terminal 0.13 does;
 /// * `/openapi.json` offers a `display_file` tool (a path, and a PDF's
 ///   page), which Open WebUI turns into a `terminal:display_file` event;
-/// * `/home/demo/tides.pdf` is a three-page PDF, read back as one;
+/// * `/home/demo/tides.pdf` is a three-page PDF: `/files/view` has its pages,
+///   `/files/read` its text alone;
 /// * a dev server answers on port 5173 behind `/proxy/5173/`, and its page
 ///   opens a live-reload socket (`/proxy/5173/__hmr`) whose first message
 ///   sends the page to `/reloaded`, as a dev server's reload does;
@@ -336,19 +337,18 @@ final class FakeTerminalServer {
       case ('GET', '/files/read'):
         final content = files[query['path']];
         if (content == null) break;
-        // A PDF is read back as itself, as Open Terminal reads binary files.
+        // As Open Terminal 0.19 answers a model: a PDF's text, not its pages.
         if (query['path']!.endsWith('.pdf')) {
-          response.headers.contentType = ContentType('application', 'pdf');
-          response.add(content);
-          await response.close();
-          return;
+          return json(<String, dynamic>{'content': 'North pier tides'});
         }
         return json(<String, dynamic>{'content': utf8.decode(content)});
       case ('GET', '/files/view'):
         final content = files[query['path']];
         if (content == null) break;
         response.headers
-          ..contentType = ContentType.text
+          ..contentType = query['path']!.endsWith('.pdf')
+              ? ContentType('application', 'pdf')
+              : ContentType.text
           ..set(
             'content-disposition',
             'attachment; filename="${query['path']!.split('/').last}"',

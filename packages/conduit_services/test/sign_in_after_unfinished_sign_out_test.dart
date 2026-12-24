@@ -3,6 +3,7 @@ library;
 
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:conduit_core/ports/ports.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -154,6 +155,31 @@ void main() {
     },
   );
 
+  test('that cannot be finished is why another server with a cookie of its '
+      'own is not added', () async {
+    await leftOn(proxied: false);
+    keychain.refuses = true;
+    final before = await accounts.list();
+    await check(
+      accounts.add(
+        AddAccount(
+          server: ServerDraft(
+            name: 'Other',
+            url: 'https://other.example',
+            customHeaders: const {'Cookie': '_gate=typed'},
+          ),
+          force: true,
+        ),
+      ),
+    ).throws<RpcError>(
+      (e) => e
+        ..has((e) => e.code, 'code').equals(ConduitErrorCodes.signInFailed)
+        ..has((e) => e.args['reason'], 'reason').equals('signOutUnfinished'),
+    );
+    check((await accounts.list()).activeAccountId)
+        .equals(before.activeAccountId);
+  });
+
   // A new proxy session replaces all of the old one's cookies; unfinished,
   // neither is sent.
   for (final (state, unfinished, sent) in [
@@ -183,7 +209,8 @@ void main() {
 
 const _leftover = 'auth_token_server_v1:another';
 
-/// Secure storage that can refuse to delete what an earlier account left.
+/// Secure storage that can refuse to delete, or empty, what an earlier account
+/// left.
 final class _Keychain extends InMemorySecureKeyValueStore {
   var refuses = false;
 
@@ -191,4 +218,10 @@ final class _Keychain extends InMemorySecureKeyValueStore {
   Future<void> delete({required String key}) => refuses && key == _leftover
       ? throw StateError('refused')
       : super.delete(key: key);
+
+  @override
+  Future<void> write({required String key, required String? value}) =>
+      refuses && key == _leftover
+      ? throw StateError('refused')
+      : super.write(key: key, value: value);
 }

@@ -77,21 +77,23 @@ void main() {
   });
 
   group('embeds.document', () {
-    EmbedDocument page(
+    Future<EmbedDocument> page(
       EmbedDto embed, {
       WebEmbedNetwork network = WebEmbedNetwork.allowed,
+      Future<bool> Function([Uri? page])? ready,
     }) {
       final service = McpAppsService(
         runtime.container,
         EventBus(),
         embedNetwork: network,
+        embedReady: ready,
       );
       addTearDown(service.dispose);
       return service.embedDocument(EmbedDocumentQuery(embed: embed));
     }
 
-    test('HTML is a sandboxed frame filling the view, given its arguments', () {
-      final document = page(
+    test('HTML is a sandboxed frame filling the view, given its arguments', () async {
+      final document = await page(
         const EmbedDto(
           kind: EmbedKind.html,
           source: '<p>Tides</p>',
@@ -112,19 +114,17 @@ void main() {
       );
     });
 
-    test('a host that blocks the network gets a page that fetches nothing', () {
+    test('a host that blocks the network gets a page that fetches nothing', () async {
       expect(
-        apps
-            .embedDocument(
-              const EmbedDocumentQuery(
-                embed: EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>'),
-              ),
-            )
-            .html,
+        (await apps.embedDocument(
+          const EmbedDocumentQuery(
+            embed: EmbedDto(kind: EmbedKind.html, source: '<p>Tides</p>'),
+          ),
+        )).html,
         contains("connect-src 'none'"),
       );
       for (final scheme in ['https', 'http']) {
-        final document = page(
+        final document = await page(
           EmbedDto(kind: EmbedKind.url, source: '$scheme://example.com/cam'),
           network: WebEmbedNetwork.blocked,
         );
@@ -157,6 +157,39 @@ void main() {
             ),
           ),
           reason: '$embed',
+        );
+      }
+    });
+
+    // #1863: the phone's native sheet makes its web view as this answers.
+    test('a page is given once it may load, and not when it may not', () async {
+      final asked = <Uri?>[];
+      for (final (source, remote) in [
+        ('<p>Tides</p>', null),
+        ('//board.example.com/tides', 'https://board.example.com/tides'),
+      ]) {
+        final kind = remote == null ? EmbedKind.html : EmbedKind.url;
+        final may = Completer<bool>();
+        EmbedDocument? given;
+        final giving = page(
+          EmbedDto(kind: kind, source: source),
+          ready: ([page]) {
+            asked.add(page);
+            return may.future;
+          },
+        ).then((document) => given = document);
+        await pumpEventQueue();
+        expect(given, isNull);
+        may.complete(true);
+        await giving;
+        expect(asked.removeLast()?.toString(), remote);
+
+        await expectLater(
+          page(
+            EmbedDto(kind: kind, source: source),
+            ready: ([_]) async => false,
+          ),
+          throwsA(isA<RpcError>()),
         );
       }
     });

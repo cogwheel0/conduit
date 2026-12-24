@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/auth/views/openwebui_web_sign_in_page.dart';
 import 'package:conduit/features/auth/views/proxy_auth_result.dart';
 import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:flutter/widgets.dart';
@@ -185,6 +188,52 @@ void main() {
     check(rig.webViewsBuilt).isGreaterThan(0);
   });
 
+  testWidgets('left before its sign-in has begun, it asks the server for '
+      'nothing', (tester) async {
+    final account = Completer<String?>();
+    final (rig, _) = await open(
+      tester,
+      given: (rig) => when(
+        rig.storage.getEffectiveActiveServerId,
+      ).thenAnswer((_) => account.future),
+    );
+    await wait(tester);
+    GoRouter.of(tester.element(find.byType(OpenWebUiWebSignInPage))).go(
+      Routes.proxyAuth,
+      extra: const ProxyAuthConfig(serverConfig: server),
+    );
+    await wait(tester);
+    expect(find.byType(OpenWebUiWebSignInPage), findsNothing);
+    account.complete(server.id);
+    await wait(tester);
+    check(rig.clientCookies).isEmpty();
+  });
+
+  testWidgets('left while it still asks what the store owes, it clears '
+      'nothing for a sign-in nobody wants', (tester) async {
+    final storeBusy = Completer<void>();
+    final (rig, _) = await open(
+      tester,
+      given: (rig) {
+        rig.oweClear();
+        unawaited(
+          WebViewCookieHelper.runSerializedDataOperation(
+            () => storeBusy.future,
+          ),
+        );
+      },
+    );
+    await wait(tester);
+    GoRouter.of(tester.element(find.byType(OpenWebUiWebSignInPage))).go(
+      Routes.proxyAuth,
+      extra: const ProxyAuthConfig(serverConfig: server),
+    );
+    await wait(tester);
+    storeBusy.complete();
+    await wait(tester);
+    check(rig.markOnDisk).equals('full');
+  });
+
   for (final owed in [true, false]) {
     testWidgets('${owed ? 'what an earlier sign-in left' : 'its own store'} '
         'cannot be cleared: it says ${owed ? 'so' : 'the sign-in did not '
@@ -199,10 +248,14 @@ void main() {
       );
       await wait(tester);
       final l10n = AppLocalizations.of(tester.element(find.text('Retry')))!;
-      expect(
-        find.text(owed ? l10n.earlierSignInNotCleared : l10n.webSignInNotFinished),
-        findsOneWidget,
+      final said = find.text(
+        owed ? l10n.earlierSignInNotCleared : l10n.webSignInNotFinished,
       );
+      expect(said, findsOneWidget);
+      // Its own store owes a clear by now too: that is no earlier sign-in's.
+      await tester.tap(find.text('Retry'));
+      await wait(tester);
+      expect(said, findsOneWidget);
       check(rig.clientCookies).isEmpty();
 
       rig.storeStays = false;
