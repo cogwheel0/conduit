@@ -545,6 +545,7 @@ class MainActivity : FlutterFragmentActivity() {
         sanitizeLaunchIntent(intent)?.let { setIntent(it) }
         PushBridge.captureLaunchIntent(this, intent, isRecreated = savedInstanceState != null)
         enableEdgeToEdge()
+        keepRunningAfterBack()
         super.onCreate(savedInstanceState)
 
         // Configure system bar appearance for edge-to-edge
@@ -638,7 +639,6 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        // Initialize background streaming handler
         backgroundStreamingHandler = BackgroundStreamingHandler(this)
         backgroundStreamingHandler.setup(flutterEngine.dartExecutor.binaryMessenger)
         nativeSttBridge = NativeSttBridge(this)
