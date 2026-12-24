@@ -253,7 +253,7 @@ final class DirectService {
         debugMessage: error.message,
       );
     }
-    return list();
+    return (await list()).copyWith(savedId: profile.id);
   }
 
   /// A connection kept in the Open WebUI account: the core's store writes
@@ -299,14 +299,24 @@ final class DirectService {
         );
       }
     } on OpenWebUiDirectConnectionConflictException {
-      throw connectionChangedElsewhere;
+      throw record == null
+          ? connectionsChangedElsewhere
+          : connectionChangedElsewhere;
     } on StateError catch (error) {
       throw RpcError(
         code: ConduitErrorCodes.conflict,
         debugMessage: error.message,
       );
     }
-    return list();
+    // Its id is made of what it holds, so an edit changes it: it is known by
+    // its place, and a new one is the last.
+    final records =
+        _container.read(openWebUiDirectConnectionsProvider).value?.records ??
+        const <OpenWebUiDirectConnectionRecord>[];
+    final saved = record == null
+        ? records.lastOrNull
+        : records.where((r) => r.index == record.index).firstOrNull;
+    return (await list()).copyWith(savedId: saved?.profile.id);
   }
 
   Future<DirectConnectionList> remove(String id) async {

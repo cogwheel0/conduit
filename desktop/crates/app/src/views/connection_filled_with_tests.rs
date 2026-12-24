@@ -16,6 +16,7 @@ use crate::views::direct::editor::DirectEditorSheet;
 use crate::views::direct::form::{Auth, DirectView};
 use crate::views::direct::mcp::McpServerSheet;
 use crate::views::direct::pane::DirectPane;
+use crate::views::forms::PemFile;
 use crate::views::hermes_connection::{self, HermesConnectionSheet};
 use crate::views::sheet::{self, SheetBody as _};
 
@@ -210,9 +211,11 @@ fn a_direct_form_says_the_connection_changed(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_direct_form_is_for_what_it_saved_last(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
-    daemon.returns::<methods::DirectList>(DirectConnectionList::default());
     daemon.on::<methods::DirectSave>(|edit| {
-        Ok(json!({"connections": [{
+        Ok(json!({"savedId": "made", "connections": [{
+            "id": "old", "name": "Other", "kind": "openai",
+            "baseUrl": "https://other.example.com/v1",
+        }, {
             "id": "made", "name": edit["name"], "kind": "openai",
             "baseUrl": edit["baseUrl"], "hasApiKey": false,
         }]}))
@@ -240,6 +243,73 @@ fn a_direct_form_is_for_what_it_saved_last(cx: &mut TestAppContext) {
     let sent = daemon.calls::<methods::DirectSave>();
     let filled: Vec<_> = sent.iter().map(|s| &s["filledWith"]["name"]).collect();
     assert_eq!(filled, [&Value::Null, &json!("Kite"), &json!("Reef")]);
+    let ids: Vec<_> = sent.iter().map(|s| &s["id"]).collect();
+    assert_eq!(ids, [&Value::Null, &json!("made"), &json!("made")]);
+}
+
+/// What was typed as a secret is saved by then: with the address changed
+/// after it, the form has none to send to the other server.
+#[gpui_kit::test]
+fn a_direct_form_keeps_no_secret_it_saved(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on::<methods::DirectSave>(|edit| {
+        Ok(json!({"savedId": "made", "connections": [{
+            "id": "made", "name": edit["name"], "kind": "openai",
+            "baseUrl": edit["baseUrl"], "hasApiKey": true,
+            "customHeaderNames": ["X-Team"], "certificateLabel": "client.pem",
+            "privateKeyLabel": "client.key",
+        }]}))
+    });
+    daemon.on::<methods::DirectSetPreferred>(|_| Err(RpcError::new(ErrorCode::Timeout)));
+    let scratch = crate::temp_dir_kept_for_test();
+    let stores = cx.update(|cx| {
+        crate::views::test_globals(cx);
+        Stores::for_test(daemon.rpc(), &scratch, cx)
+    });
+    let (view, vcx) =
+        cx.add_window_view(move |window, cx| DirectView::new(stores, true, window, cx));
+    view.update_in(vcx, |v, window, cx| {
+        let pem = |label: &str| PemFile {
+            label: label.into(),
+            pem: "synthetic".into(),
+        };
+        v.certificate = Some(pem("client.pem"));
+        v.private_key = Some(pem("client.key"));
+        v.add_header(window, cx);
+        for (field, value) in [
+            (&v.base_url, "https://models.example.com/v1"),
+            (&v.api_key, "typed-key"),
+            (&v.key_password, "typed-password"),
+            (&v.headers[0].name, "X-Team"),
+            (&v.headers[0].value, "typed-header"),
+        ] {
+            field.update(cx, |i, cx| i.set_value(value, window, cx));
+        }
+        v.save(window, cx);
+    });
+    vcx.run_until_parked();
+    view.update_in(vcx, |v, window, cx| {
+        v.base_url.update(cx, |i, cx| {
+            i.set_value("https://other.example.com/v1", window, cx)
+        });
+        assert!(v.secrets_stay_behind(cx), "the form says so");
+        v.save(window, cx);
+    });
+    vcx.run_until_parked();
+    let sent = daemon.calls::<methods::DirectSave>();
+    let secrets = [
+        "apiKey",
+        "customHeaders",
+        "certificatePem",
+        "privateKeyPem",
+        "privateKeyPassword",
+    ];
+    for secret in secrets {
+        assert!(!sent[0][secret].is_null(), "{secret} was typed");
+        assert!(sent[1][secret].is_null(), "{secret} went to another server");
+    }
+    assert_eq!(sent[1]["id"], "made");
+    assert_eq!(sent[1]["baseUrl"], "https://other.example.com/v1");
 }
 
 /// Settings opens the two editors from its own list: after a refusal it reads
@@ -303,6 +373,13 @@ fn settings_reads_its_list_again_after_a_refusal(cx: &mut TestAppContext) {
             });
         });
         vcx.run_until_parked();
+        if which == "tool server" {
+            vcx.update(|_, cx| {
+                let sheet = sheet::current::<McpServerSheet>(cx).expect("it stays open");
+                let words = cx.l10n().direct_connection_save_conflict();
+                assert_eq!(sheet.read(cx).error, Some(words));
+            });
+        }
         pane.read_with(vcx, |p, _| {
             assert_eq!(
                 p.list.as_ref().unwrap().connections[0].name,
