@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:conduit/core/services/haptic_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/external_link_launcher.dart';
+import '../../../shared/utils/server_file_share.dart';
 import '../../../shared/widgets/skeleton_loader.dart';
 
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
@@ -16,16 +16,6 @@ import 'package:conduit_core/services/api_service.dart';
 
 import 'enhanced_image_attachment.dart';
 import 'enhanced_video_attachment.dart';
-
-import 'package:share_plus/share_plus.dart';
-import 'package:path_provider/path_provider.dart';
-
-import 'dart:io';
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart' show sha256;
-
-import 'package:conduit_core/services/worker_manager.dart';
 
 class EnhancedAttachment extends ConsumerStatefulWidget {
   final String attachmentId;
@@ -57,7 +47,6 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
   Map<String, dynamic>? _fileInfo;
   bool _isLoading = true;
   bool _failed = false;
-  String? _localFilePath;
 
   /// What the message says of the file: its own words, and the server's record
   /// it may carry.
@@ -79,10 +68,10 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
   String? get _name => chatFileName(_fileInfo) ?? chatFileName(widget.file);
 
   /// The name the file has when it is given to another app: its own, whose
-  /// ending says what it is.
+  /// ending says what it is, before the one it shows by.
   String get _sharedName => [?_fileInfo, ..._known]
       .map((record) => '${record['filename'] ?? record['name'] ?? ''}')
-      .firstWhere((name) => name.isNotEmpty, orElse: () => 'file');
+      .firstWhere((name) => name.isNotEmpty, orElse: () => _name ?? 'file');
 
   int? get _size => [?_fileInfo, ..._known].map(_sizeOf).nonNulls.firstOrNull;
 
@@ -164,56 +153,23 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     return size is num ? size.toInt() : null;
   }
 
-  Future<String?> _ensureLocalFile() async {
-    if (_localFilePath != null && await File(_localFilePath!).exists()) {
-      return _localFilePath;
-    }
-    try {
-      final api = ref.read(apiServiceProvider);
-      if (api is! ApiService) return null;
-
-      final content = await api.getFileContent(widget.attachmentId);
-      // Never a path: the name is a server's or another person's.
-      final filename = _sharedName.split(RegExp(r'[/\\]')).last;
-      // In a folder of its own: two files can have the same name.
-      final id = sha256.convert(utf8.encode(widget.attachmentId));
-      final dir = await Directory(
-        '${(await getTemporaryDirectory()).path}/attachment-$id',
-      ).create(recursive: true);
-      final filePath =
-          '${dir.path}/${const {'', '.', '..'}.contains(filename) ? 'file' : filename}';
-
-      final worker = ref.read(workerManagerProvider);
-      try {
-        if (_looksLikeBase64(content)) {
-          final bytes = await worker.schedule<String, Uint8List>(
-            _decodeAttachmentBase64,
-            content,
-            debugLabel: 'attachment_decode_bytes',
-          );
-          await File(filePath).writeAsBytes(bytes, flush: true);
-        } else {
-          await File(filePath).writeAsString(content, flush: true);
-        }
-      } catch (_) {
-        await File(filePath).writeAsString(content, flush: true);
-      }
-
-      _localFilePath = filePath;
-      return _localFilePath;
-    } catch (e) {
-      if (mounted) setState(() => _failed = true);
-      return null;
-    }
-  }
-
   Future<void> _shareFile() async {
+    if (!mounted) return;
+    final api = ref.read(apiServiceProvider);
+    if (api == null) return;
     if (_failed) setState(() => _failed = false);
-    final path = await _ensureLocalFile();
-    if (path == null) return;
-    await SharePlus.instance.share(
-      ShareParams(files: [XFile(path, name: _sharedName)]),
-    );
+    try {
+      await shareServerFile(
+        read: () => api.getFileContent(widget.attachmentId),
+        fileId: widget.attachmentId,
+        name: _sharedName,
+        stillOpen: () =>
+            mounted && identical(ref.read(apiServiceProvider), api),
+        shareOrigin: shareOriginOf(context),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
   }
 
   String _fileIconFor(String filename) {
@@ -463,15 +419,4 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     }
     return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
   }
-}
-
-bool _looksLikeBase64(String content) {
-  if (content.length <= 128) return false;
-  final sanitized = content.replaceAll('\n', '');
-  return RegExp(r'^[A-Za-z0-9+/=]+$').hasMatch(sanitized);
-}
-
-Uint8List _decodeAttachmentBase64(String raw) {
-  final sanitized = raw.replaceAll('\n', '');
-  return base64Decode(sanitized);
 }
