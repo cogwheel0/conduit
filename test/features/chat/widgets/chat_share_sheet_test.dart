@@ -11,6 +11,7 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/testing.dart' show openWebUiStorageOpenOverrides;
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/chat/widgets/chat_share_sheet.dart';
@@ -49,6 +50,7 @@ class _RecordingShareApiService extends ApiService {
 
   int shareCalls = 0;
   int deleteCalls = 0;
+  int reads = 0;
   final sharedConversationIds = <String>[];
   final deletedConversationIds = <String>[];
 
@@ -66,6 +68,7 @@ class _RecordingShareApiService extends ApiService {
     String id, {
     ApiAuthSnapshot? authSnapshot,
   }) async {
+    reads += 1;
     await heldReads?.future;
     if (unansweredReads > 0) {
       unansweredReads -= 1;
@@ -195,6 +198,143 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null);
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a chat its server does not have yet says so on '
+        '${platform.name}, with no sheet and nothing asked', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      NativeSheetBridge.instance.debugIsIOSOverride =
+          platform == TargetPlatform.iOS;
+      final nativeSheets = <Object?>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockDecodedMessageHandler<Object?>(
+        _presentResultSheetChannel,
+        (message) async {
+          nativeSheets.add(message);
+          return <Object?>[null];
+        },
+      );
+      try {
+        final api = _RecordingShareApiService();
+        final chat = withChatStorageProvenance(
+          _chat().copyWith(id: 'local:tides'),
+          ChatStorageKind.openWebUi,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: _signedInOverrides(api),
+            child: MaterialApp(
+              theme: AppTheme.light(TweakcnThemes.t3Chat),
+              localizationsDelegates: conduitLocalizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () => showChatShareSheet(
+                      context: context,
+                      conversation: chat,
+                    ),
+                    child: const Text('Share'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Share'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        expect(find.text(l10n.chatShareUnavailableUnsent), findsOneWidget);
+        expect(find.byType(ChatShareSheet), findsNothing);
+        check(nativeSheets).isEmpty();
+        check(api.shareCalls).equals(0);
+        check(api.reads).equals(0);
+        await _settleToasts(tester);
+      } finally {
+        messenger.setMockDecodedMessageHandler<Object?>(
+          _presentResultSheetChannel,
+          null,
+        );
+        NativeSheetBridge.instance.debugIsIOSOverride = null;
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
+  for (final (since, deleted) in [
+    ('made on the server is shared under the id it has now', false),
+    ('deleted is said to be gone', true),
+  ]) {
+    testWidgets('a chat whose menu was open while it was $since', (
+      tester,
+    ) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await tester.runAsync(() async {
+        if (deleted) return;
+        await db
+            .into(db.chats)
+            .insert(
+              ChatsCompanion.insert(
+                id: 'tides',
+                title: 'Tides',
+                createdAt: 1,
+                updatedAt: 1,
+              ),
+            );
+        await db.syncMetaDao.setChatRemapTarget('local:tides', 'tides');
+      });
+      final api = _RecordingShareApiService();
+      final asTheMenuHasIt = withChatStorageProvenance(
+        _chat().copyWith(id: 'local:tides'),
+        ChatStorageKind.openWebUi,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ...openWebUiStorageOpenOverrides(database: db),
+            ..._signedInOverrides(api),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showChatShareSheet(
+                    context: context,
+                    conversation: asTheMenuHasIt,
+                  ),
+                  child: const Text('Share'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Share'));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text(l10n.chatShareUnavailableUnsent), findsNothing);
+      if (deleted) {
+        expect(find.text(l10n.notificationDeviceChatGone), findsOneWidget);
+        expect(find.byType(ChatShareSheet), findsNothing);
+        await _settleToasts(tester);
+        return;
+      }
+      check(
+        tester
+            .widget<ChatShareSheet>(find.byType(ChatShareSheet))
+            .conversation
+            .id,
+      ).equals('tides');
+    });
+  }
 
   group('a LibreChat chat', () {
     final conversation = withChatStorageProvenance(

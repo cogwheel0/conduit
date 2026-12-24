@@ -15,6 +15,8 @@ rather than recorded, so each exercises one case on purpose:
 | `pending_action.sse` | a tool call paused for approval; the stream stays open |
 | `aborted.sse` | stopped mid-reply: the final frame is marked aborted and unfinished |
 | `failed.sse` | the generation failed: an `event: error` frame |
+| `refused_final.sse` | as a real v0.8.8 sent it: the provider's refusal is the one part of an ordinary final frame |
+| `unknown_model.sse` | as a real v0.8.8 sent it: a model the server does not have, a typed error as JSON text |
 | `reconcile.sse` | the result moved: a v2 `reconcile` final frame without a payload |
 | `denied_start.txt` | a start request a middleware refused with SSE frames (denyRequest) |
 

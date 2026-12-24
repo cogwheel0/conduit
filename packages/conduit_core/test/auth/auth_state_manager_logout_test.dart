@@ -191,7 +191,11 @@ void main() {
       final asked = RequestOptions(path: '/api/v1/auths/');
       throw DioException(
         requestOptions: asked,
-        response: Response(requestOptions: asked, statusCode: 401),
+        response: Response(
+          requestOptions: asked,
+          statusCode: 401,
+          data: const {'detail': '401 Unauthorized'},
+        ),
       );
     };
     unawaited(process.auth.refresh());

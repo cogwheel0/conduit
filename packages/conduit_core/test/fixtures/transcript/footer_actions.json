@@ -1,9 +1,8 @@
 {
-  "about": "Shared cases for an answer's footer actions (the core's assistantFooterActions): which actions it offers, in order, and which are enabled. Each case changes some facts from base. responseCompleted: the shown answer is finished. uiStreaming: the row is drawn as still streaming. rowStreaming: the message's own streaming flag. chatStreaming: a reply runs in the chat. readOnly: a chat shared by another user, or a Hermes session another app owns. voiceReply: a voice call's reply. allowsRegenerate: not a coding agent's chat or answer. regenerateAvailable, copyAvailable, deleteAvailable: the page offers those (delete is off in a LibreChat chat). hasError: the shown answer stored an error. hasText: its text is not blank. textLooksLikeError: its text reads as an error (assistantContentLooksLikeError; error_wording.json holds that rule). ttsInitialized and ttsAvailable: the speech engine's state; ttsActiveHere: read-aloud is on this answer; ttsPlaying: read-aloud is speaking, paused or loading; preparingTts: the answer's text is being prepared for it. mergeRunningHere and canMerge: Merge Responses (Open WebUI Advanced). hasUsageReport: token usage was reported. canFork: Fork Chat is offered. hermesBranch and hermesUndo: the Hermes history actions. previewingVersion: an earlier version is on screen. hasShareableText: there is text to share. rejectsReasoningEffort: the error was the model refusing the reasoning effort it was sent. Expected lists each action's id, whether it is enabled, and stop (read-aloud shows Stop). The page lays them out with messageActionLayout. Every text is invented.",
+  "about": "Shared cases for an answer's footer actions (the core's assistantFooterActions): which actions it offers, in order, and which are enabled. Each case changes some facts from base. responseCompleted: the shown answer is finished. uiStreaming: the row is drawn as still streaming. chatStreaming: a reply runs in the chat, or one waits to be sent; Regenerate is refused then. readOnly: a chat shared by another user, or a Hermes session another app owns. voiceReply: a voice call's reply. allowsRegenerate: not a coding agent's chat or answer. regenerateAvailable, copyAvailable, deleteAvailable: the page offers those (delete is off in a LibreChat chat). hasError: the shown answer stored an error. hasText: its text is not blank. textLooksLikeError: its text reads as an error (assistantContentLooksLikeError; error_wording.json holds that rule). ttsInitialized and ttsAvailable: the speech engine's state; ttsActiveHere: read-aloud is on this answer; ttsPlaying: read-aloud is speaking, paused or loading; preparingTts: the answer's text is being prepared for it. mergeRunningHere and canMerge: Merge Responses (Open WebUI Advanced). hasUsageReport: token usage was reported. canFork: Fork Chat is offered. hermesBranch and hermesUndo: the Hermes history actions. previewingVersion: an earlier version is on screen. hasShareableText: there is text to share. rejectsReasoningEffort: the error was the model refusing the reasoning effort it was sent. Expected lists each action's id, whether it is enabled, and stop (read-aloud shows Stop). The page lays them out with messageActionLayout. Every text is invented.",
   "base": {
     "responseCompleted": true,
     "uiStreaming": false,
-    "rowStreaming": false,
     "chatStreaming": false,
     "readOnly": false,
     "voiceReply": false,
@@ -54,7 +53,7 @@
     },
     {
       "name": "an answer still being written: only Delete is enabled",
-      "facts": {"responseCompleted": false, "uiStreaming": true, "rowStreaming": true, "chatStreaming": true},
+      "facts": {"responseCompleted": false, "uiStreaming": true, "chatStreaming": true},
       "expected": [
         {"id": "copy", "enabled": false, "stop": false},
         {"id": "tts", "enabled": false, "stop": false},
@@ -64,18 +63,7 @@
       ]
     },
     {
-      "name": "an answer finished while its stream is still closing can be regenerated",
-      "facts": {"rowStreaming": true, "chatStreaming": true},
-      "expected": [
-        {"id": "copy", "enabled": true, "stop": false},
-        {"id": "tts", "enabled": true, "stop": false},
-        {"id": "regenerate", "enabled": true, "stop": false},
-        {"id": "share", "enabled": true, "stop": false},
-        {"id": "delete", "enabled": true, "stop": false}
-      ]
-    },
-    {
-      "name": "an earlier answer waits while another reply runs in the chat",
+      "name": "a finished answer waits while a reply runs in the chat, its own stream still closing included",
       "facts": {"chatStreaming": true},
       "expected": [
         {"id": "copy", "enabled": true, "stop": false},
@@ -215,7 +203,7 @@
     },
     {
       "name": "read-aloud of a streaming answer can still be stopped",
-      "facts": {"responseCompleted": false, "uiStreaming": true, "rowStreaming": true, "chatStreaming": true, "ttsActiveHere": true, "ttsPlaying": true},
+      "facts": {"responseCompleted": false, "uiStreaming": true, "chatStreaming": true, "ttsActiveHere": true, "ttsPlaying": true},
       "expected": [
         {"id": "copy", "enabled": false, "stop": false},
         {"id": "tts", "enabled": true, "stop": true},

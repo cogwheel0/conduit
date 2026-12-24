@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:checks/checks.dart';
 import 'package:test/test.dart';
 
@@ -215,7 +212,7 @@ void main() {
 
       now = 99;
       final updated = server.updateChat(created['id'] as String, {
-        'title': 'Hello',
+        'history': <String, dynamic>{},
       });
       check(updated).isNotNull();
       check(updated!['updated_at']).equals(99);
@@ -316,7 +313,7 @@ void main() {
       final id = server.createChat({'title': 'Hello'})['id'] as String;
       server.tick(5);
 
-      final updated = server.updateChat(id, {'title': 'Hello'})!;
+      final updated = server.updateChat(id, {'history': <String, dynamic>{}})!;
       check(updated['created_at']).equals(10);
       check(updated['updated_at']).equals(15);
     });
@@ -369,7 +366,10 @@ void main() {
 
       // A write stamped from an earlier clock still wins unconditionally.
       now = 50;
-      final stale = server.updateChat(id, {'title': 'v3-stale'});
+      final stale = server.updateChat(id, {
+        'title': 'v3-stale',
+        'history': <String, dynamic>{},
+      });
       check(stale).isNotNull();
       check(stale!['updated_at']).equals(50);
       check(server.getChatById(id)!['title']).equals('v3-stale');
@@ -456,266 +456,250 @@ void main() {
     });
   });
 
-  group('updateChat output-to-content re-derivation', () {
-    Map<String, dynamic> outputItem(String text) => <String, dynamic>{
-      'type': 'message',
-      'id': 'msg_1',
-      'status': 'completed',
-      'role': 'assistant',
-      'content': [
-        {'type': 'output_text', 'text': text, 'annotations': <Object?>[]},
-      ],
+  // As `update_chat_by_id` and `get_chat_by_id` of Open WebUI 0.14.3 do.
+  group('messages', () {
+    late FakeOpenWebUiServer server;
+    late String id;
+
+    Map<String, dynamic> message(
+      String id,
+      String? parentId, {
+      String role = 'user',
+      Map<String, dynamic> also = const {},
+    }) => {
+      'id': id,
+      'parentId': parentId,
+      'childrenIds': <String>[],
+      'role': role,
+      'content': 'text of $id',
+      'timestamp': 10,
+      ...also,
     };
 
-    Map<String, dynamic> blobWith({
-      required String content,
-      List<Object?>? output,
-      String role = 'assistant',
-    }) => <String, dynamic>{
-      'title': 'Rederive',
+    Map<String, dynamic> history(
+      List<Map<String, dynamic>> messages,
+      String? currentId,
+    ) => {
       'history': {
-        'currentId': 'a1',
-        'messages': {
-          'a1': {
-            'id': 'a1',
-            'parentId': null,
-            'childrenIds': <String>[],
-            'role': role,
-            'content': content,
-            'timestamp': 1,
-            'output': ?output,
-          },
-        },
+        'messages': {for (final m in messages) m['id'] as String: m},
+        'currentId': currentId,
       },
     };
 
-    Map<String, dynamic> storedMessage(FakeOpenWebUiServer server, String id) {
-      final chat = server.getChatById(id)!['chat'] as Map<String, dynamic>;
-      final history = chat['history'] as Map<String, dynamic>;
-      final messages = history['messages'] as Map<String, dynamic>;
-      return messages['a1'] as Map<String, dynamic>;
+    Map<String, dynamic> chat() =>
+        server.getChatById(id)!['chat'] as Map<String, dynamic>;
+    Map<String, dynamic> stored() =>
+        (chat()['history'] as Map)['messages'] as Map<String, dynamic>;
+    String? end() => (chat()['history'] as Map)['currentId'] as String?;
+
+    setUp(() {
+      server = FakeOpenWebUiServer()..tick(10);
+      id =
+          server.createChat(
+                history([
+                  message('q1', null),
+                  message(
+                    'a1',
+                    'q1',
+                    role: 'assistant',
+                    also: {'error': 'refused', 'note': 'own key'},
+                  ),
+                ], 'a1'),
+              )['id']
+              as String;
+    });
+
+    test('one an update leaves out stays, under its parent', () {
+      final answer = server.updateChat(
+        id,
+        history([message('q1', null), message('a2', 'q1')], 'a2'),
+      )!;
+      check(stored().keys).unorderedEquals(['q1', 'a1', 'a2']);
+      check((stored()['q1'] as Map)['childrenIds'] as List)
+          .unorderedEquals(['a1', 'a2']);
+      check(end()).equals('a2');
+      // The answer to the update has it too.
+      check((((answer['chat'] as Map)['history'] as Map)['messages'] as Map))
+          .containsKey('a1');
+    });
+
+    test('an update that ends the chat above its last reply does not: the end '
+        'moves below it', () {
+      server.updateChat(id, history([message('q1', null)], 'q1'));
+      check(end()).equals('a1');
+    });
+
+    test('a field of its own stays when an update leaves it out, another key '
+        'goes', () {
+      final answer = server.updateChat(
+        id,
+        history([
+          message('q1', null),
+          message('a1', 'q1', role: 'assistant', also: {'timestamp': 99}),
+        ], 'a1'),
+      )!;
+      final a1 = stored()['a1'] as Map<String, dynamic>;
+      check(a1)
+        ..['error'].equals('refused')
+        ..['timestamp'].equals(10)
+        ..not((it) => it.containsKey('note'));
+      // The answer to the update does not show it.
+      check(
+        (((answer['chat'] as Map)['history'] as Map)['messages'] as Map)['a1']
+            as Map,
+      ).not((it) => it.containsKey('error'));
+    });
+
+    test('one made in milliseconds keeps its place when an update leaves its '
+        'time out', () {
+      server.updateChat(
+        id,
+        history([
+          message('q1', null),
+          message(
+            'a2',
+            'q1',
+            role: 'assistant',
+            also: {'timestamp': 1798000000000},
+          ),
+        ], 'a2'),
+      );
+      check(stored()['a2'] as Map)['timestamp'].equals(1798000000000);
+
+      server.updateChat(
+        id,
+        history([
+          message('q1', null),
+          {...message('a2', 'q1', role: 'assistant'), 'content': 'Two.'}
+            ..remove('timestamp'),
+        ], 'a2'),
+      );
+      check(stored()['a2'] as Map)
+        ..['content'].equals('Two.')
+        ..['timestamp'].equals(1798000000);
+      check(stored().keys.last).equals('a2');
+    });
+
+    for (final before in [false, true]) {
+      test('a blank author is the chat\'s owner, who can change the message, '
+          '${before ? 'before' : 'since'} 0.13.5', () {
+        server.messagesInChat = before;
+        server.seedChat(
+          id: 'blank',
+          blob: history([
+            message('q1', null, also: {'user_id': ''}),
+          ], 'q1'),
+          createdAt: 10,
+          updatedAt: 10,
+        );
+        Map<String, dynamic> question() =>
+            (((server.getChatById('blank')!['chat'] as Map)['history']
+                        as Map)['messages']
+                    as Map)['q1']
+                as Map<String, dynamic>;
+        check(question())['user_id'].equals(FakeOpenWebUiServer.userId);
+
+        server.updateChat(
+          'blank',
+          history([
+            {...message('q1', null), 'content': 'Any herons?'},
+          ], 'q1'),
+        );
+        check(question())['content'].equals('Any herons?');
+      });
     }
 
-    test('rewrites assistant content when output changed', () {
-      final server = FakeOpenWebUiServer();
-      final id =
+    // Before 0.13.5 the save asks for `user_id` alone; the rows since name
+    // the author their message carried in `user` too.
+    for (final before in [false, true]) {
+      test('a message that names another author only in "user" '
+          '${before ? 'can be changed before' : 'stays as it was since'} '
+          '0.13.5', () {
+        server.messagesInChat = before;
+        server.seedChat(
+          id: 'named',
+          blob: history([
+            message('q1', null, also: {
+              'user': {'id': 'other'},
+            }),
+          ], 'q1'),
+          createdAt: 10,
+          updatedAt: 10,
+        );
+        server.updateChat(
+          'named',
+          history([
+            {...message('q1', null), 'content': 'Any herons?'},
+          ], 'q1'),
+        );
+        final messages =
+            ((server.getChatById('named')!['chat'] as Map)['history']
+                    as Map)['messages']
+                as Map;
+        check(messages['q1'] as Map)['content']
+            .equals(before ? 'Any herons?' : 'text of q1');
+      });
+    }
+
+    test('each names its author', () {
+      check((stored()['a1'] as Map)['user_id'])
+          .equals(FakeOpenWebUiServer.userId);
+      check(((stored()['q1'] as Map)['user'] as Map)['id'])
+          .equals(FakeOpenWebUiServer.userId);
+      check(stored()['a1'] as Map).not((it) => it.containsKey('user'));
+    });
+
+    test('a change of other keys keeps updated_at', () {
+      server.tick(5);
+      check(server.updateChat(id, {'title': 'Herons'})!['updated_at'])
+          .equals(10);
+      check(server.updateChat(id, history([], 'a1'))!['updated_at']).equals(15);
+    });
+
+    test('a legacy list is read as a history, but before 0.13.5', () {
+      final legacy = {
+        'messages': [
+          {'role': 'user', 'content': 'Any herons?'},
+          {'id': 'a1', 'role': 'assistant', 'content': 'Two.'},
+        ],
+      };
+      server.seedChat(id: 'list', blob: legacy, createdAt: 1, updatedAt: 1);
+      final read = server.getChatById('list')!['chat'] as Map;
+      check(read).not((it) => it.containsKey('messages'));
+      final messages = (read['history'] as Map)['messages'] as Map;
+      check(messages.keys).unorderedEquals(['0', 'a1']);
+      check((messages['a1'] as Map)['parentId']).equals('0');
+      check((read['history'] as Map)['currentId']).equals('a1');
+
+      server
+        ..messagesInChat = true
+        ..seedChat(id: 'older', blob: legacy, createdAt: 1, updatedAt: 1);
+      final older = server.getChatById('older')!['chat'] as Map;
+      check(older).not((it) => it.containsKey('history'));
+      check(older['messages'] as List).length.equals(2);
+
+      // It says yes to a delete there, and deletes nothing.
+      check(server.deleteChatMessage('older', 'a1')).isTrue();
+      check((server.getChatById('older')!['chat'] as Map)['messages'] as List)
+          .length
+          .equals(2);
+    });
+
+    test('are kept by an update of a chat that holds them itself too', () {
+      server.messagesInChat = true;
+      final older =
           server.createChat(
-                blobWith(
-                  content: 'old content',
-                  output: [outputItem('old text')],
-                ),
+                history([
+                  message('q1', null),
+                  message('a1', 'q1', role: 'assistant'),
+                ], 'a1'),
               )['id']
               as String;
-
-      server.updateChat(
-        id,
-        blobWith(content: 'old content', output: [outputItem('new text')]),
-      );
-
-      check(
-        because:
-            'the vendored route rewrites content = '
-            'serialize_output(output) when output deep-differs '
-            '(routers/chats.py update_chat_by_id)',
-        storedMessage(server, id)['content'],
-      ).equals('new text');
-    });
-
-    test('keeps content set independently when output is unchanged', () {
-      final server = FakeOpenWebUiServer();
-      final output = [outputItem('same text')];
-      final id =
-          server.createChat(
-                blobWith(content: 'same text', output: output),
-              )['id']
-              as String;
-
-      // e.g. a `replace` event or an outlet-filter footer edited content
-      // without touching output: the route must NOT revert it.
-      server.updateChat(
-        id,
-        blobWith(content: 'independently edited content', output: output),
-      );
-
-      check(storedMessage(server, id)['content'])
-          .equals('independently edited content');
-    });
-
-    test('rewrites when output appears on a message that had none', () {
-      final server = FakeOpenWebUiServer();
-      final id =
-          server.createChat(blobWith(content: 'streamed content'))['id']
-              as String;
-
-      server.updateChat(
-        id,
-        blobWith(content: 'streamed content', output: [outputItem('final')]),
-      );
-
-      check(storedMessage(server, id)['content']).equals('final');
-    });
-
-    test('ignores user messages and empty output lists', () {
-      final server = FakeOpenWebUiServer();
-      final userId =
-          server.createChat(
-                blobWith(
-                  content: 'user content',
-                  output: [outputItem('ignored')],
-                  role: 'user',
-                ),
-              )['id']
-              as String;
-      server.updateChat(
-        userId,
-        blobWith(
-          content: 'user content',
-          output: [outputItem('changed')],
-          role: 'user',
-        ),
-      );
-      check(storedMessage(server, userId)['content']).equals('user content');
-
-      // Python truthiness: an empty output list never triggers a rewrite.
-      final emptyId =
-          server.createChat(
-                blobWith(content: 'kept', output: const <Object?>[]),
-              )['id']
-              as String;
-      server.updateChat(
-        emptyId,
-        blobWith(content: 'kept', output: const <Object?>[]),
-      );
-      check(storedMessage(server, emptyId)['content']).equals('kept');
-    });
-
-    test('fixture 08 chat: changed output rewrites the stored content', () {
-      final raw = jsonDecode(
-        File('test/fixtures/chat_blobs/08_unknown_future_keys.json')
-            .readAsStringSync(),
-      ) as Map<String, dynamic>;
-      final blob = raw['chat'] as Map<String, dynamic>;
-
-      final server = FakeOpenWebUiServer();
-      final id = server.createChat(blob)['id'] as String;
-
-      // Edit the assistant's output (the reasoning item keeps its duration,
-      // the message item's text changes), then push the whole blob back.
-      final edited = jsonDecode(jsonEncode(blob)) as Map<String, dynamic>;
-      final history = edited['history'] as Map<String, dynamic>;
-      final messages = history['messages'] as Map<String, dynamic>;
-      final assistant =
-          messages['fa11fa11-2222-4333-8444-555566667777']
-              as Map<String, dynamic>;
-      final output = assistant['output'] as List<dynamic>;
-      final messageItem = output[1] as Map<String, dynamic>;
-      ((messageItem['content'] as List).first as Map<String, dynamic>)['text'] = 'Edited: the night sky is dark because the universe is young and expanding.';
-
-      server.updateChat(id, edited);
-
-      final stored = server.getChatById(id)!['chat'] as Map<String, dynamic>;
-      final storedAssistant =
-          ((stored['history'] as Map<String, dynamic>)['messages']
-                  as Map<
-                    String,
-                    dynamic
-                  >)['fa11fa11-2222-4333-8444-555566667777']
-              as Map<String, dynamic>;
-
-      // serialize_output renders the reasoning item as an HTML-escaped
-      // blockquote details block, then the message text verbatim.
-      check(storedAssistant['content']).equals(
-        '<details type="reasoning" done="true" duration="3">\n'
-        '<summary>Thought for 3 seconds</summary>\n'
-        '&gt; Olbers&#x27; paradox...\n'
-        '</details>\n'
-        'Edited: the night sky is dark because the universe is young and '
-        'expanding.',
-      );
-    });
-  });
-
-  group('serializeOutput', () {
-    test('renders message items as trimmed concatenated text parts', () {
-      check(
-        FakeOpenWebUiServer.serializeOutput([
-          {
-            'type': 'message',
-            'content': [
-              {'type': 'output_text', 'text': '  hello  '},
-              {'type': 'output_text', 'text': ''},
-              {'type': 'output_text', 'text': 'world'},
-            ],
-          },
-        ]),
-      ).equals('hello\nworld');
-    });
-
-    test('renders reasoning with quoting and Python html.escape semantics', () {
-      check(
-        FakeOpenWebUiServer.serializeOutput([
-          {
-            'type': 'reasoning',
-            'status': 'completed',
-            'duration': 3,
-            'summary': null,
-            'content': [
-              {'type': 'output_text', 'text': "a < b & \"c\" 'd'\n> quoted"},
-            ],
-          },
-          {
-            'type': 'message',
-            'content': [
-              {'type': 'output_text', 'text': 'answer'},
-            ],
-          },
-        ]),
-      ).equals(
-        '<details type="reasoning" done="true" duration="3">\n'
-        '<summary>Thought for 3 seconds</summary>\n'
-        '&gt; a &lt; b &amp; &quot;c&quot; &#x27;d&#x27;\n&gt; quoted\n'
-        '</details>\n'
-        'answer',
-      );
-    });
-
-    test('an in-progress trailing reasoning item renders as not done', () {
-      check(
-        FakeOpenWebUiServer.serializeOutput([
-          {
-            'type': 'reasoning',
-            'status': 'in_progress',
-            'content': [
-              {'type': 'output_text', 'text': 'thinking'},
-            ],
-          },
-        ]),
-      ).equals(
-        '<details type="reasoning" done="false">\n'
-        '<summary>Thinking…</summary>\n&gt; thinking\n</details>',
-      );
-    });
-
-    test('skips unknown item types like the upstream if/elif chain', () {
-      check(
-        FakeOpenWebUiServer.serializeOutput([
-          {'type': 'mystery_future_item', 'payload': 42},
-          {
-            'type': 'message',
-            'content': [
-              {'type': 'output_text', 'text': 'kept'},
-            ],
-          },
-        ]),
-      ).equals('kept');
-    });
-
-    test('throws for item types whose rendering is not ported', () {
-      check(
-        () => FakeOpenWebUiServer.serializeOutput([
-          {'type': 'function_call', 'call_id': 'c1', 'name': 'f'},
-        ]),
-      ).throws<UnsupportedError>();
+      server.updateChat(older, history([message('q1', null)], 'q1'));
+      final read = server.getChatById(older)!['chat'] as Map;
+      final kept = read['history'] as Map;
+      check((kept['messages'] as Map).keys).unorderedEquals(['q1', 'a1']);
+      check(kept['currentId']).equals('a1');
     });
   });
 

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/profile/widgets/account_actions.dart'
@@ -30,6 +31,9 @@ final class _RefusingApi extends ApiService {
   final String token;
   final Completer<void> answer = Completer<void>();
 
+  /// Open WebUI's words with the refusal; none is a proxy's in its place.
+  String? detail = '401 Unauthorized';
+
   @override
   String? get authToken => token;
 
@@ -43,7 +47,11 @@ final class _RefusingApi extends ApiService {
     final request = RequestOptions(path: '/api/v1/auths/');
     throw DioException(
       requestOptions: request,
-      response: Response<Object?>(requestOptions: request, statusCode: 401),
+      response: Response<Object?>(
+        requestOptions: request,
+        statusCode: 401,
+        data: detail == null ? null : {'detail': detail},
+      ),
     );
   }
 }
@@ -102,6 +110,30 @@ void main() {
 
     check(await checking).isFalse();
     check(auth.invalidations).equals(1);
+  });
+
+  test('a proxy that turns the app away says nothing of the session', () async {
+    final checking = recheckActiveAccountSession(container);
+    asked
+      ..detail = null
+      ..answer.complete();
+
+    check(await checking).isTrue();
+    check(auth.invalidations).equals(0);
+  });
+
+  test('a token past its time is the server\'s to refuse, not the clock\'s: '
+      'behind a proxy it stays', () async {
+    final expired = _RefusingApi(
+      accountId: 'acct-1',
+      token: 'e30.${base64Url.encode(utf8.encode('{"exp":1}'))}.c2ln',
+    )..detail = null;
+    container.read(currentApi.notifier).replace(expired);
+    final checking = recheckActiveAccountSession(container);
+    expired.answer.complete();
+
+    check(await checking).isTrue();
+    check(auth.invalidations).equals(0);
   });
 
   test('a refusal after switching accounts leaves the new one be', () async {

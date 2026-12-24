@@ -20,6 +20,7 @@ import 'package:intl/intl.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/account_display.dart' show directProviderName;
 import '../../../core/utils/native_sheet_utils.dart';
+import '../../../shared/utils/headers_not_sent.dart';
 import '../../direct_connections/controllers/direct_connection_editor_form.dart';
 import '../../direct_connections/controllers/direct_connection_editor_messages.dart';
 import '../../direct_connections/controllers/direct_connection_editor_workflow.dart';
@@ -1033,9 +1034,13 @@ NativeSheetDetailConfig buildDirectConnectionEditorPage(
           NativeSheetItemConfig(
             id: '$directConnectionAdvancedPagePrefix$editorKey',
             title: l10n.advancedSettings,
-            subtitle: form.customHeaders.isEmpty
-                ? null
-                : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+            subtitle: headersNotSent(
+              l10n,
+              form.headers.notSent,
+              form.customHeaders.isEmpty
+                  ? null
+                  : '${l10n.directCustomHeaders}: ${form.customHeaders.length}',
+            ),
             sfSymbol: 'gearshape',
             disabled: locked,
           ),

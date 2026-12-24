@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
@@ -256,6 +257,12 @@ LibreChatApiException libreChatErrorOf(
     return LibreChatApiException(
       message: fallback ?? 'Could not reach the LibreChat server.',
       cause: cause,
+      reason: switch (error.type) {
+        DioExceptionType.connectionTimeout ||
+        DioExceptionType.sendTimeout ||
+        DioExceptionType.receiveTimeout => AnswerErrorCode.timedOut,
+        _ => AnswerErrorCode.unreachable,
+      },
     );
   }
   return LibreChatApiException.fromResponse(

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -108,6 +109,47 @@ void main() {
 
   void show(List<ChatMessage> messages) =>
       container.read(chatMessagesProvider.notifier).setMessages(messages);
+
+  // The cases every UI with a copy of the rule runs.
+  final shared = jsonDecode(
+    File('test/fixtures/transcript/answer_owed.json').readAsStringSync(),
+  ) as Map<String, dynamic>;
+  for (final one in (shared['cases'] as List).cast<Map<String, dynamic>>()) {
+    test('an answer is ${one['owed'] == true ? '' : 'not '}owed when '
+        '${one['name']}', () {
+      final ended = one['ended'] as List? ?? const [];
+      final waiting = <String, AnswerState>{};
+      final messages = <ChatMessage>[];
+      for (final answer in (one['answers'] as List).cast<Map>()) {
+        messages.add(_question('q-${answer['id']}'));
+        for (final column in [answer, ...?answer['columns'] as List?]) {
+          final id = column['id'] as String;
+          if (column['leftOver'] == true) {
+            messages.last = messages.last.copyWith(
+              metadata: {
+                kMessageUnfinishedAnswersMetadataKey: [id],
+              },
+            );
+            continue;
+          }
+          messages.add(
+            _answer(id).copyWith(
+              isStreaming: column['streaming'] == true && !ended.contains(id),
+            ),
+          );
+          if (column['waits'] == true) waiting[id] = AnswerState.waiting;
+        }
+      }
+      final container = app(knows: waiting);
+      addTearDown(container.dispose);
+      container.read(activeConversationProvider.notifier).set(_chat('c1'));
+      container.read(chatMessagesProvider.notifier).setMessages(messages);
+      check(container.read(isChatStreamingProvider))
+          .equals(one['writing'] as bool);
+      check(container.read(isChatAnswerOwedProvider))
+          .equals(one['owed'] as bool);
+    });
+  }
 
   void serverAt(_Server server) {
     final client = ApiService(
@@ -525,17 +567,15 @@ void main() {
   test('a message to a Direct model waits for an answer that waits, and is '
       'queued behind it', () async {
     final registry = DirectModelRegistry();
-    final model = registry
-        .replaceProfileModels(
-          DirectConnectionProfile(
-            id: 'shed',
-            name: 'Shed',
-            adapterKey: kOpenAiCompatibleAdapterKey,
-            baseUrl: 'https://shed.invalid/v1',
-          ),
-          [DirectRemoteModel(id: 'finch', name: 'Finch')],
-        )
-        .single;
+    final model = registry.replaceProfileModels(
+      DirectConnectionProfile(
+        id: 'shed',
+        name: 'Shed',
+        adapterKey: kOpenAiCompatibleAdapterKey,
+        baseUrl: 'https://shed.invalid/v1',
+      ),
+      [DirectRemoteModel(id: 'finch', name: 'Finch')],
+    ).single;
     await offline('a1');
     for (final direct in [false, true]) {
       final page = ProviderContainer(
@@ -561,9 +601,8 @@ void main() {
         page.read(composerBusyFactsProvider),
         typed: true,
       );
-      check(box.returnKey).equals(
-        direct ? ComposerBusyReturn.queue : ComposerBusyReturn.send,
-      );
+      check(box.returnKey)
+          .equals(direct ? ComposerBusyReturn.queue : ComposerBusyReturn.send);
       check(box.queue).equals(direct);
       // Nothing runs: no Stop, nor Stop & Send.
       check(box.stop).isFalse();
@@ -581,8 +620,10 @@ void main() {
           .equals(ChatDraftSendNowOutcome.unavailable);
       // It waits, whole, and leaves the request that waits alone.
       check(page.read(activeChatDraftQueueProvider)!)
-        ..has((q) => q.drafts.map((d) => d.text), 'drafts')
-            .deepEquals(['And egrets?'])
+        ..has(
+          (q) => q.drafts.map((d) => d.text),
+          'drafts',
+        ).deepEquals(['And egrets?'])
         ..has((q) => q.phase, 'phase').equals(ChatDraftQueuePhase.idle)
         // No send was tried.
         ..has((q) => q.admissionFailed, 'admissionFailed').isFalse();

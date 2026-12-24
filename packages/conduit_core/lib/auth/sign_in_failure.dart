@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
     show OpenWebUiWebSignInException, OpenWebUiWebSignInFailure;
+import 'package:conduit_core/services/api_service.dart' show sameUrlPath;
 import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         kSavedServersUnreadMessage,
@@ -9,6 +12,8 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
         kTailscaleNoRouteMessage,
         kTailscaleNotInBuildMessage,
         tailscaleAlwaysRefusalMessage;
+import 'package:conduit_core/services/connectivity_service.dart'
+    show answeredWithWebPage;
 
 /// Why an Open WebUI sign-in failed, read from the message the auth state
 /// manager publishes (`AuthState.error`) or throws for it.
@@ -77,6 +82,7 @@ enum SignInFailure {
   /// Not sent: the server is set to Always use Tailscale, which has no route
   /// to its address.
   tailscaleAlwaysNoRoute,
+
   /// Not sent: a list of saved servers could not be read, so this may be a
   /// server set to Always use Tailscale (#1864).
   savedServersUnread,
@@ -333,12 +339,65 @@ JwtTokenProblem? jwtSignInTokenProblem(String? value) {
   return null;
 }
 
+/// Whether [response], an error, is Open WebUI's own: JSON with a reason as
+/// its `detail`, and nothing else, as FastAPI writes every one. A sign-in
+/// proxy in front of it answers in its place with a page, plain text or JSON
+/// of its own (RFC 9457's has a `detail` too, under a type of its own), which
+/// says nothing of the account's session or password: neither is ever ended
+/// for it. A body taken as bytes is read where its type is JSON, as Dio reads
+/// any other.
+bool isOpenWebUiError(Response<dynamic>? response) {
+  if (response == null) return false;
+  final types = response.headers[Headers.contentTypeHeader] ?? const <String>[];
+  Object? data = response.data;
+  if (data is List<int>) {
+    if (types.isEmpty || !types.every(Transformer.isJsonMimeType)) return false;
+    try {
+      data = jsonDecode(utf8.decode(data));
+    } on FormatException {
+      return false;
+    }
+  }
+  if (data is! Map || data.length != 1) return false;
+  final reason = data['detail'];
+  return reason is String &&
+      reason.isNotEmpty &&
+      !types.any((type) => type.toLowerCase().contains('problem+json'));
+}
+
+/// Whether [error] is a sign-in proxy turning a request away, not Open
+/// WebUI: a redirect to somewhere else, a web page in place of the answer, or
+/// a refusal without the `detail` Open WebUI gives with each of its own. A
+/// page that says the server is broken or the address is wrong (404, 5xx) is
+/// not, nor is a redirect to the same path, a trailing slash aside: that
+/// address is written another way (http to https).
+bool turnedAwayByProxy(Object error) {
+  final response = error is DioException ? error.response : null;
+  final status = response?.statusCode;
+  if (response == null || status == null) return false;
+  if (status >= 300 && status < 400) return _redirectsElsewhere(response);
+  final page = answeredWithWebPage(response.headers);
+  if (status == 200) return page;
+  return (status == 401 || status == 403) &&
+      (page || !isOpenWebUiError(response));
+}
+
+bool _redirectsElsewhere(Response<dynamic> redirect) {
+  final asked = redirect.requestOptions.uri;
+  final location = Uri.tryParse(redirect.headers.value('location') ?? '');
+  return location != null &&
+      location.toString().isNotEmpty &&
+      !sameUrlPath(asked, asked.resolveUri(location));
+}
+
 /// Whether [error] is the server refusing a session or a sign-in (401 or
-/// 403), not a connection that failed.
+/// 403), not a connection that failed, nor a proxy turning the app away
+/// ([isOpenWebUiError]).
 bool isConfirmedAuthFailure(Object error) {
   if (error is DioException) {
     final statusCode = error.response?.statusCode;
-    return statusCode == 401 || statusCode == 403;
+    return (statusCode == 401 || statusCode == 403) &&
+        isOpenWebUiError(error.response);
   }
 
   final text = error.toString();
@@ -351,10 +410,10 @@ bool isConfirmedAuthFailure(Object error) {
 /// What a sign-in whose issued token the server then refused shows.
 String loginValidationMessage(Object error) {
   if (error is DioException) {
-    final statusCode = error.response?.statusCode;
-    if (statusCode == 401 || statusCode == 403) {
-      return '$statusCode Unauthorized: sign-in token rejected by server';
-    }
+    return isConfirmedAuthFailure(error)
+        ? '${error.response?.statusCode} Unauthorized: '
+              'sign-in token rejected by server'
+        : 'Unable to validate sign-in session';
   }
 
   final text = error.toString();

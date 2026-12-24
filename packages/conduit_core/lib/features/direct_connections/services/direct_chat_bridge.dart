@@ -933,7 +933,7 @@ String _normalizeDirectFileReference(String candidate) {
       !mediaType.startsWith('image/') ||
       mediaType.contains(RegExp(r'[\r\n\u0000]')) ||
       !dataUrl.toLowerCase().startsWith('data:$mediaType;base64,')) {
-    throw const DirectProviderException(
+    throw const DirectProviderException.unreadable(
       'The provider returned an invalid generated image.',
     );
   }
@@ -948,9 +948,10 @@ String _normalizeDirectFileReference(String candidate) {
     );
   } on DirectFileRefusedException catch (error) {
     if (error.isTooLarge) {
+      // Without a reason: this sentence says more than one would.
       throw const DirectProviderException(_kDirectGeneratedImageLimitMessage);
     }
-    throw const DirectProviderException(
+    throw const DirectProviderException.unreadable(
       'The provider returned an invalid generated image.',
     );
   }

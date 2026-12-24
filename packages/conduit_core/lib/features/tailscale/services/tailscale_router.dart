@@ -372,9 +372,8 @@ final class TailscaleRouter {
     }
     const unread = TailscaleRefusalReason.savedServersUnread;
     return switch (decide(uri, explicitOverride: routing, waited: true)) {
-      TailscaleRefusedRoute(reason: unread) => unread,
       // The rule is by host: one set to Always there needs the node.
-      TailscaleDirectRoute()
+      TailscaleRefusedRoute(reason: unread) || TailscaleDirectRoute()
           when !alwaysHosts.contains(tailscaleHostKey(uri.host)) =>
         unread,
       _ => null,

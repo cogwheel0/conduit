@@ -457,11 +457,10 @@ class SidebarTestSidebarApiService extends Mock implements ApiService {
   ) as ServerConfig;
 
   @override
-  Future<String?> getDefaultModel() async => loadServerDefaultModel?.call();
+  Iterable<String> get sentSecrets => const [];
 
   @override
-  Future<List<Conversation>> searchConversations(String query) async =>
-      const <Conversation>[];
+  Future<String?> getDefaultModel() async => loadServerDefaultModel?.call();
 
   @override
   Future<List<Conversation>> searchChats({

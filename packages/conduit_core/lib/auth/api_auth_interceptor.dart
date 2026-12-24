@@ -13,6 +13,7 @@ import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'openwebui_server_versions.dart';
 import 'openwebui_session_key.dart';
+import 'sign_in_failure.dart' show isOpenWebUiError;
 
 /// Immutable authorization value captured for work that must remain bound to
 /// the account session that created it, even if the shared [ApiService]
@@ -27,11 +28,12 @@ final class ApiAuthSnapshot {
 /// Why the session endpoint turned a request away, as reported to
 /// [ApiAuthInterceptor.onAuthTokenInvalid].
 enum AuthFailureKind {
-  /// Open WebUI refused the session: a 401 or 403 that is not a web page.
+  /// Open WebUI refused the session: a 401 or 403 of its own
+  /// ([isOpenWebUiError]).
   sessionRejected,
 
-  /// A web page refused it with a 401 or 403: a reverse proxy in front of
-  /// the server, wanting a sign-in of its own.
+  /// Something else refused it with a 401 or 403: a reverse proxy in front
+  /// of the server, wanting a sign-in of its own.
   proxyPage,
 
   /// A redirect on a server reached with a proxy cookie: the proxy sending
@@ -502,13 +504,10 @@ class ApiAuthInterceptor extends Interceptor {
       _handleAuthorizationError(
         path: path,
         statusCode: code,
-        // Open WebUI answers its API with JSON, its refusals included: a web
-        // page is something in front of it.
-        kind: switch (err.response) {
-          final response? when answeredWithWebPage(response.headers) =>
-            AuthFailureKind.proxyPage,
-          _ => AuthFailureKind.sessionRejected,
-        },
+        // Anything but Open WebUI's own refusal is something in front of it.
+        kind: isOpenWebUiError(err.response)
+            ? AuthFailureKind.sessionRejected
+            : AuthFailureKind.proxyPage,
       );
     } else if (statusCode case final code?
         when !suppressAuthFailureNotification &&

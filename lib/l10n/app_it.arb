@@ -308,6 +308,7 @@
   "advancedSettings": "Impostazioni avanzate",
   "customHeaders": "Header personalizzati",
   "customHeadersDescription": "Aggiungi header HTTP personalizzati per autenticazione, chiavi API o requisiti speciali del server.",
+  "savedHeadersNotSent": "Non viene inviato a questo server e viene rimosso quando salvi: {names}. Aggiungilo di nuovo se serve.",
   "allowSelfSignedCertificates": "Considera attendibili i certificati autofirmati",
   "@allowSelfSignedCertificates": {
     "description": "Etichetta dell'interruttore che consente i certificati TLS autofirmati per il server configurato."
@@ -3182,6 +3183,7 @@
   "assistantSummarizePage": "Riassumi la pagina",
   "assistantAskAboutPage": "Chiedi informazioni sulla pagina",
   "shareImportInterrupted": "L’importazione dei contenuti condivisi è stata interrotta. Condividi di nuovo i file.",
+  "shareImportTimedOut": "Conduit ha smesso di attendere i file condivisi. Potrebbero ancora arrivare: controlla la chat prima di condividerli di nuovo.",
   "shareImportOnlyFirst": "Sono stati importati solo i primi {count} allegati condivisi.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3354,9 +3356,6 @@
   "directConnectionCredentialsReentryRequired": "Inserisci di nuovo le credenziali quando cambi server.",
   "directConnectionApiKeyRequired": "Inserisci una chiave API o scegli Nessuna autenticazione.",
   "directConnectionHeaderNameRequired": "Inserisci il nome dell'header, poi aggiungi l'header.",
-  "directConnectionCredentialTransferTitle": "Usare le credenziali con il nuovo server?",
-  "directConnectionCredentialTransferMessage": "La chiave API e tutti gli header personalizzati verranno inviati al nuovo server. Continua solo se ti fidi.",
-  "directConnectionCredentialTransferConfirm": "Usa le credenziali",
   "directConnectionSaveFailed": "Impossibile salvare questa connessione.",
   "directConnectionSaveConflict": "Questa connessione è stata modificata altrove. Riaprila prima di salvare.",
   "directConnectionReachFailed": "Impossibile raggiungere il fornitore.",
@@ -3854,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Impostazioni di notifica di sistema",
   "proxyAuthSignInAgain": "Accedi di nuovo tramite proxy",
+  "proxySignInEnded": "L'accesso al proxy è terminato.",
   "readOnly": "Sola lettura",
   "readOnlySharedChat": "Questa chat è stata condivisa con te. Solo il proprietario può inviare messaggi.",
   "reasoningEffortDeep": "Profondo",
@@ -3939,6 +3939,10 @@
   "personalToolSettingsOwnerChanged": "L'account connesso è cambiato, quindi non è stato salvato nulla. Riapri le impostazioni per continuare.",
   "personalToolSettingsInvalid": "Il server non ha accettato questi valori.",
   "noteReadOnlyNotice": "Questa nota è di sola lettura. Puoi leggerla, ma non modificarla.",
+  "chatChangeRefused": "Il tuo server non ha accettato la modifica a “{title}”, quindi non è salvata lì.",
+  "chatMoveRefused": "Il tuo server non ha spostato “{title}”. La chat è di nuovo dov'era.",
+  "chatGoneFromServer": "“{title}” non è più sul tuo server, quindi la modifica non è stata salvata lì.",
+  "chatChangesRefused": "Il tuo server non ha accettato le modifiche a diverse chat.",
   "noteDeleteRefused": "Conduit non è riuscito a eliminare “{title}”. Solo chi può modificare la nota può eliminarla.",
   "notePages": "Pagine",
   "notePagesDescription": "Scegli una pagina da leggere o modificare. Aggiungi, rinomina o sposta le pagine in Open WebUI sul web.",
@@ -5880,6 +5884,7 @@
   "chatShareUnavailableTemporary": "Una chat temporanea non viene salvata, quindi non ha un link da condividere.",
   "chatShareUnavailableHermes": "Le chat di Hermes non hanno link da condividere.",
   "chatShareUnavailableReadOnly": "Questa chat appartiene a qualcun altro, quindi non puoi condividerla.",
+  "chatShareUnavailableUnsent": "Questa chat non è ancora sul tuo server. Potrai condividerla quando ci sarà.",
   "chatContextNotTaken": "Questo modello non può usare note, conoscenze o pagine web. Rimuovile per inviare.",
   "visualizationFallbackTitle": "Visualizzazione",
   "visualizationDrawingPreview": "Disegno dell’anteprima…",

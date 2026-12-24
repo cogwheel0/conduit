@@ -55,6 +55,18 @@ class ThemedDialogs {
     );
   }
 
+  /// Asks before a connection's credentials go unencrypted to its server.
+  static Future<bool> confirmPlainHttp(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return confirm(
+      context,
+      title: l10n.directMcpInsecureCredentialsTitle,
+      message: l10n.hermesInsecureCredentialsMessage,
+      confirmText: l10n.directMcpInsecureCredentialsConfirm,
+      barrierDismissible: false,
+    );
+  }
+
   /// Asks a yes/no question with Cancel and Confirm actions, and resolves to
   /// true only when the user confirms. Cancelling or dismissing resolves to
   /// false.

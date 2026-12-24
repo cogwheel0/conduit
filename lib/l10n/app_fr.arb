@@ -308,6 +308,7 @@
   "advancedSettings": "Paramètres avancés",
   "customHeaders": "En-têtes personnalisés",
   "customHeadersDescription": "Ajoutez des en-têtes HTTP personnalisés pour l'authentification, les clés API ou des exigences spécifiques du serveur.",
+  "savedHeadersNotSent": "Non envoyé à ce serveur et supprimé à l'enregistrement : {names}. Ajoutez-le à nouveau s'il en a besoin.",
   "allowSelfSignedCertificates": "Faire confiance aux certificats auto-signés",
   "@allowSelfSignedCertificates": {
     "description": "Libellé du commutateur permettant d'autoriser les certificats TLS auto-signés pour le serveur configuré."
@@ -3182,6 +3183,7 @@
   "assistantSummarizePage": "Résumer la page",
   "assistantAskAboutPage": "Poser une question sur la page",
   "shareImportInterrupted": "L’importation du contenu partagé a été interrompue. Veuillez partager à nouveau les fichiers.",
+  "shareImportTimedOut": "Conduit n’attend plus les fichiers partagés. Ils peuvent encore arriver : vérifiez votre conversation avant de les partager à nouveau.",
   "shareImportOnlyFirst": "Seules les {count} premières pièces jointes partagées ont été importées.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3354,9 +3356,6 @@
   "directConnectionCredentialsReentryRequired": "Saisissez à nouveau les identifiants lorsque vous changez de serveur.",
   "directConnectionApiKeyRequired": "Saisissez une clé API ou choisissez l’option sans authentification.",
   "directConnectionHeaderNameRequired": "Saisissez un nom, puis ajoutez l’en-tête.",
-  "directConnectionCredentialTransferTitle": "Utiliser les identifiants avec le nouveau serveur ?",
-  "directConnectionCredentialTransferMessage": "La clé API et l’ensemble des en-têtes personnalisés seront envoyés au nouveau serveur. Continuez uniquement si vous lui faites confiance.",
-  "directConnectionCredentialTransferConfirm": "Utiliser les identifiants",
   "directConnectionSaveFailed": "Impossible d’enregistrer cette connexion.",
   "directConnectionSaveConflict": "Cette connexion a été modifiée ailleurs. Rouvrez-la avant d’enregistrer.",
   "directConnectionReachFailed": "Impossible de joindre le fournisseur.",
@@ -3854,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Réglages de notifications du système",
   "proxyAuthSignInAgain": "Se reconnecter via le proxy",
+  "proxySignInEnded": "Votre connexion au proxy a pris fin.",
   "readOnly": "Lecture seule",
   "readOnlySharedChat": "Cette conversation a été partagée avec vous. Seul son propriétaire peut envoyer des messages.",
   "reasoningEffortDeep": "Approfondi",
@@ -3939,6 +3939,10 @@
   "personalToolSettingsOwnerChanged": "Le compte connecté a changé, rien n'a donc été enregistré. Rouvrez les réglages pour continuer.",
   "personalToolSettingsInvalid": "Le serveur n'a pas accepté ces valeurs.",
   "noteReadOnlyNotice": "Cette note est en lecture seule. Vous pouvez la lire, mais pas la modifier.",
+  "chatChangeRefused": "Votre serveur n'a pas accepté la modification de « {title} », elle n'y est donc pas enregistrée.",
+  "chatMoveRefused": "Votre serveur n'a pas déplacé « {title} ». Le chat est de nouveau là où il était.",
+  "chatGoneFromServer": "« {title} » n'est plus sur votre serveur, la modification n'y a donc pas été enregistrée.",
+  "chatChangesRefused": "Votre serveur n'a pas accepté des modifications de plusieurs chats.",
   "noteDeleteRefused": "Conduit n'a pas pu supprimer « {title} ». Seules les personnes qui peuvent modifier la note peuvent la supprimer.",
   "notePages": "Pages",
   "notePagesDescription": "Choisissez une page à lire ou à modifier. Ajoutez, renommez ou déplacez des pages dans Open WebUI sur le web.",
@@ -5880,6 +5884,7 @@
   "chatShareUnavailableTemporary": "Une conversation temporaire n'est pas enregistrée, elle n'a donc pas de lien à partager.",
   "chatShareUnavailableHermes": "Les conversations Hermes n'ont pas de liens à partager.",
   "chatShareUnavailableReadOnly": "Cette conversation appartient à quelqu'un d'autre, vous ne pouvez donc pas la partager.",
+  "chatShareUnavailableUnsent": "Cette conversation n'est pas encore sur votre serveur. Vous pourrez la partager dès qu'elle y sera.",
   "chatContextNotTaken": "Ce modèle ne peut pas utiliser de notes, de connaissances ni de pages web. Retirez-les pour envoyer.",
   "visualizationFallbackTitle": "Visualisation",
   "visualizationDrawingPreview": "Dessin de l’aperçu…",

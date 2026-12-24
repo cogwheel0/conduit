@@ -684,7 +684,7 @@ Future<void> _sendMessageInternal(
           : null;
       final failed = (visible ?? assistantPlaceholder).copyWith(
         isStreaming: false,
-        error: chatMessageErrorFor(error),
+        error: chatMessageErrorFor(error, _hermesSource(ref)),
       );
       if (hermesOwner.isActive(ref)) {
         messagesNotifier.updateMessageById(assistantMessageId, (_) => failed);
@@ -971,7 +971,10 @@ Future<void> _sendMessageInternal(
           assistantPlaceholder;
       final failedSnapshot = failed.copyWith(
         isStreaming: false,
-        error: chatMessageErrorFor(error),
+        error: chatMessageErrorFor(
+          error,
+          AnswerSource.direct(directRoute.profile),
+        ),
       );
       if (ownerIsActive) {
         if (unavailableOwner?.placeholderWasDurablyDeleted == true) {

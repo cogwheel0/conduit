@@ -7,6 +7,7 @@ import 'package:drift/drift.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
@@ -53,6 +54,7 @@ final class LibreChatSyncEngine {
     Future<void> Function()? testGate,
     this.reconcileInterval = const Duration(minutes: 15),
     void Function(String chatId)? onPurged,
+    this.serverTitle,
   }) : _onPurged = onPurged,
        locks = locks ?? ChatLocks(),
        _clock = clock ?? SystemSyncClock(),
@@ -95,6 +97,9 @@ final class LibreChatSyncEngine {
   /// Told of each conversation removed here because its server no longer
   /// has it.
   final void Function(String chatId)? _onPurged;
+
+  /// What the person calls the server, for the errors stored with a chat.
+  final String? serverTitle;
   final bool Function(String conversationId) _isGenerating;
 
   /// Keeps [db] open until the returned release is called; null when it
@@ -351,7 +356,11 @@ final class LibreChatSyncEngine {
       if (_isGenerating(id) || await _hasQueuedWork(id)) continue;
       _deferred.remove(id);
       try {
-        await pullChat(id);
+        // Gone, or a proxy's 404: asked for once more before it is let go.
+        if (!await pullChat(id) && !_deferredIds.missing.remove(id)) {
+          _deferredIds.missing.add(id);
+          _deferred.add(id);
+        }
       } catch (error) {
         // Kept however the fetch failed: the list is saved as the pull ends,
         // and an id left off it would never be fetched.
@@ -406,6 +415,7 @@ final class LibreChatSyncEngine {
     final pushesSeen = _pushesOf(id);
     final conversation = await api.conversation(id);
     if (conversation == null) return false;
+    _deferredIds.missing.remove(id);
     await _adapter.storeConversation(conversation, pushesSeen: pushesSeen);
     return true;
   });
@@ -887,6 +897,8 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
     int? pushesSeen,
   }) {
     final id = conversation.conversationId;
+    // The server has it, also when it is passed over here.
+    _engine._deferredIds.missing.remove(id);
     if (_engine._isGenerating(id)) {
       return _engine._defer(id).then((_) => false);
     }
@@ -908,7 +920,14 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
       if (_engine._deletedOnServer.contains(id)) return false;
       final existing = await _db.chatsDao.getChat(id);
       if (existing != null && existing.deleted) return true;
-      final rows = LibreChatMessageMapper.chatRows(conversation, messages);
+      final rows = LibreChatMessageMapper.chatRows(
+        conversation,
+        messages,
+        source: libreChatSource(
+          _engine.api,
+          name: _engine.serverTitle,
+        ),
+      );
       final meta = existing == null
           ? <String, dynamic>{}
           : LibreChatSyncEngine._decode(existing.meta);
@@ -1101,6 +1120,9 @@ final class _NoCompletionRunner implements RequestCompletionRunner {
 /// list has been read into them.
 final class _DeferredIds {
   final Set<String> ids = <String>{};
+
+  /// Those of [ids] the server did not find when they were last asked for.
+  final Set<String> missing = <String>{};
 
   /// The read of the saved list, shared until it succeeds.
   Future<void>? load;

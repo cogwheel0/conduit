@@ -1,0 +1,310 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/librechat/models/librechat_cookies.dart';
+import 'package:conduit_core/features/librechat/models/librechat_message.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server.dart';
+import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart';
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart';
+import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_http_client.dart';
+import 'package:conduit_core/features/librechat/services/librechat_message_mapper.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_handle.dart';
+import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
+import 'package:conduit_core/services/sse_frame_scanner.dart';
+import 'package:dio/dio.dart';
+import 'package:test/test.dart';
+
+const _harbour = AnswerSource('LibreChat', name: 'Harbour');
+
+LibreChatStreamEvent _last(String fixture) {
+  final text = File('test/features/librechat/fixtures/streams/$fixture')
+      .readAsStringSync();
+  return [
+    for (final frame in SseFrameScanner().addChunk(text))
+      ?LibreChatStreamEvent.fromFrame(event: frame.event, data: frame.data),
+  ].last;
+}
+
+void main() {
+  test('a refusal in a final frame is one, not JSON', () {
+    final frame = _last('refused_final.sse') as LibreChatStreamFinal;
+    final error = LibreChatMessageMapper.errorOf(
+      LibreChatMessage.fromJson(frame.responseMessage)!,
+      _harbour,
+    )!;
+    check(error.failure!.known).equals(AnswerErrorCode.tooManyRequests);
+    check(error.failure!.name).equals('Harbour');
+    check(error.failure!.words).isNull();
+    check(error.content!).not((it) => it.contains('{'));
+  });
+
+  test('a model the server does not have says to pick another', () {
+    final failed = _last('unknown_model.sse') as LibreChatStreamFailed;
+    final error = libreChatReplyError(failed.message, _harbour);
+    check(error.failure!.known).equals(AnswerErrorCode.modelUnavailable);
+    check(error.failure!.words).isNull();
+  });
+
+  test('a typed error frame says what its saved reply says', () {
+    const typed = '{"type":"api_error","message":"The tide is out."}';
+    final live =
+        LibreChatStreamEvent.fromFrame(event: 'error', data: typed)!
+            as LibreChatStreamFailed;
+    check(libreChatReplyError(live.message, _harbour))
+        .equals(libreChatReplyError(typed, _harbour));
+    // One without a type keeps its words alone.
+    final plain =
+        LibreChatStreamEvent.fromFrame(
+              event: 'error',
+              data: '{"error":"The tide is out."}',
+            )!
+            as LibreChatStreamFailed;
+    check(plain.message).equals('The tide is out.');
+  });
+
+  for (final (text, code, words) in [
+    (
+      '{"type":"token_balance","balance":0,"tokenCost":12}',
+      AnswerErrorCode.noCredit,
+      null,
+    ),
+    (
+      '{"type":"INPUT_LENGTH","info":"9000 / 8000"}',
+      AnswerErrorCode.chatTooLong,
+      null,
+    ),
+    ('{"type":"refusal"}', AnswerErrorCode.declined, null),
+    ('{"type":"model_stream_closed"}', AnswerErrorCode.cutOff, null),
+    ('{"type":"no_user_key"}', AnswerErrorCode.refused, null),
+    (
+      'Could not finish. {"type":"upstream_model_error","status":503,'
+          '"message":"Down for repairs."}',
+      AnswerErrorCode.serverProblem,
+      'Could not finish. Down for repairs.',
+    ),
+    ('The tide is out.', AnswerErrorCode.refused, 'The tide is out.'),
+    for (final type in ['server_error', 'api_error'])
+      (
+        '{"type":"$type","message":"The tide is out."}',
+        AnswerErrorCode.serverProblem,
+        'The tide is out.',
+      ),
+    ('{"text":"The tide is out."}', AnswerErrorCode.refused, 'The tide is out.'),
+    (null, AnswerErrorCode.serverProblem, null),
+  ]) {
+    test('reads $text', () {
+      final failure = libreChatReplyError(text, _harbour).failure!;
+      check(failure.known).equals(code);
+      check(failure.words).equals(words);
+    });
+  }
+
+  test('a reply and its saved copy keep nothing the app sent', () {
+    const header = 'tide-table-9f3k2';
+    const token = 'tide-access-7c1x4q8z';
+    const cookie = 'tide-refresh-5m2w9r6t';
+    final client = LibreChatHttpClient(
+      server: const LibreChatServer(
+        baseUrl: 'http://localhost:0',
+        customHeaders: {'X-Gate': 'Bearer $header'},
+      ),
+      session: LibreChatSessionHandle(
+        session: LibreChatSession(
+          accessToken: token,
+          user: const LibreChatUser(id: 'u1'),
+          cookies: LibreChatCookies.of(const [
+            LibreChatCookie(name: 'refreshToken', value: cookie),
+            LibreChatCookie(name: 'token_provider', value: 'librechat'),
+          ]),
+        ),
+        store: InMemoryLibreChatSessionStore(),
+        renew: (session) async => session,
+      ),
+    );
+    addTearDown(client.close);
+    final source = libreChatSource(LibreChatApiService(client));
+    check(source.secrets).not((it) => it.contains('librechat'));
+    // Across the cut too.
+    for (final (key, lead) in [
+      for (final key in [header, token, cookie]) ...[
+        (key, ''),
+        (key, '${'x' * 490} '),
+      ],
+    ]) {
+      final text = '${lead}No entry for $key.';
+      final payload = LibreChatMessageMapper.messagePayload(
+        LibreChatMessage.fromJson({
+          'messageId': 'a1',
+          'conversationId': 'c1',
+          'isCreatedByUser': false,
+          'error': true,
+          'text': text,
+        })!,
+        source: source,
+      );
+      final live = libreChatReplyError(text, source);
+      check(live.failure!.words!).not((it) => it.contains('tide'));
+      check(live.content!).not((it) => it.contains('tide'));
+      check((payload['error'] as Map)['content']).equals(live.content);
+      check(jsonEncode(payload)).not((it) => it.contains('tide'));
+    }
+  });
+
+  test(
+    'a saved refusal keeps its place in the chat, whatever a cookie holds',
+    () {
+      final handle = LibreChatSessionHandle(
+        session: LibreChatSession(
+          accessToken: 'tide-access-1',
+          user: const LibreChatUser(id: 'u1'),
+          cookies: LibreChatCookies.of(const [
+            LibreChatCookie(name: 'mode', value: 'a'),
+            LibreChatCookie(name: 'refreshToken', value: 'a1b2c3'),
+          ]),
+        ),
+        store: InMemoryLibreChatSessionStore(),
+        renew: (session) async => session,
+      );
+      const said = 'No entry for a1b2c3 at a pier.';
+      const filtered = 'No entry for [REDACTED] at a pier.';
+      final payload = LibreChatMessageMapper.messagePayload(
+        LibreChatMessage.fromJson({
+          'messageId': 'a1b2c3-reply',
+          'parentMessageId': 'a1b2c3-question',
+          'conversationId': 'a1b2c3-chat',
+          'isCreatedByUser': false,
+          'model': 'a1b2c3-model',
+          'error': true,
+          'text': said,
+          'content': [
+            {'type': 'think', 'think': said},
+            {
+              'type': 'text',
+              'text': {'value': said, 'annotations': <Object?>[]},
+            },
+            {'type': 'error', 'error': said},
+          ],
+        })!,
+        childrenIds: const ['a1b2c3-next'],
+        source: AnswerSource('LibreChat', secrets: handle.sentValues),
+      );
+      check(payload)
+        ..['id'].equals('a1b2c3-reply')
+        ..['parentId'].equals('a1b2c3-question')
+        ..['role'].equals('assistant')
+        ..['model'].equals('a1b2c3-model')
+        ..['content'].equals(filtered);
+      check(payload['childrenIds'] as List).deepEquals(['a1b2c3-next']);
+      check(jsonEncode(payload)).not((it) => it.contains('for a1b2c3'));
+      check(payload[kLibreChatPayloadKey] as Map).deepEquals({
+        'messageId': 'a1b2c3-reply',
+        'parentMessageId': 'a1b2c3-question',
+        'conversationId': 'a1b2c3-chat',
+        'isCreatedByUser': false,
+        'model': 'a1b2c3-model',
+        'error': true,
+        'text': filtered,
+        'content': [
+          {'type': 'think', 'think': filtered},
+          {
+            'type': 'text',
+            'text': {'value': filtered, 'annotations': <Object?>[]},
+          },
+          {'type': 'error', 'error': filtered},
+        ],
+      });
+    },
+  );
+
+  test('no number of cookies pushes out what is sent now', () async {
+    LibreChatCookie cookie(int n, String round) =>
+        LibreChatCookie(name: 'c$n', value: 'tide-$round-$n');
+    final handle = LibreChatSessionHandle(
+      session: LibreChatSession(
+        accessToken: 'tide-access-1',
+        user: const LibreChatUser(id: 'u1'),
+        cookies: LibreChatCookies.of([
+          for (var n = 0; n < 40; n++) cookie(n, 'old'),
+        ]),
+      ),
+      store: InMemoryLibreChatSessionStore(),
+      renew: (session) async => session,
+    );
+    check(handle.sentValues)
+      ..length.equals(41)
+      ..contains('tide-access-1')
+      ..contains('tide-old-0');
+    // One renewed over and over: only its former values are let go.
+    for (var round = 0; round < 60; round++) {
+      await handle.absorbCookies(['c0=tide-new-$round; Path=/']);
+    }
+    check(handle.sentValues)
+      ..length.equals(41 + 24)
+      ..contains('tide-access-1')
+      ..contains('tide-old-1')
+      ..contains('tide-new-59')
+      ..contains('tide-new-58')
+      ..not((it) => it.contains('tide-new-0'));
+  });
+
+  test('the secrets of a source are the ones of the moment', () async {
+    final handle = LibreChatSessionHandle(
+      session: LibreChatSession(
+        accessToken: 'tide-access-1',
+        user: const LibreChatUser(id: 'u1'),
+        cookies: LibreChatCookies.of(const [
+          LibreChatCookie(name: 'refreshToken', value: 'q7-refresh'),
+          LibreChatCookie(name: 'token_provider', value: 'librechat'),
+        ]),
+      ),
+      store: InMemoryLibreChatSessionStore(),
+      renew: (session) async => session,
+    );
+    final client = LibreChatHttpClient(
+      server: const LibreChatServer(baseUrl: 'http://localhost:0'),
+      session: handle,
+    );
+    addTearDown(client.close);
+    final source = libreChatSource(LibreChatApiService(client));
+    // Renewed while the reply runs: the answer can quote either.
+    await handle.absorbCookies(['refreshToken=w3-refresh; Path=/']);
+    check(source.secrets)
+      ..contains('tide-access-1')
+      ..contains('q7-refresh')
+      ..contains('w3-refresh')
+      ..not((it) => it.contains('librechat'));
+  });
+
+  test('a request that failed is told by what answered it', () {
+    AnswerErrorCode of(LibreChatApiException error) =>
+        libreChatAnswerError(error, _harbour).failure!.known!;
+    LibreChatApiException refused(int status, Object? body) =>
+        LibreChatApiException.fromResponse(
+          Response<Object?>(
+            requestOptions: RequestOptions(),
+            statusCode: status,
+            data: body,
+          ),
+        );
+    check(of(const LibreChatSessionExpiredException()))
+        .equals(AnswerErrorCode.signedOut);
+    check(of(refused(403, LibreChatApiException.bannedMessage)))
+        .equals(AnswerErrorCode.accountBlocked);
+    check(of(refused(429, null))).equals(AnswerErrorCode.tooManyRequests);
+    check(of(refused(502, '<html></html>')))
+        .equals(AnswerErrorCode.serverProblem);
+    check(of(const LibreChatIllegalRequestException()))
+        .equals(AnswerErrorCode.refused);
+    // What Conduit says itself is kept: it tells what to do.
+    const own = LibreChatApiException(message: 'Attach the file again.');
+    check(libreChatAnswerError(own, _harbour).content).equals(own.message);
+    // Conduit's own words for a bare refusal are never said to be theirs.
+    check(libreChatAnswerError(refused(400, null), _harbour).failure!.words)
+        .isNull();
+  });
+}

@@ -19,7 +19,9 @@ class AdaptiveSnackBar {
 
   static OverlayEntry? _activeIOSEntry;
 
-  static void show(
+  /// Shows [message]. What it returns takes the message away again: nothing
+  /// happens once it has gone by itself, and nothing for iOS's own toast.
+  static VoidCallback show(
     BuildContext context, {
     required String message,
     AdaptiveSnackBarType type = AdaptiveSnackBarType.info,
@@ -48,13 +50,30 @@ class AdaptiveSnackBar {
         duration: nativeDuration,
         style: style,
       );
-      return;
+      return _nothing;
     }
 
     if (!PlatformUiCapabilities.isIOS) {
       final status = _statusColors(context, type);
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger == null) return _nothing;
+      // Only the one on screen can be closed: one still waiting behind
+      // another, or sliding in, closes as soon as it is there.
+      var visible = false;
+      var unwanted = false;
+      var gone = false;
+      late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> bar;
+      void close() {
+        unwanted = true;
+        if (visible && !gone && messenger.mounted) bar.close();
+      }
+
+      bar = messenger.showSnackBar(
         SnackBar(
+          onVisible: () {
+            visible = true;
+            if (unwanted) close();
+          },
           content: Text(
             message,
             style: status == null ? null : TextStyle(color: status.onBase),
@@ -83,15 +102,22 @@ class AdaptiveSnackBar {
                 ),
         ),
       );
-      return;
+      bar.closed.then((_) => gone = true).ignore();
+      return close;
     }
 
     final overlay = contextOverlay ?? Navigator.maybeOf(context)?.overlay;
-    if (overlay == null) return;
-    final previousEntry = _activeIOSEntry;
-    if (previousEntry?.mounted == true) previousEntry!.remove();
-    _activeIOSEntry = null;
+    if (overlay == null) return _nothing;
+    _activeIOSEntry?.remove();
     late final OverlayEntry entry;
+    // The active one is the only one there: removed once, before its first
+    // frame too.
+    void dismiss() {
+      if (!identical(_activeIOSEntry, entry)) return;
+      _activeIOSEntry = null;
+      entry.remove();
+    }
+
     entry = OverlayEntry(
       builder: (context) => _IOSBanner(
         message: message,
@@ -99,15 +125,23 @@ class AdaptiveSnackBar {
         duration: duration,
         action: action,
         onActionPressed: onActionPressed,
-        onDismiss: () {
-          if (entry.mounted) entry.remove();
-          if (identical(_activeIOSEntry, entry)) _activeIOSEntry = null;
-        },
+        onDismiss: dismiss,
       ),
     );
     _activeIOSEntry = entry;
     overlay.insert(entry);
+    return dismiss;
   }
+
+  /// Takes away the message on screen and those waiting behind it. Not iOS's
+  /// own toast.
+  static void clear(BuildContext context) {
+    ScaffoldMessenger.maybeOf(context)?.clearSnackBars();
+    _activeIOSEntry?.remove();
+    _activeIOSEntry = null;
+  }
+
+  static void _nothing() {}
 
   /// Palette-driven status colors, or null outside a Conduit theme.
   static StatusColors? _statusColors(

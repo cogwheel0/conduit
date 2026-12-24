@@ -26,18 +26,21 @@ import 'package:riverpod/misc.dart' show ProviderOrFamily;
 void resetOpenWebUiAccountState(dynamic ref) {
   final active = ref.read(activeConversationProvider) as Conversation?;
   final selectedModel = ref.read(selectedModelProvider) as Model?;
+  final chatEnds =
+      active == null ||
+      accountChangeEndsChat(
+        AccountChange.openWebUiSession,
+        chatOwnerOf(active),
+      );
+  // One nobody picked was chosen for the account that goes, or for none.
   final keepModel =
       selectedModel != null &&
+      (ref.read(isManualModelSelectionProvider) || !chatEnds) &&
       (isLocallyMintedDirectModel(selectedModel) ||
           isHermesModel(selectedModel));
   for (final ProviderOrFamily provider in <ProviderOrFamily>[
     conversationsProvider,
-    if (active == null ||
-        accountChangeEndsChat(
-          AccountChange.openWebUiSession,
-          chatOwnerOf(active),
-        ))
-      activeConversationProvider,
+    if (chatEnds) activeConversationProvider,
     foldersProvider,
     modelsProvider,
     if (!keepModel) selectedModelProvider,

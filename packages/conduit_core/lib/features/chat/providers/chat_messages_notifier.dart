@@ -109,6 +109,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   Object? _activeOpenWebUiApi;
   SocketService? _activeOpenWebUiSocket;
   Object? _activeOpenWebUiAuthSessionEpoch;
+  _OpenWebUiOwner _activeOpenWebUiOwner = (user: null, account: null);
   bool _activeOpenWebUiContextCoherent = false;
   bool _openWebUiContextChangedSinceConversation = false;
   int _openWebUiContextRebindGeneration = 0;
@@ -467,6 +468,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       _activeOpenWebUiApi,
     );
     _activeOpenWebUiAuthSessionEpoch = _readOpenWebUiAuthSessionEpoch(ref);
+    _activeOpenWebUiOwner = _readOpenWebUiOwner(ref, _activeOpenWebUiOwner);
     _activeOpenWebUiContextCoherent = _openWebUiContextTupleIsCoherent(
       ref,
       database: _activeOpenWebUiDatabase,
@@ -517,7 +519,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     _stopNonTailToolTaskMonitor();
     _teardownPassiveConversationSync();
     _cancelDbMessagesWatch();
-    state = const <ChatMessage>[];
+    state = _messagesOutsideTheStore(active);
     _finishStreamingProfile(reason: 'openwebui_context_changed');
     final generation = ++_openWebUiContextRebindGeneration;
     Future.microtask(() {
@@ -713,7 +715,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return await prepare();
     } finally {
       _regenerationsPreparing -= 1;
-      if (!_disposed && !_regenerationPreparesHere) _showAnswersFinishedHere();
+      if (!_disposed && !_regenerationPreparesHere) _lookAgainAtEarlierAnswers();
     }
   }
 
@@ -953,7 +955,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     ref,
     _restoreLiveHermesRunState(
       _restoreLiveDirectRunState(
-        messages,
+        shownAnswers(messages, _readApiServiceOrNull(ref)),
         conversation,
         settleOrphaned: settleOrphanedDirect,
       ),
@@ -1140,10 +1142,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
   /// What a recovered checkpoint with [status] ends with, as the live
   /// recovery shows it: an error, or a note beside a wrap-up or a
   /// stopped-short answer, which is still the answer.
-  ChatMessageError? _coldHermesTerminalError(String status) {
-    final message = hermesRecoveredRunError(status);
-    return message == null ? null : ChatMessageError(content: message);
-  }
+  ChatMessageError? _coldHermesTerminalError(String status) =>
+      hermesRecoveredRunError(status, _hermesSource(ref));
+
+  /// Whether Hermes finished the reply is not known.
+  ChatMessageError get _hermesUnsureError =>
+      answerErrorFor(AnswerErrorCode.hermesUnsure, _hermesSource(ref));
 
   void _settleColdHermesCheckpoint(
     _HermesConversationOwner owner,
@@ -1237,9 +1241,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes recovery service is unavailable.',
-          ),
+          error: _hermesUnsureError,
         );
       }
       return;
@@ -1249,9 +1251,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes Desktop will reconcile this session when opened.',
-          ),
+          error: _hermesUnsureError,
         );
       }
       return;
@@ -1261,9 +1261,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes checkpoint ownership could not be verified.',
-          ),
+          error: _hermesUnsureError,
         );
       }
       return;
@@ -1285,9 +1283,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes checkpoint is missing its recovery identifier.',
-          ),
+          error: _hermesUnsureError,
         );
       }
       return;
@@ -1372,9 +1368,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         _settleColdHermesCheckpoint(
           owner,
           checkpoint,
-          error: const ChatMessageError(
-            content: 'Hermes could not recover this interrupted response.',
-          ),
+          error: _hermesUnsureError,
         );
       }
     } finally {
@@ -2897,12 +2891,6 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           // output of the stored row's would replace the answer's text.
           if (!settled.containsKey('output')) {
             payload.remove('output');
-            // One that shows less text is cleared by name: Open WebUI
-            // 0.13.5 keeps a stored field an update leaves out.
-            if (storedOutput != null &&
-                showsMoreTextThan(shownNow, storedNow)) {
-              payload['output'] = null;
-            }
           }
           rows.add(
             MessageRowData(
@@ -3091,10 +3079,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return;
     }
 
-    final chatError = chatMessageErrorFor(
-      error,
-      chatReplyGoesToOpenWebUi(target) ? _openWebUiSource(ref) : null,
-    );
+    final chatError = chatMessageErrorFor(error, _sourceOf(ref, target));
     if (state.last.id == target.id) {
       updateMessageById(
         target.id,
@@ -3363,7 +3348,9 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return metadata;
     }
     final next = Map<String, dynamic>.from(metadata);
-    next.remove('responseDone');
+    next
+      ..remove('responseDone')
+      ..remove('tasksCancelled');
     return next.isEmpty ? null : next;
   }
 
@@ -4440,7 +4427,7 @@ ChatMessage _withOutputAsShown(ChatMessage answer) {
   }
   final extended = _outputContinuedWith(output, shown.substring(stored.length));
   return extended != null &&
-          _words(comparableAssistantBody(storedAnswerShows('', extended))) ==
+          _words(comparableAssistantBody(outputShows(extended) ?? '')) ==
               _words(shown)
       ? answer.copyWith(output: extended)
       : answer.copyWith(output: null);

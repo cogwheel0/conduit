@@ -1652,6 +1652,16 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Not sent to this server, and removed when you save: {names}. Add them again if it needs them.",
+  "@savedHeadersNotSent": {
+    "description": "In the editor of a saved Hermes or Direct connection whose address was changed to another server: the names of its saved custom headers, and of a saved session token (hermesLegacySessionToken), which are not sent to the new server and are removed for good by Save. They can be typed again.",
+    "placeholders": {
+      "names": {
+        "type": "String",
+        "example": "CF-Access-Client-Id, X-Gate"
+      }
+    }
+  },
   "allowSelfSignedCertificates": "Allow Unverified Certificate",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
@@ -3119,6 +3129,10 @@
   "proxyAuthSignInAgain": "Sign In to Proxy Again",
   "@proxyAuthSignInAgain": {
     "description": "Button on the connection issue page that reopens the reverse-proxy sign-in without signing out of Conduit."
+  },
+  "proxySignInEnded": "Your proxy sign-in has ended.",
+  "@proxySignInEnded": {
+    "description": "Notice when the reverse proxy in front of the Open WebUI server asks for its sign-in again. The chat stays open. Its button is proxyAuthSignInAgain."
   },
   "proxyAuthFailed": "Proxy authentication failed",
   "@proxyAuthFailed": {
@@ -5252,6 +5266,10 @@
   "@shareImportInterrupted": {
     "description": "Notice after files were shared to Conduit from another app and the import stopped before it was done."
   },
+  "shareImportTimedOut": "Conduit stopped waiting for the shared files. They may still arrive, so check your chat before you share them again.",
+  "@shareImportTimedOut": {
+    "description": "Notice after files were shared to Conduit from another app and the app no longer waits for them. Whether they still come is not known."
+  },
   "shareImportOnlyFirst": "Only the first {count} shared attachments were imported.",
   "@shareImportOnlyFirst": {
     "description": "Notice after more files were shared to Conduit from another app than it takes at once. {count} is that limit, a fixed number (6).",
@@ -6246,18 +6264,6 @@
   "directConnectionHeaderNameRequired": "Enter a header name, then add the header.",
   "@directConnectionHeaderNameRequired": {
     "description": "Validation error shown when a pending direct provider header has a value but no name."
-  },
-  "directConnectionCredentialTransferTitle": "Use credentials with new server?",
-  "@directConnectionCredentialTransferTitle": {
-    "description": "Title of the confirmation dialog shown before sending saved direct provider credentials to a new origin."
-  },
-  "directConnectionCredentialTransferMessage": "This sends the API key and complete custom-header map to the new server. Only continue if you trust it.",
-  "@directConnectionCredentialTransferMessage": {
-    "description": "Security warning shown before sending direct provider credentials to a new origin."
-  },
-  "directConnectionCredentialTransferConfirm": "Use Credentials",
-  "@directConnectionCredentialTransferConfirm": {
-    "description": "Action that confirms sending direct provider credentials to a new origin."
   },
   "directConnectionSaveFailed": "Could not save this connection.",
   "@directConnectionSaveFailed": {
@@ -8312,6 +8318,31 @@
   "@personalToolSettingsInvalid": {"description": "Fallback error shown when the server rejects the personal tool setting values without giving a reason."},
   "noteReadOnlyNotice": "This note is read-only. You can read it, but not change it.",
   "@noteReadOnlyNotice": {"description": "Banner shown in the note editor when the server says the signed-in account cannot edit the note."},
+  "chatChangeRefused": "Your server didn't accept the change to “{title}”, so it isn't saved there.",
+  "@chatChangeRefused": {
+    "description": "Notice when the server refused a change of a chat. This device may keep it (a message, an edit, a setting) or have undone it (a pin, an archive, a move), so it says neither. {title} may be cut.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatMoveRefused": "Your server didn't move “{title}”. It's back where it was.",
+  "@chatMoveRefused": {
+    "description": "Notice when the server refused to move a chat to another folder: it is where it was, in a folder or in none.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatGoneFromServer": "“{title}” is no longer on your server, so the change wasn't saved there.",
+  "@chatGoneFromServer": {
+    "description": "Notice when a change could not be made because the chat was deleted on the server. It does not say what becomes of the chat here.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
+  "chatChangesRefused": "Your server didn't accept changes to several chats.",
+  "@chatChangesRefused": {
+    "description": "One notice in place of many, when the server refused changes to several chats at once."
+  },
   "noteDeleteRefused": "Conduit couldn't delete “{title}”. Only people who can edit the note can delete it.",
   "@noteDeleteRefused": {
     "description": "Notice when the server refused to delete a note (403). It says no more than that: whether the note can still be read is not known. If it can, it is in the list again shortly.",
@@ -10002,7 +10033,7 @@
   },
   "hermesInsecureCredentialsMessage": "This server uses unencrypted HTTP. Your API key, sign-in tokens, and access headers could be read or changed on the network.",
   "@hermesInsecureCredentialsMessage": {
-    "description": "Message of the dialog asking before a Hermes connection sends its credentials over plain HTTP to another device. Shown under directMcpInsecureCredentialsTitle."
+    "description": "Message of the dialog asking before a Hermes or Direct connection sends its credentials over plain HTTP to another device. Shown under directMcpInsecureCredentialsTitle."
   },
   "hermesNotEncrypted": "Not encrypted",
   "@hermesNotEncrypted": {
@@ -13958,6 +13989,10 @@
   "chatShareUnavailableReadOnly": "This chat belongs to someone else, so you can't share it.",
   "@chatShareUnavailableReadOnly": {
     "description": "Shown on the native iPhone chat page when Share Chat is asked for another user's chat reached through a shared folder: its server refuses any change."
+  },
+  "chatShareUnavailableUnsent": "This chat isn't on your server yet. You can share it once it is.",
+  "@chatShareUnavailableUnsent": {
+    "description": "Said in place of the share options when Share Chat is asked for a chat started offline that waits on the device until its Open WebUI server has made it. No link can exist before that."
   },
   "chatContextNotTaken": "This model can't use notes, knowledge or web pages. Remove them to send.",
   "@chatContextNotTaken": {

@@ -9,6 +9,7 @@ import '../../../navigation/providers/sidebar_providers.dart';
 import '../../voice_mode/chat_voice_mode_controller.dart';
 
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart';
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart';
 
 /// A voice call that did not start. [kind] says why, so a host can show it in
 /// the user's language (see `voiceModeErrorText`); [message] is the log text.
@@ -40,6 +41,9 @@ class VoiceCallLauncher {
   final Ref _ref;
 
   Future<void> launch({required bool startNewConversation}) async {
+    // Another account can come in charge during the waits below: the call is
+    // the one's it was asked for under.
+    final accounts = chatAccountsNow(_ref.read);
     _refuseOpenLibreChatChat(startNewConversation);
     final eligibility = await resolveVoiceCallEligibility(_ref);
     if (!eligibility.canStart) {
@@ -65,6 +69,7 @@ class VoiceCallLauncher {
         .start(
           startNewConversation: startNewConversation,
           admittedModel: eligibility.model!,
+          accounts: accounts,
         );
     final snapshot = _ref.read(chatVoiceModeControllerProvider);
     if (!snapshot.launchSucceeded(result)) {

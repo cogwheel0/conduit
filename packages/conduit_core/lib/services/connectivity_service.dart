@@ -567,6 +567,11 @@ class ConnectivityService {
   /// observer react to a route going away without creating this service.
   static Stream<Uri> get transportFailures => _transportFailures.stream;
 
+  /// Requests a server answered with success, by server URI: the first sign
+  /// that it can be reached again, also after a drop too short to count as
+  /// offline.
+  static Stream<Uri> get successfulTraffic => _successfulTraffic.stream;
+
   static void reportTransportFailure(Uri? serverUri) {
     if (serverUri != null && !_transportFailures.isClosed) {
       _transportFailures.add(serverUri);

@@ -308,6 +308,7 @@
   "advancedSettings": "Geavanceerde instellingen",
   "customHeaders": "Aangepaste headers",
   "customHeadersDescription": "Voeg aangepaste HTTP-headers toe voor authenticatie, API-sleutels of speciale serververeisten.",
+  "savedHeadersNotSent": "Wordt niet naar deze server verzonden en verwijderd wanneer je opslaat: {names}. Voeg het opnieuw toe als de server het nodig heeft.",
   "allowSelfSignedCertificates": "Vertrouw zelfondertekende certificaten",
   "@allowSelfSignedCertificates": {
     "description": "Schakelaar waarmee zelfondertekende TLS-certificaten voor de geconfigureerde server vertrouwd kunnen worden."
@@ -3181,6 +3182,7 @@
   "assistantSummarizePage": "Pagina samenvatten",
   "assistantAskAboutPage": "Vraag stellen over pagina",
   "shareImportInterrupted": "Het importeren van de gedeelde inhoud is onderbroken. Deel de bestanden opnieuw.",
+  "shareImportTimedOut": "Conduit wacht niet langer op de gedeelde bestanden. Ze kunnen nog aankomen, dus kijk in je chat voordat je ze opnieuw deelt.",
   "shareImportOnlyFirst": "Alleen de eerste {count} gedeelde bijlagen zijn geïmporteerd.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3353,9 +3355,6 @@
   "directConnectionCredentialsReentryRequired": "Voer de inloggegevens opnieuw in als je van server wisselt.",
   "directConnectionApiKeyRequired": "Voer een API-sleutel in of kies Geen authenticatie.",
   "directConnectionHeaderNameRequired": "Voer een headernaam in en voeg de header daarna toe.",
-  "directConnectionCredentialTransferTitle": "Inloggegevens gebruiken met nieuwe server?",
-  "directConnectionCredentialTransferMessage": "Hiermee worden de API-sleutel en alle aangepaste headers naar de nieuwe server gestuurd. Ga alleen verder als je deze server vertrouwt.",
-  "directConnectionCredentialTransferConfirm": "Inloggegevens gebruiken",
   "directConnectionSaveFailed": "Kan deze verbinding niet opslaan.",
   "directConnectionSaveConflict": "Deze verbinding is elders gewijzigd. Open deze opnieuw voordat je opslaat.",
   "directConnectionReachFailed": "Kan de aanbieder niet bereiken.",
@@ -3853,6 +3852,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systeeminstellingen voor meldingen",
   "proxyAuthSignInAgain": "Opnieuw aanmelden via proxy",
+  "proxySignInEnded": "Je aanmelding bij de proxy is verlopen.",
   "readOnly": "Alleen-lezen",
   "readOnlySharedChat": "Deze chat is met je gedeeld. Alleen de eigenaar kan berichten sturen.",
   "reasoningEffortDeep": "Diep",
@@ -3938,6 +3938,10 @@
   "personalToolSettingsOwnerChanged": "Het ingelogde account is gewijzigd, dus er is niets opgeslagen. Open de instellingen opnieuw om door te gaan.",
   "personalToolSettingsInvalid": "De server heeft deze waarden niet geaccepteerd.",
   "noteReadOnlyNotice": "Deze notitie is alleen-lezen. Je kunt de notitie lezen, maar niet wijzigen.",
+  "chatChangeRefused": "Je server heeft de wijziging van “{title}” niet geaccepteerd, dus die is daar niet bewaard.",
+  "chatMoveRefused": "Je server heeft “{title}” niet verplaatst. De chat staat weer waar hij stond.",
+  "chatGoneFromServer": "“{title}” staat niet meer op je server, dus de wijziging is daar niet bewaard.",
+  "chatChangesRefused": "Je server heeft wijzigingen van meerdere chats niet geaccepteerd.",
   "noteDeleteRefused": "Conduit kon “{title}” niet verwijderen. Alleen wie de notitie mag bewerken, kan haar verwijderen.",
   "notePages": "Pagina's",
   "notePagesDescription": "Kies een pagina om te lezen of te bewerken. Pagina's toevoegen, hernoemen of verplaatsen doe je in Open WebUI op het web.",
@@ -5879,6 +5883,7 @@
   "chatShareUnavailableTemporary": "Een tijdelijke chat wordt niet opgeslagen, dus er is geen link om te delen.",
   "chatShareUnavailableHermes": "Hermes-chats hebben geen links om te delen.",
   "chatShareUnavailableReadOnly": "Deze chat is van iemand anders, dus je kunt hem niet delen.",
+  "chatShareUnavailableUnsent": "Deze chat staat nog niet op je server. Je kunt hem delen zodra hij daar staat.",
   "chatContextNotTaken": "Dit model kan geen notities, kennis of webpagina's gebruiken. Verwijder ze om te verzenden.",
   "visualizationFallbackTitle": "Visualisatie",
   "visualizationDrawingPreview": "Voorbeeld tekenen…",

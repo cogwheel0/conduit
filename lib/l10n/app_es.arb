@@ -308,6 +308,7 @@
   "advancedSettings": "Configuración avanzada",
   "customHeaders": "Encabezados personalizados",
   "customHeadersDescription": "Añade encabezados HTTP personalizados para autenticación, claves API o requisitos especiales del servidor.",
+  "savedHeadersNotSent": "No se envía a este servidor y se elimina al guardar: {names}. Vuelve a añadirlo si lo necesita.",
   "allowSelfSignedCertificates": "Confiar en certificados autofirmados",
   "@allowSelfSignedCertificates": {
     "description": "Etiqueta del interruptor que permite confiar en certificados TLS autofirmados para el servidor configurado."
@@ -3182,6 +3183,7 @@
   "assistantSummarizePage": "Resumir la página",
   "assistantAskAboutPage": "Preguntar sobre la página",
   "shareImportInterrupted": "Se interrumpió la importación del contenido compartido. Vuelve a compartir los archivos.",
+  "shareImportTimedOut": "Conduit ha dejado de esperar los archivos compartidos. Aún pueden llegar, así que mira el chat antes de volver a compartirlos.",
   "shareImportOnlyFirst": "Solo se importaron los primeros {count} archivos adjuntos compartidos.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3354,9 +3356,6 @@
   "directConnectionCredentialsReentryRequired": "Vuelve a introducir las credenciales al cambiar de servidor.",
   "directConnectionApiKeyRequired": "Introduce una clave de API o elige la opción sin autenticación.",
   "directConnectionHeaderNameRequired": "Introduce un nombre y añade el encabezado.",
-  "directConnectionCredentialTransferTitle": "¿Usar las credenciales con el nuevo servidor?",
-  "directConnectionCredentialTransferMessage": "Esto enviará la clave de API y todos los encabezados personalizados al nuevo servidor. Continúa solo si confías en él.",
-  "directConnectionCredentialTransferConfirm": "Usar credenciales",
   "directConnectionSaveFailed": "No se pudo guardar esta conexión.",
   "directConnectionSaveConflict": "Esta conexión se modificó en otro lugar. Vuelve a abrirla antes de guardar.",
   "directConnectionReachFailed": "No se pudo contactar con el proveedor.",
@@ -3854,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Ajustes de notificaciones del sistema",
   "proxyAuthSignInAgain": "Volver a iniciar sesión mediante el proxy",
+  "proxySignInEnded": "Tu inicio de sesión en el proxy ha finalizado.",
   "readOnly": "Solo lectura",
   "readOnlySharedChat": "Este chat se compartió contigo. Solo su propietario puede enviar mensajes.",
   "reasoningEffortDeep": "Profundo",
@@ -3939,6 +3939,10 @@
   "personalToolSettingsOwnerChanged": "La cuenta con la sesión iniciada cambió, así que no se guardó nada. Vuelve a abrir los ajustes para continuar.",
   "personalToolSettingsInvalid": "El servidor no aceptó estos valores.",
   "noteReadOnlyNotice": "Esta nota es de solo lectura. Puedes leerla, pero no modificarla.",
+  "chatChangeRefused": "Tu servidor no aceptó el cambio en «{title}», así que no está guardado allí.",
+  "chatMoveRefused": "Tu servidor no movió «{title}». La conversación vuelve a estar donde estaba.",
+  "chatGoneFromServer": "«{title}» ya no está en tu servidor, así que el cambio no se guardó allí.",
+  "chatChangesRefused": "Tu servidor no aceptó cambios en varias conversaciones.",
   "noteDeleteRefused": "Conduit no pudo eliminar «{title}». Solo pueden eliminar la nota quienes pueden editarla.",
   "notePages": "Páginas",
   "notePagesDescription": "Elige una página para leerla o editarla. Añade, renombra o mueve páginas en Open WebUI en la web.",
@@ -5880,6 +5884,7 @@
   "chatShareUnavailableTemporary": "Un chat temporal no se guarda, así que no tiene un enlace para compartir.",
   "chatShareUnavailableHermes": "Los chats de Hermes no tienen enlaces para compartir.",
   "chatShareUnavailableReadOnly": "Este chat pertenece a otra persona, así que no puedes compartirlo.",
+  "chatShareUnavailableUnsent": "Este chat aún no está en tu servidor. Podrás compartirlo cuando lo esté.",
   "chatContextNotTaken": "Este modelo no puede usar notas, conocimiento ni páginas web. Quítalos para enviar.",
   "visualizationFallbackTitle": "Visualización",
   "visualizationDrawingPreview": "Dibujando vista previa…",

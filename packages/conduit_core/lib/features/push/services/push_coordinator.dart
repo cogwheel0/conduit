@@ -1282,7 +1282,7 @@ class PushCoordinator extends _$PushCoordinator {
         ),
       );
     }
-    _noticeLostKeys(native);
+    _noticeLostKeys(native, ref);
     final mine = native.where((keys) => keys.scope == scope).toList();
     var keys = record.sid == null
         ? mine.firstOrNull

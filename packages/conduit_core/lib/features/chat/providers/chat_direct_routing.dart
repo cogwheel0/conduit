@@ -105,20 +105,6 @@ typedef _DirectStreamMove = ({
   StackTrace? stackTrace,
 });
 
-DirectProviderException _normalizeDirectDispatcherFailure(
-  Object error, {
-  required Iterable<String> sensitiveValues,
-}) {
-  final normalized = normalizeDirectProviderError(error);
-  return DirectProviderException(
-    sanitizeDirectProviderErrorMessage(
-      normalized.message,
-      sensitiveValues: sensitiveValues,
-    ),
-    statusCode: normalized.statusCode,
-  );
-}
-
 Map<String, dynamic> _directContextSummaryParameters(
   DirectConnectionProfile profile,
   int maxTokens,
@@ -651,6 +637,24 @@ String _openWebUiDirectWireModelId(_ResolvedDirectRoute route) {
     throw StateError('Open WebUI direct model binding is incomplete.');
   }
   return wireModelId;
+}
+
+/// Whose a new chat would be with [model] answering its first message: where
+/// a new Direct chat is kept decides it ([_directSyncPreference]).
+ChatOwner newChatOwner(dynamic ref, Model? model) {
+  final libreChat =
+      ref.read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat;
+  if (model != null && isHermesModel(model)) return ChatOwner.device;
+  final direct = directBindingOf(model);
+  if (direct != null && direct.source == DirectModelSource.device) {
+    return !libreChat &&
+            ref.read(temporaryChatEnabledProvider) != true &&
+            _directSyncPreference(ref) ==
+                DirectChatSyncPreference.syncWithOpenWebUiWhenAvailable
+        ? ChatOwner.openWebUi
+        : ChatOwner.device;
+  }
+  return libreChat ? ChatOwner.libreChat : ChatOwner.openWebUi;
 }
 
 DirectChatSyncPreference _directSyncPreference(dynamic ref) {

@@ -26,9 +26,9 @@ class OutboxOps extends Table {
   IntColumn get nextAttemptAt => integer().nullable()();
   TextColumn get lastError => text().nullable()();
 
-  /// Set ONLY on `createChat` ops: the §7.3 crash-heal fingerprint
-  /// (`createChatContentHash`). A pull that merges a server chat whose blob
-  /// hashes to this value remaps the local chat to the server id instead of
-  /// inserting a duplicate. Null for every other kind.
+  /// The fingerprint of what a `createChat` or `noteCreate` op sends, by which
+  /// a pull knows the server's copy of it instead of storing a second one. A
+  /// chat's create also notes in its payload what it sent, and goes by that
+  /// (`isSentChat`). Null for every other kind.
   TextColumn get contentHash => text().nullable()();
 }

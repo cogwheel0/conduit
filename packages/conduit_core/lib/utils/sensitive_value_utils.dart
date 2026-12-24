@@ -278,6 +278,62 @@ String sanitizeProviderErrorMessage(
   return '${String.fromCharCodes(prefix.take(maxCharacters - 1))}…';
 }
 
+/// The values a client sends that it renews on its own (tokens, cookies):
+/// all it sends now, and the last ones it sent before, since an error can
+/// quote the one from before a renewal.
+final class SentValues {
+  static const int _keptFormer = 24;
+  Set<String> _inUse = const {};
+  final Set<String> _former = <String>{};
+
+  /// [values] are what goes out from now on, in place of those before.
+  void use(Iterable<String?> values) {
+    final before = _inUse;
+    _inUse = {
+      for (final value in values)
+        if (value != null && value.isNotEmpty) value,
+    };
+    for (final value in before) {
+      _former
+        ..remove(value)
+        ..add(value);
+    }
+    _former.removeAll(_inUse);
+    while (_former.length > _keptFormer) {
+      _former.remove(_former.first);
+    }
+  }
+
+  List<String> get values => [..._inUse, ..._former];
+}
+
+/// A shorter value without a scheme before it ("mode=app") is no secret, but a
+/// piece of words: looking for it would tear holes into them.
+const int kLeastSecretCharacters = 6;
+
+/// What a server must not be quoted with of the custom [headers] it is sent:
+/// each whole and, as it may quote one cookie of several or a token without
+/// its scheme, in parts.
+Iterable<String> headerSecrets(Iterable<String> headers) => {
+  for (final header in headers) ...[
+    header,
+    // However short, what follows a scheme is a credential.
+    ?_schemeCredential.firstMatch(header)?[1],
+    for (final part in header.split(';'))
+      for (final secret in [
+        part,
+        part.substring(part.indexOf('=') + 1),
+        part.trim().split(RegExp(r'\s+')).last,
+      ])
+        if (secret.trim().length >= kLeastSecretCharacters) secret.trim(),
+  ],
+};
+
+final RegExp _schemeCredential = RegExp(
+  r'^\s*(?:basic|bearer|token)\s+(\S+)\s*$',
+  caseSensitive: false,
+);
+
 /// Derives bounded redaction candidates from one configured credential-bearing
 /// header value.
 ///

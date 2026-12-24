@@ -76,15 +76,13 @@ import 'package:conduit_core/database/daos/unsent_chat_deletes.dart';
 import 'package:conduit_core/database/database_manager.dart';
 
 import 'package:conduit_core/database/database_provider.dart';
-import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/services/openwebui_answer_error.dart';
+import 'package:conduit_core/services/shown_answers.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart'
     show libreChatModelCatalogProvider;
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
-import 'package:conduit_core/features/librechat/models/librechat_message.dart'
-    show kLibreChatRootParentId;
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_share.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
@@ -115,7 +113,7 @@ import 'package:conduit_core/database/mappers/note_mapper.dart'
 import 'package:conduit_core/providers/host_ports.dart';
 
 import 'package:conduit_core/providers/account_change_chats.dart'
-    show asItsOwners;
+    show ChatOwner, asItsOwners;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/sync/outbox_op_wait.dart';
@@ -266,6 +264,14 @@ import 'package:conduit_core/features/integrations/providers/personal_connection
     show personalConnectionsOfferedProvider, personalSelectionNoticeProvider;
 import 'package:conduit_core/features/tether/tether_offers.dart'
     show isTetherModel, tetherAnswerRecord;
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
+import 'package:conduit_core/features/librechat/models/librechat_message.dart';
+import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart'
+    show LibreChatStreamFinal;
+import 'package:conduit_core/features/librechat/services/librechat_answer_errors.dart';
+import 'package:conduit_core/features/librechat/services/librechat_api_service.dart'
+    show LibreChatApiService;
 import 'package:conduit_core/features/tether/tether_relay_failure.dart'
     show
         answerViaTether,

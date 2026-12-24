@@ -51,7 +51,7 @@ sealed class ChatMessage with _$ChatMessage {
     List<ChatMessageVersion> versions,
     // Error information from OpenWebUI (stored separately from content)
     @JsonKey(
-      fromJson: _chatMessageErrorFromJson,
+      fromJson: chatMessageErrorFromJson,
       toJson: _chatMessageErrorToJson,
     )
     ChatMessageError? error,
@@ -124,6 +124,8 @@ const String kCompletionViaTetherKey = 'completionViaTether';
 /// OpenWebUI stores errors as `{ error: { content: "..." } }` on messages.
 @freezed
 abstract class ChatMessageError with _$ChatMessageError {
+  const ChatMessageError._();
+
   const factory ChatMessageError({
     /// The error message content
     @JsonKey(fromJson: _nullableString) String? content,
@@ -150,6 +152,10 @@ abstract class ChatMessageError with _$ChatMessageError {
 
   factory ChatMessageError.fromJson(Map<String, dynamic> json) =>
       _$ChatMessageErrorFromJson(json);
+
+  /// Whether the failed turn may have done its work all the same: nothing
+  /// offers to send it again. The one answer for a card and the footer alike.
+  bool get turnMayHaveRun => failure?.known == AnswerErrorCode.hermesUnsure;
 }
 
 Map<String, dynamic>? _answerFailureToJson(AnswerFailure? failure) =>
@@ -161,7 +167,7 @@ TetherRelayFailure? tetherRelayFailureFromJson(Object? value) =>
     TetherRelayFailure.values.where((it) => it.name == value).firstOrNull;
 
 /// Parse ChatMessageError from various OpenWebUI formats.
-ChatMessageError? _chatMessageErrorFromJson(dynamic value) {
+ChatMessageError? chatMessageErrorFromJson(dynamic value) {
   if (value == null) return null;
 
   // Legacy format: error === true means content IS the error
@@ -257,7 +263,7 @@ abstract class ChatMessageVersion with _$ChatMessageVersion {
     Map<String, dynamic>? usage,
     // Error information preserved from the original message
     @JsonKey(
-      fromJson: _chatMessageErrorFromJson,
+      fromJson: chatMessageErrorFromJson,
       toJson: _chatMessageErrorToJson,
     )
     ChatMessageError? error,

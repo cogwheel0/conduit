@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:meta/meta.dart';
 
-import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 
 /// One frame of a LibreChat generation stream
 /// (`GET /api/agents/chat/stream/:streamId`).
@@ -180,7 +179,8 @@ final class LibreChatStreamFinal extends LibreChatStreamEvent {
   }
 }
 
-/// The stream failed; [message] is what the server said.
+/// The stream failed; [message] is what the server sent, words or the JSON it
+/// writes its typed errors as, or null.
 final class LibreChatStreamFailed extends LibreChatStreamEvent {
   const LibreChatStreamFailed(this.message);
 
@@ -188,22 +188,28 @@ final class LibreChatStreamFailed extends LibreChatStreamEvent {
     if (json is Map) {
       final error = json['error'] ?? json['message'] ?? json['text'];
       if (error is String) {
-        return LibreChatStreamFailed(libreChatReadableError(error));
+        // With its type, as the reply is saved: it says more than the words.
+        return LibreChatStreamFailed(
+          json['error'] == null && json['type'] is String
+              ? jsonEncode(json)
+              : error,
+        );
       }
       if (error is Map) {
         final nested = error['message'] ?? error['text'];
-        if (nested is String) return LibreChatStreamFailed(nested);
+        if (nested is String) {
+          // With its type, which says more than the words may.
+          return LibreChatStreamFailed(jsonEncode(error));
+        }
       }
     }
     if (json is String) {
-      return LibreChatStreamFailed(libreChatReadableError(json));
+      return LibreChatStreamFailed(json);
     }
-    return const LibreChatStreamFailed(
-      'The LibreChat server stopped the reply.',
-    );
+    return const LibreChatStreamFailed(null);
   }
 
-  final String message;
+  final String? message;
 
   /// uaParser's refusal of a non-browser User-Agent.
   bool get isIllegalRequest => message == 'Illegal request';

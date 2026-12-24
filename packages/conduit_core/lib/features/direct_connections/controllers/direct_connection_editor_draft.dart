@@ -254,24 +254,15 @@ DirectConnectionProfile secureDirectDraftForEditedOrigin({
   );
 }
 
-bool requiresDirectOriginCredentialConfirmation({
-  required DirectConnectionProfile? previous,
-  required DirectConnectionProfile draft,
-}) {
-  if (previous == null || previous.origin == draft.origin) return false;
-  return previous.hasOriginBoundSecrets && draft.hasOriginBoundSecrets;
-}
-
 bool directOriginSecretsReviewed({
   required DirectConnectionProfile? saved,
   required bool originChanged,
   required bool apiKeyDirty,
-  required bool headersDirty,
 }) =>
     saved == null ||
     !originChanged ||
-    ((apiKeyDirty || (saved.apiKey ?? '').isEmpty) &&
-        (headersDirty || saved.customHeaders.isEmpty));
+    apiKeyDirty ||
+    (saved.apiKey ?? '').isEmpty;
 
 final class DirectDraftErrors {
   const DirectDraftErrors({

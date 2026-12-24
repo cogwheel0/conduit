@@ -145,6 +145,11 @@ import 'features/notifications/services/removed_connection_notifications.dart';
 import 'features/notifications/providers/notification_socket_listener.dart'
     show notificationRouterProvider;
 
+import 'features/auth/services/proxy_sign_in_again.dart'
+    show proxySignInNoticeProvider, proxySignInShownByFlutter;
+
+import 'package:conduit_core/auth/proxy_sign_in_needed.dart'
+    show proxySignInShownInPlaceProvider;
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/native_screens/native_screen_choice.dart'
     show kNativeScreensBuilt, nativeScreensOfferedProvider;
@@ -169,6 +174,10 @@ import 'features/notes/utils/note_delete_refused.dart';
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
 
 import 'features/chat/services/chat_handoff_host.dart';
+import 'features/chat/services/chat_refusal_notices.dart';
+import 'shared/services/navigation_service.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show primaryAccountProvider;
 import 'core/services/media_upload_controller.dart'
     show captureComposerTray, captureSentComposerTray;
 
@@ -421,6 +430,7 @@ void main() {
           workerPortProvider.overrideWithValue(const FlutterWorkerPort()),
           connectivityPortProvider.overrideWithValue(FlutterConnectivityPort()),
           cookieJarProvider.overrideWithValue(const FlutterCookieJar()),
+          proxySignInShownInPlaceProvider.overrideWith(proxySignInShownByFlutter),
           flushSchedulerProvider.overrideWithValue(
             const FlutterFlushScheduler(),
           ),
@@ -602,6 +612,11 @@ void main() {
                   title,
                 ),
           ),
+          hostChatChangeRefusedProvider.overrideWith(
+            (ref) =>
+                (refusal, title) =>
+                    ref.read(chatRefusalNoticesProvider).add(refusal, title),
+          ),
           hermesModelSwitchPromptProvider.overrideWith(
             (ref) =>
                 (held) => confirmHermesModelSwitch(
@@ -615,10 +630,6 @@ void main() {
                   ref.read(uiRequestPortProvider),
                   modelName,
                 ),
-          ),
-          chatHandoffOpenerProvider.overrideWith(
-            (ref) =>
-                (model, prompt) => openChatHandoffInApp(ref, model, prompt),
           ),
           composerTrayCaptureProvider.overrideWith(
             (ref) =>
@@ -776,10 +787,17 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
     // Held, not only read: what is only read sleeps, and is not told of all
     // it listens to (docs/internals/long-lived-providers.md).
     ref.listenManual(userScopedProviderCleanupProvider, (_, _) {});
+    // A notice can name what is the last account's.
+    ref.listenManual(primaryAccountProvider, (last, next) {
+      final context = NavigationService.context;
+      if (last?.id == null || last == next || context == null) return;
+      AdaptiveSnackBar.clear(context);
+    });
     ref.listenManual(openWebUiDuplicateAccountReconcilerProvider, (_, _) {});
     ref.listenManual(openWebUiRouteResolverProvider, (_, _) {});
     ref.listenManual(quickActionsCoordinatorProvider, (_, _) {});
     ref.listenManual(chatWakelockCoordinatorProvider, (_, _) {});
+    ref.listenManual(proxySignInNoticeProvider, (_, _) {});
     unawaited(ref.read(lostPhotoPickProvider));
     // Settings rows changed in the native sheet go to the same controller the
     // Flutter Settings pages send theirs to.

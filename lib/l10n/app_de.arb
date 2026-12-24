@@ -310,6 +310,7 @@
   "advancedSettings": "Erweiterte Einstellungen",
   "customHeaders": "Benutzerdefinierte Header",
   "customHeadersDescription": "Füge benutzerdefinierte HTTP-Header für Authentifizierung, API-Schlüssel oder spezielle Serveranforderungen hinzu.",
+  "savedHeadersNotSent": "Wird nicht an diesen Server gesendet und beim Speichern entfernt: {names}. Füge es erneut hinzu, wenn er es braucht.",
   "allowSelfSignedCertificates": "Selbstsignierten Zertifikaten vertrauen",
   "@allowSelfSignedCertificates": {
     "description": "Schalterbeschriftung zum Zulassen selbstsignierter TLS-Zertifikate für den konfigurierten Server."
@@ -3182,6 +3183,7 @@
   "assistantSummarizePage": "Seite zusammenfassen",
   "assistantAskAboutPage": "Zur Seite fragen",
   "shareImportInterrupted": "Der Import der geteilten Inhalte wurde unterbrochen. Bitte teile die Dateien erneut.",
+  "shareImportTimedOut": "Conduit wartet nicht mehr auf die geteilten Dateien. Sie können noch ankommen. Sieh im Chat nach, bevor du sie erneut teilst.",
   "shareImportOnlyFirst": "Nur die ersten {count} geteilten Anhänge wurden importiert.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -3354,9 +3356,6 @@
   "directConnectionCredentialsReentryRequired": "Gib die Anmeldedaten erneut ein, wenn du den Server wechselst.",
   "directConnectionApiKeyRequired": "Gib einen API-Schlüssel ein oder wähle „Keine Authentifizierung“.",
   "directConnectionHeaderNameRequired": "Gib einen Header-Namen ein und füge den Header dann hinzu.",
-  "directConnectionCredentialTransferTitle": "Anmeldedaten mit dem neuen Server verwenden?",
-  "directConnectionCredentialTransferMessage": "Dabei werden der API-Schlüssel und alle eigenen Header an den neuen Server gesendet. Fahre nur fort, wenn du ihm vertraust.",
-  "directConnectionCredentialTransferConfirm": "Anmeldedaten verwenden",
   "directConnectionSaveFailed": "Diese Verbindung konnte nicht gespeichert werden.",
   "directConnectionSaveConflict": "Diese Verbindung wurde an anderer Stelle geändert. Öffne sie vor dem Speichern erneut.",
   "directConnectionReachFailed": "Der Anbieter ist nicht erreichbar.",
@@ -3854,6 +3853,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systemeinstellungen für Mitteilungen",
   "proxyAuthSignInAgain": "Erneut über Proxy anmelden",
+  "proxySignInEnded": "Ihre Proxy-Anmeldung ist abgelaufen.",
   "readOnly": "Schreibgeschützt",
   "readOnlySharedChat": "Dieser Chat wurde mit dir geteilt. Nur der Besitzer kann Nachrichten senden.",
   "reasoningEffortDeep": "Tief",
@@ -3939,6 +3939,10 @@
   "personalToolSettingsOwnerChanged": "Das angemeldete Konto hat sich geändert, daher wurde nichts gespeichert. Öffne die Einstellungen erneut, um fortzufahren.",
   "personalToolSettingsInvalid": "Der Server hat diese Werte nicht akzeptiert.",
   "noteReadOnlyNotice": "Diese Notiz ist schreibgeschützt. Du kannst sie lesen, aber nicht ändern.",
+  "chatChangeRefused": "Dein Server hat die Änderung an „{title}“ nicht angenommen, daher ist sie dort nicht gespeichert.",
+  "chatMoveRefused": "Dein Server hat „{title}“ nicht verschoben. Der Chat ist wieder dort, wo er war.",
+  "chatGoneFromServer": "„{title}“ ist nicht mehr auf deinem Server, deshalb wurde die Änderung dort nicht gespeichert.",
+  "chatChangesRefused": "Dein Server hat Änderungen an mehreren Chats nicht angenommen.",
   "noteDeleteRefused": "Conduit konnte „{title}“ nicht löschen. Löschen kann die Notiz nur, wer sie bearbeiten darf.",
   "notePages": "Seiten",
   "notePagesDescription": "Wähle eine Seite zum Lesen oder Bearbeiten. Seiten hinzufügen, umbenennen oder verschieben kannst du in Open WebUI im Web.",
@@ -5880,6 +5884,7 @@
   "chatShareUnavailableTemporary": "Ein temporärer Chat wird nicht gespeichert und hat daher keinen Link zum Teilen.",
   "chatShareUnavailableHermes": "Hermes-Chats haben keine Links zum Teilen.",
   "chatShareUnavailableReadOnly": "Dieser Chat gehört jemand anderem, daher kannst du ihn nicht teilen.",
+  "chatShareUnavailableUnsent": "Dieser Chat ist noch nicht auf deinem Server. Du kannst ihn teilen, sobald er dort ist.",
   "chatContextNotTaken": "Dieses Modell kann keine Notizen, kein Wissen und keine Webseiten verwenden. Entferne sie, um zu senden.",
   "visualizationFallbackTitle": "Visualisierung",
   "visualizationDrawingPreview": "Vorschau wird gezeichnet …",

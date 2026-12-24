@@ -317,6 +317,27 @@ void main() {
       });
     }
 
+    for (final saved in [
+      null,
+      ['retired'],
+    ]) {
+      test(
+        "takes the user default after a chat on another service's model, "
+        "${saved == null ? 'with no saved model' : 'once none is offered'}",
+        () async {
+          final c = await draftIn(saved: saved);
+          c.read(selectedModelProvider.notifier).set(hermesSyntheticModel());
+
+          final started = restoreFolderDraftModel(c, 'f-1');
+          await settle();
+          modelsGate.complete([..._offered, hermesSyntheticModel()]);
+          await started;
+
+          check(c.read(selectedModelProvider)).identicalTo(_fallback);
+        },
+      );
+    }
+
     test('never picks a hidden or a Hermes model from a saved list', () async {
       final hermes = hermesSyntheticModel();
       const hidden = Model(

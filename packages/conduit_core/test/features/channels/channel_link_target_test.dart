@@ -42,6 +42,8 @@ void main() {
   late bool signedIn;
   late bool signingOut;
   late String? token;
+  late bool channelsAllowed;
+  late int permissionsAsked;
 
   ApiService clientFor(ServerConfig config) {
     final api = ApiService(
@@ -64,6 +66,12 @@ void main() {
         isAuthenticatedProvider2.overrideWith((ref) => signedIn),
         isAuthLoadingProvider2.overrideWith((ref) => signingOut),
         authTokenProvider3.overrideWith((ref) => token),
+        userPermissionsProvider.overrideWith((ref) async {
+          permissionsAsked++;
+          return {
+            'features': {'channels': channelsAllowed},
+          };
+        }),
         primaryAccountKindProvider.overrideWithValue(kind),
         openWebUiAuthSessionEpochProvider.overrideWith((ref) => session),
         openWebUiAccountsProvider.overrideWith(
@@ -85,6 +93,8 @@ void main() {
     signedIn = true;
     signingOut = false;
     token = 'token-a';
+    channelsAllowed = true;
+    permissionsAsked = 0;
     container = open();
     await container.read(activeServerProvider.future);
   });
@@ -151,22 +161,25 @@ void main() {
   }
 
   for (final link in [_thread, 'https://garden.example.test$_thread']) {
-    test('$link, clicked while another account takes charge, is not asked of '
-        "that account's server", () => onFakeTime(() async {
-      // The session is the next account's before its server has been read.
-      session = Object();
-      container.invalidate(openWebUiAuthSessionEpochProvider);
-      final bringNext = loseClient(next: _another);
-      final reading = expectLater(
-        readChannelLink(container, link),
-        throwsA(isA<OpenWebUiAccountChangedException>()),
-      );
-      await pumpEventQueue();
-      bringNext();
+    test(
+      '$link, clicked while another account takes charge, is not asked of '
+      "that account's server",
+      () => onFakeTime(() async {
+        // The session is the next account's before its server has been read.
+        session = Object();
+        container.invalidate(openWebUiAuthSessionEpochProvider);
+        final bringNext = loseClient(next: _another);
+        final reading = expectLater(
+          readChannelLink(container, link),
+          throwsA(isA<OpenWebUiAccountChangedException>()),
+        );
+        await pumpEventQueue();
+        bringNext();
 
-      await reading;
-      expect(server.asked, isEmpty);
-    }));
+        await reading;
+        expect(server.asked, isEmpty);
+      }),
+    );
   }
 
   test(
@@ -236,19 +249,34 @@ void main() {
           channelId: 'c-42',
           threadId: 'm-7',
         ));
+        expect(permissionsAsked, 0);
       },
     );
   }
 
-  for (final status in [400, 401, 403, 404]) {
-    test('a $status is a channel or message the account cannot see', () async {
+  // A 401 is one for an account without channels only.
+  for (final (status, channels, refused) in const [
+    (400, true, true),
+    (401, false, true),
+    (401, true, false),
+    (403, true, true),
+    (404, true, true),
+  ]) {
+    test('a $status, with channels ${channels ? '' : 'not '}allowed, is '
+        '${refused ? '' : 'not '}a channel or message the account cannot '
+        'see', () async {
       server.status = status;
+      // Not read before: the link waits for them.
+      channelsAllowed = channels;
       for (final link in ['/channels/c-42', _thread]) {
-        await expectLater(
-          readChannelLink(container, link),
-          throwsA(isA<ChannelLinkUnavailableException>()),
-          reason: link,
-        );
+        final read = readChannelLink(container, link);
+        refused
+            ? await expectLater(
+                read,
+                throwsA(isA<ChannelLinkUnavailableException>()),
+                reason: link,
+              )
+            : expect((await read)?.channelId, 'c-42', reason: link);
       }
     });
   }
@@ -261,7 +289,7 @@ void main() {
     expect(await readChannelLink(container, _thread), link);
   });
 
-  for (final status in [200, 404]) {
+  for (final status in [200, 401, 404]) {
     test('another account in charge by the time of a $status', () async {
       server
         ..status = status
@@ -273,6 +301,7 @@ void main() {
         readChannelLink(container, _thread),
         throwsA(isA<OpenWebUiAccountChangedException>()),
       );
+      expect(permissionsAsked, 0);
     });
   }
 }

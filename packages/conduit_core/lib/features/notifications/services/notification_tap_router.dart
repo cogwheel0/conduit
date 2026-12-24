@@ -36,14 +36,12 @@ enum NotificationSelectionAction { navigate, ignore, unavailable, error }
 NotificationSelectionAction notificationSelectionAction(
   ConversationSelectionDisposition disposition, {
   required bool direct,
-  bool alreadyOpen = false,
 }) => switch (disposition) {
   ConversationSelectionDisposition.committed =>
     NotificationSelectionAction.navigate,
+  // Something else was opened, or the account changed: the chat is not gone.
   ConversationSelectionDisposition.canceled =>
-    direct && !alreadyOpen
-        ? NotificationSelectionAction.unavailable
-        : NotificationSelectionAction.ignore,
+    NotificationSelectionAction.ignore,
   ConversationSelectionDisposition.failed =>
     direct
         ? NotificationSelectionAction.unavailable
@@ -228,7 +226,7 @@ class NotificationTapRouter {
   final NotificationTapNavigator _navigator;
   final Duration _settleTimeout;
 
-  /// Notifications tapped so far: the last one wins.
+  /// Notifications tapped so far that open something: the last one wins.
   int _taps = 0;
 
   /// Opens a tapped system notification.
@@ -266,12 +264,12 @@ class NotificationTapRouter {
     required String title,
     String? threadId,
   }) async {
-    final tapped = ++_taps;
     // Fire-and-forget from tap streams / cold launch — never let a navigation
     // failure surface as an uncaught async error.
     try {
       final target = notificationDestination(kind, scope);
       if (target == null || sourceId.isEmpty) return;
+      final tapped = ++_taps;
       switch (target.scope) {
         case OpenWebUiNotificationScope(:final accountId):
           if (!await _enterOpenWebUiAccount(accountId) ||
@@ -285,7 +283,8 @@ class NotificationTapRouter {
         case DirectNotificationScope() || null:
           break;
       }
-      if (!_ref.mounted) return;
+      // Another notification may have been tapped while the account settled.
+      if (!_ref.mounted || tapped != _taps) return;
       switch (target.destination) {
         case NotificationDestination.channel:
           _navigator.openChannel(sourceId, threadId: threadId);
@@ -370,10 +369,12 @@ class NotificationTapRouter {
 
   /// [chatId] as it opens now ([openableChatId]). One with a `local:` id is
   /// looked up in the account's store, which a switch or a cold launch may
-  /// still be opening.
+  /// still be opening: waited for as long as a chat with its server's id does.
   Future<({String? id, ChatGone? gone})> _openableChat(String chatId) async {
     if (!isTemporaryChat(chatId)) return (id: chatId, gone: null);
-    final deadline = clock.now().add(_settleTimeout);
+    final deadline = clock.now().add(
+      _ref.read(conversationSelectionTimeoutProvider),
+    );
     while (_ref.read(activeConversationProvider)?.id != chatId &&
         _ref.read(chatDatabaseRepositoryProvider).openWebUiLocation == null &&
         clock.now().isBefore(deadline)) {

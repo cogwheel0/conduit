@@ -6,6 +6,7 @@ import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
@@ -67,6 +68,13 @@ class _Seeded extends ActiveConversationNotifier {
 class _Messages extends ChatMessagesNotifier {
   @override
   List<ChatMessage> build() => const [];
+}
+
+class _Owed extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void ended() => state = false;
 }
 
 class _QuietSpeech extends TextToSpeechController {
@@ -203,6 +211,82 @@ void main() {
 
     await _pumpCard(tester, surface, service: _desktop(), onRetry: () {});
     expect(find.text(_l10n.hermesGatewaySignInAgain), findsNothing);
+  });
+
+  // The turn does not run again while an answer runs or waits: a tap would
+  // do nothing, or only the half of it before the retry.
+  testWidgets('what runs the turn again waits for the answer that runs', (
+    tester,
+  ) async {
+    const suggestion = HermesModelSuggestion(
+      model: 'synthetic-small',
+      label: 'Synthetic Small',
+      provider: 'nous',
+    );
+    for (final (action, surface, waits) in [
+      (
+        HermesErrorAction.retry,
+        const HermesErrorSurface(layer: HermesErrorLayer.auth, code: 'auth'),
+        true,
+      ),
+      (
+        HermesErrorAction.switchModel,
+        const HermesErrorSurface(
+          layer: HermesErrorLayer.billing,
+          code: 'usage_window',
+          suggestions: [suggestion],
+        ),
+        true,
+      ),
+      (
+        HermesErrorAction.useCredits,
+        const HermesErrorSurface(
+          layer: HermesErrorLayer.billing,
+          code: 'usage_window',
+          creditsAction: 'use_credits',
+        ),
+        true,
+      ),
+      (
+        HermesErrorAction.continueReply,
+        const HermesErrorSurface(
+          layer: HermesErrorLayer.provider,
+          code: 'truncated',
+          partial: true,
+        ),
+        false,
+      ),
+    ]) {
+      final owed = NotifierProvider<_Owed, bool>(_Owed.new);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        _app(
+          [
+            ..._overrides(_desktop()),
+            isChatAnswerOwedProvider.overrideWith((ref) => ref.watch(owed)),
+          ],
+          HermesErrorCard(
+            surface: surface,
+            errorText: null,
+            onRetry: () {},
+            onContinue: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = find.byKey(
+        ValueKey<String>('hermes-error-action-${action.name}'),
+      );
+      bool enabled() =>
+          tester.widget<ConduitButton>(button).onPressed != null;
+      expect(enabled(), !waits, reason: action.name);
+
+      ProviderScope.containerOf(tester.element(button))
+          .read(owed.notifier)
+          .ended();
+      await tester.pump();
+      expect(enabled(), isTrue, reason: action.name);
+    }
   });
 
   testWidgets('a cut-off reply can go on with Continue', (tester) async {
@@ -514,7 +598,7 @@ void main() {
         tester,
         hermesFailedMessage(
           reply,
-          'Synthetic overflow.',
+          const ChatMessageError(content: 'Synthetic overflow.'),
           surface: const HermesErrorSurface(
             layer: HermesErrorLayer.provider,
             code: 'context_overflow',
@@ -562,7 +646,10 @@ void main() {
     testWidgets('any other failure keeps the plain banner', (tester) async {
       await pumpReply(
         tester,
-        hermesFailedMessage(reply, 'Synthetic plain failure.'),
+        hermesFailedMessage(
+          reply,
+          const ChatMessageError(content: 'Synthetic plain failure.'),
+        ),
       );
 
       expect(find.byType(HermesErrorCard), findsNothing);

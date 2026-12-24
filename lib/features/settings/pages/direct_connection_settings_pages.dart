@@ -772,6 +772,8 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
         form.name.text = value;
       case 'url' when value is String:
         form.baseUrl.text = value;
+        // Advanced may have opened with the address before this one.
+        await _applyAdvanced(l10n, key, editor);
       case 'auth' when value is String:
         final mode = DirectAuthenticationMode.values.asNameMap()[value];
         if (mode == null) return;
@@ -859,24 +861,6 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
     await _applyAdvanced(l10n, key, editor);
   }
 
-  Future<bool> _confirmCredentialTransfer(AppLocalizations l10n) async =>
-      await _surface.ask(
-        title: l10n.directConnectionCredentialTransferTitle,
-        message: l10n.directConnectionCredentialTransferMessage,
-        actions: [
-          NativeSheetAlertAction(
-            'cancel',
-            l10n.cancel,
-            style: NativeSheetAlertStyle.cancel,
-          ),
-          NativeSheetAlertAction(
-            'send',
-            l10n.directConnectionCredentialTransferConfirm,
-          ),
-        ],
-      ) ==
-      'send';
-
   Future<void> _test(
     AppLocalizations l10n,
     String key,
@@ -884,11 +868,14 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
   ) async {
     editor.running = DirectEditorOperation.testing;
     await _applyEditor(l10n, key, editor);
+    final messages = directEditorMessages(l10n);
     try {
-      await editor.workflow.testConnection(
-        messages: directEditorMessages(l10n),
-        confirmCredentialTransfer: (_) => _confirmCredentialTransfer(l10n),
-      );
+      if (await editor.workflow.mayUsePlainHttp(
+        () => _surface.confirmPlainHttp(l10n),
+        messages: messages,
+      )) {
+        await editor.workflow.testConnection(messages: messages);
+      }
     } finally {
       editor.running = DirectEditorOperation.idle;
     }
@@ -906,12 +893,28 @@ class DirectConnectionSettingsPages extends SettingsPageModule {
   ) async {
     editor.running = DirectEditorOperation.saving;
     await _applyEditor(l10n, key, editor);
+    final messages = directEditorMessages(l10n);
     final DirectEditorActionResult result;
     try {
-      result = await editor.workflow.save(
-        messages: directEditorMessages(l10n),
-        confirmCredentialTransfer: (_) => _confirmCredentialTransfer(l10n),
+      final draft = editor.form.buildDraft(
+        validateFields: true,
+        openWebUiFallbackName: messages.openWebUiFallbackName,
       );
+      if (!await editor.workflow.mayUsePlainHttp(
+            () => _surface.confirmPlainHttp(l10n),
+            messages: messages,
+          ) ||
+          draft.profile != null &&
+              !await _surface.confirmHeadersNotSent(
+                l10n,
+                editor.form.headers.notSent,
+              )) {
+        result = const DirectEditorActionResult(
+          DirectEditorActionOutcome.cancelled,
+        );
+      } else {
+        result = await editor.workflow.save(messages: messages);
+      }
     } finally {
       editor.running = DirectEditorOperation.idle;
     }

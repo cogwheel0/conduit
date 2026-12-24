@@ -90,6 +90,70 @@ void main() {
     },
   );
 
+  group('a new channel asked for without a client, by a signed-in account,',
+      () {
+    late _NewChannels api;
+    late Completer<ServerConfig?> configRead;
+    late ProviderContainer container;
+    late ChannelsService channels;
+    var back = false;
+
+    setUp(() {
+      api = _NewChannels();
+      back = false;
+      configRead = Completer<ServerConfig?>();
+      final session = Object();
+      container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          socketServiceProvider.overrideWithValue(_Socket()),
+          apiServiceProvider.overrideWith((ref) => back ? api : null),
+          activeServerProvider.overrideWith((ref) => configRead.future),
+          openWebUiAuthSessionEpochProvider.overrideWithValue(session),
+          settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+          currentUserProvider2.overrideWithValue(null),
+          channelsListProvider.overrideWith(_Listed.new),
+          userPermissionsProvider.overrideWith(
+            (ref) async => const <String, dynamic>{},
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      channels = ChannelsService(container, events: EventBus());
+    });
+
+    Future<ChannelList> make() => channels.save(
+      const ChannelEdit(name: 'Seed swap', private: false),
+    );
+
+    test('waits for the one on its way', () async {
+      final making = make();
+      await pumpEventQueue();
+      back = true;
+      container.invalidate(apiServiceProvider);
+      configRead.complete(null);
+
+      expect((await making).channels.first.name, 'Seed swap');
+      expect(api.created, ['Seed swap']);
+    });
+
+    test('is refused for want of a connection when none comes', () async {
+      final refused = expectLater(
+        make(),
+        throwsA(
+          isA<RpcError>().having(
+            (e) => e.code,
+            'code',
+            ConduitErrorCodes.connectionFailed,
+          ),
+        ),
+      );
+      await pumpEventQueue();
+      configRead.completeError(StateError('the settings could not be read'));
+      await refused;
+    });
+  });
+
   List<ChannelPosted> posted() => <ChannelPosted>[
     for (final envelope in heard)
       if (envelope.event == ConduitEvents.channelsPosted)
@@ -533,6 +597,40 @@ void main() {
     expect(replies.single.reply.kind, ChannelAppReplyKind.download);
     expect(replies.single.appName, 'Builder');
   });
+  test('an answer that holds no messages, as a sign-in proxy gives, is said '
+      'at once and asked for once', () async {
+    final proxy = _ProxyPage();
+    final api = ApiService(
+      serverConfig: _server,
+      workerManager: WorkerManager(),
+      authToken: 'token',
+    )..dio.httpClientAdapter = proxy;
+    final container = ProviderContainer(
+      retry: daemonProviderRetry,
+      overrides: [
+        socketServiceProvider.overrideWithValue(_Socket()),
+        apiServiceProvider.overrideWithValue(api),
+        settledActiveAccountIdProvider.overrideWith(_SettledAccount.new),
+        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        currentUserProvider2.overrideWithValue(null),
+        channelsListProvider.overrideWith(_Listed.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    final channels = ChannelsService(container, events: EventBus());
+
+    for (final parent in [null, 'm1']) {
+      proxy.asked = 0;
+      await expectLater(
+        channels.messages(
+          ChannelMessagesQuery(channelId: 'c1', parentId: parent),
+        ),
+        throwsFormatException,
+      );
+      expect(proxy.asked, 1);
+    }
+  });
+
   test("a channel read under one account is not the next one's", () async {
     var account = Object();
     final api = _Api();
@@ -835,6 +933,30 @@ final class _ThreadServer implements HttpClientAdapter {
 }
 
 /// The server's channel answers, each held until the test completes it.
+/// Answers everything with a sign-in page, as if all were well.
+final class _ProxyPage implements HttpClientAdapter {
+  int asked = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    asked++;
+    return ResponseBody.fromString(
+      '<html><body>Sign in</body></html>',
+      200,
+      headers: {
+        Headers.contentTypeHeader: ['text/html'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
 final class _Api extends ApiService {
   _Api() : super(serverConfig: _server, workerManager: WorkerManager());
 
@@ -880,6 +1002,36 @@ final class _Api extends ApiService {
     required String messageId,
     required String actionId,
   }) => interaction.future;
+}
+
+class _NewChannels extends ApiService {
+  _NewChannels()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'garden',
+          name: 'Garden',
+          url: 'https://garden.invalid',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final created = <String>[];
+
+  @override
+  Future<Map<String, dynamic>> createChannel({
+    required String name,
+    String? type,
+    String? description,
+    bool? isPrivate,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    List<Map<String, dynamic>>? accessGrants,
+    List<String>? groupIds,
+    List<String>? userIds,
+  }) async {
+    created.add(name);
+    return <String, dynamic>{'id': 'made', 'name': name, 'type': type};
+  }
 }
 
 class _Listed extends ChannelsList {

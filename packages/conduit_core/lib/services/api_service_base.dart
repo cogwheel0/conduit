@@ -1,56 +1,5 @@
 part of 'api_service.dart';
 
-/// Reports [response] when it is a proxy in front of [server] turning the
-/// request away, its session there having expired.
-///
-/// Open WebUI answers its API with JSON, its refusals included. A proxy
-/// asking for a sign-in answers with a redirect the client does not follow,
-/// with a page it redirected to elsewhere on the same address, or with a
-/// page refusing access -- as [ApiService.checkHealthWithProxyDetection]
-/// tells one. A page answered without a redirect is left out: Open WebUI's
-/// web app answers an address it does not know, as an older server does a
-/// newer endpoint. So is one after a redirect that kept its path, up to
-/// HTTPS say: that is the same address, and a file's content can be a page.
-void _reportProxyRefusal(
-  Response<dynamic> response,
-  Uri? server,
-  ServerConfig connection,
-) {
-  final options = response.requestOptions;
-  // A replay's refusal passes here inside the replay and again on the way
-  // out of the request it replays; it is one refusal.
-  if (options.extra[_proxyRefusalReportedKey] == true) return;
-  // A replay is judged by where it started: an upgrade to HTTPS on the same
-  // host is still the server's own address.
-  if (!requestUsesServerConnectivityOrigin(
-    sameOriginRedirectStart(options),
-    server,
-  )) {
-    return;
-  }
-  final status = response.statusCode ?? 0;
-  final page = answeredWithWebPage(response.headers);
-  final refused =
-      // Unless the request takes a redirect as its answer: Open WebUI
-      // redirects an image it has no copy of to its default image. Accepting
-      // a redirect's status is not enough -- some requests accept every
-      // status only to read an error's body.
-      (publicHealthRedirectStatusCodes.contains(status) &&
-          options.extra[_redirectIsAnswerKey] != true) ||
-      (page && (status == 401 || status == 403)) ||
-      // Taken elsewhere, to a sign-in.
-      (page &&
-          status >= 200 &&
-          status < 300 &&
-          isSameOriginRedirectReplay(options) &&
-          !sameUrlPath(sameOriginRedirectStart(options), options.uri));
-  if (!refused) return;
-  options.extra[_proxyRefusalReportedKey] = true;
-  ConnectivityService.reportRouteRejected(server, connection: connection);
-}
-
-const _proxyRefusalReportedKey = 'conduit.proxyRefusalReported';
-
 /// Reports [response] when it is a gateway error for [server]: a proxy in
 /// front of it that could not reach it.
 void _reportGatewayFailure(Response<dynamic> response, Uri? server) {
@@ -80,6 +29,15 @@ const _transportFailureReportedKey = 'conduit.transportFailureReported';
 
 /// Set on a request whose answer can be a redirect Open WebUI sends itself.
 const _redirectIsAnswerKey = 'conduit.redirectIsAnswer';
+
+/// Set on a request that takes its JSON as bytes: a page in its place is no
+/// answer, as it can be for a file's content.
+const _jsonInBytesKey = 'conduit.jsonInBytes';
+
+Options _jsonInBytesOptions() => Options(
+  responseType: ResponseType.bytes,
+  extra: const {_jsonInBytesKey: true},
+);
 
 abstract class _ApiServiceBase {
   // Declared here, implemented by the family mixins applied over this base.
@@ -170,6 +128,9 @@ abstract class _ApiServiceBase {
   String get baseUrl => serverConfig.url;
   // Callback to notify when auth token becomes invalid
   void Function(AuthFailureKind kind)? onAuthTokenInvalid;
+  /// Told of each answer to this client, while it is the account in use's,
+  /// and whether it can be a proxy's in front of the server.
+  void Function({required bool byProxy})? onAnswered;
   // New callback for the unified auth state manager
   Future<void> Function()? onTokenInvalidated;
   _ApiServiceBase({
@@ -289,7 +250,7 @@ abstract class _ApiServiceBase {
             // Here too for a request that takes every status as an answer,
             // a chat completion among them.
             if (_reportsRouteRefusals && !_disposed) {
-              _reportProxyRefusal(response, connectivityOrigin, serverConfig);
+              _noteWhoAnswered(this, response, connectivityOrigin);
               _reportGatewayFailure(response, connectivityOrigin);
             }
           } catch (_) {}
@@ -300,7 +261,7 @@ abstract class _ApiServiceBase {
           if (response != null && _reportsRouteRefusals && !_disposed) {
             // Reporting must not replace the request's own error.
             try {
-              _reportProxyRefusal(response, connectivityOrigin, serverConfig);
+              _noteWhoAnswered(this, response, connectivityOrigin);
               _reportGatewayFailure(response, connectivityOrigin);
             } catch (_) {}
           }
@@ -2390,30 +2351,11 @@ abstract class _ApiServiceBase {
   // Internal helpers for response classification
   // -----------------------------------------------------------------------
 
-  /// What requests carry that a refusal must not leave in a saved answer: a
-  /// header whole and, as a server may quote one cookie of several or a token
-  /// without its scheme, in parts.
+  /// What requests carry that a refusal must not leave in a saved answer.
   Iterable<String> get sentSecrets => {
     ?authToken,
-    for (final header in serverConfig.customHeaders.values) ...[
-      header,
-      // However short, what follows a scheme is a credential.
-      ?_schemeCredential.firstMatch(header)?[1],
-      for (final part in header.split(';'))
-        for (final secret in [
-          part,
-          part.substring(part.indexOf('=') + 1),
-          part.trim().split(RegExp(r'\s+')).last,
-        ])
-          // A short part ("mode=app") is no secret, but a piece of words.
-          if (secret.trim().length >= 6) secret.trim(),
-    ],
+    ...headerSecrets(serverConfig.customHeaders.values),
   };
-
-  static final _schemeCredential = RegExp(
-    r'^\s*(?:basic|bearer|token)\s+(\S+)\s*$',
-    caseSensitive: false,
-  );
 
   /// Buffers the full stream into a JSON map, permits literal `null`, or throws.
   Future<Map<String, dynamic>?> _requireJsonMapOrNull(

@@ -275,6 +275,16 @@
       invalidateIntrinsicContentSize()
     }
 
+    /// A chunk drawn again with more text asks for its height at once: its
+    /// own next layout comes only when the row below is already placed.
+    /// Whether it asked.
+    func resizesForText() -> Bool {
+      guard let chunk = body as? ChunkView, chunk.bounds.width > 0 else { return false }
+      let asked = askedHeight
+      chunkLaidOut(needing: chunk.height(for: chunk.bounds.width))
+      return askedHeight != asked
+    }
+
     /// What the cell says when it speaks for its message, worked out when
     /// VoiceOver asks.
     private var words: (() -> String)?

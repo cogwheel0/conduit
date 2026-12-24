@@ -61,6 +61,7 @@ import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/models/file_info.dart';
 import 'package:conduit_core/models/server_about_info.dart';
 import 'package:conduit_core/models/server_memory.dart';
+import 'package:conduit_core/models/server_names.dart';
 import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user_settings.dart';
@@ -77,6 +78,7 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
         OpenWebUiAccountHold,
         openWebUiAccountGone;
 import 'package:conduit_core/features/chat/providers/chat_handoff_providers.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/integrations/personal_tool_execution.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 
@@ -106,6 +108,8 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
     show FolderMachine, chatFolderMachineProvider;
 import 'package:conduit_core/features/navigation/providers/drawer_section_notifiers.dart'
     show expandedFoldersProvider;
+import 'package:conduit_core/features/chat/voice_mode/voice_call_account.dart'
+    show endVoiceCallsProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatMutationOwnerToken,
@@ -137,6 +141,7 @@ import 'package:drift/drift.dart' show Value;
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/chats_dao.dart' show ChatListEntry;
+import 'package:conduit_core/database/daos/outbox_folder_moves.dart';
 
 import 'package:conduit_core/database/database_manager.dart'
     show DatabaseLifetimeLease, DatabaseManager;

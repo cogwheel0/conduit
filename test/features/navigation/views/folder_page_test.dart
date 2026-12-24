@@ -268,6 +268,8 @@ void main() {
       find.byKey(const ValueKey<String>('folder-page-temp-button')),
       findsOneWidget,
     );
+    expect(find.bySemanticsLabel('New Chat'), findsOneWidget);
+    expect(find.bySemanticsLabel('Temporary Chat'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('folder-page-overflow-button')),
       findsOneWidget,
@@ -923,6 +925,37 @@ void main() {
       expect(find.byType(FolderPage), findsOneWidget);
     });
   }
+
+  testWidgets('a composer send with no model to take asks for one', (
+    tester,
+  ) async {
+    final container = _createContainer(
+      folders: const [Folder(id: 'work', name: 'Work')],
+      api: _ProjectApi(null, const {}),
+      isAuthenticated: true,
+      modelPicked: false,
+      availableModels: [hermesSyntheticModel()],
+      extraOverrides: [defaultModelProvider.overrideWith((ref) async => null)],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_buildHarnessFromContainer(container));
+    await container.read(modelsProvider.future);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Draft');
+    final composer = tester.widget<ModernChatInput>(
+      find.byType(ModernChatInput),
+    );
+    await tester.runAsync(
+      () async => await (composer.onSendMessage('Draft') as Future<Object?>),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Please select a model first'), findsOneWidget);
+    expect(find.text('Draft'), findsOneWidget);
+    expect(find.byType(FolderPage), findsOneWidget);
+    expect(container.read(chatMessagesProvider), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets(
     'folder Direct send commits draft and retires attachments when turn starts',

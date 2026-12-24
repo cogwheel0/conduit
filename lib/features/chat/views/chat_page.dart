@@ -1939,15 +1939,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
     dynamic selectedModel = ref.read(selectedModelProvider);
 
-    // Resolve model on-demand if none selected yet
-    if (selectedModel == null) {
-      Model? fallback;
-      var failed = false;
-      try {
-        fallback = await modelForUnpickedSend(ref.read);
-      } catch (_) {
-        failed = true;
-      }
+    // Resolve model on-demand if none selected yet. An open chat with a model
+    // of its own has it asked for below, which waits while it is loading and
+    // knows why it can't be had.
+    if (selectedModel == null && !chatOwnsSelection(ref.read)) {
+      final fallback = await modelForUnpickedSend(ref.read);
       if (!mounted ||
           !chatSendOwnerIsCurrent(ref, owner) ||
           contextAttachments == null && !chatSendTrayIsCurrent(ref, owner)) {
@@ -1957,13 +1953,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // only stands in for none.
       selectedModel = ref.read(selectedModelProvider) ?? fallback;
       if (selectedModel == null) {
-        // The draft stays in the composer: say why it was not sent.
-        final l10n = AppLocalizations.of(context)!;
-        AdaptiveSnackBar.show(
-          context,
-          message: failed ? l10n.failedToLoadModels : l10n.noModelsAvailable,
-          type: AdaptiveSnackBarType.error,
-        );
+        showNoModelToSendWith(context);
         return false;
       }
       ref.read(selectedModelProvider.notifier).offer(selectedModel);
@@ -2025,7 +2015,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         model: selectedModel,
         temporary: owner.temporary,
       );
-      final hasDurableOutbox = chatSendMayQueueOffline(routeFacts);
+      final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
 
       var admissionConfirmed = false;
       var signalsTurnStart = false;
@@ -2053,7 +2043,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         );
       } else {
         signalsTurnStart = chatSendSignalsTurnStart(routeFacts);
-        final usesOutbox = chatSendRoute(routeFacts) == ChatSendRoute.outbox;
         await durableSend(
           ref,
           text,
@@ -2108,7 +2097,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         retireSentFilesOnce();
       }
 
-      if (wasOffline && hasDurableOutbox && mounted) {
+      if (wasOffline && (usesOutbox || compareModels != null) && mounted) {
         AdaptiveSnackBar.show(
           context,
           message: AppLocalizations.of(context)!.chatQueuedSnackBar,
@@ -4374,6 +4363,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       allowsRegenerate: assistantAllowsRegenerate(
         terminalAgentChat: rowRef.watch(activeChatUsesTerminalAgentProvider),
         answerModel: latestMessage.model,
+        error: latestMessage.error,
       ),
       onDelete: _messagesDeletable(rowRef)
           ? () => _deleteMessageGroup(
@@ -6036,7 +6026,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     required VoidCallback? onPressed,
     String? iosSymbol,
     Key? key,
-    bool labelFlutterButton = false,
   }) {
     final symbol = conduitToolbarSfSymbolForIcon(icon, iosSymbol: iosSymbol);
     assert(symbol != null);
@@ -6048,7 +6037,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         icon: icon,
         iosSymbol: symbol,
         iconColor: tintColor,
-        semanticLabel: labelFlutterButton ? accessibilityLabel : null,
+        semanticLabel: accessibilityLabel,
         onPressed: onPressed,
       ),
       nativeAction: ConduitNativeToolbarAction(
@@ -6077,7 +6066,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // filled desktopcomputer screen read heavier than its neighbours.
       iosSymbol: 'display',
       accessibilityLabel: AppLocalizations.of(context)!.computerTitle,
-      labelFlutterButton: true,
       tintColor: tintColor,
       onPressed: () {
         _dismissComposerFocus();
@@ -6133,9 +6121,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       // matches the regular weight of the other bar glyphs, where the eye
       // was heavier and read as "show/hide".
       iosSymbol: temporaryChatToolbarSymbol(isTemporary: isTemporary),
-      accessibilityLabel: isTemporary
-          ? '${l10n.temporaryChat}, ${l10n.enabled}'
-          : l10n.temporaryChat,
+      accessibilityLabel: UiUtils.temporaryChatLabel(l10n, on: isTemporary),
       tintColor: tintColor,
       // A tap turns it on or off at once. Until the first message's chat
       // exists the toggle no longer changes the chat, whose send has already

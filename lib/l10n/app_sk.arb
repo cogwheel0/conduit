@@ -1303,6 +1303,7 @@
   "@customHeadersDescription": {
     "description": "Helper text explaining use-cases for custom headers."
   },
+  "savedHeadersNotSent": "Na tento server sa neodosiela a pri uložení sa odstráni: {names}. Ak to server potrebuje, pridajte to znova.",
   "allowSelfSignedCertificates": "Dôverovať certifikátom podpísaným vlastným podpisom",
   "@allowSelfSignedCertificates": {
     "description": "Toggle label that allows trusting self-signed TLS certificates for the configured server."
@@ -5319,6 +5320,7 @@
   "assistantSummarizePage": "Zhrnúť stránku",
   "assistantAskAboutPage": "Opýtať sa na stránku",
   "shareImportInterrupted": "Import zdieľaného obsahu bol prerušený. Zdieľajte súbory znova.",
+  "shareImportTimedOut": "Conduit prestal čakať na zdieľané súbory. Môžu ešte doraziť, preto pred ďalším zdieľaním skontrolujte chat.",
   "shareImportOnlyFirst": "Počet importovaných zdieľaných príloh: {count}. Ďalšie sa do limitu nezmestili.",
   "@shareImportOnlyFirst": {
     "placeholders": {
@@ -5491,9 +5493,6 @@
   "directConnectionCredentialsReentryRequired": "Pri zmene servera zadajte prihlasovacie údaje znova.",
   "directConnectionApiKeyRequired": "Zadajte kľúč API alebo zvoľte Bez overenia.",
   "directConnectionHeaderNameRequired": "Zadajte názov hlavičky a potom hlavičku pridajte.",
-  "directConnectionCredentialTransferTitle": "Použiť prihlasovacie údaje s novým serverom?",
-  "directConnectionCredentialTransferMessage": "Kľúč API a všetky vlastné hlavičky sa odošlú na nový server. Pokračujte, iba ak mu dôverujete.",
-  "directConnectionCredentialTransferConfirm": "Použiť prihlasovacie údaje",
   "directConnectionSaveFailed": "Toto pripojenie sa nepodarilo uložiť.",
   "directConnectionSaveConflict": "Toto pripojenie bolo zmenené inde. Pred uložením ho znova otvorte.",
   "directConnectionReachFailed": "Poskytovateľ nie je dostupný.",
@@ -5991,6 +5990,7 @@
   "@notificationTargetDeleteConfirm": {"placeholders":{"name":{"type":"String"}}},
   "notificationSystemSettingsTitle": "Systémové nastavenia upozornení",
   "proxyAuthSignInAgain": "Znova sa prihlásiť cez proxy",
+  "proxySignInEnded": "Vaše prihlásenie k proxy vypršalo.",
   "readOnly": "Iba na čítanie",
   "readOnlySharedChat": "Tento chat bol zdieľaný s vami. Správy môže posielať iba jeho vlastník.",
   "reasoningEffortDeep": "Hlboké",
@@ -6076,6 +6076,10 @@
   "personalToolSettingsOwnerChanged": "Prihlásený účet sa zmenil, preto sa nič neuložilo. Znova otvorte nastavenia a pokračujte.",
   "personalToolSettingsInvalid": "Server tieto hodnoty neprijal.",
   "noteReadOnlyNotice": "Táto poznámka je iba na čítanie. Môžete si ju prečítať, ale nie zmeniť.",
+  "chatChangeRefused": "Server neprijal zmenu chatu „{title}“, preto tam nie je uložená.",
+  "chatMoveRefused": "Server nepresunul chat „{title}“. Je opäť tam, kde bol.",
+  "chatGoneFromServer": "Chat „{title}“ už na serveri nie je, preto sa tam zmena neuložila.",
+  "chatChangesRefused": "Server neprijal zmeny viacerých chatov.",
   "noteDeleteRefused": "Conduit nemohol odstrániť „{title}“. Poznámku môžu odstrániť len ľudia, ktorí ju môžu upravovať.",
   "notePages": "Strany",
   "notePagesDescription": "Vyberte stranu na čítanie alebo úpravy. Strany pridáte, premenujete alebo presuniete v Open WebUI na webe.",
@@ -8017,6 +8021,7 @@
   "chatShareUnavailableTemporary": "Dočasný chat sa neukladá, takže nemá odkaz na zdieľanie.",
   "chatShareUnavailableHermes": "Chaty Hermes nemajú odkazy na zdieľanie.",
   "chatShareUnavailableReadOnly": "Tento chat patrí niekomu inému, takže ho nemôžete zdieľať.",
+  "chatShareUnavailableUnsent": "Tento chat ešte nie je na vašom serveri. Zdieľať ho budete môcť, keď tam bude.",
   "chatContextNotTaken": "Tento model nemôže používať poznámky, znalosti ani webové stránky. Pred odoslaním ich odstráňte.",
   "visualizationFallbackTitle": "Vizualizácia",
   "visualizationDrawingPreview": "Kreslí sa ukážka…",

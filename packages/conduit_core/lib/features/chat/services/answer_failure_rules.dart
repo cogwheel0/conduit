@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_refusal_words.dart';
 import 'package:conduit_core/features/web_search/services/direct_web_search_mode.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
@@ -21,7 +22,23 @@ const int kMaxAnswerServerWords = 512;
 
 /// Who an answer was asked of, as its error names it.
 final class AnswerSource {
-  const AnswerSource(this.kind, {this.name});
+  const AnswerSource(this.kind, {this.name, this.secrets = const []});
+
+  AnswerSource.direct(DirectConnectionProfile profile)
+    : kind = profile.isAppleOnDevice || profile.isApplePrivateCloudCompute
+          ? profile.name
+          : profile.isOpenRouter
+          ? 'OpenRouter'
+          : profile.isOllamaCloud
+          ? 'Ollama Cloud'
+          : profile.adapterKey == kOllamaAdapterKey
+          ? 'Ollama'
+          : profile.isOpenAiPlatform
+          ? 'OpenAI'
+          : genericKind,
+      name = profile.name,
+      // A Direct run takes its own out before its words leave it.
+      secrets = const [];
 
   static const String genericKind = 'the provider';
 
@@ -32,6 +49,9 @@ final class AnswerSource {
 
   /// What the person calls it.
   final String? name;
+
+  /// What this app sent it, taken out of what it said.
+  final Iterable<String> secrets;
 
   String get shownName {
     final own = name?.trim() ?? '';
@@ -45,12 +65,11 @@ ChatMessageError answerErrorFor(
   AnswerErrorCode code,
   AnswerSource source, {
   String? words,
-  Iterable<String> sensitiveValues = const <String>[],
 }) {
   final failure = AnswerFailure(
     code,
     name: source.shownName,
-    words: answerServerWords(words, sensitiveValues: sensitiveValues),
+    words: answerServerWords(words, sensitiveValues: source.secrets),
   );
   return ChatMessageError(
     content: answerErrorEnglish(code, kind: source.kind, words: failure.words),
@@ -101,17 +120,23 @@ String answerErrorEnglish(
       : '$sentence ${capitalized(en.answerErrorServerSays(kind, words))}';
 }
 
-/// What [error]'s banner says in English: its text or, for one that came with
-/// a code alone, the sentence for that.
+/// What [error]'s banner says in English, on every platform. Never its raw
+/// text where that can be a server's: a known reason is said with the words
+/// that were filtered when it was read, any other text without keys.
 String answerErrorText(ChatMessageError error) {
   final content = error.content ?? '';
-  final code = error.failure?.known;
-  return content.trim().isNotEmpty || code == null
-      ? content
-      : answerErrorEnglish(
-          code,
-          kind: error.failure?.name ?? AnswerSource.genericKind,
-        );
+  final failure = error.failure;
+  final code = failure?.known;
+  if (failure == null || code == null) return withoutKeys(content) ?? '';
+  // Read from a server's copy, its account not at hand: nothing is filtered
+  // yet, and the text says more than the sentence.
+  final said = failure.name == null ? answerServerWords(content) : null;
+  return said ??
+      answerErrorEnglish(
+        code,
+        kind: failure.name ?? AnswerSource.genericKind,
+        words: answerServerWords(failure.words),
+      );
 }
 
 /// What [error] says without the server's words, for a voice call: they can
@@ -165,6 +190,10 @@ AnswerErrorCode answerErrorCodeOf({
     null => AnswerErrorCode.serverProblem,
   };
 }
+
+/// Whether a provider's machine [code] names a reason Conduit knows.
+bool providerCodeSaysWhy(String code) =>
+    _codeMeaning(code, ownKey: true) != null;
 
 /// What a provider's machine [code] says by itself; null for one that names no
 /// reason, such as `invalid_request_error`, or that Conduit doesn't know.
@@ -253,7 +282,8 @@ final RegExp _machineCode = RegExp(r'^[A-Za-z][A-Za-z0-9_.-]{1,63}$');
 
 /// [read], just read from a server's copy of an answer, or [known], the error
 /// this device has for it, when both say the same: the copy often lacks what
-/// [known] was read with. A reason never gives way to a vaguer one, and an
+/// [known] was read with. A reason never gives way to a vaguer one, a more
+/// exact one keeps the name and words this device has for the error, and an
 /// error with another text is another error.
 ChatMessageError keptAnswerError(
   ChatMessageError read,
@@ -268,14 +298,28 @@ ChatMessageError keptAnswerError(
   };
   if (known == null ||
       known == read ||
-      known.content != read.content ||
+      (known.content ?? '') != (read.content ?? '') ||
       read.relay != null) {
     return read;
   }
-  return known.relay != null ||
-          exactness(known.failure) >= exactness(read.failure)
-      ? known
-      : read;
+  final here = exactness(known.failure), there = exactness(read.failure);
+  if (known.relay != null ||
+      here > there ||
+      // Of two alike, the one read with its account at hand.
+      here == there &&
+          (known.failure?.name != null || read.failure?.name == null)) {
+    return known;
+  }
+  final code = read.failure?.known;
+  // Neither can be read by this version: the copy's is as good.
+  if (code == null) return read;
+  return read.copyWith(
+    failure: AnswerFailure(
+      code,
+      name: known.failure?.name ?? read.failure!.name,
+      words: read.failure!.words ?? known.failure?.words,
+    ),
+  );
 }
 
 /// What an exception no backend gave a reason for means: a request that got
@@ -311,23 +355,49 @@ String? answerServerWords(
   if (raw == null) return null;
   // Before anything is cut: a cut can end inside a secret.
   if (raw.length > 64 * 1024) return null;
-  final visible = raw.replaceAll(_invisible, '');
-  final redacted = redactSecretsAndCredentialLabels(
-    visible,
+  final safe = withoutKeys(
+    raw.replaceAll(_invisible, ''),
     sensitiveValues: sensitiveValues,
   );
-  if (redacted == null) return null;
-  final words = redacted
-      .replaceAllMapped(_urlSecrets, (match) => '${match[1]}[REDACTED]')
-      .replaceAll(_keyShaped, '[REDACTED]')
-      .replaceAll(_blank, ' ')
-      .trim();
+  if (safe == null) return null;
+  var words = '';
+  for (final part in safe.split(_lineBreak)) {
+    final line = part.replaceAll(_blank, ' ').trim();
+    if (line.isEmpty) continue;
+    // A header's value is masked to the end of its line, so its line stays
+    // one: filtered again, the words after it would go with it.
+    words = words.isEmpty
+        ? line
+        : '$words${_maskedHeader.hasMatch(words) ? '\n' : ' '}$line';
+    // More than is shown: a scalar takes two of these at most.
+    if (words.length > 2 * kMaxAnswerServerWords) break;
+  }
   if (words.isEmpty || _html.hasMatch(words) || _holdsJson(words)) return null;
   final scalars = words.runes;
   return scalars.length <= kMaxAnswerServerWords
       ? words
       : '${String.fromCharCodes(scalars.take(kMaxAnswerServerWords - 1))}…';
 }
+
+/// [text] without [sensitiveValues] and what reads as a key; null when that
+/// can't be told.
+String? withoutKeys(
+  String text, {
+  Iterable<String> sensitiveValues = const <String>[],
+}) => redactSecretsAndCredentialLabels(
+  text,
+  sensitiveValues: sensitiveValues,
+)?.replaceAllMapped(
+  _urlSecrets,
+  (match) => '${match[1]}[REDACTED]',
+).replaceAll(_keyShaped, '[REDACTED]');
+
+/// [text] without [secrets], else as it is; null, as for none, when they are
+/// too many to look for.
+String? withoutSecrets(String? text, Iterable<String> secrets) =>
+    text == null || !secrets.any(text.contains)
+    ? text
+    : withoutKeys(text, sensitiveValues: secrets);
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.
@@ -350,6 +420,14 @@ final RegExp _keyShaped = RegExp(
   r'\b(?:sk|pk|rk|gsk|xai|hf|ghp|gho|key)[-_][A-Za-z0-9_*.-]{6,}'
   r'|\bAIza[A-Za-z0-9_-]{10,}'
   r'|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_.-]+',
+);
+
+final RegExp _lineBreak = RegExp(r'[\r\n]+');
+
+/// A line that ends in a header whose value was taken out.
+final RegExp _maskedHeader = RegExp(
+  r'\b(?:authorization|cookie)\b\s*:\s*\[REDACTED\]$',
+  caseSensitive: false,
 );
 
 final RegExp _blank = RegExp(r'[\s\u0000-\u001F\u007F-\u009F\u2028\u2029]+');

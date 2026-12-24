@@ -5,6 +5,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_custom_he
 import 'package:conduit_core/features/direct_connections/models/ollama_keep_alive.dart';
 import 'package:conduit_core/features/direct_connections/models/ollama_thinking.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/utils/loopback_host.dart';
 
 enum DirectCredentialIssue {
   httpsRequired('TLS client credentials require an HTTPS URL.'),
@@ -270,6 +271,18 @@ final class DirectConnectionProfile {
 
   /// Canonical scheme/host/port used to bind credentials to an origin.
   String? get origin => originOf(baseUrl);
+
+  /// The origin that gets this profile's key or headers unencrypted: plain
+  /// HTTP on another device.
+  String? get plainHttpOrigin {
+    final uri = Uri.tryParse(baseUrl);
+    // A key of spaces alone is not sent.
+    return ((apiKey ?? '').trim().isNotEmpty || customHeaders.isNotEmpty) &&
+            uri?.scheme == 'http' &&
+            !isLoopbackHost(uri!.host)
+        ? origin
+        : null;
+  }
 
   /// Validates persisted/user-entered fields without exposing their values.
   void validate() {

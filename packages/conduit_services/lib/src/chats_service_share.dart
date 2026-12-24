@@ -85,4 +85,5 @@ ChatShareUnavailable _shareUnavailable(ShareLinkUnavailable why) =>
       ShareLinkUnavailable.temporary => ChatShareUnavailable.temporary,
       ShareLinkUnavailable.hermes => ChatShareUnavailable.hermes,
       ShareLinkUnavailable.readOnly => ChatShareUnavailable.readOnly,
+      ShareLinkUnavailable.unsent => ChatShareUnavailable.unsent,
     };

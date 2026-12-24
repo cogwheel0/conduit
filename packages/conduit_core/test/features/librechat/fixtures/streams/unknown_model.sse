@@ -1,0 +1,3 @@
+event: error
+data: {"error":"{ \"type\": \"illegal_model_request\", \"info\": \"Rig|no-such-model\" }","generationProtocolVersion":2}
+

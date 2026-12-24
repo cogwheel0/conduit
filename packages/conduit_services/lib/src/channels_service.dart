@@ -15,7 +15,10 @@ import 'package:conduit_core/features/channels/utils/channel_link_target.dart';
 import 'package:conduit_core/features/channels/utils/channel_mentions.dart';
 import 'package:conduit_core/features/channels/utils/channel_presentation.dart';
 import 'package:conduit_core/features/chat/services/openwebui_session_request.dart'
-    show OpenWebUiAccountChangedException;
+    show
+        OpenWebUiAccountChangedException,
+        OpenWebUiNotConnectedException,
+        openWebUiAccountGone;
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
@@ -238,7 +241,6 @@ final class ChannelsService {
   }
 
   Future<ChannelList> save(ChannelEdit edit) async {
-    final api = _api();
     final session = _session();
     final fields = channelEditFields(edit.name, edit.description);
     if (fields == null) {
@@ -248,18 +250,34 @@ final class ChannelsService {
       );
     }
     final (:name, :description) = fields;
-    final channels = _container.read(channelsListProvider.notifier);
     if (edit.id == null) {
-      // As mobile's New Channel: a group, with its maker as a member.
-      final channel = await createGroupChannel(
-        api,
-        name: name,
-        description: description,
-        isPrivate: edit.private,
-      );
+      // As mobile's New Channel: a group, with its maker as a member. It waits
+      // for a client on its way, and is refused as a new folder is.
+      if (openWebUiAccountGone(_container)) _api();
+      try {
+        await createGroupChannel(
+          _container,
+          session: session,
+          name: name,
+          description: description,
+          isPrivate: edit.private,
+        );
+      } on OpenWebUiAccountChangedException {
+        throw const RpcError(
+          code: ConduitErrorCodes.sessionExpired,
+          args: <String, String>{'reason': 'account'},
+          debugMessage: 'the account changed before the channel was made',
+        );
+      } on OpenWebUiNotConnectedException {
+        throw const RpcError(
+          code: ConduitErrorCodes.connectionFailed,
+          debugMessage:
+              'the account had no connection before the channel was made',
+        );
+      }
       _sameAccount(session);
-      channels.addChannel(channel);
     } else {
+      final api = _api();
       // Mobile's Edit Channel changes the name and the description only.
       final json = await editChannel(
         api,
@@ -270,7 +288,9 @@ final class ChannelsService {
         description: description ?? '',
       );
       _sameAccount(session);
-      channels.applyEditResponse(Channel.fromJson(json));
+      _container
+          .read(channelsListProvider.notifier)
+          .applyEditResponse(Channel.fromJson(json));
     }
     return list();
   }
