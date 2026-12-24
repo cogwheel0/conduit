@@ -38,7 +38,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     final window = InAppWebViewController.fromPlatform(platform: _Window());
-    rig.view!.onWebViewCreated!(window);
+    rig.lastWebView!.onWebViewCreated!(window);
     await tester.pump();
     return (rig, window);
   }
@@ -62,7 +62,7 @@ void main() {
       tester,
     ) async {
       final (rig, window) = await open(tester, failure);
-      rig.view!.onLoadStop!(window, WebUri('${server.url}/auth'));
+      rig.lastWebView!.onLoadStop!(window, WebUri('${server.url}/auth'));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -115,9 +115,9 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       final window = InAppWebViewController.fromPlatform(platform: _Window());
-      rig.view!.onWebViewCreated!(window);
+      rig.lastWebView!.onWebViewCreated!(window);
       await tester.pump();
-      rig.view!.onLoadStop!(window, WebUri('${server.url}/auth'));
+      rig.lastWebView!.onLoadStop!(window, WebUri('${server.url}/auth'));
       for (var i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
@@ -131,7 +131,7 @@ void main() {
     tester,
   ) async {
     final (rig, window) = await open(tester);
-    rig.view!.onReceivedError!(
+    rig.lastWebView!.onReceivedError!(
       window,
       WebResourceRequest(url: WebUri(server.url), isForMainFrame: true),
       WebResourceError(
