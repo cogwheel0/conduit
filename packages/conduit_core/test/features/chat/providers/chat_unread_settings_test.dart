@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -11,6 +12,9 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
+import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
+import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -20,16 +24,22 @@ import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart'
-    show kSettingsUnreadMessage;
+    show ContinueAnswerStopped, kSettingsUnreadMessage;
+import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/location_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/outbox_drainer.dart'
+    show OutboxDeferralException;
 import 'package:conduit_core/sync/sync_engine.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
+
+import '../../../support/on_fake_time.dart';
 
 const _server = ServerConfig(
   id: 'server-1',
@@ -97,9 +107,32 @@ class _Server implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
+/// Whether personal connections are allowed.
+final _allowed = NotifierProvider<_Allowed, bool>(_Allowed.new);
+
+class _Allowed extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool allowed) => state = allowed;
+}
+
+/// Whether the device is online, until it drops.
+final _online = NotifierProvider<_Online, bool>(_Online.new);
+
+class _Online extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void drop() => state = false;
+}
+
 /// Connects as the turn asks it to.
 class _Socket extends SocketService {
-  _Socket() : super(serverConfig: _server);
+  _Socket(this._connecting) : super(serverConfig: _server);
+
+  /// Called as a turn connects: its settings are read, its request not built.
+  final void Function()? _connecting;
 
   bool _connected = false;
 
@@ -112,13 +145,25 @@ class _Socket extends SocketService {
   @override
   Future<bool> ensureConnected({
     Duration timeout = const Duration(seconds: 2),
-  }) async => _connected = true;
+  }) async {
+    _connecting?.call();
+    return _connected = true;
+  }
 }
 
 /// Says when a turn asks for the location, its last question before the
 /// request.
 class _Location extends LocationService {
   final asked = Completer<void>();
+
+  /// How often the device was asked where it is.
+  int lookups = 0;
+
+  @override
+  Future<UserLocationResult> resolveCurrentLocation() async {
+    lookups++;
+    return const UserLocationResult.success(_place);
+  }
 
   @override
   Future<String?> resolveLocationForRequest(
@@ -127,14 +172,18 @@ class _Location extends LocationService {
     Iterable<String?> prompts = const <String?>[],
   }) async {
     asked.complete();
-    return null;
+    return super.resolveLocationForRequest(
+      userSettings,
+      api: api,
+      prompts: prompts,
+    );
   }
 }
 
 class _Active extends ActiveConversationNotifier {
   _Active(this.chat);
 
-  final Conversation chat;
+  final Conversation? chat;
 
   @override
   Conversation? build() => chat;
@@ -316,6 +365,9 @@ final _turns =
       ),
     ];
 
+/// Where the device says it is.
+const _place = '12.000, 34.000 (lat, long)';
+
 /// A tool server of the account's own, picked in the composer.
 const _picked = ['direct_server:weather'];
 
@@ -339,6 +391,35 @@ final _withTool = {
   },
 };
 
+/// A terminal of the account's own that is switched on, its key along.
+final _withTerminal = {
+  'ui': {
+    'terminalServers': [
+      {
+        'url': _terminal,
+        'key': 'synthetic-key',
+        'enabled': true,
+        'spec_type': 'json',
+        'spec': jsonEncode({
+          'openapi': '3.1.0',
+          'info': {'title': 'Terminal', 'version': '1'},
+          'paths': <String, dynamic>{},
+        }),
+      },
+    ],
+  },
+};
+final _withServers = {
+  'ui': {..._withTool['ui']!, ..._withTerminal['ui']!},
+};
+
+const _plain = {
+  'ui': {'system': 'Answer briefly.'},
+};
+const _sharing = {
+  'ui': {'system': 'Answer briefly.', 'userLocation': true},
+};
+
 Future<Object?> _unreachable() async => throw StateError('unreachable');
 
 void main() {
@@ -357,6 +438,19 @@ void main() {
             bodySynced: const Value(true),
           ),
         );
+    await db
+        .into(db.messages)
+        .insert(
+          MessagesCompanion.insert(
+            id: _answerId,
+            chatId: _chatId,
+            role: 'assistant',
+            content: '',
+            createdAt: 1,
+            orderIndex: 1,
+            payload: '{}',
+          ),
+        );
   });
 
   tearDown(() => db.close());
@@ -367,6 +461,10 @@ void main() {
     _Server server, {
     String? terminal,
     Model model = const Model(id: 'model-1', name: 'Model 1'),
+    Conversation? Function(List<ChatMessage>)? active = _chat,
+    TailscaleRouter? router,
+    void Function()? connecting,
+    ProviderListenable<bool>? personalConnections,
   }) async {
     final api = ApiService(
       serverConfig: _server,
@@ -378,7 +476,9 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         activeServerProvider.overrideWith((ref) async => _server),
-        activeConversationProvider.overrideWith(() => _Active(_chat(messages))),
+        activeConversationProvider.overrideWith(
+          () => _Active(active?.call(messages)),
+        ),
         chatMessagesProvider.overrideWith(_Messages.new),
         // The composer's switches read the settings too, for themselves.
         rawUserSettingsProvider.overrideWith((ref) async => const {}),
@@ -387,22 +487,28 @@ void main() {
         currentUserProvider2.overrideWith((ref) => ref.watch(_account)),
         selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
-        socketServiceProvider.overrideWithValue(_Socket()),
+        socketServiceProvider.overrideWithValue(_Socket(connecting)),
         locationServiceProvider.overrideWithValue(_Location()),
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
         selectedTerminalIdProvider.overrideWithValue(terminal),
         syncEngineProvider.overrideWith(_Quiet.new),
+        isOnlineProvider.overrideWith((ref) => ref.watch(_online)),
+        if (router != null) tailscaleRouterProvider.overrideWithValue(router),
+        if (personalConnections != null)
+          personalConnectionsOfferedProvider.overrideWith(
+            (ref) => ref.watch(personalConnections),
+          ),
       ],
     );
     addTearDown(container.dispose);
+    // As the app does with every client it makes.
+    keepOpenWebUiUserSettings(container, api);
     await container.read(activeServerProvider.future);
     container.read(chatMessagesProvider.notifier).setMessages(messages);
     return container;
   }
 
-  /// The tasks [turn] asks for on [server]. With [atTheLast], that runs once
-  /// everything but the request itself is prepared, and the request waits for
-  /// it, as it does for a Stop under way in its chat.
+  /// The tasks [turn] asks for on [server].
   Future<Object?> tasksOf(
     ({
       String name,
@@ -417,26 +523,9 @@ void main() {
       bool onAnswer,
     })
     turn,
-    _Server server, {
-    Future<void> Function()? atTheLast,
-  }) async {
+    _Server server,
+  ) async {
     final container = await open(turn.messages, server);
-
-    if (atTheLast != null) {
-      final location = container.read(locationServiceProvider) as _Location;
-      unawaited(
-        container.read(apiServiceProvider)!.holdingChatCompletions(
-          _chatId,
-          () async {
-            await location.asked.future;
-            await pumpEventQueue();
-            check(server.completions).isEmpty();
-            await atTheLast();
-            await pumpEventQueue();
-          },
-        ),
-      );
-    }
 
     // How the answer lands is not what is asked here, but a turn that ends
     // before it asked for one fails the test.
@@ -447,40 +536,81 @@ void main() {
 
   Map<String, dynamic> choices(bool on) => {
     'ui': {
+      'system': 'Answer briefly.',
+      'params': {'temperature': 0.3},
+      'memory': on,
       'title': {'auto': on},
       'autoTags': on,
       'autoFollowUps': on,
     },
   };
 
+  /// Gives the account a copy of its settings.
+  void keep(ProviderContainer container, {List<Object?>? terminals}) {
+    container
+        .read(openWebUiUserSettingsCacheProvider)
+        .remember(
+          openWebUiSettingsOwnerKey(
+            container,
+            container.read(apiServiceProvider),
+          )!,
+          {
+            'ui': {
+              ...?choices(true)['ui'] as Map<String, dynamic>?,
+              'terminalServers': ?terminals,
+            },
+          },
+        );
+  }
+
   for (final turn in _turns) {
     group(turn.name, () {
-      test('asks for nothing when the settings cannot be read', () async {
+      test('goes by the copy when the settings cannot be read', () async {
         final server = _Server([_unreachable, _unreachable]);
+        final container = await open(turn.messages, server);
+        keep(container);
+
+        await Future.any([server.asked.future, turn.run(container, const [])]);
+        await pumpEventQueue();
+        final request = server.completions.single;
+        check(request['background_tasks'])
+            .isA<Map<String, dynamic>>()
+            .deepEquals(turn.tasks);
+        check(request['params'])
+            .isA<Map<String, dynamic>>()['temperature']
+            .equals(0.3);
+        check(request['features'])
+            .isA<Map<String, dynamic>>()['memory']
+            .equals(true);
+        check(jsonEncode(request['messages'])).contains('Answer briefly.');
+      });
+
+      test('follows a second read of the settings', () async {
+        final server = _Server([_unreachable, () async => choices(true)]);
 
         check(await tasksOf(turn, server))
             .isA<Map<String, dynamic>>()
-            .isEmpty();
-        check(server.settingsReads).equals(2);
+            .deepEquals(turn.tasks);
       });
 
-      test('follows a second read that ends just before the request', () async {
-        final again = Completer<Object?>();
-        final server = _Server([_unreachable, () => again.future]);
-
-        final tasks = await tasksOf(
-          turn,
-          server,
-          atTheLast: () async => again.complete(choices(true)),
-        );
-        check(tasks).isA<Map<String, dynamic>>().deepEquals(turn.tasks);
-      });
-
-      for (final (what, tools, terminal) in [
-        ('tool', _picked, null),
-        ('terminal', const <String>[], _terminal),
+      // With a copy, but for the first: a personal connection takes none. A
+      // terminal that is switched on goes along with each message, picked or
+      // not.
+      for (final (what, tools, terminal, kept, terminals) in [
+        ('the settings', const <String>[], null, false, null),
+        ('a personal tool', _picked, null, true, null),
+        ('a personal terminal', const <String>[], _terminal, true, null),
+        (
+          'a personal terminal nobody picked',
+          const <String>[],
+          null,
+          true,
+          [
+            {'url': _terminal, 'key': 'synthetic-key', 'enabled': true},
+          ],
+        ),
       ]) {
-        test('keeps a personal $what and does not go out without it', () async {
+        test('does not go out without $what, and says so', () async {
           final server = _Server([_unreachable, _unreachable]);
           final container = await open(
             turn.messages,
@@ -488,6 +618,7 @@ void main() {
             terminal: terminal,
           );
           container.read(selectedToolIdsProvider.notifier).set(tools);
+          if (kept) keep(container, terminals: terminals);
 
           Object? refusal;
           try {
@@ -505,6 +636,205 @@ void main() {
             check(chatErrorContentForException(refusal!))
                 .equals(kSettingsUnreadMessage);
           }
+        });
+      }
+
+      // What the turn finds at hand tells of something of the person's own:
+      // the copy, a read another turn started, or nothing yet.
+      for (final hand in ['the copy', 'an older read', 'nothing']) {
+        for (final (what, tools, theirs) in [
+          ('nothing', const <String>[], _plain),
+          ('the location', const <String>[], _sharing),
+          ('a tool it names', _picked, _withTool),
+          ('a terminal switched on', const <String>[], _withTerminal),
+        ]) {
+          for (final own in what == 'nothing'
+              ? const ['still says so']
+              : const ['still says so', 'says it is gone', 'fails']) {
+            test('with $what of their own in $hand, when its read $own',
+                () async {
+              final older = Completer<Object?>();
+              final answers = switch (own) {
+                'still says so' => () async => theirs,
+                'says it is gone' => () async => _plain,
+                _ => _unreachable,
+              };
+              final server = _Server([
+                if (hand == 'an older read') () => older.future,
+                answers,
+                answers,
+              ]);
+              final container = await open(turn.messages, server);
+              container.read(selectedToolIdsProvider.notifier).set(tools);
+              final api = container.read(apiServiceProvider)!;
+              final cache = container.read(openWebUiUserSettingsCacheProvider);
+              final owner = openWebUiSettingsOwnerKey(container, api)!;
+              if (hand == 'the copy') cache.remember(owner, theirs);
+              if (hand == 'an older read') {
+                cache
+                    .read(
+                      owner,
+                      first: api.getUserSettings,
+                      again: api.getUserSettings,
+                      current: () => true,
+                    )
+                    .ignore();
+              }
+
+              final run = turn
+                  .run(container, tools)
+                  .then<void>((_) {}, onError: (Object _) {});
+              await pumpEventQueue();
+              older.complete(theirs);
+              // Refused, it asks for nothing: with none of the settings, or
+              // with a server of theirs it would need.
+              final refused =
+                  own == 'fails' &&
+                  (hand == 'nothing' || what != 'the location');
+              await (refused ? run : Future.any([server.asked.future, run]));
+              await pumpEventQueue();
+
+              check(server.completions).length.equals(refused ? 0 : 1);
+              if (!refused) {
+                final request = jsonEncode(server.completions.single);
+                check([
+                  if (request.contains(_place)) 'the location',
+                  if (request.contains('https://tools.example'))
+                    'a tool it names',
+                  if (request.contains('synthetic-key'))
+                    'a terminal switched on',
+                ]).deepEquals([
+                  if (own == 'still says so' && what != 'nothing') what,
+                ]);
+              }
+              // One read more only for what is their own; a stored message
+              // needs none for the rest.
+              final stored = _turns.indexOf(turn) < 3;
+              check(server.settingsReads).equals(
+                (hand == 'an older read' ? 1 : 0) +
+                    switch (what) {
+                      'nothing' =>
+                        hand == 'nothing' || hand == 'the copy' && !stored
+                            ? 1
+                            : 0,
+                      _ => own == 'fails' ? 2 : 1,
+                    },
+              );
+            });
+          }
+        }
+      }
+
+      test('does not go out without a terminal the settings page brings while '
+          'its own read hangs', () {
+        onFakeTime(() async {
+          final server = _Server([() => Completer<Object?>().future]);
+          final container = await open(turn.messages, server);
+          final cache = container.read(openWebUiUserSettingsCacheProvider);
+          final owner = openWebUiSettingsOwnerKey(
+            container,
+            container.read(apiServiceProvider),
+          )!;
+          cache.remember(owner, _sharing);
+
+          final run = turn
+              .run(container, const [])
+              .then<void>((_) {}, onError: (Object _) {});
+          await pumpEventQueue();
+          check(server.settingsReads).equals(1);
+          cache.remember(owner, _withTerminal);
+          await run;
+
+          check(server.completions).isEmpty();
+        });
+      });
+
+      test('waits longer than for a copy when it names a tool', () {
+        onFakeTime(() async {
+          final server = _Server([
+            () => Future.delayed(const Duration(seconds: 5), () => _withTool),
+          ]);
+          final container = await open(turn.messages, server);
+          container.read(selectedToolIdsProvider.notifier).set(_picked);
+          container
+              .read(openWebUiUserSettingsCacheProvider)
+              .remember(
+                openWebUiSettingsOwnerKey(
+                  container,
+                  container.read(apiServiceProvider),
+                )!,
+                _withTool,
+              );
+
+          await Future.any([server.asked.future, turn.run(container, _picked)]);
+          check(
+            jsonEncode(server.completions.single),
+          ).contains('https://tools.example');
+        });
+      });
+
+      test('takes the location along from its one read, answered later than '
+          'a copy would be waited for', () {
+        onFakeTime(() async {
+          final server = _Server([
+            () => Future.delayed(const Duration(seconds: 5), () => _sharing),
+          ]);
+          final container = await open(turn.messages, server);
+
+          await Future.any([server.asked.future, turn.run(container, const [])]);
+          check(jsonEncode(server.completions.single)).contains(_place);
+          check(server.settingsReads).equals(1);
+        });
+      });
+
+      test('leaves the location out when its read hangs', () {
+        onFakeTime(() async {
+          final server = _Server([() => Completer<Object?>().future]);
+          final container = await open(turn.messages, server);
+          container
+              .read(openWebUiUserSettingsCacheProvider)
+              .remember(
+                openWebUiSettingsOwnerKey(
+                  container,
+                  container.read(apiServiceProvider),
+                )!,
+                _sharing,
+              );
+
+          await Future.any([server.asked.future, turn.run(container, const [])]);
+          final request = server.completions.single;
+          check(jsonEncode(request['messages'])).contains('Answer briefly.');
+          check(request['variables'])
+              .isA<Map<String, dynamic>>()['{{USER_LOCATION}}']
+              .equals('Unknown');
+          check(
+            (container.read(locationServiceProvider) as _Location).lookups,
+          ).equals(0);
+        });
+      });
+
+      for (final before in [false, true]) {
+        test('takes no personal connection along that is '
+            '${before ? 'forbidden' : 'allowed'} only once its settings are '
+            'read', () async {
+          final server = _Server([() async => _withServers]);
+          late final ProviderContainer container;
+          container = await open(
+            turn.messages,
+            server,
+            personalConnections: _allowed,
+            connecting: () => container.read(_allowed.notifier).set(!before),
+          );
+          container.read(_allowed.notifier).set(before);
+          container.read(selectedToolIdsProvider.notifier).set(_picked);
+          await Future.any([server.asked.future, turn.run(container, _picked)]);
+          await pumpEventQueue();
+          check(container.read(personalConnectionsOfferedProvider))
+              .equals(!before);
+          check(server.completions.single['tool_servers'])
+              .isA<List<dynamic>>()
+              .isEmpty();
+          check(container.read(selectedToolIdsProvider)).deepEquals(_picked);
         });
       }
 
@@ -533,9 +863,130 @@ void main() {
     });
   }
 
+  test('a turn whose read of the settings runs out of time as Tailscale goes '
+      'says that', () {
+    onFakeTime(() async {
+      final router = TailscaleRouter()
+        ..setServerOverrides([
+          (url: _server.url, routing: ServerTailscaleRouting.always),
+        ])
+        ..updateState(
+          config: const TailscaleConfig(enabled: true),
+          status: const TailscaleStatus(
+            state: TailscaleConnectionState.connected,
+            proxyPort: 4180,
+            proxyUsername: 'u',
+            proxyTailnetUsername: 'u-tailnet',
+            proxyPassword: 'p',
+          ),
+        );
+      final server = _Server([
+        () {
+          router.updateState(
+            config: const TailscaleConfig(),
+            status: const TailscaleStatus(),
+          );
+          return Completer<Object?>().future;
+        },
+      ]);
+      final container = await open(_waiting, server, router: router);
+
+      Object? told;
+      try {
+        await _turns.first.run(container, const []);
+      } catch (error) {
+        told = error;
+      }
+      check(server.completions).isEmpty();
+      check(tailscaleRefusalIn(told))
+          .isNotNull()
+          .has((it) => it.reason, 'reason')
+          .equals(TailscaleRefusalReason.off);
+    });
+  });
+
+  // These read the picker. The copy may hold a server that is gone.
+  for (final turn in _turns.where(
+    (turn) => const {'Regenerate', 'Continue'}.contains(turn.name),
+  )) {
+    test('${turn.name} leaves a tool picked while it reads the settings for '
+        'the next turn', () async {
+      late final ProviderContainer container;
+      Future<Object?> read() async {
+        container.read(selectedToolIdsProvider.notifier).set(_picked);
+        throw StateError('unreachable');
+      }
+
+      final server = _Server([read, read]);
+      container = await open(turn.messages, server);
+      // Too old to go by without a read.
+      withClock(
+        Clock.fixed(DateTime.now().subtract(const Duration(minutes: 1))),
+        () => container
+            .read(openWebUiUserSettingsCacheProvider)
+            .remember(
+              openWebUiSettingsOwnerKey(
+                container,
+                container.read(apiServiceProvider),
+              )!,
+              _withTool,
+            ),
+      );
+
+      await Future.any([server.asked.future, turn.run(container, const [])]);
+      await pumpEventQueue();
+      check(server.completions.single['tool_servers'])
+          .isA<List<dynamic>>()
+          .isEmpty();
+      check(container.read(selectedToolIdsProvider)).deepEquals(_picked);
+    });
+  }
+
+  test('Continue stopped while its settings are read is stopped, not failed, '
+      'when they cannot be had', () async {
+    var stopped = false;
+    Future<Object?> fails() async {
+      stopped = true;
+      throw StateError('unreachable');
+    }
+
+    final server = _Server([fails, fails]);
+    final container = await open(_finished, server);
+
+    await check(
+      continueOpenWebUiAnswer(container, _answerId, stopped: () => stopped),
+    ).throws<ContinueAnswerStopped>();
+    check(server.completions).isEmpty();
+  });
+
+  for (final switched in [false, true]) {
+    test('a save drops the copy of the account that asked for it, '
+        '${switched ? 'not of the one in use by then' : 'read meanwhile'}',
+        () async {
+      final raw = Completer<Object?>();
+      final server = _Server([() => raw.future, _unreachable, _unreachable]);
+      final container = await open(_finished, server);
+      final api = container.read(apiServiceProvider)!;
+
+      final saving = api.updateUserMemoryEnabled(true)..ignore();
+      if (switched) container.read(_account.notifier).change('user-2');
+      keep(container);
+      raw.complete(const <String, dynamic>{});
+      await saving.then<void>((_) {}, onError: (Object _) {});
+
+      check(
+        container
+            .read(openWebUiUserSettingsCacheProvider)
+            .copyFor(openWebUiSettingsOwnerKey(container, api)) !=
+            null,
+      ).equals(switched);
+    });
+  }
+
   test("a terminal of the server's own does not need the settings", () async {
     final server = _Server([_unreachable, _unreachable]);
     final container = await open(_waiting, server, terminal: 'terminal-1');
+    keep(container);
 
     await Future.any([
       server.asked.future,
@@ -548,7 +999,7 @@ void main() {
   for (final turn in _turns.skip(3)) {
     test('${turn.name} does not wait for a terminal its model cannot use',
         () async {
-      final server = _Server([_unreachable, () => Completer<Object?>().future]);
+      final server = _Server([_unreachable, _unreachable]);
       final container = await open(
         turn.messages,
         server,
@@ -566,10 +1017,11 @@ void main() {
         ),
       );
 
+      keep(container);
       turn.run(container, const []).ignore();
       await server.asked.future;
       await pumpEventQueue();
-      check(server.settingsReads).equals(2);
+      check(server.completions).length.equals(1);
     });
   }
 
@@ -587,12 +1039,15 @@ void main() {
         },
       ]);
       container = await open(turn.messages, server);
+      final api = container.read(apiServiceProvider);
+      final before = openWebUiSettingsOwnerKey(container, api);
 
       await check(turn.run(container, const [])).throws<Object>();
       check(server.completions).isEmpty();
       final kept = container.read(openWebUiUserSettingsCacheProvider);
-      for (final user in ['user-1', 'user-2']) {
-        check(kept.recall('${_server.id}\u0000$user')).isNull();
+      for (final owner in [before, openWebUiSettingsOwnerKey(container, api)]) {
+        check(owner).isNotNull();
+        check(kept.copyFor(owner)).isNull();
       }
     });
   }
@@ -630,26 +1085,100 @@ void main() {
     });
   }
 
-  // One reader decides these for every turn.
-  test('a turn goes out while the settings are read again', () async {
-    final server = _Server([_unreachable, () => Completer<Object?>().future]);
+  test('settings with the tasks off ask for none', () async {
+    final server = _Server([() async => choices(false)]);
 
     check(await tasksOf(_turns.first, server))
         .isA<Map<String, dynamic>>()
         .isEmpty();
-    check(server.settingsReads).equals(2);
   });
 
-  test('a second read that finds the tasks off asks for none', () async {
-    final again = Completer<Object?>();
-    final server = _Server([_unreachable, () => again.future]);
+  // No connection is not the server's doing, however the read ends. Nothing was
+  // sent then, so the outbox holds a message for it and spends no try.
+  for (final (how, end) in <(String, Future<Object?> Function())>[
+    (
+      'fails',
+      () async => throw DioException.connectionError(
+        requestOptions: RequestOptions(),
+        reason: 'unreachable',
+      ),
+    ),
+    ('gets a proxy\'s words', () async => 'Bad gateway'),
+    ('runs out of time', () => Completer<Object?>().future),
+  ]) {
+    for (final drops in [false, true]) {
+      test('a turn whose read of the settings $how says '
+          '${drops ? 'that the connection went meanwhile' : 'so'}', () {
+        onFakeTime(() async {
+          late final ProviderContainer container;
+          Future<Object?> read() {
+            if (drops) container.read(_online.notifier).drop();
+            return end();
+          }
 
-    final tasks = await tasksOf(
-      _turns.first,
-      server,
-      atTheLast: () async => again.complete(choices(false)),
-    );
-    check(tasks).isA<Map<String, dynamic>>().isEmpty();
+          final server = _Server([read, read]);
+          container = await open(_waiting, server);
+
+          Object? told;
+          try {
+            await _turns.first.run(container, const []);
+          } catch (error) {
+            told = error;
+          }
+          check(server.completions).isEmpty();
+          if (drops) {
+            check(told).isA<DioException>().isA<OutboxDeferralException>();
+          } else {
+            check(told).isA<ChatSettingsUnread>();
+          }
+        });
+      });
+    }
+  }
+
+  for (final turn in _turns.take(3)) {
+    test('${turn.name} with a copy of the settings waits, and spends no try, '
+        'when the connection goes while they are read', () async {
+      late final ProviderContainer container;
+      Future<Object?> read() async {
+        container.read(_online.notifier).drop();
+        throw StateError('unreachable');
+      }
+
+      final server = _Server([read, read]);
+      container = await open(turn.messages, server);
+      container
+          .read(openWebUiUserSettingsCacheProvider)
+          .remember(
+            openWebUiSettingsOwnerKey(
+              container,
+              container.read(apiServiceProvider),
+            )!,
+            _sharing,
+          );
+
+      await check(
+        turn.run(container, const []),
+      ).throws<OutboxDeferralException>();
+      check(server.completions).isEmpty();
+    });
+  }
+
+  // It has no chat yet when the settings are asked for.
+  test('a refused first message of a temporary chat stays in it', () async {
+    final server = _Server([_unreachable, _unreachable]);
+    final container = await open(const [], server, active: null);
+    container.read(temporaryChatEnabledProvider.notifier).set(true);
+
+    try {
+      await sendMessageWithContainer(container, 'And?', null, const []);
+    } catch (_) {}
+
+    check(server.completions).isEmpty();
+    final [question, answer] = container.read(chatMessagesProvider);
+    check(question.content).equals('And?');
+    check(answer.error?.content).equals(kSettingsUnreadMessage);
+    check(container.read(activeConversationProvider)).isNotNull();
   });
 
   test('an account that saved nothing gets the defaults', () async {

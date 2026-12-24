@@ -1088,6 +1088,7 @@
   "moreSignInOptions": "Plus d'options de connexion",
   "ldapNotEnabled": "L'authentification LDAP n'est pas activée sur ce serveur",
   "openWebUiAppSessionsDisabled": "Ce serveur n’autorise pas la connexion depuis des apps. Un administrateur peut l’activer avec ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "La connexion s'est poursuivie vers {host}, qui nécessite Tailscale. Cet appareil ne peut pas l'ouvrir ainsi dans une fenêtre de connexion.",
   "webSignInNotFinished": "La connexion n'a pas abouti. Réessayez.",
   "earlierSignInNotCleared": "Conduit n'a pas pu effacer une connexion précédente de cet appareil. Réessayez ou redémarrez Conduit.",
   "openWebUiPastedTokenRetired": "Ce serveur n'accepte plus les jetons collés. Choisissez une autre méthode de connexion.",
@@ -3171,6 +3172,51 @@
   "noteConflictCopySuffix": " (copie en conflit)",
   "notificationChannelDescription": "Notifier lorsqu'une personne envoie un message dans un canal ou un MP.",
   "notificationChannelMessagesDescription": "Réponses, messages de canal et réponses terminées",
+  "homeWidgetDescription": "Accès rapide au chat Conduit, avec des raccourcis pour l’appareil photo, les photos et le presse-papiers",
+  "homeWidgetClipboard": "Presse-papiers",
+  "voiceShortcut": "Vocal",
+  "backgroundServiceActive": "Service en arrière-plan actif",
+  "backgroundServiceChannelName": "Service en arrière-plan",
+  "backgroundServiceChannelDescription": "Service en arrière-plan de Conduit",
+  "assistantSummarizePage": "Résumer la page",
+  "assistantAskAboutPage": "Poser une question sur la page",
+  "shareImportInterrupted": "L’importation du contenu partagé a été interrompue. Veuillez partager à nouveau les fichiers.",
+  "shareImportOnlyFirst": "Seules les {count} premières pièces jointes partagées ont été importées.",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "Impossible de vérifier le stockage du contenu partagé. Veuillez réessayer.",
+  "shareImportFailed": "Échec de l’importation : {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "L’image dépasse la limite de 20 Mo : {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "Le fichier dépasse la limite de 100 Mo : {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "Trop de contenu partagé est déjà en attente. Terminez l’importation du contenu précédent, puis réessayez.",
+  "shareImportNotFinished": "Impossible de terminer et d’enregistrer l’importation du contenu partagé.",
+  "shareImportUnnamedFile": "fichier partagé",
   "notificationChannelMessagesName": "Messages",
   "notificationChannelTitle": "Messages de canal",
   "notificationChatDescription": "Notifier lorsqu'une réponse se termine dans une conversation que vous ne consultez pas.",
@@ -4776,6 +4822,8 @@
   "hermesUndoLastTurnDone": "Dernier échange annulé.",
   "hermesUndoLastTurnFailed": "Impossible d’annuler le dernier échange. Réessayez.",
   "hermesArchivedLoadError": "Impossible de charger les conversations archivées.",
+  "hermesBotsLoadError": "Impossible de charger les bots.",
+  "hermesRoomsLoadError": "Impossible de charger les salons.",
   "hermesClarifyProgress": "{answered} sur {total} traitées",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "Impossible d'envoyer vos réponses. Réessayez.",
@@ -5202,8 +5250,6 @@
   "iosProfileUpload": "Téléverser",
   "iosPushFallbackBody": "Nouvelle notification",
   "iosWidgetDescription": "Accès rapide au chat, à l’appareil photo, aux photos et à la voix.",
-  "voiceShortcut": "Vocal",
-  "homeWidgetClipboard": "Presse-papiers",
   "iosRecordingAudio": "Enregistrement audio en cours",
   "iosRecordingInterrupted": "Enregistrement interrompu",
   "iosRecordingSecondsSaved": "Enregistré : {seconds} s",
@@ -5228,14 +5274,6 @@
   "carPlayStart": "Démarrer",
   "carPlayEnd": "Terminer",
   "shareExtensionTimedOut": "L’importation a expiré avant le chargement de toutes les pièces jointes.",
-  "shareImportOnlyFirst": "Seules les {count} premières pièces jointes partagées ont été importées.",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "Seuls les {count} premiers éléments partagés ont été traités.",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5262,14 +5300,6 @@
   "shareExtensionTotalOverLimit": "Les pièces jointes partagées dépassent la taille totale maximale.",
   "shareExtensionFileOverLimit": "Le fichier dépasse la taille maximale : {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "Échec de l’importation : {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

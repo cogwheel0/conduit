@@ -216,6 +216,11 @@ class PushBridge(private val activity: MainActivity) : PushHostApi {
         PushNotifier(context).cancelScope(scope, local)
     }
 
+    override fun deliveredNotifications(callback: (Result<Map<String, String>>) -> Unit) =
+        callback(runCatching { PushNotifier(context).delivered() })
+
+    override fun cancelDelivered(ids: List<String>) = PushNotifier(context).cancelDelivered(ids)
+
     override fun takeLaunchTap(): PlatformPushTap? = PushTaps.takeLaunchTap()
 
     override fun takeVerifiedNonces(sid: String): List<String> = PushRuntime.config(context).takeNonces(sid)

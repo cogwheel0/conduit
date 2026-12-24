@@ -183,6 +183,11 @@ final class _ScriptedRoom extends core.HermesRoomController {
 }
 
 final class _Script {
+  /// What the gateway can do cannot be read.
+  bool capabilitiesGone = false;
+
+  bool noBots = false;
+  bool noRooms = false;
   Map<String, Object?> state = _roomJson();
   List<core.HermesRoomEvent> events = _log;
   bool gone = false;
@@ -405,17 +410,21 @@ void main() {
           final during = script.duringRoster;
           script.duringRoster = null;
           during?.call();
+          if (script.noBots) return const <core.HermesBot>[];
           return const <core.HermesBot>[
             core.HermesBot(name: 'fern', title: 'Fern', chatSessionId: 'bc-1'),
             core.HermesBot(name: 'moss', title: 'Moss'),
           ];
         }),
         core.hermesRoomCapabilitiesProvider.overrideWith(
-          (ref) async => const core.HermesRoomCapabilities(driver: true),
+          (ref) async => script.capabilitiesGone
+              ? throw StateError('gone')
+              : const core.HermesRoomCapabilities(driver: true),
         ),
         core.hermesRoomsProvider.overrideWith(
           (ref) async => <core.HermesRoom>[
-            core.HermesRoom.fromJson(script.state['room'])!,
+            if (!script.noRooms)
+              core.HermesRoom.fromJson(script.state['room'])!,
           ],
         ),
         core.hermesRoomProvider.overrideWith2(
@@ -532,6 +541,38 @@ void main() {
     await container.read(core.hermesRoomProvider('room-1').notifier).refresh();
     await _sent();
     expect(changes(), isEmpty, reason: 'nobody shows it');
+  });
+
+  test('rooms stay while what the gateway can do cannot be read, but not for '
+      'another connection', () async {
+    PreferencesStore.debugOverride(InMemoryKeyValueStore());
+    addTearDown(PreferencesStore.debugReset);
+    await rooms.rooms('w1');
+    script.state = _roomJson(latest: 7);
+    expect((await rooms.rooms('w1')).rooms.single.unread, isTrue);
+    script.capabilitiesGone = true;
+    var list = await rooms.rooms('w1');
+    expect(list.failed, isTrue);
+    expect(list.rooms.single.unread, isTrue);
+    // As they are now, not as they were listed.
+    await rooms.markAllSeen();
+    expect((await rooms.rooms('w1')).rooms.single.unread, isFalse);
+
+    container
+        .read(_connection.notifier)
+        .use(_gateway('https://other-hermes.example'));
+    list = await rooms.rooms('w1');
+    expect(list.failed, isTrue);
+    expect(list.rooms, isEmpty);
+
+    // Also where there was nothing to list.
+    script
+      ..capabilitiesGone = false
+      ..noBots = script.noRooms = true;
+    container.invalidate(hermesBotsProvider);
+    expect((await rooms.rooms('w1')).available, isFalse);
+    script.capabilitiesGone = true;
+    expect((await rooms.rooms('w1')).failed, isTrue);
   });
 
   test('the list marks news since a room was last shown', () async {
@@ -1132,6 +1173,39 @@ void main() {
     expect(canonicalRooms.botOf('bc-root')?.title, 'Fern');
     expect(canonicalRooms.botMetadataOf('bc-tip-4')['hermesBotTitle'], 'Fern');
     expect(canonicalRooms.botMetadataOf('bc-root')['hermesBotTitle'], 'Fern');
+  });
+
+  test('a roster that could not be read is an error, not no bots, and is '
+      'read anew to open one', () async {
+    var reads = 0;
+    final failing = ProviderContainer(
+      overrides: [
+        hermesApiServiceProvider.overrideWith((ref) => ref.watch(_connection)),
+        hermesBotsProvider.overrideWith((ref) async {
+          reads++;
+          throw const HermesDesktopRpcException('gone', disconnected: true);
+        }),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(failing.dispose);
+    failing.read(_connection.notifier).use(_gateway('https://hermes.example'));
+    final service = HermesRoomsService(failing, events);
+    addTearDown(service.dispose);
+    final hermes = HermesService(failing, events: events);
+    addTearDown(hermes.dispose);
+    final unreachable = throwsA(
+      isA<RpcError>().having(
+        (e) => e.code,
+        'code',
+        ConduitErrorCodes.connectionFailed,
+      ),
+    );
+
+    await expectLater(service.bots(), unreachable);
+    final before = reads;
+    await expectLater(service.openBot('fern', hermes), unreachable);
+    expect(reads, greaterThan(before));
   });
 
   // Hermes names a chat during its turn: the windows read the list and the

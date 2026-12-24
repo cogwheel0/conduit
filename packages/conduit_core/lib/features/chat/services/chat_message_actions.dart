@@ -8,6 +8,8 @@ library;
 
 import 'dart:async';
 
+import 'package:conduit_core/database/chat_database_repository.dart'
+    show ChatStorageKind;
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -73,6 +75,14 @@ enum ChatMessageDeleteOutcome {
   /// list entry were restored, except for messages the server had already
   /// deleted, which stay removed; the host should report an error.
   persistFailed,
+}
+
+/// An edit the user gave up before its transcript was cut: nothing was sent.
+final class ChatEditCancelledException implements Exception {
+  const ChatEditCancelledException();
+
+  @override
+  String toString() => 'ChatEditCancelledException: the edit was given up';
 }
 
 /// An edit asked of a view that closed before anything was sent (an account
@@ -160,14 +170,28 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   ref.read(conversationsProvider.notifier).recordActivity(updatedConversation);
 
   final api = ref.read(apiServiceProvider);
-  if (api == null || isTemporaryChat(updatedConversation.id)) {
+  // Stored here under an id the server does not know yet.
+  final unsent =
+      isTemporaryChat(updatedConversation.id) &&
+      chatStorageKindOf(updatedConversation) == ChatStorageKind.openWebUi;
+  if (!unsent && (api == null || isTemporaryChat(updatedConversation.id))) {
     return ChatMessageDeleteOutcome.deleted;
   }
   final deletedOnServer = <String>[];
+  var chatId = updatedConversation.id;
   try {
-    for (final id in orderedIds) {
-      await api.deleteConversationMessage(updatedConversation.id, id);
-      deletedOnServer.add(id);
+    if (unsent) {
+      chatId = await deleteUnsentOpenWebUiMessages(
+        ref,
+        chatId,
+        orderedIds,
+        shown: removedIds,
+      );
+    } else {
+      for (final id in orderedIds) {
+        await api.deleteConversationMessage(chatId, id);
+        deletedOnServer.add(id);
+      }
     }
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -198,11 +222,18 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
               : message,
       ];
     }
-    final restoredConversation = deletedOnServer.isEmpty && stoppedIds.isEmpty
-        ? activeConversation
+    // The server may have made the chat meanwhile: it keeps its new id.
+    final open = ref.read(activeConversationProvider) as Conversation?;
+    final moved =
+        unsent &&
+        isActiveConversationInPlaceRemap(ref, activeConversation.id, open?.id);
+    final before = moved ? open! : activeConversation;
+    final restoredConversation =
+        deletedOnServer.isEmpty && stoppedIds.isEmpty && !moved
+        ? before
         : inheritNativeHermesConversationProvenance(
-            activeConversation,
-            activeConversation.copyWith(messages: restoredMessages),
+            before,
+            before.copyWith(messages: restoredMessages),
           );
     messagesNotifier.setMessages(restoredMessages);
     ref.read(activeConversationProvider.notifier).set(restoredConversation);
@@ -214,9 +245,7 @@ Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(
   // Deleted on the server. A view closed meanwhile (an account change closes
   // its chat's) is not touched: its providers are gone.
   if (isStillCurrent == null || isStillCurrent()) {
-    ref
-        .read(conversationsProvider.notifier)
-        .trustConversation(updatedConversation.id);
+    ref.read(conversationsProvider.notifier).trustConversation(chatId);
   }
   return ChatMessageDeleteOutcome.deleted;
 }
@@ -276,18 +305,38 @@ List<String>? editedMessageAttachmentIds(ChatMessage message) {
 /// through [durableSend].
 ///
 /// Returns false when there is nothing to do (blank or unchanged text, or
-/// the message is gone). A failed send recovers its optimistic assistant and
-/// rethrows, so the host can report it.
+/// the message is gone). A failed send rethrows, so the host can report it.
+///
+/// [onTaken] runs once when the edit is the chat's for good: the send says so
+/// itself ([ChatSendPlaceholderHandle.accepted]) or its run has started, or,
+/// in a chat kept nowhere but on its page, it is shown. Until then the words
+/// are only the host's, which keeps them. A send that ends without that has
+/// failed and leaves the chat as it was; a failure after it is the answer's.
+/// A native Hermes chat's edit is reported once its send ends.
 ///
 /// [isStillCurrent] is checked once the backend is ready, before the
 /// transcript is cut: a view no longer current is neither read nor written,
 /// and nothing is sent ([ChatViewClosedException]).
+///
+/// [isCancelled] says whether the user gave the edit up (Cancel, Stop). It is
+/// asked at that moment too ([ChatEditCancelledException]), in a native Hermes
+/// chat again before its answer shows, and not after: a send that is under way
+/// ends as a stopped one does.
 Future<bool> resendEditedUserMessage(
   dynamic ref, {
   required String messageId,
   required String newText,
   bool Function()? isStillCurrent,
+  bool Function()? isCancelled,
+  void Function()? onTaken,
 }) async {
+  var told = false;
+  void taken() {
+    if (told) return;
+    told = true;
+    onTaken?.call();
+  }
+
   final text = newText.trim();
   bool nothingToDo(List<ChatMessage> messages) {
     final index = indexOfMessageId(messages, messageId);
@@ -302,18 +351,24 @@ Future<bool> resendEditedUserMessage(
   // chat's connection offer, then the answering backend), so a refusal
   // leaves the transcript as it was.
   bool closed() => isStillCurrent != null && !isStillCurrent();
+  void requireWanted() {
+    if (closed()) throw const ChatViewClosedException();
+    if (isCancelled?.call() ?? false) throw const ChatEditCancelledException();
+  }
+
   final asked = captureChatSendOwner(ref);
   final prepared = prepareChatTurnBackend(ref);
   if (prepared != null) {
     try {
       await prepared;
     } catch (_) {
-      // What the wait met is moot for a view that has gone.
-      if (closed()) throw const ChatViewClosedException();
+      // What the wait met is moot for a view that has gone, or a cancelled
+      // edit.
+      requireWanted();
       rethrow;
     }
   }
-  if (closed()) throw const ChatViewClosedException();
+  requireWanted();
   final messages = ref.read(chatMessagesProvider) as List<ChatMessage>;
   if (nothingToDo(messages)) return false;
   final index = indexOfMessageId(messages, messageId);
@@ -329,6 +384,17 @@ Future<bool> resendEditedUserMessage(
 
   ChatSendPlaceholderHandle? pendingSend;
   List<ChatMessage>? cut;
+  ChatSendOwner? cutFor;
+  // A chat kept nowhere but on its page has the edit once it is shown there.
+  final pageOnly =
+      openChat == null ||
+      ref.read(reviewerModeProvider) == true ||
+      (chatStorageKindOf(openChat) == null && isTemporaryChat(openChat.id));
+  bool isTaken() {
+    final sent = pendingSend;
+    return told || sent != null && (sent.accepted || pageOnly);
+  }
+
   try {
     final active = ref.read(activeConversationProvider) as Conversation?;
     if (isNativeHermesConversation(active)) {
@@ -336,7 +402,10 @@ Future<bool> resendEditedUserMessage(
         ref,
         messageId: messageId,
         content: text,
+        // Once more before its answer shows: finding the cut can wait.
+        requireWanted: requireWanted,
       );
+      taken();
       return true;
     }
     // Nothing could send it: refused before the transcript is cut.
@@ -375,6 +444,7 @@ Future<bool> resendEditedUserMessage(
     (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
         .setMessages(keep);
     cut = ref.read(chatMessagesProvider) as List<ChatMessage>;
+    cutFor = captureChatSendOwner(ref);
     final toolIds = ref.read(selectedToolIdsProvider) as List<String>;
     await durableSend(
       ref,
@@ -383,32 +453,87 @@ Future<bool> resendEditedUserMessage(
       attachmentStates: states,
       contextAttachments: takesContext ? null : const [],
       toolIds: toolIds.isNotEmpty ? toolIds : null,
-      onAssistantPlaceholderCreated: (handle) => pendingSend = handle,
+      onAssistantPlaceholderCreated: (handle) {
+        pendingSend = handle..takenBackUnlessAccepted = true;
+        (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
+            .storeOnlyOnceAccepted(handle);
+      },
+      // A Direct or Hermes answer is stored by then, and runs on.
+      onTurnStarted: taken,
       backendPrepared: true,
       askedBy: asked,
       mayBeHeld: false,
     );
     requireEditTaken(ref, cut);
+    // A send can also end without going out, and says so by nothing else.
+    if (!isTaken()) {
+      Error.throwWithStackTrace(
+        pendingSend?.failure ?? ChatSendNotSent('Not sent: it never started.'),
+        StackTrace.current,
+      );
+    }
+    taken();
     return true;
   } catch (error) {
-    recoverFailedChatSend(ref, error, pendingSend);
-    // Nothing was sent, and nothing else has changed the page since: the
-    // message and what followed it are shown again.
-    if (pendingSend == null && cut != null && !closed()) {
-      final current = ref.read(activeConversationProvider) as Conversation?;
-      if ((isSameStoredConversation(openChat, current) ||
-              isActiveConversationInPlaceRemap(
-                ref,
-                openChat?.id,
-                current?.id,
-              )) &&
-          identical(ref.read(chatMessagesProvider), cut)) {
+    if (closed()) rethrow;
+    final sent = pendingSend;
+    if (isTaken()) {
+      recoverFailedChatSend(ref, error, sent);
+      taken();
+      rethrow;
+    }
+    // Not taken, and nothing else has changed the page since: the message
+    // and what followed it are shown again.
+    discardUncommittedChatSend(ref, sent);
+    final current = ref.read(activeConversationProvider) as Conversation?;
+    final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
+    if (cut != null &&
+        cutFor != null &&
+        chatSendAccountIsCurrent(ref, cutFor) &&
+        (isSameStoredConversation(openChat, current) ||
+            isActiveConversationInPlaceRemap(ref, openChat?.id, current?.id))) {
+      if (_sameMessageIds(page, cut)) {
         (ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier)
-            .setMessages(messages);
+            .setMessages([
+              // One changed since is newer than what was cut.
+              if (page.isNotEmpty) ...[
+                ...page.take(page.length - 1),
+                _linkedAs(messages[page.length - 1], page.last),
+              ],
+              ...messages.sublist(cut.length),
+            ]);
+      }
+      // A backend that ended the answer copied the page into the open chat,
+      // the edit with it.
+      if (current != null && !identical(current.messages, openChat?.messages)) {
+        ref
+            .read(activeConversationProvider.notifier)
+            .set(
+              current.copyWith(
+                messages: ref.read(chatMessagesProvider) as List<ChatMessage>,
+              ),
+            );
       }
     }
     rethrow;
   }
+}
+
+/// [message] with the links it had [before] a send linked it to its question.
+ChatMessage _linkedAs(ChatMessage before, ChatMessage message) {
+  const key = 'childrenIds';
+  final links = before.metadata?[key];
+  final metadata = <String, dynamic>{...?message.metadata}..remove(key);
+  if (links != null) metadata[key] = links;
+  return message.copyWith(metadata: metadata.isEmpty ? null : metadata);
+}
+
+bool _sameMessageIds(List<ChatMessage> left, List<ChatMessage> right) {
+  if (left.length != right.length) return false;
+  for (var index = 0; index < left.length; index++) {
+    if (left[index].id != right[index].id) return false;
+  }
+  return true;
 }
 
 /// Sessions with an undo in flight: a second undo would read the same last

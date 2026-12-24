@@ -352,8 +352,10 @@ final class ChannelsService {
   }
 
   /// The channel in front of the user now (none: [id] null). Its new
-  /// messages are read as they arrive.
+  /// messages are read as they arrive. A [window] without one takes nothing
+  /// from the window that has one.
   Future<void> focus(String? id, {String? window}) async {
+    if (id == null && window != _focusedWindow) return;
     _focusedWindow = window;
     _focusedAccount = _container.read(settledActiveAccountIdProvider);
     _setFocused(id);
@@ -975,23 +977,17 @@ final class ChannelsService {
       );
       if (notification == null || !_fresh(notification.dedupKey)) return;
       final channelId = notification.sourceId;
-      if (channelId == _focused) {
-        // In front of the user: read as it arrives.
-        _container
-            .read(channelSocketHandlerProvider.notifier)
-            .emitLastReadAt(channelId);
-        return;
-      }
+      // In front of the user: its messages tell when it is read.
+      if (channelId == _focused) return;
       final data = envelope is Map ? envelope['data'] : null;
       if (_listed(channelId) == null) {
         unawaited(
           _container.read(channelsListProvider.notifier).refresh(quiet: true),
         );
       } else if (keepsChannelList) {
-        final postedAt = data is Map ? data['created_at'] : null;
         _container
             .read(channelsListProvider.notifier)
-            .bumpUnread(channelId, postedAt: postedAt is int ? postedAt : null);
+            .bumpUnread(channelId, postedAt: notification.postedAt);
       }
       if (!announcesPosts) return;
       final author = data is Map ? data['user'] : null;

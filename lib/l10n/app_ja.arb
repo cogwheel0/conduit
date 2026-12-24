@@ -2598,6 +2598,7 @@
     "description": "Error message when LDAP is not configured on the server."
   },
   "openWebUiAppSessionsDisabled": "このサーバーはアプリからのサインインを許可していません。管理者が ENABLE_BEARER_SESSIONS=true で有効にできます。",
+  "signInNeedsTailscale": "サインインが {host} に進みましたが、ここには Tailscale が必要です。このデバイスのサインインウィンドウでは、その方法で開けません。",
   "webSignInNotFinished": "サインインが完了しませんでした。もう一度お試しください。",
   "earlierSignInNotCleared": "以前のサインインをこのデバイスから消去できませんでした。もう一度試すか、Conduitを再起動してください。",
   "openWebUiPastedTokenRetired": "このサーバーは貼り付けたトークンを受け付けなくなりました。別のサインイン方法を選んでください。",
@@ -4999,6 +5000,51 @@
   "noteConflictCopySuffix": "（競合コピー）",
   "notificationChannelDescription": "チャンネルまたはDMでメッセージが送信されたときに通知します。",
   "notificationChannelMessagesDescription": "返信、チャンネルメッセージ、完了した応答",
+  "homeWidgetDescription": "Conduit のチャットをすばやく開けます。カメラ、写真、クリップボードのショートカット付き",
+  "homeWidgetClipboard": "クリップボード",
+  "voiceShortcut": "音声",
+  "backgroundServiceActive": "バックグラウンドサービスが動作中です",
+  "backgroundServiceChannelName": "バックグラウンドサービス",
+  "backgroundServiceChannelDescription": "Conduit のバックグラウンドサービス",
+  "assistantSummarizePage": "ページを要約",
+  "assistantAskAboutPage": "ページについて質問",
+  "shareImportInterrupted": "共有されたコンテンツの取り込みが中断されました。ファイルをもう一度共有してください。",
+  "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "共有コンテンツの保存領域を確認できませんでした。もう一度お試しください。",
+  "shareImportFailed": "取り込めませんでした: {name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "画像の上限 20 MB を超えています: {name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "ファイルの上限 100 MB を超えています: {name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "取り込み待ちの共有コンテンツがいっぱいです。以前の共有コンテンツの取り込みを終えてから、もう一度お試しください。",
+  "shareImportNotFinished": "共有コンテンツの取り込みを完了して保存できませんでした。",
+  "shareImportUnnamedFile": "共有ファイル",
   "notificationChannelMessagesName": "メッセージ",
   "notificationChannelTitle": "チャンネルメッセージ",
   "notificationChatDescription": "表示していないチャットで応答が完了したときに通知します。",
@@ -6604,6 +6650,8 @@
   "hermesUndoLastTurnDone": "最後のやり取りを取り消しました。",
   "hermesUndoLastTurnFailed": "最後のやり取りを取り消せませんでした。もう一度お試しください。",
   "hermesArchivedLoadError": "アーカイブ済みのチャットを読み込めませんでした。",
+  "hermesBotsLoadError": "ボットを読み込めませんでした。",
+  "hermesRoomsLoadError": "ルームを読み込めませんでした。",
   "hermesClarifyProgress": "{total} 件中 {answered} 件完了",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "回答を送信できませんでした。もう一度お試しください。",
@@ -7030,8 +7078,6 @@
   "iosProfileUpload": "アップロード",
   "iosPushFallbackBody": "新しい通知",
   "iosWidgetDescription": "チャット、カメラ、写真、音声にすばやくアクセスできます。",
-  "voiceShortcut": "音声",
-  "homeWidgetClipboard": "クリップボード",
   "iosRecordingAudio": "音声を録音中",
   "iosRecordingInterrupted": "録音が中断されました",
   "iosRecordingSecondsSaved": "{seconds} 秒を保存済み",
@@ -7056,14 +7102,6 @@
   "carPlayStart": "開始",
   "carPlayEnd": "終了",
   "shareExtensionTimedOut": "すべての添付ファイルを読み込む前に、取り込みがタイムアウトしました。",
-  "shareImportOnlyFirst": "共有された添付ファイルのうち、最初の {count} 件のみ取り込みました。",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "共有された項目のうち、最初の {count} 件のみ処理しました。",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -7090,14 +7128,6 @@
   "shareExtensionTotalOverLimit": "共有された添付ファイルが合計サイズの上限を超えています。",
   "shareExtensionFileOverLimit": "ファイルがサイズの上限を超えています: {name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "取り込めませんでした: {name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"

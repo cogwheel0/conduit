@@ -67,41 +67,56 @@ void main() {
     },
   );
 
-  test(
-    'a temporary chat deleted while its folder is looked up is gone',
-    () async {
-      final asked = Completer<void>();
-      final listed = Completer<void>();
-      final container = ProviderContainer(
-        overrides: [
-          apiServiceProvider.overrideWith((ref) => null),
-          foldersProvider.overrideWith(
-            () => _HeldFolders(asked, listed.future),
+  for (final (what, end) in [
+    ('deleted', (TemporaryChats chats, String id) => chats.delete(id)),
+    ("forgotten with its account", (chats, id) => chats.forget(id)),
+  ]) {
+    test(
+      'a temporary chat $what while its folder is looked up is gone',
+      () async {
+        final asked = Completer<void>();
+        final listed = Completer<void>();
+        final container = ProviderContainer(
+          overrides: [
+            apiServiceProvider.overrideWith((ref) => null),
+            foldersProvider.overrideWith(
+              () => _HeldFolders(asked, listed.future),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final turns = TurnsService(container, EventBus());
+        addTearDown(turns.dispose);
+        const id = 'local:sketch-ideas';
+        turns.temporary.replace(
+          id,
+          const [],
+          chat: Conversation(
+            id: id,
+            title: '',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            folderId: 'folder-1',
           ),
-        ],
-      );
-      addTearDown(container.dispose);
-      final turns = TurnsService(container, EventBus());
-      addTearDown(turns.dispose);
-      const id = 'local:sketch-ideas';
-      turns.temporary.replace(id, const [], folderId: 'folder-1');
+        );
 
-      final opening = expectLater(
-        turns.readChat(id),
-        throwsA(
-          isA<RpcError>().having(
-            (error) => error.code,
-            'code',
-            ConduitErrorCodes.notFound,
+        final opening = expectLater(
+          turns.readChat(id),
+          throwsA(
+            isA<RpcError>().having(
+              (error) => error.code,
+              'code',
+              ConduitErrorCodes.notFound,
+            ),
           ),
-        ),
-      );
-      await asked.future;
-      turns.temporary.delete(id);
-      listed.complete();
-      await opening;
-    },
-  );
+        );
+        await asked.future;
+        end(turns.temporary, id);
+        listed.complete();
+        await opening;
+      },
+    );
+  }
 
   for (final fails in <bool>[false, true]) {
     test(
@@ -352,7 +367,7 @@ void main() {
       turns.temporary.replace(
         'local:sketch-ideas',
         chat.messages,
-        folderId: null,
+        chat: null,
       );
       final saving = turns.saveTemporary('local:sketch-ideas');
       await pumpEventQueue();

@@ -11,6 +11,7 @@ import '../../navigation/widgets/conversation_tile.dart';
 
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_failed_lists.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
@@ -178,6 +179,7 @@ Future<HermesSessionOpenOutcome?> openHermesBot(
   bool left() => open.cancelToken.isCancelled || stillWanted?.call() == false;
   List<HermesBot> roster;
   try {
+    readFailedHermesRosterAgain(ProviderScope.containerOf(context));
     // The roster read now, never the one held from before a connection
     // change: during its rebuild the provider still holds the last one.
     roster = await ref.read(hermesBotsProvider.future);

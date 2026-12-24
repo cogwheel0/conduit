@@ -5,6 +5,7 @@ import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_contract.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_session_search_providers.dart'
     show hermesSessionTitleMatches, hermesSessionsHiddenHere;
@@ -22,10 +23,13 @@ import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session_tools.dart';
 import 'package:conduit_core/features/chat/utils/chat_export_file_name.dart';
+import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
+    show notificationsDeliveredNow;
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show alwaysRefusalIn;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeServerProvider;
 import 'package:conduit_core/services/settings_service.dart'
@@ -809,7 +813,12 @@ final class HermesService {
   /// through the phone's own list controller (which keeps this device's
   /// way back to a session no Hermes list shows).
   Future<HermesSessions> update(HermesSessionUpdate request) =>
-      _guard(() => _changingRow(request.id, () => _update(request)));
+      _guard(() {
+        final shown = request.unread == false
+            ? notificationsDeliveredNow(_container)
+            : null;
+        return _changingRow(request.id, () => _update(request, shown));
+      });
 
   /// Runs [change] to session [id]'s row, counted in [_rowChanges] as it
   /// ends unless it failed, and in [_rowsChanging] while it is out.
@@ -831,7 +840,10 @@ final class HermesService {
     }
   }
 
-  Future<HermesSessions> _update(HermesSessionUpdate request) async {
+  Future<HermesSessions> _update(
+    HermesSessionUpdate request,
+    Future<List<DeliveredNotification>>? shown,
+  ) async {
     final generation = _serverGeneration;
     var session = await _summary(request.id);
     _stillServer(generation);
@@ -858,7 +870,7 @@ final class HermesService {
       session = session.copyWith(pinned: pinned);
     }
     if (request.unread case final unread?) {
-      session = await _setUnread(session, unread);
+      session = await _setUnread(session, unread, shown: shown);
     }
     _stillServer(generation);
     if (!_deleted.contains(session.id)) {

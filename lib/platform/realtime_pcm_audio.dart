@@ -112,6 +112,16 @@ final class MethodChannelRealtimePcmAudio implements RealtimePcmAudioPort {
   }
 
   @override
+  Future<List<RealtimeRenderedItem>> release() async {
+    // Both sent at once: the microphone closes without waiting for an answer.
+    final (played, _) = await (
+      clear(0),
+      _methods.invokeMethod<void>('stop'),
+    ).wait;
+    return played;
+  }
+
+  @override
   Future<void> stop() async {
     try {
       await _methods.invokeMethod<void>('stop');

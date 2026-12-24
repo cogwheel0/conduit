@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -23,6 +24,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -36,6 +38,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart' show Dio, InterceptorsWrapper, Response;
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
@@ -46,6 +49,7 @@ import '../../../support/on_fake_time.dart';
 part 'chat_voice_mode_echo_cases.dart';
 part 'chat_voice_mode_filler_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
+part 'chat_voice_mode_realtime_hold_cases.dart';
 
 // Moved from the Flutter app's test/features/chat/voice_mode/ with the
 // controller. The fakes implement the voice-mode ports the app binds; the
@@ -3152,6 +3156,8 @@ void main() {
     },
   );
 
+  group('realtime voice on hold', _realtimeHoldCases);
+
   group('realtime voice', () {
     late _FakeVoiceInputService input;
     late _RealtimeBridge bridge;
@@ -4014,6 +4020,9 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   Completer<void>? firstStopStreamingGate;
   Completer<void>? resumeGate;
   Completer<void>? startStreamingGate;
+
+  /// Holds the next stop; one after it answers at once, as the engine does.
+  Completer<void>? stopGate;
   Completer<void>? nextFinishGate;
   bool _didStart = false;
 
@@ -4103,6 +4112,9 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   Future<void> stop() async {
     stopCalls += 1;
     startedStreaming = false;
+    final gate = stopGate;
+    stopGate = null;
+    await gate?.future;
     if (throwOnStop) {
       throw StateError('stop TTS failed');
     }
@@ -4557,99 +4569,4 @@ Future<void> _until(bool Function() condition) async {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
   throw StateError('Condition was not met.');
-}
-
-final class _RealtimeBridge implements RealtimeBridgeTransport {
-  final inbox = StreamController<Map<String, Object?>>();
-  final _closed = Completer<String?>();
-  String? refusal;
-  var opened = false;
-  final sent = <Map<String, Object?>>[];
-
-  /// Holds the connection open until it completes, or the call closes it.
-  Completer<void>? opening;
-
-  bool get wasClosed => _closed.isCompleted;
-
-  @override
-  Future<RealtimeBridgeReady> open() async {
-    opened = true;
-    final refusal = this.refusal;
-    if (refusal != null) {
-      if (!_closed.isCompleted) _closed.complete(refusal);
-      throw RealtimeBridgeException(refusal);
-    }
-    final opening = this.opening;
-    if (opening != null) {
-      await Future.any([opening.future, _closed.future]);
-      if (_closed.isCompleted) {
-        throw const RealtimeBridgeException('The call ended.');
-      }
-    }
-    return (model: 'gpt-realtime', voice: 'marin');
-  }
-
-  @override
-  Stream<Map<String, Object?>> get events => inbox.stream;
-
-  @override
-  void send(Map<String, Object?> command) => sent.add(command);
-
-  @override
-  Future<String?> get closed => _closed.future;
-
-  @override
-  Future<void> close() async {
-    if (!_closed.isCompleted) _closed.complete(null);
-  }
-}
-
-final class _RealtimeAudio implements RealtimePcmAudioPort {
-  var started = false;
-  var stopped = false;
-  bool? captureEnabled;
-
-  /// Completes once the call's audio has started.
-  final startedEvent = Completer<void>();
-
-  @override
-  Future<void> start() async {
-    started = true;
-    if (!startedEvent.isCompleted) startedEvent.complete();
-  }
-
-  @override
-  Stream<Uint8List> get captureFrames => const Stream.empty();
-
-  @override
-  Stream<RealtimePlaybackReport> get reports => const Stream.empty();
-
-  @override
-  Stream<String> get failures => const Stream.empty();
-
-  @override
-  void setCaptureEnabled(bool enabled) => captureEnabled = enabled;
-
-  @override
-  void enqueue({
-    required String responseId,
-    required String itemId,
-    required int contentIndex,
-    required Uint8List pcm,
-  }) {}
-
-  @override
-  void endResponse(String responseId) {}
-
-  @override
-  void setPlaybackPaused(bool paused) {}
-
-  @override
-  Future<List<RealtimeRenderedItem>> clear(int clearId) async => const [];
-
-  @override
-  Duration get outputLatency => Duration.zero;
-
-  @override
-  Future<void> stop() async => stopped = true;
 }
