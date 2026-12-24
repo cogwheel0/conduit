@@ -15,6 +15,11 @@ abstract interface class ComposerDraftInput {
   void removeListener(void Function() listener);
 }
 
+typedef _DraftSlot = ({ComposerDraftKey key, bool temporary});
+
+_DraftSlot _slot(ComposerDraftContext context) =>
+    (key: composerDraftKey(context), temporary: context.temporary);
+
 /// Binds one input to its account/chat without letting a late read replace an
 /// edit, prefill, or another chat's input. Temporary inputs stay in memory.
 class ComposerDraftBinding {
@@ -33,7 +38,11 @@ class ComposerDraftBinding {
   /// After each bind that lands, the input holding the chat it was bound
   /// to, whether or not its text changed.
   final void Function()? onBound;
-  final _memory = <ComposerDraftKey, String>{};
+
+  /// What the input last showed for each chat, and the draft under it. A new
+  /// chat has one as a temporary chat and one as an ordinary chat: neither
+  /// draft is seen in the other.
+  final _memory = <_DraftSlot, ({String shown, String? covered})>{};
   ComposerDraftContext? _context;
   ComposerDraftContext? _requested;
   String _observed = '';
@@ -133,7 +142,6 @@ class ComposerDraftBinding {
     }
   }
 
-  /// Shows the draft that is stored as [stored].
   bool _open(String stored) {
     final (:shown, :covered) = uncoverDraft(stored);
     _covered = covered;
@@ -172,6 +180,7 @@ class ComposerDraftBinding {
     final sameKey =
         previous != null &&
         composerDraftKey(previous) == composerDraftKey(next);
+    final modeChanged = sameKey && previous.temporary != next.temporary;
     final ready = !_loading && !_loadFailed;
     final edited = _edited;
     final snapshot = _controller.snapshotDraft();
@@ -181,8 +190,11 @@ class ComposerDraftBinding {
     _movedFrom.remove(composerDraftKey(next));
     if (previous != null) {
       unawaited(_save());
-      if (sameKey && !previous.temporary && next.temporary) {
-        unawaited(_write(previous, _covered ?? ''));
+      // What the input shows goes along; what it covers stays.
+      if (modeChanged && (ready || edited)) {
+        final left = _covered ?? '';
+        _memory[_slot(previous)] = uncoverDraft(left);
+        unawaited(_write(previous, left));
       }
     }
     _context = next;
@@ -204,12 +216,12 @@ class ComposerDraftBinding {
             ? snapshot
             : await next.store!.read(next.scope, next.chatId);
         if (!_current(next, version)) return;
-        _memory.remove(composerDraftKey(previous));
+        _memory.remove(_slot(previous));
         if (revision == _revision && !edited) {
           if (!_open(saved ?? '')) {
             throw const FormatException('Invalid local draft');
           }
-          _memory[composerDraftKey(next)] = coverDraft(_observed, _covered);
+          _memory[_slot(next)] = (shown: _observed, covered: _covered);
           _queued = saved ?? '';
         }
       } catch (error) {
@@ -228,7 +240,7 @@ class ComposerDraftBinding {
       return;
     }
     // What is covered stays with the draft it was in.
-    if (!sameKey) _covered = null;
+    if (!sameKey || modeChanged) _covered = null;
     // The host supplies an exact send handle when a new comparison receives
     // its stored identity. Keep that input until admission returns.
     if (preserveInput && previous?.owner == next.owner) {
@@ -250,7 +262,7 @@ class ComposerDraftBinding {
       _edited = true;
       final previousKey = composerDraftKey(previous);
       final nextKey = composerDraftKey(next);
-      _memory.remove(previousKey);
+      _memory.remove(_slot(previous));
       // Drafts the prompt left earlier now wait for this one instead.
       _movedFrom.updateAll(
         (_, moved) => moved.to == previousKey
@@ -277,33 +289,36 @@ class ComposerDraftBinding {
       await _save();
       return;
     }
-    final modeChanged = sameKey && previous.temporary != next.temporary;
     if (!reload &&
+        !modeChanged &&
         ((previous == null && snapshot.isNotEmpty) ||
-            (sameKey &&
-                (edited ||
-                    modeChanged ||
-                    (previous.store != null && ready))))) {
+            (sameKey && (edited || (previous.store != null && ready))))) {
       _edited = edited || snapshot.isNotEmpty;
       await _save();
       return;
     }
-    _edited = false;
-    _open('');
+    final brought = modeChanged && snapshot.isNotEmpty;
+    _edited = brought;
+    if (!brought) _open('');
     _loading = true;
     final revision = _revision;
-    final cached = reload ? null : _memory[composerDraftKey(next)];
+    final cached = switch (reload ? null : _memory[_slot(next)]) {
+      (:final shown, :final covered) => coverDraft(shown, covered),
+      null => null,
+    };
     try {
       final saved = cached ?? await next.store?.read(next.scope, next.chatId);
       if (!_current(next, version)) return;
-      if (revision == _revision) {
+      if (brought && _controller.snapshotDraft().isNotEmpty) {
+        if ((saved ?? '').isNotEmpty) _covered = saved;
+      } else if (brought || revision == _revision) {
         if (!_open(saved ?? '')) {
           throw const FormatException('Invalid local draft');
         }
         if (next.store != null || cached != null) {
-          _memory[composerDraftKey(next)] = coverDraft(_observed, _covered);
+          _memory[_slot(next)] = (shown: _observed, covered: _covered);
         }
-        _queued = cached == null ? saved ?? '' : null;
+        _queued = cached == null && revision == _revision ? saved ?? '' : null;
       }
     } catch (error) {
       _logFailure('draft-read-failed', error);
@@ -329,9 +344,13 @@ class ComposerDraftBinding {
         ((_loading || _loadFailed) && !_edited)) {
       return;
     }
-    final snapshot = coverDraft(_controller.snapshotDraft(), _covered);
-    if (snapshot == _queued) return;
-    _memory[composerDraftKey(context)] = snapshot;
+    final shown = _controller.snapshotDraft();
+    final snapshot = coverDraft(shown, _covered);
+    final saved = snapshot == _queued;
+    if (!saved || _memory.containsKey(_slot(context))) {
+      _memory[_slot(context)] = (shown: shown, covered: _covered);
+    }
+    if (saved) return;
     _queued = snapshot;
     if (context.store != null) await _write(context, snapshot);
   }
@@ -494,10 +513,13 @@ class ComposerDraftBinding {
         return true;
       }
     }
-    final (:shown, :covered) = uncoverDraft(_memory[key] ?? expectedSnapshot);
-    if (shown != expectedSnapshot) return false;
-    final next = _memory[key] = coverDraft(nextSnapshot, covered);
-    if (!origin.temporary) await _write(origin, next);
+    final kept = _memory[_slot(origin)];
+    if (kept != null && kept.shown != expectedSnapshot) return false;
+    final covered = kept?.covered;
+    _memory[_slot(origin)] = (shown: nextSnapshot, covered: covered);
+    if (!origin.temporary) {
+      await _write(origin, coverDraft(nextSnapshot, covered));
+    }
     return true;
   }
 
@@ -526,10 +548,10 @@ class ComposerDraftBinding {
       await _save();
       return;
     }
-    final kept = _memory[key];
+    final kept = _memory[_slot(origin)];
     if (kept == null) return;
-    final (:shown, :covered) = uncoverDraft(kept);
-    final left = _memory[key] = coverDraft(without(shown), covered);
+    final left = coverDraft(without(kept.shown), kept.covered);
+    _memory[_slot(origin)] = uncoverDraft(left);
     if (!origin.temporary) await _write(origin, left);
   }
 
@@ -542,10 +564,8 @@ class ComposerDraftBinding {
         composerDraftKey(_context!) == composerDraftKey(origin)) {
       await _save();
     }
-    final key = composerDraftKey(origin);
-    final kept = _memory[key];
-    final draft = kept == null ? null : uncoverDraft(kept);
-    if (!_disposed && draft?.shown != sentSnapshot) return;
+    final kept = _memory[_slot(origin)];
+    if (!_disposed && kept?.shown != sentSnapshot) return;
     try {
       await origin.store?.clearIfUnchanged(
         origin.scope,
@@ -556,8 +576,8 @@ class ComposerDraftBinding {
       // The message is sent, whatever becomes of its draft.
       _logFailure('sent-draft-clear-failed', error);
     }
-    if (kept != null && _memory[key] == kept) {
-      _memory[key] = draft?.covered ?? '';
+    if (kept != null && _memory[_slot(origin)] == kept) {
+      _memory[_slot(origin)] = uncoverDraft(kept.covered ?? '');
     }
   }
 

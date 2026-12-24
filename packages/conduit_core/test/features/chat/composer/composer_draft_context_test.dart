@@ -561,21 +561,126 @@ void main() {
       });
     }
 
-    test('goes along when the chat turns temporary, and the draft nobody sees '
-        'stays', () async {
+    ComposerDraftContext temporary() => (
+      owner: newChat().owner,
+      scope: 'new:',
+      chatId: '',
+      store: null,
+      temporary: true,
+    );
+
+    test('goes along when the chat turns temporary, and the draft under it is '
+        'never seen there', () async {
       await drafts.save('new:', '', snapshot('My draft'));
       await binding.bind(newChat());
       await binding.applyPrefill(newChat(), 'Shared');
-      await binding.bind((
-        owner: newChat().owner,
-        scope: 'new:',
-        chatId: '',
-        store: null,
-        temporary: true,
-      ));
+      await binding.bind(temporary());
       await drafts.flush();
       expect(input.text, 'Shared');
       expect(await drafts.read('new:', ''), snapshot('My draft'));
+
+      await empty();
+      expect(input.text, isEmpty);
+      await binding.bind(at('chat', 'other'));
+      await binding.bind(temporary());
+      expect(input.text, isEmpty);
+
+      input.replacePlainText('Only here');
+      await pumpEventQueue();
+      await binding.takeOutSent(temporary(), (_) => '');
+      expect(input.text, isEmpty);
+
+      await binding.bind(newChat());
+      expect(input.text, 'My draft');
+      await binding.flush();
+      expect(await drafts.read('new:', ''), snapshot('My draft'));
+    });
+
+    test('goes along when the chat is no longer temporary, over the draft '
+        'there', () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(temporary());
+      expect(input.text, isEmpty);
+      input.replacePlainText('Temporary draft');
+      await binding.applyPrefill(temporary(), 'Shared');
+      await empty();
+      expect(input.text, 'Temporary draft');
+      await binding.bind(newChat());
+      expect(input.text, 'Temporary draft');
+      await binding.flush();
+      await restart();
+      expect(input.text, 'Temporary draft');
+      await empty();
+      expect(input.text, 'My draft');
+    });
+
+    for (final emptied in [true, false]) {
+      test('is ${emptied ? 'emptied' : 'kept'} as the chat stops being '
+          'temporary and its draft ${emptied ? 'is read' : 'cannot be read'}',
+          () async {
+        final slow = _SlowStore(server);
+        await drafts.save('new:', '', snapshot('My draft'));
+        await binding.dispose();
+        final failures = <bool>[];
+        binding = ComposerDraftBinding(
+          input,
+          onFailure: (loading, _) => failures.add(loading),
+        );
+        await binding.bind(temporary());
+        input.replacePlainText('Typed here');
+        await pumpEventQueue();
+        final bound = binding.bind((
+          owner: newChat().owner,
+          scope: 'new:',
+          chatId: '',
+          store: slow,
+          temporary: false,
+        ));
+        await pumpEventQueue();
+        if (emptied) {
+          slow.gate.complete();
+          input.replacePlainText('');
+        } else {
+          slow.gate.completeError(StateError('Synthetic disk failure'));
+        }
+        await bound;
+        await binding.flush();
+        expect(input.text, emptied ? 'My draft' : 'Typed here');
+        expect(await drafts.read('new:', ''), input.snapshotDraft());
+        expect(failures, emptied ? isEmpty : [true]);
+      });
+    }
+
+    test('leaves a draft still being read alone when the chat turns temporary',
+        () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      final bound = binding.bind(newChat());
+      await Future<void>.value();
+      await Future<void>.value();
+      expect(binding.isLoading, isTrue);
+      await binding.bind(temporary());
+      await bound;
+      await drafts.flush();
+      expect(input.text, isEmpty);
+      expect(await drafts.read('new:', ''), snapshot('My draft'));
+    });
+
+    test('is emptied for a send, and words dictated after that are kept over '
+        'the draft though another chat shows', () async {
+      await drafts.save('new:', '', snapshot('My draft'));
+      await binding.bind(newChat());
+      await binding.applyPrefill(newChat(), 'Shared');
+      binding.emptyForNow();
+      await pumpEventQueue();
+      await binding.bind(at('chat', 'other'));
+      expect(
+        await binding.applyDictation(newChat(), '', snapshot('Said')),
+        isTrue,
+      );
+      await binding.bind(newChat());
+      expect(input.text, 'Said');
+      await empty();
+      expect(input.text, 'My draft');
     });
   });
 }
