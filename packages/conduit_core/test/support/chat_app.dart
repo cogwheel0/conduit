@@ -113,7 +113,15 @@ class ChatWeb implements HttpClientAdapter {
       body = server.deleteChat(options.path.split('/').last);
     } else if (options.path.startsWith('/api/v1/chats/')) {
       final [id, ...change] = options.path.split('/').sublist(4);
+      final sent = options.method == 'POST' ? options.data : null;
       body = switch (change) {
+        [] when sent is Map => server.updateChat(id, {
+          ...sent['chat'] as Map,
+        }),
+        ['folder'] when sent is Map => server.moveChatToFolder(
+          id,
+          sent['folder_id'] as String?,
+        ),
         ['pin'] => server.togglePin(id),
         ['archive'] => server.toggleArchive(id),
         _ => server.getChatById(id),
