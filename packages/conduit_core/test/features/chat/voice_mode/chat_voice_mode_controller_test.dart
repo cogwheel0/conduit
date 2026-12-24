@@ -3245,8 +3245,10 @@ void main() {
       });
     }
 
+    for (final fails in [false, true]) {
     test(
-      'a call with a realtime voice talks through it, not turn by turn',
+      'a call with a realtime voice talks through it, not turn by turn'
+      '${fails ? ', until it fails' : ''}',
       () async {
         final container = realtimeContainer();
         final controller = container.read(
@@ -3267,23 +3269,45 @@ void main() {
         bridge.inbox.add({
           'type': 'conversation.item.input_audio_transcription.completed',
           'item_id': 'item-1',
-          'transcript': 'Hello',
+          'transcript': 'Is it in?',
         });
         await pumpEventQueue();
         check(container.read(chatVoiceModeControllerProvider).transcript)
-            .equals('Hello');
+            .equals('Is it in?');
+
+        for (final event in [
+          {
+            'type': 'response.created',
+            'response': {'id': 'r', 'metadata': {'input_item_id': 'item-1'}},
+          },
+          {
+            'type': 'response.output_audio_transcript.done',
+            'response_id': 'r',
+            'item_id': 'speech-1', 'transcript': 'It is.',
+          },
+          {'type': 'response.done', 'response': {'id': 'r', 'status': 'completed'}},
+        ]) {
+          bridge.inbox.add(event);
+        }
+        await pumpEventQueue();
+        final answered = container.read(chatVoiceModeControllerProvider);
+        check(answered.assistantPreview).equals('It is.');
+        check(answered.answeredByVoice).isTrue();
 
         await controller.toggleMute();
         check(container.read(chatVoiceModeControllerProvider).isMuted).isTrue();
         check(audio.captureEnabled).equals(false);
 
-        await controller.stop();
+        fails ? bridge.inbox.add({'type': 'response.created'}) : await controller.stop();
+        await pumpEventQueue();
         check(bridge.wasClosed).isTrue();
         check(audio.stopped).isTrue();
-        check(container.read(chatVoiceModeControllerProvider).isActive)
-            .isFalse();
+        final over = container.read(chatVoiceModeControllerProvider);
+        check(over.isActive).isFalse();
+        check(over.answeredByVoice).isFalse();
       },
     );
+    }
 
     test(
       'a realtime call follows its own chat and ends when another opens',

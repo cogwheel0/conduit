@@ -1722,6 +1722,14 @@
   "voiceCallNoticeTranscriptionFailed": "Tomu nebylo dobře rozumět. Řekněte to prosím znovu.",
   "voiceCallNoticeReplyIncomplete": "Odpověď hlasu byla přerušena.",
   "voiceCallNoticeTranscriptNotSaved": "Část hovoru se nepodařilo uložit do chatu.",
+  "voiceCallAnsweredByVoice": "Odpověděl hlas. Dotaz nebyl předán modelu {model}.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · hlasem",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",

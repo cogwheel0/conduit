@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "Dat was moeilijk te verstaan. Zeg het nog eens.",
   "voiceCallNoticeReplyIncomplete": "Het antwoord van de stem werd afgebroken.",
   "voiceCallNoticeTranscriptNotSaved": "Een deel van de oproep kon niet in de chat worden opgeslagen.",
+  "voiceCallAnsweredByVoice": "Beantwoord door de stem. {model} is niet gevraagd.",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · gesproken",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
