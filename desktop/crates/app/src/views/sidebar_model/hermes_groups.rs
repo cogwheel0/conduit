@@ -6,7 +6,7 @@ use super::*;
 /// count), its rows while it is open. Bots only on a gateway with Bot Mode;
 /// Rooms where Hermes hosts Group Chats and there are rooms or one can be
 /// made (its heading then carries New Room). One that could not be read says
-/// so above the rows still known, unless the conversations' message speaks
+/// so above the rows still known, closed too, unless the conversations' message speaks
 /// for all of them.
 pub(super) fn hermes_groups(lists: &AreaLists) -> Vec<SidebarItem> {
     let mut out = vec![];
@@ -19,11 +19,11 @@ pub(super) fn hermes_groups(lists: &AreaLists) -> Vec<SidebarItem> {
             expanded,
             can_create,
         });
+        out.extend(failed.map(|hint| SidebarItem::AreaHint {
+            area: Area::Hermes,
+            hint,
+        }));
         if expanded {
-            out.extend(failed.map(|hint| SidebarItem::AreaHint {
-                area: Area::Hermes,
-                hint,
-            }));
             out.extend(rows.into_iter().map(SidebarItem::AreaRow));
         }
     };
@@ -152,6 +152,17 @@ mod tests {
                 ..Default::default()
             }),
             ["Failed", "Tide tables", "[Conversations]"]
+        );
+        // A closed group says it too: its rows are all that closing hides.
+        let closed = [HermesGroup::Bots, HermesGroup::Rooms]
+            .map(|group| group.key().to_string())
+            .into();
+        assert_eq!(
+            shown(&AreaLists {
+                collapsed: Some(&closed),
+                ..known
+            })[..4],
+            ["[Bots]", "BotsFailed", "[Rooms]", "RoomsFailed"]
         );
         // Never read: the headings alone carry the message.
         let unread = AreaLists {

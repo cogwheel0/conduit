@@ -1220,8 +1220,10 @@ fn hermes_rows<Tz: TimeZone>(
         let archived = &hermes.archived;
         // Ticked with nothing archived: no section. A read that failed says
         // so, with Try Again, as a failed area does, under the archived
-        // sessions the daemon still knows.
-        if hermes.archived_failed || !archived.is_empty() {
+        // sessions the daemon still knows, unless the conversations' message
+        // speaks for it: one read brings both.
+        let archived_failed = hermes.archived_failed && !failed;
+        if archived_failed || !archived.is_empty() {
             let open = !lists.closed(HermesGroup::Archived.key());
             out.push(SidebarItem::HermesGroup {
                 group: HermesGroup::Archived,
@@ -1231,7 +1233,7 @@ fn hermes_rows<Tz: TimeZone>(
             });
             if open {
                 out.extend(archived.iter().map(|s| SidebarItem::AreaRow(session(s))));
-                if hermes.archived_failed {
+                if archived_failed {
                     out.push(SidebarItem::AreaHint {
                         area,
                         hint: AreaHint::ArchivedFailed,
@@ -2755,6 +2757,18 @@ mod tests {
         let archive_failed = archive_failed_base();
         let shown = rows(Some(&archive_failed), &[], true);
         assert_eq!(shown[shown.len() - 2..], ["[Archived]", "ArchivedFailed"]);
+        // The conversations failed since: one read brings both, and their
+        // message speaks for it.
+        let shown = rows(Some(&failed_with_rows), &[Area::Hermes], true);
+        assert_eq!(
+            (shown[0].as_str(), shown[shown.len() - 1].as_str()),
+            ("Failed", "a1")
+        );
+        let shown = rows(Some(&archive_failed), &[Area::Hermes], true);
+        assert!(
+            !shown.iter().any(|row| row.contains("Archived")),
+            "{shown:?}"
+        );
         assert_eq!(
             rows(Some(&archive_failed), &[], false)
                 .last()
