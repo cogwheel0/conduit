@@ -1,0 +1,69 @@
+import 'package:checks/checks.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/pull_sync.dart';
+import 'package:conduit_core/testing.dart';
+import 'package:drift/native.dart';
+import 'package:test/test.dart';
+
+/// A chat the server lists and then answers 404 for. Open WebUI itself answers
+/// 401 for a chat it does not have; a 404 can be a proxy's, for a moment.
+void main() {
+  late AppDatabase db;
+  late FakeOpenWebUiServer server;
+  late FakeSyncApiClient client;
+  late PullSync pull;
+
+  setUp(() {
+    db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    server = FakeOpenWebUiServer();
+    client = FakeSyncApiClient(server);
+    pull = PullSync(
+      client: client,
+      db: db,
+      locks: ConversationLocks(),
+      fetchMemo: PullFetchMemo(),
+    );
+    for (final (id, updatedAt) in [('herons', 100), ('egrets', 200)]) {
+      server.seedChat(
+        id: id,
+        blob: {'title': id},
+        createdAt: 100,
+        updatedAt: updatedAt,
+      );
+    }
+    client.nullChatIds.add('herons');
+  });
+
+  Future<Set<String>> stored() async => {
+    for (final row in await db.select(db.chats).get()) row.id,
+  };
+
+  Future<int> date() => db.syncMetaDao.getPullWatermark();
+
+  test('is read again by the next sync, though a newer one was stored', () async {
+    check(await pull.run()).has((r) => r.success, 'success').isTrue();
+    check(await stored()).deepEquals({'egrets'});
+
+    client.nullChatIds.clear();
+    await pull.run();
+    check(await stored()).deepEquals({'herons', 'egrets'});
+    check(await date()).equals(200);
+  });
+
+  for (final (name, change) in <(String, void Function(FakeOpenWebUiServer))>[
+    ('stays missing', (_) {}),
+    ('is off the list then', (server) => server.deleteChat('herons')),
+  ]) {
+    test('holds the date of the sync once when it $name', () async {
+      await pull.run();
+      check(await date()).isLessThan(100);
+      change(server);
+
+      await pull.run();
+      check(await date()).equals(200);
+      check(await stored()).deepEquals({'egrets'});
+    });
+  }
+}
