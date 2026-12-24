@@ -512,11 +512,13 @@ void main() {
       createIfAbsent: true,
     );
     await change(folderId: const Value('local:reeds'));
+    final made = db.foldersDao.watchFolders().firstWhere(
+      (folders) =>
+          folders.any((f) => f.name == 'Reeds' && f.id != 'local:reeds'),
+    );
     final drained = drainer.drain();
     await client.reading.future;
-    while (await db.foldersDao.getFolder('local:reeds') != null) {
-      await pumpEventQueue();
-    }
+    await made;
     client.holdRead = null;
     hold.complete();
     await drained;

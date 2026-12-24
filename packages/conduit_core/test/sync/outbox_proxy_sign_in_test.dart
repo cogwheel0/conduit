@@ -943,9 +943,10 @@ void main() {
       server.chatReads.addAll([there, gone, (500, '{}'), gone, gone]);
     },
     (server, op, drain, _) async {
-      check(server.told).isEmpty();
       await Future<void>.delayed(const Duration(minutes: 1));
       check(server.told).deepEquals(['${ChatRefusal.gone} Herons']);
+      // Not before the read that failed.
+      check(server.chatReads).isEmpty();
     },
   );
 
