@@ -54,11 +54,13 @@ class _Models extends Models {
   Future<List<Model>> build() async => const [_model, _other, _third];
 }
 
-/// Every request made outside the sync client. It reaches nothing, or, with a
-/// [server], one that answers every question at once.
+/// Every request made outside the sync client. It reaches nothing, or only the
+/// account's settings with [settings], or, with a [server], one that answers
+/// every question at once.
 class _NoConnection implements HttpClientAdapter {
   final asked = <String>[];
   FakeOpenWebUiServer? server;
+  bool settings = false;
 
   /// Holds back the account's settings, which a request is made with, while
   /// set; [settingsAsked] says they were asked for.
@@ -84,6 +86,9 @@ class _NoConnection implements HttpClientAdapter {
       await hold.future;
     }
     if (server case final server?) return _answer(server, options);
+    if (settings && options.path == '/api/v1/users/user/settings') {
+      return _json(const <String, Object?>{});
+    }
     if (options.path == '/api/chat/completions') {
       answersAskedIn.add((options.data as Map)['chat_id']);
     }
@@ -135,14 +140,16 @@ class _NoConnection implements HttpClientAdapter {
         _ => server.getChatById(id),
       } ?? body;
     }
-    return ResponseBody.fromString(
-      jsonEncode(body),
-      200,
-      headers: {
-        'content-type': ['application/json'],
-      },
-    );
+    return _json(body);
   }
+
+  ResponseBody _json(Object? body) => ResponseBody.fromString(
+    jsonEncode(body),
+    200,
+    headers: {
+      'content-type': ['application/json'],
+    },
+  );
 
   @override
   void close({bool force = false}) {}
@@ -446,6 +453,7 @@ void main() {
         contentHash: createChatContentHash(rows),
       );
       final app = start(online: online);
+      app.web.settings = online;
       app.container
           .read(activeConversationProvider.notifier)
           .set(
@@ -1102,6 +1110,8 @@ void main() {
             .firstWhere((row) => row.content == 'Any herons?')
             .id;
         final hold = app.web.holdSettings = Completer<void>();
+        // Else the second goes by those read for the first, and asks nothing.
+        app.container.read(openWebUiUserSettingsCacheProvider).clear();
         await due(requests[own ? 0 : 1], 'NULL');
         final draining = app.engine.drainNowForDatabase(db);
         await app.web.settingsAsked.future;

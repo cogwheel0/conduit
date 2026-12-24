@@ -68,15 +68,12 @@ Future<void> runQueuedCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
+    stored: true,
+    stillOwned: requireActiveOwner,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireActiveOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   // A turn admitted with the interpreter is sent only while the server still
   // runs it for this account; otherwise it is settled with the reason.
@@ -174,9 +171,8 @@ Future<void> runQueuedCompletion(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: toolIds,
-    terminalId: terminalId,
     inOpenChat: true,
     admitted: admittedToolServers,
   );
@@ -207,7 +203,7 @@ Future<void> runQueuedCompletion(
     promptVars2 = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(
         requestMessages,
         // The model the request goes to, which the picker may not show.
@@ -490,15 +486,12 @@ Future<void> runHeadlessCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
+    stored: true,
+    stillOwned: requireCurrentOwner,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireCurrentOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   if (enableCodeInterpreter) {
     final unsupported = await _recheckCodeInterpreterForCompletion(
@@ -562,9 +555,8 @@ Future<void> runHeadlessCompletion(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: toolIds,
-    terminalId: terminalId,
     inOpenChat: false,
     admitted: admittedToolServers,
   );
@@ -589,7 +581,7 @@ Future<void> runHeadlessCompletion(
     promptVars = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(
         requestMessages,
         // The model the request goes to, which the picker may not show.

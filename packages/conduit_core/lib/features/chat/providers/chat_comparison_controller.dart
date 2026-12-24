@@ -778,15 +778,12 @@ Future<void> runComparisonCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
+    stored: true,
+    stillOwned: requireOwner,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   // A group admitted with the interpreter is sent only while the server still
   // runs it for every one of its models; one that cannot refuses the whole turn.
@@ -888,9 +885,8 @@ Future<void> runComparisonCompletion(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: toolIds,
-    terminalId: terminalId,
     inOpenChat: live,
     admitted: admittedToolServers,
   );
@@ -922,7 +918,7 @@ Future<void> runComparisonCompletion(
     promptVars = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(
         requestMessages,
         models: <Model?>[for (final slot in slots) modelFor(slot.model)],
