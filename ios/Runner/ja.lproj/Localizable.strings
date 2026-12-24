@@ -93,6 +93,7 @@
 "carplay.pausedShort" = "一時停止中";
 "carplay.openOnPhone" = "iPhone で Conduit を開いてください";
 "carplay.unavailable" = "Conduit は利用できません";
+"carplay.callNotAllowed" = "このサーバーでは、お使いのアカウントで音声通話はできません。";
 "carplay.start" = "開始";
 "carplay.pause" = "一時停止";
 "carplay.resume" = "再開";

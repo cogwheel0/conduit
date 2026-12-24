@@ -679,6 +679,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     preferred: true,
     usable: true,
     openWebUiLoadFailed: true,
+    savedId: 'ollama',
   ),
   'directPreferred': const DirectPreferred(preferred: true),
   'directConnectionEdit': const DirectConnectionEdit(

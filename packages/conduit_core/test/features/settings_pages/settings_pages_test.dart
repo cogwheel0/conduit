@@ -157,6 +157,7 @@ void main() {
     bool enforced = false,
     bool websocket = true,
     ToolSignIns? toolSignIns,
+    bool imageGeneration = true,
   }) {
     final answers = models ?? [Future.value(const <Model>[])];
     final container = ProviderContainer(
@@ -175,6 +176,9 @@ void main() {
           toolSignInProvider.overrideWith(() => toolSignIns),
         selectedModelProvider.overrideWith(_Selected.new),
         openWebUiAccountAvailableProvider.overrideWithValue(openWebUi),
+        openWebUiImageGenerationSwitchedOnProvider.overrideWithValue(
+          imageGeneration,
+        ),
         temporaryChatEnforcedProvider.overrideWithValue(enforced),
         openWebUiDirectConnectionsAvailableProvider.overrideWith(
           (ref) => ref.watch(_account) != 'user-2',
@@ -910,6 +914,18 @@ void main() {
         }
       });
     }
+
+    test('Clear keeps an Image Generation the server hides', () async {
+      final container = containerWith(
+        settings: const AppSettings(quickPills: ['web', 'image']),
+        imageGeneration: false,
+      );
+      await container
+          .read(settingsPagesProvider)
+          .act(settingsQuickPillsPageId, 'quick-pills-clear', null);
+      check(container.read(appSettingsProvider).quickPills)
+          .deepEquals(['image']);
+    });
 
     test('the page is answered again with what the row changed', () async {
       final container = containerWith();

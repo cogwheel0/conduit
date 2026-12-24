@@ -10,6 +10,7 @@ import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:riverpod/riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'changed_elsewhere.dart';
 import 'direct_service.dart';
 import 'settled.dart';
 
@@ -41,10 +42,7 @@ final class McpService {
             endpointCredentialsConfirmed: _credentialsTypedAgain(edit),
           );
     } on DirectMcpServerConflictException {
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        debugMessage: 'the server changed elsewhere; reopen it',
-      );
+      throw connectionChangedElsewhere;
     }
     return list();
   }

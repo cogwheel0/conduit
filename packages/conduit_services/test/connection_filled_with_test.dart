@@ -4,12 +4,17 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/openwebui_direct_connection.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/openwebui_direct_connection_store.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/ports/ports.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -19,12 +24,21 @@ import 'support/core.dart';
 void main() {
   late CoreRuntime runtime;
   late _HoldingStore store;
+  // What a deletion waits for before its turn to write.
+  late Future<void> removal;
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('filled-with-test');
     addTearDown(() => temporary.deleteSync(recursive: true));
     store = _HoldingStore();
-    runtime = await startTestCore(temporary, secureStore: store);
+    removal = Future.value();
+    runtime = await startTestCore(
+      temporary,
+      secureStore: store,
+      overrides: [
+        hostHermesConnectionRemovingProvider.overrideWithValue((_) => removal),
+      ],
+    );
     addTearDown(runtime.dispose);
   });
 
@@ -124,6 +138,22 @@ void main() {
       expect(await storedKey(), isNull);
     });
 
+    test('the answer names what was saved, a new one too', () async {
+      const other = DirectConnectionEdit(
+        name: 'Other',
+        kind: DirectKind.openai,
+        baseUrl: 'https://other.example/v1',
+      );
+      final added = await direct.save(other);
+      expect(
+        added.connections.singleWhere((c) => c.id == added.savedId).name,
+        'Other',
+      );
+      final edited = await direct.save(untouched(filled));
+      expect(edited.savedId, filled.id);
+      expect((await direct.list()).savedId, isNull);
+    });
+
     test('is told so once its id is gone, if the window showed it', () async {
       final gone = untouched(filled).copyWith(id: 'gone');
       await expectLater(direct.save(gone), changedElsewhere);
@@ -134,6 +164,100 @@ void main() {
       );
     });
   });
+
+  // Kept in the Open WebUI account: the server's copy decides.
+  for (final (what, id, failure, refusal)
+      in <(String, String?, Object, Matcher)>[
+        (
+          'the server\'s copy changed is refused as changed elsewhere',
+          'account-1',
+          OpenWebUiDirectConnectionConflictException(_account),
+          changedElsewhere,
+        ),
+        (
+          'the others changed is refused, with nothing to reopen',
+          null,
+          OpenWebUiDirectConnectionConflictException(_account),
+          throwsA(
+            conflict.having(
+              (e) => e.args['reason'],
+              'reason',
+              'othersChangedElsewhere',
+            ),
+          ),
+        ),
+        (
+          'the account changed is refused, not blamed on another window',
+          'account-1',
+          StateError('another account by now'),
+          throwsA(conflict.having((e) => e.args, 'args', isEmpty)),
+        ),
+      ]) {
+    test('a save to the account while $what', () async {
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith((ref) => null),
+          openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+          openWebUiDirectConnectionsProvider.overrideWith(
+            () => _RefusingAccount(failure),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await expectLater(
+        DirectService(container).save(
+          DirectConnectionEdit(
+            id: id,
+            name: 'Mine',
+            kind: DirectKind.openai,
+            baseUrl: 'https://llm.example.com/v1',
+            openWebUi: true,
+          ),
+        ),
+        refusal,
+      );
+    });
+  }
+
+  // What such a connection holds makes its id, and the list the answer is
+  // read from may have changed on another device since the save.
+  for (final (what, edits, meanwhile, known)
+      in <(String, bool, void Function(_SavingAccount)?, bool)>[
+        ('a new one', false, null, true),
+        ('an edited one, under its new id', true, null, true),
+        ('not one added after it', false, (a) => a.append('third'), true),
+        ('not its neighbour', true, (a) => a.removeFirst(), true),
+        ('none, if two are the same', false, (a) => a.append('other'), false),
+      ]) {
+    test('the answer names what was saved to the account: $what', () async {
+      final account = _SavingAccount(meanwhile);
+      final container = ProviderContainer(
+        overrides: [
+          apiServiceProvider.overrideWith((ref) => null),
+          openWebUiDirectConnectionsAvailableProvider.overrideWithValue(true),
+          openWebUiDirectConnectionsProvider.overrideWith(() => account),
+          directConnectionProfilesProvider.overrideWith(_NoProfiles.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      final direct = DirectService(container);
+      final second = (await direct.list()).connections[1];
+      final list = await direct.save(
+        DirectConnectionEdit(
+          id: edits ? second.id : null,
+          name: 'Mine',
+          kind: DirectKind.openai,
+          baseUrl: 'https://other.example/v1/',
+          apiKey: 'key-other',
+          openWebUi: true,
+        ),
+      );
+      if (!known) return expect(list.savedId, isNull);
+      expect(list.savedId, isNot(second.id));
+      final saved = list.connections.singleWhere((c) => c.id == list.savedId);
+      expect(saved.baseUrl, startsWith('https://other.example/v1'));
+    });
+  }
 
   group('Hermes', () {
     late HermesAdminService admin;
@@ -250,6 +374,57 @@ void main() {
       );
     });
 
+    test('is told so once another window deleted it', () async {
+      await connect(inUse: false);
+      await admin.deleteConnection(filled.id);
+      final old = untouched(filled).copyWith(apiKey: 'typed');
+      for (final ask in [
+        admin.saveConnection,
+        admin.testConnection,
+        admin.profiles,
+      ]) {
+        await expectLater(ask(old), changedElsewhere);
+        await expectLater(
+          ask(old.copyWith(filledWith: null)),
+          refusedWith(ConduitErrorCodes.notFound),
+        );
+      }
+    });
+
+    test('is told so when it is deleted while its save waits', () async {
+      await connect(inUse: false);
+      final outcomes = <Object?>{};
+      // Wherever between the save's look and its turn the deletion lands.
+      for (var turns = 0; turns < 12; turns++) {
+        final list = await admin.saveConnection(
+          const HermesConnectionEdit(
+            name: 'Going',
+            baseUrl: 'http://127.0.0.1:9',
+            apiKey: 'old-key',
+          ),
+        );
+        final going = list.connections.firstWhere((c) => c.id == list.savedId);
+        final removable = Completer<void>();
+        removal = removable.future;
+        final deleting = admin.deleteConnection(going.id);
+        await pumpEventQueue();
+        final saving = admin
+            .saveConnection(untouched(going).copyWith(apiKey: 'typed'))
+            .then<Object?>(
+              (_) => 'saved',
+              onError: (Object e) => e is RpcError ? e.args['reason'] : e,
+            );
+        for (var i = 0; i < turns; i++) {
+          await null;
+        }
+        removable.complete();
+        await deleting;
+        outcomes.add(await saving);
+      }
+      expect(outcomes, contains('changedElsewhere'));
+      expect(outcomes.difference({'saved', 'changedElsewhere'}), isEmpty);
+    });
+
     test('of two saves at once the second is refused', () async {
       await connect(inUse: false);
       final first = admin.saveConnection(
@@ -279,6 +454,127 @@ void main() {
       await saving;
     });
   });
+}
+
+OpenWebUiDirectConnectionRecord _record(
+  int index,
+  DirectConnectionProfile profile,
+) => OpenWebUiDirectConnectionRecord(
+  index: index,
+  profile: profile,
+  revision: 'r1',
+  contentRevision: 'c1',
+  rawConfig: const <String, dynamic>{},
+  authType: 'bearer',
+  compatibility: OpenWebUiDirectConnectionCompatibility.compatible,
+);
+
+OpenWebUiDirectConnectionsSnapshot _holding(
+  List<OpenWebUiDirectConnectionRecord> records,
+) => OpenWebUiDirectConnectionsSnapshot(
+  serverId: 'server',
+  accountId: 'account',
+  records: records,
+  ui: const <String, dynamic>{},
+  documentRevision: 'd1',
+);
+
+final _account = _holding([
+  _record(
+    0,
+    DirectConnectionProfile(
+      id: 'account-1',
+      name: 'Kept in the account',
+      adapterKey: kOpenAiCompatibleAdapterKey,
+      baseUrl: 'https://llm.example.com/v1',
+    ),
+  ),
+]);
+
+/// The account's connections, whose every save fails.
+final class _RefusingAccount extends OpenWebUiDirectConnectionsController {
+  _RefusingAccount(this.failure);
+
+  final Object failure;
+
+  @override
+  Future<OpenWebUiDirectConnectionsSnapshot?> build() async => _account;
+
+  @override
+  Future<void> add(DirectConnectionProfile profile, {String? authType}) =>
+      Future.error(failure);
+
+  @override
+  Future<void> updateConnection(
+    OpenWebUiDirectConnectionRecord record,
+    DirectConnectionProfile profile, {
+    String? authType,
+  }) => Future.error(failure);
+}
+
+/// An account's connections as Open WebUI keeps them, two at first. After a
+/// save, another device's change comes in before they are read again.
+final class _SavingAccount extends OpenWebUiDirectConnectionsController {
+  _SavingAccount(this.meanwhile);
+
+  final void Function(_SavingAccount)? meanwhile;
+  final _codec = OpenWebUiDirectConnectionsCodec(
+    serverId: 'server',
+    accountId: 'account',
+  );
+  Map<String, dynamic> _ui = const {};
+
+  void append(String host) => _ui = _codec.addProfileToUi(
+    _ui,
+    DirectConnectionProfile(
+      id: host,
+      name: host,
+      adapterKey: kOpenAiCompatibleAdapterKey,
+      baseUrl: 'https://$host.example/v1',
+      apiKey: 'key-$host',
+    ),
+  );
+
+  void removeFirst() => _ui = _codec.deleteProfileFromUi(_ui, index: 0);
+
+  OpenWebUiDirectConnectionsSnapshot _read() => _codec.decode({'ui': _ui});
+
+  @override
+  Future<OpenWebUiDirectConnectionsSnapshot?> build() async {
+    append('first');
+    append('second');
+    return _read();
+  }
+
+  void _write(Map<String, dynamic> ui) {
+    _ui = ui;
+    meanwhile?.call(this);
+    state = AsyncData(_read());
+  }
+
+  @override
+  Future<void> add(DirectConnectionProfile profile, {String? authType}) async =>
+      _write(_codec.addProfileToUi(_ui, profile, authType: authType));
+
+  @override
+  Future<void> updateConnection(
+    OpenWebUiDirectConnectionRecord record,
+    DirectConnectionProfile profile, {
+    String? authType,
+  }) async => _write(
+    _codec.updateProfileInUi(
+      _ui,
+      index: record.index,
+      profile: profile,
+      rawConfig: record.rawConfig,
+      authType: authType ?? record.authType,
+    ),
+  );
+}
+
+final class _NoProfiles extends DirectConnectionProfilesController {
+  @override
+  Future<List<DirectConnectionProfile>> build() async => const [];
 }
 
 /// Secure storage whose next write can be held.

@@ -89,8 +89,7 @@ final class ChatFiles {
     /// The bytes, held in memory only, with the type the host gave. `name`
     /// is what a terminal's file is shown under; nil is the file's own.
     case file(Data, contentType: String, name: String? = nil)
-    /// A terminal's file that is text, to show as written and never as the
-    /// page or drawing it may be.
+    /// Text, or a page or a drawing: to show as written, never drawn.
     case words(Data)
     /// The host refused or failed (another account's file, gone, too large,
     /// offline), or no account is in use.
@@ -170,7 +169,7 @@ final class ChatFiles {
       guard let accountId else { return .failed }
       let bytes = try await client.fetch(Routes.file(serverId: accountId, fileId: id))
       guard still() else { return .ignored }
-      return .file(bytes.body, contentType: bytes.contentType)
+      return Self.held(file.name, bytes.body, contentType: bytes.contentType)
     } catch {
       guard still() else { return .ignored }
       // Refused, perhaps for an account no longer in use: the host does not
@@ -178,6 +177,23 @@ final class ChatFiles {
       // down, so the next tap reads the account in use again.
       account = nil
       return .failed
+    }
+  }
+
+  /// A picture the chat holds itself, read from `dataUrl`: often only that
+  /// says its type.
+  static func inline(_ file: ChatFileDto, _ data: Data, dataUrl: String) -> Opened {
+    let address = String(dataUrl.dropFirst("data:".count).prefix { $0 != ";" && $0 != "," })
+    let own = file.contentType ?? ""
+    let unsaid = ["", "application/octet-stream"].contains(own.lowercased())
+    return held(file.name, data, contentType: unsaid ? address : own)
+  }
+
+  private static func held(_ name: String, _ data: Data, contentType: String) -> Opened {
+    switch PreviewName.held(name, contentType: contentType) {
+    case .words: .words(data)
+    case .file: .file(data, contentType: contentType)
+    case .not: .failed
     }
   }
 

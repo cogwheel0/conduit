@@ -125,7 +125,10 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
     // A page the Tailscale rule must cover never loads without it.
     final ready = cleared && await gate.ready();
     if (!mounted) return;
-    if (!ready) return stop((l10n) => l10n.ssoAuthFailed);
+    if (!ready) {
+      String failed(AppLocalizations l10n) => l10n.ssoAuthFailed;
+      return stop(cleared ? gate.why(failed) : failed);
+    }
     setState(() => _ready = true);
   }
 
@@ -137,8 +140,8 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
     InAppWebViewController controller,
     NavigationAction action,
   ) async {
-    final stopped = await _gate?.stops(action, (host) {
-      if (!_finishing) stop((l10n) => l10n.signInNeedsTailscale(host));
+    final stopped = await _gate?.stops(action, (why) {
+      if (!_finishing) stop(why);
     });
     if (stopped != false || !mounted) return NavigationActionPolicy.CANCEL;
     final url = action.request.url;
@@ -262,7 +265,11 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
                     if (mounted) setState(() => _loading = false);
                   },
                   onReceivedError: (_, request, _) {
-                    if (request.isForMainFrame ?? false) _close(null);
+                    if (!(request.isForMainFrame ?? false)) return;
+                    if (!_gate!.serversUnread(at: request.url)) {
+                      return _close(null);
+                    }
+                    stop((l10n) => l10n.webPageServersUnread);
                   },
                 ),
                 if (_loading) _loadingState(l10n),
