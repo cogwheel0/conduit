@@ -1,6 +1,6 @@
 // Moves line ranges of a Dart library into `part` files.
 //
-//   dart run tool/split_into_parts.dart <library.dart> <plan.tsv>
+//   dart tool/split_into_parts.dart <library.dart> <plan.tsv>
 //
 // The plan is tab-separated: `startLine<TAB>endLine<TAB>partFileName`, 1-based
 // and inclusive. Ranges must not overlap; naming the same file more than once

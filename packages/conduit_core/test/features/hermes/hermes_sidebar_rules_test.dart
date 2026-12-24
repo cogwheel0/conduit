@@ -38,7 +38,6 @@ void main() {
                     enabled: enabled,
                   ),
               ],
-        loading: testCase['loading'] as bool,
         failed: testCase['failed'] as bool,
       );
       check(

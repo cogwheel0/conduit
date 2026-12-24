@@ -19,13 +19,14 @@ import 'package:conduit_core/features/settings_pages/models/settings_page.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
-    show selectedTerminalIdProvider;
+    show selectedTerminalIdProvider, ToolsList, toolsListProvider;
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
 import 'package:conduit_core/providers/chat_picks_session.dart';
@@ -181,6 +182,19 @@ Conversation _chat(
   ),
   storage,
 );
+
+final class _Tools extends ToolsList {
+  int reads = 0;
+
+  @override
+  Future<List<Tool>> build() async => const [];
+
+  @override
+  Future<bool> refresh() async {
+    reads++;
+    return true;
+  }
+}
 
 void main() {
   const listed = [_accountDefault, _chatModel, _picked];
@@ -765,6 +779,46 @@ void main() {
     app.models.show([...listed]);
     await pumpEventQueue();
     check(selected(app.container)).equals(_picked.id);
+  });
+
+  test('an answer Open WebUI gave without a tool has the tools read again once, '
+      'as it ends or as its chat is opened', () async {
+    final app = await signedIn(
+      overrides: [toolsListProvider.overrideWith(_Tools.new)],
+    );
+    int reads() =>
+        (app.container.read(toolsListProvider.notifier) as _Tools).reads;
+    const line = ChatStatusUpdate(action: 'tool_connection', done: true);
+    ChatMessage answer({
+      bool streaming = false,
+      List<ChatStatusUpdate> statuses = const [],
+    }) => ChatMessage(
+      id: 'a1',
+      role: 'assistant',
+      content: 'Hello',
+      timestamp: DateTime.utc(2026),
+      isStreaming: streaming,
+      statusHistory: statuses,
+    );
+    void show(ChatMessage message, {String chat = 'here'}) => app.container
+        .read(activeConversationProvider.notifier)
+        .set(_chat(_chatModel.id).copyWith(id: chat, messages: [message]));
+
+    // With the finished answer the server holds, and not before it.
+    show(answer(streaming: true));
+    await pumpEventQueue();
+    check(reads()).equals(0);
+    show(answer(statuses: [line]));
+    await pumpEventQueue();
+    check(reads()).equals(1);
+    show(answer(statuses: [line]).copyWith(content: 'Hello again'));
+    await pumpEventQueue();
+    check(reads()).equals(1);
+
+    // Finished while another chat was open.
+    show(answer(statuses: [line]).copyWith(id: 'b1'), chat: 'there');
+    await pumpEventQueue();
+    check(reads()).equals(2);
   });
 
   test('a file attached while a Direct model of the chat is looked up stays '

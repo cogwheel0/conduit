@@ -62,6 +62,7 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
           l10n.tailscaleAlwaysNotConnected,
         SignInFailure.tailscaleAlwaysNotInBuild =>
           l10n.tailscaleAlwaysNotInBuild,
+        SignInFailure.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
         _ => null,
       },
       _ => null,
@@ -202,7 +203,7 @@ class _ConnectionIssuePageState extends ConsumerState<ConnectionIssuePage> {
     });
     try {
       await renewProxySessionInPlace(
-        ref,
+        ProviderScope.containerOf(context, listen: false),
         activeServer: activeServer,
         capture: ProxyAuthCapture(cookies: cookies, token: result.jwtToken),
         stillWanted: () => mounted,

@@ -206,8 +206,17 @@ class LocalNotificationService
     }
   }
 
+  @override
+  Future<bool> ready() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return false;
+    if (!_initialized) await initialize();
+    return _initialized &&
+        !(Platform.isAndroid && await _androidBlocksMessages());
+  }
+
   /// Posts an OS notification for [notification]. No-ops on unsupported
-  /// platforms. Safe to call before [initialize] (it self-initializes).
+  /// platforms, and before [ready] has set the plugin up. Nothing is awaited
+  /// before the post ([NotificationDeliveryPort.ready]).
   ///
   /// [playSound] honors the user's notification-sound preference. Note Android
   /// 8+ governs sound at the channel level, so the per-notification flag is
@@ -222,8 +231,7 @@ class LocalNotificationService
     required bool playSound,
     int? id,
   }) async {
-    if (!Platform.isAndroid && !Platform.isIOS) return false;
-    if (!_initialized) await initialize();
+    if (!_initialized) return false;
 
     final l10n = currentAppLocalizations();
     final title = notificationDisplayTitle(notification, l10n);
@@ -269,6 +277,36 @@ class LocalNotificationService
       return false;
     }
   }
+
+  /// Android drops a post in a channel the person blocked, or with the app's
+  /// notifications off, without an error.
+  Future<bool> _androidBlocksMessages() async {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    try {
+      return messagesBlocked(
+        enabled: await android?.areNotificationsEnabled(),
+        channels: await android?.getNotificationChannels(),
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether Android shows none of this app's message notifications: they
+  /// are off ([enabled]), or their channel among [channels] is.
+  @visibleForTesting
+  static bool messagesBlocked({
+    required bool? enabled,
+    required List<AndroidNotificationChannel>? channels,
+  }) =>
+      enabled == false ||
+      (channels ?? const []).any(
+        (channel) =>
+            channel.id == _channelId && channel.importance == Importance.none,
+      );
 
   /// Whether calendar reminders can fire on the minute, as last checked by
   /// [canScheduleExactReminders]: on Android only with the "Alarms &

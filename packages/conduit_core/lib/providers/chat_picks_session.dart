@@ -30,6 +30,15 @@ class ChatPicksSession extends Notifier<Object> {
     return Object();
   }
 
+  /// The conversation on screen, an empty draft included, as an identity to
+  /// compare. Unlike the state it stays while the account's connection or
+  /// server list is read again.
+  Object get conversation => _conversation;
+  Object _conversation = Object();
+
   /// Another conversation is opened or started.
-  void newConversation() => state = Object();
+  void newConversation() {
+    _conversation = Object();
+    state = Object();
+  }
 }

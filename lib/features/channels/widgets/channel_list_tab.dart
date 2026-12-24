@@ -266,8 +266,10 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
       return;
     }
     try {
-      final json = await api.updateChannel(
+      final json = await editChannel(
+        api,
         channel.id,
+        shown: channel,
         name: result.name,
         description: result.description,
         isPrivate: result.isPrivate,
@@ -281,11 +283,7 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
           )) {
         return;
       }
-      ref.read(channelsListProvider.notifier).updateChannel(updated);
-      final activeChannel = ref.read(activeChannelProvider);
-      if (activeChannel?.id == updated.id) {
-        ref.read(activeChannelProvider.notifier).set(updated);
-      }
+      ref.read(channelsListProvider.notifier).applyEditResponse(updated);
     } catch (error, stackTrace) {
       DebugLogger.error(
         'edit-channel-failed',

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
 
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
@@ -320,7 +321,11 @@ class _Landing {
       backoff: const Backoff(jitter: _noJitter),
       isOnline: () => true,
       completion: _Runner(container, others),
-      onTimedWait: next.wakeIn,
+      onWait: ({timed, retry}) => next.wakeIn(
+        timed == null
+            ? null
+            : Duration(seconds: max(1, timed - _TestClock().nowEpochSeconds())),
+      ),
       adapters: const [],
     );
   }

@@ -145,52 +145,51 @@ void main() {
     expect(c.read(chatMessagesProvider).last.isStreaming, isTrue);
   });
 
-  test(
-    'a regeneration that gives up before its answer takes stored copies again',
-    () async {
-      final c = container();
-      final answer = ChatMessage(
-        id: 'a1',
-        role: 'assistant',
-        content: 'Hello',
-        timestamp: now,
-      );
-      await storeChat('server-chat', answer: 'Hello');
-      c
-          .read(activeConversationProvider.notifier)
-          .set(
-            withChatStorageProvenance(
-              Conversation(
-                id: 'server-chat',
-                title: 'New Chat',
-                createdAt: now,
-                updatedAt: now,
-                messages: [question('q1'), answer],
-              ),
-              ChatStorageKind.openWebUi,
+  test('a regeneration that gives up shows its answer again, and takes stored '
+      'copies again', () async {
+    final c = container();
+    final answer = ChatMessage(
+      id: 'a1',
+      role: 'assistant',
+      content: 'Hello',
+      timestamp: now,
+    );
+    await storeChat('server-chat', answer: 'Hello');
+    // The page is open, and takes the stored copy before the regeneration.
+    c.listen(chatMessagesProvider, (_, _) {});
+    c
+        .read(activeConversationProvider.notifier)
+        .set(
+          withChatStorageProvenance(
+            Conversation(
+              id: 'server-chat',
+              title: 'New Chat',
+              createdAt: now,
+              updatedAt: now,
+              messages: [question('q1'), answer],
             ),
-          );
-      await settle();
+            ChatStorageKind.openWebUi,
+          ),
+        );
+    await settle();
+    final stored = c.read(chatMessagesProvider).last;
+    expect(stored.metadata?['parentId'], 'q1');
 
-      // No server to send to: the regeneration archives the answer, then
-      // gives up before it has one to replace it.
-      try {
-        await c.read(regenerateLastMessageProvider)();
-      } catch (_) {}
-      expect(
-        c.read(chatMessagesProvider).last.metadata?['archivedVariant'],
-        isTrue,
-      );
+    // No server to send to: the regeneration archives the answer, then
+    // gives up before it has one to replace it.
+    try {
+      await c.read(regenerateLastMessageProvider)();
+    } catch (_) {}
+    expect(c.read(chatMessagesProvider).last, stored);
 
-      // Another device answered again meanwhile.
-      await storeChat('server-chat', answer: 'Hello again', updatedAt: 2);
-      await settle();
+    // Another device answered again meanwhile.
+    await storeChat('server-chat', answer: 'Hello again', updatedAt: 2);
+    await settle();
 
-      final last = c.read(chatMessagesProvider).last;
-      expect(last.content, 'Hello again');
-      expect(last.metadata?['archivedVariant'], isNot(true));
-    },
-  );
+    final last = c.read(chatMessagesProvider).last;
+    expect(last.content, 'Hello again');
+    expect(last.metadata?['archivedVariant'], isNot(true));
+  });
 
   test('only an empty, streaming placeholder the rows lack is held', () async {
     final c = container();

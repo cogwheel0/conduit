@@ -5,6 +5,7 @@ import 'package:meta/meta.dart';
 
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_session.dart';
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 
 /// One LibreChat user on one server, saved on this device.
 ///
@@ -198,14 +199,11 @@ final class LibreChatRegistry {
       accounts.where((account) => account.id == id).firstOrNull;
 
   /// The server at [baseUrl] with the settings its saved accounts reach it
-  /// by, or a new one with none. A sign-in saves the server it went to over
-  /// the account's, so it starts from this one.
-  LibreChatServer serverAt(String baseUrl) =>
-      accounts
-          .where((account) => account.server.baseUrl == baseUrl)
-          .firstOrNull
-          ?.server ??
-      LibreChatServer(baseUrl: baseUrl);
+  /// by; null when no account is on it.
+  LibreChatServer? savedServerAt(String baseUrl) => accounts
+      .where((account) => account.server.baseUrl == baseUrl)
+      .firstOrNull
+      ?.server;
 
   /// [account] added, or replacing the saved one with its id.
   LibreChatRegistry upsert(LibreChatAccount account, {bool activate = false}) {
@@ -221,6 +219,29 @@ final class LibreChatRegistry {
       activeId: activate ? account.id : activeId,
     );
   }
+
+  /// The server a sign-in at [asked] goes to: the one saved at that address,
+  /// with every setting its accounts reach it by, else [asked] itself. Read
+  /// for each step, so a step goes by what is saved then; only the server's
+  /// own page changes that.
+  LibreChatServer asSaved(LibreChatServer asked) =>
+      savedServerAt(asked.baseUrl) ?? asked;
+
+  /// With every account on the server at [baseUrl] reaching it by [routing].
+  /// The accounts of one server share it: one left at Always would keep the
+  /// others from leaving Tailscale.
+  LibreChatRegistry withRouting(
+    String baseUrl,
+    ServerTailscaleRouting routing,
+  ) => LibreChatRegistry(
+    accounts: List.unmodifiable([
+      for (final account in accounts)
+        account.server.baseUrl == baseUrl
+            ? account.copyWith(server: account.server.withRouting(routing))
+            : account,
+    ]),
+    activeId: activeId,
+  );
 
   /// Without account [id]. Its being active passes to no account.
   LibreChatRegistry remove(String id) => LibreChatRegistry(

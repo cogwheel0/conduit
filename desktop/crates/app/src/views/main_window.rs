@@ -66,7 +66,7 @@ use crate::views::sidebar::{
 };
 use crate::views::sidebar_model::TopRow;
 use crate::views::status::{offline_banner, reconnect_banner, status_screen};
-use crate::views::toasts::toast_overlay;
+use crate::views::toasts::{toast_dock, toast_overlay};
 
 /// How much of the sidebar shows (0…1) this frame, set by the main window
 /// before its content draws: the chat toolbar keeps the traffic lights'
@@ -213,11 +213,14 @@ impl MaterialHold {
 impl MainWindow {
     /// The window leaves the screen, hidden to the menu bar or closed,
     /// however that was asked for ([`crate::desktop::main_window_leaving`]):
-    /// the chat it shows is left, and the side pane's page stops (a hidden
-    /// window draws nothing, so the drawing never lets it go; it is made
-    /// again when the pane draws).
+    /// the chat or channel it shows is left, and the side pane's page stops (a
+    /// hidden window draws nothing, so the drawing never lets it go; it is
+    /// made again when the pane draws).
     pub fn leaving_screen(&mut self, cx: &mut Context<Self>) {
         self.chat_pane.update(cx, |p, cx| p.window_closing(cx));
+        if let Some(channel) = self.area_pane.read(cx).channel.clone() {
+            channel.update(cx, |c, cx| c.leave_front(cx));
+        }
         self.release_side_pane(cx);
     }
 
@@ -750,7 +753,27 @@ impl MainWindow {
             }
         } else {
             self.release_side_pane(cx);
-            self.area_pane.clone().into_any_element()
+            // Under the page, in the layout: over nothing of it, its own
+            // message box included. Over a console's bottom edge instead:
+            // fewer rows would redraw a full-screen program. A card over the
+            // page takes them ([`Self::render`]).
+            let console = self.area_pane.read(cx).shows_console(cx);
+            let toasts = (!self.approvals.read(cx).has_request(cx))
+                .then(|| toast_dock(&self.stores.toasts, window, cx))
+                .flatten();
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .relative()
+                .child(div().flex_1().min_h_0().child(self.area_pane.clone()))
+                .children(toasts.map(|d| {
+                    d.flex_none()
+                        .px(px(16.))
+                        .pt(px(4.))
+                        .when(console, |d| d.absolute().bottom_0().left_0())
+                }))
+                .into_any_element()
         };
         let mut frame = MainWindowFrame::new(content)
             .sidebar_reveal(reveal)
@@ -1051,11 +1074,18 @@ impl Render for MainWindow {
                     .left_0()
                     .right_0()
                     .flex()
-                    .justify_center()
+                    .flex_col()
+                    .items_center()
                     .px(px(20.))
+                    .children(
+                        shows_main
+                            .then(|| toast_dock(&self.stores.toasts, window, cx))
+                            .flatten(),
+                    )
                     .child(self.approvals.clone())
             });
-        // On the main frame the chat pane docks toasts above its composer.
+        // On the main frame the chat pane docks toasts above its composer,
+        // and another area has them under it ([`Self::main_frame`]).
         let toasts = if shows_main {
             None
         } else {
@@ -3920,3 +3950,9 @@ pub(crate) mod chat_menu_tests {
 
 #[cfg(test)]
 mod capabilities_tests;
+
+#[cfg(test)]
+mod area_toasts_tests;
+
+#[cfg(test)]
+mod channel_front_tests;
