@@ -18,6 +18,9 @@
 //!   anything is saved.
 //! * **Cancel** by closing the window; after 5 minutes the window closes
 //!   and the flow times out. The store is discarded with the window.
+//! * **Refused** when a Tailscale change leaves the window without a rule it
+//!   can be held to (`tailscale_proxy::follow`): it closes, and the flow
+//!   fails.
 //! * Only http(s) navigations are allowed in the window.
 //!
 //! Open WebUI 0.14.2 and later keep that session to the browser: there the
@@ -579,6 +582,7 @@ mod macos {
         let left = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (left_seen, nav_origin) = (left.clone(), origin.clone());
         let (closed_tx, closed) = oneshot::channel::<()>();
+        let (refuse, refused) = oneshot::channel::<String>();
         let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
         let mut options = conduit_components::window::window_options(&title, bounds, false, true);
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
@@ -614,7 +618,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, cx);
+                tailscale_proxy::follow(start.clone(), routing.clone(), shown, commits, refuse, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -630,15 +634,22 @@ mod macos {
         let view = view.downgrade();
         cx.spawn(async move |cx: &mut AsyncApp| {
             let mut closed = closed.fuse();
-            let mut timeout = cx.background_executor().timer(SSO_TIMEOUT).fuse();
+            let ended = tailscale_proxy::cut_short(
+                cx.background_executor().timer(SSO_TIMEOUT),
+                refused,
+                SsoOutcome::TimedOut,
+                SsoOutcome::Failed,
+            )
+            .fuse();
+            futures::pin_mut!(ended);
             let mut left_origin = false;
             let mut script = cx.update(|cx| cx.try_global::<SsoScript>().and_then(|s| s.0.clone()));
             loop {
                 let url = futures::select_biased! {
                     _ = closed => return SsoOutcome::Cancelled,
-                    _ = timeout => {
+                    outcome = ended => {
                         close(handle, cx);
-                        return SsoOutcome::TimedOut;
+                        return outcome;
                     }
                     url = loads.next() => match url {
                         Some(url) => url,
@@ -780,6 +791,7 @@ mod macos {
 
         let (signals_tx, mut signals) = mpsc::unbounded::<LibreChatSignal>();
         let (closed_tx, closed) = oneshot::channel::<()>();
+        let (refuse, refused) = oneshot::channel::<String>();
         let returned = Arc::new(AtomicBool::new(false));
         let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
         let mut options = conduit_components::window::window_options(&title, bounds, false, true);
@@ -841,7 +853,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &start,
                 );
-                tailscale_proxy::follow(start.clone(), None, shown, commits, cx);
+                tailscale_proxy::follow(start.clone(), None, shown, commits, refuse, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -863,14 +875,21 @@ mod macos {
             .unwrap_or_else(|| super::origin_of(&plan.start_url).unwrap_or_default());
         cx.spawn(async move |cx: &mut AsyncApp| {
             let mut closed = closed.fuse();
-            let mut timeout = cx.background_executor().timer(SSO_TIMEOUT).fuse();
+            let ended = tailscale_proxy::cut_short(
+                cx.background_executor().timer(SSO_TIMEOUT),
+                refused,
+                SsoOutcome::TimedOut,
+                SsoOutcome::Failed,
+            )
+            .fuse();
+            futures::pin_mut!(ended);
             let mut script = cx.update(|cx| cx.try_global::<SsoScript>().and_then(|s| s.0.clone()));
             loop {
                 let signal = futures::select_biased! {
                     _ = closed => return SsoOutcome::Cancelled,
-                    _ = timeout => {
+                    outcome = ended => {
                         close(handle, cx);
-                        return SsoOutcome::TimedOut;
+                        return outcome;
                     }
                     signal = signals.next() => match signal {
                         Some(signal) => signal,
@@ -987,6 +1006,7 @@ mod macos {
 
         let (loads_tx, mut loads) = mpsc::unbounded::<String>();
         let (closed_tx, closed) = oneshot::channel::<()>();
+        let (refuse, refused) = oneshot::channel::<String>();
         let bounds = Bounds::centered(None, size(px(520.), px(700.)), cx);
         let mut options = conduit_components::window::window_options(&title, bounds, false, true);
         options.window_bounds = Some(WindowBounds::Windowed(bounds));
@@ -1036,7 +1056,7 @@ mod macos {
                     tailscale_proxy_cfg.as_ref(),
                     &plan.login_url,
                 );
-                tailscale_proxy::follow(plan.login_url.clone(), None, shown, commits, cx);
+                tailscale_proxy::follow(plan.login_url.clone(), None, shown, commits, refuse, cx);
                 webview
             });
             cx.new(|_| SsoWindow {
@@ -1056,14 +1076,21 @@ mod macos {
             .unwrap_or_default();
         cx.spawn(async move |cx: &mut AsyncApp| {
             let mut closed = closed.fuse();
-            let mut timeout = cx.background_executor().timer(SSO_TIMEOUT).fuse();
+            let ended = tailscale_proxy::cut_short(
+                cx.background_executor().timer(SSO_TIMEOUT),
+                refused,
+                DashboardOutcome::TimedOut,
+                DashboardOutcome::Failed,
+            )
+            .fuse();
+            futures::pin_mut!(ended);
             let mut script = cx.update(|cx| cx.try_global::<SsoScript>().and_then(|s| s.0.clone()));
             loop {
                 let url = futures::select_biased! {
                     _ = closed => return DashboardOutcome::Cancelled,
-                    _ = timeout => {
+                    outcome = ended => {
                         close(handle, cx);
-                        return DashboardOutcome::TimedOut;
+                        return outcome;
                     }
                     url = loads.next() => match url {
                         Some(url) => url,
@@ -1116,24 +1143,25 @@ mod macos {
                     })
                     .fuse();
                 futures::pin_mut!(call);
-                // Closed (or out of time) while the daemon checks the
+                // Closed (out of time, or refused) while the daemon checks the
                 // session: the sign-in is cancelled, and the daemon keeps
                 // nothing it has not kept already. What it says then is
                 // the outcome: signed in only if it kept the session first.
-                let ended = futures::select_biased! {
+                let answered = futures::select_biased! {
                     answer = call => Ok(answer),
                     _ = closed => Err(DashboardOutcome::Cancelled),
-                    _ = timeout => Err(DashboardOutcome::TimedOut),
+                    outcome = ended => Err(outcome),
                 };
-                let answer = match ended {
+                let answer = match answered {
                     Ok(answer) => answer,
                     Err(outcome) => {
+                        // First: refused, its page still has the old rule.
+                        close(handle, cx);
                         let cancel =
                             rpc.call::<methods::HermesDashboardCancel>(&HermesDashboardCancel {
                                 attempt: attempt.clone(),
                             });
                         let _ = cancel.await;
-                        close(handle, cx);
                         return match call.await {
                             Ok(result) if result.signed_in => {
                                 DashboardOutcome::SignedIn(result.connections)

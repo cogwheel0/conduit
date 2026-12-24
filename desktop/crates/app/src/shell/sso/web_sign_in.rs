@@ -281,14 +281,15 @@ fn kept(outcome: &WebSignInOutcome) -> bool {
 }
 
 /// An open window's task: waits for the page's `callbacks`, the window
-/// `closed`, or the `timeout`, then hands the callback to `complete`. A
-/// close or a timeout while the code is being exchanged ends the request
-/// before the late answer is awaited, so it signs in only what the daemon
-/// kept already; a timeout closes the window first. Every exit closes it.
+/// `closed`, or it is `cut_short` (out of time, or refused), then hands the
+/// callback to `complete`. A window closed or cut short while the code is
+/// being exchanged ends the request before the late answer is awaited, so it
+/// signs in only what the daemon kept already; one cut short closes first.
+/// Every exit closes it.
 pub async fn follow<F>(
     mut callbacks: impl FusedStream<Item = String> + Unpin,
     closed: impl Future<Output = ()>,
-    timeout: impl Future<Output = ()>,
+    cut_short: impl Future<Output = WebSignInOutcome>,
     complete: impl FnOnce(String) -> F,
     end: &EndRequest,
     mut close_window: impl FnMut(),
@@ -297,13 +298,13 @@ where
     F: Future<Output = Result<AuthSnapshot, RpcError>>,
 {
     let closed = closed.fuse();
-    let timeout = timeout.fuse();
-    futures::pin_mut!(closed, timeout);
+    let cut_short = cut_short.fuse();
+    futures::pin_mut!(closed, cut_short);
     let callback_url = futures::select_biased! {
         _ = closed => return WebSignInOutcome::Cancelled,
-        _ = timeout => {
+        outcome = cut_short => {
             close_window();
-            return WebSignInOutcome::TimedOut;
+            return outcome;
         }
         url = callbacks.next() => match url {
             Some(url) => url,
@@ -317,9 +318,9 @@ where
     let ended = futures::select_biased! {
         answer = call => Ok(answer),
         _ = closed => Err(WebSignInOutcome::Cancelled),
-        _ = timeout => {
+        outcome = cut_short => {
             close_window();
-            Err(WebSignInOutcome::TimedOut)
+            Err(outcome)
         }
     };
     let outcome = match ended {
@@ -531,7 +532,7 @@ mod tests {
                     let window = follow(
                         callbacks,
                         closed.map(|_| ()),
-                        timed_out.map(|_| ()),
+                        timed_out.map(|_| WebSignInOutcome::TimedOut),
                         |_| answered.map(|a| a.unwrap_or_else(|_| Err(RpcError::internal("gone")))),
                         &end,
                         || counted.set(counted.get() + 1),

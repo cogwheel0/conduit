@@ -2,5 +2,6 @@
   "id": "server:tether:3f1c9a52-7d4e-4b8a-9c21-5e6f7a8b9c0d:garage_tools",
   "name": "Studio Mac · Garage tools",
   "device": true,
-  "needsSignIn": false
+  "needsSignIn": false,
+  "signedIn": false
 }

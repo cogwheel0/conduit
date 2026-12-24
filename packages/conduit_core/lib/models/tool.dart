@@ -27,6 +27,9 @@ sealed class Tool with _$Tool {
     /// The tool is an MCP server the user signs in to themselves (OAuth 2.1),
     /// and the server holds no sign-in of theirs. It can't be used until then.
     @Default(false) bool needsSignIn,
+
+    /// The user is signed in to it themselves, so they can sign out of it.
+    @Default(false) bool signedIn,
     int? createdAt,
     int? updatedAt,
   }) = _Tool;
@@ -73,6 +76,7 @@ sealed class Tool with _$Tool {
           json['authenticated'] == false &&
           json['auth_type'] != 'system_oauth' &&
           id.startsWith('server:mcp:'),
+      signedIn: json['authenticated'] == true && id.startsWith('server:mcp:'),
       createdAt: parseInt(json['created_at']),
       updatedAt: parseInt(json['updated_at']),
     );
@@ -89,7 +93,7 @@ sealed class Tool with _$Tool {
     if (accessGrants.isNotEmpty) 'access_grants': accessGrants,
     'write_access': writeAccess,
     if (hasUserValves != null) 'has_user_valves': hasUserValves,
-    if (needsSignIn) 'authenticated': false,
+    if (needsSignIn || signedIn) 'authenticated': signedIn,
     if (createdAt != null) 'created_at': createdAt,
     if (updatedAt != null) 'updated_at': updatedAt,
   };

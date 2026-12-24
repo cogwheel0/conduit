@@ -3,5 +3,6 @@
   "name": "Ferry desk",
   "description": "Timetables and tickets",
   "device": false,
-  "needsSignIn": true
+  "needsSignIn": true,
+  "signedIn": false
 }

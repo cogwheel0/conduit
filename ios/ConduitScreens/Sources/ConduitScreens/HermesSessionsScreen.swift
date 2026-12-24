@@ -414,6 +414,8 @@
           switch self.row {
           case .hiddenRuns?: Task { await model.showScheduledRuns() }
           case .archivedFailed?: model.retryArchived()
+          case .botsFailed?: model.retryBots()
+          case .roomsFailed?: model.retryRooms()
           case .sessionsFailed?: model.retry()
           default: break
           }
@@ -737,8 +739,14 @@
         trailing = SidebarMetrics.headerInset
         withButton(strings.retry)
 
-      case .archivedFailed:
-        note(strings.hermesArchivedLoadError, color: colors.destructive)
+      case .archivedFailed, .botsFailed, .roomsFailed:
+        let words =
+          switch row {
+          case .botsFailed: strings.hermesBotsLoadError
+          case .roomsFailed: strings.hermesRoomsLoadError
+          default: strings.hermesArchivedLoadError
+          }
+        note(words, color: colors.destructive)
         padding = 4
         least = 0
         leading = SidebarMetrics.headerInset

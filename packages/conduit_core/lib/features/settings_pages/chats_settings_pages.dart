@@ -17,6 +17,7 @@ import 'package:conduit_core/services/settings_service.dart';
 import 'chat_model_settings_pages.dart';
 import 'models/settings_page.dart';
 import 'settings_page_parts.dart';
+import 'tool_sign_ins_settings_page.dart' show settingsToolSignInsPageId;
 
 export 'settings_page_parts.dart' show SettingsLoad, settingsLoadOf;
 
@@ -66,6 +67,15 @@ SettingsPage buildChatsPage(
     symbol: SettingsSymbol.ellipsisCircle,
     opens: settingsMessageActionsPageId,
   );
+  final toolSignIns = tools.any((tool) => tool.signedIn)
+      ? SettingsRow(
+          id: settingsToolSignInsPageId,
+          title: strings.toolSignInsTitle,
+          subtitle: strings.toolSignInsDescription,
+          symbol: SettingsSymbol.key,
+          opens: settingsToolSignInsPageId,
+        )
+      : null;
   final behavior = <SettingsSection>[
     SettingsSection(
       rows: [
@@ -181,7 +191,7 @@ SettingsPage buildChatsPage(
         id: settingsChatsPageId,
         title: strings.sidebarChatsTab,
         sections: [
-          SettingsSection(rows: [messageActions]),
+          SettingsSection(rows: [messageActions, ?toolSignIns]),
           ...behavior,
           SettingsSection(
             rows: [
@@ -236,6 +246,7 @@ SettingsPage buildChatsPage(
               opens: settingsQuickPillsPageId,
             ),
           messageActions,
+          ?toolSignIns,
         ],
       ),
       ...behavior,

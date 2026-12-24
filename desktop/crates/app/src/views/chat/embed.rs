@@ -462,7 +462,8 @@ impl EmbedView {
     /// Keeps the open view's Tailscale rule current.
     #[cfg(target_os = "macos")]
     fn follow_rule(&mut self, target: String, cx: &mut Context<Self>) {
-        self._follow = crate::shell::sso::tailscale_proxy::follow_page(target, Self::take_rule, cx);
+        self._follow =
+            crate::shell::sso::tailscale_proxy::follow_page(target, None, Self::take_rule, cx);
     }
 
     /// Tailscale changed while the view is open: it takes the rule as it is
