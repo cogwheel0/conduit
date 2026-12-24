@@ -202,6 +202,10 @@ class NavigationService {
     return router.state.matchedLocation;
   }
 
+  /// The path open now, under any page pushed over it; null without a router.
+  static String? get locationUnderPushed =>
+      _router?.routerDelegate.currentConfiguration.uri.path;
+
   /// The current folder ID when the active route is `/folder/:id`.
   static String? get currentFolderId {
     final current = currentRoute;

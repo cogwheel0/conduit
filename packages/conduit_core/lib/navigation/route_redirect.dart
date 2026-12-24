@@ -122,7 +122,13 @@ String incompleteHermesDestination({
 ///
 /// The router's redirect policy, kept here so it is tested without
 /// go_router or Flutter.
-String? resolveRouteRedirect(String location, ProviderRead read) {
+///
+/// [over] is the location open now, under anything pushed over it.
+String? resolveRouteRedirect(
+  String location,
+  ProviderRead read, {
+  String? over,
+}) {
   final reviewerMode = read(reviewerModeProvider);
   if (reviewerMode) {
     // Stay on whatever route if already in chat; otherwise go to chat.
@@ -135,6 +141,8 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
   if (read(primaryBootRecoveryPendingProvider)) {
     return location == Routes.splash ? null : Routes.splash;
   }
+
+  if (_opensFromSignIn(location, over)) return null;
 
   final activeServerAsync = read(activeServerProvider);
   final authState = read(authNavigationStateProvider);
@@ -397,6 +405,16 @@ String? resolveRouteRedirect(String location, ProviderRead read) {
       return _workspaceRedirect(location, read);
   }
 }
+
+/// Whether [location] opens over a sign-in page: Accounts, and the pages of
+/// Settings it leads to. The saved accounts are on the device, and another one
+/// may still be signed in, to switch to. Under them the sign-in stays, for Back;
+/// without one, somebody signed out is sent there first.
+bool _opensFromSignIn(String location, String? over) =>
+    over != null &&
+    (isAuthLocation(over) || over == Routes.libreChatSignIn) &&
+    (location.startsWith(Routes.accounts) ||
+        location.startsWith('/profile/page/'));
 
 String? _libreChatRedirect(
   String location,
