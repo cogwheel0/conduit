@@ -47,6 +47,7 @@ import 'package:conduit_core/utils/server_version_compat.dart';
 import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/ports/cookie_jar_port.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';

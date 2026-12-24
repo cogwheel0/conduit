@@ -484,6 +484,31 @@ void main() {
     check(next.current.status).equals(AuthStatus.unauthenticated);
   });
 
+  test('a WebView purge that fails, kept as owed by the WebViews\' own store: '
+      'only A goes, and B stays through a refresh and a restart', () async {
+    await device.twoAccounts();
+    device.webView
+      ..remembersPurges = true
+      ..purgeSucceeds = false;
+    final process = await device.start();
+
+    final signingOut = process.auth.logout();
+    await device.server.asked.future;
+    device.server.answer.complete();
+    await signingOut;
+
+    await device.checkSignedOut('a', tokenA);
+    await process.auth.refresh();
+    await device.checkKept('b', tokenB);
+    check(process.current.error).isNull();
+    check(device.server.endedTokens).deepEquals([tokenA]);
+    check(device.markerSet).isFalse();
+    check(device.webView.purgeOwed).isTrue();
+
+    await device.restart();
+    await thenRefreshAndSwitchToB(await device.start());
+  });
+
   test('the process ends inside the sign-out\'s hold, its marker set: the '
       'next start clears every saved sign-in and purges, as a crash in the '
       'clear always did', () async {

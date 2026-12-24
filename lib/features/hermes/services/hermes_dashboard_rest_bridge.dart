@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'package:conduit/platform/tailscale_webview_proxy.dart';
+import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_rest_session.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
@@ -28,7 +29,12 @@ final class HermesDashboardRestBridge implements HermesDashboardBridge {
         root: root,
         accessHeaders: accessHeaders,
         openPage: _HeadlessDashboardPage.new,
-        beforeOpen: () => baseline,
+        beforeOpen: () async {
+          if (!await WebViewCookieHelper.sharedStoreReady()) {
+            throw StateError('An earlier sign-out is still to be cleared.');
+          }
+          await baseline;
+        },
         afterResponse: () async => HermesDashboardCookieStore.register(
           origin,
           generation: generation,

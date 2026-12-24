@@ -36,6 +36,12 @@ abstract interface class CookieJarPort {
   /// Cookies and website data together. True when nothing remains.
   Future<bool> clearAll();
 
+  /// Keeps on this device that a [clearAll] which failed, or has not
+  /// answered, is still owed. True only once a restart keeps it too, and no
+  /// page opens in this store before [completePendingClear] has worked: the
+  /// sign-out is then done, and what is owed is the store's alone.
+  Future<bool> rememberPendingClear();
+
   /// Finishes a purge queued by an earlier, possibly failed, sign-out.
   ///
   /// Distinct from [clearAll]: this is the "did the last logout actually
@@ -68,6 +74,9 @@ class NullCookieJarPort implements CookieJarPort {
 
   @override
   Future<bool> clearAll() async => true;
+
+  @override
+  Future<bool> rememberPendingClear() async => true;
 
   @override
   Future<bool> completePendingClear() async => true;

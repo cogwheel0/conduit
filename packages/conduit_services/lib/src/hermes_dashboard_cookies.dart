@@ -543,6 +543,11 @@ final class DaemonHermesDashboardCookies implements CookieJarPort {
     });
   }
 
+  /// Never kept: a write that failed is owed in this process alone, and the
+  /// store it failed on is all there is to keep it in.
+  @override
+  Future<bool> rememberPendingClear() async => false;
+
   /// Writes a purge whose write failed before. None waits while the store
   /// cannot be read (a clear then answered false, to be asked again).
   @override

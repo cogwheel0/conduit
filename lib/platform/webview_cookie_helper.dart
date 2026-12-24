@@ -194,7 +194,7 @@ class WebViewCookieHelper {
       // requirement.
       if (clearGeneration == _fullClearGeneration) {
         _fullClearRequired = !success;
-        await (success ? _settleSignInStore(full: true) : _oweFullClear());
+        await (success ? _settleSignInStore(full: true) : oweFullClear());
       }
       return success;
     });
@@ -217,10 +217,10 @@ class WebViewCookieHelper {
     }
     return _serializeDataOperation(() async {
       final cookies = await (clearCookiesForTesting ?? _clearCookiesUnlocked)();
-      if (!cookies) await _oweFullClear();
+      if (!cookies) await oweFullClear();
       final data =
           await (clearWebsiteDataForTesting ?? _clearWebsiteDataUnlocked)();
-      if (cookies && !data) await _oweFullClear();
+      if (cookies && !data) await oweFullClear();
       if (cookies && data) await _settleSignInStore(full: false);
       return cookies && data;
     });
@@ -231,9 +231,33 @@ class WebViewCookieHelper {
   /// window's own mark on disk. Not the incomplete-logout fence: that
   /// one also keeps saved sign-ins from coming back, which a web view's
   /// leftovers must not do.
-  static Future<void> _oweFullClear() async {
+  static Future<bool> oweFullClear() async {
     _fullClearRequired = true;
-    await SignInStoreMark.write(SignInStoreDebt.full);
+    return SignInStoreMark.write(SignInStoreDebt.full);
+  }
+
+  /// Whether a page that is no sign-in to an account (an embed in a chat, a
+  /// Hermes dashboard) may load in the shared store: not while a full clear
+  /// is owed, which this makes first. A sign-in window's own mark says
+  /// nothing here: its data is wanted while it is open.
+  static Future<bool> sharedStoreReady() async {
+    if (!isWebViewSupported) return true;
+    await SignInStoreMark.read();
+    final owed =
+        _fullClearRequired ||
+        SignInStoreMark.owed == SignInStoreDebt.full ||
+        PreferencesStore.getBool(PreferenceKeys.incompleteLogoutFence) == true;
+    if (!owed) return true;
+    try {
+      return await ensurePendingLogoutDataCleared();
+    } catch (error) {
+      DebugLogger.warning(
+        'shared-store-purge-failed',
+        scope: 'auth/webview',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
+    }
   }
 
   /// A clean-up worked ([full] when it was a full clear): the store holds
@@ -258,7 +282,7 @@ class WebViewCookieHelper {
       final success = await clearAllData();
       if (clearGeneration == _fullClearGeneration) {
         _fullClearRequired = !success;
-        await (success ? _settleSignInStore(full: true) : _oweFullClear());
+        await (success ? _settleSignInStore(full: true) : oweFullClear());
       }
       return success;
     });

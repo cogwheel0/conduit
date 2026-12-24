@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
@@ -25,6 +26,8 @@ final _dismiss = BasicMessageChannel<Object?>(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late Directory storeMark;
+
   setUp(() {
     NativeSheetBridge.instance
       ..debugIsIOSOverride = true
@@ -32,9 +35,14 @@ void main() {
     // The web view's cookie store, which this test has none of, cannot be
     // read: the sign-in's cookies cannot be recorded.
     debugIsWebViewSupportedOverride = true;
+    storeMark = SignInStoreMark.debugDirectory = Directory.systemTemp
+        .createTempSync('hermes-dashboard-sign-in');
   });
 
-  tearDown(() {
+  tearDown(() async {
+    await resetWebViewCookieHelperForTesting();
+    SignInStoreMark.debugDirectory = null;
+    storeMark.deleteSync(recursive: true);
     NativeSheetBridge.instance
       ..debugIsIOSOverride = null
       ..debugSettingsSheetOpen = false;
@@ -64,6 +72,29 @@ void main() {
     // Presented and signed in, then refused for want of its cookies.
     check(presented).isTrue();
     check(outcome).equals(HermesDashboardSignInOutcome.notSignedIn);
+  });
+
+  test('a sign-in over the sheet does not load while a signed-out account may '
+      'have left something in the web views', () async {
+    // The purge it asks for first fails here, with no web view.
+    await WebViewCookieHelper.oweFullClear();
+    var loaded = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<Object?>(_presentWebSignIn, (_) async {
+          loaded++;
+          return <Object?>[true];
+        });
+
+    final outcome = await const HermesDashboardSignIn().signIn(
+      const HermesConfig(
+        enabled: true,
+        baseUrl: 'https://hermes.example',
+        mode: HermesBackendMode.desktopGateway,
+      ),
+    );
+
+    check(loaded).equals(0);
+    check(outcome).not((it) => it.equals(HermesDashboardSignInOutcome.signedIn));
   });
 
   // #2143: as the Flutter windows (sign_in_window_later_host_test.dart).

@@ -18,6 +18,8 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'webview_cookie_helper.dart';
+
 /// Synchronizes Conduit's inbuilt Tailscale loopback proxy with in-app
 /// WebViews (`WKWebsiteDataStore.proxyConfigurations` on iOS 17+ and
 /// `androidx.webkit.ProxyController` on Android) so OAuth / reverse-proxy
@@ -200,6 +202,8 @@ final class TailscaleWebViewGate {
   /// it loads only where the system takes no such rule at all, as nothing
   /// could ever open it there.
   static Future<bool> embedReady([Uri? page]) async {
+    // None loads with what a signed-out account may have left in the store.
+    if (!await WebViewCookieHelper.sharedStoreReady()) return false;
     final proxy = debugEmbedRule?.sync ?? _platformSync;
     if (proxy == null) return true;
     final router = debugEmbedRule?.router ?? TailscaleRouter.instance;

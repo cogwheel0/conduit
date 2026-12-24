@@ -222,6 +222,24 @@ void main() {
     check(took).every((it) => it.isLessOrEqual(const Duration(seconds: 15)));
   });
 
+  test('a web view\'s clean-up that never answers, kept as owed: the sign-out '
+      'ends in bounded time, and the other account stays', () {
+    finishesWithinBound(() async {
+      await device.twoAccounts();
+      device.webView
+        ..remembersPurges = true
+        ..holdPurges = Completer<void>();
+      final process = await device.start();
+
+      await process.auth.logout();
+
+      await device.checkSignedOut('a', tokenA);
+      await device.checkKept('b', tokenB);
+      check(device.markerSet).isFalse();
+      check(device.webView.purgeOwed).isTrue();
+    });
+  });
+
   test('a sign-in goes on in bounded time while the web view\'s clean-up for '
       'an earlier sign-out never answers, and nothing that comes of it later '
       'counts', () async {

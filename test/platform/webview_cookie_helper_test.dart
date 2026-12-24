@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/platform/flutter_cookie_jar.dart';
+import 'package:conduit/platform/tailscale_webview_proxy.dart';
 import 'package:conduit/platform/webview_cookie_helper.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -286,6 +288,8 @@ void main() {
           expect(await nextWebView(works: false), (1, false));
         case _Event.signOutPurgeFailed:
           await requestFullWebViewClearForTesting(() async => false);
+        case _Event.signOutPurgeLeft:
+          expect(await const FlutterCookieJar().rememberPendingClear(), isTrue);
         case _Event.writesFail:
           // Where the file would go is a file itself.
           SignInStoreMark.debugDirectory = Directory(
@@ -302,6 +306,32 @@ void main() {
           await resetWebViewCookieHelperForTesting();
       }
     }
+
+    test('a sign-out purge left as owed is told as not kept when the disk '
+        'does not take it', () async {
+      await after(_Event.writesFail);
+      expect(await const FlutterCookieJar().rememberPendingClear(), isFalse);
+    });
+
+    test('a page in the shared store that is no sign-in waits only for a full '
+        'clear, after a restart too', () async {
+      debugIsWebViewSupportedOverride = true;
+      addTearDown(() => debugIsWebViewSupportedOverride = null);
+      expect(await TailscaleWebViewGate.embedReady(), isTrue);
+      // A sign-in window is open: its data is wanted.
+      await after(_Event.opened);
+      expect(await TailscaleWebViewGate.embedReady(), isTrue);
+      WebViewCookieHelper.closeSignInWindow();
+
+      // No platform view here: the purge the page asks for fails.
+      await after(_Event.signOutPurgeLeft);
+      expect(await TailscaleWebViewGate.embedReady(), isFalse);
+      await after(_Event.restarted);
+      expect(await TailscaleWebViewGate.embedReady(), isFalse);
+
+      await after(_Event.purged);
+      expect(await TailscaleWebViewGate.embedReady(), isTrue);
+    });
 
     const failedUnwritten = [
       _Event.opened,
@@ -380,6 +410,23 @@ void main() {
           (
             'a sign-out purge that failed',
             [_Event.signOutPurgeFailed],
+            'full',
+            1,
+          ),
+          (
+            'a sign-out purge left as owed',
+            [_Event.signOutPurgeLeft],
+            'full',
+            1,
+          ),
+          (
+            'a sign-out purge left as owed, then a window wiped',
+            [
+              _Event.signOutPurgeLeft,
+              _Event.opened,
+              _Event.closed,
+              _Event.wiped,
+            ],
             'full',
             1,
           ),
@@ -539,6 +586,9 @@ enum _Event {
   purged,
   purgeFailed,
   signOutPurgeFailed,
+
+  /// A sign-out went on without its purge, which the store owes.
+  signOutPurgeLeft,
   writesFail,
   writesWork,
   earlierRecord,

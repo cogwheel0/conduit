@@ -842,6 +842,11 @@ final class FakeWebView implements CookieJarPort {
   var supported = true;
   var pendingPurgesFinished = 0;
 
+  /// Whether the host keeps a purge it owes on the device, and whether it
+  /// does owe one.
+  var remembersPurges = false;
+  var purgeOwed = false;
+
   /// While set, a full purge does not answer until it completes.
   Completer<void>? holdPurges;
 
@@ -867,6 +872,9 @@ final class FakeWebView implements CookieJarPort {
     if (hold != null) await hold.future;
     return purgeSucceeds;
   }
+
+  @override
+  Future<bool> rememberPendingClear() async => purgeOwed = remembersPurges;
 
   @override
   Future<bool> completePendingClear() async {

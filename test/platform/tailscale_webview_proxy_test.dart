@@ -358,6 +358,7 @@ void main() {
       addTearDown(() => TailscaleWebViewGate.debugEmbedRule = null);
       bool? ready;
       unawaited(TailscaleWebViewGate.embedReady().then((it) => ready = it));
+      time.flushMicrotasks();
 
       router.setServerOverrides(const [
         (

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/native_sheet_bridge.dart';
 import '../../../core/utils/current_localizations.dart';
 import '../../../platform/tailscale_webview_proxy.dart';
+import '../../../platform/webview_cookie_helper.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../views/hermes_dashboard_auth_page.dart';
 import 'hermes_dashboard_cookie_store.dart';
@@ -70,7 +71,9 @@ class HermesDashboardSignIn {
       if (await _presentOverSheet(
         bridge,
         config,
-        () async => covered = await gate.ready(),
+        () async =>
+            await WebViewCookieHelper.sharedStoreReady() &&
+            (covered = await gate.ready()),
         (url) async {
           final stopped = await gate.stopsAddress(url);
           if (stopped) covered = false;

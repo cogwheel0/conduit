@@ -5,6 +5,11 @@ part of 'auth_state_manager.dart';
 /// whether the server answers or not.
 const _signOutServerLimit = Duration(seconds: 5);
 
+/// How long a sign-out waits for the web views' purge before it leaves it
+/// owed: less than storage waits for both
+/// ([OptimizedStorageService.signOutWebViewPurgeLimit]).
+const _webViewPurgeLimit = Duration(seconds: 10);
+
 /// How long a request ending another account's session, which nobody waits
 /// on, may run in all. Past the client's own connect and receive timeouts
 /// (30 s each), one still open is having its answer read: Open WebUI ends
@@ -58,6 +63,21 @@ final class _EndingSession {
 }
 
 extension _SignOut on AuthStateManager {
+  /// Purges the web views' store. True too when that failed, or takes long,
+  /// and the store keeps on the device that it is owed: no page opens there
+  /// until it is done, and the saved sign-ins of this device's accounts have
+  /// no part in it. Else the sign-out can't finish, and clears them all.
+  Future<bool> _purgeWebViews(CookieJarPort cookieJar) async {
+    final purge = cookieJar.clearAll()..ignore();
+    if (!cookieJar.isSupported) return true;
+    try {
+      if (await purge.timeout(_webViewPurgeLimit)) return true;
+    } catch (error) {
+      _logAuthenticationFailure('sign-out-web-view-purge-failed', error);
+    }
+    return cookieJar.rememberPendingClear();
+  }
+
   /// Signs [accountId]'s session out: off this device first, then at its
   /// server.
   ///
@@ -98,10 +118,7 @@ extension _SignOut on AuthStateManager {
     // Queued before any newer auth route can construct a WebView: entry
     // points serialize behind it. A host without a WebView has nothing to
     // purge: cleared.
-    final cookieJar = _ref.read(cookieJarProvider);
-    final webViewDataClear = cookieJar.clearAll().then(
-      (cleared) => cleared || !cookieJar.isSupported,
-    );
+    final webViewDataClear = _purgeWebViews(_ref.read(cookieJarProvider));
     // Awaited in the hold, unless the sign-out yields first: its failure is
     // then the newer sign-in's to meet, never unhandled.
     webViewDataClear.ignore();
