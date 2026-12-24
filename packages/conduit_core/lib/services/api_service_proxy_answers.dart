@@ -1,11 +1,8 @@
 part of 'api_service.dart';
 
-/// The endpoint that says who is signed in.
-const _sessionEndpoint = '/api/v1/auths/';
-
 /// Reports [response] when it is a proxy in front of [server] turning the
-/// request away, its session there having expired, and tells the client who
-/// answered.
+/// request away, its session there having expired, and tells the client of
+/// the answer.
 void _noteWhoAnswered(
   _ApiServiceBase api,
   Response<dynamic> response,
@@ -26,25 +23,17 @@ void _noteWhoAnswered(
       connection: api.serverConfig,
     );
   }
-  final onAnswered = api.onAnswered;
-  if (onAnswered == null) return;
-  final status = response.statusCode ?? 0;
-  // A body still to be read can't be told.
-  final byProxy =
-      refused ||
-      ((status == 401 || status == 403) &&
-          response.data is! ResponseBody &&
-          !isOpenWebUiError(response));
-  if (byProxy ||
-      isOpenWebUiError(response) ||
-      (status >= 200 &&
-          status < 300 &&
-          (response.data is Map || response.data is List<dynamic>))) {
-    onAnswered(
-      byProxy: byProxy,
-      onSession: asked.path.endsWith(_sessionEndpoint),
-    );
-  }
+  final status = response.statusCode;
+  // Only asked about, so in doubt it can be a proxy's: a body taken as bytes
+  // or still to be read, or a page in place of JSON.
+  api.onAnswered?.call(
+    byProxy:
+        refused ||
+        ((status == 401 || status == 403) && !isOpenWebUiError(response)) ||
+        (status == 200 &&
+            options.responseType == ResponseType.json &&
+            answeredWithWebPage(response.headers)),
+  );
 }
 
 /// Whether [response] is a proxy in front of the server turning the request

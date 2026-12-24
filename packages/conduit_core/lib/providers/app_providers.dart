@@ -37,9 +37,6 @@ import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
 import 'package:conduit_core/auth/openwebui_account_summaries.dart';
 import 'package:conduit_core/auth/openwebui_server_versions.dart';
 import 'package:conduit_core/auth/openwebui_session_key.dart';
-import 'package:conduit_core/auth/proxy_renewal.dart'
-    show serverConfigHasProxyCookie;
-import 'package:conduit_core/auth/proxy_sign_in_needed.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/error/error_recovery_policy.dart';
 

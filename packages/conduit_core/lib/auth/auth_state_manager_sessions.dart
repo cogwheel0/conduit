@@ -144,7 +144,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     } on DioException catch (error) {
       // The refresh answered by a sign-in proxy: as below. Shown only while
       // this renewal still owns what the user sees.
-      if (!_turnedAwayByProxy(error)) rethrow;
+      if (!turnedAwayByProxy(error)) rethrow;
       if (_canCommitAuth(canCommit)) _noteProxyRefusal();
       throw const BrowserSignInException(
         BrowserSignInFailure.proxySignInRequired,
@@ -700,7 +700,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         request.sessionId = sessionId;
       } catch (error) {
         if (error is OpenWebUiWebSignInException) rethrow;
-        if (_turnedAwayByProxy(error)) {
+        if (turnedAwayByProxy(error)) {
           stillOwned();
           throw signOutUnfinished
               ? const OpenWebUiWebSignInException(
@@ -1401,21 +1401,12 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     }
   }
 
-  /// A proxy in front of the server turned the account in use away. A host
-  /// that says so where the user is ([proxySignInShownInPlaceProvider]) needs
-  /// no more, while the account keeps a cookie of that proxy to renew.
+  /// A proxy seems to have turned the account in use away: asked about, where
+  /// the host says so without the connection issue.
   void _noteProxyRefusal() {
-    final server = _ref.read(activeServerProvider).value;
-    if (server == null ||
-        !serverConfigHasProxyCookie(server) ||
-        !_ref.read(proxySignInShownInPlaceProvider)) {
-      _publishAuthIssue();
-      return;
-    }
     // Through the container: it follows what this notifier publishes.
-    _ref.container
-        .read(proxySignInNeededProvider.notifier)
-        .answered(server.id, byProxy: true);
+    final needed = _ref.container.read(proxySignInNeededProvider.notifier);
+    if (!needed.ask()) _publishAuthIssue();
   }
 
   void _publishAuthIssue() {

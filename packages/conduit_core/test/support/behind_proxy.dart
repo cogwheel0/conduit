@@ -69,6 +69,9 @@ final class BehindProxy implements HttpClientAdapter {
   bool Function(String path)? proxied;
   String? proxiedHost;
 
+  /// The cookie [proxy] lets through.
+  String? admitted;
+
   /// While set, what [proxy] answers waits for it.
   Completer<void>? held;
 
@@ -85,6 +88,7 @@ final class BehindProxy implements HttpClientAdapter {
     openWebUiAndProxyRequests.add('${options.method} $path');
     final answer = proxy;
     if (answer == null ||
+        (admitted != null && options.headers['Cookie'] == admitted) ||
         !(proxied?.call(path) ?? true) ||
         (proxiedHost != null && proxiedHost != options.uri.host)) {
       return openWebUi.fetch(options, requestStream, cancelFuture);

@@ -120,9 +120,8 @@ abstract class _ApiServiceBase {
   // Callback to notify when auth token becomes invalid
   void Function(AuthFailureKind kind)? onAuthTokenInvalid;
   /// Told of each answer to this client, while it is the account in use's,
-  /// whether a proxy in front of the server gave it or Open WebUI itself, and
-  /// whether it was asked who is signed in.
-  void Function({required bool byProxy, required bool onSession})? onAnswered;
+  /// and whether it can be a proxy's in front of the server.
+  void Function({required bool byProxy})? onAnswered;
   // New callback for the unified auth state manager
   Future<void> Function()? onTokenInvalidated;
   _ApiServiceBase({

@@ -191,12 +191,9 @@ Future<bool> recheckActiveAccountSession(ProviderContainer container) async {
         authSnapshot: api.captureAuthSnapshot(),
       );
       return true;
-    } catch (error) {
-      // Nor does what a proxy in front of the server answers: a refusal, or
-      // a page in place of the user, which is no user to read.
-      if (error is! DioException ||
-          error.response?.statusCode != 401 ||
-          !isConfirmedAuthFailure(error)) {
+    } on DioException catch (error) {
+      // Nor does a refusal by a proxy in front of the server.
+      if (error.response?.statusCode != 401 || !isConfirmedAuthFailure(error)) {
         return true;
       }
       // The expired-session flow clears whatever session is current. A

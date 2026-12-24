@@ -284,6 +284,9 @@ final class SignOutDevice {
         api?.dio.httpClientAdapter = openWebUi;
       }, fireImmediately: true);
     }
+    if (proxySignInShownInPlace) {
+      container.listen(proxySignInNeededProvider, (_, _) {});
+    }
     container.read(openWebUiAccountStorageIsolationProvider);
     final process = SignOutProcess(container);
     if (settle) await process.settled();
