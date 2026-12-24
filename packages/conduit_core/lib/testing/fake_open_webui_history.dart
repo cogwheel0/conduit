@@ -83,12 +83,21 @@ void nameAuthors(Map<String, dynamic> chat, String owner) {
     if (chat['messages'] case final List listed) ...listed,
   ]) {
     if (message is! Map || message['role'] != 'user') continue;
-    final author = message['user_id'] ??= owner;
+    final author = message['user_id'] = authorOf(message, owner);
     final user = message['user'];
     if (user is! Map || user['id'] != author || user['name'] is! String) {
-      message['user'] = _author('$author');
+      message['user'] = _author(author);
     }
   }
+}
+
+/// Who wrote [message]: a blank id is none.
+String authorOf(Map<dynamic, dynamic> message, String owner) {
+  final user = message['user'];
+  return [
+    message['user_id'],
+    if (user is Map) user['id'],
+  ].whereType<String>().firstWhere((id) => id.isNotEmpty, orElse: () => owner);
 }
 
 Map<String, dynamic> _author(String id) => {'id': id, 'name': 'Name of $id'};
@@ -239,14 +248,17 @@ void upsertRow(
       ...message,
       'id': id,
       'user_id': stored['user_id'],
-      if (time is int && time <= 10000000000) 'timestamp': time,
+      // One in milliseconds is kept as it was sent only while it is sent.
+      if (time is int &&
+          (time <= 10000000000 || !message.containsKey('timestamp')))
+        'timestamp': _createdAt(stored),
     };
     return;
   }
   final row = {
     ...message,
     'id': id,
-    'user_id': message['user_id'] ?? owner,
+    'user_id': authorOf(message, owner),
     if (!message.containsKey('content')) 'content': '',
     if (!message.containsKey('timestamp')) 'timestamp': now,
   };

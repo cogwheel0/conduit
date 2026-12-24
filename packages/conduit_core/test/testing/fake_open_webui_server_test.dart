@@ -313,9 +313,7 @@ void main() {
       final id = server.createChat({'title': 'Hello'})['id'] as String;
       server.tick(5);
 
-      final updated = server.updateChat(id, {
-        'history': <String, dynamic>{},
-      })!;
+      final updated = server.updateChat(id, {'history': <String, dynamic>{}})!;
       check(updated['created_at']).equals(10);
       check(updated['updated_at']).equals(15);
     });
@@ -550,6 +548,61 @@ void main() {
         (((answer['chat'] as Map)['history'] as Map)['messages'] as Map)['a1']
             as Map,
       ).not((it) => it.containsKey('error'));
+    });
+
+    test('one made in milliseconds keeps its place when an update leaves its '
+        'time out', () {
+      server.updateChat(
+        id,
+        history([
+          message('q1', null),
+          message(
+            'a2',
+            'q1',
+            role: 'assistant',
+            also: {'timestamp': 1798000000000},
+          ),
+        ], 'a2'),
+      );
+      check(stored()['a2'] as Map)['timestamp'].equals(1798000000000);
+
+      server.updateChat(
+        id,
+        history([
+          message('q1', null),
+          {...message('a2', 'q1', role: 'assistant'), 'content': 'Two.'}
+            ..remove('timestamp'),
+        ], 'a2'),
+      );
+      check(stored()['a2'] as Map)
+        ..['content'].equals('Two.')
+        ..['timestamp'].equals(1798000000);
+      check(stored().keys.last).equals('a2');
+    });
+
+    test('a blank author is the chat\'s owner, who can change the message', () {
+      server.seedChat(
+        id: 'blank',
+        blob: history([
+          message('q1', null, also: {'user_id': ''}),
+        ], 'q1'),
+        createdAt: 10,
+        updatedAt: 10,
+      );
+      Map<String, dynamic> question() =>
+          (((server.getChatById('blank')!['chat'] as Map)['history']
+                      as Map)['messages']
+                  as Map)['q1']
+              as Map<String, dynamic>;
+      check(question())['user_id'].equals(FakeOpenWebUiServer.userId);
+
+      server.updateChat(
+        'blank',
+        history([
+          {...message('q1', null), 'content': 'Any herons?'},
+        ], 'q1'),
+      );
+      check(question())['content'].equals('Any herons?');
     });
 
     test('each names its author', () {
