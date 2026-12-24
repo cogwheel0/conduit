@@ -248,6 +248,21 @@ void main() {
     check(port.shown).isEmpty();
   });
 
+  test('the alert of a scheduled run stays, also when an older Hermes lists '
+      'the run all the same', () async {
+    port
+      ..shown['run'] = 'hermes:home|hermes:run'
+      ..builtAt['run'] = 100;
+    gateway
+      ..listsScheduledRuns = true
+      ..sessions = [
+        {'id': 'run', 'source': 'cron', 'last_read_at': 200.0},
+      ];
+    await start();
+    check(gateway.asked).equals(1);
+    check(port.shown).isNotEmpty();
+  });
+
   test(
     'a connection left while its alerts are looked at is not asked',
     () async {
@@ -334,6 +349,9 @@ final class _Gateway implements HermesBackendService {
   Object? failure;
   Completer<void>? answer;
 
+  /// An older gateway, which does not leave scheduled runs out.
+  bool listsScheduledRuns = false;
+
   /// What marking a session waits for.
   Completer<void>? saved;
 
@@ -349,7 +367,10 @@ final class _Gateway implements HermesBackendService {
     // The newest page, as Hermes answers.
     final listed = [
       for (final session in sessions)
-        if (!excludeScheduledRuns || session['source'] != 'cron') session,
+        if (listsScheduledRuns ||
+            !excludeScheduledRuns ||
+            session['source'] != 'cron')
+          session,
     ].take(100).toList();
     await answer?.future;
     if (failure case final failure?) throw failure;

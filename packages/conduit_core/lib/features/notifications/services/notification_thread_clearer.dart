@@ -8,6 +8,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_session.dart'
+    show isHermesScheduledSessionSource;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
@@ -253,7 +255,7 @@ Future<void> markingHermesSessionUnread(
 /// only while such a push is shown. The plain API server says no read time,
 /// and is not asked.
 final hermesRepliesReadElsewhereProvider = Provider<void>((ref) {
-  Future<void> clear() async {
+  Future<void> clear(bool Function() mayAsk) async {
     final service = ref.read(hermesApiServiceProvider);
     final connectionId = service?.config.connectionId;
     if (service == null ||
@@ -267,8 +269,7 @@ final hermesRepliesReadElsewhereProvider = Provider<void>((ref) {
     if (!shown.any((push) => push.thread.startsWith(threadOf('')))) return;
     // Nor a client closed meanwhile: its request could open a web view that
     // nothing closes.
-    if (!_mayAsk(ref) ||
-        !identical(ref.read(hermesApiServiceProvider), service)) {
+    if (!mayAsk() || !identical(ref.read(hermesApiServiceProvider), service)) {
       return;
     }
     final reads = ref.read(_hermesReadStateProvider);
@@ -281,11 +282,13 @@ final hermesRepliesReadElsewhereProvider = Provider<void>((ref) {
                 .read(hermesConfigProvider.notifier)
                 .captureSessionActionAdmission() !=
             null;
+    // An older gateway lists scheduled runs all the same.
     await _clearReadBefore(ref, {
       for (final session in await service.listSessions(
         excludeScheduledRuns: true,
       ))
-        if (session case {'id': final String id, 'last_read_at': final num at})
+        if (session case {'id': final String id, 'last_read_at': final num at}
+            when !isHermesScheduledSessionSource(session['source'] as String?))
           threadOf(id): at.floor(),
     }, stillCounts);
   }
@@ -313,7 +316,7 @@ final _openWebUiInUse =
 /// a thread reply has no time here and stays: Open WebUI reads the whole
 /// channel once it is on screen, its closed threads too.
 final channelMessagesReadElsewhereProvider = Provider<void>((ref) {
-  Future<void> clear() async {
+  Future<void> clear(bool Function() mayAsk) async {
     final inUse = ref.read(_openWebUiInUse);
     if (inUse == null) return;
     String threadOf(String id) =>
@@ -326,7 +329,7 @@ final channelMessagesReadElsewhereProvider = Provider<void>((ref) {
     };
     bool stillInUse() => ref.mounted && ref.read(_openWebUiInUse) == inUse;
     for (final id in channels) {
-      if (!_mayAsk(ref) || !stillInUse()) return;
+      if (!mayAsk() || !stillInUse()) return;
       // One that can't be read, as one left meanwhile, keeps no other waiting.
       _logged(() async {
         final channel = await inUse.api.getChannel(id);
@@ -343,20 +346,30 @@ final channelMessagesReadElsewhereProvider = Provider<void>((ref) {
   _atStartAndReturn(ref, _openWebUiInUse, clear);
 });
 
-/// Not while the app is hidden: it asks as it comes back.
-bool _mayAsk(Ref ref) =>
-    ref.mounted &&
-    !(ref.read(appLifecycleProvider).current?.isBackground ?? false);
-
 /// Runs [clear] now, whenever [source] changes and at each return to the app.
+/// It is told whether it may ask a server: not while the app is hidden, as it
+/// runs again when that comes back, nor once it runs again.
 void _atStartAndReturn<T>(
   Ref ref,
   ProviderListenable<T> source,
-  Future<void> Function() clear,
+  Future<void> Function(bool Function() mayAsk) clear,
 ) {
-  ref.listen(source, (_, _) => _logged(clear()), fireImmediately: true);
+  var looks = 0;
+  void look() {
+    final mine = ++looks;
+    _logged(
+      clear(
+        () =>
+            mine == looks &&
+            ref.mounted &&
+            !(ref.read(appLifecycleProvider).current?.isBackground ?? false),
+      ),
+    );
+  }
+
+  ref.listen(source, (_, _) => look(), fireImmediately: true);
   final lifecycle = ref.read(appLifecycleProvider).changes.listen((phase) {
-    if (phase == AppLifecyclePhase.resumed) _logged(clear());
+    if (phase == AppLifecyclePhase.resumed) look();
   });
   ref.onDispose(lifecycle.cancel);
 }

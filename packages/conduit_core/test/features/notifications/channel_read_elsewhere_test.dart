@@ -117,6 +117,18 @@ void main() {
     check(port.shown.keys).deepEquals(['thread-reply']);
   });
 
+  test('a return to the app takes the place of a look not over yet', () async {
+    port
+      ..shown['message'] = 'owui:acct-a|channel:c1'
+      ..builtAt['message'] = 100
+      ..held = Completer<void>();
+    await start();
+    await comeBack();
+    port.held!.complete();
+    await pumpEventQueue();
+    check(server.asked).deepEquals(['c1']);
+  });
+
   test('nothing is asked for while the app is hidden', () async {
     port
       ..shown['message'] = 'owui:acct-a|channel:c1'
@@ -176,11 +188,17 @@ final class _Port extends NoDeliveredNotifications {
   final shown = <String, String>{};
   final builtAt = <String, int>{};
 
+  /// What the list of those shown waits for.
+  Completer<void>? held;
+
   @override
-  Future<List<DeliveredNotification>> delivered() async => [
-    for (final MapEntry(key: id, value: thread) in shown.entries)
-      (id: id, thread: thread),
-  ];
+  Future<List<DeliveredNotification>> delivered() async {
+    await held?.future;
+    return [
+      for (final MapEntry(key: id, value: thread) in shown.entries)
+        (id: id, thread: thread),
+    ];
+  }
 
   @override
   Future<Map<String, int>> replyTimes() async => {...builtAt};
