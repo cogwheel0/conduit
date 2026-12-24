@@ -29,6 +29,9 @@ class _PickedTools extends SelectedToolIds {
 
 class _Storage extends Fake implements OptimizedStorageService {
   @override
+  Future<Model?> getLocalDefaultModel() async => null;
+
+  @override
   Future<void> saveLocalDefaultModel(Model? model) async {}
 }
 
