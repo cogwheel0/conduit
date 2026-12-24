@@ -8,7 +8,7 @@ import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/features/librechat/services/librechat_session_store.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart'
-    show SentValues;
+    show SentValues, kLeastSecretCharacters;
 
 /// Renews [current]'s access token with the server. Throws
 /// [LibreChatSessionExpiredException] when the session is over, and anything
@@ -49,7 +49,9 @@ final class LibreChatSessionHandle {
     session.accessToken,
     for (final cookie in session.cookies.all)
       // Names a kind of sign-in ("openid"), a word of ordinary sentences.
-      if (cookie.name != LibreChatCookies.tokenProviderName) cookie.value,
+      if (cookie.name != LibreChatCookies.tokenProviderName &&
+          cookie.value.length >= kLeastSecretCharacters)
+        cookie.value,
   ]);
   final LibreChatSessionStore _store;
   final LibreChatSessionRenewer _renew;

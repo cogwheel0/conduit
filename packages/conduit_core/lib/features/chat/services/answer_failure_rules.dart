@@ -355,20 +355,23 @@ String? answerServerWords(
   if (raw == null) return null;
   // Before anything is cut: a cut can end inside a secret.
   if (raw.length > 64 * 1024) return null;
-  final words = withoutKeys(
+  final safe = withoutKeys(
     raw.replaceAll(_invisible, ''),
     sensitiveValues: sensitiveValues,
-  )?.split(_lineBreak).map((line) => line.replaceAll(_blank, ' ').trim())
-      .where((line) => line.isNotEmpty)
-      .fold(
-        '',
-        // A header's value is masked to the end of its line, so its line
-        // stays one: filtered again, the words after it would go with it.
-        (text, line) => text.isEmpty
-            ? line
-            : '$text${_maskedHeader.hasMatch(text) ? '\n' : ' '}$line',
-      );
-  if (words == null) return null;
+  );
+  if (safe == null) return null;
+  var words = '';
+  for (final part in safe.split(_lineBreak)) {
+    final line = part.replaceAll(_blank, ' ').trim();
+    if (line.isEmpty) continue;
+    // A header's value is masked to the end of its line, so its line stays
+    // one: filtered again, the words after it would go with it.
+    words = words.isEmpty
+        ? line
+        : '$words${_maskedHeader.hasMatch(words) ? '\n' : ' '}$line';
+    // More than is shown: a scalar takes two of these at most.
+    if (words.length > 2 * kMaxAnswerServerWords) break;
+  }
   if (words.isEmpty || _html.hasMatch(words) || _holdsJson(words)) return null;
   final scalars = words.runes;
   return scalars.length <= kMaxAnswerServerWords
@@ -395,21 +398,6 @@ String? withoutSecrets(String? text, Iterable<String> secrets) =>
     text == null || !secrets.any(text.contains)
     ? text
     : withoutKeys(text, sensitiveValues: secrets);
-
-/// [json] with each text in it that holds one of [secrets] as [withoutSecrets]
-/// leaves it, empty when that gives up.
-Object? withoutSecretsIn(Object? json, Iterable<String> secrets) =>
-    switch (json) {
-      final String text => withoutSecrets(text, secrets) ?? '',
-      final List<Object?> list => [
-        for (final value in list) withoutSecretsIn(value, secrets),
-      ],
-      final Map<Object?, Object?> map => <String, dynamic>{
-        for (final MapEntry(:key, :value) in map.entries)
-          '$key': withoutSecretsIn(value, secrets),
-      },
-      _ => json,
-    };
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.

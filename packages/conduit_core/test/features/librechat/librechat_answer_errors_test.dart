@@ -155,6 +155,72 @@ void main() {
     }
   });
 
+  test(
+    'a saved refusal keeps its place in the chat, whatever a cookie holds',
+    () {
+      final handle = LibreChatSessionHandle(
+        session: LibreChatSession(
+          accessToken: 'tide-access-1',
+          user: const LibreChatUser(id: 'u1'),
+          cookies: LibreChatCookies.of(const [
+            LibreChatCookie(name: 'mode', value: 'a'),
+            LibreChatCookie(name: 'refreshToken', value: 'a1b2c3'),
+          ]),
+        ),
+        store: InMemoryLibreChatSessionStore(),
+        renew: (session) async => session,
+      );
+      const said = 'No entry for a1b2c3 at a pier.';
+      const filtered = 'No entry for [REDACTED] at a pier.';
+      final payload = LibreChatMessageMapper.messagePayload(
+        LibreChatMessage.fromJson({
+          'messageId': 'a1b2c3-reply',
+          'parentMessageId': 'a1b2c3-question',
+          'conversationId': 'a1b2c3-chat',
+          'isCreatedByUser': false,
+          'model': 'a1b2c3-model',
+          'error': true,
+          'text': said,
+          'content': [
+            {'type': 'think', 'think': said},
+            {
+              'type': 'text',
+              'text': {'value': said, 'annotations': <Object?>[]},
+            },
+            {'type': 'error', 'error': said},
+          ],
+        })!,
+        childrenIds: const ['a1b2c3-next'],
+        source: AnswerSource('LibreChat', secrets: handle.sentValues),
+      );
+      check(payload)
+        ..['id'].equals('a1b2c3-reply')
+        ..['parentId'].equals('a1b2c3-question')
+        ..['role'].equals('assistant')
+        ..['model'].equals('a1b2c3-model')
+        ..['content'].equals(filtered);
+      check(payload['childrenIds'] as List).deepEquals(['a1b2c3-next']);
+      check(jsonEncode(payload)).not((it) => it.contains('for a1b2c3'));
+      check(payload[kLibreChatPayloadKey] as Map).deepEquals({
+        'messageId': 'a1b2c3-reply',
+        'parentMessageId': 'a1b2c3-question',
+        'conversationId': 'a1b2c3-chat',
+        'isCreatedByUser': false,
+        'model': 'a1b2c3-model',
+        'error': true,
+        'text': filtered,
+        'content': [
+          {'type': 'think', 'think': filtered},
+          {
+            'type': 'text',
+            'text': {'value': filtered, 'annotations': <Object?>[]},
+          },
+          {'type': 'error', 'error': filtered},
+        ],
+      });
+    },
+  );
+
   test('no number of cookies pushes out what is sent now', () async {
     LibreChatCookie cookie(int n, String round) =>
         LibreChatCookie(name: 'c$n', value: 'tide-$round-$n');
@@ -192,7 +258,7 @@ void main() {
         accessToken: 'tide-access-1',
         user: const LibreChatUser(id: 'u1'),
         cookies: LibreChatCookies.of(const [
-          LibreChatCookie(name: 'refreshToken', value: 'q7'),
+          LibreChatCookie(name: 'refreshToken', value: 'q7-refresh'),
           LibreChatCookie(name: 'token_provider', value: 'librechat'),
         ]),
       ),
@@ -206,11 +272,11 @@ void main() {
     addTearDown(client.close);
     final source = libreChatSource(LibreChatApiService(client));
     // Renewed while the reply runs: the answer can quote either.
-    await handle.absorbCookies(['refreshToken=w3; Path=/']);
+    await handle.absorbCookies(['refreshToken=w3-refresh; Path=/']);
     check(source.secrets)
       ..contains('tide-access-1')
-      ..contains('q7')
-      ..contains('w3')
+      ..contains('q7-refresh')
+      ..contains('w3-refresh')
       ..not((it) => it.contains('librechat'));
   });
 

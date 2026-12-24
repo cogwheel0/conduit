@@ -307,6 +307,10 @@ final class SentValues {
   List<String> get values => [..._inUse, ..._former];
 }
 
+/// A shorter value without a scheme before it ("mode=app") is no secret, but a
+/// piece of words: looking for it would tear holes into them.
+const int kLeastSecretCharacters = 6;
+
 /// What a server must not be quoted with of the custom [headers] it is sent:
 /// each whole and, as it may quote one cookie of several or a token without
 /// its scheme, in parts.
@@ -321,8 +325,7 @@ Iterable<String> headerSecrets(Iterable<String> headers) => {
         part.substring(part.indexOf('=') + 1),
         part.trim().split(RegExp(r'\s+')).last,
       ])
-        // A short part ("mode=app") is no secret, but a piece of words.
-        if (secret.trim().length >= 6) secret.trim(),
+        if (secret.trim().length >= kLeastSecretCharacters) secret.trim(),
   ],
 };
 
