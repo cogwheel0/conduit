@@ -267,6 +267,7 @@ void main() {
         final gate = Completer<String?>();
         red.pending = gate;
         final first = binding.bind(origin);
+        Future<bool>? prefilled;
         await red.started.future;
         expect(binding.isLoading, isTrue);
         expect(binding.settled, isFalse);
@@ -274,7 +275,7 @@ void main() {
           case 'edit':
             input.replacePlainText(inputValue('edit'));
           case 'prefill':
-            await binding.applyPrefill(origin, inputValue('prefill'));
+            prefilled = binding.applyPrefill(origin, inputValue('prefill'));
           case 'switchChat':
             await binding.bind(context('red', 'b'));
           case 'switchAccount':
@@ -287,6 +288,7 @@ void main() {
         }
         gate.complete(inputValue('pending'));
         await first;
+        await prefilled;
         expect(input.value, row['visible']);
         expect(bound, row['bound']);
         expect(binding.settled, row['event'] != 'dispose');

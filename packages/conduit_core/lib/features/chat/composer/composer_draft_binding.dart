@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'composer_draft_context.dart';
+import 'composer_draft_store.dart' show coverDraft, uncoverDraft;
 
 /// An editor owns the rendering and serialization of mentions. The binding
 /// compares its opaque snapshots and decides which changes may be applied.
@@ -46,6 +47,12 @@ class ComposerDraftBinding {
   bool _loadFailed = false;
   bool _edited = false;
 
+  /// The draft that the text in the input covers ([applyPrefill]). The input
+  /// and its host know the text alone.
+  String? _covered;
+  bool _staysEmpty = false;
+  Future<void>? _binding;
+
   /// Runs while a failure just reported is not said again: longer than its
   /// notice stays, so typing on does not keep one over the input.
   Timer? _failureSaid;
@@ -84,7 +91,15 @@ class ComposerDraftBinding {
     // Text, mention registration, and selection may change in one input event.
     scheduleMicrotask(() {
       _scheduled = false;
-      if (!_disposed) unawaited(_save());
+      if (_disposed) return;
+      final staysEmpty = _staysEmpty;
+      _staysEmpty = false;
+      if (!staysEmpty &&
+          _requested == _context &&
+          _controller.snapshotDraft().isEmpty) {
+        if (_covered case final covered?) _open(covered);
+      }
+      unawaited(_save());
     });
   }
 
@@ -116,6 +131,13 @@ class ComposerDraftBinding {
     }
   }
 
+  /// Shows the draft that is stored as [stored].
+  bool _open(String stored) {
+    final (:shown, :covered) = uncoverDraft(stored);
+    _covered = covered;
+    return _restore(shown);
+  }
+
   Future<void> bind(
     ComposerDraftContext next, {
     bool reload = false,
@@ -124,13 +146,13 @@ class ComposerDraftBinding {
   }) async {
     _requested = next;
     final version = ++_version;
-    await _bind(
+    await (_binding = _bind(
       next,
       version: version,
       reload: reload,
       preserveInput: preserveInput,
       remapped: remapped,
-    );
+    ));
     if (_current(next, version) && _context == next) onBound?.call();
   }
 
@@ -158,7 +180,7 @@ class ComposerDraftBinding {
     if (previous != null) {
       unawaited(_save());
       if (sameKey && !previous.temporary && next.temporary) {
-        unawaited(_write(previous, ''));
+        unawaited(_write(previous, _covered ?? ''));
       }
     }
     _context = next;
@@ -182,10 +204,10 @@ class ComposerDraftBinding {
         if (!_current(next, version)) return;
         _memory.remove(composerDraftKey(previous));
         if (revision == _revision && !edited) {
-          if (!_restore(saved ?? '')) {
+          if (!_open(saved ?? '')) {
             throw const FormatException('Invalid local draft');
           }
-          _memory[composerDraftKey(next)] = _observed;
+          _memory[composerDraftKey(next)] = coverDraft(_observed, _covered);
           _queued = saved ?? '';
         }
       } catch (error) {
@@ -203,6 +225,8 @@ class ComposerDraftBinding {
       }
       return;
     }
+    // What is covered stays with the draft it was in.
+    if (!sameKey) _covered = null;
     // The host supplies an exact send handle when a new comparison receives
     // its stored identity. Keep that input until admission returns.
     if (preserveInput && previous?.owner == next.owner) {
@@ -263,7 +287,7 @@ class ComposerDraftBinding {
       return;
     }
     _edited = false;
-    _restore('');
+    _open('');
     _loading = true;
     final revision = _revision;
     final cached = reload ? null : _memory[composerDraftKey(next)];
@@ -271,11 +295,11 @@ class ComposerDraftBinding {
       final saved = cached ?? await next.store?.read(next.scope, next.chatId);
       if (!_current(next, version)) return;
       if (revision == _revision) {
-        if (!_restore(saved ?? '')) {
+        if (!_open(saved ?? '')) {
           throw const FormatException('Invalid local draft');
         }
         if (next.store != null || cached != null) {
-          _memory[composerDraftKey(next)] = _observed;
+          _memory[composerDraftKey(next)] = coverDraft(_observed, _covered);
         }
         _queued = cached == null ? saved ?? '' : null;
       }
@@ -303,7 +327,7 @@ class ComposerDraftBinding {
         ((_loading || _loadFailed) && !_edited)) {
       return;
     }
-    final snapshot = _controller.snapshotDraft();
+    final snapshot = coverDraft(_controller.snapshotDraft(), _covered);
     if (snapshot == _queued) return;
     _memory[composerDraftKey(context)] = snapshot;
     _queued = snapshot;
@@ -373,10 +397,19 @@ class ComposerDraftBinding {
     });
   }
 
-  /// Replaces [target]'s input with [text] once any pending switch to [target]
-  /// has saved the outgoing chat. Drops the prefill if the composer has moved
-  /// on to another chat. Until it is edited, the text moves with the input
-  /// from one new chat to another that [follows] accepts.
+  /// The host empties the input, perhaps for a send that is refused yet and
+  /// brings its words back: a covered draft shows when its chat is opened next.
+  void emptyForNow() {
+    if (_controller.snapshotDraft().isEmpty) return;
+    _staysEmpty = true;
+    _controller.replacePlainText('');
+  }
+
+  /// Puts [text] into [target]'s input once any pending switch to [target]
+  /// has saved the outgoing chat and read the draft there. That draft is
+  /// covered, and is back once the text is sent or emptied. Drops the prefill
+  /// if the composer has moved on to another chat. Until it is edited, the text
+  /// moves with the input from one new chat to another that [follows] accepts.
   Future<bool> applyPrefill(
     ComposerDraftContext target,
     String text, {
@@ -385,8 +418,10 @@ class ComposerDraftBinding {
   }) async {
     // Let pending provider binds finish saving any outgoing input first.
     await Future<void>.value();
-    while (!_disposed && _requested != null && _requested != _context) {
-      await Future<void>.value();
+    while (!_disposed &&
+        _requested != null &&
+        (_requested != _context || _loading)) {
+      await _binding;
     }
     if (_disposed) return false;
     final current = _context;
@@ -396,12 +431,18 @@ class ComposerDraftBinding {
         (current.temporary == target.temporary &&
             composerDraftKey(current) == composerDraftKey(target));
     if (!matches) return false;
+    final before = _controller.snapshotDraft();
     _restoring = true;
     try {
       _controller.replacePlainText(text);
       _observed = _controller.snapshotDraft();
     } finally {
       _restoring = false;
+    }
+    if (before.isNotEmpty &&
+        before != _prefill?.snapshot &&
+        before != _observed) {
+      _covered = coverDraft(before, _covered);
     }
     _prefill = follows == null ? null : (snapshot: _observed, follows: follows);
     _revision++;
@@ -444,14 +485,14 @@ class ComposerDraftBinding {
         _revision++;
         _edited = true;
         _prefill = null;
-        _memory[key] = nextSnapshot;
         await _save();
         return true;
       }
     }
-    if ((_memory[key] ?? expectedSnapshot) != expectedSnapshot) return false;
-    _memory[key] = nextSnapshot;
-    if (!origin.temporary) await _write(origin, nextSnapshot);
+    final (:shown, :covered) = uncoverDraft(_memory[key] ?? expectedSnapshot);
+    if (shown != expectedSnapshot) return false;
+    final next = _memory[key] = coverDraft(nextSnapshot, covered);
+    if (!origin.temporary) await _write(origin, next);
     return true;
   }
 
@@ -490,7 +531,9 @@ class ComposerDraftBinding {
       await _save();
     }
     final key = composerDraftKey(origin);
-    if (!_disposed && _memory[key] != sentSnapshot) return;
+    final kept = _memory[key];
+    final draft = kept == null ? null : uncoverDraft(kept);
+    if (!_disposed && draft?.shown != sentSnapshot) return;
     if (origin.store != null) {
       await origin.store!.clearIfUnchanged(
         origin.scope,
@@ -498,7 +541,9 @@ class ComposerDraftBinding {
         sentSnapshot,
       );
     }
-    if (_memory[key] == sentSnapshot) _memory[key] = '';
+    if (kept != null && _memory[key] == kept) {
+      _memory[key] = draft?.covered ?? '';
+    }
   }
 
   Future<void> flush() async {

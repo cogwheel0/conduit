@@ -1,7 +1,40 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import '../../../database/app_database.dart';
 import 'composer_recording_store.dart';
+
+/// The draft [shown], as it is stored while it covers another one: a text the
+/// app put in keeps the draft that was there, until it is sent or emptied.
+String coverDraft(String shown, String? covered) {
+  if (covered == null) return shown;
+  if (shown.isEmpty) return covered;
+  final (draft, below) = (_draftMap(shown), _draftMap(covered));
+  if (draft == null || below == null) return shown;
+  return jsonEncode({...draft, 'covered': below});
+}
+
+/// What [coverDraft] joined; nothing covered when that can't be read.
+({String shown, String? covered}) uncoverDraft(String stored) {
+  final draft = _draftMap(stored);
+  if (draft == null || !draft.containsKey('covered')) {
+    return (shown: stored, covered: null);
+  }
+  final covered = draft.remove('covered');
+  return (
+    shown: jsonEncode(draft),
+    covered: covered is Map ? jsonEncode(covered) : null,
+  );
+}
+
+Map<String, dynamic>? _draftMap(String stored) {
+  try {
+    final draft = jsonDecode(stored);
+    return draft is Map<String, dynamic> ? draft : null;
+  } on FormatException {
+    return null;
+  }
+}
 
 /// Serializes input writes so a slow older edit cannot replace a newer one.
 /// The DAO is captured from the owning account's database, never resolved
@@ -59,7 +92,8 @@ class ComposerDraftStore {
   }
 
   /// A send may finish after its editor is unmounted or a new editor opens.
-  /// Only retire the exact snapshot that the committed turn admitted.
+  /// Only retire the exact snapshot that the committed turn admitted; the
+  /// draft it covered is the draft again.
   Future<void> clearIfUnchanged(String scope, String chatId, String content) =>
       _queue(
         () => _database.transaction(() async {
@@ -67,12 +101,14 @@ class ComposerDraftStore {
             scope,
             chatId,
           );
-          if (row?.content == content) {
+          if (row == null) return;
+          final (:shown, :covered) = uncoverDraft(row.content);
+          if (shown == content) {
             await _database.composerDraftsDao.saveDraft(
               scope: scope,
               chatId: chatId,
-              content: '',
-              updatedAt: 0,
+              content: covered ?? '',
+              updatedAt: row.updatedAt,
             );
           }
         }),
