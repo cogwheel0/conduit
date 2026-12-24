@@ -2,49 +2,32 @@ import 'dart:async';
 
 import 'package:meta/meta.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
-
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
-
 import 'package:conduit_core/database/app_database.dart';
-
 import 'package:conduit_core/database/database_provider.dart';
-
 import 'package:conduit_core/database/fts/fts_ddl.dart' show kFtsBuiltKey;
 import 'package:conduit_core/models/conversation.dart';
-
 import 'package:conduit_core/persistence/persistence_providers.dart';
-
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart'
-    show hostNoteDeleteRefusedProvider;
+    show hostChatChangeRefusedProvider, hostNoteDeleteRefusedProvider;
 import 'package:conduit_core/services/connectivity_service.dart';
-
 import 'package:conduit_core/services/conversation_parsing.dart';
-
 import 'package:conduit_core/services/interaction_activity.dart';
-
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
-
 import 'package:conduit_core/sync/outbox_op_wait.dart';
 import 'package:conduit_core/sync/backoff.dart';
-
 import 'package:conduit_core/sync/chat_adapter.dart';
 import 'package:conduit_core/sync/chat_purges.dart';
 import 'package:conduit_core/sync/sync_status.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
-
 import 'package:conduit_core/sync/clock.dart';
-
 import 'package:conduit_core/sync/deletion_reconcile.dart';
-
 import 'package:conduit_core/sync/id_remapper.dart';
-
 import 'package:conduit_core/sync/note_adapter.dart';
 import 'package:conduit_core/sync/note_deletion_reconcile.dart';
-
 import 'package:conduit_core/sync/hive_cache_migrator.dart';
-
 import 'package:conduit_core/sync/note_sync.dart';
 import 'package:conduit_core/sync/outbox_drainer.dart';
 import 'package:conduit_core/sync/outbox_wake.dart';
@@ -52,9 +35,9 @@ import 'package:conduit_core/sync/outbox_task_queue_migrator.dart';
 import 'package:conduit_core/sync/primary_sync.dart';
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
-
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
 
 export 'package:conduit_core/sync/sync_status.dart';
@@ -826,6 +809,9 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
   /// routes each op to its owning adapter's `pushOp`. Returns null when any
   /// dependency is missing.
   List<SyncEntityAdapter>? _buildAdapters() {
+    final db = _boundDb;
+    final locks = _boundChatLocks;
+    if (db == null || locks == null) return null;
     final pull = _buildPullSync();
     final push = _buildPushSync();
     final notePull = _buildNotePullSync();
@@ -834,7 +820,20 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
       return null;
     }
     return [
-      ChatAdapter(pull: pull, push: push),
+      ChatAdapter(
+        pull: pull,
+        push: push,
+        refused: RefusedChatChanges(
+          db: db,
+          locks: locks,
+          pull: pull,
+          onPurged: ref.read(chatPurgesProvider).report,
+          tell: (refusal, title) {
+            if (!ref.mounted || !identical(_boundDb, db)) return;
+            ref.read(hostChatChangeRefusedProvider)(refusal, title);
+          },
+        ),
+      ),
       NoteAdapter(pull: notePull, push: notePush),
     ];
   }

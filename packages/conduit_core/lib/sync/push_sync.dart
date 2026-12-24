@@ -73,6 +73,9 @@ class PushSync {
   final SyncClock _clock;
   final IdRemapper _remapper;
 
+  /// Told of a chat whose move the server refused, once it is put back.
+  Future<void> Function(String chatId)? onMoveRefused;
+
   /// [SyncEngine.folderIdNow].
   final String Function(String id) _folderIdNow;
 
@@ -429,6 +432,7 @@ class PushSync {
             chatId,
             folderId: Value(serverFolderId),
           );
+          if (!folderGone) await onMoveRefused?.call(chatId);
         }
 
         // pin/archive toggle-delta (B1): the server only exposes stateless

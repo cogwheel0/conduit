@@ -2714,6 +2714,11 @@
       "scoped": false
     },
     {
+      "name": "chats.changeRefused",
+      "payload": "ChatChangeRefused",
+      "scoped": false
+    },
+    {
       "name": "chats.openChanged",
       "payload": "OpenChat",
       "scoped": false

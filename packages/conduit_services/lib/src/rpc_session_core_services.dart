@@ -24,6 +24,7 @@ final class CoreServices {
     this.tailscale,
     this.settingsPages,
     this.notes,
+    this.chatRefusals,
     this.channels,
     this.workspace,
     this.terminals,
@@ -86,6 +87,7 @@ final class CoreServices {
   /// that does not offer it.
   final SettingsPagesService? settingsPages;
   final NotesService? notes;
+  final ChatRefusalsPort? chatRefusals;
   final ChannelsService? channels;
   final WorkspaceService? workspace;
   final TerminalsService? terminals;

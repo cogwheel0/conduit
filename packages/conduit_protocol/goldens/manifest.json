@@ -230,6 +230,7 @@
   "channelUser": "ChannelUser",
   "chatAbilities": "ChatAbilities",
   "chatAbilitiesHermes": "ChatAbilities",
+  "chatChangeRefused": "ChatChangeRefused",
   "chatCompactSkipped": "ChatCompacted",
   "chatCompacted": "ChatCompacted",
   "chatCurrent": "ChatCurrent",

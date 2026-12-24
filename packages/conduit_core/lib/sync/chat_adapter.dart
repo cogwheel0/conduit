@@ -3,6 +3,7 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 
 import 'package:conduit_core/sync/pull_sync.dart';
 import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/sync/refused_chat_changes.dart';
 import 'package:conduit_core/sync/sync_api_client.dart';
 
 import 'package:conduit_core/sync/sync_entity_adapter.dart';
@@ -29,12 +30,19 @@ const String kChatPullWatermarkKey = 'pull_watermark';
 /// [pushOp]; the engine drives chat PULL through [PullSync.run] (not the
 /// generic `runPullFor`) so the archived/folders coupling is preserved.
 class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
-  ChatAdapter({required PullSync pull, required PushSync push})
-    : _pull = pull,
-      _push = push;
+  ChatAdapter({
+    required PullSync pull,
+    required PushSync push,
+    RefusedChatChanges? refused,
+  }) : _pull = pull,
+       _push = push,
+       _refused = refused {
+    push.onMoveRefused = refused?.moveRefused;
+  }
 
   final PullSync _pull;
   final PushSync _push;
+  final RefusedChatChanges? _refused;
 
   @override
   String get watermarkKey => kChatPullWatermarkKey;
@@ -69,11 +77,28 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
       _pull.mergeChatResponseForAdapter(raw);
 
   @override
-  Future<bool> rearmRecoverable({required int nowEpochSeconds}) =>
-      _push.retryOwnedMessageDeletes();
+  Future<bool> rearmRecoverable({required int nowEpochSeconds}) async {
+    await _refused?.requeueParked(nowEpochSeconds: nowEpochSeconds);
+    return _push.retryOwnedMessageDeletes();
+  }
 
   @override
   Future<void> pushOp(OutboxOp op) async {
+    final refused = _refused;
+    if (refused == null ||
+        op.chatId == null ||
+        (op.kind != OutboxKind.updateChat.name &&
+            op.kind != OutboxKind.deleteChat.name)) {
+      return _send(op);
+    }
+    try {
+      await _send(op);
+    } on SyncTerminalException catch (error) {
+      await refused.settle(op, error);
+    }
+  }
+
+  Future<void> _send(OutboxOp op) async {
     final kind = OutboxKind.fromName(op.kind);
     switch (kind) {
       case OutboxKind.createChat:

@@ -21,6 +21,7 @@ export 'src/capabilities.dart';
 export 'src/chat_prompts.dart';
 export 'src/channels.dart';
 export 'src/chat_settings.dart';
+export 'src/chat_refusals.dart';
 export 'src/chats.dart';
 export 'src/composer.dart';
 export 'src/computer.dart';
