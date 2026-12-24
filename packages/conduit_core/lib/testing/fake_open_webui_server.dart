@@ -603,7 +603,8 @@ class FakeOpenWebUiServer {
               if ((value as Map)['parentId'] == null) key,
           ]
         : below(parentId);
-    while (next.isNotEmpty) {
+    final visited = <Object?>{};
+    while (next.isNotEmpty && visited.add(next.last)) {
       current = next.last;
       next = below(current);
     }

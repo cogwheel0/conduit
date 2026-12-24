@@ -979,6 +979,34 @@ void main() {
       check(rows.chat.currentMessageId).equals('q2');
     });
 
+    // As Open WebUI's own delete moves them.
+    test('what followed a left-out message follows the one kept before it', () {
+      final rows = rowsOf({
+        'q1': message('q1', children: ['a1']),
+        'a1': message(
+          'a1',
+          parentId: 'q1',
+          role: 'assistant',
+          children: ['q2'],
+        ),
+        'q2': message('q2', parentId: 'a1', children: ['a2']),
+        'a2': message(
+          'a2',
+          parentId: 'q2',
+          role: 'assistant',
+          children: ['q3'],
+        ),
+        'q3': message('q3', parentId: 'a2'),
+      }, currentId: 'q3').withoutMessages({'q2', 'a2'});
+
+      final [q1, a1, q3] = rows.messages;
+      check(q3.parentId).equals('a1');
+      check(q3.payload['parentId']).equals('a1');
+      check(a1.payload['childrenIds']).isA<List>().deepEquals(['q3']);
+      check(q1.payload['childrenIds']).isA<List>().deepEquals(['a1']);
+      check(rows.chat.currentMessageId).equals('q3');
+    });
+
     test('an entry that is not a row leaves too, and its parent stops '
         'naming it', () {
       // `p1` has no role, so it cannot be a row; `x1` is unrelated garbage

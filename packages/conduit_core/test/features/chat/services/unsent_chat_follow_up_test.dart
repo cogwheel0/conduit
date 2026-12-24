@@ -60,6 +60,11 @@ class _NoConnection implements HttpClientAdapter {
   final asked = <String>[];
   FakeOpenWebUiServer? server;
 
+  /// Holds back the account's settings, which a request is made with, while
+  /// set; [settingsAsked] says they were asked for.
+  Completer<void>? holdSettings;
+  final settingsAsked = Completer<void>();
+
   /// The chat each answer was asked for in.
   final answersAskedIn = <Object?>[];
 
@@ -70,6 +75,12 @@ class _NoConnection implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     asked.add(options.path);
+    if (holdSettings case final hold?
+        when options.path == '/api/v1/users/user/settings') {
+      settingsAsked.complete();
+      holdSettings = null;
+      await hold.future;
+    }
     if (server case final server?) return _answer(server, options);
     if (options.path == '/api/chat/completions') {
       answersAskedIn.add((options.data as Map)['chat_id']);
@@ -111,6 +122,8 @@ class _NoConnection implements HttpClientAdapter {
       final messageId,
     ] when options.method == 'DELETE') {
       server.deleteChatMessage(chatId, messageId);
+    } else if (options.method == 'DELETE') {
+      body = server.deleteChat(options.path.split('/').last);
     } else if (options.path.startsWith('/api/v1/chats/')) {
       body = server.getChatById(options.path.split('/').last) ?? body;
     }
@@ -171,8 +184,8 @@ class _Client extends FakeSyncApiClient {
     return chat;
   }
 
-  /// Whether the server cannot be reached to delete messages.
-  bool refuseDeletes = false;
+  /// Why the server does not delete messages, while it does not.
+  Object? deleteError;
 
   /// Told as messages are deleted on the server.
   void Function()? onDelete;
@@ -182,7 +195,7 @@ class _Client extends FakeSyncApiClient {
     String chatId,
     List<String> messageIds,
   ) async {
-    if (refuseDeletes) throw StateError('the server was not reached');
+    if (deleteError case final error?) throw error;
     onDelete?.call();
     await super.deleteChatMessages(chatId, messageIds);
   }
@@ -949,9 +962,9 @@ void main() {
       client.holdCreate!.complete();
       await Future.wait([sending, deleting]);
 
-      final chatId = server.getChatList().single['id'] as String;
-      check(app.web.asked).contains('/api/v1/chats/$chatId');
-      check(await db.messagesDao.getForChat(chatId)).isEmpty();
+      check(client.createChatCalls).equals(1);
+      check(server.getChatList()).isEmpty();
+      check(await db.select(db.chats).get()).isEmpty();
     });
 
     /// 'Any herons?' deleted, of two questions, while the server makes the
@@ -991,7 +1004,7 @@ void main() {
     test('a message deleted while the server makes its chat stays deleted '
         'while the server cannot be reached for it', () async {
       final app = start(online: false, answering: server);
-      client.refuseDeletes = true;
+      client.deleteError = StateError('the server was not reached');
       final chatId = await deletedWhileMade(app);
       check(onServer(chatId)).deepEquals(['Any herons?', 'And egrets?']);
 
@@ -1001,10 +1014,33 @@ void main() {
           .not((it) => it.contains('Any herons?'));
       check(app.web.answersAskedIn).isEmpty();
 
-      client.refuseDeletes = false;
+      client.deleteError = null;
       await app.engine.drainNow();
       check(onServer(chatId)).deepEquals(['And egrets?']);
       check(app.web.answersAskedIn).length.equals(1);
+    });
+
+    // The session ended, say, and nobody can tell whose the chat is.
+    test('what is left is not asked for while the delete is refused, and is '
+        'once it lands', () async {
+      final app = start(online: false, answering: server);
+      client.deleteError = const SyncTerminalException(
+        statusCode: 401,
+        message: 'refused',
+      );
+      final chatId = await deletedWhileMade(app);
+      final [delete, request] = await db.select(db.outboxOps).get();
+      check((delete.kind, delete.status))
+          .equals(('deleteMessages', OutboxStatus.failed));
+      check(request.kind).equals('requestCompletion');
+      check(app.web.answersAskedIn).isEmpty();
+
+      client.deleteError = null;
+      await db.outboxDao.requeueParked(delete.seq, nowEpochSeconds: 0);
+      await app.engine.drainNow();
+      check(onServer(chatId)).deepEquals(['And egrets?']);
+      check(app.web.answersAskedIn).deepEquals([chatId]);
+      check(await waiting()).isEmpty();
     });
 
     test('a message is not deleted on the server either when it cannot be '
@@ -1023,7 +1059,7 @@ void main() {
       check(await asked(chatId)).deepEquals(['Any herons?', 'And egrets?']);
     });
 
-    // The request read the messages before they went.
+    // Just before the request is made, with what was read before.
     for (final own in [true, false]) {
       test('a request taken up as ${own ? 'its' : 'an earlier'} question is '
           'deleted ${own ? 'is not made' : 'is made after the delete'}',
@@ -1053,26 +1089,20 @@ void main() {
         final question = (await db.messagesDao.getForChat(chatId))
             .firstWhere((row) => row.content == 'Any herons?')
             .id;
-        final turn = Completer<void>();
-        final deleting = app.container.read(chatLocksProvider).runExclusive(
-          chatId,
-          () async {
-            await turn.future;
-            await db.chatsDao.deleteUnsentMessages(
-              chatId,
-              [question],
-              shown: {question},
-            );
-          },
-        );
-        final claimed = requests[own ? 0 : 1];
-        await due(claimed, 'NULL');
+        final hold = app.web.holdSettings = Completer<void>();
+        await due(requests[own ? 0 : 1], 'NULL');
         final draining = app.engine.drainNowForDatabase(db);
-        await pumpEventQueue(times: 200);
-        check((await db.outboxDao.opBySeq(claimed))!.status)
-            .equals(OutboxStatus.inFlight);
-        turn.complete();
-        await Future.wait([deleting, draining]);
+        await app.web.settingsAsked.future;
+        await app.container.read(chatLocksProvider).runExclusive(
+          chatId,
+          () => db.chatsDao.deleteUnsentMessages(
+            chatId,
+            [question],
+            shown: {question},
+          ),
+        );
+        hold.complete();
+        await draining;
         await app.engine.drainNow();
 
         check(askedBefore).deepEquals([made]);

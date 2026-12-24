@@ -704,7 +704,8 @@ Future<void> runHeadlessCompletion(
 /// Whether this attempt of the turn writing [assistantMessageId] asks the
 /// server to hold its question ([RequestCompletionPayload.queue]), taking
 /// that ask from its op first: a later attempt may find the answer this one
-/// stores, and must not ask. A take that fails sends nothing. The op notes
+/// stores, and must not ask. A take that fails sends nothing, as when a delete
+/// took the request back. The op notes
 /// first that the request is made, with [sessionId]
 /// ([OutboxCompletionTries.noteCompletionTry]).
 Future<bool> _takeQueueAsk(
@@ -715,11 +716,14 @@ Future<bool> _takeQueueAsk(
 ) async {
   final database = owner.database;
   if (database == null) return false;
-  await database.outboxDao.noteCompletionTry(
+  final stands = await database.outboxDao.noteCompletionTry(
     owner.chatId,
     assistantMessageId,
     listed: sessionId != null,
   );
+  if (!stands) {
+    throw const _QueuedCompletionDeferred('a delete goes before the request');
+  }
   if (!askToQueue) return false;
   return database.outboxDao.takeQueueAsk(owner.chatId, assistantMessageId);
 }

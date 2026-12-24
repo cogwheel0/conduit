@@ -84,11 +84,21 @@ extension OutboxCompletionTries on OutboxDao {
   /// Notes on its op, as the request for answer [assistantMessageId] of chat
   /// [chatId] is about to be made, that it was: from then on the server may
   /// have it, even if the app does not outlive the try.
-  Future<void> noteCompletionTry(
+  ///
+  /// False, and nothing noted, when a delete took the request back since it was
+  /// taken up ([requeueCompletionsWithout]): it is not to be made. A server
+  /// delete goes before it then, and nothing is taken up behind one of those.
+  Future<bool> noteCompletionTry(
     String chatId,
     String assistantMessageId, {
     required bool listed,
   }) => transaction(() async {
+    for (final op in await activeForChat(chatId)) {
+      if (op.kind == OutboxKind.deleteMessages.name) return false;
+      if (requestCompletionAnswerIds(op.payload).contains(assistantMessageId)) {
+        break;
+      }
+    }
     for (final (op, payload) in await _completionOps(chatId)) {
       if (payload['assistantMessageId'] != assistantMessageId) continue;
       final before = _triedOf(op, payload);
@@ -99,6 +109,7 @@ extension OutboxCompletionTries on OutboxDao {
         },
       });
     }
+    return true;
   });
 
   /// Ends each request of chat [chatId] that was made and whose answers have
@@ -171,7 +182,7 @@ extension OutboxCompletionTries on OutboxDao {
   /// Takes the [removed] answers out of the requests of chat [chatId], and
   /// puts what is left behind all that is queued for it now. One that may have
   /// reached the server keeps its place while it is under way; one only taken
-  /// up waits again, which its runner sees ([completionTakenBack]).
+  /// up waits again, and is not made ([noteCompletionTry]).
   Future<void> requeueCompletionsWithout(
     String chatId,
     Set<String> removed,
@@ -222,23 +233,6 @@ extension OutboxCompletionTries on OutboxDao {
         slots: left,
       ).toJson(),
     }..removeWhere((key, _) => key == 'comparison' && left.length == 1);
-  }
-
-  /// Whether a delete took back the request for [answers] of chat [chatId]
-  /// since it was taken up: a server delete goes before it now, and nothing is
-  /// taken up behind one of those.
-  Future<bool> completionTakenBack(
-    String chatId,
-    Iterable<String> answers,
-  ) async {
-    for (final op in await activeForChat(chatId)) {
-      if (op.kind == OutboxKind.deleteMessages.name) return true;
-      if (op.kind == OutboxKind.requestCompletion.name &&
-          requestCompletionAnswerIds(op.payload).any(answers.contains)) {
-        return false;
-      }
-    }
-    return false;
   }
 
   Future<void> _write(

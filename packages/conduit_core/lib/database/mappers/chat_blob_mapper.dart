@@ -309,7 +309,8 @@ class ChatRows {
 
   /// These rows without the messages [ids], entries that are not rows
   /// included, and without any mention of them: a row's `childrenIds` drops
-  /// them, and a `currentId` naming one moves to its nearest ancestor kept,
+  /// them, a row that followed one follows its nearest ancestor kept, and a
+  /// `currentId` naming one moves to that ancestor,
   /// then on down the last of each one's kept children, as Open WebUI's own
   /// delete moves it: an answer kept beside a removed one stays shown.
   /// Ancestors that lead back to a removed message leave no `currentId`.
@@ -333,20 +334,29 @@ class ChatRows {
         },
       for (final message in messages) message.id: message.parentId,
     };
-    var currentId = chat.currentMessageId;
     final visited = <String>{};
-    while (currentId != null && ids.contains(currentId)) {
-      if (!visited.add(currentId)) {
-        currentId = null;
-        break;
+    String? keptFrom(String? id) {
+      visited.clear();
+      while (id != null && ids.contains(id)) {
+        id = visited.add(id) ? parents[id] : null;
       }
-      currentId = parents[currentId];
+      return id;
     }
+
+    final moved = {
+      for (final message in messages)
+        if (!ids.contains(message.id) &&
+            ids.contains(message.parentId) &&
+            parents.containsKey(message.parentId))
+          message.id: keptFrom(message.parentId),
+    };
+    final kept = {
+      for (final message in messages)
+        if (!ids.contains(message.id))
+          message.id: _relinked(message, ids, moved),
+    };
+    var currentId = keptFrom(chat.currentMessageId);
     if (currentId != chat.currentMessageId) {
-      final kept = {
-        for (final message in messages)
-          if (!ids.contains(message.id)) message.id: message,
-      };
       while (currentId != null && visited.add(currentId)) {
         final children = kept[currentId]?.payload['childrenIds'];
         final next = children is List
@@ -370,10 +380,7 @@ class ChatRows {
             ? chat.rawExtra
             : <String, dynamic>{...chat.rawExtra, 'messages': keptLegacy},
       ),
-      messages: [
-        for (final message in messages)
-          if (!ids.contains(message.id)) _withoutChildren(message, ids),
-      ],
+      messages: [...kept.values],
       unmappableMessages: {
         for (final entry in unmappableMessages.entries)
           if (!ids.contains(entry.key)) entry.key: entry.value,
@@ -625,16 +632,27 @@ class ChatRows {
     return children is List && children.any(ids.contains);
   }
 
-  static MessageRowData _withoutChildren(
+  /// [message] without its children [ids], and with those [moved] to it or to
+  /// a parent of its own.
+  static MessageRowData _relinked(
     MessageRowData message,
     Set<String> ids,
+    Map<String, String?> moved,
   ) {
-    if (!_namesChildren(message, ids)) return message;
-    final children = message.payload['childrenIds'] as List;
+    final adopted = [
+      for (final MapEntry(:key, :value) in moved.entries)
+        if (value == message.id) key,
+    ];
+    final moves = moved.containsKey(message.id);
+    if (!moves && adopted.isEmpty && !_namesChildren(message, ids)) {
+      return message;
+    }
+    final parentId = moves ? moved[message.id] : message.parentId;
+    final children = message.payload['childrenIds'];
     return MessageRowData(
       id: message.id,
       chatId: message.chatId,
-      parentId: message.parentId,
+      parentId: parentId,
       role: message.role,
       content: message.content,
       model: message.model,
@@ -642,10 +660,14 @@ class ChatRows {
       orderIndex: message.orderIndex,
       payload: <String, dynamic>{
         ...message.payload,
-        'childrenIds': [
-          for (final child in children)
-            if (!ids.contains(child)) child,
-        ],
+        if (moves) 'parentId': parentId,
+        if (children is List || adopted.isNotEmpty)
+          'childrenIds': [
+            if (children is List)
+              for (final child in children)
+                if (!ids.contains(child)) child,
+            ...adopted,
+          ],
       },
     );
   }

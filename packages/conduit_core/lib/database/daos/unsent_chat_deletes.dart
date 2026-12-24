@@ -48,39 +48,17 @@ extension UnsentChatDeletes on ChatsDao {
       for (final id in messageIds)
         ...?deleteOpenWebUiMessageFromRawMessages(tree, id),
     };
-    final parents = {for (final row in rows.messages) row.id: row.parentId};
-    String? keptParent(String? id) {
-      while (id != null && removed.contains(id)) {
-        id = parents[id];
-      }
-      return id;
-    }
-
     final kept = rows.withoutMessages(removed);
-    final moved = {
-      for (final row in kept.messages)
-        if (removed.contains(row.parentId)) row.id: keptParent(row.parentId),
-    };
     await (delete(
       messages,
     )..where((t) => t.chatId.equals(chatId) & t.id.isIn(removed))).go();
     for (final row in kept.messages) {
-      final parentId = moved.containsKey(row.id) ? moved[row.id] : row.parentId;
-      final payload = {
-        ...row.payload,
-        'parentId': parentId,
-        'childrenIds': [
-          ...?(row.payload['childrenIds'] as List?),
-          for (final MapEntry(:key, :value) in moved.entries)
-            if (value == row.id) key,
-        ],
-      };
       await (update(
         messages,
       )..where((t) => t.chatId.equals(chatId) & t.id.equals(row.id))).write(
         MessagesCompanion(
-          parentId: Value(parentId),
-          payload: Value(jsonEncode(payload)),
+          parentId: Value(row.parentId),
+          payload: Value(jsonEncode(row.payload)),
         ),
       );
     }
@@ -110,6 +88,7 @@ extension UnsentChatDeletes on ChatsDao {
         chatId: chatId,
         payload: {
           kDeleteMessagesIdsKey: {...messageIds, ...removed}.toList(),
+          kDeleteMessagesAskedKey: true,
         },
       );
     }
