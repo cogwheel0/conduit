@@ -779,42 +779,77 @@ void main() {
       check((await db.select(db.notes).get()).single.isPinned).isTrue();
     });
 
-    for (final (what, second, elsewhere, wants) in [
+    for (final (what, first, second, made, elsewhere, copy) in [
       (
-        'title',
-        (
-          title: 'Herons, May',
-          data: {
-            'content': {'md': 'Three'},
-          },
-        ),
+        'renamed as the first try was',
+        (title: 'Herons', data: jsonDecode(data('Two'))),
+        (title: 'Herons, May', data: jsonDecode(data('Three'))),
+        2,
         {'title': 'Herons'},
-        '"title":"Herons"',
+        'Herons, May (conflict copy): Three',
       ),
       (
-        'picture',
-        (title: null, data: withPictures(['weir'])),
+        'given the title of the first try and a new text',
+        (title: 'Herons', data: jsonDecode(data('Two'))),
+        (title: 'Herons, May', data: jsonDecode(data('Three'))),
+        2,
+        {'title': 'Herons', 'data': jsonDecode(data('Four'))},
+        'Herons, May (conflict copy): Three',
+      ),
+      (
+        'given another picture',
+        (title: 'Herons', data: withPictures([])),
+        (title: 'Herons', data: withPictures(['weir'])),
+        2,
         {
           'data': withPictures(['weir', 'pier']),
         },
-        'pier',
+        'Herons (conflict copy): Two by the weir',
+      ),
+      (
+        'renamed, without the picture of the second try',
+        (title: 'Herons', data: withPictures(['weir'])),
+        (title: 'Herons', data: withPictures(['weir', 'pier'])),
+        1,
+        {'title': 'Egrets'},
+        'Herons (conflict copy): Two by the weir',
       ),
     ]) {
-      test(
-        'made by its second try keeps the $what that another device gave it',
-        () async {
-          await replyLost(arrives: false);
-          await store(localId, title: second.title, data: second.data);
-          client.lost = (arrives: true);
-          await tryAgain();
-          server
-            ..tickNoteNs(_minuteNs)
-            ..updateNote(onlyId(), elsewhere);
-          await pull();
-          await settle();
-          check(jsonEncode(server.getNoteById(onlyId()))).contains(wants);
-        },
-      );
+      test('$what elsewhere, by whichever try it was made, stays so there, and '
+          'what is here is kept in a copy', () async {
+        await write(localId, 'Herons', '');
+        await store(localId, title: first.title, data: first.data);
+        client.lost = (arrives: false);
+        await drainer.drain();
+        await store(localId, title: second.title, data: second.data);
+        client.lost = (arrives: made == 2);
+        await tryAgain();
+        if (made == 1) {
+          server.createNote(
+            title: first.title,
+            data: Map<String, dynamic>.from(first.data as Map),
+            meta: {'conduit_id': localId},
+          );
+        }
+        final id = onlyId();
+        server
+          ..tickNoteNs(_minuteNs)
+          ..updateNote(id, elsewhere);
+        final there = server.getNoteById(id)!;
+        final (title, saved) = (there['title'], jsonEncode(there['data']));
+        await pull();
+        await settle();
+
+        final after = server.getNoteById(id)!;
+        check(after['title']).equals(title);
+        check(jsonEncode(after['data'])).equals(saved);
+        check(onServer()).length.equals(2);
+        check(onServer()).contains(copy);
+        final kept = (await db.select(db.notes).get()).singleWhere(
+          (note) => note.id != id,
+        );
+        check(jsonDecode(kept.data)).isA<Map>().deepEquals(second.data as Map);
+      });
     }
   });
 }

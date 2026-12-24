@@ -20,18 +20,22 @@ String? noteCreatedAs(Map<String, dynamic> raw) => switch (raw['meta']) {
 };
 
 /// What the creation of [note] sends as it is now.
-SentNoteTry noteAsSent(NoteRow note) => (
-  title: _titleHash(note.title),
-  text: _textHash(decodeNoteData(note.data)),
-  data: legacyNoteCreateContentHash(title: '', data: decodeNoteData(note.data)),
-);
+SentNoteTry noteAsSent(NoteRow note) =>
+    _asSent(note.title, decodeNoteData(note.data));
 
-String _titleHash(Object? title) =>
-    noteCreateContentHash(title: title is String ? title : '', data: const {});
-String _textHash(Object? data) => noteCreateContentHash(
-  title: '',
-  data: data is Map ? Map<String, dynamic>.from(data) : const {},
-);
+SentNoteTry _asSent(Object? title, Object? data) {
+  final all = data is Map
+      ? Map<String, dynamic>.from(data)
+      : const <String, dynamic>{};
+  return (
+    title: noteCreateContentHash(
+      title: title is String ? title : '',
+      data: const {},
+    ),
+    text: noteCreateContentHash(title: '', data: all),
+    data: legacyNoteCreateContentHash(title: '', data: all),
+  );
+}
 
 /// Whether server note [raw] is the one that [create] made: by its mark or,
 /// without one, by what it says, if an earlier version tried to send it. That
@@ -118,9 +122,11 @@ Future<void> adoptSentNote(
 
   // What the server's note still shows of the try that made it was not changed
   // there, and what differs from that here is still to send.
-  final made = _madeBy(sentNoteOf(create)?.tries ?? const [], raw);
+  final tries = sentNoteOf(create)?.tries.toSet() ?? const <SentNoteTry>{};
+  final there = _asSent(raw['title'], raw['data']);
+  final made = _madeBy(tries, there);
   final now = local == null ? null : noteAsSent(local);
-  final textChanged = made?.text != _textHash(raw['data']);
+  final textChanged = made?.text != there.text;
   var title = false;
   var data = false;
   if (made != null && now != null) {
@@ -141,6 +147,14 @@ Future<void> adoptSentNote(
     await db.notesDao.spawnConflictCopy(
       here.copyWith(title: local!.title, data: local.data),
     );
+  }
+  // Nobody knows which try made it: the note there stays as it is, and what may
+  // never have reached it is kept in a copy.
+  if (made == null &&
+      now != null &&
+      (now.title != there.title && tries.any((t) => t.title != now.title) ||
+          now.data != there.data && tries.any((t) => t.data != now.data))) {
+    await db.notesDao.spawnConflictCopy(local!.copyWith(id: serverId));
   }
   title = title && !(here != null && (here.dirtyTitle || here.deleted));
   data = data && !held;
@@ -177,23 +191,14 @@ Future<void> adoptSentNote(
   }
 });
 
-/// Which of [tries], every one a create for the same note, made server note
-/// [raw]: the last one that it reads as, best with the pictures, which older
-/// servers alone give back as they were sent. The last one when it shows
-/// nothing of any.
-SentNoteTry? _madeBy(List<SentNoteTry> tries, Map<String, dynamic> raw) {
-  final there = raw['data'];
-  final data = legacyNoteCreateContentHash(
-    title: '',
-    data: there is Map ? Map<String, dynamic>.from(there) : const {},
-  );
-  final text = _textHash(there);
-  final title = _titleHash(raw['title']);
-  SentNoteTry? last(bool Function(SentNoteTry) test) =>
-      tries.where(test).lastOrNull;
-  return last((sent) => sent.title == title && sent.data == data) ??
-      last((sent) => sent.title == title && sent.text == text) ??
-      last((sent) => sent.text == text) ??
-      last((sent) => sent.title == title) ??
-      tries.lastOrNull;
+/// Which of [tries], every one a create for the same note, made the server's
+/// note, which now reads as [there]: the only one, or the only one that reads
+/// the same. Pictures tell only where the server gives them back as they were
+/// sent. Null when none is certain.
+SentNoteTry? _madeBy(Set<SentNoteTry> tries, SentNoteTry there) {
+  if (tries.contains(there)) return there;
+  final alike = tries.length == 1
+      ? tries
+      : tries.where((t) => t.title == there.title && t.text == there.text);
+  return alike.length == 1 ? alike.single : null;
 }
