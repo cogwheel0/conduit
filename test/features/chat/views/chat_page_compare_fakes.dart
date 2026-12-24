@@ -140,4 +140,12 @@ class _NoDrainEngine extends SyncEngine {
     if (!asked.isCompleted) asked.complete();
     if (hold) await gate.future;
   }
+
+  // A pull drains too, and would arm a retry that nothing cancels: the real
+  // engine's build, left out here, is what ends it with the container.
+  @override
+  Future<PullResult?> requestPull({required String reason}) async => null;
+
+  @override
+  Future<void> drainOutbox() async {}
 }
