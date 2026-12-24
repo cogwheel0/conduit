@@ -123,7 +123,7 @@ ComposerDraftContext resolveComposerDraftContext(
           principal: userId,
           session: read(openWebUiAuthSessionEpochProvider),
         );
-  final temporary = temporaryEnabled || isTemporaryChat(active?.id);
+  final temporary = temporaryEnabled || isUnstoredChat(active);
   final readOnly =
       active != null &&
       conversationUsesOpenWebUiStorage(active) &&

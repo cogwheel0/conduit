@@ -104,6 +104,52 @@ ChatMessage _directRegenerationCompletedBase(ChatMessage message) {
   );
 }
 
+/// How long [_requireServerHasChat] waits for a chat to be made.
+const Duration _chatCreationWait = Duration(seconds: 10);
+
+/// Has the server make the open chat [owner] names, if it is a stored one the
+/// server does not have yet: under the id it has until then, an answer would be
+/// a temporary chat's, stored nowhere. Throws when the chat could not be made,
+/// or is no longer the open one.
+Future<void> _requireServerHasChat(
+  dynamic ref,
+  ChatMutationOwnerToken owner,
+) async {
+  final chat = owner.conversation;
+  if (chat == null || !isTemporaryChat(chat.id) || isUnstoredChat(chat)) return;
+  final db = _readAppDatabaseOrNull(ref);
+  final create = await db?.outboxDao.liveCreateForChat(chat.id);
+  if (db != null && create != null) {
+    final engine = ref.read(syncEngineProvider.notifier) as SyncEngine;
+    Future<void> make() async {
+      // One tried before may have made the chat, its reply lost. A pull finds
+      // it then, as on a reconnect; sent again first, it would make a second.
+      // What else the pull reads is not waited for once the chat is settled.
+      if (create.attempts > 0) {
+        await db.outboxDao.untilTried(
+          create,
+          orUntil: engine.requestPull(reason: 'chat-needed'),
+        );
+      }
+      // With a drain already running, this one returns at once.
+      final drained = engine
+          .drainNowForDatabase(db)
+          .then((_) => engine.untilCreateTried(chat.id))
+          .catchError((Object _) {});
+      await db.outboxDao.untilTried(create, orUntil: drained);
+    }
+
+    await make().timeout(_chatCreationWait, onTimeout: () {});
+  }
+  // The open chat took its server id as the server made it.
+  final open = ref.read(activeConversationProvider) as Conversation?;
+  if (open == null ||
+      isTemporaryChat(open.id) ||
+      !chatMutationTokenStillActive(ref, owner)) {
+    throw StateError('The server does not have this chat yet.');
+  }
+}
+
 // Pre-seed an assistant skeleton message (with a given id or a new one) and
 // return the id. Persisted chats rely on `/api/chat/completions` to update the
 // server-side history; pushing the local buffer back first can truncate chats

@@ -4018,6 +4018,11 @@ pub struct CallState {
     /// voice's caption in a realtime one.
     #[serde(default)]
     pub reply: String,
+    /// In a realtime call, whether `reply` is the voice's own answer to what
+    /// the user said last: the chat's model was not asked, so nothing it says
+    /// was done was. False while the voice still speaks.
+    #[serde(default)]
+    pub answered_by_voice: bool,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4063,6 +4068,7 @@ impl Default for CallState {
             model_name: None,
             transcript: Default::default(),
             reply: Default::default(),
+            answered_by_voice: Default::default(),
             level: Default::default(),
             muted: Default::default(),
             can_pause: Default::default(),
@@ -16265,6 +16271,11 @@ pub struct ServerAddressCheckRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub endpoint_id: Option<String>,
     pub form: ServerAddressForm,
+    /// The form as the editor was filled when it opened on `endpointId`. What
+    /// `form` holds alike was not changed, and stays as saved now: another
+    /// window may have changed it since. Null takes all of `form`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_with: Option<ServerAddressForm>,
 }
 
 /// What checking an address found.
@@ -16301,6 +16312,10 @@ pub struct ServerAddressCheckResult {
     /// followed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The Tailscale setting it was checked with, which the proxy's sign-in
+    /// window takes too: it can be another window's, not the form's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ServerAddressProblemCode>,
     /// The error's own words, its secrets taken out, when no `problem`
@@ -32983,7 +32998,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xc947d7b3c0e4, // dto CallCommand
     0xd1ca5c701947, // dto CallReport
     0xd22d71c37945, // dto CallStart
-    0x88bdab61099d, // dto CallState
+    0x811b233ad7e3, // dto CallState
     0x6229e530c27d, // dto CancelledResult
     0xbea2af4c5207, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
@@ -33496,8 +33511,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xee8a5854cb31, // dto SelectModel
     0x38b9b23765fb, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
-    0xe2089fd1522a, // dto ServerAddressCheckRequest
-    0xf2328abf6823, // dto ServerAddressCheckResult
+    0x4900cda6eef7, // dto ServerAddressCheckRequest
+    0x09ebcc6e94ef, // dto ServerAddressCheckResult
     0x153ab1897408, // dto ServerAddressDto
     0xda734845a4e1, // dto ServerAddressEditResult
     0x855ac9621bc3, // dto ServerAddressForm

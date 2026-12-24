@@ -9011,6 +9011,10 @@ public struct CallState: Codable, Equatable, Sendable {
   /// now in a Standard call (the answer so far before it speaks), the
   /// voice's caption in a realtime one.
   public var reply: String
+  /// In a realtime call, whether [reply] is the voice's own answer to what
+  /// the user said last: the chat's model was not asked, so nothing it says
+  /// was done was. False while the voice still speaks.
+  public var answeredByVoice: Bool
   /// The meter, 0 to 1: the microphone while listening, the voice while
   /// it speaks (realtime).
   public var level: Double
@@ -9042,6 +9046,7 @@ public struct CallState: Codable, Equatable, Sendable {
     modelName: String? = nil,
     transcript: String = "",
     reply: String = "",
+    answeredByVoice: Bool = false,
     level: Double = 0.0,
     muted: Bool = false,
     canPause: Bool = false,
@@ -9062,6 +9067,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.modelName = modelName
     self.transcript = transcript
     self.reply = reply
+    self.answeredByVoice = answeredByVoice
     self.level = level
     self.muted = muted
     self.canPause = canPause
@@ -9084,6 +9090,7 @@ public struct CallState: Codable, Equatable, Sendable {
     case modelName
     case transcript
     case reply
+    case answeredByVoice
     case level
     case muted
     case canPause
@@ -9107,6 +9114,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.modelName = try container.decodeIfPresent(String.self, forKey: .modelName)
     self.transcript = try container.decodeIfPresent(String.self, forKey: .transcript) ?? ""
     self.reply = try container.decodeIfPresent(String.self, forKey: .reply) ?? ""
+    self.answeredByVoice = try container.decodeIfPresent(Bool.self, forKey: .answeredByVoice) ?? false
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     self.canPause = try container.decodeIfPresent(Bool.self, forKey: .canPause) ?? false
@@ -9130,6 +9138,7 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.modelName, forKey: .modelName)
     try container.encode(self.transcript, forKey: .transcript)
     try container.encode(self.reply, forKey: .reply)
+    try container.encode(self.answeredByVoice, forKey: .answeredByVoice)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
     try container.encode(self.canPause, forKey: .canPause)
@@ -39009,21 +39018,28 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
   /// The address being edited; null adds one.
   public var endpointId: String?
   public var form: ServerAddressForm
+  /// The form as the editor was filled when it opened on [endpointId]. What
+  /// [form] holds alike was not changed, and stays as saved now: another
+  /// window may have changed it since. Null takes all of [form].
+  public var filledWith: ServerAddressForm?
 
   public init(
     serverId: String,
     endpointId: String? = nil,
-    form: ServerAddressForm
+    form: ServerAddressForm,
+    filledWith: ServerAddressForm? = nil
   ) {
     self.serverId = serverId
     self.endpointId = endpointId
     self.form = form
+    self.filledWith = filledWith
   }
 
   private enum CodingKeys: String, CodingKey {
     case serverId
     case endpointId
     case form
+    case filledWith
   }
 
   public init(from decoder: Decoder) throws {
@@ -39031,6 +39047,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     self.serverId = try container.decode(String.self, forKey: .serverId)
     self.endpointId = try container.decodeIfPresent(String.self, forKey: .endpointId)
     self.form = try container.decode(ServerAddressForm.self, forKey: .form)
+    self.filledWith = try container.decodeIfPresent(ServerAddressForm.self, forKey: .filledWith)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39038,6 +39055,7 @@ public struct ServerAddressCheckRequest: Codable, Equatable, Sendable {
     try container.encode(self.serverId, forKey: .serverId)
     try container.encodeIfPresent(self.endpointId, forKey: .endpointId)
     try container.encode(self.form, forKey: .form)
+    try container.encodeIfPresent(self.filledWith, forKey: .filledWith)
   }
 }
 
@@ -39093,6 +39111,9 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
   /// The address as it will be saved (a scheme added, a redirect to https
   /// followed).
   public var url: String?
+  /// The Tailscale setting it was checked with, which the proxy's sign-in
+  /// window takes too: it can be another window's, not the form's.
+  public var tailscaleRouting: String?
   public var problem: ServerAddressProblemCode?
   /// The error's own words, its secrets taken out, when no [problem]
   /// says it better.
@@ -39104,6 +39125,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     outcome: ServerAddressCheckOutcome,
     checkId: String? = nil,
     url: String? = nil,
+    tailscaleRouting: String? = nil,
     problem: ServerAddressProblemCode? = nil,
     errorText: String? = nil,
     headerName: String? = nil
@@ -39111,6 +39133,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = outcome
     self.checkId = checkId
     self.url = url
+    self.tailscaleRouting = tailscaleRouting
     self.problem = problem
     self.errorText = errorText
     self.headerName = headerName
@@ -39120,6 +39143,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     case outcome
     case checkId
     case url
+    case tailscaleRouting
     case problem
     case errorText
     case headerName
@@ -39130,6 +39154,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = try container.decode(ServerAddressCheckOutcome.self, forKey: .outcome)
     self.checkId = try container.decodeIfPresent(String.self, forKey: .checkId)
     self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
     self.problem = try container.decodeIfPresent(ServerAddressProblemCode.self, forKey: .problem)
     self.errorText = try container.decodeIfPresent(String.self, forKey: .errorText)
     self.headerName = try container.decodeIfPresent(String.self, forKey: .headerName)
@@ -39140,6 +39165,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.checkId, forKey: .checkId)
     try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encodeIfPresent(self.problem, forKey: .problem)
     try container.encodeIfPresent(self.errorText, forKey: .errorText)
     try container.encodeIfPresent(self.headerName, forKey: .headerName)
@@ -57832,7 +57858,7 @@ let wireEntries: [UInt64] = [
   0xc947d7b3c0e4, // dto CallCommand
   0xd1ca5c701947, // dto CallReport
   0xd22d71c37945, // dto CallStart
-  0x88bdab61099d, // dto CallState
+  0x811b233ad7e3, // dto CallState
   0x6229e530c27d, // dto CancelledResult
   0xbea2af4c5207, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
@@ -58345,8 +58371,8 @@ let wireEntries: [UInt64] = [
   0xee8a5854cb31, // dto SelectModel
   0x38b9b23765fb, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
-  0xe2089fd1522a, // dto ServerAddressCheckRequest
-  0xf2328abf6823, // dto ServerAddressCheckResult
+  0x4900cda6eef7, // dto ServerAddressCheckRequest
+  0x09ebcc6e94ef, // dto ServerAddressCheckResult
   0x153ab1897408, // dto ServerAddressDto
   0xda734845a4e1, // dto ServerAddressEditResult
   0x855ac9621bc3, // dto ServerAddressForm

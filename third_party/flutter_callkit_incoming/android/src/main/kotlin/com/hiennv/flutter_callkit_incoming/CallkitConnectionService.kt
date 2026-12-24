@@ -96,6 +96,11 @@ class CallkitConnectionService : ConnectionService() {
             return failed("Empty call id")
         }
 
+        if (!isCallActive(applicationContext, callId)) {
+            Log.d(TAG, "onCreateOutgoingConnection: call ended before it was there id=$callId")
+            return Connection.createCanceledConnection()
+        }
+
         Log.d(TAG, "onCreateOutgoingConnection id=$callId callee=${data.nameCaller}")
 
         val connection = CallkitConnection(applicationContext, callId, callBundle).apply {
