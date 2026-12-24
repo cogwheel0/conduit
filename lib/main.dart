@@ -107,7 +107,6 @@ import 'package:conduit_core/features/chat/realtime_call/realtime_call_availabil
 
 import 'package:conduit_core/sync/request_completion_runner_provider.dart';
 
-import 'core/utils/current_localizations.dart';
 import 'features/push/push_host_bindings.dart';
 
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
@@ -558,10 +557,7 @@ void main() {
           systemLanguageTagsProvider.overrideWith(flutterSystemLanguageTags),
           // What a push shows when it carries no title of its own, in the
           // app's language; the core cannot localize.
-          pushLocalizedStringsProvider.overrideWith((ref) {
-            ref.watch(appLocaleProvider);
-            return pushDisplayStrings(currentAppLocalizations());
-          }),
+          pushLocalizedStringsProvider.overrideWith(currentPushDisplayStrings),
           // The Conduit Push function bundled for one-tap installs.
           pushOpenWebUiFunctionSourceProvider.overrideWithValue(
             loadBundledConduitPushFunction,
@@ -830,7 +826,8 @@ class _ConduitAppState extends ConsumerState<ConduitApp> {
       localizationsDelegates: conduitLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       localeListResolutionCallback: (deviceLocales, supported) {
-        if (locale != null) return locale;
+        // Flutter keeps what this answers for the device's languages and falls
+        // back to it when no language is chosen, so the chosen one stays out.
         if (deviceLocales == null || deviceLocales.isEmpty) {
           return supported.first;
         }

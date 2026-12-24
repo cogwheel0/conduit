@@ -861,6 +861,9 @@ abstract class VoiceCapture implements VoiceModeInput {
       _intensityDecayTimer?.cancel();
       _intensityDecayTimer = null;
       _isListening = false;
+      // With no wait in between: a stop during the ones below must still find
+      // a recognizer to stop.
+      _nativeCaptureDetachedForResponseWait = true;
       _localSttActive = false;
       _usingNativeLocalStt = false;
       _completedTranscriptIsSendable =
@@ -870,8 +873,9 @@ abstract class VoiceCapture implements VoiceModeInput {
       final nativeSubscription = _nativeSttSub;
       _nativeSttSub = null;
       await nativeSubscription?.cancel();
-      await _nativeStt.detachListeningEvents();
-      _nativeCaptureDetachedForResponseWait = true;
+      if (_nativeCaptureDetachedForResponseWait) {
+        await _nativeStt.detachListeningEvents();
+      }
       await _closeControllers();
       return false;
     }
@@ -895,7 +899,8 @@ abstract class VoiceCapture implements VoiceModeInput {
       }
       if (_nativeCaptureDetachedForResponseWait) {
         _nativeCaptureDetachedForResponseWait = false;
-        await _nativeStt.stopListening();
+        // Once stopped it closes its events, which must not be a new listen's.
+        await _inFlight(_nativeStt.stopListening());
       }
       if (_usingServerStt ||
           _serverVadRecorderSession?.isHoldingForResponse == true) {
@@ -907,9 +912,14 @@ abstract class VoiceCapture implements VoiceModeInput {
       return;
     }
 
-    final stop = _stopActiveListening(
-      holdServerRecorderForResponseWait: holdServerRecorderForResponseWait,
+    final hold = holdServerRecorderForResponseWait;
+    await _inFlight(
+      _stopActiveListening(holdServerRecorderForResponseWait: hold),
     );
+  }
+
+  /// Waits for [stop], as does every listen that starts meanwhile.
+  Future<void> _inFlight(Future<void> stop) async {
     _stopsInFlight.add(stop);
     try {
       await stop;
