@@ -267,17 +267,19 @@ Future<bool> renewProxySessionInPlace(
   // through cookies this renewal left there. Another route in use, or a newer
   // sign-in's cookies, is not this renewal's to report on.
   Future<bool> stillThroughThis() async {
-    final now = (await storage.getServerConfigsStrict())
-        .where((config) => config.id == activeServer.id)
-        .firstOrNull;
+    final registry = await storage.getOpenWebUiRegistryStrict();
+    final selection = storage.endpointSelection;
+    final now = registry.project(
+      activeServer.id,
+      selectedEndpoints: selection,
+    );
     if (now == null) return false;
     // By its id too: another route can share the address and the cookies, and
     // reach the server where this one does not.
-    final registry = await storage.getOpenWebUiRegistryStrict();
     final inUse = _routeOf(
       registry,
       now.id,
-      renewedProxyRouteId(registry, now, selection: storage.endpointSelection),
+      renewedProxyRouteId(registry, now, selection: selection),
     );
     if (inUse == null ||
         inUse.id != route.id ||

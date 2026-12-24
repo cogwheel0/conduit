@@ -152,6 +152,17 @@ void main() {
     }
     await expectLater(begin(passed, 'made-up'), expired);
     expect(owui.requests, isEmpty);
+    await expectLater(
+      auth.beginWebSignIn(
+        WebSignInStart(
+          account: 'another-account',
+          proxyCookies: passed,
+          proxyOrigin: owui.url,
+          proxyRefusal: refusal,
+        ),
+      ),
+      refused(ConduitErrorCodes.sessionExpired, 'superseded'),
+    );
     // None of it used the refusal up.
     await begin(passed, refusal);
   });
@@ -208,6 +219,51 @@ void main() {
       ),
     );
     expect(after.isAuthenticated, isFalse);
+    expect(await savedCookie(), '_gate_0=new-a; _gate_1=new-b');
+  });
+
+  test('a window that brings nothing leaves the saved cookie it was let '
+      'through with', () async {
+    for (final cookies in [passed, const <String, String>{}]) {
+      final after = await auth.completeExternal(
+        ExternalAuthCompletion(
+          origin: owui.url,
+          account: account,
+          cookies: cookies,
+        ),
+      );
+      expect(after.isAuthenticated, isFalse);
+      expect(await savedCookie(), '_gate_0=new-a; _gate_1=new-b');
+    }
+  });
+
+  test('a window let through only by what can\'t be kept is not let through, '
+      'and changes nothing', () async {
+    owui.proxyAlsoTakes = 'owui-session=browser-session';
+    await expectLater(
+      auth.completeExternal(
+        ExternalAuthCompletion(
+          origin: owui.url,
+          account: account,
+          cookies: const {'owui-session': 'browser-session'},
+        ),
+      ),
+      refused(ConduitErrorCodes.connectionFailed, 'notOpenWebUi'),
+    );
+    expect(await savedCookie(), '_gate=old');
+  });
+
+  test('a token a window brings keeps the proxy\'s cookies beside it, never '
+      'Open WebUI\'s own', () async {
+    final signedIn = await auth.completeExternal(
+      ExternalAuthCompletion(
+        origin: owui.url,
+        account: account,
+        cookies: const {...passed, 'owui-session': 'browser-session'},
+        token: owui.sessionFor('ada@example.com'),
+      ),
+    );
+    expect(signedIn.isAuthenticated, isTrue);
     expect(await savedCookie(), '_gate_0=new-a; _gate_1=new-b');
   });
 

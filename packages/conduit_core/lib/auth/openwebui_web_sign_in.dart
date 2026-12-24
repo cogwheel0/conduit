@@ -394,6 +394,9 @@ final class OpenWebUiWebSignInException implements Exception {
     : request = null,
       refusal = null;
 
+  const OpenWebUiWebSignInException.expired()
+    : this(OpenWebUiWebSignInFailure.expired);
+
   const OpenWebUiWebSignInException._atProxy(
     OpenWebUiWebSignInRequest this.request,
     String this.refusal,
@@ -409,6 +412,9 @@ final class OpenWebUiWebSignInException implements Exception {
   /// one refusal of it, with [server].
   final OpenWebUiWebSignInRequest? request;
   final String? refusal;
+
+  /// Whether that sign-in still waits with this refusal.
+  bool get waits => request?.waitingWith(refusal!) != null;
 
   @override
   String toString() => 'OpenWebUiWebSignInException(${failure.name})';
@@ -476,7 +482,8 @@ final class OpenWebUiWebSignInRequest {
   /// goes on from a proxy keeps its own.
   int turn = 0;
 
-  /// The refusal it waits at the proxy with, until it goes on from it.
+  /// The refusal it waits at the proxy with, until the sign-in that goes on
+  /// from it takes its place, which ends it.
   String? _refusal;
 
   bool get atProxy => _refusal != null;
@@ -491,13 +498,6 @@ final class OpenWebUiWebSignInRequest {
       !ended && _refusal == refusal
       ? OpenWebUiWebSignInException._atProxy(this, refusal)
       : null;
-
-  /// Goes on from [refusal], once; false when it no longer waits with it.
-  bool goOn(String? refusal) {
-    if (refusal == null || waitingWith(refusal) == null) return false;
-    _refusal = null;
-    return true;
-  }
 
   String get codeChallenge => oidcS256Challenge(verifier);
 

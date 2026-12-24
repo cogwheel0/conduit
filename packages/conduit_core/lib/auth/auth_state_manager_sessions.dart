@@ -592,15 +592,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     // Its turn, taken before anything is awaited: a newer begin, a cancel,
     // or another operation ending sign-ins meanwhile is seen once the
     // account is known, and this one is never published over it.
-    // One that goes on from a proxy has its turn, and only while it waits.
-    final waiting = atProxy?.refusal.request;
-    if (atProxy != null && !waiting!.goOn(atProxy.refusal.refusal)) {
-      throw const OpenWebUiWebSignInException(
-        OpenWebUiWebSignInFailure.expired,
-      );
-    }
-    final turn = waiting?.turn ?? (_webSignInTurns[this] ?? 0) + 1;
-    if (waiting == null) _webSignInTurns[this] = turn;
+    // One that goes on from a proxy has its turn.
+    final refusal = atProxy?.refusal;
+    final turn = refusal?.request?.turn ?? (_webSignInTurns[this] ?? 0) + 1;
+    if (refusal == null) _webSignInTurns[this] = turn;
     // Made once the account is known: its callback port is never the
     // server's own on this device, nor that of a request it replaces (an
     // old window's late callback then reaches no newer request).
@@ -610,17 +605,14 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
     bool owned() =>
         identical(_webSignIns[this], made) && !request().ended && stillWanted();
     void stillOwned() {
-      if (!owned()) {
-        throw const OpenWebUiWebSignInException(
-          OpenWebUiWebSignInFailure.expired,
-        );
-      }
+      if (!owned()) throw const OpenWebUiWebSignInException.expired();
     }
 
     try {
       final storage = _ref.read(optimizedStorageServiceProvider);
       bool current() =>
           stillWanted() &&
+          (refusal?.waits ?? true) &&
           turn > (_webSignInsEndedUpTo[this] ?? 0) &&
           (_webSignIns[this]?.turn ?? 0) <= turn &&
           (_completingWebSignIns[this]?.turn ?? 0) <= turn;
@@ -637,14 +629,7 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
             OpenWebUiWebSignInFailure.superseded,
           );
         }
-        // Eligible: it replaces what waits, the one whose code is being
-        // exchanged included, unless a newer begin did, or sign-ins were
-        // ended, meanwhile.
-        if (!current()) {
-          throw const OpenWebUiWebSignInException(
-            OpenWebUiWebSignInFailure.expired,
-          );
-        }
+        if (!current()) throw const OpenWebUiWebSignInException.expired();
         return config;
       }
 
@@ -664,6 +649,11 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         await finishUnfinishedSignOut(wanted: current);
         config = await eligible();
       }
+      // Eligible: it replaces what waits, the one whose code is being
+      // exchanged included, unless a newer begin did, or sign-ins were ended,
+      // meanwhile. That uses up the refusal it goes on from. Nothing is
+      // awaited from this look until it has the place.
+      if (!current()) throw const OpenWebUiWebSignInException.expired();
       final serverPort = Uri.tryParse(config.url)?.port;
       final request = made = OpenWebUiWebSignInRequest.start(
         startedWithToken: startedWithToken,
@@ -736,8 +726,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
         server: through,
       );
     } catch (_) {
-      final mine = made ?? waiting;
-      if (mine != null && !mine.atProxy && identical(_webSignIns[this], mine)) {
+      // Turned away, it waits in its place.
+      if (made != null &&
+          !made.atProxy &&
+          identical(_webSignIns[this], made)) {
         _webSignIns[this] = null;
       }
       rethrow;

@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart' show InterceptorsWrapper;
 
+import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
+    show webSignInProxyCookies, withFreshProxyCookies;
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/openwebui_registry.dart'
     show isCapturedSessionHeader;
@@ -107,6 +109,8 @@ final class ProxySessionRejected extends ProxySessionPrevalidation {
 ///    or a server switch;
 ///  * the server is confirmed to be Open WebUI before any credential is
 ///    treated as meaningful;
+///  * the cookies in the returned [ServerConfig] are the ones that were
+///    checked, and all of them;
 ///  * the token is validated by an actual authenticated call before the
 ///    caller is allowed to commit it.
 Future<ProxySessionPrevalidation> prevalidateProxySession({
@@ -173,6 +177,20 @@ Future<ProxySessionPrevalidation> prevalidateProxySession({
     }
     if (backendConfig == null) {
       return const ProxySessionRejected(ProxySessionFailure.notOpenWebUi);
+    }
+
+    // A server with sessions for apps refuses an app that sends a browser's,
+    // so none of those is kept. What stays is checked in its turn: it alone
+    // has to get through.
+    final checked = cookiesFromHeaders(configWithCookies.customHeaders);
+    if (backendConfig.hasAppSessions &&
+        webSignInProxyCookies(configWithCookies).length != checked.length) {
+      return await prevalidateProxySession(
+        serverConfig: withFreshProxyCookies(serverConfig, checked),
+        capture: ProxyAuthCapture(cookies: const {}, token: capture.token),
+        workerManager: workerManager,
+        createApi: createApi,
+      );
     }
 
     if (!capture.isFullyAuthenticated) {

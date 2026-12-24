@@ -138,6 +138,9 @@ final class FakeOwuiAuthServer {
   /// Lets every request through all the same.
   bool proxyOpen = false;
 
+  /// Another cookie it lets through.
+  String? proxyAlsoTakes;
+
   /// Takes [other]'s sessions as its own, from now on: the same server
   /// reached another way (here, through a sign-in proxy).
   void shareSessionsOf(FakeOwuiAuthServer other) => _sessions = other._sessions;
@@ -323,8 +326,8 @@ final class FakeOwuiAuthServer {
     final proxy = proxyCookie;
     if (proxy != null &&
         !proxyOpen &&
-        !(request.headers.value(HttpHeaders.cookieHeader) ?? '').contains(
-          proxy,
+        ![proxy, ?proxyAlsoTakes].any(
+          (request.headers.value(HttpHeaders.cookieHeader) ?? '').contains,
         )) {
       await request.drain<void>();
       if (path == '/oauth2/start') {

@@ -1037,6 +1037,45 @@ void main() {
           .isTrue();
     });
 
+    test('a try for another account than the one in use leaves it to the '
+        'window it is for', () async {
+      final at = await turnedAway(process);
+      await failsWith(
+        process.auth.beginOpenWebUiWebSignIn(
+          accountId: 'b',
+          atProxy: OpenWebUiProxySignIn(at, fresh),
+        ),
+        OpenWebUiWebSignInFailure.superseded,
+      );
+      await goOn(at);
+      check(await process.auth.completeOpenWebUiWebSignIn(approved()))
+          .isTrue();
+    });
+
+    // Whichever step of the one meets whichever of the other.
+    test('a newer sign-in wins, whenever it and an earlier one that goes on '
+        'meet', () async {
+      for (var steps = -40; steps <= 40; steps++) {
+        proxy.open = false;
+        final at = await turnedAway(process);
+        proxy.open = true;
+        Future<Object?> said(Future<Object?> of) =>
+            of.then((it) => it, onError: (Object error) => error);
+        late Future<Object?> earlier, newer;
+        void goesOn() => earlier = said(goOn(at));
+        void begins() => newer = said(process.auth.beginOpenWebUiWebSignIn());
+        steps < 0 ? begins() : goesOn();
+        for (var i = 0; i < steps.abs(); i++) {
+          await null;
+        }
+        steps < 0 ? goesOn() : begins();
+        await earlier;
+        check(because: '$steps steps', await newer)
+            .not((it) => it.isA<OpenWebUiWebSignInException>());
+        process.auth.cancelOpenWebUiWebSignIn();
+      }
+    });
+
     test('one ended by a newer sign-in stays ended once that one\'s window is '
         'closed', () async {
       final abandoned = await turnedAway(process);

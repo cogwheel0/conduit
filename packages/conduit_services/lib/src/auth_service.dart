@@ -795,19 +795,12 @@ final class AuthService {
           canCommit: stillAdding,
         );
         if (!committed) throw _signInAgain();
-      case ProxySessionNeedsSignIn(:final serverConfig, :final backendConfig):
+      case ProxySessionNeedsSignIn(:final serverConfig):
         // The proxy let us through but Open WebUI still wants credentials.
         // Not an error: the UI shows its sign-in form next, whose requests
         // pass the proxy too -- so the cookie the window captured stays on
-        // the account, as the phone's sign-in page carries it on. A server
-        // with sessions for apps refuses an app that sends a browser's.
-        await _keepProxyCookie(
-          server,
-          backendConfig.hasAppSessions
-              ? withFreshProxyCookies(server, cookies)
-              : serverConfig,
-          unchanged,
-        );
+        // the account, as the phone's sign-in page carries it on.
+        await _keepProxyCookie(server, serverConfig, unchanged);
       case ProxySessionRejected(:final failure)
           when held && failure == ProxySessionFailure.notOpenWebUi:
         throw _webSignInError(OpenWebUiWebSignInFailure.signOutUnfinished);
