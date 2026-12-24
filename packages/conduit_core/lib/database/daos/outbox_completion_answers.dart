@@ -194,11 +194,11 @@ extension OutboxCompletionTries on OutboxDao {
   /// Marks the requests of chat [chatId] still to be made: the person has named
   /// the chat, and none of them asks the server for a title. In the rename's
   /// own transaction, and kept with the request over a restart.
-  Future<void> nameCompletions(String chatId) async {
+  Future<void> nameCompletions(String chatId) => transaction(() async {
     for (final (op, payload) in await _completionOps(chatId)) {
       await _write(op, payload, const {'named': true});
     }
-  }
+  });
 
   /// A new request's [payload] for chat [chatId], marked while a rename waits:
   /// that one marked the requests before it.

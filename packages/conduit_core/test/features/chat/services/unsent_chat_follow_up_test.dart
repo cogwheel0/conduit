@@ -1203,6 +1203,46 @@ void main() {
       check(await waiting()).isEmpty();
     });
 
+    test('a change past a refused answer the server holds unfinished stops no '
+        'reply that runs in the chat', () async {
+      final app = start(online: false);
+      final localId = await written(app, ['Any herons?']);
+      final op = (await db.select(db.outboxOps).get())
+          .singleWhere((op) => op.kind == OutboxKind.requestCompletion.name);
+      await db.outboxDao.markParked(op.seq, error: 'no such model');
+      app.goOnline();
+      await app.engine.drainNow();
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      final answerId = requestCompletionAnswerIds(op.payload).single;
+      final history = Map<String, dynamic>.from(
+        (server.getChatById(chatId)!['chat'] as Map)['history'] as Map,
+      );
+      final messages = Map<String, dynamic>.from(history['messages'] as Map);
+      messages[answerId] = {...messages[answerId] as Map, 'done': false};
+      server
+        ..saveFromTask(chatId, {
+          'history': {...history, 'messages': messages},
+        })
+        // Another device's reply.
+        ..runTask(chatId, 'task-elsewhere');
+      await db.messagesDao.markAssistantCompletionRefused(
+        chatId: chatId,
+        messageId: answerId,
+        error: null,
+      );
+
+      await db.chatsDao.updateEnvelopeWithOutbox(
+        chatId,
+        title: const Value('Wading birds'),
+        enqueue: true,
+      );
+      await app.engine.drainNow();
+      check((server.getChatById(chatId)!['chat'] as Map)['title'])
+          .equals('Wading birds');
+      check(server.chatStops).isEmpty();
+      check(server.getTaskIdsByChat(chatId)).deepEquals(['task-elsewhere']);
+    });
+
     for (final early in [true, false]) {
       test('they reach the copy the server made in a try whose reply was lost, '
           '${early ? 'made before' : 'made after'} it', () async {
