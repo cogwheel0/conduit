@@ -458,7 +458,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
   }) {
     final storedMessages = _withEndsShownHere(copy);
     final serverMessages = _keepRunningComparisonAnswers(
-      _withOthersRunningReply(_withoutAnswersFinishedHere(storedMessages)),
+      _withRunningReplies(_withoutAnswersFinishedHere(storedMessages)),
     );
     if (!_shouldAdoptServerMessages(serverMessages)) {
       _recheckEarlierAnswers();

@@ -3784,6 +3784,7 @@
     }
   },
   "chatBranchWaitForResponse": "이 응답이 끝날 때까지 기다려 주세요.",
+  "chatBranchWaitForSend": "이 채팅에 아직 전송되지 않은 메시지가 있습니다. 전송될 때까지 기다리거나 취소한 후 다시 시도해 주세요.",
   "chatBranchUnavailable": "이 채팅의 분기는 여기서 변경할 수 없습니다.",
   "chatBranchOwnerChanged": "로그인한 계정이 변경되어 아무것도 변경되지 않았습니다.",
   "chatBranchMessageMissing": "해당 버전은 더 이상 사용할 수 없습니다.",

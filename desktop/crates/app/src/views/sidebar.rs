@@ -5930,7 +5930,12 @@ impl SidebarView {
                 Err(e) => {
                     log::warn!("chats.clone: {e}");
                     let l = cx.l10n().clone();
-                    s.toast(NoticeLevel::Error, l.libre_chat_copy_failed(), cx);
+                    let words = match e.args.get("reason").map(String::as_str) {
+                        Some("responseRunning") => l.chat_branch_wait_for_response(),
+                        Some("responseWaiting") => l.chat_branch_wait_for_send(),
+                        _ => l.libre_chat_copy_failed(),
+                    };
+                    s.toast(NoticeLevel::Error, words, cx);
                 }
             });
         })
