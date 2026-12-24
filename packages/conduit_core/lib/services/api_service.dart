@@ -17,6 +17,9 @@ import 'package:conduit_core/admin/openwebui_admin_users.dart';
 import 'package:conduit_core/features/integrations/personal_connection_edits.dart';
 import 'package:conduit_core/features/integrations/personal_connection_settings.dart';
 
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart'
+    show answerServerWords;
+import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:conduit_core/services/chat_completion_transport.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart'
     show tetherRelayFailureOf;
@@ -139,6 +142,7 @@ part 'api_service_models.dart';
 part 'api_service_notes.dart';
 part 'api_service_notification_targets.dart';
 part 'api_service_prompts_skills.dart';
+part 'api_service_refusals.dart';
 part 'api_service_resource_grants.dart';
 part 'api_service_tools_functions.dart';
 part 'api_service_user_settings.dart';
@@ -442,17 +446,18 @@ List<Map<String, dynamic>> _normalizeMapListWorker(
 /// epoch-second ints intact. Returns null when the body is JSON `null`
 /// (the route's `response_model` allows `None`).
 Map<String, dynamic>? decodeChatResponseEnvelopeWorker(Uint8List bytes) {
-  final decoded = jsonDecode(utf8.decode(bytes));
+  // A server's answer: a reason it claims to have is not this device's.
+  final decoded = withoutAnswerFailures(jsonDecode(utf8.decode(bytes)));
   if (decoded is Map<String, dynamic>) return decoded;
   if (decoded is Map) return Map<String, dynamic>.from(decoded);
   return null;
 }
 
 /// Top-level worker entrypoint: decodes a JSON array of raw `ChatResponse`
-/// maps (the import route's answer), keeping each blob exactly as sent. Null
-/// when the body is not an array of objects.
+/// maps (the import route's answer), each as [decodeChatResponseEnvelopeWorker]
+/// gives it. Null when the body is not an array of objects.
 List<Map<String, dynamic>>? decodeChatResponseListWorker(Uint8List bytes) {
-  final decoded = jsonDecode(utf8.decode(bytes));
+  final decoded = withoutAnswerFailures(jsonDecode(utf8.decode(bytes)));
   if (decoded is! List) return null;
   final rows = <Map<String, dynamic>>[];
   for (final entry in decoded) {
