@@ -24,7 +24,7 @@ import 'image_gallery_scope.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import 'package:conduit_core/features/chat/utils/file_utils.dart'
-    show chatFileNames, isDrawableImageName;
+    show isDrawableImageName;
 import 'package:conduit_core/providers/app_providers.dart';
 
 import 'package:conduit_core/utils/debug_logger.dart';
@@ -443,15 +443,14 @@ Future<_ImageLoadResult> _guardImageLoadFailure({
   }
 }
 
-/// The name that says it is an image, if one does, else the one it shows by.
 String _extractFileName(Map<String, dynamic> fileInfo) {
-  final names = [
-    ...chatFileNames(fileInfo),
-    for (final key in const ['file_name', 'original_name', 'original_filename'])
-      if (fileInfo[key] case final String name) name,
-    'unknown',
-  ];
-  return names.firstWhere(isDrawableImageName, orElse: () => names.first);
+  return fileInfo['filename'] ??
+      fileInfo['meta']?['name'] ??
+      fileInfo['name'] ??
+      fileInfo['file_name'] ??
+      fileInfo['original_name'] ??
+      fileInfo['original_filename'] ??
+      'unknown';
 }
 
 Map<String, String>? _mergeHeaders(

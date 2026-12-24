@@ -122,19 +122,17 @@ bool isImageFileRecord(Map<String, dynamic> record) {
   final declared = '${type ?? ''}'.split(';').first.trim().toLowerCase();
   if (declared.startsWith('image/')) return true;
   if (declared.isNotEmpty && !_typesOfAnything.contains(declared)) return false;
-  return chatFileNames(record)
-      .any((name) => name.contains('.') && isDrawableImageName(name));
+  final name =
+      '${record['filename'] ?? record['name'] ?? (meta is Map ? meta['name'] : null) ?? ''}';
+  return name.contains('.') && isDrawableImageName(name);
 }
 
-/// The name [file] shows by, a message's or a server's own record of one. Null
-/// when it has none.
-String? chatFileName(Object? file) => chatFileNames(file).firstOrNull;
-
-/// Every name [file] has, the ones a person gave first: a server can keep an
-/// upload under a `filename` of its own, with the person's in `meta.name`. Those
-/// of the record a message carries under `file` come last.
-Iterable<String> chatFileNames(Object? file) sync* {
-  if (file is! Map) return;
+/// The name to show for [file], a message's or a server's own record of one;
+/// null when it has none. The one a person gave comes first: a server can keep
+/// an upload under a `filename` of its own, with the person's in `meta.name`.
+/// For showing only: it may lack the ending that tells what the file is.
+String? chatFileName(Object? file) {
+  if (file is! Map) return null;
   final meta = file['meta'];
   for (final value in [
     file['name'],
@@ -142,9 +140,9 @@ Iterable<String> chatFileNames(Object? file) sync* {
     file['filename'],
   ]) {
     final name = value?.toString().trim() ?? '';
-    if (name.isNotEmpty) yield name;
+    if (name.isNotEmpty) return name;
   }
-  yield* chatFileNames(file['file']);
+  return chatFileName(file['file']);
 }
 
 /// A web page or a video a message refers to, as [webReferenceOf] reads it.

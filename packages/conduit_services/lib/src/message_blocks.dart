@@ -7,7 +7,7 @@ import 'package:conduit_core/features/chat/utils/openwebui_tasks.dart';
 import 'package:conduit_core/features/chat/attachments/other_model_files.dart'
     show isFileOnNoServer;
 import 'package:conduit_core/features/chat/utils/file_utils.dart'
-    show chatFileName, isLibraryAttachment, libraryAttachmentOf;
+    show isLibraryAttachment, libraryAttachmentOf;
 import 'package:conduit_core/features/chat/views/chat_status_display.dart';
 import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
     as core_rows
@@ -803,7 +803,17 @@ ChatFileDto? chatFileDto(Map<String, dynamic> file) {
       ?.toString();
   final image =
       file['type'] == 'image' || (contentType?.startsWith('image/') ?? false);
-  final name = chatFileName(file) ?? (image ? 'image' : 'file');
+  String? named(Object? value) {
+    final text = value?.toString();
+    return text == null || text.isEmpty ? null : text;
+  }
+
+  final name =
+      named(file['name']) ??
+      named(file['filename']) ??
+      named(meta['name']) ??
+      named(nested['filename']) ??
+      (image ? 'image' : 'file');
   return ChatFileDto(
     id: dataUrl == null ? id : null,
     name: name,

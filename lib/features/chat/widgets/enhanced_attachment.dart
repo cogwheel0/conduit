@@ -23,6 +23,8 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:io';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' show sha256;
+
 import 'package:conduit_core/services/worker_manager.dart';
 
 class EnhancedAttachment extends ConsumerStatefulWidget {
@@ -73,7 +75,14 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     ..._known.firstOrNull ?? const <String, dynamic>{},
   });
 
+  /// The name the row shows.
   String? get _name => chatFileName(_fileInfo) ?? chatFileName(widget.file);
+
+  /// The name the file has when it is given to another app: its own, whose
+  /// ending says what it is.
+  String get _sharedName => [?_fileInfo, ..._known]
+      .map((record) => '${record['filename'] ?? record['name'] ?? ''}')
+      .firstWhere((name) => name.isNotEmpty, orElse: () => 'file');
 
   int? get _size => [?_fileInfo, ..._known].map(_sizeOf).nonNulls.firstOrNull;
 
@@ -165,9 +174,9 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
 
       final content = await api.getFileContent(widget.attachmentId);
       // Never a path: the name is a server's or another person's.
-      final filename = (_name ?? '').split(RegExp(r'[/\\]')).last;
+      final filename = _sharedName.split(RegExp(r'[/\\]')).last;
       // In a folder of its own: two files can have the same name.
-      final id = Uri.encodeComponent(widget.attachmentId);
+      final id = sha256.convert(utf8.encode(widget.attachmentId));
       final dir = await Directory(
         '${(await getTemporaryDirectory()).path}/attachment-$id',
       ).create(recursive: true);
@@ -202,9 +211,8 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
     if (_failed) setState(() => _failed = false);
     final path = await _ensureLocalFile();
     if (path == null) return;
-    final filename = _name ?? 'file';
     await SharePlus.instance.share(
-      ShareParams(files: [XFile(path, name: filename)]),
+      ShareParams(files: [XFile(path, name: _sharedName)]),
     );
   }
 
@@ -323,9 +331,10 @@ class _EnhancedAttachmentState extends ConsumerState<EnhancedAttachment> {
         key: ValueKey('att_video_${widget.attachmentId}'),
         attachmentId: widget.attachmentId,
         constraints: widget.constraints,
-        filenameHint: name,
+        filenameHint: (_fileInfo?['filename'] ?? _fileInfo?['name'])
+            ?.toString(),
         contentType: _contentTypeOf(_fileInfo),
-        sizeBytes: _size,
+        sizeBytes: _sizeOf(_fileInfo ?? const {}),
       );
     }
 
