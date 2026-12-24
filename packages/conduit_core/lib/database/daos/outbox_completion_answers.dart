@@ -87,12 +87,17 @@ extension OutboxCompletionTries on OutboxDao {
   ///
   /// False, and nothing noted, when a delete took the request back since it was
   /// taken up ([requeueCompletionsWithout]): it is not to be made. A server
-  /// delete goes before it then, and nothing is taken up behind one of those.
+  /// delete goes before it then, and nothing is taken up behind one of those;
+  /// or the answer itself is gone, as with its whole chat.
   Future<bool> noteCompletionTry(
     String chatId,
     String assistantMessageId, {
     required bool listed,
   }) => transaction(() async {
+    final messages = attachedDatabase.messagesDao;
+    if (await messages.getMessage(chatId, assistantMessageId) == null) {
+      return false;
+    }
     for (final op in await activeForChat(chatId)) {
       if (op.kind == OutboxKind.deleteMessages.name) return false;
       if (requestCompletionAnswerIds(op.payload).contains(assistantMessageId)) {

@@ -77,8 +77,7 @@ class _NoConnection implements HttpClientAdapter {
     asked.add(options.path);
     if (holdSettings case final hold?
         when options.path == '/api/v1/users/user/settings') {
-      settingsAsked.complete();
-      holdSettings = null;
+      if (!settingsAsked.isCompleted) settingsAsked.complete();
       await hold.future;
     }
     if (server case final server?) return _answer(server, options);
@@ -838,12 +837,12 @@ void main() {
           .runExclusive(localId, () => turn.future);
       final deleting = deleteQuestion(app, 'Any herons?');
       await pumpEventQueue();
+      final create = (await db.outboxDao.liveCreateForChat(localId))!;
+      final claimed = db.outboxDao
+          .watchOpBySeq(create.seq)
+          .firstWhere((op) => op?.status == OutboxStatus.inFlight);
       final pulling = app.pull();
-      await pumpEventQueue(times: 200);
-      final create = (await db.select(db.outboxOps).get()).firstWhere(
-        (op) => op.kind == 'createChat',
-      );
-      check(create.status).equals(OutboxStatus.inFlight);
+      await claimed;
       turn.complete();
       await Future.wait([before, deleting, pulling]);
 
@@ -1111,6 +1110,57 @@ void main() {
         check(await waiting()).isEmpty();
       });
     }
+
+    test('an answer deleted as it is about to be asked for does not come back '
+        'to the open chat', () async {
+      final app = start(online: false, answering: server);
+      await written(app, ['Any herons?']);
+      final hold = app.web.holdSettings = Completer<void>();
+      app.goOnline();
+      final draining = app.engine.drainNow();
+      await app.web.settingsAsked.future;
+      final chatId = app.container.read(activeConversationProvider)!.id;
+      final shown = app.container.read(chatMessagesProvider);
+      // As the page does, before the store.
+      app.container.read(chatMessagesProvider.notifier).setMessages(const []);
+      await app.container.read(chatLocksProvider).runExclusive(
+        chatId,
+        () => db.chatsDao.deleteUnsentMessages(
+          chatId,
+          [shown.first.id],
+          shown: {for (final message in shown) message.id},
+        ),
+      );
+      hold.complete();
+      await draining;
+
+      check(app.container.read(chatMessagesProvider)).isEmpty();
+      check(app.web.answersAskedIn).isEmpty();
+    });
+
+    test('a request taken up as its chat is deleted is not made', () async {
+      final app = start(online: false, answering: server);
+      final localId = await written(app, ['Any herons?']);
+      startNewChat(app.container);
+      final request = (await db.select(db.outboxOps).get()).last;
+      final takenUp = db.outboxDao
+          .watchOpBySeq(request.seq)
+          .firstWhere((op) => op?.status == OutboxStatus.inFlight);
+      final hold = app.web.holdSettings = Completer<void>();
+      app.goOnline();
+      final draining = app.engine.drainNow();
+      await takenUp;
+      final chatId = (await db.syncMetaDao.getChatRemapTarget(localId))!;
+      await deleteConversation(app.container, chatId);
+      hold.complete();
+      await draining;
+
+      await app.engine.drainNow();
+
+      check(server.getChatList()).isEmpty();
+      check(app.web.asked).not((it) => it.contains('/api/chat/completions'));
+      check(await waiting()).isEmpty();
+    });
 
     test('a chat whose creation failed is due at once after a delete, in the '
         'next run of the app too', () async {
