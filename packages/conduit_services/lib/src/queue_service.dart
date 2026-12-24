@@ -590,22 +590,6 @@ extension TurnsQueue on TurnsService {
 }
 
 extension _QueuedAnswers on TurnsService {
-  /// Whether answer [messageId] is being written in [session]'s chat, alone or
-  /// as a column of a comparison, by the outbox read now: its request may just
-  /// have left the queue.
-  Future<bool> _isBeingWritten(_ChatSession session, String messageId) async {
-    final chatId = session.chatId;
-    final outbox = chatId == null
-        ? null
-        : await _queuedCompletions?.forChat(chatId);
-    return storedAnswersBeingWritten(
-      session.scope.messages,
-      outbox?.states ??
-          session.scope.container.read(openChatAnswersProvider) ??
-          const {},
-    ).any((answer) => answer.id == messageId);
-  }
-
   Future<QueuedCompletionInfo?> _queuedInfoOrNull(
     _ChatSession session,
     String messageId,
@@ -625,12 +609,18 @@ extension _QueuedAnswers on TurnsService {
     debugMessage: 'that answer is not waiting to go out',
   );
 
-  /// Cancel came as the request of answer [ref] went out: Stop is what is left.
+  /// Cancel came as the request of answer [ref] went out: Stop is what is left,
+  /// of that answer alone.
   Future<void> _stopAsItWent(_ChatSession session, QueuedTurnRef ref) async {
     final turn = session.turn;
-    turn != null && !turn.finished && turn.messageId == ref.messageId
-        ? await _stopTurn(session, turn)
-        : await _stopInScope(session);
+    if (turn != null && !turn.finished && turn.messageId == ref.messageId) {
+      await _stopTurn(session, turn);
+    } else if (await session.scope.container.read(stopAnswerProvider)(
+          ref.messageId,
+        ) ==
+        null) {
+      _throwNotQueued();
+    }
     _announce(session.chatId ?? ref.chatId);
   }
 }

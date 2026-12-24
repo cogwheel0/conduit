@@ -211,6 +211,13 @@ void main() {
     expect(shown(first).isStreaming, isFalse);
     expect(shown(first).content, owui.chats.answer);
     expect(shown(second).content, owui.chats.answer);
+    expect(
+      [
+        for (final completion in owui.chats.completions)
+          if ([first, second].contains(completion['id'])) completion['id'],
+      ],
+      [first, second],
+    );
     expect(turns.isRunning(chatId), isFalse);
     expect(
       (await turns.send(

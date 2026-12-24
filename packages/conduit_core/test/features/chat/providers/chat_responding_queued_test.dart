@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,6 +8,8 @@ import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/composer/composer_busy.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart'
+    show AnswerState;
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/database/chat_database_repository.dart';
@@ -17,6 +20,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
@@ -67,8 +71,12 @@ void main() {
   late ProviderContainer container;
   ApiService? api;
 
-  ProviderContainer app({bool seeded = true}) => ProviderContainer(
+  ProviderContainer app({
+    bool seeded = true,
+    Map<String, AnswerState>? knows,
+  }) => ProviderContainer(
     overrides: [
+      if (knows != null) openChatAnswersProvider.overrideWithValue(knows),
       ...openWebUiStorageOpenOverrides(database: db),
       currentUserProvider2.overrideWithValue(
         const User(id: 'me', username: 'ada', email: 'a@b.c', role: 'user'),
@@ -390,26 +398,85 @@ void main() {
     check(server.chatStops).equals(1);
   });
 
-  test('Stop before the outbox was read takes back no other answer that waits',
-      () async {
-    serverAt(_Server()..away = true);
-    await offline('a1');
+  /// The requests of the chat, by answer: whether each was stopped.
+  Future<Map<String, bool>> requests() async => {
+    for (final op in await db.outboxDao.chatQueueWithCompletions('c1'))
+      if (jsonDecode(op.payload) case final Map<String, dynamic> payload)
+        payload['assistantMessageId'] as String: payload['stopped'] == true,
+  };
+
+  final twoTurns = [
+    _answer('a1', task: 'task-1'),
+    _question('q2'),
+    _answer('a2'),
+  ];
+
+  for (final runs in [true, false]) {
+    test('Stop before the outbox was read stops '
+        '${runs ? 'the answer that runs, not' : 'nothing, and keeps'} the ones '
+        'that wait', () async {
+      serverAt(_Server());
+      runs ? await request('a1', submitted: true) : await offline('a1');
+      await offline('a2');
+      final page = app();
+      addTearDown(page.dispose);
+      page.listen(openChatAnswersProvider, (_, _) {});
+      page.read(activeConversationProvider.notifier).set(_chat('c1'));
+      page.read(chatMessagesProvider.notifier).setMessages(twoTurns);
+      check(page.read(openChatAnswersProvider)).isNull();
+
+      await page.read(stopGenerationSettledProvider)();
+      check(await requests()).deepEquals({'a1': runs, 'a2': false});
+      check([
+        for (final message in page.read(chatMessagesProvider))
+          if (message.isStreaming) message.id,
+      ]).deepEquals([if (!runs) 'a1', 'a2']);
+    });
+  }
+
+  test('Stop leaves the next request alone when the answer it stops ends '
+      'before the chat is free', () async {
+    serverAt(_Server());
+    final running = await request('a1', submitted: true);
     await request('a2');
     open('c1');
-    show([
-      _answer('a1'),
-      _question('q2'),
-      _answer('a2'),
-    ]);
-    check(container.read(openChatAnswersProvider) ?? const {}).isEmpty();
-    await container.read(stopGenerationSettledProvider)();
+    show(twoTurns);
+    await pumpEventQueue();
+    check(shown()).equals(written);
 
-    check([
-      for (final op in await db.outboxDao.chatQueueWithCompletions('c1'))
-        RequestCompletionPayload.fromJson(
-          jsonDecode(op.payload) as Map<String, dynamic>,
-        ).assistantMessageId,
-    ]).deepEquals(['a1']);
+    final busy = Completer<void>();
+    final other = container
+        .read(chatLocksProvider)
+        .runExclusive('c1', () => busy.future);
+    final stopping = container.read(stopGenerationSettledProvider)();
+    await db.outboxDao.markDone(running);
+    // It is the next one's turn, and no longer one that waits.
+    await claim();
+    await pumpEventQueue();
+    busy.complete();
+    await other;
+    await stopping;
+    check(await requests()).deepEquals({'a2': false});
+  });
+
+  test('one answer is stopped by its id, by the outbox as it is now, and no '
+      'other in its place', () async {
+    serverAt(_Server());
+    await offline('a1');
+    await offline('a2');
+    await claim();
+    // The page has not heard yet that the first was taken up.
+    final page = app(
+      knows: {'a1': AnswerState.waiting, 'a2': AnswerState.waiting},
+    );
+    addTearDown(page.dispose);
+    page.read(activeConversationProvider.notifier).set(_chat('c1'));
+    page.read(chatMessagesProvider.notifier).setMessages(twoTurns);
+    final stop = page.read(stopAnswerProvider);
+    check(await stop('a2')).isNull();
+    check(await requests()).deepEquals({'a1': false, 'a2': false});
+    check(await stop('a1')).isNotNull();
+    check(await requests()).deepEquals({'a1': true, 'a2': false});
   });
 
   test('what the chat knows of the outbox does not keep the database open '

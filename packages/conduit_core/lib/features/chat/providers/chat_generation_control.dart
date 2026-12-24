@@ -304,6 +304,58 @@ final stopGenerationSettledProvider = Provider<Future<bool> Function()>(
 Future<bool> Function() _stopGenerationSettledAction(Ref ref) =>
     () => _stopGeneration(ref);
 
+/// Stops one answer of the open chat, by its id, as
+/// [stopGenerationSettledProvider] does, and no other: null, with nothing
+/// stopped, when that one is not being written.
+final stopAnswerProvider = Provider<Future<bool?> Function(String answerId)>(
+  _stopAnswerAction,
+);
+
+Future<bool?> Function(String answerId) _stopAnswerAction(Ref ref) =>
+    (answerId) => _byOutboxNow<bool?>(ref, gone: null, (outbox) {
+      final written = storedAnswersBeingWritten(
+        ref.read(chatMessagesProvider),
+        outbox,
+      );
+      return written.any((answer) => answer.id == answerId)
+          ? _stopAnswers(ref, outbox)
+          : null;
+    });
+
+/// Runs [act] with the open chat's answers in the outbox, read now
+/// ([answerStates]); [gone] when the chat is no longer the one shown by then.
+Future<T> _byOutboxNow<T>(
+  Ref ref,
+  FutureOr<T> Function(Map<String, AnswerState> outbox) act, {
+  required T gone,
+}) async {
+  final db = _readAppDatabaseOrNull(ref);
+  final chat = ref.read(activeConversationProvider);
+  if (db == null || chat == null || !conversationUsesOpenWebUiStorage(chat)) {
+    return act(const {});
+  }
+  final owner = captureChatMutationOwner(ref, chat);
+  final ops = await db.outboxDao.chatQueueWithCompletions(chat.id);
+  if (!chatMutationTokenStillActive(ref, owner)) return gone;
+  return act(
+    ops.isEmpty
+        ? const {}
+        : answerStates(ops, isOnline: ref.read(isOnlineProvider))[chat.id] ??
+              const {},
+  );
+}
+
+/// [_byOutboxNow], at once where the outbox was read already: a Stop shows as
+/// it is pressed, and one pressed before then waits for the read, as which
+/// answer runs is not known without it.
+Future<bool> _byOutbox(
+  Ref ref,
+  Future<bool> Function(Map<String, AnswerState> outbox) act,
+) {
+  final outbox = _outboxAnswersIfRead(ref);
+  return outbox == null ? _byOutboxNow(ref, act, gone: false) : act(outbox);
+}
+
 /// Stops the Open WebUI response the visible chat is streaming and completes
 /// once that is settled: the transport and the server's task for the chat are
 /// told to stop, and a requestCompletion that has not started is removed. The
@@ -319,11 +371,11 @@ Future<bool> Function() _stopGenerationSettledAction(Ref ref) =>
 /// A model comparison has one response per model, and any of them may be the
 /// one still running, so the check covers every answer that ends the transcript
 /// and not only the last.
-Future<bool> stopOpenWebUiMainResponse(Ref ref) {
-  final running = _answerBeingWritten(
-    ref.read(chatMessagesProvider),
-    _outboxAnswers(ref),
-  );
+Future<bool> stopOpenWebUiMainResponse(Ref ref) =>
+    _byOutbox(ref, (outbox) => _stopMainResponse(ref, outbox));
+
+Future<bool> _stopMainResponse(Ref ref, Map<String, AnswerState> outbox) {
+  final running = _answerBeingWritten(ref.read(chatMessagesProvider), outbox);
   if (running != null && !chatReplyGoesToOpenWebUi(running)) {
     return Future<bool>.value(false);
   }
@@ -341,7 +393,7 @@ Future<bool> stopOpenWebUiMainResponse(Ref ref) {
                   ) ??
               Future<bool>.value(true);
   }
-  return _stopGeneration(ref);
+  return _stopAnswers(ref, outbox);
 }
 
 /// Whether [reply] streams from the Open WebUI server: not a Direct (or
@@ -399,10 +451,17 @@ bool _openWebUiReplyStreaming(Ref ref) {
   return running != null && chatReplyGoesToOpenWebUi(running);
 }
 
+Future<bool> _stopGeneration(Ref ref) =>
+    _byOutbox(ref, (outbox) => _stopAnswers(ref, outbox));
+
+/// Stops the answers being written by [outbox], the chat's requests as Stop
+/// was pressed: which those are is decided here, once, and no other's request
+/// is touched, whatever the outbox says by the time it is written to.
+///
 /// Every server-side effect of a stop is collected rather than abandoned, so a
 /// caller that needs the cancellation to have happened can wait for it. The
 /// synchronous part, and its order, is what the Stop button always did.
-Future<bool> _stopGeneration(Ref ref) {
+Future<bool> _stopAnswers(Ref ref, Map<String, AnswerState> outbox) {
   final settled = <Future<bool>>[];
   Future<bool> allSettled() async =>
       (await Future.wait(settled)).every((accepted) => accepted);
@@ -429,7 +488,6 @@ Future<bool> _stopGeneration(Ref ref) {
   // ends this account's tasks alone.
   final userId = ref.read(currentUserProvider2)?.id;
   // Nor is one that only waits to be sent: Cancel takes that one back.
-  final outbox = _outboxAnswers(ref);
   final waiting = _waitingAnswers(outbox);
   bool runsOnLast() {
     final tail = ref.read(chatMessagesProvider).lastOrNull;
@@ -449,24 +507,27 @@ Future<bool> _stopGeneration(Ref ref) {
     return step.attempt(stoppedChatId);
   }
 
-  final shown = ref.read(chatMessagesProvider);
-  final stoppedTurn = _answerBeingWritten(shown, outbox)?.id;
-  // The answers this Stop ends, their tasks, and one ask again for every step
-  // of it at a time.
+  final messages = _asRunning(ref.read(chatMessagesProvider), outbox);
+  final stoppedTurn = _answerBeingWritten(messages, outbox)?.id;
+  // The answers this Stop ends, one kept among another's versions included,
+  // their tasks, and one ask again for every step of it at a time.
+  final notifier = ref.read(chatMessagesProvider.notifier);
   final stoppedIds = {
-    for (final answer in answersOfTurn(shown, stoppedTurn))
-      if (!waiting.contains(answer.id)) answer.id,
+    for (final answer in answersOfTurn(messages, stoppedTurn))
+      if (!waiting.contains(answer.id)) ...[
+        answer.id,
+        ...notifier._answersThisAccountRuns(inMessage: answer.id),
+      ],
   };
   final askAgainWith = _stopAskAgain(
     ref,
-    shown,
+    messages,
     userId,
     answerId: stoppedTurn,
     waiting: waiting,
   );
 
   try {
-    final messages = ref.read(chatMessagesProvider);
     // The tail of a multi-model turn may have finished while a sibling is
     // still streaming; stopping must still reach that sibling.
     if (_answerBeingWritten(messages, outbox) != null) {
@@ -709,22 +770,11 @@ Future<bool> _stopGeneration(Ref ref) {
             try {
               await chatLocks.runExclusive(
                 activeConv.id,
-                () async {
-                  // The outbox as it is now: [outbox] may not have been read.
-                  final ops = await db.outboxDao.chatQueueWithCompletions(
-                    activeConv.id,
-                  );
-                  if (ops.isEmpty) return;
-                  final now = answerStates(
-                    ops,
-                    isOnline: ref.read(isOnlineProvider),
-                  )[activeConv.id];
-                  await db.chatsDao.cancelPendingCompletion(
-                    activeConv.id,
-                    besides: _waitingAnswers(now ?? const {})
-                      ..removeAll(stoppedIds),
-                  );
-                },
+                () => db.chatsDao.cancelPendingCompletion(
+                  activeConv.id,
+                  only: stoppedIds,
+                  followed: followedMessages(ref.read(chatMessagesProvider)),
+                ),
               );
               return true;
             } catch (_) {

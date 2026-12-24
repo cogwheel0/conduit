@@ -33,12 +33,11 @@ import 'package:conduit_core/models/openwebui_chat_settings.dart';
 
 import 'chat_providers.dart'
     show
-        answersBeingWritten,
         chatMessagesProvider,
         conversationUsesOpenWebUiStorage,
         errorMentionsReasoningEffort,
-        openChatAnswersProvider,
-        stopGenerationSettledProvider;
+        followedMessages,
+        stopAnswerProvider;
 import 'reasoning_effort_provider.dart' show kAutomaticReasoningEffort;
 
 part 'queued_completion_provider.g.dart';
@@ -491,8 +490,8 @@ Map<String, Map<String, AnswerState>> answerStates(
     if (chatId == null || op.kind != OutboxKind.requestCompletion.name) {
       continue;
     }
+    if (requestCompletionStopped(op.payload)) continue;
     final waits = waiting.contains(op.seq);
-    if (!waits && requestCompletionStopped(op.payload)) continue;
     for (final id in requestCompletionAnswerIds(op.payload)) {
       (states[chatId] ??= {})[id] = waits
           ? AnswerState.waiting
@@ -744,6 +743,9 @@ class QueuedCompletionActions {
       mutation: () => db.chatsDao.cancelQueuedCompletion(
         info.chatId,
         assistantMessageId: info.assistantMessageId,
+        followed: info._ownsActiveConversation(_ref)
+            ? followedMessages(_ref.read(chatMessagesProvider))
+            : const {},
       ),
     );
     if (!result.committed) return 0;
@@ -794,13 +796,8 @@ class QueuedCompletionActions {
     if (!info._isCurrent(_ref) || !info._ownsActiveConversation(_ref)) {
       return false;
     }
-    final states = _ref.read(openChatAnswersProvider) ?? const {};
-    final written = answersBeingWritten(
-      _ref.read(chatMessagesProvider),
-      states,
-    );
-    if (!written.any((m) => m.id == info.assistantMessageId)) return false;
-    return _ref.read(stopGenerationSettledProvider)();
+    return await _ref.read(stopAnswerProvider)(info.assistantMessageId) ??
+        false;
   }
 
   /// Holds a managed database lifetime lease and wraps the complete DAO write

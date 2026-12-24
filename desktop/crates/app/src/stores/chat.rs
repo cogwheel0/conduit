@@ -3364,7 +3364,7 @@ impl ChatStore {
         if target != message_id && local.is_none() {
             return;
         }
-        let branch = self.abilities().branch && !self.is_streaming();
+        let branch = self.abilities().branch && self.can_branch();
         if branch && self.switching {
             self.queued_version = Some(target.to_string());
         }
@@ -3418,7 +3418,7 @@ impl ChatStore {
                 return None;
             }
             let target = m.sibling_ids[next].clone();
-            let branch = self.abilities().branch && !self.is_streaming();
+            let branch = self.abilities().branch && self.can_branch();
             self.choose_version(message_id, &target, cx);
             return Some(VersionStep {
                 index: next + 1,

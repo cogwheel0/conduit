@@ -286,3 +286,29 @@ fn an_answer_before_a_question_left_alone_still_counts(cx: &mut TestAppContext) 
         });
     }
 }
+
+/// The daemon refuses to switch the chat to another version while a message
+/// waits: choosing one shows it here, and asks for nothing.
+#[gpui_kit::test]
+fn an_older_version_is_only_shown_while_an_answer_waits(cx: &mut TestAppContext) {
+    for waits in [true, false] {
+        let mut stored = queued_answer();
+        let detail = stored.chat.as_mut().unwrap();
+        detail.abilities.branch = true;
+        detail.messages[1].versions = vec![column_version("a0", 0, "m")];
+        if !waits {
+            detail.messages.truncate(2);
+        }
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChatsGet>(stored);
+        let (store, _) = open(&daemon, "c1", cx);
+        cx.run_until_parked();
+        store.update(cx, |s, cx| s.choose_version("a1", "a0", cx));
+        cx.run_until_parked();
+        assert_eq!(
+            daemon.calls::<methods::ChatsSetCurrent>().is_empty(),
+            waits,
+            "waits: {waits}"
+        );
+    }
+}

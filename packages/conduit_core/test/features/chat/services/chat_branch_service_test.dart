@@ -614,6 +614,34 @@ void main() {
       });
     }
 
+    test('names the message that waits, not the answer that runs before it',
+        () async {
+      await seed(_branchedBlob());
+      for (final (answer, submitted) in [('a3', true), ('a4', false)]) {
+        await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: <String, dynamic>{
+            'assistantMessageId': answer,
+            'model': 'm',
+            'toolIds': <String>[],
+            if (submitted) 'submitted': true,
+          },
+        );
+      }
+      await expectLater(
+        service(running: (_) => true)
+            .selectBranch(chatId: 'c1', messageId: 'a1'),
+        throwsA(
+          isA<ChatBranchException>().having(
+            (e) => e.reason,
+            'reason',
+            ChatBranchFailure.responseWaiting,
+          ),
+        ),
+      );
+    });
+
     test('rejects an unknown message and a non-alternative', () async {
       await seed(_branchedBlob());
 

@@ -1207,6 +1207,11 @@ void main() {
         op(ask, answer: 'a1', status: OutboxStatus.inFlight, stopped: true),
         null,
       ),
+      (
+        'stopped as it was sent a third time, before a restart',
+        op(ask, answer: 'a1', attempts: 2, lastError: 'boom', stopped: true),
+        null,
+      ),
     ]) {
       test('an answer whose request is $name, and one asked behind it', () {
         final ops = [first, op(ask, answer: 'a2')];

@@ -867,6 +867,46 @@ void main() {
       'chat': <String, dynamic>{'import': true},
     };
 
+    for (final (name, online, step) in [
+      ('waits offline', false, null),
+      (
+        'was given up on',
+        true,
+        (int seq) => db.outboxDao.markParked(seq, error: 'timeout'),
+      ),
+    ]) {
+      test('is refused, and says why, while a message of the chat $name',
+          () async {
+        await seed();
+        final c = container(
+          active: await _loaded(db, 'c1'),
+          permissions: allowed,
+          online: online,
+        );
+        final seq = await db.outboxDao.enqueue(
+          kind: OutboxKind.requestCompletion,
+          chatId: 'c1',
+          payload: const RequestCompletionPayload(
+            assistantMessageId: 'a3',
+            model: 'm',
+          ).toJson(),
+        );
+        await step?.call(seq);
+        await check(
+          forkChatAtMessage(
+            c,
+            conversation: c.read(activeConversationProvider)!,
+            messageId: 'a1',
+          ),
+        ).throws<ChatBranchException>(
+          (e) => e
+              .has((it) => it.reason, 'reason')
+              .equals(ChatBranchFailure.responseWaiting),
+        );
+        check(api.forks).isEmpty();
+      });
+    }
+
     test(
       'sends the real id once, stores the answer and opens the new chat',
       () async {

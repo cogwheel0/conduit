@@ -209,16 +209,23 @@ Map<String, AnswerState>? _readAnswerStates(Ref ref) {
   return answerStates(ops, isOnline: isOnline)[chatId] ?? const {};
 }
 
-/// [_readAnswerStates] as they are now, none while the outbox is unread. A
+/// [_readAnswerStates] as they are now, or null while the outbox is unread. A
 /// read starts no watch of its own: one nobody listens to is paused, and keeps
 /// its database from closing.
+Map<String, AnswerState>? _outboxAnswersIfRead(dynamic ref) {
+  if (!conversationUsesOpenWebUiStorage(
+    ref.read(activeConversationProvider) as Conversation?,
+  )) {
+    return const {};
+  }
+  return ref.exists(openChatAnswersProvider) as bool
+      ? ref.read(openChatAnswersProvider) as Map<String, AnswerState>?
+      : null;
+}
+
+/// [_outboxAnswersIfRead], none while the outbox is unread.
 Map<String, AnswerState> _outboxAnswers(dynamic ref) =>
-    ref.exists(openChatAnswersProvider) as bool &&
-        conversationUsesOpenWebUiStorage(
-          ref.read(activeConversationProvider) as Conversation?,
-        )
-    ? ref.read(openChatAnswersProvider) as Map<String, AnswerState>? ?? const {}
-    : const {};
+    _outboxAnswersIfRead(ref) ?? const {};
 
 /// [answerStates] of the open chat; null while the outbox is unread.
 final openChatAnswersProvider = Provider<Map<String, AnswerState>?>(
@@ -283,6 +290,11 @@ Iterable<ChatMessage> answersOfTurn(List<ChatMessage> messages, String? id) {
       .reversed
       .takeWhile((message) => message.role == 'assistant');
 }
+
+/// The messages of [messages] another one follows, stored yet or not.
+Set<String> followedMessages(List<ChatMessage> messages) => {
+  for (final message in messages) ?message.metadata?['parentId'] as String?,
+};
 
 Set<String> _waitingAnswers(Map<String, AnswerState> states) => {
   for (final MapEntry(:key, :value) in states.entries)

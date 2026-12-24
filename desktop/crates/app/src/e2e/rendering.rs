@@ -640,14 +640,35 @@ async fn offline_queue(dir: &Path, cx: &mut AsyncApp) -> bool {
         let behind = wait_until(cx, Duration::from_secs(10), |cx| {
             chat_store(cx).is_some_and(|s| {
                 let s = s.read(cx);
-                s.queue.drafts.is_empty() && s.messages().iter().any(|m| m.content.contains("gull"))
+                let waits = |word: &str| {
+                    s.messages()
+                        .iter()
+                        .skip_while(|m| !(m.role == "user" && m.content.contains(word)))
+                        .nth(1)
+                        .is_some_and(|answer| answer.queued.is_some())
+                };
+                s.queue.drafts.is_empty() && waits("gull") && waits("tern")
             })
         })
         .await;
-        pass &= ok(
-            "a message sent while the answer waits goes behind it",
-            behind,
-        );
+        // Not to be judged once the first has gone out, which it may do
+        // between the look above and this send.
+        let first_waits = cx.update(|cx| {
+            chat_store(cx).is_some_and(|s| {
+                let s = s.read(cx);
+                s.messages()
+                    .iter()
+                    .any(|m| Some(&m.id) == tern.as_ref() && m.queued.is_some())
+            })
+        });
+        if behind || first_waits {
+            pass &= ok(
+                "a message sent while the answer waits goes behind it",
+                behind,
+            );
+        } else {
+            println!("SMOKE e2e skip the queued answer went out as the next message was sent");
+        }
     } else {
         println!("SMOKE e2e skip the queued answer went out before the window was back online");
     }

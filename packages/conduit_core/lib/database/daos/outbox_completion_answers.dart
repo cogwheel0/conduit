@@ -78,14 +78,14 @@ CompletionTried? _triedOf(OutboxOp op, Map<String, dynamic> payload) =>
     };
 
 extension OutboxCompletionTries on OutboxDao {
-  /// Whether a message of chat [chatId] still [waits] for its request to be
-  /// taken, one given up on included, and whether the server is [answering] one
-  /// it took. A stopped one is neither.
+  /// Whether a message of chat [chatId] still [waits] to be sent, one given up
+  /// on included, and whether one is on its way or the server is [answering]
+  /// it. A stopped one is neither.
   Future<({bool waits, bool answering})> answersOwed(String chatId) async {
     var waits = false, answering = false;
     for (final (op, payload) in await _completionOps(chatId)) {
       if (payload['stopped'] == true) continue;
-      if (payload['submitted'] != true) {
+      if (payload['submitted'] != true && op.status != OutboxStatus.inFlight) {
         waits = true;
       } else if (op.status != OutboxStatus.failed) {
         answering = true;

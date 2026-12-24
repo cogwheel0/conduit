@@ -97,7 +97,7 @@ void main() {
       'Cancel',
       () => db.chatsDao.cancelQueuedCompletion('c1', assistantMessageId: 'a2'),
     ),
-    ('Stop', () => db.chatsDao.cancelPendingCompletion('c1', besides: {'a3'})),
+    ('Stop', () => db.chatsDao.cancelPendingCompletion('c1', only: {'a2'})),
   ]) {
     test('$name on an answer with a message sent behind it leaves the answer '
         'empty and stopped', () async {
@@ -123,6 +123,37 @@ void main() {
       ).deepEquals(['a3']);
       // The server has the empty answer as running: it is told that it ended.
       check(waiting.map((op) => op.kind)).contains(OutboxKind.updateChat.name);
+    });
+  }
+
+  for (final (name, take) in <(String, Future<int> Function())>[
+    (
+      'Cancel',
+      () => db.chatsDao.cancelQueuedCompletion(
+        'c1',
+        assistantMessageId: 'a2',
+        followed: {'a2'},
+      ),
+    ),
+    (
+      'Stop',
+      () => db.chatsDao.cancelPendingCompletion(
+        'c1',
+        only: {'a2'},
+        followed: {'a2'},
+      ),
+    ),
+  ]) {
+    test('$name as a message is being sent behind the answer leaves that '
+        'message its place', () async {
+      await seedServerChat('c1');
+      await send('u2', 'a2', 'm1');
+      check(await take()).equals(1);
+      await send('u3', 'a3', 'a2');
+
+      final kept = await db.messagesDao.getMessage('c1', 'a2');
+      check(kept).isNotNull();
+      check((jsonDecode(kept!.payload) as Map)['isStreaming']).equals(false);
     });
   }
 

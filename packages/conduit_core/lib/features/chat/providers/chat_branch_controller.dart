@@ -330,6 +330,8 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
   final token = owner ?? captureChatMutationOwner(ref, conversation);
   final database = _requireBranchableChat(ref, token, conversation);
   final api = token.openWebUiApi as ApiService;
+  final branches = _chatBranchServiceFor(ref, token, database, loadBody: true);
+  await branches.requireNothingOwed(conversation.id);
   if (ref.read(isOnlineProvider) == false) {
     throw const ChatBranchException(ChatBranchFailure.offline);
   }
@@ -340,16 +342,15 @@ Future<({String chatId, bool opened})> forkChatAtMessage(
     throw const ChatBranchException(ChatBranchFailure.ownerChanged);
   }
 
-  final outcome =
-      await _chatBranchServiceFor(ref, token, database, loadBody: true).forkAt(
-        chatId: conversation.id,
-        messageId: messageId,
-        request: (chatId, sourceMessageId) => api.forkChatRaw(
-          chatId,
-          sourceMessageId,
-          authSnapshot: token.openWebUiAuthSnapshot,
-        ),
-      );
+  final outcome = await branches.forkAt(
+    chatId: conversation.id,
+    messageId: messageId,
+    request: (chatId, sourceMessageId) => api.forkChatRaw(
+      chatId,
+      sourceMessageId,
+      authSnapshot: token.openWebUiAuthSnapshot,
+    ),
+  );
 
   final fork = await _loadStoredOpenWebUiConversation(
     ref,
@@ -394,21 +395,11 @@ Future<String> cloneChatOnServer(
   required bool Function() answering,
   ChatMutationOwnerToken? owner,
 }) async {
-  if (answering()) {
-    throw const ChatBranchException(ChatBranchFailure.responseRunning);
-  }
   final token = owner ?? captureChatMutationOwner(ref, conversation);
   final database = _requireBranchableChat(ref, token, conversation);
   final api = token.openWebUiApi as ApiService;
-  Future<void> refuseWhileOneIsOwed() async {
-    final owed = await database.outboxDao.answersOwed(conversation.id);
-    if (owed.answering) {
-      throw const ChatBranchException(ChatBranchFailure.responseRunning);
-    }
-    if (owed.waits) {
-      throw const ChatBranchException(ChatBranchFailure.responseWaiting);
-    }
-  }
+  Future<void> refuseWhileOneIsOwed() =>
+      refuseWithAnswerToCome(database, conversation.id, answering: answering);
 
   await refuseWhileOneIsOwed();
   if (ref.read(isOnlineProvider) == false) {
@@ -437,9 +428,6 @@ Future<String> cloneChatOnServer(
       // Asked again as the request goes: an answer may have started while
       // the edits went, or while this waited for the chat's lock.
       await refuseWhileOneIsOwed();
-      if (answering()) {
-        throw const ChatBranchException(ChatBranchFailure.responseRunning);
-      }
       return api.cloneChatRaw(chatId, authSnapshot: token.openWebUiAuthSnapshot);
     },
   );

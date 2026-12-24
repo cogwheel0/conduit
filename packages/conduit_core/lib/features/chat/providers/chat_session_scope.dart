@@ -230,6 +230,7 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   regenerateLastMessageProvider.overrideWith(_regenerateLastMessage),
   stopGenerationProvider.overrideWith(_stopGenerationAction),
   stopGenerationSettledProvider.overrideWith(_stopGenerationSettledAction),
+  stopAnswerProvider.overrideWith(_stopAnswerAction),
   stopOpenWebUiMainResponseProvider.overrideWith(
     _stopOpenWebUiMainResponseAction,
   ),
