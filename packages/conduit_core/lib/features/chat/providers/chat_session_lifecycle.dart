@@ -440,8 +440,6 @@ Future<void> restoreDefaultModel(
   // stays: the default is for the chats started next.
   if (ref.read(activeConversationProvider) == null) {
     ref.read(isManualModelSelectionProvider.notifier).set(false);
-    // The last chat's model is not this one's while the default is read.
-    (ref.read(selectedModelProvider.notifier) as SelectedModel).dropUnpicked();
   }
 
   // Invalidate and re-read to force defaultModelProvider to use settings priority

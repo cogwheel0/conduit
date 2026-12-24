@@ -53,6 +53,9 @@ String _modelBackendForDiagnostics(Model? model) {
 /// waited for, which is also what the chat's header shows. With LibreChat in
 /// charge, its catalog is waited for first. Null when there is none to take,
 /// or it can't be worked out.
+///
+/// An open Hermes chat goes on with its gateway's model
+/// ([hermesSessionChatModel]) and takes no default.
 Future<Model?> modelForUnpickedSend(
   T Function<T>(ProviderListenable<T> provider) read,
 ) async {
@@ -65,6 +68,9 @@ Future<Model?> modelForUnpickedSend(
     }
   }
   try {
+    if (isNativeHermesConversation(read(activeConversationProvider))) {
+      return hermesSessionChatModel(await read(modelsProvider.future));
+    }
     return await read(defaultModelProvider.future);
   } catch (error, stackTrace) {
     DebugLogger.error(

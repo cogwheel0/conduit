@@ -5,6 +5,15 @@ part of 'app_providers.dart';
 Future<Model?> defaultModel(Ref ref) async {
   Model? resolved;
   var ownerRetries = 0;
+  final selected = ref.read(selectedModelProvider);
+  if (selected != null && !ModelService.of(selected).isOpenWebUi) {
+    // The last chat's, or the last account's, is not shown while the default
+    // is worked out. A build may not change another provider before its first
+    // wait.
+    await null;
+    if (!ref.mounted) return null;
+    ref.read(selectedModelProvider.notifier).dropUnpicked();
+  }
   while (true) {
     final reviewerAtStart = ref.read(reviewerModeProvider);
     final selectedAtStart = ref.read(selectedModelProvider);
@@ -374,7 +383,9 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       ref.read(selectedModelProvider.notifier).offer(standalone);
       return standalone;
     }
-    if (standalone == null) ref.read(selectedModelProvider.notifier).dropUnpicked();
+    if (standalone == null) {
+      ref.read(selectedModelProvider.notifier).dropUnpicked();
+    }
     DebugLogger.warning('no-api', scope: 'models/default');
     return null;
   }

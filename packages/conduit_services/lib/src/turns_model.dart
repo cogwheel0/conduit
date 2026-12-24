@@ -75,7 +75,10 @@ extension _TurnModels on TurnsService {
         ? await _appChatModel(asked, appChat, mayLeave: mayLeave)
         : await currentModel(_container, forChat: (null,));
     if (current != null) return current;
-    final unpicked = await fallbackModel(_container, models);
+    // A Hermes session's chat goes on with its gateway's model.
+    final unpicked = appChat != null && isNativeHermesConversation(appChat)
+        ? hermesSessionChatModel(models)
+        : await fallbackModel(_container, models);
     if (unpicked != null) return unpicked;
     throw const RpcError(
       code: ConduitErrorCodes.unsupported,

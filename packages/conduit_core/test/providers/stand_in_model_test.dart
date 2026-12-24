@@ -14,6 +14,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
@@ -384,6 +386,27 @@ void main() {
     server.list = _List.one;
     await c.read(modelsProvider.notifier).refresh();
     check((await modelForUnpickedSend(c.read))?.id).equals('tide');
+  });
+
+  test('an open Hermes chat goes on with its own service', () async {
+    final c = await app(_List.refused, hermesConfig: hermes);
+    c
+        .read(activeConversationProvider.notifier)
+        .set(
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tide',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+          ),
+        );
+    c.read(selectedModelProvider.notifier).clear();
+    check(await modelForUnpickedSend(c.read))
+        .isNotNull()
+        .has(isHermesModel, 'is Hermes')
+        .isTrue();
   });
 
   test('New Chat after a chat on a Direct model does not keep it while the '

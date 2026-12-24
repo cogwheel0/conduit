@@ -939,6 +939,7 @@ void main() {
     await tester.pumpWidget(_buildHarnessFromContainer(container));
     await container.read(modelsProvider.future);
     await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Draft');
     final composer = tester.widget<ModernChatInput>(
       find.byType(ModernChatInput),
     );
@@ -947,6 +948,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Please select a model first'), findsOneWidget);
+    expect(find.text('Draft'), findsOneWidget);
+    expect(find.byType(FolderPage), findsOneWidget);
+    expect(container.read(chatMessagesProvider), isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 10));
   });
