@@ -5547,6 +5547,10 @@ final class TurnsService implements ChatTurns, AddressReplies {
     late final _ChatSession session;
     final scope = ChatSessionScope.open(
       _container,
+      isShown: () => switch (session.chatId) {
+        final id? => _events.watches(id),
+        null => false,
+      },
       overrides: <Override>[
         // What is said in a voice call goes out through [_run] too, so the
         // windows see it stream into the chat like a typed message.

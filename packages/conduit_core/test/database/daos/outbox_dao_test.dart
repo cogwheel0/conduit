@@ -1389,6 +1389,7 @@ void main() {
         chatId: 'local:n',
         contentHash: 'note-hash',
       );
+      await db.customUpdate('UPDATE outbox_ops SET attempts = 1');
 
       final noteHit = await dao.pendingCreateForHash(
         'note-hash',
@@ -1446,6 +1447,7 @@ void main() {
         chatId: 'local:n',
         contentHash: 'same-hash',
       );
+      await db.customUpdate('UPDATE outbox_ops SET attempts = 1');
 
       final claimed = await dao.claimPendingCreateForHash(
         'same-hash',

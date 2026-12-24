@@ -445,7 +445,7 @@ void main() {
   });
 }
 
-final class _Delivered implements DeliveredNotificationsPort {
+final class _Delivered extends NoDeliveredNotifications {
   /// What the system shows: each notification's thread, by its id.
   final shown = <String, String>{};
 
