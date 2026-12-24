@@ -75,7 +75,8 @@ import 'package:conduit_core/features/hermes/services/hermes_dashboard_bridge.da
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_cookie_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_dashboard_webview_rules.dart';
 import 'package:conduit_core/features/notifications/services/notification_thread_clearer.dart'
-    show clearHermesSessionThread;
+    show clearHermesSessionThread, notificationsDeliveredNow;
+import 'package:conduit_core/ports/delivered_notifications_port.dart';
 
 part 'hermes_session_lists.dart';
 
@@ -1311,38 +1312,41 @@ class HermesConfigController extends Notifier<HermesConfig> {
 
   /// Makes [connectionId] the active connection.
   ///
-  /// Its secrets are read before anything changes, so a keychain failure
-  /// leaves the current connection intact. Live runs of the previous
-  /// connection are cancelled and its session is released.
-  Future<void> setActiveConnection(String connectionId) =>
-      _serializeMutation(() async {
-        await _secretsHydration;
-        _throwIfSecretsUnavailable();
-        final target = _profile(connectionId);
-        if (target == null) {
-          throw StateError('This Hermes connection no longer exists.');
-        }
-        if (state.connectionId == connectionId) return;
-        final secrets = await _readSecrets(connectionId);
-        await _withRunAdmissionBlocked(() async {
-          await _cancelActiveRuns();
-          await HermesConnectionStore.writeActiveId(connectionId);
-          final used = target.copyWith(lastUsedAt: DateTime.now().toUtc());
-          try {
-            await _writeProfiles(_replacing(used));
-          } catch (error) {
-            // Recency only orders the fallback after a delete; the switch
-            // itself is already durable.
-            DebugLogger.warning(
-              'last-used-write-failed',
-              scope: 'hermes/connections',
-              data: {'errorType': error.runtimeType.toString()},
-            );
-          }
-          _activateRuntime(_profile(connectionId) ?? used, secrets);
-          DebugLogger.log('connection-switched', scope: 'hermes/connections');
-        });
-      });
+  /// Its secrets are read first: a keychain failure, or being no longer
+  /// [wanted] by then, changes nothing. Live runs of the previous connection
+  /// are cancelled and its session is released.
+  Future<void> setActiveConnection(
+    String connectionId, {
+    bool Function()? wanted,
+  }) => _serializeMutation(() async {
+    await _secretsHydration;
+    _throwIfSecretsUnavailable();
+    final target = _profile(connectionId);
+    if (target == null) {
+      throw StateError('This Hermes connection no longer exists.');
+    }
+    if (state.connectionId == connectionId) return;
+    final secrets = await _readSecrets(connectionId);
+    if (!(wanted?.call() ?? true)) return;
+    await _withRunAdmissionBlocked(() async {
+      await _cancelActiveRuns();
+      await HermesConnectionStore.writeActiveId(connectionId);
+      final used = target.copyWith(lastUsedAt: DateTime.now().toUtc());
+      try {
+        await _writeProfiles(_replacing(used));
+      } catch (error) {
+        // Recency only orders the fallback after a delete; the switch
+        // itself is already durable.
+        DebugLogger.warning(
+          'last-used-write-failed',
+          scope: 'hermes/connections',
+          data: {'errorType': error.runtimeType.toString()},
+        );
+      }
+      _activateRuntime(_profile(connectionId) ?? used, secrets);
+      DebugLogger.log('connection-switched', scope: 'hermes/connections');
+    });
+  });
 
   /// Deletes a saved connection with its secrets and local trust records.
   ///
@@ -3033,19 +3037,6 @@ void _adoptHermesSessionTitle(
   );
 }
 
-/// [raw] session rows as summaries, newest first. Rows without an id go.
-List<HermesSessionSummary> _hermesSessionSummaries(
-  Iterable<Map<String, dynamic>> raw,
-) => _newestFirst([
-  for (final item in raw) ?HermesSessionSummary.fromJson(item),
-]);
-
-List<HermesSessionSummary> _newestFirst(List<HermesSessionSummary> sessions) {
-  final epoch = DateTime.fromMillisecondsSinceEpoch(0);
-  return sessions
-    ..sort((a, b) => (b.updatedAt ?? epoch).compareTo(a.updatedAt ?? epoch));
-}
-
 /// The user's Hermes sessions (server-side transcripts), newest first.
 ///
 /// Archived and hidden sessions are left out: Hermes lists a pinned one
@@ -3103,8 +3094,14 @@ class HermesSessionsController
 
   /// Marks [session] read or [unread] on the gateway, which keeps read
   /// state for every app that shows the session. Refused for a session whose
-  /// server keeps none ([HermesSessionSummary.unread] is null).
-  Future<void> setUnread(HermesSessionSummary session, bool unread) async {
+  /// server keeps none ([HermesSessionSummary.unread] is null). Marked read,
+  /// it loses the notifications it had when this began, or of [shown] when
+  /// it is one of several marked together.
+  Future<void> setUnread(
+    HermesSessionSummary session,
+    bool unread, {
+    Future<List<DeliveredNotification>>? shown,
+  }) async {
     if (session.unread == null) {
       throw StateError('This Hermes server does not keep read state.');
     }
@@ -3115,8 +3112,13 @@ class HermesSessionsController
     }
     final service = _service;
     if (service == null) return;
+    // Nothing is waited for before the request: a switch meanwhile would send
+    // it to the connection left behind.
+    final before = unread ? null : shown ?? notificationsDeliveredNow(ref);
     await service.setSessionFlags(session.id, unread: unread);
-    if (!unread) clearHermesSessionThread(ref, service, session.id);
+    if (before != null) {
+      clearHermesSessionThread(ref, service, session.id, before);
+    }
     // Another connection since: its list is not this one's.
     if (!configController.sessionActionAdmissionIsCurrent(admission) ||
         !identical(ref.read(hermesApiServiceProvider), service)) {

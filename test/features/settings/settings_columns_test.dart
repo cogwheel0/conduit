@@ -92,6 +92,9 @@ final class _Member implements SettingsColumnMember {
   bool get holdsUnsavedChanges => pending.isNotEmpty;
 
   @override
+  bool get holdsText => pending.isNotEmpty;
+
+  @override
   NativeSheetDiscardPrompt? get discardPrompt => null;
 
   @override
@@ -355,6 +358,30 @@ void main() {
     await tester.pumpAndSettle();
     check(rig.controller.appeared).isEmpty();
     search('');
+    speak('fr');
+    await tester.pumpAndSettle();
+    check(rig.controller.appeared).deepEquals(['test-list']);
+
+    // Typed, and not sent yet.
+    rig.controller.appeared.clear();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(SettingsSearchField),
+        matching: find.byType(EditableText),
+      ),
+      'grace',
+    );
+    speak('de');
+    await tester.pump();
+    await tester.pump();
+    check(rig.controller.appeared).isEmpty();
+    await tester.pumpAndSettle(settingsSearchDebounce);
+
+    // Gone with its field.
+    pages.register([
+      NativeSheetDetailConfig(id: 'test-list', title: 'Test List'),
+    ]);
+    await tester.pumpAndSettle();
     speak('fr');
     await tester.pumpAndSettle();
     check(rig.controller.appeared).deepEquals(['test-list']);

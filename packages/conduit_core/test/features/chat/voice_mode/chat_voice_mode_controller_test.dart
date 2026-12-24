@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
@@ -23,6 +24,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
@@ -36,6 +38,7 @@ import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart' show Dio, InterceptorsWrapper, Response;
 import 'package:fake_async/fake_async.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
@@ -4017,6 +4020,9 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   Completer<void>? firstStopStreamingGate;
   Completer<void>? resumeGate;
   Completer<void>? startStreamingGate;
+
+  /// Holds the next stop; one after it answers at once, as the engine does.
+  Completer<void>? stopGate;
   Completer<void>? nextFinishGate;
   bool _didStart = false;
 
@@ -4050,7 +4056,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   }
 
   @override
-  Future<void> startStreamingTts() async {
+  Future<void> startStreamingTts({bool again = false}) async {
     await startStreamingGate?.future;
     startedStreaming = true;
     _didStart = false;
@@ -4106,6 +4112,9 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   Future<void> stop() async {
     stopCalls += 1;
     startedStreaming = false;
+    final gate = stopGate;
+    stopGate = null;
+    await gate?.future;
     if (throwOnStop) {
       throw StateError('stop TTS failed');
     }

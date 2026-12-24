@@ -133,6 +133,19 @@ void main() {
     );
   });
 
+  test('a listed file has the name that is shown, and its exact path', () async {
+    final terminals = TerminalsService(container);
+    addTearDown(terminals.dispose);
+    final box = await terminals.attach(const TerminalAttach(serverId: 'box'));
+
+    final listed = await terminals.list(
+      TerminalPath(handle: box.handle, path: '/srv'),
+    );
+
+    expect(listed.entries.single.name, 'report_gnp.exe');
+    expect(listed.entries.single.path, '/srv/report\u202Egnp.exe');
+  });
+
   group('live terminal watches', () {
     test('go through the sign-in proxy with its header and cookie', () async {
       final events = EventBus();
@@ -868,6 +881,18 @@ final class _GatedServer {
     if (socket && path.startsWith('/api/v1/terminals/box/api/terminals/')) {
       final ws = await WebSocketTransformer.upgrade(request);
       ws.listen((_) {});
+      return;
+    }
+    if (path == '/api/v1/terminals/box/files/list') {
+      response.headers.contentType = ContentType.json;
+      response.write(
+        jsonEncode(<String, dynamic>{
+          'entries': <Map<String, dynamic>>[
+            <String, dynamic>{'name': 'report\u202Egnp.exe', 'type': 'file'},
+          ],
+        }),
+      );
+      await response.close();
       return;
     }
     const perModel = '/api/v1/terminals/per-model/';

@@ -2,11 +2,13 @@ part of 'chat_voice_mode_controller_test.dart';
 
 /// A Realtime call the system can take the audio of.
 final class _HeldCall {
-  _HeldCall() {
+  _HeldCall({this.voice}) {
     addTearDown(container.dispose);
     addTearDown(callKit.dispose);
   }
 
+  /// The voice of a Hermes call, in place of [bridge].
+  final _VoiceMedia? voice;
   final callKit = _AvailableCallKitService();
   final bridge = _RealtimeBridge();
   final audio = _RealtimeAudio();
@@ -23,9 +25,11 @@ final class _HeldCall {
       ),
       voiceAudioSessionProvider.overrideWithValue(session),
       realtimePcmAudioFactoryProvider.overrideWithValue(() => audio),
+      realtimeWebRtcMediaFactoryProvider.overrideWithValue(() => voice),
       realtimeCallRouteResolverProvider.overrideWithValue(
-        (_, {newChat = false}) async =>
-            (bridge: bridge, hermes: null, block: null),
+        (_, {newChat = false}) async => voice == null
+            ? (bridge: bridge, hermes: null, block: null)
+            : (bridge: null, hermes: _voiceGateway(), block: null),
       ),
     ],
   );
@@ -132,7 +136,9 @@ void _realtimeHoldCases() {
         if (during) await call.controller.toggleMute();
         await call.hold(false);
         check(call.phase).equals(ChatVoiceModePhase.muted);
+        // It hears nothing, and its answers are heard.
         check(call.audio.captureEnabled).equals(false);
+        check(call.audio.open).isTrue();
         await call.controller.stop();
       },
     );
@@ -152,7 +158,12 @@ void _realtimeHoldCases() {
       if (!during) await call.hold(true);
       await call.hold(false);
       check(call.phase).equals(ChatVoiceModePhase.muted);
-      check(call.audio.captureEnabled).equals(false);
+      check(call.audio.open).isFalse();
+
+      await call.controller.resume();
+      await pumpEventQueue();
+      check(call.phase).equals(ChatVoiceModePhase.listening);
+      check(call.audio.open).isTrue();
       await call.controller.stop();
     });
   }
@@ -242,6 +253,30 @@ void _realtimeHoldCases() {
     check(call.audio.open).isTrue();
     await call.controller.stop();
   });
+
+  for (final again in [true, false]) {
+    test('Resume that gets no microphone as the phone call ends is tried once '
+        'more, and ${again ? 'goes on' : 'then ends the call'}', () async {
+      final call = _HeldCall();
+      await call.start();
+      await call.hold(true);
+      final gate = call.audio.startGate = Completer<void>();
+      call.audio.startError = StateError('in use');
+      await call.controller.resume();
+      await pumpEventQueue();
+      final starts = call.audio.starts;
+      await call.hold(false);
+      if (again) call.audio.failsOnce = true;
+      gate.complete();
+      await pumpEventQueue();
+      check(call.audio.starts).equals(starts + 1);
+      check(call.phase).equals(
+        again ? ChatVoiceModePhase.listening : ChatVoiceModePhase.error,
+      );
+      check(call.audio.open).equals(again);
+      await call.controller.stop();
+    });
+  }
 
   // The audio session, or the microphone, is slow to come back.
   for (final slow in ['session', 'microphone']) {
@@ -336,6 +371,64 @@ void _realtimeHoldCases() {
     });
   }
 
+  test('a phone call over while it starts leaves it to an interruption that '
+      'goes on', () async {
+    final call = _HeldCall();
+    // Held up after the system is listened to, before there is a voice.
+    final preparing = call.session.bargeInModeGate = Completer<void>();
+    final starting = call.start();
+    await pumpEventQueue();
+    await call.interrupt(true);
+    await call.hold(true);
+    await call.hold(false);
+    preparing.complete();
+    await pumpEventQueue();
+    check(call.audio.open).isFalse();
+
+    await call.interrupt(false);
+    await starting;
+    check(call.audio.open).isTrue();
+    check(call.phase).equals(ChatVoiceModePhase.listening);
+    await call.controller.stop();
+  });
+
+  test('hung up behind a slow speaker change, a live call ends at once',
+      () async {
+    final call = _HeldCall();
+    await call.start();
+    final route = call.session.speakerphoneGate = Completer<void>();
+    final switching = call.controller.toggleSpeakerphone();
+    await pumpEventQueue();
+    final stopping = call.controller.stop();
+    await pumpEventQueue();
+    check(call.audio.stopped).isTrue();
+    route.complete();
+    await switching;
+    await stopping;
+    check(call.phase).equals(ChatVoiceModePhase.ended);
+  });
+
+  test("a Hermes call gives the system's call and audio back before its "
+      'session has closed', () async {
+    final voice = _VoiceMedia();
+    final call = _HeldCall(voice: voice);
+    await call.start();
+    check(voice.open).isTrue();
+    final stopping = call.controller.stop();
+    await pumpEventQueue();
+    check(voice.open).isFalse();
+    check(call.session.deactivateCalls).equals(1);
+    check(call.callKit.endedCallIds).deepEquals(['call-1']);
+    // It still waits for the session.
+    check(voice.sent.last).contains('session.close');
+    check(voice.closed).isFalse();
+
+    voice.inbox.add('{"type":"session.closed"}');
+    await stopping;
+    check(voice.closed).isTrue();
+    check(call.phase).equals(ChatVoiceModePhase.ended);
+  });
+
   test('a connection lost during a hold ends the call and says why', () async {
     final call = _HeldCall();
     await call.start();
@@ -347,6 +440,70 @@ void _realtimeHoldCases() {
     check(state.errorMessage).equals('Voice connection closed.');
     check(call.callKit.endedCallIds).deepEquals(['call-1']);
   });
+}
+
+/// A gateway whose voice session opens at once.
+HermesDesktopApiService _voiceGateway() => HermesDesktopApiService(
+  config: HermesConfig(
+    enabled: true,
+    mode: HermesBackendMode.desktopGateway,
+    baseUrl: 'https://hermes.example',
+    desktopAuthKind: HermesDesktopAuthKind.legacyToken,
+    desktopCredentials: HermesDesktopCredentials(legacyToken: 'token'),
+  ),
+  dio: Dio()
+    ..interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) => handler.resolve(
+          Response(
+            requestOptions: options,
+            statusCode: 200,
+            data: utf8.encode(
+              '{"auth_required":false,"transport":{"sdp":"answer"}}',
+            ),
+          ),
+        ),
+      ),
+    ),
+);
+
+final class _VoiceMedia extends Fake implements RealtimeWebRtcMediaPort {
+  final inbox = StreamController<String>.broadcast();
+  final sent = <String>[];
+  var open = false;
+  var closed = false;
+
+  @override
+  Stream<String> get messages => inbox.stream;
+
+  @override
+  Stream<RealtimeMediaState> get states => const Stream.empty();
+
+  @override
+  Stream<RealtimeMediaLevels> get levels => const Stream.empty();
+
+  @override
+  Future<String> createOffer({String dataChannel = 'oai-events'}) async =>
+      'offer';
+
+  @override
+  Future<void> acceptAnswer(String sdp) async =>
+      inbox.add('{"type":"session.started"}');
+
+  @override
+  void send(String message) => sent.add(message);
+
+  @override
+  void setMicrophoneEnabled(bool enabled) {}
+
+  @override
+  Future<void> openMicrophone() async => open = true;
+
+  @override
+  Future<void> releaseMicrophone() async => open = false;
+
+  @override
+  Future<void> close() async => closed = true;
 }
 
 final class _RealtimeBridge implements RealtimeBridgeTransport {
@@ -406,9 +563,13 @@ final class _RealtimeAudio implements RealtimePcmAudioPort {
 
   @override
   Future<void> start() async {
+    ++starts;
     final release = _releases;
     await startGate?.future;
-    if (startError case final error?) throw error;
+    if (startError case final error?) {
+      if (failsOnce) startError = null;
+      throw error;
+    }
     started = true;
     open = release == _releases;
     if (!startedEvent.isCompleted) startedEvent.complete();
@@ -421,6 +582,10 @@ final class _RealtimeAudio implements RealtimePcmAudioPort {
   var open = false;
 
   Object? startError;
+
+  /// Whether [startError] is gone once it was met.
+  var failsOnce = false;
+  var starts = 0;
 
   @override
   Future<List<RealtimeRenderedItem>> release() async {

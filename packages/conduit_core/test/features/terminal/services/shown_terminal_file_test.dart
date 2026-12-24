@@ -15,6 +15,7 @@ import 'package:test/test.dart';
 /// The server answers from loopback; every name in it is invented.
 void main() {
   late String cwd;
+  String? says;
   late HttpServer http;
   late TerminalService service;
   late List<HttpRequest> reads;
@@ -22,6 +23,7 @@ void main() {
   setUp(() async {
     reads = [];
     cwd = '/home/demo/tides';
+    says = null;
     http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => http.close(force: true));
     http.listen((request) async {
@@ -71,7 +73,7 @@ void main() {
           request.response.statusCode = HttpStatus.unsupportedMediaType;
           return request.response.close();
         }
-        body = {'content': 'High water 06:12'};
+        body = {'content': 'High water 06:12', 'path': ?says};
       } else if (path == '/api/v1/machines/') {
         body = [
           {'id': 'box', 'name': 'Workbench'},
@@ -288,7 +290,9 @@ void main() {
     cwd = r'C:\Users\demo';
     for (final (path, read) in [
       (r'pier\log.txt', 'C:/Users/demo/pier/log.txt'),
-      (r'\notes.txt', '/notes.txt'),
+      (r'\notes.txt', 'C:/notes.txt'),
+      // A share has no drive: which folder it is asked from may matter.
+      (r'\\pier\share\log.txt', null),
       (r'D:\notes.txt', 'D:/notes.txt'),
     ]) {
       expect(
@@ -296,5 +300,21 @@ void main() {
         read,
       );
     }
+
+    // The folder isn't known: each name is asked for as it is, and nothing
+    // says which file it was.
+    cwd = '';
+    for (final name in ['notes.txt', r'\notes.txt', r'\\pier\share\log.txt']) {
+      reads.clear();
+      final read = await service.readFile(box, name, sessionScopeId: 'c1');
+      expect(read.path, isNull);
+      expect(reads.last.uri.queryParameters['path'], name);
+    }
+    // Unless the terminal does.
+    says = '/srv/notes.txt';
+    expect(
+      (await service.readFile(box, 'notes.txt', sessionScopeId: 'c1')).path,
+      says,
+    );
   });
 }
