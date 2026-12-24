@@ -38,6 +38,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit/platform/flutter_key_value_store.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/foundation.dart' show LicenseRegistry;
@@ -57,6 +58,12 @@ AccountMetadata _profile(String bio, {String name = 'Ada'}) => AccountMetadata(
   isActive: true,
   bio: bio,
 );
+
+/// A device's storage that holds no choices yet.
+final class _Storage extends Mock implements OptimizedStorageService {
+  @override
+  Future<bool> getReviewerMode() async => false;
+}
 
 /// The API of the one server signed in to; only its identity is read.
 final class _Api extends Mock implements ApiService {
@@ -301,6 +308,67 @@ void main() {
     // Back on its loading row, until it is filled in for the new account.
     check(find.text('Chats of a').evaluate()).isEmpty();
     check(rig.page(NativeSheetRoutes.chats)).isNotNull();
+  });
+
+  group("after the device's language changes", () {
+    final german = lookupAppLocalizations(const Locale('de'));
+
+    void speak(WidgetTester tester, String language) {
+      tester.platformDispatcher.localesTestValue = [Locale(language)];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    }
+
+    final password = buildNativePasswordDetail(
+      _l10n,
+      passwordChangeEnabled: true,
+    );
+
+    testWidgets('a page with text typed on it stays as it is', (tester) async {
+      speak(tester, 'en');
+      final rig = await _pump(
+        tester,
+        home: const SettingsDetailPage(detailId: 'password'),
+      );
+      rig.pages.register([password]);
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey<String>('settings-row-current-password')),
+        matching: find.byType(EditableText),
+      );
+      await tester.enterText(field, 'amber');
+
+      speak(tester, 'de');
+      await tester.pumpAndSettle();
+      check(identical(rig.page('password'), password)).isTrue();
+      check(tester.widget<EditableText>(field).controller.text).equals('amber');
+    });
+
+    testWidgets('an open Appearance page is in the new one', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      PreferencesStore.debugOverride(await FlutterKeyValueStore.load());
+      addTearDown(PreferencesStore.debugReset);
+      speak(tester, 'en');
+      final rig = await _pump(
+        tester,
+        home: const SettingsDetailPage(detailId: NativeSheetRoutes.appearance),
+        overrides: [
+          optimizedStorageServiceProvider.overrideWithValue(_Storage()),
+        ],
+      );
+      List<String> words() => [
+        rig.page(NativeSheetRoutes.appearance)!.title,
+        for (final row in rig.rows(NativeSheetRoutes.appearance)) row.title,
+      ];
+      final english = words();
+      check(english).length.isGreaterThan(2);
+      check(english.first).equals(nativeAppearanceTitle(_l10n));
+
+      speak(tester, 'de');
+      await tester.pumpAndSettle();
+      check(words().first).equals(nativeAppearanceTitle(german));
+      check(words()).length.equals(english.length);
+      check(words()).contains(german.themePalette);
+    });
   });
 
   group('Profile opened by itself', () {

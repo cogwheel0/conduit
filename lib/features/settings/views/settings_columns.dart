@@ -77,6 +77,13 @@ final class SettingsColumnMove {
   void register(SettingsColumnMember page) => _pages.add(page);
   void unregister(SettingsColumnMember page) => _pages.remove(page);
 
+  /// Whether page [pageId] holds text not done, or changes not saved.
+  bool holdsUnsaved(String pageId) => _pages.any(
+    (page) =>
+        page.pageId == pageId &&
+        (page.holdsUnsavedChanges || page.draft.pending.isNotEmpty),
+  );
+
   /// Keeps what pages [ids] hold for the pages that open again in their
   /// place. A page not drawn yet (opened by the last move a frame ago)
   /// keeps what that move kept for it.

@@ -125,9 +125,17 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
   /// The route this page shows as over the list, when it is one.
   Route<Object?>? _route;
 
+  /// The language around the page, whose rows hold finished text.
+  Locale? _language;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final language = Localizations.localeOf(context);
+    if (_language != null && language != _language) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _languageChanged());
+    }
+    _language = language;
     _column = SettingsPageColumn.maybeOf(context);
     final route = _column == null ? ModalRoute.of(context) : null;
     if (route != null && !identical(route, _route)) {
@@ -188,6 +196,17 @@ class _SettingsDetailPageState extends ConsumerState<SettingsDetailPage> {
 
       above.addStatusListener(shown);
     });
+  }
+
+  /// Describes the page again in the new language. One under another page
+  /// is described as it comes back, and one that holds something unsaved is
+  /// left as it is, since describing it starts a new visit.
+  void _languageChanged() {
+    if (!mounted) return;
+    // Another page moves this one aside; a picker or question does not.
+    final aside = ModalRoute.of(context)?.secondaryAnimation;
+    if (aside != null && !aside.isDismissed) return;
+    if (!_move.holdsUnsaved(widget.detailId)) _appeared();
   }
 
   void _appeared() {

@@ -297,6 +297,36 @@ void main() {
     check(rig.router.state.uri.toString()).equals('/');
   });
 
+  testWidgets("a page beside the list describes itself again in the device's "
+      'new language, one under it waits, and one with text typed stays', (
+    tester,
+  ) async {
+    void speak(String language) =>
+        tester.platformDispatcher.localesTestValue = [Locale(language)];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    speak('en');
+    final rig = await _pump(tester, _tablet);
+    await _openBeside(tester, 'test-list');
+    await tester.tap(_row('test-form'));
+    await tester.pumpAndSettle();
+    final appeared = rig.controller.appeared..clear();
+
+    speak('de');
+    await tester.pumpAndSettle();
+    check(appeared).deepEquals(['test-form']);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    check(appeared).deepEquals(['test-form', 'test-list']);
+
+    await tester.tap(_row('test-form'));
+    await tester.pumpAndSettle();
+    appeared.clear();
+    await tester.enterText(find.byType(EditableText), 'amber');
+    speak('fr');
+    await tester.pumpAndSettle();
+    check(appeared).isEmpty();
+  });
+
   testWidgets('another root row asks first when the page beside the list '
       'holds unsaved changes', (tester) async {
     final rig = await _pump(tester, _tablet);
