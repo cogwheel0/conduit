@@ -265,17 +265,21 @@ impl PortPreview {
                 }
             }),
             #[cfg(target_os = "macos")]
-            _follow: crate::shell::sso::tailscale_proxy::follow_page(
-                String::new(),
-                Self::take_rule,
-                cx,
-            ),
+            _follow: Self::follow_rule(cx),
             #[cfg(target_os = "macos")]
             _guard: crate::views::chat::web_guard::guard(webview.read(cx).raw(), |_| {}),
             webview,
         });
         self.in_page(cx, |w| w.load_url(start));
         cx.notify();
+    }
+
+    /// Keeps the open page's Tailscale rule current.
+    #[cfg(target_os = "macos")]
+    fn follow_rule(
+        cx: &mut Context<Self>,
+    ) -> Option<crate::shell::sso::tailscale_proxy::Following> {
+        crate::shell::sso::tailscale_proxy::follow_page(String::new(), Self::take_rule, cx)
     }
 
     /// Tailscale changed while the page is open: it takes the rule as it is
@@ -680,7 +684,7 @@ mod tests {
         let held = daemon.hold::<methods::TailscaleWebviewProxy>();
         cx.update(|cx| open(stores.clone(), "handle-avery".into(), 5173, cx));
         cx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::TailscaleWebviewProxy>().len(), 1);
+        assert_eq!(rule_lookups(&daemon), 1);
         assert_eq!(cx.windows().len(), 0, "opened before it had its rule");
         held.release();
         cx.run_until_parked();
@@ -690,6 +694,54 @@ mod tests {
             let toasts = &stores.toasts.read(cx).toasts;
             assert!(toasts.iter().any(|t| t.message == said));
         });
+    }
+
+    /// How often a preview asked for its rule: each time for a page that may
+    /// load from anywhere, so with no target, and with no routing of its own.
+    #[cfg(target_os = "macos")]
+    fn rule_lookups(daemon: &crate::stores::rpc::fake::FakeDaemon) -> usize {
+        let calls = daemon.calls::<methods::TailscaleWebviewProxy>();
+        for call in &calls {
+            assert_eq!(call["targetUrl"], "");
+            assert!(call["routing"].is_null());
+        }
+        calls.len()
+    }
+
+    /// A preview whose rule can't be refreshed ends its page, and Retry
+    /// is what is left. A test window has no web view, so `page` is none
+    /// from the start; Back going shows the page was ended.
+    #[cfg(target_os = "macos")]
+    #[gpui_kit::test]
+    fn an_open_preview_ends_when_its_rule_cannot_be_refreshed(cx: &mut gpui_kit::TestAppContext) {
+        use gpui_kit::AppContext as _;
+
+        use crate::stores::rpc::fake::FakeDaemon;
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::TailscaleWebviewProxy>(Err(conduit_daemon::protocol::error(
+            conduit_daemon::protocol::codes::DISCONNECTED,
+            "lost",
+        )));
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| Stores::for_test(daemon.rpc(), temp.path(), cx));
+        let tailscale = stores.tailscale.clone();
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        let preview = cx.new(|_| PortPreview {
+            page: None,
+            asking: None,
+            scripts: vec![],
+            origin: ORIGIN.into(),
+            entry: format!("{ORIGIN}/?key=k"),
+            port: 5173,
+            url: format!("{ORIGIN}/docs"),
+            can_back: true,
+            can_forward: false,
+        });
+        let _following = preview.update(cx, |_, cx| PortPreview::follow_rule(cx));
+        tailscale.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!(rule_lookups(&daemon), 1);
+        preview.read_with(cx, |p, _| assert!(p.page.is_none() && !p.can_back));
     }
 
     #[test]
