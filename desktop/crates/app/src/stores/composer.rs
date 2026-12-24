@@ -1345,8 +1345,7 @@ impl ComposerStore {
     /// options are its own, not a model's.
     pub fn reconnected(&mut self, cx: &mut Context<Self>) {
         self.session += 1;
-        // The new daemon knows nothing of it.
-        self.end_tool_sign_in(true, cx);
+        self.end_tool_sign_in_of_last_daemon(cx);
         if self.channel.is_some() {
             return;
         }

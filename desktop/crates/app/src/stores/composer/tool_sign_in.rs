@@ -12,6 +12,7 @@ use gpui_kit::{App, AsyncApp, Context, Global, Task, WeakEntity};
 use super::{ComposerEvent, ComposerStore};
 use crate::l10n::L10n;
 use crate::shell::sso::tool_sign_in::PageEnd;
+use crate::stores::connection::DaemonPhase;
 
 pub(super) type Page =
     fn(ToolSignInStarted, String, oneshot::Receiver<()>, &mut App) -> Task<PageEnd>;
@@ -29,6 +30,8 @@ impl Global for ToolSignIns {}
 
 struct Attempt {
     id: u64,
+    /// The daemon it was begun with.
+    daemon: Option<u32>,
     tool_id: String,
     composer: WeakEntity<ComposerStore>,
     /// The window closes when this goes.
@@ -42,6 +45,15 @@ enum Outcome {
     Failed(Option<RpcError>),
     /// Handed to the server, with no word on whether it counts.
     Unknown(RpcError),
+}
+
+/// The process of the daemon that runs, when it is known.
+fn daemon_process(cx: &App) -> Option<u32> {
+    let connection = &cx.try_global::<crate::AppState>()?.connection;
+    match connection.read(cx).daemon {
+        DaemonPhase::Running { pid, .. } => Some(pid),
+        _ => None,
+    }
 }
 
 /// Whether another account, or another session of it, took over: nothing is
@@ -88,11 +100,13 @@ impl ComposerStore {
         self.tool_ids.insert(tool.id.clone());
         let (page_open, mut stop) = oneshot::channel();
         let composer = cx.weak_entity();
+        let daemon = daemon_process(cx);
         let sign_ins = cx.default_global::<ToolSignIns>();
         sign_ins.last += 1;
         let id = sign_ins.last;
         sign_ins.open = Some(Attempt {
             id,
+            daemon,
             tool_id: tool.id.clone(),
             composer,
             _page: page_open,
@@ -135,7 +149,8 @@ impl ComposerStore {
                     }
                 };
                 let cancel = ToolSignInCancel { attempt_id };
-                let _ = rpc.call::<methods::ComposerCancelToolSignIn>(&cancel).await;
+                // Sent as it is made: nothing here waits for its answer.
+                drop(rpc.call::<methods::ComposerCancelToolSignIn>(&cancel));
                 outcome
             };
             let _ = this.update(cx, |s, cx| s.tool_sign_in_ended(id, &tool.id, outcome, cx));
@@ -158,6 +173,8 @@ impl ComposerStore {
         }
         match outcome {
             Outcome::SignedIn(tool) => {
+                // A list that couldn't be read meanwhile took it away.
+                self.tool_ids.insert(tool.id.clone());
                 if let Some(known) = self.options.tools.iter_mut().find(|t| t.id == tool.id) {
                     *known = tool;
                 }
@@ -179,6 +196,16 @@ impl ComposerStore {
             }
         }
         cx.notify();
+    }
+
+    /// Connected again: a new daemon knows nothing of the sign-in there is,
+    /// while the one it was begun with still waits for it.
+    pub(super) fn end_tool_sign_in_of_last_daemon(&mut self, cx: &mut Context<Self>) {
+        let now = daemon_process(cx);
+        let open = &cx.default_global::<ToolSignIns>().open;
+        if now.is_none() || open.as_ref().is_some_and(|attempt| attempt.daemon != now) {
+            self.end_tool_sign_in(true, cx);
+        }
     }
 
     /// Ends the sign-in there is, this composer's or another's: its window
@@ -396,6 +423,8 @@ mod tests {
         for end in [PageEnd::TimedOut, PageEnd::Failed("none".into())] {
             let (daemon, store) = setup(cx);
             let said = said(&store, cx);
+            // Whether or not the daemon answers the cancel.
+            let _unanswered = daemon.hold::<methods::ComposerCancelToolSignIn>();
             choose(&store, cx);
             end_page(end, cx);
             assert!(!picked(&store, cx));
@@ -466,6 +495,38 @@ mod tests {
         assert_eq!(OPEN.get(), 0);
         assert!(!picked(&store, cx) && elsewhere.borrow().is_empty());
         assert_eq!(*said.borrow(), [None]);
+    }
+
+    /// It still waits for the sign-in.
+    #[gpui_kit::test]
+    fn the_same_daemon_connected_again_keeps_the_sign_in(cx: &mut TestAppContext) {
+        let (daemon, store) = setup(cx);
+        let temp = crate::temp_dir_for_test();
+        let stores = cx.update(|cx| crate::stores::Stores::for_test(daemon.rpc(), temp.path(), cx));
+        let connection = stores.connection.clone();
+        cx.update(|cx| crate::install_state_for_test(stores, cx));
+        let connected = |pid, cx: &mut TestAppContext| {
+            connection.update(cx, |c, _| c.daemon = DaemonPhase::Running { pid, port: 1 });
+            store.update(cx, |s, cx| s.reconnected(cx));
+            cx.run_until_parked();
+        };
+        connected(7, cx);
+        store.update(cx, |s, _| s.options.tools = vec![ferry(true)]);
+        choose(&store, cx);
+        connected(7, cx);
+        assert_eq!((OPEN.get(), picked(&store, cx)), (1, true));
+        connected(8, cx);
+        assert_eq!((OPEN.get(), picked(&store, cx)), (0, false));
+    }
+
+    /// `composer.options` offers no tools when they can't be read.
+    #[gpui_kit::test]
+    fn a_list_without_tools_meanwhile_does_not_cost_the_pick(cx: &mut TestAppContext) {
+        let (_daemon, store) = setup(cx);
+        choose(&store, cx);
+        store.update(cx, |s, cx| s.set_options(ComposerOptions::default(), cx));
+        end_page(caught(), cx);
+        assert!(is_on(&store, cx));
     }
 
     #[gpui_kit::test]
