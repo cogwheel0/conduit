@@ -301,12 +301,15 @@ void main() {
       );
     }
 
-    // The folder isn't known: nothing says which file a name is.
+    // The folder isn't known: each name is asked for as it is, and nothing
+    // says which file it was.
     cwd = '';
-    expect(
-      (await service.readFile(box, 'notes.txt', sessionScopeId: 'c1')).path,
-      isNull,
-    );
+    for (final name in ['notes.txt', r'\notes.txt', r'\\pier\share\log.txt']) {
+      reads.clear();
+      final read = await service.readFile(box, name, sessionScopeId: 'c1');
+      expect(read.path, isNull);
+      expect(reads.last.uri.queryParameters['path'], name);
+    }
     // Unless the terminal does.
     says = '/srv/notes.txt';
     expect(

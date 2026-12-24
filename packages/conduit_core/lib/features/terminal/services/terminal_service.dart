@@ -907,7 +907,8 @@ class TerminalService {
       return (path: _terminalPathOf(path), full: true);
     }
     final cwd = await getCwd(server, sessionScopeId: sessionScopeId);
-    if (cwd == null) return (path: _terminalPathOf(path), full: false);
+    // As it is, then: a machine knows what a `\` is in its own names.
+    if (cwd == null) return (path: path, full: false);
     // A leading `\` is the root of the folder's drive on Windows, and else a
     // part of the name.
     if (path.startsWith('\\') && !cwd.startsWith('/')) {
