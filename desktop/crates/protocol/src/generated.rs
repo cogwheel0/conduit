@@ -16300,6 +16300,10 @@ pub struct ServerAddressCheckResult {
     /// followed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The Tailscale setting it was checked with, which the proxy's sign-in
+    /// window takes too: it can be another window's, not the form's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_routing: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<ServerAddressProblemCode>,
     /// The error's own words, its secrets taken out, when no `problem`
@@ -33474,7 +33478,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x38b9b23765fb, // dto SendTurn
     0x2a2d9cd491b2, // dto SendTurnAccepted
     0x4900cda6eef7, // dto ServerAddressCheckRequest
-    0xf2328abf6823, // dto ServerAddressCheckResult
+    0x09ebcc6e94ef, // dto ServerAddressCheckResult
     0x153ab1897408, // dto ServerAddressDto
     0xda734845a4e1, // dto ServerAddressEditResult
     0x855ac9621bc3, // dto ServerAddressForm

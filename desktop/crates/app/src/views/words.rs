@@ -323,7 +323,8 @@ pub fn server_address_problem(
         P::NeedsSignIn => l10n.accounts_address_needs_sign_in(),
         P::ProxySessionRevoked => l10n.proxy_auth_failed(),
         P::ProxyVerificationFailed => l10n.proxy_server_verification_failed(),
-        P::ServerMissing | P::Unknown => l10n.error_message(),
+        P::ServerMissing => l10n.personal_connections_not_found(),
+        P::Unknown => l10n.error_message(),
     }
 }
 
@@ -521,6 +522,7 @@ mod tests {
             outcome: conduit_protocol::ServerAddressCheckOutcome::Unusable,
             check_id: None,
             url: None,
+            tailscale_routing: None,
             problem: None,
             error_text: Some("TLS alert 42".into()),
             header_name: None,

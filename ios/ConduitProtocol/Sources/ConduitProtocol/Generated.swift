@@ -39092,6 +39092,9 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
   /// The address as it will be saved (a scheme added, a redirect to https
   /// followed).
   public var url: String?
+  /// The Tailscale setting it was checked with, which the proxy's sign-in
+  /// window takes too: it can be another window's, not the form's.
+  public var tailscaleRouting: String?
   public var problem: ServerAddressProblemCode?
   /// The error's own words, its secrets taken out, when no [problem]
   /// says it better.
@@ -39103,6 +39106,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     outcome: ServerAddressCheckOutcome,
     checkId: String? = nil,
     url: String? = nil,
+    tailscaleRouting: String? = nil,
     problem: ServerAddressProblemCode? = nil,
     errorText: String? = nil,
     headerName: String? = nil
@@ -39110,6 +39114,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = outcome
     self.checkId = checkId
     self.url = url
+    self.tailscaleRouting = tailscaleRouting
     self.problem = problem
     self.errorText = errorText
     self.headerName = headerName
@@ -39119,6 +39124,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     case outcome
     case checkId
     case url
+    case tailscaleRouting
     case problem
     case errorText
     case headerName
@@ -39129,6 +39135,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     self.outcome = try container.decode(ServerAddressCheckOutcome.self, forKey: .outcome)
     self.checkId = try container.decodeIfPresent(String.self, forKey: .checkId)
     self.url = try container.decodeIfPresent(String.self, forKey: .url)
+    self.tailscaleRouting = try container.decodeIfPresent(String.self, forKey: .tailscaleRouting)
     self.problem = try container.decodeIfPresent(ServerAddressProblemCode.self, forKey: .problem)
     self.errorText = try container.decodeIfPresent(String.self, forKey: .errorText)
     self.headerName = try container.decodeIfPresent(String.self, forKey: .headerName)
@@ -39139,6 +39146,7 @@ public struct ServerAddressCheckResult: Codable, Equatable, Sendable {
     try container.encode(self.outcome, forKey: .outcome)
     try container.encodeIfPresent(self.checkId, forKey: .checkId)
     try container.encodeIfPresent(self.url, forKey: .url)
+    try container.encodeIfPresent(self.tailscaleRouting, forKey: .tailscaleRouting)
     try container.encodeIfPresent(self.problem, forKey: .problem)
     try container.encodeIfPresent(self.errorText, forKey: .errorText)
     try container.encodeIfPresent(self.headerName, forKey: .headerName)
@@ -58292,7 +58300,7 @@ let wireEntries: [UInt64] = [
   0x38b9b23765fb, // dto SendTurn
   0x2a2d9cd491b2, // dto SendTurnAccepted
   0x4900cda6eef7, // dto ServerAddressCheckRequest
-  0xf2328abf6823, // dto ServerAddressCheckResult
+  0x09ebcc6e94ef, // dto ServerAddressCheckResult
   0x153ab1897408, // dto ServerAddressDto
   0xda734845a4e1, // dto ServerAddressEditResult
   0x855ac9621bc3, // dto ServerAddressForm

@@ -316,8 +316,18 @@ final class ServersService {
     if (endpointId != null && saved == null) {
       return _unusable(core.ServerAddressProblem.serverMissing);
     }
-    final form = _unchangedAsSaved(request.form, request.filledWith, saved);
-    if (form == null) return _unusable(core.ServerAddressProblem.serverMissing);
+    var form = request.form;
+    final filled = request.filledWith;
+    if (filled != null && saved != null) {
+      // Moved to another origin meanwhile: what was typed here, another
+      // address included, was meant for the old one.
+      if (!_isSavedOrigin(saved, filled.url)) {
+        return _unusable(core.ServerAddressProblem.serverMissing);
+      }
+      if (_maybeSavedOrigin(saved, form.url)) {
+        form = _unchangedAsSaved(form, filled, saved);
+      }
+    }
     String? formatted;
     try {
       formatted = core.formatServerAddressInput(form.url);
@@ -348,6 +358,8 @@ final class ServersService {
         ),
       );
     }
+    // Resolved to another origin after all: the form counts as typed.
+    if (saved != null && !_isSavedOrigin(saved, formatted)) form = request.form;
     final draft = _draftFor(saved, resolvedUrl: formatted);
     draft
       // The one resolved address: what was probed, what the saved values
@@ -448,20 +460,13 @@ final class ServersService {
   /// [form] with what it holds as the window was [filled] taken from [saved]
   /// instead: the user did not change it, but another window may have since.
   /// Before anything is asked of the server, as the address may be set to
-  /// Always now. Null once the address moved to another origin meanwhile:
-  /// what was typed here was meant for the old one.
-  static ServerAddressForm? _unchangedAsSaved(
+  /// Always now. Only for an address that stays on the saved origin: what was
+  /// set elsewhere was meant for that one.
+  static ServerAddressForm _unchangedAsSaved(
     ServerAddressForm form,
-    ServerAddressForm? filled,
-    OpenWebUiEndpoint? saved,
+    ServerAddressForm filled,
+    OpenWebUiEndpoint saved,
   ) {
-    if (filled == null || saved == null) return form;
-    if (form.url == filled.url &&
-        openWebUiServerIdentityUrl(filled.url) !=
-            openWebUiServerIdentityUrl(saved.url)) {
-      return null;
-    }
-    T kept<T>(T now, T before, T stored) => now == before ? stored : now;
     Set<String> names(Iterable<String> all) => {
       for (final name in all) name.trim().toLowerCase(),
     };
@@ -469,14 +474,14 @@ final class ServersService {
     final now = names(form.headers.map((h) => h.name));
     final stored = names(saved.customHeaders.keys);
     return form.copyWith(
-      url: kept(form.url, filled.url, saved.url),
-      label: kept(form.label, filled.label, saved.label ?? ''),
-      allowSelfSignedCertificates: kept(
+      url: _kept(form.url, filled.url, saved.url),
+      label: _kept(form.label, filled.label, saved.label ?? ''),
+      allowSelfSignedCertificates: _kept(
         form.allowSelfSignedCertificates,
         filled.allowSelfSignedCertificates,
         saved.allowSelfSignedCertificates,
       ),
-      tailscaleRouting: kept(
+      tailscaleRouting: _kept(
         form.tailscaleRouting,
         filled.tailscaleRouting,
         saved.tailscaleRouting.storageValue,
@@ -496,6 +501,26 @@ final class ServersService {
     );
   }
 
+  static T _kept<T>(T now, T before, T stored) => now == before ? stored : now;
+
+  static bool _isSavedOrigin(OpenWebUiEndpoint saved, String? url) =>
+      url != null &&
+      openWebUiServerIdentityUrl(url) == openWebUiServerIdentityUrl(saved.url);
+
+  /// [_isSavedOrigin] of [typed] before it is resolved: without a scheme it
+  /// may turn out to be either.
+  static bool _maybeSavedOrigin(OpenWebUiEndpoint saved, String typed) {
+    final String url;
+    try {
+      url = core.formatServerAddressInput(typed);
+    } on Object {
+      return false;
+    }
+    return _isSavedOrigin(saved, url) ||
+        !core.hasExplicitHttpScheme(typed) &&
+            _isSavedOrigin(saved, url.replaceFirst('http://', 'https://'));
+  }
+
   /// What an edit of [saved] (none for a new address) starts from: the
   /// saved address with its secrets -- header values, client certificate,
   /// key and key password -- only while it stays on the origin they were
@@ -507,12 +532,7 @@ final class ServersService {
     OpenWebUiEndpoint? saved, {
     required String? resolvedUrl,
   }) {
-    final sameOrigin =
-        saved != null &&
-        resolvedUrl != null &&
-        openWebUiServerIdentityUrl(resolvedUrl) ==
-            openWebUiServerIdentityUrl(saved.url);
-    return sameOrigin
+    return saved != null && _isSavedOrigin(saved, resolvedUrl)
         ? core.ServerAddressDraft.of(saved)
         : core.ServerAddressDraft();
   }
@@ -540,6 +560,7 @@ final class ServersService {
           : ServerAddressCheckOutcome.answered,
       checkId: id,
       url: config.url,
+      tailscaleRouting: config.tailscaleRouting.storageValue,
     );
   }
 

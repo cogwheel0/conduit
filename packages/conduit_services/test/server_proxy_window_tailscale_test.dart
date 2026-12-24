@@ -116,6 +116,25 @@ void main() {
         expect(await refused(), contains('127.0.0.1'));
       }
 
+      // Changed in another window since this one was filled, the sign-in
+      // window goes by what was checked, not by what this one shows.
+      await routingAt('gate', ServerTailscaleRouting.never);
+      await addressesRead();
+      final stale = ServerAddressForm(
+        url: proxied.url,
+        tailscaleRouting: 'always',
+      );
+      final elsewhere = await servers.check(
+        ServerAddressCheckRequest(
+          serverId: serverId,
+          endpointId: 'gate',
+          form: stale.copyWith(label: 'Gate'),
+          filledWith: stale,
+        ),
+      );
+      expect(elsewhere.outcome, ServerAddressCheckOutcome.behindProxy);
+      expect(elsewhere.tailscaleRouting, 'never');
+
       // Set to Always by another window while the proxy's sign-in is open, the
       // address is not asked past it with what the sign-in captured.
       await routingAt('gate', ServerTailscaleRouting.auto);
@@ -248,6 +267,73 @@ void main() {
     // not go there, and the move is not undone.
     await elsewhere(url: 'https://moved.example');
     expect((await check()).problem, ServerAddressProblemCode.serverMissing);
+
+    // Nor with another address typed here, or the old one spelled anew.
+    for (final url in ['https://third.example', '${owui.url}/']) {
+      final typed = await servers.check(
+        ServerAddressCheckRequest(
+          serverId: serverId,
+          endpointId: id,
+          form: opened.copyWith(url: url),
+          filledWith: opened,
+        ),
+      );
+      expect(
+        typed.problem,
+        ServerAddressProblemCode.serverMissing,
+        reason: url,
+      );
+    }
+
+    // Moved from here, an address takes nothing another window set for the old
+    // one: each is alone here, as a header would stop the check by itself.
+    final bare = ServerAddressForm(url: owui.url);
+    for (final set in [
+      () => elsewhere(),
+      () => elsewhere(routing: ServerTailscaleRouting.never),
+      () => elsewhere(headers: const {'X-Theirs': 'kept'}),
+    ]) {
+      await set();
+      expect((await stored()).allowSelfSignedCertificates, isTrue);
+      final moved = await servers.check(
+        ServerAddressCheckRequest(
+          serverId: serverId,
+          endpointId: id,
+          form: bare.copyWith(
+            url: owui.url.replaceFirst('127.0.0.1', 'localhost'),
+          ),
+          filledWith: bare,
+        ),
+      );
+      expect(moved.outcome, ServerAddressCheckOutcome.answered);
+      expect(moved.tailscaleRouting, 'auto');
+      await servers.save(
+        ServerAddressSaveRequest(
+          checkId: moved.checkId!,
+          sendSessionConfirmed: true,
+        ),
+      );
+      final there = await stored();
+      expect(there.url, contains('localhost'));
+      expect(there.customHeaders, isEmpty);
+      expect(there.allowSelfSignedCertificates, isFalse);
+      expect(there.tailscaleRouting, ServerTailscaleRouting.auto);
+    }
+
+    // Typed again without its scheme, it stays, and keeps what is set there.
+    await elsewhere(headers: const {'X-Theirs': 'kept'});
+    final again = await servers.check(
+      ServerAddressCheckRequest(
+        serverId: serverId,
+        endpointId: id,
+        form: bare.copyWith(url: owui.url.replaceFirst('http://', '')),
+        filledWith: bare,
+      ),
+    );
+    expect(again.outcome, ServerAddressCheckOutcome.answered);
+    await servers.save(ServerAddressSaveRequest(checkId: again.checkId!));
+    expect((await stored()).customHeaders, {'X-Theirs': 'kept'});
+    expect((await stored()).allowSelfSignedCertificates, isTrue);
 
     // Anything else set there stays, beside what this window changed.
     await elsewhere(

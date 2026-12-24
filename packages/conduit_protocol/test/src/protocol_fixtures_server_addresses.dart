@@ -27,6 +27,7 @@ final Map<String, Object> serverAddressFixtures = <String, Object>{
     outcome: ServerAddressCheckOutcome.answered,
     checkId: '5d4c3b2a-1908-4f7e-a6d5-c4b3a2918070',
     url: 'http://chat.home.example.net:8080',
+    tailscaleRouting: 'never',
   ),
   'serverAddressCheckUnusable': const ServerAddressCheckResult(
     outcome: ServerAddressCheckOutcome.unusable,

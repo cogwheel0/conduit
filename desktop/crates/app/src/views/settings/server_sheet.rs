@@ -1335,7 +1335,7 @@ impl AddressEditor {
                         }
                         let url = found.url.clone().unwrap_or_default();
                         let title = l10n.desktop_sso_window_title(&forms::host_of(&url));
-                        let routing = Some(request.form.tailscale_routing.clone());
+                        let routing = found.tailscale_routing.clone();
                         let sso = cx.update(|_, cx| run_proxy_sso(&url, routing, title, cx));
                         let Ok(sso) = sso else { return };
                         match sso.await {
@@ -1996,6 +1996,18 @@ mod tests {
     #[gpui_kit::test]
     fn an_address_keeps_and_sends_its_tailscale_routing(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, stores, vcx) = bench(cx);
+        // Another window's setting won the check, behind a proxy; its window
+        // asks for the Tailscale rule first, and gets no further here.
+        daemon.returns::<methods::ServersAddressesCheck>(
+            serde_json::from_value(json!({"outcome": "behindProxy", "checkId": "c1",
+                "url": "http://127.0.0.1:20532", "tailscaleRouting": "auto"}))
+            .unwrap(),
+        );
+        let _held = daemon.hold::<methods::TailscaleWebviewProxy>();
+        vcx.update(|_, cx| {
+            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
+            crate::install_state_for_test(stores.clone(), cx);
+        });
         let mut addresses = seed_lab();
         addresses.addresses[1].tailscale_routing = "always".into();
         daemon.returns::<methods::ServersAddressesList>(addresses);
@@ -2018,6 +2030,8 @@ mod tests {
         let sent = &daemon.calls::<methods::ServersAddressesCheck>()[0];
         assert_eq!(sent["form"]["tailscaleRouting"], "never");
         assert_eq!(sent["filledWith"]["tailscaleRouting"], "always");
+        let rule = &daemon.calls::<methods::TailscaleWebviewProxy>()[0];
+        assert_eq!(rule["routing"], "auto", "not the one the check used");
     }
 
     fn ids(v: &[&str]) -> Vec<String> {

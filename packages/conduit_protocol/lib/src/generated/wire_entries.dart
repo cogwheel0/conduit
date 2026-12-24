@@ -665,7 +665,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto SendTurn': 0x38b9b23765fb,
   'dto SendTurnAccepted': 0x2a2d9cd491b2,
   'dto ServerAddressCheckRequest': 0x4900cda6eef7,
-  'dto ServerAddressCheckResult': 0xf2328abf6823,
+  'dto ServerAddressCheckResult': 0x09ebcc6e94ef,
   'dto ServerAddressDto': 0x153ab1897408,
   'dto ServerAddressEditResult': 0xda734845a4e1,
   'dto ServerAddressForm': 0x855ac9621bc3,

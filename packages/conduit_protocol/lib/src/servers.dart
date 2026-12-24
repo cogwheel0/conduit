@@ -357,6 +357,10 @@ abstract class ServerAddressCheckResult with _$ServerAddressCheckResult {
     /// The address as it will be saved (a scheme added, a redirect to https
     /// followed).
     String? url,
+
+    /// The Tailscale setting it was checked with, which the proxy's sign-in
+    /// window takes too: it can be another window's, not the form's.
+    String? tailscaleRouting,
     ServerAddressProblemCode? problem,
 
     /// The error's own words, its secrets taken out, when no [problem]
