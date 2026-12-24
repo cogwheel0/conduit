@@ -1,11 +1,16 @@
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show folderOfAccount;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show isHermesSessionConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/providers/account_change_chats.dart'
+    show ChatOwner, temporaryChatIsTheDevices;
 import 'package:conduit_core/providers/app_providers.dart'
     show chatStorageKindOf, isTemporaryChat;
+import 'package:riverpod/riverpod.dart' show ProviderContainer;
 
 /// Conversations the server never stores.
 ///
@@ -18,8 +23,12 @@ final class TemporaryChats {
   final Map<String, List<ChatMessage>> _transcripts =
       <String, List<ChatMessage>>{};
 
-  /// The folder each is in, which its requests name.
-  final Map<String, String> _folders = <String, String>{};
+  /// The chat each transcript is of, without its messages: its own settings,
+  /// its folder, its model and which backend it is.
+  final Map<String, Conversation> _chats = <String, Conversation>{};
+
+  /// The chats an account has answered in.
+  final Set<String> _accounts = <String>{};
 
   /// Ids deleted in this process. An answer still running, or a chat scope
   /// still lingering, would otherwise write a deleted chat back.
@@ -44,10 +53,30 @@ final class TemporaryChats {
   List<ChatMessage> transcript(String chatId) =>
       List<ChatMessage>.unmodifiable(_transcripts[chatId] ?? const []);
 
+  /// The chat [chatId] as its scope last held it, with what was said in it;
+  /// null for one no scope has held.
+  Conversation? conversation(String chatId) =>
+      _chats[chatId]?.copyWith(messages: transcript(chatId));
+
+  /// Whose [chatId] is, with [messages] in it now
+  /// ([temporaryChatIsTheDevices]). Once an account has answered in it, the
+  /// chat is the account's for good, whichever answers are deleted later: its
+  /// settings may be too.
+  ChatOwner ownerOf(String? chatId, Iterable<ChatMessage> messages) =>
+      !_accounts.contains(chatId) && temporaryChatIsTheDevices(messages)
+      ? ChatOwner.device
+      : ChatOwner.openWebUi;
+
   /// Whether [chatId] was deleted: it is not written or answered again.
   bool isDeleted(String chatId) => _deleted.contains(chatId);
 
-  String? folderOf(String chatId) => _folders[chatId];
+  /// The folder [chatId] is in while the account in charge has it
+  /// ([folderOfAccount]). Kept while nobody can say: what uses it asks again.
+  Future<String?> folderOf(ProviderContainer container, String chatId) async {
+    final kept = _chats[chatId]?.folderId;
+    final folder = await folderOfAccount(container, kept);
+    return folder.known ? folder.id : kept;
+  }
 
   void start(String chatId) {
     if (isDeleted(chatId)) return;
@@ -59,19 +88,20 @@ final class TemporaryChats {
     _transcripts.putIfAbsent(chatId, () => []).add(message);
   }
 
-  /// Replaces the transcript with [messages]: the chat's scope held the
-  /// conversation while it answered, and this is what remains of it after,
-  /// with the folder it is in now: none once that folder was deleted.
+  /// Replaces the transcript with [messages], and what is kept of the chat
+  /// with [chat]: the chat's scope held the conversation while it answered, and
+  /// this is what remains of it after, with the folder it is in now: none once
+  /// that folder was deleted.
   void replace(
     String chatId,
     List<ChatMessage> messages, {
-    required String? folderId,
+    required Conversation? chat,
   }) {
     if (isDeleted(chatId)) return;
-    if (folderId == null) {
-      _folders.remove(chatId);
-    } else {
-      _folders[chatId] = folderId;
+    if (chat != null) _chats[chatId] = chat.copyWith(messages: const []);
+    if (messages.any((message) => message.role == 'assistant') &&
+        !temporaryChatIsTheDevices(messages)) {
+      _accounts.add(chatId);
     }
     _transcripts[chatId] = <ChatMessage>[
       for (final message in messages) message.copyWith(isStreaming: false),
@@ -80,7 +110,8 @@ final class TemporaryChats {
 
   void forget(String chatId) {
     _transcripts.remove(chatId);
-    _folders.remove(chatId);
+    _chats.remove(chatId);
+    _accounts.remove(chatId);
   }
 
   /// Forgets [chatId] for good: the user deleted it.
@@ -93,6 +124,7 @@ final class TemporaryChats {
   /// one in use, and the next must not read or continue them.
   void clear() {
     _transcripts.clear();
-    _folders.clear();
+    _chats.clear();
+    _accounts.clear();
   }
 }

@@ -418,6 +418,17 @@ Plan planChecks(
     );
   }
 
+  if (any(_touchesAndroidStrings)) {
+    steps.add(
+      const Step('Android strings', [
+        'dart',
+        'run',
+        'tool/generate_android_strings.dart',
+        '--check',
+      ]),
+    );
+  }
+
   if (any(_touchesCoreStrings)) {
     steps.add(
       const Step('Core strings', [
@@ -720,7 +731,10 @@ Plan planChecks(
           path.startsWith('ios/ConduitProtocol/') ||
           path.startsWith('ios/ConduitStrings/') ||
           path.startsWith('ios/ConduitTheme/') ||
-          path.startsWith('packages/conduit_protocol/'),
+          path.startsWith('packages/conduit_protocol/') ||
+          path.startsWith('packages/conduit_core/test/fixtures/transcript/') ||
+          path ==
+              'packages/conduit_core/test/fixtures/settings_symbols.json',
     ))
       'Screens Swift (swift test)',
     // Mirrors the changes job's `computer_viewer` output: the viewer, its
@@ -752,6 +766,14 @@ bool _touchesIosAppStrings(String path) =>
     RegExp(r'^ios/Runner/[^/]+\.lproj/Localizable\.strings$').hasMatch(path) ||
     path == 'tool/generate_ios_app_strings.dart' ||
     path == 'tool/generate_ios_strings.dart' ||
+    path == 'tool/src/arb_messages.dart';
+
+/// The inputs and outputs of tool/generate_android_strings.dart: the app's ARB
+/// files, the resources it writes among, and the generator.
+bool _touchesAndroidStrings(String path) =>
+    RegExp(r'^lib/l10n/app_[^/]+\.arb$').hasMatch(path) ||
+    path.startsWith('android/app/src/main/res/values') ||
+    path == 'tool/generate_android_strings.dart' ||
     path == 'tool/src/arb_messages.dart';
 
 /// The inputs and outputs of tool/generate_core_strings.dart: the app's ARB

@@ -183,7 +183,7 @@ void main() {
 
     // An answer that was still running, or a scope still lingering, does
     // not write it back; and it cannot be sent to again.
-    temporary.replace('local:scratch', const [], folderId: null);
+    temporary.replace('local:scratch', const [], chat: null);
     expect(temporary.contains('local:scratch'), isFalse);
     final turns = TurnsService(
       runtime.container,

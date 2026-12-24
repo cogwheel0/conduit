@@ -1,6 +1,11 @@
 part of 'api_service.dart';
 
 mixin _ChatCompletionsApi on _ApiServiceBase {
+  // Keep the total fallback ceiling at 20 requests while reserving capacity
+  // for archived chats instead of allowing the regular list to consume all of
+  // it before the archived endpoint is attempted.
+  static const int _activeChatsListFallbackPageBudgetPerEndpoint = 10;
+
   // Send chat completed notification
   // This persists usage data and other message metadata to the server
   /// Notify backend that chat streaming is complete.
@@ -1012,12 +1017,18 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   /// puts the task state on chat-list rows, and 0.13 the approval state too.
   /// A 404 or 405 permanently selects that list fallback for this API-service
   /// instance.
-  Future<ChatActivity> checkChatActivity(List<String> chatIds) async {
-    if (chatIds.isEmpty) {
+  ///
+  /// [waiting] are chats known to wait, listed or not; each is told again,
+  /// or left out of the answer once it no longer waits or is gone.
+  Future<ChatActivity> checkChatActivity(
+    List<String> chatIds, {
+    Set<String> waiting = const {},
+  }) async {
+    if (chatIds.isEmpty && waiting.isEmpty) {
       return (active: <String>{}, pendingApproval: <String>{});
     }
     if (_activeChatsEndpointUnsupported) {
-      return _checkActiveChatsFromLists(chatIds);
+      return _checkActiveChatsFromLists(chatIds, waiting);
     }
     try {
       final resp = await _dio.post(
@@ -1043,9 +1054,73 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
           scope: 'api/tasks',
           data: {'status': statusCode},
         );
-        return _checkActiveChatsFromLists(chatIds);
+        return _checkActiveChatsFromLists(chatIds, waiting);
       }
       rethrow;
+    }
+  }
+
+  /// Open WebUI 0.11 replacement for `/api/v1/tasks/active/chats`.
+  ///
+  /// The regular list includes pinned and folder chats when requested. If an
+  /// id is not found there, also scan archived pages. Older servers omit the
+  /// additive `active` field, which naturally degrades to an empty set.
+  ///
+  /// The lists leave out what lies past the page budget and the chats the
+  /// server keeps for itself (a sub-agent's), so a chat of [waiting] they did
+  /// not name is read by itself: missing there does not mean answered.
+  Future<ChatActivity> _checkActiveChatsFromLists(
+    List<String> chatIds,
+    Set<String> waiting,
+  ) async {
+    final remaining = chatIds.where((id) => id.isNotEmpty).toSet();
+    final active = <String>{};
+    final pendingApproval = <String>{};
+    final unnamed = {...waiting};
+    if (remaining.isNotEmpty) {
+      await _collectActiveChatsFromPagedList(
+        endpoint: '/api/v1/chats/',
+        remaining: remaining,
+        unnamed: unnamed,
+        active: active,
+        pendingApproval: pendingApproval,
+        queryParameters: const {'include_pinned': true, 'include_folders': true},
+        pageBudget: _activeChatsListFallbackPageBudgetPerEndpoint,
+      );
+    }
+    if (remaining.isNotEmpty) {
+      await _collectActiveChatsFromPagedList(
+        endpoint: '/api/v1/chats/archived',
+        remaining: remaining,
+        unnamed: unnamed,
+        active: active,
+        pendingApproval: pendingApproval,
+        queryParameters: const {'order_by': 'updated_at', 'direction': 'desc'},
+        pageBudget: _activeChatsListFallbackPageBudgetPerEndpoint,
+      );
+    }
+    await Future.wait([
+      for (final id in unnamed)
+        _stillWaits(id).then((waits) {
+          if (waits) pendingApproval.add(id);
+        }),
+    ]);
+    return (active: active, pendingApproval: pendingApproval);
+  }
+
+  /// Whether chat [id], known to wait for the user, still does. A chat that is
+  /// gone does not. A read that fails otherwise says nothing, one for want of
+  /// a session among them, nor does an answer without the chat's messages.
+  Future<bool> _stillWaits(String id) async {
+    try {
+      final chat = await getChatRaw(id);
+      if (chat == null) return false;
+      return switch (chat['chat']) {
+        {'history': {'messages': Map _}} => openWebUiChatStopRejectsPrompt(chat),
+        _ => true,
+      };
+    } catch (error) {
+      return error is! DioException || !saysChatIsGone(error.response);
     }
   }
 

@@ -116,6 +116,20 @@ final class ChatSendPlaceholderHandle {
     _ownerConversationId = ownerConversationId;
   }
 
+  /// The turn is the chat's for good: its rows are committed on this device,
+  /// or its server has accepted it. Whatever fails after is the answer's.
+  bool accepted = false;
+
+  /// The caller takes the turn off the page again should it fail before it is
+  /// [accepted]: its failure is not stored then, as another send's is.
+  bool takenBackUnlessAccepted = false;
+
+  bool get _storesFailure => accepted || !takenBackUnlessAccepted;
+
+  /// What failed the send, also one that ends in its answer's error rather
+  /// than throwing it, whichever chat is open by then.
+  Object? failure;
+
   void _followOpenWebUiRemap(
     ActiveConversationInPlaceRemap? remap,
     Conversation? active,
@@ -152,6 +166,7 @@ final class ChatSendPlaceholderHandle {
   /// place to its server id since, which still counts; a different chat that
   /// merely shows the same text does not.
   bool ownsActiveChat(dynamic ref) {
+    if (!_accountIsCurrent(ref)) return false;
     final active = ref.read(activeConversationProvider) as Conversation?;
     _followOpenWebUiRemap(
       ref.read(activeConversationInPlaceRemapProvider),
@@ -174,16 +189,19 @@ final class ChatSendPlaceholderHandle {
         chatMutationOwnerScopeForConversation(active) == _ownerConversationId;
   }
 
+  /// The account this send went out for is still the one [ref] reads: not
+  /// once its scope is gone, of which nothing else can be read then.
+  bool _accountIsCurrent(dynamic ref) =>
+      !_usesOpenWebUiContext ||
+      identical(_readAppDatabaseOrNull(ref), _openWebUiDatabase) &&
+          identical(_readApiServiceOrNull(ref), _openWebUiApi) &&
+          identical(
+            _readOpenWebUiAuthSessionEpoch(ref),
+            _openWebUiAuthSessionEpoch,
+          );
+
   bool _owns(dynamic ref, Conversation? conversation) {
-    if (_usesOpenWebUiContext &&
-        (!identical(_readAppDatabaseOrNull(ref), _openWebUiDatabase) ||
-            !identical(_readApiServiceOrNull(ref), _openWebUiApi) ||
-            !identical(
-              _readOpenWebUiAuthSessionEpoch(ref),
-              _openWebUiAuthSessionEpoch,
-            ))) {
-      return false;
-    }
+    if (!_accountIsCurrent(ref)) return false;
     final owner = _ownerConversationId;
     if (owner == null) return conversation == null;
     return conversation != null &&
@@ -199,12 +217,14 @@ void recoverFailedChatSend(
   Object error,
   ChatSendPlaceholderHandle? handle,
 ) {
+  handle?.failure ??= error;
   if (handle == null || !handle.ownsActiveChat(ref)) return;
   final notifier =
       ref.read(chatMessagesProvider.notifier) as ChatMessagesNotifier;
   notifier.failLastStreamingAssistant(
     error,
     assistantMessageId: handle.assistantMessageId,
+    persistTurn: handle._storesFailure,
   );
 }
 
@@ -832,7 +852,7 @@ Future<void> durableSend(
       // while it shows the project the send began in and this turn's own rows.
       presentingDraft =
           chatMutationTokenStillActive(ref, sendMutationOwner) &&
-          ref.read(pendingFolderIdProvider) == draftFolderId &&
+          _draftIsInFolder(ref, draftFolderId) &&
           (ref.read(chatMessagesProvider) as List<ChatMessage>).any(
             (shown) => shown.id == userMessageId,
           );
@@ -943,6 +963,7 @@ Future<void> durableSend(
 
     // The rows and the outbox operation are committed: the send is admitted,
     // whatever the drain below does. The placeholder above is only optimistic.
+    sendHandle.accepted = true;
     if (onAdmissionCommitted != null) {
       onAdmissionCommitted(
         ChatSendAdmissionReceipt._(
@@ -963,7 +984,9 @@ Future<void> durableSend(
     // this message took: any attached since stay for the next.
     if (contextAttachments == null &&
         (activeAtSendStart != null || presentingDraft) &&
-        sendHandle._owns(ref, activeConversation)) {
+        // By the id the chat has now, where the server made it meanwhile.
+        (sendHandle._owns(ref, activeConversation) ||
+            sendHandle.ownsActiveChat(ref))) {
       ref
           .read(contextAttachmentsProvider.notifier)
           .removeTaken(sentContextAttachments);
@@ -1006,54 +1029,6 @@ Future<void> durableSend(
     await databaseLease?.release();
   }
 });
-
-/// A chat a send makes and stores here, before its server has it: marked with
-/// its store from the start, since its id reads as a temporary chat's.
-Conversation _newStoredConversation({
-  required String id,
-  required String title,
-  required String model,
-  required List<ChatMessage> messages,
-  required String? folderId,
-  required Map<String, dynamic> chatParams,
-}) => withChatStorageProvenance(
-  Conversation(
-    id: id,
-    title: title,
-    createdAt: DateTime.now(),
-    updatedAt: DateTime.now(),
-    model: model,
-    messages: messages,
-    folderId: folderId,
-    chatParams: chatParams,
-  ),
-  ChatStorageKind.openWebUi,
-);
-
-/// Runs [store], which writes [chat] ([_newStoredConversation]). One it could
-/// not write is kept nowhere, so the open chat loses the mark again: its next
-/// message would look for a chat that is not there.
-Future<void> _whileStored(
-  dynamic ref,
-  Conversation chat,
-  Future<void> Function() store,
-) async {
-  try {
-    await store();
-  } catch (_) {
-    final open = ref.read(activeConversationProvider) as Conversation?;
-    if (open?.id == chat.id) {
-      ref
-          .read(activeConversationProvider.notifier)
-          .set(
-            open!.copyWith(
-              metadata: {...open.metadata}..remove(kChatStorageKindMetadataKey),
-            ),
-          );
-    }
-    rethrow;
-  }
-}
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

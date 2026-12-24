@@ -7,8 +7,26 @@ import 'dart:io';
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart' show Model;
-import 'package:conduit_core/providers/app_providers.dart' show modelsProvider;
+import 'package:conduit_core/providers/account_change_chats.dart';
+import 'package:conduit_core/providers/account_change_reset.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show
+        chatMessagesProvider,
+        durableSend,
+        isChatStreamingProvider,
+        regenerateLastMessageProvider,
+        regenerateMessage;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
+import 'package:conduit_core/providers/app_providers.dart'
+    show
+        activeConversationProvider,
+        isManualModelSelectionProvider,
+        modelsProvider,
+        selectedModelProvider,
+        temporaryChatEnabledProvider;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -438,5 +456,170 @@ void main() {
     expect(turns.temporary.contains(chatId), isFalse);
     final gone = await chats.get(chatId);
     expect(gone?.messages ?? const <ChatMessageDto>[], isEmpty);
+  });
+
+  test('an account change forgets a temporary chat unless every answer in it, '
+      'kept versions too, is this device\'s', () async {
+    owui.models = const <String>['harbor-model'];
+    await signIn('ada@example.com', 'pw-ada');
+    ChatMessage answer(String kept) => ChatMessage(
+      id: 'a1',
+      role: 'assistant',
+      content: 'Two.',
+      timestamp: DateTime.utc(2026),
+      model: directModel,
+      metadata: const {'transport': kDirectTransport},
+      versions: [
+        ChatMessageVersion(
+          id: 'a0',
+          content: 'One.',
+          timestamp: DateTime.utc(2026),
+          transport: kept,
+        ),
+      ],
+    );
+    turns.temporary
+      ..replace('local:device', [answer(kDirectTransport)], chat: null)
+      ..replace('local:account', [answer('taskSocket')], chat: null);
+
+    await signInAgain('ada@example.com', 'pw-ada');
+    await pumpEventQueue();
+
+    expect(turns.temporary.ids, ['local:device']);
+  });
+
+  group('the app\'s open temporary chat', () {
+    late ProviderContainer app;
+    late List<Model> models;
+
+    setUp(() async {
+      owui.models = const <String>['harbor-model'];
+      await signIn('ada@example.com', 'pw-ada');
+      app = runtime.container;
+      final watches = [
+        app.listen(chatMessagesProvider, (_, _) {}),
+        app.listen(temporaryChatEnabledProvider, (_, _) {}),
+      ];
+      addTearDown(() {
+        for (final watch in watches) {
+          watch.close();
+        }
+      });
+      models = await app.read(modelsProvider.future);
+      app.read(temporaryChatEnabledProvider.notifier).set(true);
+    });
+
+    void pick(String model) {
+      app
+          .read(selectedModelProvider.notifier)
+          .set(models.firstWhere((m) => m.id == model));
+      // As the picker does: else the chat's own model is put back.
+      app.read(isManualModelSelectionProvider.notifier).set(true);
+    }
+
+    Future<void> answered() async {
+      final done = Completer<void>();
+      final watch = app.listen(isChatStreamingProvider, (_, streaming) {
+        if (!streaming && !done.isCompleted) done.complete();
+      }, fireImmediately: true);
+      await done.future;
+      watch.close();
+    }
+
+    Future<void> ask(String model, String text, {List<String>? files}) {
+      pick(model);
+      return durableSend(app, text, files);
+    }
+
+    Future<void> regenerate(String model) {
+      pick(model);
+      return app.read(regenerateLastMessageProvider)();
+    }
+
+    ChatOwner owner() => chatOwnerOf(app.read(activeConversationProvider));
+
+    for (final (first, whose) in [
+      ('harbor-model', ChatOwner.openWebUi),
+      (null, ChatOwner.device),
+    ]) {
+      test('answered again by a Direct model is still the '
+          '${whose.name}\'s it was, the second time too', () async {
+        await ask(first ?? directModel, 'Herons?');
+        await answered();
+        for (var time = 0; time < 2; time++) {
+          await regenerate(directModel);
+          await answered();
+          final messages = app.read(chatMessagesProvider);
+          expect(messages.last.model, directModel);
+          expect(messages.last.versions, hasLength(time + 1));
+          expect(owner(), whose);
+        }
+      });
+    }
+
+    test('closes at an account change once its server answered in it, though a '
+        'Direct model did last', () async {
+      await ask('harbor-model', 'Herons?');
+      await answered();
+      await ask(directModel, 'Egrets?');
+      await answered();
+      expect(
+        app.read(chatMessagesProvider).where((m) => m.role == 'user'),
+        hasLength(2),
+      );
+
+      resetOpenWebUiAccountState(app);
+
+      expect(app.read(activeConversationProvider), isNull);
+      expect(app.read(chatMessagesProvider), isEmpty);
+    });
+
+    test('of a Direct model alone stays open at an account change', () async {
+      await ask(directModel, 'Herons?');
+      await answered();
+      final open = app.read(activeConversationProvider)!.id;
+
+      resetOpenWebUiAccountState(app);
+
+      expect(app.read(activeConversationProvider)?.id, open);
+      expect(app.read(chatMessagesProvider), hasLength(2));
+    });
+
+    test('gives an answer of its server back as that, when a Direct one never '
+        'came', () async {
+      await ask('harbor-model', 'Herons?');
+      await answered();
+      final notifier = app.read(chatMessagesProvider.notifier);
+      final was = app.read(chatMessagesProvider).last;
+      // Asked again of a Direct model, and left before a word of it came.
+      notifier.updateLastMessageWithFunction(
+        (m) => m.copyWith(
+          content: '',
+          output: null,
+          usage: null,
+          statusHistory: const [],
+          followUps: const [],
+          isStreaming: true,
+          metadata: {...?m.metadata, 'transport': kDirectTransport},
+          versions: [
+            ChatMessageVersion(
+              id: was.id,
+              content: was.content,
+              timestamp: was.timestamp,
+              model: was.model,
+              transport: was.metadata?['transport'] as String?,
+            ),
+          ],
+        ),
+      );
+
+      pick(directModel);
+      await regenerateMessage(app, 'Herons?', null);
+      await answered();
+      final versions = app.read(chatMessagesProvider).last.versions;
+      expect(versions.single.content, was.content);
+      expect(versions.single.transport, was.metadata?['transport']);
+      expect(owner(), ChatOwner.openWebUi);
+    });
   });
 }

@@ -174,6 +174,7 @@ void main() {
       'ARB locales',
       'iOS strings',
       'iPhone Localizable.strings',
+      'Android strings',
       'Core strings',
       'Analyze app',
     ]);
@@ -190,6 +191,10 @@ void main() {
     check(
       _names(_plan(['ios/Runner/de.lproj/Localizable.strings'])),
     ).contains('iPhone Localizable.strings');
+    // A resource changed by hand is checked against the ARBs.
+    check(
+      _names(_plan(['android/app/src/main/res/values-de/strings.xml'])),
+    ).contains('Android strings');
     // The core's list of keys is checked against its table.
     check(
       _names(_plan(['packages/conduit_core/lib/l10n/core_strings_keys.txt'])),

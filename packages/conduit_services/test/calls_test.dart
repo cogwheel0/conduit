@@ -16,6 +16,8 @@ import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
         chatDraftQueueAdmissionWaitProvider,
         chatDraftQueueProvider,
         chatDraftQueueSendProvider;
+import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
+    show chatTurnHoldsProvider;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
@@ -36,6 +38,8 @@ import 'support/scripted_openai.dart';
 /// the words go to the chat as a turn the windows see, the answer is said,
 /// and the call listens again; barge-in, pause and end.
 void main() {
+  /// How often a wait of the turns paused.
+  var pauses = 0;
   late Directory temporary;
   late CoreRuntime runtime;
   late ScriptedOpenAi provider;
@@ -74,6 +78,7 @@ void main() {
       now: () => now,
       pause: (duration) {
         now = now.add(duration);
+        pauses++;
         return Future<void>(() {});
       },
     );
@@ -297,6 +302,43 @@ void main() {
       ['is the soil warm yet', 'and the beans'],
     );
   });
+
+  test(
+    'words for a Direct model stopped while they wait are not sent',
+    () async {
+      final hold = await turns.holdForCall(model: model);
+      addTearDown(hold.release);
+      final send = hold.scope.container.read(chatVoiceSendProvider);
+      await send(null, 'is the soil warm yet');
+      final asked = provider.requests.length;
+      final chatId = hold.scope.conversation!.id;
+
+      final words = expectLater(
+        send(null, 'and the beans'),
+        throwsA(
+          isA<RpcError>().having((e) => e.args['reason'], 'reason', 'stopped'),
+        ),
+      );
+      // Admitted, they wait for the chat to settle, and for a delete or a save
+      // in it, which Stop does not wait for.
+      final working = Completer<void>();
+      final work = hold.scope.container
+          .read(chatTurnHoldsProvider.notifier)
+          .holding(chatId, () => working.future);
+      await pumpEventQueue();
+      expect(turns.isRunning(chatId), isTrue);
+      var stopped = false;
+      final stop = turns.stop(chatId).then((_) => stopped = true);
+      await pumpEventQueue(times: 200);
+      expect(stopped, isTrue, reason: 'Stop waited for the other work');
+      final asOf = pauses;
+      await pumpEventQueue(times: 200);
+      expect(pauses, asOf, reason: 'the stopped words still ask');
+      working.complete();
+      await Future.wait([work, stop, words]);
+      expect(provider.requests, hasLength(asked));
+    },
+  );
 
   test(
     'a queued batch waits for a delete begun after it was admitted',

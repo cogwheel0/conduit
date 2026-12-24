@@ -220,7 +220,8 @@ bool _isConfigEnabled(Map<String, dynamic> server) {
 String normalizeTerminalPath(String value) => _terminalPathOf(value.trim());
 
 String _terminalPathOf(String value) {
-  var normalized = value.replaceAll('\\', '/');
+  // Under a root of `/` the machine is no Windows, and a `\` is part of a name.
+  var normalized = value.startsWith('/') ? value : value.replaceAll('\\', '/');
   normalized = normalized.replaceAll(RegExp(r'/+'), '/');
   if (normalized.isEmpty) {
     return '/';
@@ -239,8 +240,7 @@ String joinTerminalPath(
   bool directoryResult = false,
 }) {
   final base = ensureTerminalDirectoryPath(directory);
-  final trimmedName = name.trim().replaceAll('\\', '/');
-  final combined = '$base$trimmedName';
+  final combined = _terminalPathOf('$base${name.trim()}');
   return directoryResult ? ensureTerminalDirectoryPath(combined) : combined;
 }
 
@@ -892,7 +892,7 @@ class TerminalService {
     final filePath = _terminalPathOf(path);
     if (filePath.startsWith(RegExp('/|[A-Za-z]:/'))) return filePath;
     final cwd = await getCwd(server, sessionScopeId: sessionScopeId);
-    return cwd == null ? filePath : _terminalPathOf('$cwd/$filePath');
+    return cwd == null ? filePath : _terminalPathOf('$cwd/$path');
   }
 
   /// What `/files/[route]` has at [filePath], without its bytes when no viewer

@@ -410,8 +410,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
   // of this turn. Its own transcript is what it was composed from, never what
   // the screen holds now.
   if (chatMutationTokenStillActive(ref, sendMutationOwner) &&
-      (activeAtSendStart != null ||
-          ref.read(pendingFolderIdProvider) == draftFolderId)) {
+      (activeAtSendStart != null || _draftIsInFolder(ref, draftFolderId))) {
     messagesNotifier.addMessages([userMessage, ...placeholders]);
   }
   final durableOptimisticMessages = List<ChatMessage>.unmodifiable([
@@ -519,7 +518,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
       // while it shows the project the send began in and this turn's own rows.
       final stillOwnsDraft =
           chatMutationTokenStillActive(ref, sendMutationOwner) &&
-          ref.read(pendingFolderIdProvider) == draftFolderId &&
+          _draftIsInFolder(ref, draftFolderId) &&
           (ref.read(chatMessagesProvider) as List<ChatMessage>).any(
             (shown) => shown.id == userMessageId,
           );
@@ -779,15 +778,12 @@ Future<void> runComparisonCompletion(
     first: () => api.getUserSettings(),
     toolIds: toolIds,
     terminalId: terminalId,
+    stored: true,
+    stillOwned: requireOwner,
   );
   final userSettingsData = turnUserSettings.values;
   final userSystemPrompt = _extractSystemPromptFromSettings(userSettingsData);
   requireOwner();
-  _rememberOpenWebUiUserSettings(
-    ref,
-    openWebUiSettingsOwnerKey(ref, api),
-    userSettingsData,
-  );
 
   // A group admitted with the interpreter is sent only while the server still
   // runs it for every one of its models; one that cannot refuses the whole turn.
@@ -889,9 +885,8 @@ Future<void> runComparisonCompletion(
   final toolServers = await _resolveToolServersForRequest(
     ref,
     api: api,
-    userSettings: userSettingsData,
+    turn: turnUserSettings,
     selectedToolIds: toolIds,
-    terminalId: terminalId,
     inOpenChat: live,
     admitted: admittedToolServers,
   );
@@ -921,7 +916,7 @@ Future<void> runComparisonCompletion(
     promptVars = await _buildOpenWebUiPromptVariablesForRequest(
       ref,
       now: DateTime.now(),
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       prompts: _openWebUiRequestPrompts(
         requestMessages,
         models: <Model?>[for (final slot in slots) modelFor(slot.model)],

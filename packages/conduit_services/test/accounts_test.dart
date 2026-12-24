@@ -8,10 +8,13 @@ import 'dart:io';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart'
     show libreChatSessionProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatSessionRegistryProvider;
+    show chatSessionRegistryProvider, openWebUiUserSettingsCacheProvider;
 import 'package:conduit_core/database/database_provider.dart'
     show openWebUiCertifiedDatabaseServerProvider;
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/account_change_reset.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show
@@ -254,8 +257,18 @@ void main() {
     expect(active(list).user?.name, 'Bob');
   });
 
+  /// Keeps settings for the account about to be left; the result checks that
+  /// they went with it. They hold the keys of its own tool servers.
+  void Function() settingsKept() {
+    final cache = runtime.container.read(openWebUiUserSettingsCacheProvider)
+      ..remember('left', const <String, dynamic>{});
+    expect(cache.copyFor('left'), isNotNull);
+    return () => expect(cache.copyFor('left'), isNull);
+  }
+
   test('switching restores the other account\'s session', () async {
     announced.clear();
+    final gone = settingsKept();
     final switched = await accounts.switchTo(AccountRef(accountId: adaAccount));
     expect(switched.outcome, AccountChangeOutcome.done);
     expect(switched.accounts.activeAccountId, adaAccount);
@@ -263,6 +276,7 @@ void main() {
     expect(status.isAuthenticated, isTrue);
     expect(status.user?.name, 'Ada');
     expect(announced.last.activeAccountId, adaAccount);
+    gone();
 
     final again = await accounts.switchTo(AccountRef(accountId: adaAccount));
     expect(again.outcome, AccountChangeOutcome.alreadyActive);
@@ -345,6 +359,32 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('a temporary chat an account answered in ends with that account, '
+      'whichever answers are left', () async {
+    ChatMessage answer(String id, {bool direct = false}) => ChatMessage(
+      id: id,
+      role: 'assistant',
+      content: 'Two blue kites.',
+      timestamp: DateTime.utc(2026),
+      metadata: {if (direct) 'transport': kDirectTransport},
+    );
+    final theirs = answer('a1');
+    final own = answer('a2', direct: true);
+    addTearDown(() async {
+      turns.temporary.clear();
+      await accounts.switchTo(AccountRef(accountId: adaAccount));
+    });
+    final temporary = turns.temporary
+      ..replace('local:mixed', [theirs, own], chat: null)
+      // The account's answer deleted.
+      ..replace('local:mixed', [own], chat: null)
+      ..replace('local:direct', [own], chat: null);
+
+    final switched = await accounts.switchTo(AccountRef(accountId: bobAccount));
+    expect(switched.outcome, AccountChangeOutcome.done);
+    expect(temporary.ids, ['local:direct']);
   });
 
   test('an account mid-answer is not left unless told to', () async {
@@ -485,6 +525,7 @@ void main() {
     expect(defaults, isEmpty);
     announced.clear();
     final before = owui.signedOut.length;
+    final gone = settingsKept();
     final gate = handover = Completer<void>();
     final result = accounts.signOut(const AccountSignOut());
     await resolving.future;
@@ -502,6 +543,7 @@ void main() {
     // still signed in.
     expect(signedOut.accounts.accounts.map((a) => a.id), [adaAccount]);
     expect(signedOut.accounts.activeAccountId, adaAccount);
+    gone();
     checkTrace('handover');
     await runtime.container.pump();
     final handoverTrace = traces['handover'] as Map<String, dynamic>;
@@ -516,10 +558,12 @@ void main() {
     'removing the last account leaves none, for the backend chooser',
     () async {
       announced.clear();
+      final gone = settingsKept();
       final removed = await accounts.remove(AccountRef(accountId: adaAccount));
       expect(removed.outcome, AccountChangeOutcome.done);
       expect(removed.accounts.accounts, isEmpty);
       expect(removed.accounts.activeAccountId, isNull);
+      gone();
       expect(owui.signedOut, contains('ada@example.com'));
       checkTrace('signOut');
       // Nothing left to sign out of.

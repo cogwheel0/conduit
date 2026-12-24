@@ -631,6 +631,62 @@ void main() {
       );
     }
   });
+
+  const chat = ServerConfig(id: 'a', name: 'Chat', url: 'https://c.ex');
+  for (final (name, signIn) in <(String, Future<bool> Function())>[
+    (
+      'a sign-in',
+      () async => storage.commitExistingServerSession(
+        ownership: (await storage.captureServerSessionOwnership(
+          validatedConfig: chat,
+          requireActive: true,
+        ))!,
+        token: 'new-token',
+        canCommit: () => true,
+        publish: () {},
+      ),
+    ),
+    (
+      'a proxy sign-in',
+      () async => storage.commitServerConfigCandidateSession(
+        candidate: chat,
+        transactionId: (await storage.stageServerConfigCandidate(
+          chat,
+        )).transactionId,
+        token: 'new-token',
+        canCommit: () => true,
+        publish: () {},
+      ),
+    ),
+    (
+      'a sign-in on an added account of the same user',
+      () async {
+        await storage.saveServerConfigs([
+          chat,
+          const ServerConfig(id: 'added', name: 'Chat', url: 'https://c.ex'),
+        ]);
+        await storage.setActiveServerId('added');
+        await storage.saveAuthToken('new-token');
+        return storage.mergeActiveAccountInto(
+          'a',
+          expectedSourceAccountId: 'added',
+        );
+      },
+    ),
+  ]) {
+    test('$name ends the note of a refused pasted token; proving the user '
+        'does not', () async {
+      await storage.saveServerConfigs([chat]);
+      await storage.setActiveServerId('a');
+      await storage.notePastedTokenSignInCleared('a');
+
+      await storage.bindAccountUser('a', 'user-a');
+      check(await storage.lastSignedInWithPastedToken('a')).isTrue();
+
+      check(await signIn()).isTrue();
+      check(await storage.lastSignedInWithPastedToken('a')).isFalse();
+    });
+  }
 }
 
 /// The keychain, with one key read as failing while [unreadable] names it,
