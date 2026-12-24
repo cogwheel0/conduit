@@ -281,16 +281,19 @@ class ChatAdmissionNotDurableException implements Exception {
 /// read from [ref] as [durableSend] reads it: a caller that must act at the
 /// moment its send is admitted reads the route the send will take. [model]
 /// reads another model's facts than the selection's, as a composer asks
-/// before it sends; null reads the selection.
+/// before it sends; null reads the selection. [temporary] is what a send
+/// was sent as ([ChatSendOwner]); null reads the switch.
 ChatSendRouteFacts chatSendRouteFactsFor(
   dynamic ref, {
   required Conversation? chat,
   Model? model,
+  bool? temporary,
 }) {
   model ??= ref.read(selectedModelProvider) as Model?;
   return (
     temporaryChat: isTemporaryChat(chat?.id),
-    temporaryChatEnabled: ref.read(temporaryChatEnabledProvider) as bool,
+    temporaryChatEnabled:
+        temporary ?? ref.read(temporaryChatEnabledProvider) as bool,
     hasDatabase: _readAppDatabaseOrNull(ref) != null,
     reviewerMode: ref.read(reviewerModeProvider) as bool,
     modelSelected: model != null,
@@ -366,7 +369,8 @@ AttachmentRoute attachmentRouteForChat(
 /// [onAdmissionCommitted] runs once, after the rows and outbox operation are
 /// committed and before the outbox is drained. A caller that passes it needs
 /// that certification, so a send that would take an inline path throws
-/// [ChatAdmissionNotDurableException] instead of running without one.
+/// [ChatAdmissionNotDurableException] instead of running without one. Only a
+/// server found meanwhile to keep every chat temporary makes it run without.
 ///
 /// [onCommitted] runs once the message is the send's for good: with
 /// [onAdmissionCommitted] on the outbox route, and on any other once the
@@ -447,6 +451,7 @@ Future<void> durableSend(
       ref,
       model,
       conversation: ref.read(activeConversationProvider),
+      temporary: asked.temporary,
     );
     if (store != null) await store;
   }
@@ -454,8 +459,11 @@ Future<void> durableSend(
   final sentStates =
       attachmentStates ??
       ref.read(attachedFilesProvider) as List<FileUploadState>;
-  Future<void> inlineSend() {
-    if (onAdmissionCommitted != null) {
+  // Set once the server is found to keep every chat temporary, which this
+  // send was not asked as: it is one from then on.
+  var enforcedLate = false;
+  Future<void> inlineSend({ChatSendPlaceholderHandle? shown}) {
+    if (onAdmissionCommitted != null && !enforcedLate) {
       throw const ChatAdmissionNotDurableException();
     }
     return _sendMessageInternal(
@@ -465,12 +473,10 @@ Future<void> durableSend(
       toolIds,
       isVoiceMode,
       pendingFolderIdOverride,
-      onCommitted == null
-          ? onAssistantPlaceholderCreated
-          : (handle) {
-              onAssistantPlaceholderCreated?.call(handle);
-              onCommitted();
-            },
+      (handle) {
+        if (shown == null) onAssistantPlaceholderCreated?.call(handle);
+        onCommitted?.call();
+      },
       voice,
       onTurnStarted,
       sentStates,
@@ -480,11 +486,14 @@ Future<void> durableSend(
       filesModelId,
       contextAttachments,
       preparedHermesTurn,
+      enforcedLate ? _askedAsTemporary(asked) : asked,
+      shown,
     );
   }
 
   final voiceReply = voice?.reply;
 
+  _requireChatStillOpen(ref, asked.chat);
   final activeAtSendStart = ref.read(activeConversationProvider);
   _refuseHermesFilesOutsideHermesChats(
     ref,
@@ -514,14 +523,20 @@ Future<void> durableSend(
   final draftFolderId = activeAtSendStart == null
       ? ref.read(pendingFolderIdProvider) as String?
       : null;
-  final storageFolderId = pendingFolderIdOverride ?? draftFolderId;
+  final storageFolderId = pendingFolderIdOverride ?? asked.folderId;
 
   // Before anything is written: a backend that cannot take the turn refuses
   // it here rather than as an error answer in the chat
   // ([prepareChatTurnBackend]). An edit has asked already, before its cut.
   if (!backendPrepared) {
-    final prepared = prepareChatTurnBackend(ref);
-    if (prepared != null) await prepared;
+    final prepared = prepareChatTurnBackend(
+      ref,
+      temporary: asked.temporary,
+    );
+    if (prepared != null) {
+      await prepared;
+      _requireChatStillOpen(ref, sendMutationOwner);
+    }
   }
   _refuseFilesHeldForAnotherModel(ref, filesModelId);
 
@@ -534,7 +549,10 @@ Future<void> durableSend(
 
   final db = _readAppDatabaseOrNull(ref);
   final turnModel = chatTurnModel(ref, activeAtSendStart);
-  if (turnModel is Future) await turnModel;
+  if (turnModel is Future) {
+    await turnModel;
+    _requireChatStillOpen(ref, sendMutationOwner);
+  }
   final selectedModel = ref.read(selectedModelProvider);
   final trustedDirectBinding = selectedModel == null
       ? null
@@ -551,8 +569,18 @@ Future<void> durableSend(
     );
   }
 
+  bool becomesTemporary() =>
+      activeAtSendStart == null &&
+      !asked.temporary &&
+      !(selectedModel != null && isLibreChatModel(selectedModel)) &&
+      _chatsAreKeptTemporary(ref);
+  enforcedLate = becomesTemporary();
   final route = chatSendRoute(
-    chatSendRouteFactsFor(ref, chat: activeAtSendStart),
+    chatSendRouteFactsFor(
+      ref,
+      chat: activeAtSendStart,
+      temporary: asked.temporary || enforcedLate,
+    ),
   );
 
   // Hermes, LibreChat and Direct turns never touch Open WebUI's outbox.
@@ -571,7 +599,12 @@ Future<void> durableSend(
   if (route != ChatSendRoute.outbox || db == null || selectedModel == null) {
     // Never a chat made on the server alone, for want of the account's store.
     if (selectedModel != null) {
-      requireAccountStore(ref, selectedModel, conversation: activeAtSendStart);
+      requireAccountStore(
+        ref,
+        selectedModel,
+        conversation: activeAtSendStart,
+        temporary: asked.temporary || enforcedLate,
+      );
     }
     await inlineSend();
     return;
@@ -746,6 +779,13 @@ Future<void> durableSend(
 
     if (activeConversation == null) {
       // ---- NEW local chat ----
+      if (becomesTemporary()) {
+        // The same message, on screen already, goes the other way instead.
+        enforcedLate = true;
+        discardUncommittedChatSend(ref, sendHandle);
+        await databaseLease?.release();
+        return await inlineSend(shown: sendHandle);
+      }
       final pendingFolderId = storageFolderId;
       final localId = 'local:${const Uuid().v4()}';
       final title = _titleFromText(message);
@@ -776,11 +816,9 @@ Future<void> durableSend(
 
       // Set the active conversation to the local id BEFORE persisting so the
       // runner / remap consumer see a stable id.
-      final localConversation = Conversation(
+      final localConversation = _newStoredConversation(
         id: localId,
         title: title,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
         model: selectedModel.id,
         messages: durableOptimisticMessages,
         folderId: pendingFolderId,
@@ -954,6 +992,29 @@ Future<void> durableSend(
     await databaseLease?.release();
   }
 });
+
+/// A chat a send makes and stores here, before its server has it: marked with
+/// its store from the start, since its id reads as a temporary chat's.
+Conversation _newStoredConversation({
+  required String id,
+  required String title,
+  required String model,
+  required List<ChatMessage> messages,
+  required String? folderId,
+  required Map<String, dynamic> chatParams,
+}) => withChatStorageProvenance(
+  Conversation(
+    id: id,
+    title: title,
+    createdAt: DateTime.now(),
+    updatedAt: DateTime.now(),
+    model: model,
+    messages: messages,
+    folderId: folderId,
+    chatParams: chatParams,
+  ),
+  ChatStorageKind.openWebUi,
+);
 
 Map<String, dynamic> _buildDurableNewChatBlob({
   required String userMsgId,

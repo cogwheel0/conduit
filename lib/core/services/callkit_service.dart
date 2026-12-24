@@ -216,8 +216,8 @@ class CallKitService implements VoiceCallKitPort {
     }
   }
 
-  /// The CallKit events a voice call reacts to (end, decline, timeout and
-  /// mute from the system UI), mapped to the core's call events.
+  /// The CallKit events a voice call reacts to (end, decline, timeout, hold
+  /// and mute from the system UI), mapped to the core's call events.
   @override
   Stream<VoiceCallKitEvent> get events {
     if (!_callKitAllowed) {
@@ -237,17 +237,24 @@ class CallKitService implements VoiceCallKitPort {
 
   /// The core event for a plugin [event], or null when a voice call does not
   /// react to it.
+  ///
+  /// CallKit names a call by its own spelling of the id, in upper case, where
+  /// the event is its own (hold, mute); the call was started in lower case.
   static VoiceCallKitEvent? voiceCallKitEventFrom(CallEvent? event) {
     return switch (event) {
       CallEventActionCallEnded(:final callKitParams) => VoiceCallKitEnded(
-        callKitParams.id,
+        callKitParams.id.toLowerCase(),
       ),
       CallEventActionCallDecline(:final callKitParams) => VoiceCallKitEnded(
-        callKitParams.id,
+        callKitParams.id.toLowerCase(),
       ),
-      CallEventActionCallTimeout(:final id) => VoiceCallKitEnded(id),
+      CallEventActionCallTimeout(:final id) => VoiceCallKitEnded(
+        id.toLowerCase(),
+      ),
       CallEventActionCallToggleMute(:final id, :final isMuted) =>
-        VoiceCallKitMuteToggled(id, isMuted: isMuted),
+        VoiceCallKitMuteToggled(id.toLowerCase(), isMuted: isMuted),
+      CallEventActionCallToggleHold(:final id, :final isOnHold) =>
+        VoiceCallKitHoldChanged(id.toLowerCase(), isOnHold: isOnHold),
       _ => null,
     };
   }

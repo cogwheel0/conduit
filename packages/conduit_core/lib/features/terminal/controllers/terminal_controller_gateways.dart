@@ -50,13 +50,21 @@ abstract interface class TerminalBrowserGateway {
   void setEntries(List<TerminalFileEntry> entries);
   void setListeningPorts(List<TerminalListeningPort> ports);
   void requestRefresh();
-  WebSocketChannel openChannel(Uri uri, {required TerminalServerKind kind});
+  WebSocketChannel openChannel(
+    Uri uri, {
+    required TerminalServerKind kind,
+    required TerminalService service,
+  });
 }
 
 abstract interface class TerminalSessionGateway {
   TerminalConnectionState get connectionState;
 
-  WebSocketChannel openChannel(Uri uri, {required TerminalServerKind kind});
+  WebSocketChannel openChannel(
+    Uri uri, {
+    required TerminalServerKind kind,
+    required TerminalService service,
+  });
   void setActiveSession(TerminalSessionInfo? session);
   void setConnectionState(TerminalConnectionState state);
 }
@@ -166,8 +174,15 @@ final class RiverpodTerminalControllerGateway
       _read(terminalSelectionControllerProvider).requestTerminalRefresh();
 
   @override
-  WebSocketChannel openChannel(Uri uri, {required TerminalServerKind kind}) =>
-      _read(terminalChannelConnectorProvider)(uri, kind: kind);
+  WebSocketChannel openChannel(
+    Uri uri, {
+    required TerminalServerKind kind,
+    required TerminalService service,
+  }) => _read(terminalChannelConnectorProvider)(
+    uri,
+    kind: kind,
+    service: service,
+  );
 
   @override
   void setActiveSession(TerminalSessionInfo? session) =>
