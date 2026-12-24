@@ -2,10 +2,22 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/outbox_completion_answers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
+import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:conduit_core/sync/clock.dart';
+import 'package:conduit_core/sync/id_remapper.dart';
+import 'package:conduit_core/sync/push_sync.dart';
+import 'package:conduit_core/testing.dart';
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
+
+class _Clock implements SyncClock {
+  @override
+  int nowEpochSeconds() => 7000;
+}
 
 /// Cancel on a queued answer with a message sent behind it.
 void main() {
@@ -123,6 +135,47 @@ void main() {
       ).deepEquals(['a3']);
       // The server has the empty answer as running: it is told that it ended.
       check(waiting.map((op) => op.kind)).contains(OutboxKind.updateChat.name);
+    });
+
+    test('$name keeps an answer the server finished unheard, with a message '
+        'sent behind it', () async {
+      await seedServerChat('c1');
+      await send('u2', 'a2', 'm1');
+      await db.outboxDao.noteCompletionTry('c1', 'a2', listed: true);
+      final server = FakeOpenWebUiServer()
+        ..seedChat(
+          id: 'c1',
+          blob: ChatBlobMapper.rowsToBlob(
+            chatRowsFromDb(
+              (await db.chatsDao.getChat('c1'))!,
+              await db.messagesDao.getForChat('c1'),
+            ),
+          ),
+          createdAt: 1,
+          updatedAt: 1,
+        );
+      final history = (server.getChatById('c1')!['chat'] as Map)['history'];
+      final answered = jsonDecode(jsonEncode(history)) as Map<String, dynamic>;
+      ((answered['messages'] as Map)['a2'] as Map<String, dynamic>)
+        ..['content'] = 'Before the peas.'
+        ..['done'] = true;
+      server.saveFromTask('c1', {'history': answered});
+      await send('u3', 'a3', 'a2');
+      await take();
+
+      await PushSync(
+        client: FakeSyncApiClient(server),
+        db: db,
+        chatLocks: ConversationLocks(),
+        folderLocks: FolderLocks(),
+        clock: _Clock(),
+        remapper: IdRemapper(db),
+      ).pushUpdateChat('c1');
+
+      final chat = server.getChatById('c1')!['chat'] as Map;
+      final messages = (chat['history'] as Map)['messages'] as Map;
+      check((messages['a2'] as Map)['content']).equals('Before the peas.');
+      check(messages).containsKey('u3');
     });
   }
 
