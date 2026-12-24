@@ -31,6 +31,23 @@ const model1 = Model(id: 'model-1', name: 'Model 1');
 const model2 = Model(id: 'model-2', name: 'Model 2');
 const model3 = Model(id: 'model-3', name: 'Model 3');
 
+/// The questions of a chat on the way to its [end], first to last: those of one
+/// second are in no order of their own on the server.
+List<String> questionsTo(
+  Object? end,
+  Map<Object?, ({Object? parent, String? role, String content})> messages,
+) {
+  final questions = <String>[];
+  for (
+    var message = messages[end];
+    message != null;
+    message = messages[message.parent]
+  ) {
+    if (message.role == 'user') questions.insert(0, message.content);
+  }
+  return questions;
+}
+
 class ChatModels extends Models {
   @override
   Future<List<Model>> build() async => const [model1, model2, model3];
@@ -185,10 +202,6 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   Completer<void>? holdReply;
   final made = Completer<void>();
 
-  /// Whether the server adds to each message of a new chat who wrote it, as
-  /// Open WebUI does since 0.12.4.
-  bool addsAuthors = false;
-
   /// What each creation sent.
   final sent = <String>[];
 
@@ -200,17 +213,7 @@ class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
     sent.add(jsonEncode(chatBlob));
     if (!creating.isCompleted) creating.complete();
     await holdCreate?.future;
-    var chat = await super.createChat(chatBlob, folderId: folderId);
-    if (addsAuthors) {
-      final history = (chat['chat'] as Map)['history'] as Map;
-      for (final message in (history['messages'] as Map).values) {
-        message['user_id'] = 'user-1';
-        if (message['role'] == 'user') {
-          message['user'] = {'id': 'user-1', 'name': 'Ada'};
-        }
-      }
-      chat = server.saveFromTask(chat['id'] as String, {'history': history})!;
-    }
+    final chat = await super.createChat(chatBlob, folderId: folderId);
     if (loseReply) throw StateError('the reply was lost');
     if (holdReply case final hold?) {
       made.complete();

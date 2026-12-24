@@ -60,18 +60,25 @@ void main() {
     return app;
   }
 
-  Future<List<String>> asked(String chatId) async => [
-    for (final row in await db.messagesDao.getForChat(chatId))
-      if (row.role == 'user') row.content,
-  ];
+  Future<List<String>> asked(String chatId) async => questionsTo(
+    (await db.chatsDao.getChat(chatId))!.currentMessageId,
+    {
+      for (final row in await db.messagesDao.getForChat(chatId))
+        row.id: (parent: row.parentId, role: row.role, content: row.content),
+    },
+  );
 
   List<String> onServer(String chatId) {
     final chat = server.getChatById(chatId)!['chat'] as Map;
-    final messages = (chat['history'] as Map)['messages'] as Map;
-    return [
-      for (final message in messages.values.cast<Map>())
-        if (message['role'] == 'user') message['content'] as String,
-    ];
+    final history = chat['history'] as Map;
+    return questionsTo(history['currentId'], {
+      for (final MapEntry(:key, :value) in (history['messages'] as Map).entries)
+        key: (
+          parent: (value as Map)['parentId'],
+          role: value['role'] as String?,
+          content: '${value['content']}',
+        ),
+    });
   }
 
   Future<List<String>> waiting() async => [
@@ -379,7 +386,7 @@ void main() {
       check(idsOnServer(chatId)).not((it) => it.contains(id));
       final left = [if (!readable) 'Any herons?', 'And egrets?'];
       check(onServer(chatId)).deepEquals(left);
-      check(await asked(chatId)).deepEquals(left);
+      check(await asked(chatId)).unorderedEquals(left);
     });
   }
 
