@@ -36,8 +36,9 @@ class CallkitNotificationService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && intent.action in ActionForeground) {
                 data?.let {
                     if (it.getBoolean(CallkitConstants.EXTRA_CALLKIT_CALLING_SHOW, true)) {
-                        ContextCompat.startForegroundService(context, intent)
-                        startsOnTheWay++
+                        // Null when Android refuses without an exception, as
+                        // with the app's battery use restricted.
+                        if (context.startForegroundService(intent) != null) startsOnTheWay++
                     } else {
                         context.startService(intent)
                     }

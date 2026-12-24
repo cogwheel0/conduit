@@ -220,6 +220,24 @@ class TelecomCallBridgeFlowTest {
         assertEquals(setOf(1), postedIds(notifications))
     }
 
+    @Test
+    fun aStartAndroidRefusesWithoutAnExceptionIsNotWaitedFor() {
+        val plugin = lateTelecomPlugin()
+        val refusing = object : ContextWrapper(app) {
+            override fun startForegroundService(service: Intent): ComponentName? = null
+        }
+        val bridge = activityBridge()
+        startCall(plugin, "refused", receiving = refusing)
+        startCall(plugin, "next")
+        deliverServiceStarts()
+        createCall()
+        val connection = CallkitConnection.find("next")
+
+        bridge.dispose()
+
+        assertEnded("next", connection)
+    }
+
     private fun postedIds(notifications: NotificationManager) =
         notifications.activeNotifications.map { it.id }.toSet()
 
