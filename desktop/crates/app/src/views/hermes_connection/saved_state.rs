@@ -37,9 +37,8 @@ impl HermesConnectionSheet {
             return vec![];
         };
         // A token typed is sent only when the sign-in uses it.
-        let sent = self.desktop
-            && self.auth == Auth::Token
-            && !forms::text(&self.token, cx).is_empty();
+        let sent =
+            self.desktop && self.auth == Auth::Token && !forms::text(&self.token, cx).is_empty();
         let token = saved.has_legacy_token && !sent;
         self.headers
             .iter()
