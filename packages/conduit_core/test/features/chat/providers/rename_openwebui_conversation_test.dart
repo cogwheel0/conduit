@@ -941,7 +941,8 @@ void main() {
     test('a rename of a chat the server does not have that waited while the '
         'session changed is not stored', () async {
       const unsent = 'local:drawer';
-      await db.chatsDao.upsertEnvelopeStub(
+      final account = signedIn.read(appDatabaseProvider)!;
+      await account.chatsDao.upsertEnvelopeStub(
         id: unsent,
         title: _title,
         createdAt: 100,
@@ -961,8 +962,8 @@ void main() {
       await save;
       await refused;
 
-      expect((await db.chatsDao.getChat(unsent))!.title, _title);
-      expect(await db.outboxDao.activeForChat(unsent), isEmpty);
+      expect((await account.chatsDao.getChat(unsent))!.title, _title);
+      expect(await account.outboxDao.activeForChat(unsent), isEmpty);
     });
 
     test('a rename that waited for the chat while the session changed is not '

@@ -156,6 +156,11 @@ class _Socket extends SocketService {
 /// Says when a turn asks for the location, its last question before the
 /// request.
 class _Location extends LocationService {
+  _Location([this.meanwhile]);
+
+  /// Runs while a turn waits for the answer.
+  final Future<void> Function()? meanwhile;
+
   final asked = Completer<void>();
 
   /// How often the device was asked where it is.
@@ -174,6 +179,7 @@ class _Location extends LocationService {
     Iterable<String?> prompts = const <String?>[],
   }) async {
     asked.complete();
+    await meanwhile?.call();
     return super.resolveLocationForRequest(
       userSettings,
       api: api,
@@ -458,6 +464,8 @@ void main() {
   tearDown(() => db.close());
 
   /// The app with [messages] open, on [server].
+  Future<void> Function()? whileLocated;
+
   Future<ProviderContainer> open(
     List<ChatMessage> messages,
     _Server server, {
@@ -490,7 +498,7 @@ void main() {
         selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
         socketServiceProvider.overrideWithValue(_Socket(connecting)),
-        locationServiceProvider.overrideWithValue(_Location()),
+        locationServiceProvider.overrideWithValue(_Location(whileLocated)),
         selectedFilterIdsProvider.overrideWithValue(const <String>[]),
         selectedTerminalIdProvider.overrideWithValue(terminal),
         syncEngineProvider.overrideWith(_Quiet.new),
@@ -1089,8 +1097,8 @@ void main() {
 
   // The turns that can wait for their request.
   for (final turn in _turns.take(3)) {
-    test('${turn.name} asks for no title in a chat named while it waited, and '
-        'for the other tasks still', () async {
+    test('${turn.name} asks for no title in a chat named while its request was '
+        'prepared, and for the other tasks still', () async {
       await db.outboxDao.enqueue(
         kind: OutboxKind.requestCompletion,
         chatId: _chatId,
@@ -1099,7 +1107,8 @@ void main() {
           model: 'model-1',
         ).toJson(),
       );
-      await db.outboxDao.nameCompletions(_chatId);
+      whileLocated = () => db.outboxDao.nameCompletions(_chatId);
+      addTearDown(() => whileLocated = null);
       final server = _Server([() async => choices(true)]);
 
       check(await tasksOf(turn, server))
