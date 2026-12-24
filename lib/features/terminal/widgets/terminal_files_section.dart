@@ -404,6 +404,27 @@ Future<void> showTerminalFilePreview(
   if (preview == null || !context.mounted || isCurrent?.call() == false) {
     return;
   }
+  await showTerminalFileDialog(
+    context,
+    title: entry.displayName,
+    preview: preview,
+    page: page,
+    onDownload: () => coordinator.downloadEntry(operationContext, entry),
+    onShown: onShown,
+  );
+}
+
+/// Shows [preview], a terminal's file already read. [path] says where the
+/// file is, for one the person did not pick from the list themselves.
+Future<void> showTerminalFileDialog(
+  BuildContext context, {
+  required String title,
+  required TerminalFileReadResult preview,
+  required VoidCallback onDownload,
+  String? path,
+  int? page,
+  void Function(ModalRoute<dynamic> route)? onShown,
+}) async {
   final l10n = AppLocalizations.of(context)!;
 
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -414,13 +435,31 @@ Future<void> showTerminalFilePreview(
     builder: (dialogContext) {
       return ThemedDialogs.buildBase(
         context: dialogContext,
-        title: sanitizeUtf16(entry.displayName),
-        content: _terminalPreviewContent(
-          dialogContext,
-          l10n,
-          preview,
-          page: page,
-        ),
+        title: sanitizeUtf16(undisguisedName(title)),
+        // Any text size or a phone on its side: the whole scrolls.
+        scrollable: path != null,
+        content: path == null
+            ? _terminalPreviewContent(dialogContext, l10n, preview, page: page)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    sanitizeUtf16(undisguisedName(path)),
+                    textDirection: TextDirection.ltr,
+                    style: AppTypography.codeStyle.copyWith(
+                      color: dialogContext.conduitTheme.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: Spacing.sm),
+                  _terminalPreviewContent(
+                    dialogContext,
+                    l10n,
+                    preview,
+                    page: page,
+                  ),
+                ],
+              ),
         actions: [
           ConduitTextButton(
             text: l10n.close,
@@ -430,7 +469,7 @@ Future<void> showTerminalFilePreview(
             text: l10n.download,
             onPressed: () {
               Navigator.of(dialogContext).pop();
-              coordinator.downloadEntry(operationContext, entry);
+              onDownload();
             },
             isPrimary: true,
           ),
@@ -508,16 +547,21 @@ Widget _terminalPreviewContent(
             decodeTarget,
           ),
           fit: BoxFit.contain,
+          // A drawing (SVG), or a picture no decoder here knows.
+          errorBuilder: (_, _, _) =>
+              Center(child: _previewUnavailable(l10n, theme)),
         ),
       ),
     );
   }
 
-  return SizedBox(
-    width: 420,
-    child: Text(
-      l10n.terminalPreviewUnavailable,
-      style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
-    ),
-  );
+  return SizedBox(width: 420, child: _previewUnavailable(l10n, theme));
 }
+
+Widget _previewUnavailable(
+  AppLocalizations l10n,
+  ConduitThemeExtension theme,
+) => Text(
+  l10n.terminalPreviewUnavailable,
+  style: AppTypography.bodyMediumStyle.copyWith(color: theme.textSecondary),
+);

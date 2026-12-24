@@ -12147,6 +12147,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "modelName": "Kestrel 8B",
   "transcript": "When does the tide turn",
   "reply": "",
+  "answeredByVoice": false,
   "level": 0.5,
   "muted": false,
   "canPause": true,
@@ -12156,12 +12157,31 @@ const Map<String, String> protocolGoldens = <String, String>{
   "standardReason": "standardChosen"
 }''',
 
+  'callStateAnsweredByVoice': r'''
+{
+  "phase": "listening",
+  "call": 4,
+  "mode": "realtime",
+  "chatId": "chat-harbour",
+  "modelId": "fake-model",
+  "modelName": "Kestrel 8B",
+  "transcript": "Is the harbour note there",
+  "reply": "Yes, it is.",
+  "answeredByVoice": true,
+  "level": 0.0,
+  "muted": false,
+  "canPause": true,
+  "canResume": false,
+  "noticeCount": 0
+}''',
+
   'callStateError': r'''
 {
   "phase": "error",
   "call": 3,
   "transcript": "",
   "reply": "",
+  "answeredByVoice": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12178,6 +12198,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "call": 0,
   "transcript": "",
   "reply": "",
+  "answeredByVoice": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,
@@ -12193,6 +12214,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "call": 0,
   "transcript": "",
   "reply": "",
+  "answeredByVoice": false,
   "level": 0.0,
   "muted": false,
   "canPause": false,

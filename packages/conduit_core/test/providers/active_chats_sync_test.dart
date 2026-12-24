@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/chat_database_repository.dart'
     show ChatStorageKind, annotateConversationStorage;
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
+import 'package:conduit_core/features/notifications/services/waiting_alerts.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart'
     show ApplyInterceptor, QueryExecutor, QueryInterceptor;
 import 'package:drift/native.dart';
@@ -17,6 +21,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -115,11 +120,16 @@ class _FakeApiService extends ApiService {
   Object? nextError;
   int checkActiveChatsCalls = 0;
   final checkedIds = <List<String>>[];
+  final checkedWaiting = <Set<String>>[];
   List<String>? get lastCheckedIds => checkedIds.lastOrNull;
 
   @override
-  Future<ChatActivity> checkChatActivity(List<String> chatIds) async {
+  Future<ChatActivity> checkChatActivity(
+    List<String> chatIds, {
+    Set<String> waiting = const {},
+  }) async {
     checkActiveChatsCalls += 1;
+    checkedWaiting.add(waiting);
     checkedIds.add(chatIds);
     final answer = (active: nextActive, pendingApproval: nextPendingApproval);
     await hold?.future;
@@ -127,6 +137,71 @@ class _FakeApiService extends ApiService {
     if (error != null) throw error;
     return answer;
   }
+}
+
+/// An Open WebUI server whose lists name only `c1`: `older` is a chat it
+/// answers for by itself.
+class _OlderChatServer implements HttpClientAdapter {
+  var waits = true;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final (status, body) = switch (options.path) {
+      '/api/v1/chats/' => (
+        200,
+        [
+          {'id': 'c1', 'active': false, 'pending_approval': false},
+        ],
+      ),
+      '/api/v1/chats/archived' => (200, <Object>[]),
+      '/api/v1/chats/older' => (
+        200,
+        {
+          'id': 'older',
+          'chat': {
+            'history': {
+              'messages': {
+                'm1': {
+                  'id': 'm1',
+                  'role': 'assistant',
+                  'done': !waits,
+                  'output': [
+                    {
+                      'type': 'function_call',
+                      'call_id': 'call-1',
+                      'name': 'water_plants',
+                      'arguments': '{}',
+                      'status': waits ? 'requires_approval' : 'completed',
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      ),
+      _ => (404, <String, Object>{}),
+    };
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: {
+        'content-type': ['application/json'],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _TestAccount extends SettledActiveAccountId {
+  @override
+  String? build() => 'test';
 }
 
 final _api = NotifierProvider<_Held<_FakeApiService>, _FakeApiService?>(
@@ -148,7 +223,8 @@ class _Held<T> extends Notifier<T?> {
   void set(T? value) => state = value;
 }
 
-/// Holds a database's reads from [stop] until [release].
+/// Holds a database's reads of the chat list, its ordered ones, from [stop]
+/// until [release].
 class _HeldReads extends QueryInterceptor {
   Completer<void>? _hold;
   late Completer<void> _asked;
@@ -167,7 +243,8 @@ class _HeldReads extends QueryInterceptor {
     String statement,
     List<Object?> args,
   ) async {
-    if (_hold case final hold? when !hold.isCompleted) {
+    final list = statement.contains('ORDER BY');
+    if (_hold case final hold? when list && !hold.isCompleted) {
       if (!_asked.isCompleted) _asked.complete();
       await hold.future;
     }
@@ -188,18 +265,21 @@ class _Accounts {
       final reads = _HeldReads();
       final db = AppDatabase(NativeDatabase.memory().interceptWith(reads));
       addTearDown(db.close);
-      await db.chatsDao.upsertEnvelopeStub(
-        id: '${account}1',
-        title: '${account}1',
-        createdAt: 1,
-        updatedAt: 1,
-      );
       databases[account] = (db, reads);
     }
     final onDevice = AppDatabase(NativeDatabase.memory());
     addTearDown(onDevice.close);
-    return _Accounts._(databases, onDevice);
+    final accounts = _Accounts._(databases, onDevice);
+    for (final account in databases.keys) {
+      await accounts.addChat(account, '${account}1');
+    }
+    return accounts;
   }
+
+  Future<void> addChat(String account, String id) => _databases[account]!
+      .$1
+      .chatsDao
+      .upsertEnvelopeStub(id: id, title: id, createdAt: 1, updatedAt: 1);
 
   final Map<String, (AppDatabase, _HeldReads)> _databases;
   final AppDatabase _onDevice;
@@ -247,6 +327,20 @@ class _FakeConversations extends Conversations {
 
   @override
   Future<List<Conversation>> build() async => _items;
+}
+
+/// A list built again whenever one of what it follows changes.
+class _FollowingConversations extends _FakeConversations {
+  _FollowingConversations(this._follows, this._rows) : super(const []);
+  final List<ProviderListenable<Object?>> _follows;
+  final List<Conversation> Function() _rows;
+
+  @override
+  Future<List<Conversation>> build() async {
+    _follows.forEach(ref.watch);
+    await Future<void>.delayed(Duration.zero);
+    return _rows();
+  }
 }
 
 Conversation _conv(String id) => Conversation(
@@ -785,6 +879,224 @@ void main() {
       check(container.read(activeChatIdsProvider)).isEmpty();
     });
 
+    test('the prompt of a chat outside the list stays over a reconnect, and '
+        'ends with the first one after it was answered elsewhere', () async {
+      final server = _OlderChatServer();
+      final api = ApiService(
+        serverConfig: const ServerConfig(
+          id: 'test',
+          name: 'Test',
+          url: 'http://localhost:0',
+        ),
+        workerManager: WorkerManager(),
+      );
+      api.dio.interceptors.clear();
+      api.dio.httpClientAdapter = server;
+      final socket = _MockSocketService();
+      addTearDown(socket.disposeController);
+      final container = ProviderContainer(
+        overrides: [
+          socketServiceProvider.overrideWithValue(socket),
+          apiServiceProvider.overrideWithValue(api),
+          settledActiveAccountIdProvider.overrideWith(_TestAccount.new),
+          conversationsProvider.overrideWith(
+            () => _FakeConversations([_conv('c1')]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final approvals = container.read(pendingApprovalChatIdsProvider.notifier);
+      final changes = <WaitingPromptChange>[];
+      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+      container.listen(openWebUiWaitingPromptsProvider, (_, _) {});
+      container.listen(activeChatsSyncProvider, (_, _) {});
+      await container.read(conversationsProvider.future);
+      await pumpEventQueue(times: 200);
+      check(approvals.loaded).isTrue();
+
+      socket.registrations.single.handler(
+        _activeEnvelope(chatId: 'older', active: true, pendingApproval: true),
+        null,
+      );
+      final opened = changes.single as WaitingPromptOpened;
+      check(opened.chatId).equals('older');
+
+      socket.emitReconnect();
+      await pumpEventQueue(times: 200);
+      check(changes).length.equals(1);
+      check(container.read(pendingApprovalChatIdsProvider))
+          .deepEquals({'older'});
+
+      server.waits = false;
+      socket.emitReconnect();
+      await pumpEventQueue(times: 200);
+      check(changes.last)
+          .isA<WaitingPromptSettled>()
+          .has((it) => it.key, 'key')
+          .equals(opened.key);
+      check(container.read(pendingApprovalChatIdsProvider)).isEmpty();
+    });
+
+    test('a chat that waits is asked about with no chat listed', () async {
+      final socket = _MockSocketService();
+      addTearDown(socket.disposeController);
+      final api = _FakeApiService();
+      final container = _makeContainer(socket: socket, api: api);
+      container.listen(activeChatsSyncProvider, (_, _) {});
+      await container.read(conversationsProvider.future);
+      await pumpEventQueue();
+      check(api.checkActiveChatsCalls).equals(0);
+
+      socket.registrations.single.handler(
+        _activeEnvelope(chatId: 'older', active: true, pendingApproval: true),
+        null,
+      );
+      socket.emitReconnect();
+      await pumpEventQueue();
+      check(api.checkedIds).deepEquals([[]]);
+      check(api.checkedWaiting.single).deepEquals({'older'});
+      check(container.read(pendingApprovalChatIdsProvider)).isEmpty();
+    });
+
+    test('a chat that waits outside the list is asked about, also after a new '
+        'client of its account, until the server says it no longer waits, and '
+        'never of another account', () async {
+      final container = ProviderContainer(
+        overrides: [
+          socketServiceProvider.overrideWith((ref) => ref.watch(_socket)),
+          apiServiceProvider.overrideWith((ref) => ref.watch(_api)),
+          conversationsProvider.overrideWith(
+            () => _FakeConversations([_conv('c1')]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      _MockSocketService connect(_FakeApiService api) {
+        final socket = _MockSocketService(accountId: api.serverConfig.id);
+        addTearDown(socket.disposeController);
+        container.read(_api.notifier).set(api);
+        container.read(_socket.notifier).set(socket);
+        return socket;
+      }
+
+      final first = _FakeApiService()..nextPendingApproval = {'older'};
+      final socket = connect(first);
+      container.listen(activeChatsSyncProvider, (_, _) {});
+      await container.read(conversationsProvider.future);
+      await pumpEventQueue();
+      check(first.checkedWaiting.last).isEmpty();
+      check(container.read(pendingApprovalChatIdsProvider))
+          .deepEquals({'older'});
+
+      socket.emitReconnect();
+      await pumpEventQueue();
+      check(first.checkedWaiting.last).deepEquals({'older'});
+
+      // Signed in again, with no client in between; the first question fails.
+      container.read(_api.notifier).set(null);
+      await pumpEventQueue();
+      final second = _FakeApiService()..nextError = StateError('offline');
+      final again = connect(second);
+      await pumpEventQueue();
+      check(second.checkedWaiting.last).deepEquals({'older'});
+      second.nextError = null;
+      again.emitReconnect();
+      await pumpEventQueue();
+      check(second.checkedWaiting.last).deepEquals({'older'});
+      check(container.read(pendingApprovalChatIdsProvider)).isEmpty();
+      again.emitReconnect();
+      await pumpEventQueue();
+      check(second.checkedWaiting.last).isEmpty();
+
+      // One an event says is answered after a clear is not asked about.
+      again.registrations.single.handler(
+        _activeEnvelope(chatId: 'x', active: true, pendingApproval: true),
+        null,
+      );
+      again.registrations.single.handler(
+        _activeEnvelope(chatId: 'y', active: true, pendingApproval: true),
+        null,
+      );
+      final third = _FakeApiService()..hold = Completer<void>();
+      final last = connect(third);
+      await pumpEventQueue();
+      check(third.checkedWaiting.last).deepEquals({'x', 'y'});
+      last.registrations.single.handler(
+        _activeEnvelope(chatId: 'x', active: false, pendingApproval: false),
+        null,
+      );
+      last.emitReconnect();
+      await pumpEventQueue();
+      check(third.checkedWaiting.last).deepEquals({'y'});
+
+      connect(_FakeApiService(accountId: 'other'));
+      await pumpEventQueue();
+      check(container.read(pendingApprovalChatIdsProvider.notifier).unanswered)
+          .isEmpty();
+    });
+
+    for (final due in ['nothing', 'the socket', 'the list']) {
+      test('a new session reaches the socket and the list in one refresh, '
+          '$due being due for a new value already', () async {
+        final session = NotifierProvider<_Held<int>, int?>(_Held.new);
+        final other = NotifierProvider<_Held<int>, int?>(_Held.new);
+        final sockets = [for (var i = 0; i < 4; i++) _MockSocketService()];
+        final apis = [for (var i = 0; i < 4; i++) _FakeApiService()];
+        for (final socket in sockets) {
+          addTearDown(socket.disposeController);
+        }
+        // As the app's: the socket and the list follow the session's epoch
+        // through what stands between them.
+        final manager = Provider<_MockSocketService>((ref) {
+          ref.watch(openWebUiAuthSessionEpochProvider);
+          return sockets[ref.read(session) ?? 0];
+        });
+        final repository = Provider<Object>((ref) {
+          ref.watch(openWebUiAuthSessionEpochProvider);
+          return Object();
+        });
+        late final ProviderContainer container;
+        container = ProviderContainer(
+          overrides: [
+            openWebUiAuthSessionEpochProvider.overrideWith((ref) {
+              ref.watch(session);
+              return Object();
+            }),
+            apiServiceProvider.overrideWith(
+              (ref) => apis[ref.watch(session) ?? 0],
+            ),
+            socketServiceProvider.overrideWith((ref) {
+              if (due == 'the socket') ref.watch(other);
+              return ref.watch(manager);
+            }),
+            conversationsProvider.overrideWith(
+              () => _FollowingConversations([
+                repository,
+                if (due == 'the list') other,
+              ], () => [_conv('c${container.read(session) ?? 0}')]),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        container.listen(activeChatsSyncProvider, (_, _) {});
+        await pumpEventQueue();
+        check(sockets[0].registrations).length.equals(1);
+
+        // Built again, what follows the epoch hears of it after the sync.
+        for (var next = 1; next < 4; next++) {
+          container.read(other.notifier).set(next);
+          container.read(session.notifier).set(next);
+          await pumpEventQueue();
+          check(sockets[next - 1].registrations).isEmpty();
+          check(sockets[next].registrations).length.equals(1);
+          // The new list's chats alone: the old one's say nothing of them.
+          check(apis[next].checkedIds).isNotEmpty();
+          check(apis[next].checkedIds.expand((ids) => ids).toSet())
+              .deepEquals({'c$next'});
+        }
+      });
+    }
+
     test('the server is not asked about Direct and LibreChat chats', () async {
       final socket = _MockSocketService();
       addTearDown(socket.disposeController);
@@ -857,7 +1169,7 @@ void main() {
         await pumpEventQueue(times: 100);
         check(api.checkActiveChatsCalls).equals(1);
 
-        api.nextActive = {'a1'};
+        api.nextActive = {'a1', 'a2'};
         final reading = accounts.readsOf('a').stop();
         if (reset) {
           container.invalidate(conversationsProvider);
@@ -871,14 +1183,17 @@ void main() {
         container.read(conversationsProvider);
         await reading;
         check(container.read(conversationsProvider).isLoading).isTrue();
+        await accounts.addChat('a', 'a2');
         socket.emitReconnect();
         await pumpEventQueue(times: 100);
 
         accounts.readsOf('a').release();
         await pumpEventQueue(times: 100);
         check(container.read(conversationsProvider).isLoading).isFalse();
+        check(accounts.shown).isNotNull().unorderedEquals(['a1', 'a2']);
         check(api.checkActiveChatsCalls).equals(2);
-        check(container.read(activeChatIdsProvider)).deepEquals({'a1'});
+        // The new list's chats, not those it replaced.
+        check(api.lastCheckedIds).isNotNull().unorderedEquals(['a1', 'a2']);
       });
     }
 

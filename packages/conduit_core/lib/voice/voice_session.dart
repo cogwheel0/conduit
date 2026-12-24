@@ -140,6 +140,7 @@ class ChatVoiceModeSnapshot {
     this.phase = ChatVoiceModePhase.idle,
     this.transcript = '',
     this.assistantPreview = '',
+    bool answeredByVoice = false,
     this.spokenResponse = '',
     this.spokenWordStart,
     this.spokenWordEnd,
@@ -156,11 +157,19 @@ class ChatVoiceModeSnapshot {
     this.isSpeakerphoneEnabled = false,
     this.notice,
     this.noticeCount = 0,
-  });
+  }) : answeredByVoice =
+           answeredByVoice &&
+           (phase == ChatVoiceModePhase.listening ||
+               phase == ChatVoiceModePhase.muted);
 
   final ChatVoiceModePhase phase;
   final String transcript;
   final String assistantPreview;
+
+  /// In a realtime call, whether [assistantPreview] is the voice's own answer
+  /// to the user's latest words: the chat's model was not asked. Only while
+  /// the call listens, so no end or failure of it has to clear this.
+  final bool answeredByVoice;
   final String spokenResponse;
   final int? spokenWordStart;
   final int? spokenWordEnd;
@@ -236,6 +245,7 @@ class ChatVoiceModeSnapshot {
     ChatVoiceModePhase? phase,
     String? transcript,
     String? assistantPreview,
+    bool? answeredByVoice,
     String? spokenResponse,
     bool clearSpokenResponse = false,
     int? spokenWordStart,
@@ -262,6 +272,7 @@ class ChatVoiceModeSnapshot {
       phase: phase ?? this.phase,
       transcript: transcript ?? this.transcript,
       assistantPreview: assistantPreview ?? this.assistantPreview,
+      answeredByVoice: answeredByVoice ?? this.answeredByVoice,
       spokenResponse: clearSpokenResponse
           ? ''
           : spokenResponse ?? this.spokenResponse,

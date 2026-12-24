@@ -466,6 +466,14 @@
   "voiceCallNoticeTranscriptionFailed": "没听清楚，请再说一遍。",
   "voiceCallNoticeReplyIncomplete": "语音回复被中断了。",
   "voiceCallNoticeTranscriptNotSaved": "部分通话内容未能保存到聊天中。",
+  "voiceCallAnsweredByVoice": "由语音回答，未询问 {model}。",
+  "@voiceCallAnsweredByVoice": {
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
   "voiceReplySpokenLabel": "{model} · 语音",
   "@voiceReplySpokenLabel": {
     "description": "Header of a reply a realtime call's voice gave by itself, after the voice model's name.",
@@ -1080,6 +1088,7 @@
   "moreSignInOptions": "更多登录选项",
   "ldapNotEnabled": "此服务器未启用 LDAP 验证",
   "openWebUiAppSessionsDisabled": "此服务器不允许从应用登录。管理员可以通过 ENABLE_BEARER_SESSIONS=true 开启。",
+  "signInNeedsTailscale": "登录转到了 {host}，该地址需要 Tailscale。此设备无法在登录窗口中以这种方式打开它。",
   "webSignInNotFinished": "登录未完成。请重试。",
   "earlierSignInNotCleared": "Conduit 无法清除此设备上先前的登录信息。请重试，或重新启动 Conduit。",
   "openWebUiPastedTokenRetired": "此服务器不再接受粘贴的令牌。请选择其他登录方式。",
@@ -3163,6 +3172,51 @@
   "noteConflictCopySuffix": "（冲突副本）",
   "notificationChannelDescription": "当有人在频道或私信中发送消息时通知。",
   "notificationChannelMessagesDescription": "回复、频道消息和已完成的响应",
+  "homeWidgetDescription": "快速打开 Conduit 聊天，并提供相机、照片和剪贴板快捷方式",
+  "homeWidgetClipboard": "剪贴板",
+  "voiceShortcut": "语音",
+  "backgroundServiceActive": "后台服务正在运行",
+  "backgroundServiceChannelName": "后台服务",
+  "backgroundServiceChannelDescription": "Conduit 的后台服务",
+  "assistantSummarizePage": "总结页面",
+  "assistantAskAboutPage": "询问此页面",
+  "shareImportInterrupted": "共享内容的导入已中断。请重新共享这些文件。",
+  "shareImportOnlyFirst": "仅导入了前 {count} 个共享附件。",
+  "@shareImportOnlyFirst": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shareImportStorageUnreadable": "无法检查共享内容的存储空间。请重试。",
+  "shareImportFailed": "无法导入：{name}",
+  "@shareImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportImageTooLarge": "图片超过 20 MB 的限制：{name}",
+  "@shareImportImageTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportFileTooLarge": "文件超过 100 MB 的限制：{name}",
+  "@shareImportFileTooLarge": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareImportQueueFull": "待处理的共享内容已满。请先完成较早内容的导入，然后重试。",
+  "shareImportNotFinished": "无法完成并保存共享内容的导入。",
+  "shareImportUnnamedFile": "共享文件",
   "notificationChannelMessagesName": "消息",
   "notificationChannelTitle": "频道消息",
   "notificationChatDescription": "当你未查看的聊天中的响应完成时通知。",
@@ -3884,6 +3938,7 @@
   "personalToolSettingsOwnerChanged": "已登录的账户发生了变化，因此未保存任何内容。请重新打开设置后继续。",
   "personalToolSettingsInvalid": "服务器未接受这些值。",
   "noteReadOnlyNotice": "此笔记为只读。您可以阅读，但无法更改。",
+  "noteDeleteRefused": "Conduit 无法删除“{title}”。只有可以编辑该笔记的人才能删除它。",
   "notePages": "页面",
   "notePagesDescription": "选择要阅读或编辑的页面。添加、重命名或移动页面请在网页版 Open WebUI 中进行。",
   "notePageChipLabel": "页面 {page}。显示笔记的页面。",
@@ -5193,8 +5248,6 @@
   "iosProfileUpload": "上传",
   "iosPushFallbackBody": "新通知",
   "iosWidgetDescription": "快速使用聊天、相机、照片和语音。",
-  "voiceShortcut": "语音",
-  "homeWidgetClipboard": "剪贴板",
   "iosRecordingAudio": "正在录音",
   "iosRecordingInterrupted": "录音已中断",
   "iosRecordingSecondsSaved": "已保存 {seconds} 秒",
@@ -5219,14 +5272,6 @@
   "carPlayStart": "开始",
   "carPlayEnd": "结束",
   "shareExtensionTimedOut": "导入超时，部分附件尚未加载完成。",
-  "shareImportOnlyFirst": "仅导入了前 {count} 个共享附件。",
-  "@shareImportOnlyFirst": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shareExtensionOnlyFirstItems": "仅处理了前 {count} 个共享项目。",
   "@shareExtensionOnlyFirstItems": {
     "placeholders": {
@@ -5253,14 +5298,6 @@
   "shareExtensionTotalOverLimit": "共享附件超过总大小限制。",
   "shareExtensionFileOverLimit": "文件超过大小限制：{name}",
   "@shareExtensionFileOverLimit": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "shareImportFailed": "无法导入：{name}",
-  "@shareImportFailed": {
     "placeholders": {
       "name": {
         "type": "String"
