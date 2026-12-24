@@ -472,8 +472,10 @@ void main() {
       fake.on(
         'POST',
         '/api/auth/refresh',
-        (request, match) =>
-            FakeLibreChatResponse.json({'message': 'No session'}, statusCode: 401),
+        (request, match) => FakeLibreChatResponse.text(
+          'Refresh token expired or not found for this user',
+          statusCode: 401,
+        ),
       );
       await check(
         runner.run(request).toList(),

@@ -211,11 +211,17 @@ void main() {
 
       for (final (name, response) in [
         (
-          'a 401',
+          'LibreChat\'s own 401',
           () => FakeLibreChatResponse.text(
             'Refresh token expired or not found for this user',
             statusCode: 401,
           ),
+        ),
+        (
+          'LibreChat\'s 401 for an OpenID session',
+          () => FakeLibreChatResponse.json({
+            'code': 'OPENID_SESSION_MISSING',
+          }, statusCode: 401),
         ),
         (
           'LibreChat\'s own 403',
@@ -238,6 +244,24 @@ void main() {
       }
 
       for (final (name, response) in [
+        (
+          'a proxy\'s bare 401',
+          () => FakeLibreChatResponse.text('Unauthorized\n', statusCode: 401),
+        ),
+        (
+          'a proxy\'s 401 page',
+          () => FakeLibreChatResponse.text(
+            '<html><body>Sign in to the network</body></html>',
+            statusCode: 401,
+          ),
+        ),
+        (
+          'a proxy\'s 401 as JSON',
+          () => FakeLibreChatResponse.json({
+            'code': 'unauthorized',
+            'message': 'Unauthorized',
+          }, statusCode: 401),
+        ),
         (
           'a proxy\'s 403',
           () => FakeLibreChatResponse.text(

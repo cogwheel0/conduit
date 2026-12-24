@@ -290,7 +290,13 @@ final class LibreChatAuthService {
   /// carried no refresh cookie.
   static const String _noRefreshCookieReply = 'Refresh token not provided';
 
-  /// What LibreChat's refresh route sends with a 403 for a session it ended.
+  /// What LibreChat's refresh route sends with a 401 for a session it ended:
+  /// this text, or for OpenID a JSON object with this code.
+  static const String _expiredSessionReply =
+      'Refresh token expired or not found for this user';
+  static const String _openIdSessionGoneCode = 'OPENID_SESSION_MISSING';
+
+  /// What it sends with a 403 for one.
   static const Set<String> _endedSessionRefusals = {
     'Invalid refresh token',
     'Invalid OpenID refresh token',
@@ -299,9 +305,9 @@ final class LibreChatAuthService {
 
   /// Whether a refused renewal means the session is over.
   ///
-  /// LibreChat ends a session with a 401, a 403 naming the token or session,
-  /// or a redirect to its own `/login` (which a proxy may have moved under
-  /// [basePath]). Any other 403 or redirect (a proxy, a ban, an SSO gateway's
+  /// LibreChat ends a session with a 401 or 403 in its own words, or a
+  /// redirect to its own `/login` (which a proxy may have moved under
+  /// [basePath]). Any other refusal or redirect (a proxy, a ban, an SSO gateway's
   /// own sign-in page or a captive portal in front of the server) says
   /// nothing about the session, which is kept for another try.
   static bool _sessionIsOver(
@@ -310,7 +316,11 @@ final class LibreChatAuthService {
   }) {
     final status = response?.statusCode;
     if (response == null || status == null) return false;
-    if (status == 401) return true;
+    if (status == 401) {
+      final refusal = LibreChatApiException.fromResponse(response);
+      return refusal.message == _expiredSessionReply ||
+          refusal.code == _openIdSessionGoneCode;
+    }
     if (status == 403) {
       final body = response.data;
       return body is String && _endedSessionRefusals.contains(body.trim());
