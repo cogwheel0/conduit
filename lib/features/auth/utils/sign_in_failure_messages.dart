@@ -1,16 +1,26 @@
+import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
 import 'package:conduit_core/auth/sign_in_failure.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 
-/// What the sign-in page says for a sign-in that failed with [error] (an
-/// `AuthState.error`, or what a sign-in threw), read by the core's
-/// [classifySignInFailure].
+import 'browser_sign_in_messages.dart';
+
+/// What every way to sign in says for one that failed with [error]: an
+/// `AuthState.error`, or whatever a sign-in threw. Always a sentence, never
+/// the error's own text.
 ///
+/// Null only for a browser sign-in with nothing to tell
+/// ([BrowserSignInFailure.isSilent]).
+String? signInFailureMessage(AppLocalizations l10n, Object error) =>
+    error is BrowserSignInException
+    ? browserSignInFailureMessage(l10n, error.failure)
+    : _messageFor(l10n, classifySignInFailure('$error'));
+
 /// Exhaustive, so a new failure does not compile until it has a message.
-String signInFailureMessage(
+String _messageFor(
   AppLocalizations l10n,
-  String error,
-) => switch (classifySignInFailure(error)) {
+  SignInFailure failure,
+) => switch (failure) {
   SignInFailure.browserSignInSessionExpired => l10n.browserSignInSessionExpired,
   SignInFailure.openWebUiSessionEnded => l10n.authSessionExpired,
   SignInFailure.openWebUiAppSessionsDisabled =>
@@ -31,5 +41,6 @@ String signInFailureMessage(
   SignInFailure.tailscaleAlwaysNoRoute => l10n.tailscaleAlwaysNoRoute,
   SignInFailure.unreachable => l10n.unableToConnectServer,
   SignInFailure.timedOut => l10n.requestTimedOut,
+  SignInFailure.signOutUnfinished => l10n.earlierSignInNotCleared,
   SignInFailure.failed => l10n.genericSignInFailed,
 };

@@ -1858,7 +1858,7 @@ void main() {
     test('the marker not cleared, then a delete failing in the wipe: the marker '
         'is set again, so the next start still recovers', () async {
       await twoAccounts();
-      secure.refusedDeleteKey = 'auth_token_server_v1:b';
+      secure.refusedKey = secure.refusedDeleteKey = 'auth_token_server_v1:b';
       // The marker as the preferences hold it in memory: a clear that fails
       // to save has still dropped it there.
       var marker = false;
