@@ -182,6 +182,37 @@ void main() {
     },
   );
 
+  test('a proxy that renews its cookie while the page is open is passed with '
+      'the one the window has at the end, which is kept', () async {
+    final process = await started();
+    proxy.live = 'second';
+    final at = await turnedAway(process);
+    await process.auth
+        .beginOpenWebUiWebSignIn(atProxy: OpenWebUiProxySignIn(at, fresh));
+    proxy.live = 'third';
+    check(
+      await process.auth.completeOpenWebUiWebSignIn(
+        approved(),
+        proxyCookies: {'proxy_session': 'third', 'owui-session': 'web'},
+      ),
+    ).isTrue();
+    check(await cookies())
+        .deepEquals({'a': 'proxy_session=third', 'b': untouched['b']});
+  });
+
+  test('cookies that come with the callback of a sign-in no proxy turned away '
+      'are not taken', () async {
+    final process = await started();
+    await process.auth.beginOpenWebUiWebSignIn();
+    check(
+      await process.auth.completeOpenWebUiWebSignIn(
+        approved(),
+        proxyCookies: {'proxy_session': 'made-up'},
+      ),
+    ).isTrue();
+    check(await cookies()).deepEquals(untouched);
+  });
+
   test('a commit that fails puts the earlier cookies back', () async {
     final process = await started();
     proxy.live = 'second';

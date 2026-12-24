@@ -87,9 +87,7 @@ impl Run {
     fn start() -> Self {
         let pool = futures::executor::LocalPool::new();
         let daemon = FakeDaemon::new();
-        daemon
-            .returns::<methods::AuthStatus>(snapshot(false))
-            .returns::<methods::AuthCompleteExternal>(snapshot(false));
+        daemon.returns::<methods::AuthStatus>(snapshot(false));
         let window = Rc::new(Window::default());
         let (pages, page) = mpsc::unbounded();
         let (callbacks, callback) = mpsc::unbounded();
@@ -98,6 +96,7 @@ impl Run {
         let outcome: Rc<RefCell<Option<WebSignInOutcome>>> = Rc::default();
         let (shown, waits, written) = (window.clone(), timer.clone(), outcome.clone());
         let rpc = daemon.rpc();
+        let afterwards = pool.spawner();
         pool.spawner()
             .spawn_local(async move {
                 let done = sign_in(
@@ -123,6 +122,7 @@ impl Run {
                             }
                         }
                     },
+                    |work| afterwards.spawn_local(work).unwrap(),
                     rpc,
                 )
                 .await;
@@ -147,14 +147,13 @@ impl Run {
         self.pool.run_until_stalled();
     }
 
-    /// A page finishes at the server's address, the window now holding
-    /// `cookies`.
+    /// A page finishes at the server's address, or the approval page shows,
+    /// the window now holding `cookies`.
     fn page(&mut self, cookies: &[(&str, &str)]) {
         *self.window.cookies.borrow_mut() = cookies
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        // Nobody listens once the approval page loads.
         let _ = self.pages.unbounded_send(());
         self.settle();
     }
@@ -182,8 +181,9 @@ impl Run {
         self.daemon.calls::<methods::AuthBeginWebSignIn>()
     }
 
-    fn kept(&self) -> Vec<Value> {
-        self.daemon.calls::<methods::AuthCompleteExternal>()
+    /// What the daemon was asked but to begin and to cancel.
+    fn completed(&self) -> Vec<Value> {
+        self.daemon.calls::<methods::AuthCompleteWebSignIn>()
     }
 
     fn cancels(&self) -> usize {
@@ -240,7 +240,9 @@ fn one_window_passes_the_proxy_and_signs_in() {
         *run.window.loaded.borrow(),
         [(page.approval_url, page.callback_prefix)]
     );
-    // The approval page and any after it ask for nothing more.
+    // The approval page and any after it ask for nothing more. The proxy may
+    // renew its cookie there: the code goes with what the window has last.
+    run.page(GATE);
     run.page(&[("_gate", "renewed")]);
     assert_eq!(run.begins().len(), 2);
     run.callbacks
@@ -249,7 +251,10 @@ fn one_window_passes_the_proxy_and_signs_in() {
     run.settle();
     assert_eq!(run.ended(), "signed in");
     assert_eq!((run.window.closes.get(), run.cancels()), (1, 0));
-    assert!(run.kept().is_empty());
+    assert_eq!(
+        run.completed()[0]["proxyCookies"],
+        json!({"_gate": "renewed"})
+    );
 }
 
 #[test]
@@ -275,8 +280,8 @@ fn the_same_cookies_are_never_asked_with_twice_and_one_begin_runs_at_a_time() {
     assert_eq!(run.ended(), "open");
 }
 
-/// Closed or out of time while a begin is out: a request the server took is
-/// ended, and nothing opens or is kept.
+/// Closed or out of time while a begin is out: the sign-in ends at once, and
+/// a request the server takes yet is ended after it.
 #[test]
 fn a_window_gone_during_a_begin_ends_what_it_brings() {
     for (gone, said) in [
@@ -294,97 +299,45 @@ fn a_window_gone_during_a_begin_ends_what_it_brings() {
             let held = run.daemon.hold::<methods::AuthBeginWebSignIn>();
             run.page(GATE);
             gone(&mut run);
+            assert_eq!(run.ended(), said, "waits for the daemon");
             held.release();
             run.settle();
-            assert_eq!(run.ended(), said);
             assert_eq!(run.cancels(), usize::from(taken), "{said}");
             assert!(run.window.loaded.borrow().is_empty());
-            assert!(run.kept().is_empty());
+            assert!(run.completed().is_empty());
         }
     }
 }
 
+/// Past the proxy, before the approval page shows (one that never does ends
+/// so) and after it: the sign-in ends at once, however slow the daemon is to
+/// end the request, and nothing more is sent.
 #[test]
-fn closed_past_the_proxy_the_cookie_is_kept_for_the_password_form() {
-    for page in [true, false] {
-        let mut run = Run::start();
-        run.daemon.once::<methods::AuthBeginWebSignIn>(match page {
-            true => Ok(started()),
-            false => Err(refused(ErrorCode::SignInFailed, "unsupported")),
-        });
-        run.page(GATE);
-        run.closed();
-        assert_eq!(run.ended(), "signed out");
-        assert_eq!(
-            run.kept(),
-            [json!({
-                "origin": "https://chat.example",
-                "cookies": {"_gate": "open"},
-                "account": "account-1",
-            })]
-        );
-        assert_eq!(run.cancels(), usize::from(page));
-    }
-    // Before the proxy let it through there is nothing to keep.
-    let mut run = Run::start();
-    run.daemon
-        .once::<methods::AuthBeginWebSignIn>(at_proxy("next"));
-    run.page(GATE);
-    run.closed();
-    assert_eq!(run.ended(), "cancelled");
-    assert!(run.kept().is_empty());
-}
-
-/// Refused its Tailscale rule, or out of time, past the proxy: the window
-/// closes in either part, the request is ended, and nothing is kept.
-#[test]
-fn cut_short_past_the_proxy_the_window_closes_and_nothing_is_kept() {
-    for (cut_short, said) in [
-        (Run::times_out as fn(&mut Run), "timed out"),
+fn a_window_gone_past_the_proxy_ends_at_once_and_keeps_nothing() {
+    for (gone, said) in [
+        (Run::closed as fn(&mut Run), "cancelled"),
+        (Run::times_out, "timed out"),
         (Run::refused_its_rule, "failed"),
     ] {
-        for page in [true, false] {
+        for shows in [false, true] {
             let mut run = Run::start();
-            run.daemon.once::<methods::AuthBeginWebSignIn>(match page {
-                true => Ok(started()),
-                false => Err(refused(ErrorCode::SignInFailed, "unsupported")),
-            });
+            run.daemon
+                .once::<methods::AuthBeginWebSignIn>(Ok(started()));
             run.page(GATE);
+            assert_eq!(run.window.loaded.borrow().len(), 1);
+            if shows {
+                run.page(GATE);
+            }
             assert_eq!(run.ended(), "open");
-            cut_short(&mut run);
-            assert_eq!(run.ended(), said);
+            let held = run.daemon.hold::<methods::AuthCancelWebSignIn>();
+            gone(&mut run);
+            assert_eq!(run.ended(), said, "waits for the daemon");
             assert!(run.window.closes.get() > 0);
-            assert_eq!(run.cancels(), usize::from(page));
-            assert!(run.kept().is_empty());
+            held.release();
+            run.settle();
+            assert_eq!(run.cancels(), 1);
+            assert!(run.completed().is_empty());
         }
-    }
-}
-
-/// A server without the page signs in in the window, and its token is kept
-/// or refused, never dropped.
-#[test]
-fn a_server_without_the_page_is_signed_in_to_in_the_window() {
-    for good in [true, false] {
-        let mut run = Run::start();
-        run.daemon
-            .once::<methods::AuthBeginWebSignIn>(Err(refused(
-                ErrorCode::SignInFailed,
-                "unsupported",
-            )))
-            .on::<methods::AuthCompleteExternal>(move |_| match good {
-                true => Ok(serde_json::to_value(snapshot(true)).unwrap()),
-                false => Err(refused(ErrorCode::SessionExpired, "tokenRejected")),
-            });
-        run.page(GATE);
-        assert_eq!(run.ended(), "open");
-        run.page(&[("_gate", "open"), ("token", "session")]);
-        assert_eq!(run.kept()[0]["token"], "session");
-        assert_eq!(run.begins().len(), 1);
-        assert_eq!(
-            run.ended(),
-            if good { "signed in" } else { "tokenRejected" }
-        );
-        assert_eq!(run.window.closes.get(), 1);
     }
 }
 
@@ -392,15 +345,16 @@ fn a_server_without_the_page_is_signed_in_to_in_the_window() {
 /// its cookies, are not that one's.
 #[test]
 fn a_refusal_at_another_address_ends_the_window() {
-    let mut run = Run::start();
-    run.daemon
-        .once::<methods::AuthBeginWebSignIn>(at_proxy_of("next", "https://moved.example"));
-    run.page(GATE);
-    assert_eq!(run.ended(), "proxySignInRequired");
-    assert_eq!((run.window.closes.get(), run.begins().len()), (1, 1));
-    run.page(&[("_gate", "2")]);
-    assert_eq!(run.begins().len(), 1);
-    assert!(run.kept().is_empty());
+    for moved in ["https://moved.example/base", "https://chat.example/other"] {
+        let mut run = Run::start();
+        run.daemon
+            .once::<methods::AuthBeginWebSignIn>(at_proxy_of("next", moved));
+        run.page(GATE);
+        assert_eq!(run.ended(), "proxySignInRequired", "{moved}");
+        assert_eq!((run.window.closes.get(), run.begins().len()), (1, 1));
+        run.page(&[("_gate", "2")]);
+        assert_eq!(run.begins().len(), 1);
+    }
 }
 
 #[test]
@@ -408,6 +362,8 @@ fn any_other_refusal_closes_the_window_and_is_said() {
     for (code, reason) in [
         (ErrorCode::SignInFailed, "signOutUnfinished"),
         (ErrorCode::SignInFailed, "refused"),
+        // Before 0.14.2: the form opens the window for those.
+        (ErrorCode::SignInFailed, "unsupported"),
         (ErrorCode::SignInDisabled, "disabled"),
         (ErrorCode::ConnectionFailed, ""),
         (ErrorCode::SessionExpired, "superseded"),
@@ -418,7 +374,6 @@ fn any_other_refusal_closes_the_window_and_is_said() {
         run.page(GATE);
         assert_eq!(run.ended(), reason);
         assert_eq!(run.window.closes.get(), 1);
-        assert!(run.kept().is_empty());
     }
 }
 
@@ -427,7 +382,9 @@ fn any_other_refusal_closes_the_window_and_is_said() {
 #[test]
 fn an_approval_page_elsewhere_is_not_loaded() {
     for url in [
-        "https://elsewhere.example/auth/sessions/abc",
+        "https://elsewhere.example/base/auth/sessions/abc",
+        "https://chat.example/other/auth/sessions/abc",
+        "https://chat.example/based/auth/sessions/abc",
         "javascript:alert(1)",
         "",
     ] {

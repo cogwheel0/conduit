@@ -15,7 +15,7 @@ use gpui_webview::WebView;
 
 use super::{SsoWindow, close, cookies_sent_to, tailscale_proxy};
 use crate::shell::sso::proxy_sign_in::{Account, ProxyWindow, sign_in};
-use crate::shell::sso::web_sign_in::{Nav, WebSignInOutcome, nav};
+use crate::shell::sso::web_sign_in::{Nav, WebSignInOutcome, nav, proxy_nav};
 use crate::shell::sso::{origin_of, start_url};
 use crate::stores::rpc::Rpc;
 use conduit_components::window::open_window_clear_root;
@@ -98,7 +98,8 @@ fn run_with_rule(
     let mut options = conduit_components::window::window_options(&title, bounds, false, true);
     options.window_bounds = Some(WindowBounds::Windowed(bounds));
     options.window_min_size = Some(size(px(420.), px(480.)));
-    let (nav_prefix, server_url) = (prefix.clone(), account.refusal.address.clone());
+    let (nav_prefix, load_prefix) = (prefix.clone(), prefix.clone());
+    let server_url = account.refusal.address.clone();
     let opened = open_window_clear_root(options, cx, |window, cx| {
         let commits = tailscale_proxy::Commits::default();
         let seen = commits.clone();
@@ -114,10 +115,7 @@ fn run_with_rule(
             .with_navigation_handler(move |url: String| {
                 let prefix = nav_prefix.lock().ok().and_then(|p| p.clone());
                 let Some(prefix) = prefix else {
-                    // The proxy's part: any web page, as in every sign-in
-                    // at a proxy.
-                    return url::Url::parse(&url)
-                        .is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
+                    return proxy_nav(&url, &server);
                 };
                 match nav(&url, &prefix, &[server.as_str()]) {
                     Nav::Allow => true,
@@ -135,7 +133,13 @@ fn run_with_rule(
             })
             .with_on_page_load_handler(move |event, url: String| {
                 seen.saw(&event);
-                if matches!(event, wry::PageLoadEvent::Finished) && origin_of(&url) == origin {
+                // The approval page only has to show: it may lead on.
+                let approving = load_prefix.lock().is_ok_and(|p| p.is_some());
+                let counts = match event {
+                    wry::PageLoadEvent::Started => approving,
+                    wry::PageLoadEvent::Finished => !approving && origin_of(&url) == origin,
+                };
+                if counts {
                     let _ = pages_tx.unbounded_send(());
                 }
             });
@@ -186,6 +190,7 @@ fn run_with_rule(
                     WebSignInOutcome::Failed,
                 )
             },
+            |work| cx.foreground_executor().spawn(work).detach(),
             rpc,
         )
         .await

@@ -765,9 +765,13 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
   /// web view caught: the code it carries is exchanged for a session this
   /// app renews, which signs the account in. Once only: the request ends
   /// here whatever the outcome, but a callback to another address (an
-  /// older window's) leaves it waiting. Throws
-  /// [OpenWebUiWebSignInException].
-  Future<bool> completeOpenWebUiWebSignIn(String callbackUrl) async {
+  /// older window's) leaves it waiting. One that began at a sign-in proxy goes
+  /// on through [proxyCookies], what its window has by then, when given.
+  /// Throws [OpenWebUiWebSignInException].
+  Future<bool> completeOpenWebUiWebSignIn(
+    String callbackUrl, {
+    Map<String, String>? proxyCookies,
+  }) async {
     final request = _webSignIns[this];
     final sessionId = request?.sessionId;
     final begunOn = request?.server;
@@ -785,6 +789,10 @@ extension OpenWebUiNativeSessionSignIn on AuthStateManager {
       throw const OpenWebUiWebSignInException(
         OpenWebUiWebSignInFailure.unexpectedAnswer,
       );
+    }
+    // What its window has now: the proxy may have renewed what it began with.
+    if (proxyCookies != null && request.through != null) {
+      request.through = withFreshProxyCookies(begunOn, proxyCookies);
     }
     _webSignIns[this] = null;
     _completingWebSignIns[this] = request;

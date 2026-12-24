@@ -147,14 +147,17 @@ pub fn cookies_for_server<'a>(
     let Ok(mut url) = url::Url::parse(server_url) else {
         return BTreeMap::new();
     };
-    // Requests go under the server's path (its prefix, when it has one).
+    // Requests go under the server's path (its prefix, when it has one), and
+    // the app's own to the API there, for which a proxy may set its cookie.
     if !url.path().ends_with('/') {
         let path = format!("{}/", url.path());
         url.set_path(&path);
     }
+    let mut api = url.clone();
+    api.set_path(&format!("{}api/v1/", url.path()));
     let mut matched: Vec<_> = cookies
         .into_iter()
-        .filter(|c| cookie_sent_to(c, &url))
+        .filter(|c| cookie_sent_to(c, &url) || cookie_sent_to(c, &api))
         .collect();
     matched.sort_by_key(|c| (c.path.map_or(1, str::len), c.domain.map_or(0, str::len)));
     matched

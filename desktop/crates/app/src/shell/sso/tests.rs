@@ -78,6 +78,15 @@ fn only_what_a_browser_would_send_the_server_is_taken() {
     ];
     let got = cookies_for_server(jar, "https://chat.example.org/owui");
     assert_eq!(got.get("token").map(String::as_str), Some("owui"));
+    // A proxy may set its session for the API alone.
+    let gate = |path| Captured {
+        path: Some(path),
+        ..c("chat.example.org", true, "_gate", "g")
+    };
+    for (path, sent) in [("/owui/api", true), ("/api", false), ("/owui/admin", false)] {
+        let got = cookies_for_server([gate(path)], "https://chat.example.org/owui");
+        assert_eq!(got.contains_key("_gate"), sent, "{path}");
+    }
 }
 
 #[cfg(target_os = "macos")]

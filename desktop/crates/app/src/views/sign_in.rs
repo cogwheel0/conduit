@@ -422,7 +422,7 @@ impl SignInView {
                         };
                         let title = l10n.desktop_sso_window_title(&name);
                         let outcome = proxy_sign_in::run(account, title, rpc, cx);
-                        s.follow_web_sign_in(outcome, window, cx);
+                        s.follow_web_sign_in(outcome, Some((name, url)), window, cx);
                     }
                     SsoPath::Refused(e) => {
                         s.busy = false;
@@ -449,13 +449,16 @@ impl SignInView {
         let title = cx.l10n().desktop_sso_window_title(&name);
         let rpc = self.stores.connection.read(cx).rpc();
         let outcome = run_web_sign_in(started, url, title, rpc, cx);
-        self.follow_web_sign_in(outcome, window, cx);
+        self.follow_web_sign_in(outcome, None, window, cx);
     }
 
-    /// Says on the form how a sign-in through the server's page ended.
+    /// Says on the form how a sign-in through the server's page ended. Behind
+    /// a proxy, the `server` can turn out to have no such page: its own
+    /// window opens then.
     fn follow_web_sign_in(
         &mut self,
         outcome: gpui_kit::Task<WebSignInOutcome>,
+        server: Option<(String, String)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -471,14 +474,13 @@ impl SignInView {
                     }
                     match outcome {
                         WebSignInOutcome::Completed(answer) => match *answer {
-                            Ok(snapshot) if past_the_proxy(&snapshot) => {
-                                s.busy = false;
-                                s.sso = false;
-                                s.note = Some(l10n.desktop_sso_needs_password());
-                                cx.notify();
-                            }
                             Ok(snapshot) => s.finish(Ok(snapshot), window, cx),
                             Err(e) => {
+                                if let (SsoPath::ReadsSession, Some((name, url))) =
+                                    (sso_path(Err(e.clone())), server)
+                                {
+                                    return s.read_session_window(name, url, window, cx);
+                                }
                                 s.busy = false;
                                 s.sso = false;
                                 s.error = Some(web_sign_in_error(&e, &l10n));
@@ -566,7 +568,12 @@ impl SignInView {
                     if s.drop_if_moved_on(&scope, cx) {
                         return;
                     }
-                    if result.as_ref().is_ok_and(past_the_proxy) {
+                    if let Ok(snapshot) = &result
+                        && !snapshot.is_authenticated
+                        && snapshot.error_code.is_none()
+                    {
+                        // A proxy let the user through; Open WebUI still wants
+                        // its own sign-in.
                         s.busy = false;
                         s.sso = false;
                         s.note = Some(l10n.desktop_sso_needs_password());
@@ -845,11 +852,6 @@ pub fn server_chip(stores: &Stores, cx: &App) -> AnyElement {
                 .child(server_host.clone()),
         )
         .into_any_element()
-}
-
-/// A proxy let the user through; Open WebUI still wants its own sign-in.
-fn past_the_proxy(snapshot: &AuthSnapshot) -> bool {
-    !snapshot.is_authenticated && snapshot.error_code.is_none() && snapshot.two_step.is_none()
 }
 
 /// Why a sign-in through the server's own page did not finish, from the

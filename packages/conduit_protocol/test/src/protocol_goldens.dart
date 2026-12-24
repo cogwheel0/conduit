@@ -1006,7 +1006,10 @@ const Map<String, String> protocolGoldens = <String, String>{
 
   'webSignInCallback': r'''
 {
-  "callbackUrl": "http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state"
+  "callbackUrl": "http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state",
+  "proxyCookies": {
+    "oauth2_proxy": "opaque-session-value"
+  }
 }''',
 
   'webSignInCancel': r'''

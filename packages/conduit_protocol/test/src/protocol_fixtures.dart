@@ -420,6 +420,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   'webSignInCallback': const WebSignInCallback(
     callbackUrl:
         'http://127.0.0.1:52817/?code=not-a-real-code&state=not-a-real-state',
+    proxyCookies: <String, String>{'oauth2_proxy': 'opaque-session-value'},
   ),
   'webSignInCancel': const WebSignInCancel(
     callbackPrefix: 'http://127.0.0.1:52817',

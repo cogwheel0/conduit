@@ -61,6 +61,16 @@ pub fn nav(url: &str, callback_prefix: &str, server_urls: &[&str]) -> Nav {
     })
 }
 
+/// Whether the sign-in proxy in front of the server at `server_url` may take
+/// its window to `url`: any web page, as [`nav`] has it. Another address on
+/// this Mac only if the server is on it too, with its sign-in beside it.
+pub fn proxy_nav(url: &str, server_url: &str) -> bool {
+    let here = Url::parse(server_url.trim())
+        .is_ok_and(|server| server.host().is_some_and(|host| is_loopback(&host)));
+    let own = [server_url, if here { url } else { server_url }];
+    web_nav(url, &own, |_, _| false) == Nav::Allow
+}
+
 /// The rules every sign-in page shares, around its own `is_callback`, which
 /// is asked of web addresses only.
 pub(super) fn web_nav(
@@ -256,6 +266,11 @@ impl EndRequest {
         self.asked.store(true, Ordering::SeqCst);
     }
 
+    /// Whether the callback went to the daemon.
+    pub fn was_asking(&self) -> bool {
+        self.asked.load(Ordering::SeqCst)
+    }
+
     /// Asks the daemon to end the request, the first time only. A daemon
     /// out of reach keeps it until its own 600 seconds run out.
     pub async fn send(&self) {
@@ -353,7 +368,7 @@ pub async fn finish(
         return outcome;
     }
     end.send().await;
-    if end.asked.load(Ordering::SeqCst)
+    if end.was_asking()
         && let Ok(now) = end.rpc.call::<methods::AuthStatus>(&NoParams).await
         && now.is_authenticated
     {
@@ -452,6 +467,28 @@ mod tests {
             e.args.insert("reason".into(), reason.into());
         }
         e
+    }
+
+    #[test]
+    fn a_proxy_takes_its_window_to_web_pages_and_not_to_this_mac() {
+        let away = "https://chat.example/base";
+        let here = "http://localhost:3000";
+        for (url, from_away, from_here) in [
+            ("https://sso.example/login", true, true),
+            // At home, where many a proxy has its sign-in.
+            ("http://192.168.1.4:9091/", true, true),
+            ("about:blank", true, true),
+            ("about:srcdoc", true, true),
+            ("http://localhost:9091/", false, true),
+            ("http://127.0.0.1:631/", false, true),
+            ("http://[::1]:8080/", false, true),
+            ("file:///etc/hosts", false, false),
+            ("javascript:alert(1)", false, false),
+            ("app-scheme://x", false, false),
+        ] {
+            assert_eq!(proxy_nav(url, away), from_away, "{url}");
+            assert_eq!(proxy_nav(url, here), from_here, "{url}");
+        }
     }
 
     #[test]
