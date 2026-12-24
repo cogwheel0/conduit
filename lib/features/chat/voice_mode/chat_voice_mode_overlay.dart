@@ -525,9 +525,7 @@ class _ExpandedVoicePanel extends ConsumerWidget {
     // A Standard call's reply is in the chat, and follows its speech below.
     final caption =
         controller.isRealtimeCall &&
-            snapshot.assistantPreview.trim().isNotEmpty &&
-            // It goes on speaking while the user is muted.
-            (snapshot.answeredByVoice || snapshot.isSpeaking)
+            snapshot.assistantPreview.trim().isNotEmpty
         ? _VoiceCaption(snapshot: snapshot, onGlass: onGlass)
         : null;
 
@@ -756,14 +754,74 @@ class _VoiceCaption extends ConsumerWidget {
         ),
         if (snapshot.answeredByVoice && model != null) ...[
           const SizedBox(height: Spacing.xxs),
-          Text(
-            AppLocalizations.of(context)!.voiceCallAnsweredByVoice(model),
+          _OwnAnswerLine(
+            model,
             style: AppTypography.small.copyWith(color: theme.textSecondary),
-            maxLines: _ownAnswerMaxLines,
-            overflow: TextOverflow.ellipsis,
           ),
         ],
       ],
+    );
+  }
+}
+
+/// Every line as high as the next, whatever its script.
+StrutStyle _evenLines(TextStyle style) =>
+    StrutStyle.fromTextStyle(style, forceStrutHeight: true);
+
+/// That the voice answered and [model] was not asked. A long name is cut, so
+/// that the sentence around it is read to its end.
+class _OwnAnswerLine extends StatelessWidget {
+  const _OwnAnswerLine(this.model, {required this.style});
+
+  final String model;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final sentence = AppLocalizations.of(context)!.voiceCallAnsweredByVoice;
+    final style = DefaultTextStyle.of(context).style
+        .merge(this.style)
+        .withBoldText(MediaQuery.boldTextOf(context));
+    final strut = _evenLines(style);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          strutStyle: strut,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.maybeLocaleOf(context),
+          maxLines: _ownAnswerMaxLines,
+        );
+        bool fits(String name) {
+          painter
+            ..text = TextSpan(text: sentence(name), style: style)
+            ..layout(maxWidth: constraints.maxWidth);
+          return !painter.didExceedMaxLines;
+        }
+
+        var name = model;
+        if (!fits(name)) {
+          final characters = model.characters;
+          String cut(int length) =>
+              '${characters.take(length).toString().trimRight()}…';
+          var fitting = 0;
+          var tooLong = characters.length;
+          while (tooLong - fitting > 1) {
+            final middle = (fitting + tooLong) ~/ 2;
+            fits(cut(middle)) ? fitting = middle : tooLong = middle;
+          }
+          name = cut(fitting);
+        }
+        painter.dispose();
+        return Text(
+          sentence(name),
+          semanticsLabel: sentence(model),
+          style: style,
+          strutStyle: strut,
+          maxLines: _ownAnswerMaxLines,
+          overflow: TextOverflow.ellipsis,
+        );
+      },
     );
   }
 }
@@ -779,9 +837,8 @@ class _LastLines extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Every line as high as the next, whatever its script, so that none is
-    // cut through.
-    final strut = StrutStyle.fromTextStyle(style, forceStrutHeight: true);
+    // So that none is cut through.
+    final strut = _evenLines(style);
     final painter = TextPainter(
       text: TextSpan(text: '\n' * (lines - 1), style: style),
       strutStyle: strut,
@@ -819,9 +876,17 @@ class _CaptionRoom extends StatelessWidget {
             children: [
               // Line breaks alone are as wide as nothing, and [child] with them.
               const SizedBox(width: double.infinity),
-              Text('\n' * (_captionMaxLines - 1), style: AppTypography.bodyMediumStyle),
+              Text(
+                '\n' * (_captionMaxLines - 1),
+                style: AppTypography.bodyMediumStyle,
+                strutStyle: _evenLines(AppTypography.bodyMediumStyle),
+              ),
               const SizedBox(height: Spacing.xxs),
-              Text('\n' * (_ownAnswerMaxLines - 1), style: AppTypography.small),
+              Text(
+                '\n' * (_ownAnswerMaxLines - 1),
+                style: AppTypography.small,
+                strutStyle: _evenLines(AppTypography.small),
+              ),
             ],
           ),
         ),

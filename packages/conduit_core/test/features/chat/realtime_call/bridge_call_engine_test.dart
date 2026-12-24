@@ -574,72 +574,119 @@ void main() {
     check(host.exchanges.single.userText).equals('Thanks');
   });
 
+  Future<void> plays(List<CallStep> steps) async {
+    var item = 0;
+    var begun = 0;
+    for (final (i, step) in steps.indexed) {
+      switch (step) {
+        case CallStep.asks:
+          say('item-$i', 'Create note $i');
+          if (i > 0 && steps[i - 1] == CallStep.isAboutToTell) {
+            transport.receive({
+              'type': 'response.done',
+              'response': {'id': 'tells-${i - 1}', 'status': 'cancelled'},
+            });
+          }
+          // The voice was already asked for a reply to the words before.
+          if (i > 0 && steps[i - 1] == CallStep.asks) {
+            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+            transport.receive({
+              'type': 'response.done',
+              'response': {'id': 'resp-$item', 'status': 'cancelled'},
+            });
+          }
+          item = i;
+        case CallStep.beginsAsking:
+          begins('item-${begun = i}');
+        case CallStep.endsAsking:
+          ends('item-${item = begun}', 'Create note $item');
+        case CallStep.answers || CallStep.beginsAnswer:
+          replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+          speaks(
+            'resp-$item',
+            'speech-$item',
+            step == CallStep.answers ? 'Done.' : 'Still on it.',
+          );
+          if (step == CallStep.answers) await replyEnds('resp-$item');
+        case CallStep.answersNothing:
+          replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+          speaks('resp-$item', 'speech-$item', ' ');
+          await replyEnds('resp-$item');
+        case CallStep.endsAnswer:
+          await replyEnds('resp-$item');
+        case CallStep.passesOn:
+          host.turn = _Turn();
+          replyStarts('resp-$item', {'input_item_id': 'item-$item'});
+          delegates('resp-$item', 'fn-$item');
+          await replyEnds('resp-$item');
+        case CallStep.pauses:
+          engine.setPaused(true);
+        case CallStep.finishes:
+          host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
+        case CallStep.tells || CallStep.isAboutToTell:
+          final result = transport.sent.lastWhere(
+            (command) => command['type'] == 'bridge.result',
+          );
+          replyStarts('tells-$i', {'call_id': result['call_id']});
+          if (step == CallStep.tells) {
+            speaks('tells-$i', 'speech-$i', 'Done.');
+            await replyEnds('tells-$i');
+          }
+      }
+      await _settle();
+    }
+  }
+
   for (final (steps, own) in ownAnswerCases) {
     test('an answer of its own is ${own ? 'told' : 'not told'} after '
         '${steps.map((step) => step.name).join(', ')}', () async {
-      var item = 0;
-      var begun = 0;
-      for (final (i, step) in steps.indexed) {
-        switch (step) {
-          case CallStep.asks:
-            say('item-$i', 'Create note $i');
-            if (i > 0 && steps[i - 1] == CallStep.isAboutToTell) {
-              transport.receive({
-                'type': 'response.done',
-                'response': {'id': 'tells-${i - 1}', 'status': 'cancelled'},
-              });
-            }
-            // The voice was already asked for a reply to the words before.
-            if (i > 0 && steps[i - 1] == CallStep.asks) {
-              replyStarts('resp-$item', {'input_item_id': 'item-$item'});
-              transport.receive({
-                'type': 'response.done',
-                'response': {'id': 'resp-$item', 'status': 'cancelled'},
-              });
-            }
-            item = i;
-          case CallStep.beginsAsking:
-            begins('item-${begun = i}');
-          case CallStep.endsAsking:
-            ends('item-${item = begun}', 'Create note $item');
-          case CallStep.answers || CallStep.beginsAnswer:
-            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
-            speaks(
-              'resp-$item',
-              'speech-$item',
-              step == CallStep.answers ? 'Done.' : 'Still on it.',
-            );
-            if (step == CallStep.answers) await replyEnds('resp-$item');
-          case CallStep.answersNothing:
-            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
-            speaks('resp-$item', 'speech-$item', ' ');
-            await replyEnds('resp-$item');
-          case CallStep.endsAnswer:
-            await replyEnds('resp-$item');
-          case CallStep.passesOn:
-            host.turn = _Turn();
-            replyStarts('resp-$item', {'input_item_id': 'item-$item'});
-            delegates('resp-$item', 'fn-$item');
-            await replyEnds('resp-$item');
-          case CallStep.pauses:
-            engine.setPaused(true);
-          case CallStep.finishes:
-            host.turn.move(DelegatedTurnState.completed, answer: 'Done.');
-          case CallStep.tells || CallStep.isAboutToTell:
-            final result = transport.sent.lastWhere(
-              (command) => command['type'] == 'bridge.result',
-            );
-            replyStarts('tells-$i', {'call_id': result['call_id']});
-            if (step == CallStep.tells) {
-              speaks('tells-$i', 'speech-$i', 'Done.');
-              await replyEnds('tells-$i');
-            }
-        }
-        await _settle();
-      }
+      await plays(steps);
       check(engine.state.answeredByVoice).equals(own);
     });
   }
+
+  for (final (steps, shown) in shownWordsCases) {
+    test('${shown ? 'some' : 'no'} words of the voice show after '
+        '${steps.map((step) => step.name).join(', ')}', () async {
+      await plays(steps);
+      check(engine.state.assistantCaption.isNotEmpty).equals(shown);
+    });
+  }
+
+  test('words of the voice hide behind a cough, and never show over the next '
+      'reply', () async {
+    await plays([CallStep.asks, CallStep.answers]);
+    begins('cough');
+    transport.receive({
+      'type': 'input_audio_buffer.speech_stopped',
+      'item_id': 'cough',
+    });
+    await _settle();
+    check(engine.state.userSpeaking).isFalse();
+    check(engine.state.assistantCaption).isEmpty();
+    check(engine.state.answeredByVoice).isFalse();
+    transport.receive({
+      'type': 'conversation.item.input_audio_transcription.completed',
+      'item_id': 'cough',
+      'transcript': '',
+    });
+    await _settle();
+    check(engine.state.assistantCaption).equals('Done.');
+    check(engine.state.answeredByVoice).isTrue();
+
+    // Heard before its words are known.
+    replyStarts('resp-next', {});
+    transport.receive({
+      'type': 'response.output_audio.delta',
+      'response_id': 'resp-next',
+      'item_id': 'speech-next',
+      'content_index': 0,
+      'delta': base64.encode(Uint8List(480)),
+    });
+    await _settle();
+    check(engine.state.assistantSpeaking).isTrue();
+    check(engine.state.assistantCaption).isEmpty();
+  });
 
   test('small talk held behind an answer is saved after it at the end',
       () async {

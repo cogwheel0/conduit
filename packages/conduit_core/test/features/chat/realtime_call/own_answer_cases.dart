@@ -113,3 +113,21 @@ const ownAnswerCases = <(List<CallStep>, bool)>[
   ([.asks, .passesOn, .asks, .passesOn, .finishes, .tells], false),
   ([.asks, .passesOn, .asks, .passesOn, .finishes, .tells, .asks, .answers], true),
 ];
+
+/// Whether the call shows words of its voice after these events: those of the
+/// reply being said, and of an answer of its own until somebody speaks.
+const shownWordsCases = <(List<CallStep>, bool)>[
+  ([.asks], false),
+  ([.asks, .beginsAnswer], true),
+  ([.asks, .answers], true),
+  ([.asks, .answersNothing], false),
+  ([.asks, .beginsAnswer, .pauses], false),
+  ([.asks, .answers, .pauses], true),
+  // From the first sound, not once the words are known.
+  ([.asks, .beginsAnswer, .beginsAsking], false),
+  ([.asks, .answers, .beginsAsking], false),
+  ([.asks, .answers, .beginsAsking, .endsAsking], false),
+  ([.asks, .answers, .asks, .beginsAnswer], true),
+  ([.asks, .answers, .passesOn], false),
+  ([.asks, .passesOn, .finishes, .tells], false),
+];

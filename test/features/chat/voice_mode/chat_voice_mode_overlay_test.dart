@@ -18,6 +18,7 @@ import 'package:cupertino_native_better/cupertino_native_better.dart'
         CNSymbolEffectType,
         CNSymbolReplaceTransition;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -513,8 +514,12 @@ void main() {
         final l10n = AppLocalizations.of(
           tester.element(find.byType(ChatVoiceModeOverlay)),
         )!;
-        final line = find.text(
-          l10n.voiceCallAnsweredByVoice('Kestrel 8B Instruct Preview'),
+        // A screen reader gets the whole name.
+        final sentence = l10n.voiceCallAnsweredByVoice(
+          'Kestrel 8B Instruct Preview',
+        );
+        final line = find.byWidgetPredicate(
+          (widget) => widget is Text && widget.semanticsLabel == sentence,
         );
         final end = find.byWidgetPredicate(
           (widget) =>
@@ -565,6 +570,22 @@ void main() {
         expect(at(find.text(reply)).height, greaterThan(words.height));
         expect(at(find.text(reply)).bottom, moreOrLessEquals(words.bottom));
         expect(words.bottom, lessThan(at(line).top));
+        // The test font is too wide for the whole name: it is cut, and what is
+        // said of it is not.
+        final drawn = tester.widget<Text>(line).data!;
+        expect(drawn, startsWith('Answered by the voice. '));
+        expect(drawn, endsWith("… wasn't asked."));
+        if (scale == 1) {
+          expect(drawn, contains('Kestrel'));
+          expect(
+            tester
+                .renderObject<RenderParagraph>(
+                  find.descendant(of: line, matching: find.byType(RichText)),
+                )
+                .didExceedMaxLines,
+            isFalse,
+          );
+        }
         expect(tester.takeException(), isNull);
         nothingMoved();
         expect(at(line).bottom, lessThanOrEqualTo(at(end).top));

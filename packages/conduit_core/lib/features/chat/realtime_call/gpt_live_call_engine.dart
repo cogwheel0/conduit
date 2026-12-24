@@ -133,8 +133,14 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   Stream<RealtimeCallState> get states => _states.stream;
 
   void _update(RealtimeCallState next) {
-    _state = next;
-    if (!_states.isClosed) _states.add(next);
+    final last = _fragments.lastOrNull;
+    // Quiet ends the speech before it is known who answered.
+    final shown =
+        last != null &&
+        !last.user &&
+        (next.assistantSpeaking || next.ownReply || _wentToNobody);
+    _state = next.copyWith(assistantCaption: shown ? last.text.trim() : '');
+    if (!_states.isClosed) _states.add(_state);
   }
 
   @override
@@ -260,16 +266,14 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     } else {
       _fragments.add(_Fragment(user, delta, _clock()));
     }
-    final text = _fragments.last.text.trim();
     _update(
       user
           ? _state.copyWith(
-              userCaption: text,
+              userCaption: _fragments.last.text.trim(),
               userSpeaking: true,
               ownReply: false,
             )
           : _state.copyWith(
-              assistantCaption: text,
               assistantSpeaking: true,
               ownReply: false,
             ),
@@ -502,6 +506,7 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
     // A reply cut off is no answer.
     _quietTimer?.cancel();
     _wentToNobody = false;
+    _update(_state);
     _send('session.instructions.append', {
       'delegation_id': null,
       'content': 'Stop speaking now and listen to the user.',
