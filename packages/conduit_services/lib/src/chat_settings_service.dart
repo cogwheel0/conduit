@@ -488,9 +488,10 @@ final class ChatSettingsService {
     String chatId,
     ProviderContainer? scope,
   ) async {
+    // First: it is refused once deleted, though its scope may still be open.
+    if (await _temporary?.read(chatId) case final kept?) return kept;
     final active = scope?.read(activeConversationProvider);
     if (active != null && active.id == chatId) return active;
-    if (await _temporary?.read(chatId) case final kept?) return kept;
     try {
       return await readSettled(
         _container,

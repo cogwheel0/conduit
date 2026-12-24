@@ -2882,11 +2882,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // One save at a time: a second would make a second server chat.
     if (session.saving) {
       _release(session);
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: <String, String>{'reason': 'saving'},
-        debugMessage: 'that chat is being saved already',
-      );
+      _refuseSaving();
     }
     session.saving = true;
     var closing = false;
@@ -2905,6 +2901,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
     try {
       claim = await _requireIdle(session, saving: true);
+      await Future.wait([...session.changes]);
       account.require('the temporary chat was read');
       refuseIfLeft();
       final messages = session.scope.messages;
@@ -6185,22 +6182,44 @@ final class TurnsService implements ChatTurns, AddressReplies {
   }
 
   /// The temporary chat [chatId] as a turn in it would read it; null when
-  /// there is none.
-  Future<Conversation?> readTemporary(String chatId) async =>
-      temporary.contains(chatId) ? readChat(chatId) : null;
+  /// there is none, and refused once it was deleted, its scope still open or
+  /// not.
+  Future<Conversation?> readTemporary(String chatId) async {
+    _refuseDeleted(chatId);
+    return temporary.contains(chatId) ? readChat(chatId) : null;
+  }
 
   /// Runs [change] with [chatId]'s scope open, when it is a temporary chat:
   /// the scope is the one owner of its settings, and [temporary] keeps only
-  /// what it leaves as it closes. The app holds its own open chat itself.
+  /// what it leaves as it closes.
+  ///
+  /// Never beside [saveTemporary], which would make the server's chat without
+  /// the change: that waits for those under way, and one that comes during it
+  /// is refused.
   Future<T> inTemporary<T>(String chatId, Future<T> Function() change) async {
-    if (!temporary.contains(chatId) || chatId == _appChatId()) return change();
-    await holdScope(chatId);
+    _refuseDeleted(chatId);
+    if (!temporary.contains(chatId) && !appChatTemporary(chatId)) {
+      return change();
+    }
+    final session = await _sessionFor(chatId);
+    final done = Completer<void>();
+    session.changes.add(done.future);
     try {
+      if (session.saving) _refuseSaving();
       return await change();
     } finally {
-      releaseScope(chatId);
+      session.changes.remove(done.future);
+      done.complete();
+      // By the session, not its id: the chat may have another by now.
+      _release(session);
     }
   }
+
+  static Never _refuseSaving() => throw const RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: <String, String>{'reason': 'saving'},
+    debugMessage: 'that chat is being saved already',
+  );
 
   /// Lets go of a [holdScope]; the scope lingers then, as a finished
   /// chat's does.
@@ -6833,6 +6852,10 @@ final class _ChatSession {
 
   /// Requests preparing a turn in this chat; it is not let go meanwhile.
   int holds = 0;
+
+  /// Changes to a temporary chat's settings under way
+  /// ([TurnsService.inTemporary]).
+  final Set<Future<void>> changes = <Future<void>>{};
 
   /// An account change ended this temporary chat: its transcript goes with
   /// its scope rather than being kept for the next account.

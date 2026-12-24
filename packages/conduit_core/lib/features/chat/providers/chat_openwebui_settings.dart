@@ -646,10 +646,16 @@ Future<Map<String, dynamic>> saveOpenWebUiChatSettings(
         OpenWebUiChatSettingsFailure.unavailable,
       );
     }
-    // Over what it has now: another save may have ended since [conversation]
-    // was read.
+    // Kept nowhere but open: over what it has now, as another save may have
+    // ended since [conversation] was read, and not at all once it is gone or
+    // was saved to the server.
     final open = openCopy();
-    saved = apply((open ?? conversation).chatParams);
+    if (open == null) {
+      throw const OpenWebUiChatSettingsException(
+        OpenWebUiChatSettingsFailure.ownerChanged,
+      );
+    }
+    saved = apply(open.chatParams);
   } else if (database != null && contextIsCurrent()) {
     try {
       unawaited(

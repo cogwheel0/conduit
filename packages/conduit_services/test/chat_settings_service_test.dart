@@ -7,7 +7,10 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show durableSend, pendingOpenWebUiChatSettingsProvider;
+    show
+        durableSend,
+        pendingOpenWebUiChatSettingsProvider,
+        saveOpenWebUiChatSettings;
 import 'package:conduit_core/features/chat/providers/remap_route_sync_provider.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
@@ -123,7 +126,21 @@ void main() {
       );
       addTearDown(remaps.close);
       final events = EventBus();
-      turns = TurnsService(runtime.container, events, followsAppChat: true);
+      // Short pauses, as before a turn, pass at once; a long one caps a wait.
+      var now = DateTime.utc(2026, 11, 20, 9);
+      turns = TurnsService(
+        runtime.container,
+        events,
+        followsAppChat: true,
+        now: () => now,
+        pause: (duration) {
+          if (duration >= const Duration(seconds: 1)) {
+            return Future<void>.delayed(duration);
+          }
+          now = now.add(duration);
+          return Future<void>.delayed(Duration.zero);
+        },
+      );
       addTearDown(turns.dispose);
       settings = ChatSettingsService(
         runtime.container,
@@ -420,6 +437,79 @@ void main() {
       check(read.entry).equals(ChatSettingsEntry.editor);
       await settings.save(prompt(chatId, 'Answer in Danish.'));
       check((await sentWith(chatId)).$1).equals('Answer in Danish.');
+    });
+
+    Map<Object?, Object?> stored(String chatId) =>
+        (owui.chats.stored[chatId]!['chat'] as Map)['params'] as Map;
+
+    test('Save Chat waits for a change to the chat\'s settings under way, and '
+        'the scope closes after it', () async {
+      final chatId = await temporaryChat();
+      final gate = Completer<void>();
+      final changing = turns.inTemporary(chatId, () async {
+        final scope = turns.scopeOf(chatId)!;
+        final chat = scope.read(activeConversationProvider);
+        await gate.future;
+        // As `save` ends, its waits over.
+        await saveOpenWebUiChatSettings(
+          scope,
+          conversation: chat,
+          set: {'system': 'Answer in Danish.'},
+        );
+      });
+      await pumpEventQueue();
+      final saving = turns.saveTemporary(chatId);
+      // Time enough for it to have made the chat, had it not waited.
+      final api = runtime.container.read(apiServiceProvider)!;
+      for (var i = 0; i < 20; i++) {
+        await api.getUserSettings();
+      }
+      check(owui.chats.newChatAsked.isCompleted).isFalse();
+      gate.complete();
+      await changing;
+      final saved = (await saving).chatId;
+      check(stored(saved)['system']).equals('Answer in Danish.');
+      check(stored(saved)['top_p']).equals(0.5);
+      check(turns.hasScope(chatId)).isFalse();
+      check(turns.hasScope(saved)).isFalse();
+    });
+
+    test('a change to a chat\'s settings during Save Chat is refused, not '
+        'answered as saved and lost', () async {
+      final chatId = await temporaryChat();
+      final held = owui.chats.holdNewChats = Completer<void>();
+      final saving = turns.saveTemporary(chatId);
+      await owui.chats.newChatAsked.future;
+      await refused(
+        settings.save(prompt(chatId, 'Answer in Danish.')),
+        ConduitErrorCodes.conflict,
+        'saving',
+      );
+      await refused(
+        settings.setSystemPrompt(chatId, 'Answer in Danish.'),
+        ConduitErrorCodes.conflict,
+        'saving',
+      );
+      held.complete();
+      final saved = (await saving).chatId;
+      check(stored(saved).containsKey('system')).isFalse();
+      check(turns.hasScope(saved)).isFalse();
+    });
+
+    test('a deleted temporary chat\'s settings are neither read nor changed, '
+        'though its scope is still open', () async {
+      final chatId = await temporaryChat();
+      await settings.save(prompt(chatId, 'Answer in Danish.'));
+      check(turns.hasScope(chatId)).isTrue();
+      turns.temporary.delete(chatId);
+      for (final call in <Future<Object?> Function()>[
+        () => settings.get(ChatSettingsQuery(chatId: chatId)),
+        () => settings.check(prompt(chatId, 'Answer in French.')),
+        () => settings.save(prompt(chatId, 'Answer in French.')),
+        () => settings.setSystemPrompt(chatId, 'Answer in French.'),
+      ]) {
+        await refused(call(), ConduitErrorCodes.notFound);
+      }
     });
 
     test('a temporary chat keeps its own settings once its scope has closed', () async {
