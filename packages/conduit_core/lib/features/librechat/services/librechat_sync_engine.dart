@@ -54,6 +54,7 @@ final class LibreChatSyncEngine {
     Future<void> Function()? testGate,
     this.reconcileInterval = const Duration(minutes: 15),
     void Function(String chatId)? onPurged,
+    this.serverTitle,
   }) : _onPurged = onPurged,
        locks = locks ?? ChatLocks(),
        _clock = clock ?? SystemSyncClock(),
@@ -96,6 +97,9 @@ final class LibreChatSyncEngine {
   /// Told of each conversation removed here because its server no longer
   /// has it.
   final void Function(String chatId)? _onPurged;
+
+  /// What the person calls the server, for the errors stored with a chat.
+  final String? Function()? serverTitle;
   final bool Function(String conversationId) _isGenerating;
 
   /// Keeps [db] open until the returned release is called; null when it
@@ -912,7 +916,10 @@ final class LibreChatChatAdapter implements SyncEntityAdapter {
       final rows = LibreChatMessageMapper.chatRows(
         conversation,
         messages,
-        source: libreChatSource(_engine.api.server),
+        source: libreChatSource(
+          _engine.api.server,
+          name: _engine.serverTitle?.call(),
+        ),
       );
       final meta = existing == null
           ? <String, dynamic>{}

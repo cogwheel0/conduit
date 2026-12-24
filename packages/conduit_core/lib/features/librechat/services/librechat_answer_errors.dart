@@ -30,13 +30,14 @@ ChatMessageError libreChatAnswerError(
   final code = switch (error) {
     LibreChatSessionExpiredException() => AnswerErrorCode.signedOut,
     LibreChatBannedException() => AnswerErrorCode.accountBlocked,
-    LibreChatApiException(:final unanswered?) => unanswered,
-    // An answer Conduit could not use: the message is its own.
-    _ when error.statusCode == null && error.code == null && !error.said =>
-      AnswerErrorCode.unreadable,
+    LibreChatApiException(:final reason?) => reason,
     _ => null,
   };
   if (code != null) return answerErrorFor(code, source);
+  // Conduit's own words, with nothing of the server's to go by.
+  if (error.statusCode == null && error.code == null && !error.said) {
+    return ChatMessageError(content: error.message);
+  }
   return libreChatReplyError(
     error.said ? error.message : null,
     source,

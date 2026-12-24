@@ -257,7 +257,7 @@ LibreChatApiException libreChatErrorOf(
     return LibreChatApiException(
       message: fallback ?? 'Could not reach the LibreChat server.',
       cause: cause,
-      unanswered: switch (error.type) {
+      reason: switch (error.type) {
         DioExceptionType.connectionTimeout ||
         DioExceptionType.sendTimeout ||
         DioExceptionType.receiveTimeout => AnswerErrorCode.timedOut,

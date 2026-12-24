@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
 
-import 'package:conduit_core/features/direct_connections/services/apple_failure_codes.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -486,14 +485,7 @@ final class ApplePccAdapter
   }
 
   void _finishWithError(String runId, String message) {
-    final code = appleAnswerErrorCode(message);
-    _finish(
-      runId,
-      DirectStreamError(
-        message,
-        failure: code == null ? null : DirectFailure(code),
-      ),
-    );
+    _finish(runId, DirectStreamError(message));
   }
 
   bool _isCurrentToolRun(String runId, _ApplePccRun run) =>

@@ -141,17 +141,18 @@ ChatMessageError _directAnswerErrorOf(
   DirectFailure? failure,
   AnswerSource source,
 ) {
-  // A sentence the app knows by its text, and what Apple's models say of
-  // themselves (Apple Intelligence is off, say), stay as they are.
-  if (isDirectToolLoopNoAnswerError(message) ||
-      (failure == null && source.kind.startsWith('Apple '))) {
+  // Without a reason the words are Conduit's own and say what to do. Apple's
+  // are too, and the Mac app knows them by their text.
+  if (failure == null ||
+      source.kind.startsWith('Apple ') ||
+      isDirectToolLoopNoAnswerError(message)) {
     return ChatMessageError(content: message);
   }
-  final toolServer = failure?.toolServer;
+  final toolServer = failure.toolServer;
   return answerErrorFor(
-    failure?.code ?? AnswerErrorCode.unknown,
+    failure.code,
     toolServer == null ? source : AnswerSource('MCP', name: toolServer),
-    words: failure?.words,
+    words: failure.words,
   );
 }
 

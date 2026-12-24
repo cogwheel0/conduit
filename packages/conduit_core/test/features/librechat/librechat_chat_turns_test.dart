@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/services/chat_send_route.dart'
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart'
     show resendEditedUserMessage;
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/librechat/models/librechat_server_info.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_answering_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
@@ -180,6 +181,8 @@ Map<String, dynamic> _message(
   'createdAt': user ? '2026-10-18T10:00:00.000Z' : '2026-10-18T10:00:05.000Z',
 };
 
+const _harbour = {'appTitle': 'Harbour home', 'emailLoginEnabled': true, 'serverDomain': ''};
+
 void main() {
   const server = LibreChatServer(baseUrl: 'https://chat.example.com');
   late FakeLibreChatServer fake;
@@ -268,7 +271,11 @@ void main() {
     auth.close();
     await container
         .read(libreChatAccountsProvider)
-        .saveSignedIn(server: server, session: signedIn.session);
+        .saveSignedIn(
+          server: server,
+          session: signedIn.session,
+          info: LibreChatServerInfo.fromJson(_harbour),
+        );
     await container.read(libreChatSessionProvider.future);
     final catalog = await container.read(libreChatModelCatalogProvider.future);
     container.read(selectedModelProvider.notifier).set(catalog.single);
@@ -1781,6 +1788,20 @@ void main() {
     check(visible().last.error?.failure?.known)
         .equals(AnswerErrorCode.tooManyRequests);
     check(visible().last.error!.content!).not((it) => it.contains('{'));
+  });
+
+  test('a synced reply that failed names the server as the app does', () async {
+    const failed = {
+      'messageId': 'a1',
+      'conversationId': 'c1',
+      'isCreatedByUser': false,
+      'error': true,
+      'text': 'The tide is out.',
+    };
+    fake.addConversation('c1', messageList: [failed]);
+    await container.read(libreChatSyncEngineProvider)!.pull();
+    final stored = await libreChatDb.messagesDao.getForChat('c1');
+    check(stored.single.payload).contains('"name":"Harbour home"');
   });
 
   test('a LibreChat chat branches on its own server, not Open WebUI', () async {

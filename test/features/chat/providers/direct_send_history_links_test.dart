@@ -3788,7 +3788,7 @@ void main() {
 
       final completed = harness.container.read(chatMessagesProvider).last;
       expect(completed.content, 'Safe partial');
-      expect(completed.error?.failure?.code, 'unknown');
+      expect(completed.error?.content, 'provider failed');
       expect(completed.isStreaming, isFalse);
       final persisted = (await harness.db.messagesDao.getForChat(
         harness.chat.id,
@@ -4935,7 +4935,7 @@ void main() {
       expect(thrownStack.toString(), isNot(contains(stackSecret)));
 
       final completed = harness.container.read(chatMessagesProvider).last;
-      expect(completed.error?.failure?.code, 'unknown');
+      expect(completed.error?.content, thrown.message);
       expect(completed.isStreaming, isFalse);
       final persisted = await harness.container
           .read(chatDatabaseRepositoryProvider)
@@ -4949,7 +4949,7 @@ void main() {
       final encoded = jsonEncode(persistedAssistant.toJson());
       expect(encoded, isNot(contains(apiSecret)));
       expect(encoded, isNot(contains(headerSecret)));
-      expect(persistedAssistant.error?.failure?.code, 'unknown');
+      expect(persistedAssistant.error?.content, thrown.message);
     },
   );
 
@@ -4996,9 +4996,9 @@ void main() {
           preferred: ChatStorageKind.directLocal,
         );
     final persistedAssistant = persisted!.conversation.messages.last;
-    expect(persistedAssistant.error?.failure?.code, 'unknown');
+    expect(persistedAssistant.error?.content, thrown.message);
     final completed = harness.container.read(chatMessagesProvider).last;
-    expect(completed.error?.failure?.code, 'unknown');
+    expect(completed.error?.content, thrown.message);
     expect(completed.isStreaming, isFalse);
   });
 

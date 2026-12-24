@@ -120,17 +120,23 @@ String answerErrorEnglish(
       : '$sentence ${capitalized(en.answerErrorServerSays(kind, words))}';
 }
 
-/// What [error]'s banner says in English: its text or, for one that came with
-/// a code alone, the sentence for that.
+/// What [error]'s banner says in English, on every platform. Never its raw
+/// text where that can be a server's: a known reason is said with the words
+/// that were filtered when it was read, any other text without keys.
 String answerErrorText(ChatMessageError error) {
   final content = error.content ?? '';
-  final code = error.failure?.known;
-  return content.trim().isNotEmpty || code == null
-      ? content
-      : answerErrorEnglish(
-          code,
-          kind: error.failure?.name ?? AnswerSource.genericKind,
-        );
+  final failure = error.failure;
+  final code = failure?.known;
+  if (failure == null || code == null) return _withoutKeys(content) ?? '';
+  // Read from a server's copy, its account not at hand: nothing is filtered
+  // yet, and the text says more than the sentence.
+  final said = failure.name == null ? answerServerWords(content) : null;
+  return said ??
+      answerErrorEnglish(
+        code,
+        kind: failure.name ?? AnswerSource.genericKind,
+        words: failure.words,
+      );
 }
 
 /// What [error] says without the server's words, for a voice call: they can
@@ -339,23 +345,30 @@ String? answerServerWords(
   if (raw == null) return null;
   // Before anything is cut: a cut can end inside a secret.
   if (raw.length > 64 * 1024) return null;
-  final visible = raw.replaceAll(_invisible, '');
-  final redacted = redactSecretsAndCredentialLabels(
-    visible,
+  final words = _withoutKeys(
+    raw.replaceAll(_invisible, ''),
     sensitiveValues: sensitiveValues,
-  );
-  if (redacted == null) return null;
-  final words = redacted
-      .replaceAllMapped(_urlSecrets, (match) => '${match[1]}[REDACTED]')
-      .replaceAll(_keyShaped, '[REDACTED]')
-      .replaceAll(_blank, ' ')
-      .trim();
+  )?.replaceAll(_blank, ' ').trim();
+  if (words == null) return null;
   if (words.isEmpty || _html.hasMatch(words) || _holdsJson(words)) return null;
   final scalars = words.runes;
   return scalars.length <= kMaxAnswerServerWords
       ? words
       : '${String.fromCharCodes(scalars.take(kMaxAnswerServerWords - 1))}…';
 }
+
+/// [text] without [sensitiveValues] and what reads as a key; null when that
+/// can't be told.
+String? _withoutKeys(
+  String text, {
+  Iterable<String> sensitiveValues = const <String>[],
+}) => redactSecretsAndCredentialLabels(
+  text,
+  sensitiveValues: sensitiveValues,
+)?.replaceAllMapped(
+  _urlSecrets,
+  (match) => '${match[1]}[REDACTED]',
+).replaceAll(_keyShaped, '[REDACTED]');
 
 /// Zero-width characters, the marks and overrides that change a text's
 /// direction, and the deprecated tag characters.

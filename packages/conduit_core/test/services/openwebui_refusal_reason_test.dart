@@ -5,6 +5,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show chatMessageErrorFor, chatMessagesProvider;
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart'
+    show DirectProviderException;
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
     show kDirectTransport;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
@@ -225,6 +227,17 @@ void main() {
       check(error.failure!.name).equals('Study');
       check(error.failure!.words).equals('No model for [REDACTED].');
     }
+  });
+
+  test('what Conduit or Apple says of a Direct run stays as it is', () {
+    const own = DirectProviderException(
+      'OpenRouter web search needs Chat Completions.',
+    );
+    const apple = DirectProviderException.cutOff('Apple On-Device timed out.');
+    check(chatMessageErrorFor(own, const AnswerSource('OpenRouter')))
+        .equals(ChatMessageError(content: own.message));
+    check(chatMessageErrorFor(apple, const AnswerSource('Apple On-Device')))
+        .equals(ChatMessageError(content: apple.message));
   });
 
   test('a failed send names the Open WebUI server only when it went there', () {

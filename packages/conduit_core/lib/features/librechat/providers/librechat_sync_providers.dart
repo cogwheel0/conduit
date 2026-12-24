@@ -132,6 +132,9 @@ final libreChatSyncEngineProvider = Provider<LibreChatSyncEngine?>((ref) {
     completion: ref.watch(libreChatCompletionRunnerProvider),
     testGate: ref.read(outboxDrainGateProvider),
     onPurged: ref.read(chatPurgesProvider).report,
+    serverTitle: () => ref.mounted
+        ? ref.read(activeLibreChatAccountProvider)?.serverTitle
+        : null,
   );
   // Nothing can wait on a dispose: a host that must know the engine's writes
   // have ended (conduitd shutting down) closes it first and waits on that

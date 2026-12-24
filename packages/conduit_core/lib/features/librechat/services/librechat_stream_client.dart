@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/features/librechat/models/librechat_message.dart';
 import 'package:conduit_core/features/librechat/models/librechat_stream_event.dart';
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
@@ -154,6 +155,7 @@ final class LibreChatTurnRefusedException extends LibreChatApiException {
     super.statusCode,
     super.code,
     super.said,
+    super.reason,
   });
 }
 
@@ -222,6 +224,7 @@ final class LibreChatStreamClient {
     if (data is! Map) {
       throw const LibreChatApiException(
         message: 'The LibreChat server sent an unexpected reply.',
+        reason: AnswerErrorCode.unreadable,
       );
     }
     final streamId = data['streamId'] ?? data['conversationId'];
@@ -229,6 +232,7 @@ final class LibreChatStreamClient {
     if (streamId is! String || conversationId is! String) {
       throw const LibreChatApiException(
         message: 'The LibreChat server did not start the reply.',
+        reason: AnswerErrorCode.unreadable,
       );
     }
     final createdAt = data['generationCreatedAt'];
@@ -373,6 +377,7 @@ final class LibreChatStreamClient {
       if (data is! Map || data['active'] is! bool) {
         throw const LibreChatApiException(
           message: 'The LibreChat server sent an unexpected reply.',
+          reason: AnswerErrorCode.unreadable,
         );
       }
       return Map<String, dynamic>.from(data);
@@ -405,6 +410,7 @@ final class LibreChatStreamClient {
     }
     throw const LibreChatApiException(
       message: 'The LibreChat server sent an unexpected reply.',
+      reason: AnswerErrorCode.unreadable,
     );
   }
 
@@ -533,6 +539,9 @@ final class LibreChatStreamClient {
       },
       code: type is String ? type : null,
       said: said is String,
+      reason: said is String || type is String
+          ? null
+          : AnswerErrorCode.refused,
     );
   }
 }

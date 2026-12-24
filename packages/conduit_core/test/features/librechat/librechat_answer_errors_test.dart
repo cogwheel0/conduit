@@ -119,6 +119,11 @@ void main() {
     check(of(refused(429, null))).equals(AnswerErrorCode.tooManyRequests);
     check(of(refused(502, '<html></html>')))
         .equals(AnswerErrorCode.serverProblem);
+    check(of(const LibreChatIllegalRequestException()))
+        .equals(AnswerErrorCode.refused);
+    // What Conduit says itself is kept: it tells what to do.
+    const own = LibreChatApiException(message: 'Attach the file again.');
+    check(libreChatAnswerError(own, _harbour).content).equals(own.message);
     // Conduit's own words for a bare refusal are never said to be theirs.
     check(libreChatAnswerError(refused(400, null), _harbour).failure!.words)
         .isNull();

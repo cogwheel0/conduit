@@ -1,10 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
-import 'package:conduit_core/features/direct_connections/services/apple_failure_codes.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart';
 import 'package:conduit_core/features/tether/tether_relay_failure.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -192,23 +190,6 @@ void main() {
       )!;
       check(failure.words!).not((it) => it.contains('tide'));
     }
-  });
-
-  test('every sentence the Apple bridge ends a run with is read', () {
-    // The Swift side sends a sentence: one it changes must fail here.
-    final bridge = File('../../ios/Runner/PccBridge.swift').readAsStringSync();
-    final sentences = {
-      for (final match in RegExp(
-        r'return "((?:The |This conversation exceeds the )?Apple [^"]+\.)"',
-      ).allMatches(bridge))
-        match[1]!,
-    };
-    check(sentences.length).isGreaterThan(12);
-    check([
-      for (final sentence in sentences)
-        if (appleAnswerErrorCode(sentence) == null) sentence,
-    ]).deepEquals(['The Apple on-device model is not ready.']);
-    check(appleAnswerErrorCode('Apple On-Device is unavailable.')).isNull();
   });
 
   group('the words of a server', () {
@@ -575,8 +556,55 @@ void main() {
     });
   });
 
-  test('a tool server is named, not the model connection', () {
-    final exception = DirectProviderException.toolServer('x', 'Rig tools');
-    check(exception.failure!.toolServer).equals('Rig tools');
+  group('the text shown', () {
+    test('names the tool server, and a synced chat only its kind', () {
+      final failure = DirectProviderException.toolServer(
+        'x',
+        'Rig tools',
+      ).failure!;
+      final error = answerErrorFor(
+        failure.code,
+        AnswerSource('MCP', name: failure.toolServer),
+      );
+      check(answerErrorText(error))
+          .startsWith("The tool server Rig tools couldn't be used.");
+      check(error.content!).not((it) => it.contains('Rig tools'));
+    });
+
+    test('holds no key of a raw text, whoever said it', () {
+      const own = 'tide-secret-4711';
+      const raw = 'No model for sk-abcDEF1234567890 and $own.';
+      final read = openWebUiAnswerError(
+        raw,
+        viaTether: false,
+        serverName: 'Study',
+        sensitiveValues: const [own],
+      );
+      check(read.content).equals(raw);
+      check(answerErrorText(read))
+        ..contains('Study')
+        ..contains('No model for [REDACTED] and [REDACTED].');
+      for (final error in [
+        const ChatMessageError(content: raw),
+        ChatMessageError(
+          content: raw,
+          failure: AnswerFailure(AnswerErrorCode.modelUnavailable),
+        ),
+      ]) {
+        check(answerErrorText(error))
+          ..startsWith('No model for [REDACTED]')
+          ..not((it) => it.contains('sk-abc'));
+      }
+    });
+
+    test('is the sentence where the words are not for showing', () {
+      final error = openWebUiAnswerError(
+        'upstream tide-secret-4711 timed out',
+        viaTether: false,
+        serverName: 'Study',
+        status: 504,
+      );
+      check(answerErrorText(error)).not((it) => it.contains('tide'));
+    });
   });
 }

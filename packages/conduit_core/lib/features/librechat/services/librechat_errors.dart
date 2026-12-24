@@ -12,11 +12,12 @@ class LibreChatApiException implements Exception, KeepsCause {
     this.code,
     this.cause,
     this.said = false,
-    this.unanswered,
+    this.reason,
   });
 
-  /// Why there was no answer at all; null when the server gave one.
-  final AnswerErrorCode? unanswered;
+  /// Why, where Conduit knows it without the server's words: there was no
+  /// answer, or none it could use.
+  final AnswerErrorCode? reason;
 
   /// Whether [message] is the server's own, rather than Conduit's.
   final bool said;
@@ -114,7 +115,10 @@ final class LibreChatBannedException extends LibreChatApiException {
 /// without [LibreChatUserAgent]'s header, which is a bug in Conduit.
 final class LibreChatIllegalRequestException extends LibreChatApiException {
   const LibreChatIllegalRequestException()
-    : super(message: 'The LibreChat server refused this app as a client.');
+    : super(
+        message: 'The LibreChat server refused this app as a client.',
+        reason: AnswerErrorCode.refused,
+      );
 
   /// Whether [data], a 200 body, is `uaParser`'s refusal: an SSE error frame
   /// saying "Illegal request".
