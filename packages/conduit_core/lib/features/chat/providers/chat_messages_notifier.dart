@@ -3094,7 +3094,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
       return;
     }
 
-    final chatError = chatMessageErrorFor(error);
+    final chatError = chatMessageErrorFor(error, _openWebUiSource(ref));
     if (state.last.id == target.id) {
       updateMessageById(
         target.id,

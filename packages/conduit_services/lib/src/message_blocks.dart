@@ -18,6 +18,10 @@ import 'package:conduit_core/features/chat/utils/server_written_messages.dart'
         serverWrittenKindOfMessage,
         serverWrittenProcessesOf,
         serverWrittenRowsOf;
+import 'package:conduit_core/features/direct_connections/services/direct_adapter_helpers.dart'
+    show isDirectToolLoopNoAnswerError;
+import 'package:conduit_core/features/direct_connections/services/direct_refusal_words.dart'
+    show isDirectTooManyImagesError;
 import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
@@ -31,6 +35,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
     show
         isHeldReplyUnresolvedError,
         isMessageNotSentError,
+        isReplyStillRunningError,
         isSettingsUnreadError,
         isSavedServersUnreadError,
         isTailscaleNotConnectedError,
@@ -276,6 +281,8 @@ final class MessageBlocks {
               ChatStatusPhrase.querying => StatusPhrase.querying,
               ChatStatusPhrase.sourcesRetrieved =>
                 StatusPhrase.sourcesRetrieved,
+              ChatStatusPhrase.hermesSavedMessage =>
+                StatusPhrase.hermesSavedMessage,
               ChatStatusPhrase.processing => StatusPhrase.processing,
             },
             count: line.count,
@@ -309,8 +316,19 @@ final class MessageBlocks {
     AssistantErrorBlock() => MessageBlockDto(
       kind: MessageBlockKind.error,
       error: block.text,
+      errorName: block.failure?.name,
+      serverWords: block.failure?.words,
       type: block.toolsUnsupported
           ? 'directToolsUnsupported'
+          : block.failure?.known == core.AnswerErrorCode.tooManyImages ||
+                isDirectTooManyImagesError(block.text)
+          ? 'directTooManyImages'
+          : block.failure != null
+          ? 'failure.${block.failure!.code}'
+          : isDirectToolLoopNoAnswerError(block.text)
+          ? 'directToolLoopNoAnswer'
+          : isReplyStillRunningError(block.text)
+          ? 'replyStillRunning'
           : isHeldReplyUnresolvedError(block.text)
           // A polling-only server's reply Conduit stopped waiting for: the
           // core keeps its words in English; the window says it its way.

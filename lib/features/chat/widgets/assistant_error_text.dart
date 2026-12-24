@@ -12,6 +12,8 @@ String assistantErrorText(AppLocalizations l10n, ChatMessageError error) {
   // a model can keep asking for tools after Conduit stopped offering them.
   // So does a failed relay to one of the user's Tether devices.
   return switch (assistantErrorWording(error)) {
+    // Its English until this app words it (docs/parity/flutter.md).
+    AssistantErrorWording.failure => error.content ?? '',
     AssistantErrorWording.directModelToolsUnsupported =>
       l10n.directModelToolsUnsupported,
     AssistantErrorWording.directModelTooManyImages =>

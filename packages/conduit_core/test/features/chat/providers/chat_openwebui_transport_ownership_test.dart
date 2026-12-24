@@ -1914,7 +1914,7 @@ void main() {
         chatErrorContentForException(
           const ChatCompletionHttpException(404, 'Model not found'),
         ),
-      ).equals('Model not found');
+      ).contains('says: "Model not found"');
       // A body that is not words (a proxy's error page, a validation error's
       // field list) or no body at all falls back to what the status means.
       check(
@@ -1929,7 +1929,7 @@ void main() {
         chatErrorContentForException(
           const ChatCompletionHttpException(400, '[{"loc": ["body"]}]'),
         ),
-      ).contains('message format');
+      ).contains("didn't take this");
       check(
         chatErrorContentForException(
           const ChatCompletionHttpException(404, '  '),
@@ -3034,7 +3034,7 @@ void main() {
         check(answer.isStreaming).isFalse();
         final shown = answer.error?.content;
         check(shown).isNotNull();
-        if (words != null) check(shown).equals(words);
+        if (words != null) check(shown!).contains(words);
         check(
           assistantMessageBlocks(
             answer,
@@ -3300,8 +3300,8 @@ void main() {
 
       final stored = await storedAnswer();
       check(stored['isStreaming']).equals(false);
-      check((stored['error'] as Map<String, dynamic>)['content'])
-          .equals('The model failed on purpose.');
+      check((stored['error'] as Map<String, dynamic>)['content'] as String)
+          .contains('The model failed on purpose.');
       // The chat on screen is someone else's business.
       check(_snapshot(container.read(chatMessagesProvider)))
           .equals(_snapshot(onScreen));
@@ -3477,7 +3477,7 @@ void main() {
       ).throws<SyncTerminalException>();
       await Future<void>.delayed(Duration.zero);
 
-      check(container.read(chatMessagesProvider).last.error?.content)
+      check(container.read(chatMessagesProvider).last.error?.failure?.words)
           .equals('Incorrect API key provided');
       check(api.sessionChecks).equals(1);
     });

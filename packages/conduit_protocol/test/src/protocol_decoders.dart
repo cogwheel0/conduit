@@ -593,6 +593,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'messageBlockStatus': MessageBlockDto.fromJson,
       'messageBlockHermesStatus': MessageBlockDto.fromJson,
       'messageBlockError': MessageBlockDto.fromJson,
+      'messageBlockFailure': MessageBlockDto.fromJson,
       'messageBlockCodeExecution': MessageBlockDto.fromJson,
       'messageBlockSources': MessageBlockDto.fromJson,
       'messageBlockFollowUps': MessageBlockDto.fromJson,

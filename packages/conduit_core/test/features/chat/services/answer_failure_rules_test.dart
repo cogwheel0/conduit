@@ -1,0 +1,324 @@
+import 'dart:convert';
+
+import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/tether/tether_relay_failure.dart';
+import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/services/openwebui_answer_error.dart';
+import 'package:dio/dio.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('a provider refusal', () {
+    Map<String, Object?> error({Object? code, String? type, String? message}) =>
+        {
+          'error': {'code': ?code, 'type': ?type, 'message': ?message},
+        };
+    final cases = <(String, int, Object?, AnswerErrorCode)>[
+      ('401', 401, null, AnswerErrorCode.keyRejected),
+      (
+        '403 with words is never the key',
+        403,
+        error(message: 'Not on this plan.'),
+        AnswerErrorCode.refused,
+      ),
+      ('402', 402, null, AnswerErrorCode.noCredit),
+      (
+        '429 alone',
+        429,
+        error(message: 'Slow down.'),
+        AnswerErrorCode.tooManyRequests,
+      ),
+      (
+        '429 for the quota',
+        429,
+        error(code: 'insufficient_quota'),
+        AnswerErrorCode.noCredit,
+      ),
+      (
+        '404 without a code',
+        404,
+        error(message: 'Nothing here.'),
+        AnswerErrorCode.refused,
+      ),
+      (
+        '404 for the model',
+        404,
+        error(code: 'model_not_found'),
+        AnswerErrorCode.modelUnavailable,
+      ),
+      (
+        '400 too long',
+        400,
+        error(code: 'context_length_exceeded', type: 'invalid_request_error'),
+        AnswerErrorCode.chatTooLong,
+      ),
+      (
+        '400 for the content',
+        400,
+        error(code: 'content_policy_violation'),
+        AnswerErrorCode.declined,
+      ),
+      (
+        '400 for tools',
+        400,
+        error(message: 'demo does not support tools'),
+        AnswerErrorCode.toolsUnsupported,
+      ),
+      (
+        '400 for images',
+        400,
+        error(message: 'At most 4 images per request.'),
+        AnswerErrorCode.tooManyImages,
+      ),
+      (
+        '500 whose words hold other numbers',
+        500,
+        error(message: 'Shard 404 of 400 is down.'),
+        AnswerErrorCode.serverProblem,
+      ),
+      ('504', 504, null, AnswerErrorCode.timedOut),
+    ];
+    for (final (name, status, body, code) in cases) {
+      test(name, () {
+        final words = body is Map ? (body['error'] as Map)['message'] : null;
+        check(
+          answerErrorCodeOf(
+            status: status,
+            providerCode: providerErrorCodeIn(body).code,
+            words: words as String?,
+            ownKey: true,
+          ),
+        ).equals(code);
+      });
+    }
+
+    test('without an answer is a connection or a timeout', () {
+      AnswerErrorCode of(DioExceptionType type) => answerErrorCodeOfException(
+        DioException(requestOptions: RequestOptions(), type: type),
+      );
+      check(of(DioExceptionType.connectionError))
+          .equals(AnswerErrorCode.unreachable);
+      check(of(DioExceptionType.receiveTimeout))
+          .equals(AnswerErrorCode.timedOut);
+    });
+  });
+
+  test('a secret at the cut never leaves a fragment in the words', () {
+    const key = 'tide-secret-crossing-the-boundary';
+    for (final lead in [480, 505, 511]) {
+      final words = answerServerWords(
+        '${'x' * lead} $key',
+        sensitiveValues: const [key],
+      )!;
+      check(words).not((it) => it.contains('tide'));
+    }
+  });
+
+  group('the words of a server', () {
+    test('keep what a person can read', () {
+      const said = 'Free tier users do not have access to this model.';
+      check(answerServerWords(said)).equals(said);
+      check(answerServerWords('  two\n\nlines\t here '))
+          .equals('two lines here');
+      check(answerServerWords('Use a value < 3 and > 1 {x}'))
+          .equals('Use a value < 3 and > 1 {x}');
+    });
+
+    test('lose tokens and keys, wherever they stand', () {
+      const own = 'tide-secret-4711';
+      for (final raw in [
+        'Incorrect API key provided: sk-abcDEF1234567890.',
+        'Bad token $own for this account',
+        'Authorization: Bearer abc.def-ghi',
+        'See https://api.example.test/v1?key=abc123SECRET&model=demo',
+        'See https://user:abc123SECRET@api.example.test/v1',
+        'eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.abc123SECRET expired',
+      ]) {
+        final words = answerServerWords(raw, sensitiveValues: const [own])!;
+        check(words).contains('[REDACTED]');
+        for (final secret in [own, 'abc123SECRET', 'sk-abc', 'def-ghi']) {
+          check(words).not((it) => it.contains(secret));
+        }
+      }
+    });
+
+    test('a secret split by an invisible character is still found', () {
+      check(
+        answerServerWords(
+          'token tide\u200B-secret-4711',
+          sensitiveValues: const ['tide-secret-4711'],
+        ),
+      ).equals('token [REDACTED]');
+    });
+
+    test('are nothing for a page or a body', () {
+      for (final raw in [
+        '<!DOCTYPE html><html><body>Bad Gateway</body></html>',
+        'Error: <b>no</b>',
+        '{"type":"model_rate_limit"}',
+        '[{"loc":["body"],"msg":"field required"}]',
+        'Failed with {"detail": "no"}',
+        ' \u202E ',
+        '',
+      ]) {
+        check(because: raw, answerServerWords(raw)).isNull();
+      }
+    });
+
+    test('cannot reorder the line they stand in', () {
+      check(answerServerWords('safe \u202Egnp.exe\u2066 \u200Fend'))
+          .equals('safe gnp.exe end');
+    });
+
+    test('stop at 512 characters', () {
+      final words = answerServerWords('🌊' * 5000)!;
+      check(words.runes.length).equals(kMaxAnswerServerWords);
+      check(words).endsWith('…');
+    });
+  });
+
+  group('what is stored', () {
+    const home = AnswerSource('Ollama', name: 'Home Ollama');
+
+    test('names the connection, and tells a synced chat only its kind', () {
+      final error = answerErrorFor(
+        AnswerErrorCode.refused,
+        home,
+        words: 'Not today.',
+      );
+      check(error.content).equals(
+        "Ollama didn't take this message. Try again, or pick another model. "
+        'Ollama says: "Not today."',
+      );
+      check(error.failure!.name).equals('Home Ollama');
+      check(error.failure!.words).equals('Not today.');
+      final generic = answerErrorFor(
+        AnswerErrorCode.unreachable,
+        const AnswerSource(AnswerSource.genericKind, name: 'Attic'),
+      );
+      check(generic.content!).startsWith("The provider couldn't be reached.");
+    });
+
+    test('keeps words only where a second line shows them', () {
+      final error = answerErrorFor(
+        AnswerErrorCode.timedOut,
+        home,
+        words: 'upstream 10.0.0.1',
+      );
+      check(error.failure!.words).isNull();
+      check(error.content!).not((it) => it.contains('10.0.0.1'));
+      final spoken = answerErrorWithoutWords(
+        answerErrorFor(AnswerErrorCode.refused, home, words: 'Not today.'),
+      )!;
+      check(spoken).contains('Home Ollama');
+      check(spoken).not((it) => it.contains('Not today'));
+    });
+
+    test('survives storage, an unknown code included', () {
+      ChatMessage message(Object? error) => ChatMessage.fromJson({
+        'id': 'a1',
+        'role': 'assistant',
+        'content': '',
+        'timestamp': '2026-12-22T10:00:00.000Z',
+        'error': error,
+      });
+      final error = answerErrorFor(
+        AnswerErrorCode.noCredit,
+        home,
+        words: 'No.',
+      );
+      final stored = jsonDecode(
+        jsonEncode(message(null).copyWith(error: error)),
+      );
+      check(ChatMessage.fromJson(stored as Map<String, dynamic>).error)
+          .equals(error);
+      final newer = message({
+        'content': 'The tide is out.',
+        kAnswerFailureKey: {'code': 'tideOut', 'name': 'Bay'},
+      }).error!;
+      check(newer.failure!.known).isNull();
+      check(newer.toJson()[kAnswerFailureKey]).isNotNull();
+      check(message({'content': 'old'}).error!.failure).isNull();
+    });
+
+    test('stays off the server, and comes back with its copy', () {
+      final error = answerErrorFor(AnswerErrorCode.refused, home, words: 'No.');
+      final answer = <String, dynamic>{
+        'id': 'a1',
+        'role': 'assistant',
+        'content': '',
+        'error': error.toJson(),
+        'versions': [
+          {'id': 'v1', 'error': error.toJson()},
+        ],
+      };
+      final chat = <String, dynamic>{
+        'title': 'Tides',
+        'messages': [answer],
+        'history': {
+          'currentId': 'a1',
+          'messages': {'a1': answer},
+        },
+      };
+      final before = jsonEncode(chat);
+      final pushed = withoutAnswerFailures(chat);
+      check(jsonEncode(chat)).equals(before);
+      check(jsonEncode(pushed))
+        ..not((it) => it.contains(kAnswerFailureKey))
+        ..not((it) => it.contains('Home Ollama'))
+        ..contains(jsonEncode(error.content));
+      check((pushed['history'] as Map)['currentId']).equals('a1');
+
+      final served =
+          ((pushed['history'] as Map)['messages'] as Map)['a1']
+              as Map<String, dynamic>;
+      final kept = withStoredTetherRecord(served, jsonEncode(answer));
+      check((kept['error'] as Map)[kAnswerFailureKey]).isNotNull();
+      // Another error has replaced it: the old reason is not its reason.
+      final other = withStoredTetherRecord({
+        ...served,
+        'error': {'content': 'Something else.'},
+      }, jsonEncode(answer));
+      check((other['error'] as Map)[kAnswerFailureKey]).isNull();
+    });
+  });
+
+  group('an error Open WebUI relays', () {
+    ChatMessageError read(
+      String? content, {
+      Object? raw,
+      ChatMessageError? known,
+    }) => openWebUiAnswerError(
+      content,
+      viaTether: false,
+      serverName: 'Study',
+      raw: raw,
+      known: known,
+    );
+
+    test('keeps its text and gets a code', () {
+      final error = read(
+        'You are out of quota.',
+        raw: {'message': 'You are out of quota.', 'code': 'insufficient_quota'},
+      );
+      check(error.content).equals('You are out of quota.');
+      check(error.failure!.known).equals(AnswerErrorCode.noCredit);
+      check(error.failure!.name).equals('Study');
+      // The saved copy has the text alone.
+      check(read('You are out of quota.', known: error)).equals(error);
+    });
+
+    test('without a code shows its words, and nothing without words', () {
+      check(read('Model is asleep.').failure!.known)
+          .equals(AnswerErrorCode.refused);
+      check(read(null).failure!.known).equals(AnswerErrorCode.unknown);
+    });
+
+    test('a failed relay to a device is still that', () {
+      final error = read('503: Tether is offline.');
+      check(error.relay).equals(TetherRelayFailure.unavailable);
+      check(error.failure).isNull();
+    });
+  });
+}

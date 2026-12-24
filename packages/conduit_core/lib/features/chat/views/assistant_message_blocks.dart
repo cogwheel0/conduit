@@ -313,8 +313,13 @@ final class AssistantErrorBlock extends AssistantBlock {
     required this.text,
     required this.toolsUnsupported,
     this.relayFailure,
+    this.failure,
     this.hermes,
   });
+
+  /// Why the answer failed, where that was stored: hosts say its code's
+  /// sentence instead of [text], and [text] for a code they do not know.
+  final AnswerFailure? failure;
 
   /// A Hermes turn's failure as Hermes classified it: hosts draw its card
   /// (what broke, a reset time, one action) instead of the banner. Only on
@@ -608,7 +613,11 @@ List<AssistantBlock> _assemble({
     blocks.add(
       AssistantErrorBlock(
         text: error.content ?? '',
-        toolsUnsupported: isDirectToolsUnsupportedError(error.content),
+        toolsUnsupported:
+            error.failure?.known == AnswerErrorCode.toolsUnsupported ||
+            (error.failure == null &&
+                isDirectToolsUnsupportedError(error.content)),
+        failure: error.failure,
         relayFailure: relayFailure,
         hermes: hermesError,
       ),

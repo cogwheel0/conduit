@@ -225,3 +225,33 @@ fileRefusalTooMuchText
 fileRefusalTooMuchChatPdfText
 fileRefusalAttachedElsewhere
 fileRefusalNotRegenerated
+
+# Why an answer failed, in English, where only text can be kept: an answer's
+# stored error (features/chat/services/answer_failure_rules.dart).
+answerErrorUnreachable
+answerErrorTimedOut
+answerErrorCutOff
+answerErrorKeyRejected
+answerErrorSignedOut
+answerErrorNoCredit
+answerErrorTooManyRequests
+answerErrorDailyLimit
+answerErrorServerProblem
+answerErrorRefused
+answerErrorModelUnavailable
+answerErrorChatTooLong
+answerErrorDeclined
+answerErrorUnreadable
+answerErrorToolServer
+answerErrorTooManyTools
+answerErrorOptionsConflict
+answerErrorAccountBlocked
+answerErrorHermesReadOnly
+answerErrorHermesChatGone
+answerErrorHermesUnsure
+answerErrorHermesTooOld
+answerErrorHermesSavedMessage
+answerErrorUnknown
+answerErrorServerSays
+directModelToolsUnsupported
+directModelTooManyImages

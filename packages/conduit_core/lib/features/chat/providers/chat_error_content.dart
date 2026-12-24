@@ -1,11 +1,30 @@
 part of 'chat_providers.dart';
 
-/// The error an answer that failed with [e] keeps: its words, and the failed
-/// relay to one of the user's devices the refusal reported.
-ChatMessageError chatMessageErrorFor(Object e) => ChatMessageError(
-  content: chatErrorContentForException(e),
-  relay: e is ChatCompletionHttpException ? e.relay : null,
-);
+/// The error an answer that failed with [e] keeps: of an Open WebUI server
+/// ([source]), or refused by one, why ([AnswerFailure]) and the same in
+/// English, or the failed relay to one of the user's devices the refusal
+/// reported. Any other keeps its words alone.
+ChatMessageError chatMessageErrorFor(Object e, [AnswerSource? source]) {
+  if (_ownErrorText(e) case final text?) return ChatMessageError(content: text);
+  if (e is ChatCompletionHttpException) {
+    final words = answerServerWords(e.detail);
+    if (e.relay case final relay?) {
+      return ChatMessageError(content: words ?? '', relay: relay);
+    }
+    return answerErrorFor(
+      answerErrorCodeOf(
+        status: e.statusCode,
+        providerCode: providerErrorCodeIn(e.detail).code,
+        words: words,
+      ),
+      source ?? const AnswerSource(AnswerSource.genericKind),
+      words: words,
+    );
+  }
+  return source == null
+      ? ChatMessageError(content: _errorTextWithoutReason(e))
+      : answerErrorFor(answerErrorCodeOfException(e), source);
+}
 
 /// A send refused while it was prepared, before anything went to a server:
 /// the chat, account or connection it was asked for changed meanwhile, or
@@ -25,8 +44,12 @@ final class ChatSettingsUnread implements Exception {
   String toString() => kSettingsUnreadMessage;
 }
 
-/// Returns a user-friendly error description based on the exception.
-String chatErrorContentForException(Object e) {
+/// What a failure says as text alone, in English ([chatMessageErrorFor]).
+String chatErrorContentForException(Object e) =>
+    chatMessageErrorFor(e).content ?? '';
+
+/// The failures that keep a sentence of their own.
+String? _ownErrorText(Object e) {
   if (e is ChatSendNotSent) return kMessageNotSentMessage;
   if (e is ChatSettingsUnread) return kSettingsUnreadMessage;
   if (tailscaleAlwaysRefusalMessage(e) case final refused?) return refused;
@@ -44,13 +67,6 @@ String chatErrorContentForException(Object e) {
       e.detail.trim() == TemporaryChatUnavailable.serverDetail) {
     return TemporaryChatUnavailable.userMessage;
   }
-  // Any other refusal in the server's own words ("Model not found", a
-  // provider's "Incorrect API key provided"), as Open WebUI's client shows
-  // it: only the server knows why it said no.
-  if (e is ChatCompletionHttpException) {
-    final words = _serverRefusalWords(e.detail);
-    if (words != null) return words;
-  }
   // Only a regeneration whose question has an answer gets here: anything
   // else the server holds waits for its answer.
   if (e is ChatCompletionHeld) return kReplyStillRunningMessage;
@@ -63,7 +79,11 @@ String chatErrorContentForException(Object e) {
   if (e is CodeInterpreterUnavailableException) {
     return '${e.message} Send the message again without it.';
   }
+  return null;
+}
 
+/// What a failure says that no [AnswerFailure] is made of yet.
+String _errorTextWithoutReason(Object e) {
   final msg = e.toString();
   if (msg.contains('400')) {
     return 'There was an issue with the message format. This might be '
@@ -89,16 +109,17 @@ String chatErrorContentForException(Object e) {
   }
 }
 
-/// The text of a refused completion request when it reads as words to a
-/// person: not empty, not a page of HTML from a proxy, not a JSON body (a
-/// validation error's field list) and not a wall of text.
-String? _serverRefusalWords(String detail) {
-  final words = detail.trim();
-  if (words.isEmpty || words.length > 600) return null;
-  if (words.startsWith('<') || words.startsWith('{') || words.startsWith('[')) {
-    return null;
+/// The Open WebUI server in use, as an answer's error names it.
+AnswerSource _openWebUiSource(dynamic ref) {
+  String? name;
+  try {
+    name = (ref.read(activeServerProvider) as AsyncValue<ServerConfig?>)
+        .value
+        ?.name;
+  } catch (_) {
+    // No server to name: its kind does.
   }
-  return words;
+  return AnswerSource('Open WebUI', name: name);
 }
 
 /// What a LibreChat turn that failed with [error] says.

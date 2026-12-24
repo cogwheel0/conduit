@@ -7992,6 +7992,15 @@ const Map<String, String> protocolGoldens = <String, String>{
   ]
 }''',
 
+  'messageBlockFailure': r'''
+{
+  "kind": "error",
+  "error": "Ollama has a problem right now. Try again later.",
+  "type": "failure.serverProblem",
+  "errorName": "Home Ollama",
+  "serverWords": "The model is still loading."
+}''',
+
   'chatDetail': r'''
 {
   "summary": {

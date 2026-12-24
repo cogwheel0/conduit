@@ -285,6 +285,8 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
         error: None,
         is_error: None,
         r#type: None,
+        error_name: None,
+        server_words: None,
         statuses: None,
         files: None,
         sources: None,

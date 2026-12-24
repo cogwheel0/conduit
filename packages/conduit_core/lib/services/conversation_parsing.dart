@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import 'package:conduit_core/models/answer_failure.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart'
     show ChatBlobMapper;
 import 'package:conduit_core/database/chat_database_repository.dart'
@@ -511,8 +512,15 @@ Map<String, dynamic>? _extractErrorData(
           ? tetherRelayFailureFromJson(errorRaw[kTetherRelayErrorKey])
           : null) ??
       tetherRelayFailureByCode(errorRaw);
-  if (data == null || relay == null) return data;
-  return {...data, kTetherRelayErrorKey: relay.name};
+  final failure = errorRaw is Map
+      ? AnswerFailure.fromJson(errorRaw[kAnswerFailureKey])
+      : null;
+  if (data == null || (relay == null && failure == null)) return data;
+  return {
+    ...data,
+    kTetherRelayErrorKey: ?relay?.name,
+    kAnswerFailureKey: ?failure?.toJson(),
+  };
 }
 
 Map<String, dynamic>? _extractErrorContent(

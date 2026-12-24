@@ -1031,7 +1031,7 @@ Future<void> runComparisonCompletion(
         ref,
         owner: owner,
         slotIds: slotIds,
-        error: chatMessageErrorFor(refusal),
+        error: chatMessageErrorFor(refusal, _openWebUiSource(ref)),
         live: live,
       );
       _checkSessionAfterRefusedCompletion(ref, refusal);
@@ -1333,7 +1333,7 @@ Future<Never> _rejectUnsupportedComparisonInterpreter(
     ref,
     owner: owner,
     slotIds: slotIds,
-    error: chatMessageErrorFor(error),
+    error: chatMessageErrorFor(error, _openWebUiSource(ref)),
     live: live,
   );
   throw SyncTerminalException(message: error.toString());

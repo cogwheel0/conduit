@@ -10573,6 +10573,154 @@
   "fileRefusalTooMuchChatPdfText": "Ten czat zawiera za dużo plików PDF lub są one za długie. Rozpocznij nowy czat i załącz te, których nadal potrzebujesz.",
   "fileRefusalAttachedElsewhere": "Hermes nie może użyć tych plików. Usuń je, a następnie załącz ponownie z tego urządzenia.",
   "fileRefusalNotRegenerated": "Opcja Wygeneruj ponownie nie może ponownie wysłać plików. Wyślij wiadomość jeszcze raz z załączonymi plikami.",
+  "answerErrorUnreachable": "Nie można połączyć się z {name}. Sprawdź połączenie i spróbuj ponownie.",
+  "@answerErrorUnreachable": {
+    "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorTimedOut": "{name} zbyt długo nie odpowiada. Spróbuj ponownie.",
+  "@answerErrorTimedOut": {
+    "description": "Shown under an answer that failed. The server took too long. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorCutOff": "Odpowiedź została przerwana przed końcem. Spróbuj ponownie.",
+  "answerErrorKeyRejected": "{name} nie przyjmuje klucza API. Sprawdź go w Ustawieniach.",
+  "@answerErrorKeyRejected": {
+    "description": "Shown under an answer that failed. The server refused the saved API key. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorSignedOut": "Nie jesteś już zalogowany w {name}. Zaloguj się i spróbuj ponownie.",
+  "@answerErrorSignedOut": {
+    "description": "Shown under an answer that failed. The sign-in to the server has ended. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorNoCredit": "W {name} nie ma już środków. Doładuj tam konto i spróbuj ponownie.",
+  "@answerErrorNoCredit": {
+    "description": "Shown under an answer that failed. The person's account at the provider has no money left. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorTooManyRequests": "{name} otrzymuje zbyt wiele żądań. Poczekaj chwilę i spróbuj ponownie.",
+  "@answerErrorTooManyRequests": {
+    "description": "Shown under an answer that failed. A rate limit, or the server is busy. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorDailyLimit": "Dzienny limit dla {name} został wykorzystany. Spróbuj później lub wybierz inny model.",
+  "@answerErrorDailyLimit": {
+    "description": "Shown under an answer that failed. Apple's daily limit is used up. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorServerProblem": "{name} ma teraz problem. Spróbuj później.",
+  "@answerErrorServerProblem": {
+    "description": "Shown under an answer that failed. The server itself failed. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorRefused": "{name} nie przyjmuje tej wiadomości. Spróbuj ponownie lub wybierz inny model.",
+  "@answerErrorRefused": {
+    "description": "Shown under an answer that failed. The server refused the message; its own words may follow on a second line. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorModelUnavailable": "Ten model nie jest dostępny w {name}. Wybierz inny model.",
+  "@answerErrorModelUnavailable": {
+    "description": "Shown under an answer that failed. The server does not have the chosen model. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorChatTooLong": "Ten czat jest za długi dla modelu. Rozpocznij nowy czat lub wybierz inny model.",
+  "answerErrorDeclined": "{name} odmawia odpowiedzi na to. Zmień wiadomość i spróbuj ponownie.",
+  "@answerErrorDeclined": {
+    "description": "Shown under an answer that failed. The model or a safety filter would not answer. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorUnreadable": "Nie udało się odczytać odpowiedzi z {name}. Spróbuj ponownie lub wybierz inny model.",
+  "@answerErrorUnreadable": {
+    "description": "Shown under an answer that failed. The answer was broken, empty or too large. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorToolServer": "Nie można użyć serwera narzędzi {name}. Sprawdź go w Ustawieniach lub wyłącz dla tego czatu.",
+  "@answerErrorToolServer": {
+    "description": "Shown under an answer that failed. {name} is the name of a tool server (MCP) the person added in Settings.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorTooManyTools": "Jest zbyt wiele narzędzi na jedną wiadomość. Wyłącz niektóre i spróbuj ponownie.",
+  "answerErrorOptionsConflict": "Tych opcji nie można używać razem. Wyłącz narzędzia, wyszukiwanie w sieci lub generowanie obrazów i spróbuj ponownie.",
+  "answerErrorAccountBlocked": "{name} na razie blokuje Twoje konto. Zapytaj osobę, która prowadzi serwer.",
+  "@answerErrorAccountBlocked": {
+    "description": "Shown under an answer that failed. The server banned the person's account for a while. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorHermesReadOnly": "Ten czat należy do innej aplikacji Hermes, więc tutaj można go tylko czytać. Aby kontynuować, wybierz Kontynuuj w kopii.",
+  "answerErrorHermesChatGone": "Hermes nie ma już tego czatu. Aby kontynuować, rozpocznij nowy czat.",
+  "answerErrorHermesUnsure": "Możliwe, że Hermes i tak to ukończył. Sprawdź czat, zanim wyślesz to ponownie.",
+  "answerErrorHermesTooOld": "Ten Hermes jest na to za stary. Zaktualizuj Hermes i spróbuj ponownie.",
+  "answerErrorHermesSavedMessage": "Hermes zapisał Twoją wiadomość i wykona ją, gdy wróci. Nie wysyłaj jej ponownie.",
+  "answerErrorUnknown": "Coś poszło nie tak z tą odpowiedzią. Spróbuj ponownie.",
+  "answerErrorServerSays": "{name} informuje: „{words}”",
+  "@answerErrorServerSays": {
+    "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "words": {
+        "type": "String"
+      }
+    }
+  },
   "labsTitle": "Laboratorium",
   "labsArchivedChats": "Natywne zarchiwizowane czaty",
   "labsFooter": "Wypróbuj natywne wersje niektórych ekranów. Mogą się zmienić lub zniknąć. Sesje Hermes mają własną listę Archiwum.",

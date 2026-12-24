@@ -151,18 +151,21 @@ ChatMessageVersion withTetherRecordOfVersion(
       : incoming.copyWith(error: error);
 }
 
-/// [incoming] with the relay failure [local], this device's copy of the same
-/// error, was read as, when [incoming] records none. Another error, though
-/// it replaced that one, does not take it.
+/// [incoming] with what [local], this device's copy of the same error, was
+/// read as (its relay failure, or why the answer failed), when [incoming]
+/// records none. Another error, though it replaced that one, does not take
+/// it.
 ChatMessageError? _withRelayOf(
   ChatMessageError? incoming,
   ChatMessageError? local,
 ) =>
     incoming != null &&
         incoming.relay == null &&
-        local?.relay != null &&
-        local!.content == incoming.content
-    ? incoming.copyWith(relay: local.relay)
+        incoming.failure == null &&
+        local != null &&
+        (local.relay != null || local.failure != null) &&
+        local.content == incoming.content
+    ? incoming.copyWith(relay: local.relay, failure: local.failure)
     : incoming;
 
 /// [payload], a stored answer, as [withTetherRecord] makes it, its error
@@ -205,11 +208,16 @@ Map<String, dynamic> withStoredTetherRecord(
       : payload;
 
   final error = incoming['error'];
-  final unread = error is Map && error[kTetherRelayErrorKey] == null;
+  final unread =
+      error is Map &&
+      error[kTetherRelayErrorKey] == null &&
+      error[kAnswerFailureKey] == null;
   // Most rows record neither; those are not decoded.
   if (stored == null ||
       !(stored.contains('"$kCompletionViaTetherKey"') ||
-          (unread && stored.contains('"$kTetherRelayErrorKey"')))) {
+          (unread &&
+              (stored.contains('"$kTetherRelayErrorKey"') ||
+                  stored.contains('"$kAnswerFailureKey"'))))) {
     return recorded(incoming, false);
   }
   final Object? earlier;
@@ -223,16 +231,20 @@ Map<String, dynamic> withStoredTetherRecord(
   final earlierRelay = earlierError is Map
       ? tetherRelayFailureFromJson(earlierError[kTetherRelayErrorKey])
       : null;
+  final earlierFailure = earlierError is Map
+      ? AnswerFailure.fromJson(earlierError[kAnswerFailureKey])
+      : null;
   final kept =
       unread &&
-          earlierRelay != null &&
+          (earlierRelay != null || earlierFailure != null) &&
           earlierError['content'] == error['content']
       ? <String, dynamic>{
           ...incoming,
           'error': <String, dynamic>{
             for (final entry in error.entries)
               entry.key.toString(): entry.value,
-            kTetherRelayErrorKey: earlierRelay.name,
+            kTetherRelayErrorKey: ?earlierRelay?.name,
+            kAnswerFailureKey: ?earlierFailure?.toJson(),
           },
         }
       : incoming;

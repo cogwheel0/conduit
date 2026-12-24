@@ -726,8 +726,9 @@ extension _ChatMessagesDoneRecovery on ChatMessagesNotifier {
         output: kept.output,
         error:
             serverTail.error ??
-            const ChatMessageError(
+            ChatMessageError(
               content: TemporaryChatResume.connectionLostMessage,
+              failure: AnswerFailure(AnswerErrorCode.cutOff),
             ),
         metadata: metadata.isEmpty ? null : metadata,
       );

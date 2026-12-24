@@ -13408,6 +13408,184 @@
   "@fileRefusalNotRegenerated": {
     "description": "Shown as a notice when a message with files is not sent, on the file itself, or as an answer's error. Shown when Regenerate is used on an answer to a message with files, which cannot be sent again that way. Use the app's own name for Regenerate (key: regenerate)."
   },
+  "answerErrorUnreachable": "{name} couldn't be reached. Check your connection, then try again.",
+  "@answerErrorUnreachable": {
+    "description": "Shown under an answer that failed. No answer came from the server at all. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorTimedOut": "{name} took too long to answer. Try again.",
+  "@answerErrorTimedOut": {
+    "description": "Shown under an answer that failed. The server took too long. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorCutOff": "The answer stopped before it was finished. Try again.",
+  "@answerErrorCutOff": {
+    "description": "Shown under an answer that failed. The connection ended before the answer was finished."
+  },
+  "answerErrorKeyRejected": "{name} didn't accept the API key. Check it in Settings.",
+  "@answerErrorKeyRejected": {
+    "description": "Shown under an answer that failed. The server refused the saved API key. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorSignedOut": "You're signed out of {name}. Sign in, then try again.",
+  "@answerErrorSignedOut": {
+    "description": "Shown under an answer that failed. The sign-in to the server has ended. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorNoCredit": "There's no credit left at {name}. Add some there, then try again.",
+  "@answerErrorNoCredit": {
+    "description": "Shown under an answer that failed. The person's account at the provider has no money left. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorTooManyRequests": "{name} is getting too many requests. Wait a moment, then try again.",
+  "@answerErrorTooManyRequests": {
+    "description": "Shown under an answer that failed. A rate limit, or the server is busy. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorDailyLimit": "The daily limit for {name} is used up. Try again later, or pick another model.",
+  "@answerErrorDailyLimit": {
+    "description": "Shown under an answer that failed. Apple's daily limit is used up. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorServerProblem": "{name} has a problem right now. Try again later.",
+  "@answerErrorServerProblem": {
+    "description": "Shown under an answer that failed. The server itself failed. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorRefused": "{name} didn't take this message. Try again, or pick another model.",
+  "@answerErrorRefused": {
+    "description": "Shown under an answer that failed. The server refused the message; its own words may follow on a second line. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorModelUnavailable": "This model isn't available on {name}. Pick another model.",
+  "@answerErrorModelUnavailable": {
+    "description": "Shown under an answer that failed. The server does not have the chosen model. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorChatTooLong": "This chat is too long for the model. Start a new chat, or pick another model.",
+  "@answerErrorChatTooLong": {
+    "description": "Shown under an answer that failed. The chat holds more text than the model can read."
+  },
+  "answerErrorDeclined": "{name} declined to answer this. Change your message, then try again.",
+  "@answerErrorDeclined": {
+    "description": "Shown under an answer that failed. The model or a safety filter would not answer. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorUnreadable": "The answer from {name} couldn't be read. Try again, or pick another model.",
+  "@answerErrorUnreadable": {
+    "description": "Shown under an answer that failed. The answer was broken, empty or too large. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorToolServer": "The tool server {name} couldn't be used. Check it in Settings, or turn it off for this chat.",
+  "@answerErrorToolServer": {
+    "description": "Shown under an answer that failed. {name} is the name of a tool server (MCP) the person added in Settings.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorTooManyTools": "There are too many tools for one message. Turn some off, then try again.",
+  "@answerErrorTooManyTools": {
+    "description": "Shown under an answer that failed. More tools are turned on than one message can carry."
+  },
+  "answerErrorOptionsConflict": "These options can't be used together. Turn off tools, web search or image generation, then try again.",
+  "@answerErrorOptionsConflict": {
+    "description": "Shown under an answer that failed. Tools, web search and image generation were turned on in a combination that does not work."
+  },
+  "answerErrorAccountBlocked": "{name} has blocked your account for now. Ask the person who runs it.",
+  "@answerErrorAccountBlocked": {
+    "description": "Shown under an answer that failed. The server banned the person's account for a while. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "answerErrorHermesReadOnly": "This chat belongs to another Hermes app, so you can only read it here. Choose Continue in a Copy to go on.",
+  "@answerErrorHermesReadOnly": {
+    "description": "Shown under an answer that failed. The chat was started in another app that uses Hermes. 'Hermes' is a product name; keep it. Use the app's own words for Continue in a Copy (key: hermesContinueInCopy)."
+  },
+  "answerErrorHermesChatGone": "Hermes no longer has this chat. Start a new chat to go on.",
+  "@answerErrorHermesChatGone": {
+    "description": "Shown under an answer that failed. The chat was deleted on the Hermes server. 'Hermes' is a product name; keep it."
+  },
+  "answerErrorHermesUnsure": "Hermes may have finished this anyway. Check the chat before you send it again.",
+  "@answerErrorHermesUnsure": {
+    "description": "Shown under an answer that failed. It is not known whether Hermes finished the work, so sending it again could do it twice. 'Hermes' is a product name; keep it."
+  },
+  "answerErrorHermesTooOld": "This Hermes is too old for this. Update Hermes, then try again.",
+  "@answerErrorHermesTooOld": {
+    "description": "Shown under an answer that failed. The Hermes server needs an update. 'Hermes' is a product name; keep it."
+  },
+  "answerErrorHermesSavedMessage": "Hermes saved your message and will run it when it is back. Don't send it again.",
+  "@answerErrorHermesSavedMessage": {
+    "description": "Shown under an answer that failed. Hermes is restarting and answers the saved message later, so it must not be sent twice. 'Hermes' is a product name; keep it."
+  },
+  "answerErrorUnknown": "Something went wrong with this answer. Try again.",
+  "@answerErrorUnknown": {
+    "description": "Shown under an answer that failed. Nothing more is known about why."
+  },
+  "answerErrorServerSays": "{name} says: \"{words}\"",
+  "@answerErrorServerSays": {
+    "description": "A second, quieter line under a failed answer: the server's own words, in the server's language, quoted. {name} is the name the person gave the connection or server, such as 'Home Ollama', or its kind, such as 'Hermes'. {words} is what the server said. Use the language's own quotation marks.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "words": {
+        "type": "String"
+      }
+    }
+  },
   "labsTitle": "Labs",
   "@labsTitle": {
     "description": "Title of the Settings row and page for trying native versions of some screens, shown only in test builds on an iPhone. Short."

@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
-import 'package:conduit_core/features/tether/tether_relay_failure.dart';
 import 'package:conduit_core/conduit_core.dart';
 import 'package:meta/meta.dart';
 import 'package:html_unescape/html_unescape.dart';
@@ -17,6 +16,7 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart'
 
 import 'package:conduit_core/providers/app_providers.dart' show isTemporaryChat;
 
+import 'package:conduit_core/services/openwebui_answer_error.dart';
 import 'package:conduit_core/services/socket_service.dart';
 
 import 'package:conduit_markdown/conduit_markdown.dart';
@@ -604,19 +604,19 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   /// Tether, as the request recorded when it was sent.
   bool viaTether = false,
 }) {
-  // A failure is read here, once, and the answer keeps what it was. A saved
-  // error that already records its relay keeps that. [raw] is the error as
-  // it arrived, whose code may say what its words do not.
+  // A failure is read here, once, and the answer keeps what it was.
   ChatMessageError answerError(
     String? content, {
     TetherRelayFailure? recorded,
+    ChatMessageError? known,
     Object? raw,
-  }) => ChatMessageError(
-    content: content,
-    relay:
-        recorded ??
-        tetherRelayFailureOf(raw, viaTether: viaTether) ??
-        tetherRelayFailureOf(content, viaTether: viaTether),
+  }) => openWebUiAnswerError(
+    content,
+    viaTether: viaTether,
+    serverName: api.serverConfig.name,
+    recorded: recorded,
+    known: known,
+    raw: raw,
   );
 
   // Counts the errors this stream wrote. A read of the server's copy notes it
@@ -2445,12 +2445,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             error: adoptsError
                 ? answerError(
                     errorContent.isNotEmpty ? errorContent : null,
-                    recorded:
-                        errorRelay ??
-                        (errorContent.isNotEmpty &&
-                                current.error?.content == errorContent
-                            ? current.error?.relay
-                            : null),
+                    recorded: errorRelay,
+                    known: current.error,
                   )
                 : null,
           ),
@@ -2637,11 +2633,8 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             error: adoptsError && assistant.error != null
                 ? answerError(
                     assistant.error!.content,
-                    recorded:
-                        assistant.error!.relay ??
-                        (current.error?.content == assistant.error!.content
-                            ? current.error?.relay
-                            : null),
+                    recorded: assistant.error!.relay,
+                    known: current.error ?? assistant.error,
                   )
                 : null,
             clearError: adoptsError && assistant.error == null,

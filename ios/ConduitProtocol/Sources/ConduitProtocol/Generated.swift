@@ -7085,8 +7085,17 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   /// terminal picked for the turn, could not be read; no answer was asked for),
   /// and a failed relay to one of the user's Tether devices:
   /// `tetherInterrupted` (it may have run; check before repeating it),
-  /// `tetherUnavailable`, `tetherBusy`. Absent otherwise.
+  /// `tetherUnavailable`, `tetherBusy`. Or why the answer failed, as
+  /// `failure.<code>` (the core's `AnswerErrorCode`): hosts say that
+  /// code's sentence, naming [errorName], and [error] for a code they do
+  /// not know. Absent otherwise.
   public var type: String?
+  /// `error` of a `failure.<code>` [type]: the connection or server it is
+  /// about, as the person named it, else its kind.
+  public var errorName: String?
+  /// `error` of a `failure.<code>` [type]: what the server said, for a
+  /// second line. Untrusted: plain text, never markdown or a link.
+  public var serverWords: String?
   /// `status`: the timeline, oldest first.
   public var statuses: [MessageStatusDto]?
   /// `files`: the answer's files. `codeExecution`: files it wrote.
@@ -7127,6 +7136,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     error: String? = nil,
     isError: Bool? = nil,
     type: String? = nil,
+    errorName: String? = nil,
+    serverWords: String? = nil,
     statuses: [MessageStatusDto]? = nil,
     files: [ChatFileDto]? = nil,
     sources: [ChatSourceDto]? = nil,
@@ -7153,6 +7164,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.error = error
     self.isError = isError
     self.type = type
+    self.errorName = errorName
+    self.serverWords = serverWords
     self.statuses = statuses
     self.files = files
     self.sources = sources
@@ -7181,6 +7194,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     case error
     case isError
     case type
+    case errorName
+    case serverWords
     case statuses
     case files
     case sources
@@ -7210,6 +7225,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.error = try container.decodeIfPresent(String.self, forKey: .error)
     self.isError = try container.decodeIfPresent(Bool.self, forKey: .isError)
     self.type = try container.decodeIfPresent(String.self, forKey: .type)
+    self.errorName = try container.decodeIfPresent(String.self, forKey: .errorName)
+    self.serverWords = try container.decodeIfPresent(String.self, forKey: .serverWords)
     self.statuses = try container.decodeIfPresent([MessageStatusDto].self, forKey: .statuses)
     self.files = try container.decodeIfPresent([ChatFileDto].self, forKey: .files)
     self.sources = try container.decodeIfPresent([ChatSourceDto].self, forKey: .sources)
@@ -7239,6 +7256,8 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.error, forKey: .error)
     try container.encodeIfPresent(self.isError, forKey: .isError)
     try container.encodeIfPresent(self.type, forKey: .type)
+    try container.encodeIfPresent(self.errorName, forKey: .errorName)
+    try container.encodeIfPresent(self.serverWords, forKey: .serverWords)
     try container.encodeIfPresent(self.statuses, forKey: .statuses)
     try container.encodeIfPresent(self.files, forKey: .files)
     try container.encodeIfPresent(self.sources, forKey: .sources)
@@ -7597,6 +7616,9 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
   case querying
   /// "Retrieved N sources", with [MessageStatusDto.count].
   case sourcesRetrieved
+  /// Hermes saved the message during a restart and runs it later: it must
+  /// not be sent again.
+  case hermesSavedMessage
   case processing
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
@@ -7607,6 +7629,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case "searching": self = .searching
     case "querying": self = .querying
     case "sourcesRetrieved": self = .sourcesRetrieved
+    case "hermesSavedMessage": self = .hermesSavedMessage
     case "processing": self = .processing
     default: self = .unknown(rawValue)
     }
@@ -7619,6 +7642,7 @@ public enum StatusPhrase: Codable, Hashable, Sendable {
     case .searching: return "searching"
     case .querying: return "querying"
     case .sourcesRetrieved: return "sourcesRetrieved"
+    case .hermesSavedMessage: return "hermesSavedMessage"
     case .processing: return "processing"
     case .unknown(let raw): return raw
     }
@@ -58391,7 +58415,7 @@ let wireEntries: [UInt64] = [
   0x7b0eefb814d0, // dto MergeProgress
   0x0cf1cef07a5b, // dto MergeStarted
   0x903c165da3d4, // dto MergeTurn
-  0x3fdbd1b13f41, // dto MessageBlockDto
+  0xe5c7ef3e1ffc, // dto MessageBlockDto
   0x9021171d04b4, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
@@ -58827,7 +58851,7 @@ let wireEntries: [UInt64] = [
   0x5d0d2e31c709, // enum SpeechPlayerState
   0x16ac4a37b6d9, // enum SpeechReportKind
   0x6228b8f8629b, // enum SpeechStatus
-  0xe7d5356b52b8, // enum StatusPhrase
+  0x7cc18b4bf8cf, // enum StatusPhrase
   0x1cf32c08e7af, // enum SubAgentOutcome
   0xf259e274e111, // enum TerminalFileOp
   0x5776ee96e3cc, // enum TerminalPortsOpen
