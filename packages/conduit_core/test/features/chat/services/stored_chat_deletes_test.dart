@@ -10,6 +10,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
+import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
@@ -195,13 +196,45 @@ void main() {
       check(await asked(chatId)).deepEquals(['And egrets?', 'And storks?']);
 
       client.deleteError = null;
-      await db.outboxDao.requeueParked(
-        (await theDelete()).seq,
-        nowEpochSeconds: 0,
-      );
       await tries(app, 1);
       check(await waiting()).isEmpty();
       check(onServer(chatId)).unorderedEquals(['And egrets?', 'And storks?']);
+    },
+  );
+
+  test('a chat is not held up again when the connection is back and its delete '
+      'is asked for once more', () async {
+    final (app, _) = await stored();
+    client.deleteError = answered(403);
+    await deleteQuestion(app, 'Any herons?');
+    await tries(app, 6);
+    check((await theDelete()).status).equals(OutboxStatus.failed);
+
+    client.deleteError = answered(500);
+    goOffline(app);
+    app.goOnline();
+    await tries(app, 1);
+    final asks = app.web.answersAskedIn.length;
+    await durableSend(app.container, 'And storks?', null);
+    await tries(app, 1);
+    check(app.web.answersAskedIn).length.equals(asks + 1);
+    check(await waiting()).deepEquals(['deleteMessages']);
+  });
+
+  test(
+    "a delete refused because the chat is not the account's holds up nothing",
+    () async {
+      final (app, _) = await stored();
+      client.deleteError = const SyncTerminalException(
+        statusCode: 403,
+        message: 'deleteChatMessages forbidden',
+      );
+      await deleteQuestion(app, 'Any herons?');
+      await tries(app, 1);
+      final asks = app.web.answersAskedIn.length;
+      await durableSend(app.container, 'And storks?', null);
+      await tries(app, 1);
+      check(app.web.answersAskedIn).length.equals(asks + 1);
     },
   );
 

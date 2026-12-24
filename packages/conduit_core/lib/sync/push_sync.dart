@@ -5,7 +5,7 @@ import 'package:drift/drift.dart';
 
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart'
-    show OutboxKind, kFolderExpandedKey, ChatUpdateEdits;
+    show ChatUpdateEdits, OutboxKind, deletedMessageIds, kFolderExpandedKey;
 import 'package:conduit_core/database/daos/outbox_update_edits.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/database/mappers/conversation_assembler.dart';
@@ -1114,19 +1114,19 @@ class PushSync {
     _db.chatsDao.noteMessageDeletesLanded(chatId, messageIds);
   }
 
-  /// Sends again each `deleteMessages` op parked on a refusal whose chat this
-  /// session still owns ([ChatOwnershipProbe]): Open WebUI refuses a delete
-  /// whose write failed as it refuses one the session may not make. One whose
-  /// chat it doesn't own, or can't say it owns, stays parked. Returns whether
-  /// a chat's check could not tell, so a later pass may ask again.
-  Future<bool> rearmOwnedMessageDeletes({required int nowEpochSeconds}) async {
+  /// Asks again for each parked `deleteMessages` op whose chat this session
+  /// still owns ([ChatOwnershipProbe]): Open WebUI refuses a delete whose write
+  /// failed as it refuses one the session may not make. The op stays parked
+  /// meanwhile, so that it holds up nothing. Returns whether one may be asked for
+  /// again before long: it failed, or whose the chat is could not be told.
+  Future<bool> retryOwnedMessageDeletes() async {
     final probe = switch (_client) {
       final ChatOwnershipProbe probe => probe,
       _ => null,
     };
     if (probe == null) return false;
     final ownership = <String, ChatOwnership>{};
-    var undecided = false;
+    var again = false;
     for (final op in await _db.outboxDao.parkedOfKind(
       OutboxKind.deleteMessages,
     )) {
@@ -1134,17 +1134,19 @@ class PushSync {
       if (chatId == null) continue;
       switch (ownership[chatId] ??= await probe.chatOwnership(chatId)) {
         case ChatOwnership.owns:
-          await _db.outboxDao.requeueParked(
-            op.seq,
-            nowEpochSeconds: nowEpochSeconds,
-          );
+          try {
+            await pushDeleteMessages(chatId, deletedMessageIds(op));
+            await _db.outboxDao.markDone(op.seq);
+          } on Exception {
+            again = true;
+          }
         case ChatOwnership.unknown:
-          undecided = true;
+          again = true;
         case ChatOwnership.notOwner:
           break;
       }
     }
-    return undecided;
+    return again;
   }
 
   // ---- folderUpsert / folderDelete (§7.6) ----

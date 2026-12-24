@@ -21,8 +21,8 @@ import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
 import 'package:conduit_core/sync/id_remapper.dart';
-import 'package:conduit_core/sync/sync_api_client.dart';
 import 'package:conduit_core/testing.dart';
+import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:test/test.dart';
@@ -796,20 +796,19 @@ void main() {
     test('what is left is not asked for while the delete is refused, and is '
         'once it lands', () async {
       final app = start(online: false, answering: server);
-      client.deleteError = const SyncTerminalException(
+      client.deleteError = DioException.badResponse(
         statusCode: 401,
-        message: 'refused',
-        mayRecover: true,
+        requestOptions: RequestOptions(),
+        response: Response(requestOptions: RequestOptions(), statusCode: 401),
       );
       final chatId = await deletedWhileMade(app);
       final [delete, request] = await db.select(db.outboxOps).get();
       check((delete.kind, delete.status))
-          .equals(('deleteMessages', OutboxStatus.failed));
+          .equals(('deleteMessages', OutboxStatus.pending));
       check(request.kind).equals('requestCompletion');
       check(app.web.answersAskedIn).isEmpty();
 
       client.deleteError = null;
-      await db.outboxDao.requeueParked(delete.seq, nowEpochSeconds: 0);
       await app.engine.drainNow();
       check(onServer(chatId)).deepEquals(['And egrets?']);
       check(app.web.answersAskedIn).deepEquals([chatId]);

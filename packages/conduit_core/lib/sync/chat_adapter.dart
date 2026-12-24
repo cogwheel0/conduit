@@ -70,7 +70,7 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
 
   @override
   Future<bool> rearmRecoverable({required int nowEpochSeconds}) =>
-      _push.rearmOwnedMessageDeletes(nowEpochSeconds: nowEpochSeconds);
+      _push.retryOwnedMessageDeletes();
 
   @override
   Future<void> pushOp(OutboxOp op) async {
@@ -93,30 +93,18 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
         await _push.pushDeleteChat(_requiredChatId(op, OutboxKind.deleteChat));
         break;
       case OutboxKind.deleteMessages:
-        final payload = decodeOutboxPayload(op.payload);
-        final ids = payload[kDeleteMessagesIdsKey];
+        final chatId = _requiredChatId(op, OutboxKind.deleteMessages);
         try {
-          await _push.pushDeleteMessages(
-            _requiredChatId(op, OutboxKind.deleteMessages),
-            [
-              if (ids is List)
-                for (final id in ids)
-                  if (id is String) id,
-            ],
-          );
+          await _push.pushDeleteMessages(chatId, deletedMessageIds(op));
         } on DioException catch (error) {
-          // The session owns the chat, so it is asked again. One refused time
-          // after time would hold the chat's later ops up for ever: parked, it
-          // no longer does ([OutboxDao.parkedOpHoldsUpLaterOps]).
+          // Not final, as far as anyone can tell, so it is asked again, but not
+          // for ever: parked, it no longer holds up what the chat has to send.
           final status = error.response?.statusCode;
-          if (payload[kDeleteMessagesAskedKey] != true ||
-              op.attempts + 1 < kDeleteMessagesTries ||
-              (status != 401 && status != 403)) {
-            rethrow;
-          }
+          if (op.attempts + 1 < 5 || (status != 401 && status != 403)) rethrow;
           throw SyncTerminalException(
             statusCode: status,
             message: 'deleteChatMessages refused',
+            mayRecover: true,
           );
         }
         break;

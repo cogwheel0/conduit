@@ -235,9 +235,11 @@ class RequestCompletionPayload {
 /// Payload key of a `deleteMessages` op: the ids of the messages to delete.
 const String kDeleteMessagesIdsKey = 'messageIds';
 
-/// Payload key of a `deleteMessages` op the user asked for, and its tries.
-const String kDeleteMessagesAskedKey = 'askedByUser';
-const int kDeleteMessagesTries = 5;
+/// The messages the `deleteMessages` op [op] deletes.
+List<String> deletedMessageIds(OutboxOp op) => [
+  if (jsonDecode(op.payload) case {kDeleteMessagesIdsKey: final List ids})
+    ...ids.whereType<String>(),
+];
 
 /// Payload key of a `folderUpsert` op that opens or closes the folder in the
 /// sidebar (see [OutboxDao.folderIdsWithUnsentExpandedEdit]).
@@ -401,7 +403,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// say; §7.2), but for one nothing after it needs ([parkedOpHoldsUpLaterOps]).
   Future<bool> _isChatHead(OutboxOp op) async {
     final live = [OutboxStatus.pending, OutboxStatus.inFlight];
-    const tries = Constant(kDeleteMessagesTries);
     final predecessor =
         await (select(outboxOps)
               ..where(
@@ -414,9 +415,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                     (_failedPredecessorsBlock(op)
                         ? t.status.isIn(live) |
                               (t.status.equals(OutboxStatus.failed) &
-                                  (t.kind.isNotValue('deleteMessages') |
-                                      t.attempts.isSmallerThan(tries) &
-                                      t.payload.contains(kDeleteMessagesAskedKey)))
+                                  t.kind.isNotValue('deleteMessages'))
                         : t.status.isIn(live)),
               )
               ..limit(1))
@@ -424,12 +423,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return predecessor == null;
   }
 
-  /// Whether [op], parked, holds up the later ops of its chat. A delete does only
-  /// if the user asked for it, and until the last of [kDeleteMessagesTries].
+  /// Whether [op], parked, holds up the later ops of its chat. The delete of a
+  /// message does so only while it waits: pushes and pulls leave the message out
+  /// either way. Parked, it is asked for again beside the queue
+  /// (`PushSync.retryOwnedMessageDeletes`).
   static bool parkedOpHoldsUpLaterOps(OutboxOp op) =>
-      op.kind != OutboxKind.deleteMessages.name ||
-      op.attempts < kDeleteMessagesTries &&
-          op.payload.contains(kDeleteMessagesAskedKey);
+      op.kind != OutboxKind.deleteMessages.name;
 
   /// The parked ops of [kind], oldest first.
   Future<List<OutboxOp>> parkedOfKind(OutboxKind kind) =>

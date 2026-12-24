@@ -2583,8 +2583,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         );
       }
       // Reserved before the first await: the core writes the shorter
-      // transcript before the server answers, and puts the old one back if
-      // it refuses, so a turn or merge started meanwhile would be lost.
+      // transcript before the delete is made, and puts the old one back if
+      // it fails, so a turn or merge started meanwhile would be lost.
       session.deleting = reserved = true;
       claim = await _requireIdle(session, deleting: true);
       // Counted or deleted for the account that asked, or not at all.
@@ -2627,8 +2627,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
         case ChatMessageDeleteOutcome.deleted:
           break;
       }
-      // Deleted on the server; the chat was closed meanwhile (an account
-      // change closes it), so nothing of it is left to update.
+      // The chat was closed meanwhile (an account change closes it), so
+      // nothing of it is left to update.
       if (session.scope.isDisposed) return count;
       _forgetDeletedEnd(session);
       if (temporary.contains(chatId())) {
@@ -2644,7 +2644,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // is deleted here first shows at once, offline too.
         final store = _container.read(appDatabaseProvider)?.messagesDao;
         for (final id in request.messageIds) {
-          if (await store?.getMessage(chatId(), id) == null) continue;
+          final stored = await store?.getMessage(chatId(), id);
+          if (!account.isCurrent) return count;
+          if (stored == null) continue;
           await _pull(chatId());
           break;
         }

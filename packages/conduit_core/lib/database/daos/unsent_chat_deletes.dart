@@ -88,7 +88,6 @@ extension UnsentChatDeletes on ChatsDao {
         chatId: chatId,
         payload: {
           kDeleteMessagesIdsKey: {...messageIds, ...removed}.toList(),
-          kDeleteMessagesAskedKey: true,
         },
       );
     }

@@ -139,8 +139,13 @@ class NotedRunner implements RequestCompletionRunner {
   ));
 }
 
-class ChatSyncClient extends FakeSyncApiClient {
+class ChatSyncClient extends FakeSyncApiClient implements ChatOwnershipProbe {
   ChatSyncClient(super.server);
+
+  /// Whose the server says a chat is, asked for a delete it refused.
+  @override
+  Future<ChatOwnership> chatOwnership(String chatId) async =>
+      ChatOwnership.owns;
 
   /// Holds back a chat's creation while set; [creating] says it was asked.
   Completer<void>? holdCreate;
