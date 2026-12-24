@@ -74,7 +74,9 @@ mod turn_options;
 pub use turn_options::{ReadSwitches, TurnOptions, TurnSwitches, empty_queue};
 mod answer_group;
 mod queue_read;
+mod queued_state;
 pub use answer_group::{AnswerGroup, hover_moves};
+pub use queued_state::QueuedState;
 
 /// The events an open chat follows (`turn.*` scoped to its id;
 /// `chats.changed` and `turn.finished` are unscoped).
@@ -162,6 +164,11 @@ pub struct LiveTurn {
     /// The store's newest `chats.get` when the overlay opened or its turn
     /// started: a copy asked for by then knows nothing of this turn.
     since: u64,
+    /// It is over by what the daemon said of the chat: its own end was not
+    /// heard.
+    missed: bool,
+    /// The finished words that stood under its id as its turn started.
+    before: Option<String>,
 }
 
 impl LiveTurn {
@@ -180,6 +187,8 @@ impl LiveTurn {
             continued: None,
             heard: false,
             since: 0,
+            missed: false,
+            before: None,
         }
     }
 
@@ -659,50 +668,6 @@ pub struct ShownArtifact {
     pub artifact: ArtifactDto,
 }
 
-/// What an answer waiting to go out waits for, as its banner says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum QueuedState {
-    /// The server can't be reached: it goes once it can.
-    Offline,
-    /// Its turn behind the replies before it.
-    Pending,
-    /// Waiting, offline or not, for its server, set to always use Tailscale
-    /// while Tailscale can't reach it; or because the saved servers couldn't
-    /// be read.
-    Always {
-        offline: bool,
-        reason: crate::views::words::AlwaysReason,
-    },
-    /// Sending it failed: Retry or Remove. `settings_unread`: the account's
-    /// settings, which hold a tool server or terminal picked for it, could
-    /// not be read.
-    Failed { settings_unread: bool },
-    /// Sending it failed because the message it follows is gone from the
-    /// server: sent again it fails again, so only Remove.
-    ParentGone,
-}
-
-impl QueuedState {
-    pub fn of(queued: &QueuedCompletionDto) -> Self {
-        if queued.failed && queued.parent_gone {
-            Self::ParentGone
-        } else if queued.failed {
-            Self::Failed {
-                settings_unread: queued.error_type.as_deref() == Some("settingsUnread"),
-            }
-        } else if let Some(reason) = &queued.always_refused {
-            Self::Always {
-                offline: queued.offline,
-                reason: crate::views::words::AlwaysReason::of(Some(reason)),
-            }
-        } else if queued.offline {
-            Self::Offline
-        } else {
-            Self::Pending
-        }
-    }
-}
-
 /// The states each queued answer was told in ([`ChatStoreEvent::Queued`]),
 /// by chat and answer, for every chat store: its banner leaves and comes
 /// back as the transcript scrolls, and a chat opened again gets a new
@@ -927,9 +892,12 @@ pub struct ChatStore {
     /// True while a `chats.loadOlder` RPC is in flight.
     loading_older: bool,
     generation: u64,
-    /// What [`Self::queue`] was last asked about (`stored_reply`); `None`
-    /// after a read that failed.
-    queue_about: Option<Option<(String, bool)>>,
+    /// What [`Self::queue`] was last asked about (`stored_reply`).
+    queue_about: Option<(String, bool)>,
+    /// `queue.get` answered that no reply runs, a stored one included, which
+    /// goes before what an older copy of the chat shows. An event does not
+    /// say as much: it knows only of a chat the daemon has open.
+    queue_idle: bool,
     /// How often [`Self::queue`] was told: a read that fails takes back
     /// nothing told since it was asked.
     queue_told: u64,
@@ -1080,6 +1048,7 @@ impl ChatStore {
             loading_older: false,
             generation: 0,
             queue_about: None,
+            queue_idle: false,
             queue_told: 0,
             shown_read: 0,
             ended_at: HashMap::new(),
@@ -1398,29 +1367,6 @@ impl ChatStore {
             .is_some_and(|m| m.role == "assistant" && m.queued.is_some())
     }
 
-    /// The newest answer is streaming still, and is known to be none to stop:
-    /// it only waits to be sent (it shows as queued), or the daemon follows a
-    /// reply here that is not this account's (`queue.stop`). Where nothing is
-    /// known, a reply keeps its Stop, the only way out of one a crash left
-    /// streaming.
-    pub fn answer_waits(&self) -> bool {
-        self.is_streaming()
-            && !self.writes()
-            && !self.queue.stop
-            && (self.queue.answering || self.answer_queued())
-    }
-
-    fn set_queue(&mut self, queue: QueueState, cx: &mut Context<Self>) {
-        if queue.chat_id != self.chat_id {
-            return;
-        }
-        self.queue_told += 1;
-        if queue != self.queue {
-            self.queue = queue;
-            cx.notify();
-        }
-    }
-
     /// Runs a `queue.*` call and shows the queue it answers with; a refusal
     /// is reported (the task says whether it went through).
     fn queue_call<M>(&mut self, params: M::Params, cx: &mut Context<Self>) -> Task<bool>
@@ -1610,9 +1556,11 @@ impl ChatStore {
                     self.detail = Some(detail);
                     self.shown_read = generation;
                     self.missing = false;
+                    let ends = self.missed_ends();
                     if self.settle() {
                         self.fetch_again(cx);
                     }
+                    self.tell_missed(ends, cx);
                     self.follow_stored_reply(cx);
                 }
                 // A temporary chat is not stored until the daemon has it in
@@ -2014,9 +1962,19 @@ impl ChatStore {
                     self.expected.insert(e.message_id.clone());
                 }
                 let generation = self.generation;
+                let before = (self.messages().iter())
+                    .find(|m| m.id == e.message_id && !m.streaming && m.queued.is_none())
+                    // An empty one that did not fail was no attempt.
+                    .filter(|m| m.error_code.is_some() || !m.content.trim().is_empty())
+                    .map(|m| m.content.clone());
                 let live = self.live_for(&e.message_id);
                 live.since = generation;
+                // Told again after a reconnect, it is the same attempt.
+                if !(live.heard && live.streaming()) {
+                    live.before = before;
+                }
                 live.heard = true;
+                live.missed = false;
                 live.model = Some(e.model.clone());
                 live.phase = LivePhase::Streaming;
                 // Under the keys the answers now go by ([`Self::live_for`]
@@ -3106,7 +3064,9 @@ impl ChatStore {
     /// An answer is being written, or one is on its way (Stop shows
     /// instead of Send, unless [`Self::answer_waits`]).
     pub fn is_streaming(&self) -> bool {
-        self.writes() || self.messages().last().is_some_and(|m| m.streaming)
+        self.writes()
+            || (self.messages().last())
+                .is_some_and(|m| m.streaming && (m.queued.is_some() || !self.known_over()))
     }
 
     /// A turn followed here is on its way or being written.
@@ -3453,6 +3413,10 @@ impl ChatStore {
     }
 
     pub(crate) fn failed(&mut self, action: ChatAction, e: &RpcError, cx: &mut Context<Self>) {
+        // Stopped before it went out: nothing to tell.
+        if e.args.get("reason").map(String::as_str) == Some("stopped") {
+            return;
+        }
         log::warn!("{action:?} failed: {e}");
         cx.emit(ChatStoreEvent::Failed {
             action,
@@ -3740,10 +3704,7 @@ impl ChatStore {
                     if s.live.as_ref().is_some_and(|l| l.message_id == id) {
                         s.live = None;
                     }
-                    // Stopped before it went out: nothing to tell.
-                    if e.args.get("reason").map(String::as_str) != Some("stopped") {
-                        s.failed(ChatAction::Continue, &e, cx);
-                    }
+                    s.failed(ChatAction::Continue, &e, cx);
                     s.rebuild(cx);
                 }
             });

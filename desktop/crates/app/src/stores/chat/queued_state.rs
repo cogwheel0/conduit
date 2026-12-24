@@ -1,0 +1,52 @@
+//! What an answer that waits to go out waits for.
+
+use conduit_protocol::QueuedCompletionDto;
+
+/// What an answer waiting to go out waits for, as its banner says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum QueuedState {
+    /// The server can't be reached: it goes once it can.
+    Offline,
+    /// Its turn behind the replies before it.
+    Pending,
+    /// Its last try failed as the account's settings could not be read; the
+    /// next follows.
+    SettingsUnread,
+    /// Waiting, offline or not, for its server, set to always use Tailscale
+    /// while Tailscale can't reach it; or because the saved servers couldn't
+    /// be read.
+    Always {
+        offline: bool,
+        reason: crate::views::words::AlwaysReason,
+    },
+    /// Sending it failed: Retry or Remove. `settings_unread`: the account's
+    /// settings, which hold a tool server or terminal picked for it, could
+    /// not be read.
+    Failed { settings_unread: bool },
+    /// Sending it failed because the message it follows is gone from the
+    /// server: sent again it fails again, so only Remove.
+    ParentGone,
+}
+
+impl QueuedState {
+    pub fn of(queued: &QueuedCompletionDto) -> Self {
+        if queued.failed && queued.parent_gone {
+            Self::ParentGone
+        } else if queued.failed {
+            Self::Failed {
+                settings_unread: queued.error_type.as_deref() == Some("settingsUnread"),
+            }
+        } else if let Some(reason) = &queued.always_refused {
+            Self::Always {
+                offline: queued.offline,
+                reason: crate::views::words::AlwaysReason::of(Some(reason)),
+            }
+        } else if queued.offline {
+            Self::Offline
+        } else if queued.error_type.as_deref() == Some("settingsUnread") {
+            Self::SettingsUnread
+        } else {
+            Self::Pending
+        }
+    }
+}

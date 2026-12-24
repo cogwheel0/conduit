@@ -46,8 +46,7 @@ import '../providers/text_to_speech_provider.dart';
 import '../services/message_link_opener.dart';
 
 import 'package:conduit_core/features/chat/providers/queued_completion_provider.dart';
-import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
-    show TailscaleRefusalReason;
+import 'package:conduit_core/features/chat/views/queued_card.dart';
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 
 import 'enhanced_image_attachment.dart';
@@ -115,6 +114,7 @@ import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 
+import 'shown_terminal_files.dart';
 import 'streaming_status_widget.dart';
 
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -123,6 +123,7 @@ import 'chat_branch_actions.dart';
 import 'chat_comparison_widgets.dart';
 
 import 'package:conduit/features/chat/widgets/assistant_error_text.dart';
+import 'package:conduit/features/chat/widgets/assistant_markdown_image.dart';
 import 'package:conduit/features/chat/widgets/mcp_app_embed.dart';
 import 'package:conduit/features/chat/widgets/tool_left_out_line.dart';
 import 'package:conduit/features/chat/widgets/visualization_tool_call.dart'
@@ -389,7 +390,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   void initState() {
     super.initState();
     _markdownLinkTapCallback = _handleMarkdownLinkTap;
-    _markdownImageBuilder = _buildMarkdownImage;
+    _markdownImageBuilder = (uri, title, alt) => assistantMarkdownImage(
+      uri,
+      title,
+      alt,
+      disableAnimation: _uiTreatsAsStreaming,
+    );
     WidgetsBinding.instance.addObserver(this);
     _isAppForeground = _isLifecycleForeground(
       WidgetsBinding.instance.lifecycleState,
@@ -1502,6 +1508,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   ],
                 ],
 
+                ShownTerminalFiles(
+                  message: widget.message,
+                  versionIndex: _activeVersionIndex,
+                ),
                 if (activeEmbeds != null && activeEmbeds.isNotEmpty) ...[
                   _buildEmbedsFromArray(activeEmbeds),
                   const SizedBox(height: Spacing.md),
@@ -1689,28 +1699,31 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final accentColor = info.showsFailed
         ? errorColor
         : conduitTheme.buttonPrimary;
-    final title = info.showsFailed
-        ? l10n.chatQueuedFailedTitle
-        : info.isOffline
-        ? l10n.chatQueuedOfflineTitle
-        : l10n.chatQueuedPendingTitle;
-    // A waiting answer whose server is set to Always says why it waits.
-    final refused = info.showsFailed
-        ? null
-        : ref.watch(queuedAlwaysRefusalProvider);
-    final message = info.settingsUnread
-        ? l10n.settingsUnread
-        : info.showsFailed
-        ? l10n.chatQueuedFailedMessage
-        : switch (refused) {
-            TailscaleRefusalReason.notInBuild => l10n.tailscaleAlwaysNotInBuild,
-            TailscaleRefusalReason.noRoute => l10n.tailscaleAlwaysNoRoute,
-            TailscaleRefusalReason.savedServersUnread =>
-              l10n.savedServersUnread,
-            _? => l10n.tailscaleAlwaysNotConnected,
-            null when info.isOffline => l10n.chatQueuedOfflineMessage,
-            null => l10n.chatQueuedPendingMessage,
-          };
+    final card = queuedCard(
+      failed: info.showsFailed,
+      parentGone: info.parentGone,
+      offline: info.isOffline,
+      settingsUnread: info.settingsUnread,
+      alwaysRefused: info.showsFailed
+          ? null
+          : ref.watch(queuedAlwaysRefusalProvider),
+    );
+    final title = switch (card.title) {
+      QueuedCardTitle.failed => l10n.chatQueuedFailedTitle,
+      QueuedCardTitle.offline => l10n.chatQueuedOfflineTitle,
+      QueuedCardTitle.pending => l10n.chatQueuedPendingTitle,
+    };
+    final message = switch (card.line) {
+      QueuedCardLine.none => null,
+      QueuedCardLine.tailscaleNotInBuild => l10n.tailscaleAlwaysNotInBuild,
+      QueuedCardLine.tailscaleNoRoute => l10n.tailscaleAlwaysNoRoute,
+      QueuedCardLine.tailscaleNotConnected => l10n.tailscaleAlwaysNotConnected,
+      QueuedCardLine.savedServersUnread => l10n.savedServersUnread,
+      QueuedCardLine.settingsUnread => l10n.settingsUnread,
+      QueuedCardLine.failed => l10n.chatQueuedFailedMessage,
+      QueuedCardLine.offline => l10n.chatQueuedOfflineMessage,
+      QueuedCardLine.pending => l10n.chatQueuedPendingMessage,
+    };
     final icon = info.showsFailed
         ? (Platform.isIOS
               ? CupertinoIcons.exclamationmark_triangle
@@ -1748,9 +1761,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    // Its message names Retry, which a request whose parent
-                    // is gone does not offer.
-                    if (!info.parentGone) ...[
+                    if (message != null) ...[
                       const SizedBox(height: 2),
                       Text(
                         message,
@@ -1953,28 +1964,6 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           )
           ? openMessageLink(context, ref, url, scope: scope)
           : launchExternalLink(url, scope: scope),
-    );
-  }
-
-  Widget _buildMarkdownImage(Uri uri, String? title, String? alt) {
-    if (inferFileTypeFromUrl(uri.toString()) == 'video') {
-      return RepaintBoundary(
-        child: EnhancedVideoAttachment(
-          key: ValueKey('md_video_$uri'),
-          attachmentId: uri.toString(),
-          constraints: const BoxConstraints(maxWidth: 500),
-          filenameHint: title ?? alt,
-        ),
-      );
-    }
-    return RepaintBoundary(
-      child: EnhancedImageAttachment(
-        attachmentId: uri.toString(),
-        isMarkdownFormat: true,
-        constraints: const BoxConstraints(maxWidth: 500, maxHeight: 400),
-        disableAnimation: _uiTreatsAsStreaming,
-        semanticLabel: alt,
-      ),
     );
   }
 

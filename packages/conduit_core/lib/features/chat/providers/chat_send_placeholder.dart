@@ -166,6 +166,7 @@ final class ChatSendPlaceholderHandle {
   /// place to its server id since, which still counts; a different chat that
   /// merely shows the same text does not.
   bool ownsActiveChat(dynamic ref) {
+    if (!_accountIsCurrent(ref)) return false;
     final active = ref.read(activeConversationProvider) as Conversation?;
     _followOpenWebUiRemap(
       ref.read(activeConversationInPlaceRemapProvider),
@@ -188,16 +189,19 @@ final class ChatSendPlaceholderHandle {
         chatMutationOwnerScopeForConversation(active) == _ownerConversationId;
   }
 
+  /// The account this send went out for is still the one [ref] reads: not
+  /// once its scope is gone, of which nothing else can be read then.
+  bool _accountIsCurrent(dynamic ref) =>
+      !_usesOpenWebUiContext ||
+      identical(_readAppDatabaseOrNull(ref), _openWebUiDatabase) &&
+          identical(_readApiServiceOrNull(ref), _openWebUiApi) &&
+          identical(
+            _readOpenWebUiAuthSessionEpoch(ref),
+            _openWebUiAuthSessionEpoch,
+          );
+
   bool _owns(dynamic ref, Conversation? conversation) {
-    if (_usesOpenWebUiContext &&
-        (!identical(_readAppDatabaseOrNull(ref), _openWebUiDatabase) ||
-            !identical(_readApiServiceOrNull(ref), _openWebUiApi) ||
-            !identical(
-              _readOpenWebUiAuthSessionEpoch(ref),
-              _openWebUiAuthSessionEpoch,
-            ))) {
-      return false;
-    }
+    if (!_accountIsCurrent(ref)) return false;
     final owner = _ownerConversationId;
     if (owner == null) return conversation == null;
     return conversation != null &&
@@ -848,7 +852,7 @@ Future<void> durableSend(
       // while it shows the project the send began in and this turn's own rows.
       presentingDraft =
           chatMutationTokenStillActive(ref, sendMutationOwner) &&
-          ref.read(pendingFolderIdProvider) == draftFolderId &&
+          _draftIsInFolder(ref, draftFolderId) &&
           (ref.read(chatMessagesProvider) as List<ChatMessage>).any(
             (shown) => shown.id == userMessageId,
           );
@@ -980,7 +984,9 @@ Future<void> durableSend(
     // this message took: any attached since stay for the next.
     if (contextAttachments == null &&
         (activeAtSendStart != null || presentingDraft) &&
-        sendHandle._owns(ref, activeConversation)) {
+        // By the id the chat has now, where the server made it meanwhile.
+        (sendHandle._owns(ref, activeConversation) ||
+            sendHandle.ownsActiveChat(ref))) {
       ref
           .read(contextAttachmentsProvider.notifier)
           .removeTaken(sentContextAttachments);

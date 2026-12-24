@@ -1025,6 +1025,8 @@ Future<void> _sendMessageInternal(
   String? userSystemPrompt;
   _TurnUserSettings? turnUserSettings;
   Map<String, dynamic>? userSettingsData;
+  // Picked once: the settings are read for it.
+  final selectedTerminalId = ref.read(selectedTerminalIdProvider) as String?;
   final serverFiles = <Map<String, dynamic>>[];
 
   if (!reviewerMode && api != null) {
@@ -1035,8 +1037,9 @@ Future<void> _sendMessageInternal(
       toolIds: toolIds ?? const <String>[],
       terminalId: terminalIdForModelRequest(
         selectedModel,
-        selectedTerminalId: ref.read(selectedTerminalIdProvider) as String?,
+        selectedTerminalId: selectedTerminalId,
       ),
+      refusesLater: true,
     );
     final fileInfoFutures = serverFileIds.map((fileId) async {
       try {
@@ -1112,7 +1115,7 @@ Future<void> _sendMessageInternal(
   var mintedTemporaryChat = false;
 
   if (activeConversation == null) {
-    final pendingFolderId = newChatFolderId;
+    final pendingFolderId = _folderIdNow(ref, newChatFolderId);
     if (startsTemporary || _chatsAreKeptTemporary(ref)) {
       // Temporary chat: use local ID, skip server creation entirely. The id
       // names the socket session the request below is sent from, so on Open
@@ -1339,7 +1342,6 @@ Future<void> _sendMessageInternal(
 
   final selectedToolIds = toolIds ?? const <String>[];
   final toolIdsForApi = _extractToolIdsForApi(selectedToolIds);
-  final selectedTerminalId = ref.read(selectedTerminalIdProvider);
 
   // Check feature toggles for API (gated by server availability)
   final webSearchEnabled =
@@ -1453,13 +1455,13 @@ Future<void> _sendMessageInternal(
       selectedModel,
       selectedTerminalId: selectedTerminalId,
     );
+    turnUserSettings?.require();
     final admittedToolServers = <PersonalToolAdmission>[];
     final toolServers = await _resolveToolServersForRequest(
       ref,
       api: api,
-      userSettings: userSettingsData,
+      turn: turnUserSettings,
       selectedToolIds: selectedToolIds,
-      terminalId: terminalIdForApi,
       inOpenChat: true,
       admitted: admittedToolServers,
     );
@@ -1512,7 +1514,7 @@ Future<void> _sendMessageInternal(
       promptVariables = await _buildOpenWebUiPromptVariablesForRequest(
         ref,
         now: DateTime.now(),
-        userSettings: userSettingsData,
+        turn: turnUserSettings,
         prompts: _openWebUiRequestPrompts(
           requestMessages,
           models: <Model?>[selectedModel],
@@ -1739,6 +1741,9 @@ Future<void> _sendMessageInternal(
     // A 401 or 403 here may be a model provider rejecting its API key, which
     // Open WebUI passes through, or the session ending.
     _checkSessionAfterRefusedCompletion(ref, e);
+    // Nothing went out, and its chat is not on show: the words are still the
+    // caller's to keep. In the open chat they stand with the error.
+    if (e is ChatSendNotSent && !sendHandle.ownsActiveChat(ref)) rethrow;
   }
 }
 

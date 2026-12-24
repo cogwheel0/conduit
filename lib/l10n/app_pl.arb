@@ -2893,6 +2893,16 @@
     "description": "Error message when LDAP is not configured on the server."
   },
   "openWebUiAppSessionsDisabled": "Ten serwer nie pozwala na logowanie z aplikacji. Administrator może to włączyć za pomocą ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "Logowanie przeszło do {host}, gdzie potrzebny jest Tailscale. To urządzenie nie może tego tak otworzyć w oknie logowania.",
+  "@signInNeedsTailscale": {
+    "description": "Shown in a sign-in window in place of the page, with Retry, when the sign-in was sent on to another server that goes only through Tailscale and this device's web view can't take Tailscale's rule (iOS 16, or an old Android web view). Nothing was sent to that server.",
+    "placeholders": {
+      "host": {
+        "type": "String",
+        "example": "sso.example.com"
+      }
+    }
+  },
   "webSignInNotFinished": "Logowanie nie zostało ukończone. Spróbuj ponownie.",
   "earlierSignInNotCleared": "Conduit nie mógł usunąć wcześniejszego logowania z tego urządzenia. Spróbuj ponownie lub uruchom Conduit ponownie.",
   "openWebUiPastedTokenRetired": "Ten serwer nie przyjmuje już wklejonych tokenów. Wybierz inną metodę logowania.",
@@ -9114,6 +9124,8 @@
   "@hermesArchivedLoadError": {
     "description": "Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows."
   },
+  "hermesBotsLoadError": "Nie można wczytać botów.",
+  "hermesRoomsLoadError": "Nie można wczytać pokojów.",
   "hermesClarifyProgress": "Gotowe: {answered} z {total}",
   "@hermesClarifyProgress": {
     "description": "Counter on a Hermes question form: how many of its questions have an answer or were skipped, out of all of them.",

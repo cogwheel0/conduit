@@ -478,7 +478,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _PendingTurn pending, {
     bool Function(_Turn turn)? where,
   }) async {
-    pending.dropped = true;
+    if (!pending.dropped) pending.drop.complete();
     if (!session.scope.isDisposed) {
       try {
         await session.scope.container.read(stopGenerationSettledProvider)();
@@ -1465,6 +1465,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         // Checked again here, as they are stored: the rights were the
         // asking account's, and the waits since could have let another in.
         account.require('the chat settings were stored');
+        if (appAsked != null) _requireAppDraft(appAsked);
         final folderBefore = scope.read(pendingFolderIdProvider);
         final paramsBefore = scope.read(pendingOpenWebUiChatSettingsProvider);
         final folderId = request.folderId;
@@ -2632,7 +2633,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         temporary.replace(
           chatId(),
           session.scope.messages,
-          folderId: session.scope.conversation?.folderId,
+          chat: session.scope.conversation,
         );
         _announce(chatId());
       } else if (account.isCurrent) {
@@ -2882,11 +2883,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
     // One save at a time: a second would make a second server chat.
     if (session.saving) {
       _release(session);
-      throw const RpcError(
-        code: ConduitErrorCodes.conflict,
-        args: <String, String>{'reason': 'saving'},
-        debugMessage: 'that chat is being saved already',
-      );
+      _refuseSaving();
     }
     session.saving = true;
     var closing = false;
@@ -2905,6 +2902,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
 
     try {
       claim = await _requireIdle(session, saving: true);
+      await Future.wait([...session.changes]);
+      // Deleted during those waits, it never goes to the server.
+      _refuseDeleted(chatId);
       account.require('the temporary chat was read');
       refuseIfLeft();
       final messages = session.scope.messages;
@@ -2926,8 +2926,15 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final scope = _actOn(session);
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);
-      final outcome = await saveTemporaryChat(scope);
-      if (outcome == TemporaryChatSaveOutcome.skipped) refuseIfLeft();
+      // Asked again as the request goes out.
+      final outcome = await saveTemporaryChat(
+        scope,
+        isCurrentOwner: () => !temporary.isDeleted(chatId),
+      );
+      if (outcome == TemporaryChatSaveOutcome.skipped) {
+        _refuseDeleted(chatId);
+        refuseIfLeft();
+      }
       final saved = session.scope.conversation;
       if (outcome != TemporaryChatSaveOutcome.saved ||
           saved == null ||
@@ -3508,7 +3515,12 @@ final class TurnsService implements ChatTurns, AddressReplies {
             }
           }
 
-          await _untilQuiet(session, ownPending: true);
+          // Stopped, they wait for nothing more: what holds the chat goes on.
+          await _untilQuiet(
+            session,
+            ownPending: true,
+            givenUp: session.pending?.drop.future,
+          );
           refuseIfStopped();
           // The call's first turn makes its chat: temporary or not, and in
           // the folder, as the window chose, whatever the call's start reset.
@@ -4889,7 +4901,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
         temporary.replace(
           chatId,
           session.scope.messages,
-          folderId: session.scope.conversation?.folderId,
+          chat: session.scope.conversation,
         );
       }
       _announce(chatId);
@@ -5397,13 +5409,13 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// [chatId]'s scope, opened with the chat in it; a new one for a new chat.
   /// A temporary chat the user deleted is answered no more.
   void _refuseDeleted(String? chatId) {
-    if (chatId != null && temporary.isDeleted(chatId)) {
-      throw RpcError(
-        code: ConduitErrorCodes.notFound,
-        debugMessage: 'chat $chatId was deleted',
-      );
-    }
+    if (chatId != null && temporary.isDeleted(chatId)) throw _gone(chatId);
   }
+
+  static RpcError _gone(String chatId) => RpcError(
+    code: ConduitErrorCodes.notFound,
+    debugMessage: 'chat $chatId is no longer kept',
+  );
 
   /// [account]: the account the request began under, captured at its entry
   /// (now, when not given).
@@ -5681,26 +5693,31 @@ final class TurnsService implements ChatTurns, AddressReplies {
   /// The conversation [chatId] names, as a scope opens it.
   Future<Conversation> _conversation(String chatId) async {
     if (temporary.contains(chatId)) {
-      final kept = temporary.folderOf(chatId);
-      final folder = await folderOfAccount(_container, kept);
-      // It may have been deleted meanwhile.
-      _refuseDeleted(chatId);
+      final folderId = await temporary.folderOf(_container, chatId);
+      // Deleted meanwhile, or forgotten with its account.
+      if (!temporary.contains(chatId)) throw _gone(chatId);
       final messages = temporary.transcript(chatId);
       final now = DateTime.now();
-      return Conversation(
-        id: chatId,
+      final chat =
+          temporary.conversation(chatId) ??
+          Conversation(
+            id: chatId,
+            title: '',
+            createdAt: now,
+            updatedAt: now,
+            messages: messages,
+          );
+      return chat.copyWith(
         // Without it the core takes the chat for the account's, and closes
         // it when none is signed in: the next message would start another.
         metadata: <String, dynamic>{
-          if (_temporaryOwner(messages) == ChatOwner.device)
+          for (final MapEntry(:key, :value) in chat.metadata.entries)
+            if (key != 'backend') key: value,
+          if (temporary.ownerOf(chatId, messages) == ChatOwner.device)
             'backend': kDirectTransport,
         },
         title: messages.isEmpty ? '' : messages.first.content.split('\n').first,
-        createdAt: now,
-        updatedAt: now,
-        messages: messages,
-        // Kept while nobody can say: what uses it asks again.
-        folderId: folder.known ? folder.id : kept,
+        folderId: folderId,
       );
     }
     if (hermesSessionOf(chatId) case final sessionId?) {
@@ -5877,7 +5894,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
           temporary.replace(
             conversation.id,
             session.scope.messages,
-            folderId: conversation.folderId,
+            chat: conversation,
           );
         }
       }
@@ -5901,22 +5918,9 @@ final class TurnsService implements ChatTurns, AddressReplies {
         ? null
         : session.scope.conversation;
     if (_isTemporaryConversation(conversation)) {
-      return _temporaryOwner(session.scope.messages);
+      return temporary.ownerOf(conversation!.id, session.scope.messages);
     }
     return chatOwnerOf(conversation, chatId: session.chatId);
-  }
-
-  /// A temporary chat is stored nowhere, so it carries no owner of its own.
-  /// It is no account's only while every answer in it came from a Direct
-  /// (or Apple) model: one answer through the Open WebUI account makes it
-  /// that account's for good, whatever answers it later. One with no answer
-  /// yet is taken as the account's too.
-  static ChatOwner _temporaryOwner(Iterable<ChatMessage> messages) {
-    final answers = messages.where((m) => m.role == 'assistant');
-    return answers.isNotEmpty &&
-            answers.every((m) => m.metadata?['transport'] == kDirectTransport)
-        ? ChatOwner.device
-        : ChatOwner.openWebUi;
   }
 
   /// Whether [change] closes [session]'s chat ([accountChangeEndsChat]).
@@ -5997,7 +6001,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       final open = _sessionOf(id);
       final owner = open != null
           ? _ownerOf(open)
-          : _temporaryOwner(temporary.transcript(id));
+          : temporary.ownerOf(id, temporary.transcript(id));
       if (accountChangeEndsChat(change, owner)) temporary.forget(id);
     }
   }
@@ -6189,6 +6193,52 @@ final class TurnsService implements ChatTurns, AddressReplies {
     session.linger?.cancel();
     return session.scope.container;
   }
+
+  /// The temporary chat [chatId] as a turn in it would read it; null when
+  /// there is none, and refused once it was deleted, its scope still open or
+  /// not.
+  Future<Conversation?> readTemporary(String chatId) async {
+    _refuseDeleted(chatId);
+    return temporary.contains(chatId) ? readChat(chatId) : null;
+  }
+
+  /// Runs [change] with [chatId]'s scope open, when it is a temporary chat:
+  /// the scope is the one owner of its settings, and [temporary] keeps only
+  /// what it leaves as it closes.
+  ///
+  /// Never beside [saveTemporary], which would make the server's chat without
+  /// the change: that waits for those under way, and one that comes during it
+  /// is refused.
+  Future<T> inTemporary<T>(String chatId, Future<T> Function() change) async {
+    _refuseDeleted(chatId);
+    // From its first turn on: [temporary] has it only once that has ended.
+    final open = _sessionOf(chatId)?.scope;
+    if (!temporary.contains(chatId) &&
+        !appChatTemporary(chatId) &&
+        (open == null ||
+            open.isDisposed ||
+            !_isTemporaryConversation(open.conversation))) {
+      return change();
+    }
+    final session = await _sessionFor(chatId);
+    final done = Completer<void>();
+    session.changes.add(done.future);
+    try {
+      if (session.saving) _refuseSaving();
+      return await change();
+    } finally {
+      session.changes.remove(done.future);
+      done.complete();
+      // By the session, not its id: the chat may have another by now.
+      _release(session);
+    }
+  }
+
+  static Never _refuseSaving() => throw const RpcError(
+    code: ConduitErrorCodes.conflict,
+    args: <String, String>{'reason': 'saving'},
+    debugMessage: 'that chat is being saved already',
+  );
 
   /// Lets go of a [holdScope]; the scope lingers then, as a finished
   /// chat's does.
@@ -6440,12 +6490,14 @@ final class TurnsService implements ChatTurns, AddressReplies {
     _ChatSession session, {
     bool ownPending = false,
     Set<Future<void>>? waitedOut,
+    Future<void>? givenUp,
   }) async {
     if (session.scope.isDisposed) return;
     await untilChatQuietForTurn(
       session.scope.container,
       ownPending: ownPending,
       waitedOut: waitedOut,
+      givenUp: givenUp,
     );
   }
 
@@ -6821,6 +6873,10 @@ final class _ChatSession {
 
   /// Requests preparing a turn in this chat; it is not let go meanwhile.
   int holds = 0;
+
+  /// Changes to a temporary chat's settings under way
+  /// ([TurnsService.inTemporary]).
+  final Set<Future<void>> changes = <Future<void>>{};
 
   /// An account change ended this temporary chat: its transcript goes with
   /// its scope rather than being kept for the next account.

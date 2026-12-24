@@ -3082,6 +3082,16 @@
   "@earlierSignInNotCleared": {
     "description": "Sign-in error when what an earlier sign-in or sign-out left on this device (cookies, website data, saved sign-ins) could not be removed, so a new sign-in can't go through. Shown with Retry on the phone's sign-in page, and on the Mac's sign-in page."
   },
+  "signInNeedsTailscale": "The sign-in went on to {host}, which needs Tailscale. This device can't open it that way in a sign-in window.",
+  "@signInNeedsTailscale": {
+    "description": "Shown in a sign-in window in place of the page, with Retry, when the sign-in was sent on to another server that goes only through Tailscale and this device's web view can't take Tailscale's rule (iOS 16, or an old Android web view). Nothing was sent to that server.",
+    "placeholders": {
+      "host": {
+        "type": "String",
+        "example": "sso.example.com"
+      }
+    }
+  },
   "webSignInNotFinished": "The sign-in didn't finish. Try again.",
   "@webSignInNotFinished": {
     "description": "Sign-in error on the SSO page when a sign-in through an Open WebUI server's own page (0.14.2 or later) did not finish: refused, too late, or an unexpected answer. The page offers Retry."
@@ -10895,6 +10905,14 @@
   "hermesArchivedLoadError": "Couldn't load archived chats.",
   "@hermesArchivedLoadError": {
     "description": "Shown in the Hermes sessions list when its archived chats could not be loaded; a Retry button follows."
+  },
+  "hermesBotsLoadError": "Couldn't load bots.",
+  "@hermesBotsLoadError": {
+    "description": "Shown under the Bots header in the Hermes sidebar tab when that list could not be loaded; a Retry button follows."
+  },
+  "hermesRoomsLoadError": "Couldn't load rooms.",
+  "@hermesRoomsLoadError": {
+    "description": "Shown under the Rooms header in the Hermes sidebar tab when that list could not be loaded; a Retry button follows."
   },
   "hermesClarifyProgress": "{answered} of {total} done",
   "@hermesClarifyProgress": {

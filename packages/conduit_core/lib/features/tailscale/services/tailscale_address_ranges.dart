@@ -14,6 +14,15 @@ List<String> addressRangesWithout(List<String> ranges, Iterable<String> hosts) {
   return [for (final range in ranges) ..._rangeWithout(range, addresses)];
 }
 
+/// Whether [range], a CIDR block, holds [address], its bytes.
+bool addressRangeHolds(String range, List<int> address) {
+  final [base, prefix] = range.split('/');
+  final block = tailscaleAddressBytes(base)!;
+  if (block.length != address.length) return false;
+  final shift = block.length * 8 - int.parse(prefix);
+  return _valueOf(block) >> shift == _valueOf(address) >> shift;
+}
+
 Iterable<String> _rangeWithout(String range, List<List<int>> addresses) sync* {
   final [base, prefix] = range.split('/');
   final block = tailscaleAddressBytes(base)!;

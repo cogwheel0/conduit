@@ -53,6 +53,20 @@ final class ChatVoiceSpeech {
     _held = false;
   }
 
+  /// The call is over: the reply stops now. A pause would miss one the engine
+  /// still prepares, which would then be heard.
+  Future<void> end() => ended ??= _end();
+
+  /// Completes once a stop by [end] is through: the engine answers another
+  /// stop meanwhile at once.
+  Future<void>? ended;
+
+  Future<void> _end() async {
+    if (!_open) return;
+    drop();
+    await _engine.stop();
+  }
+
   /// The reply so far, and whether that is all of it.
   Future<void> say(String text, {bool whole = false}) async {
     if (!_open) return;

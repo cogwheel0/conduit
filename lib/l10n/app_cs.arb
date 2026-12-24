@@ -2598,6 +2598,7 @@
     "description": "Error message when LDAP is not configured on the server."
   },
   "openWebUiAppSessionsDisabled": "Tento server nepovoluje přihlášení z aplikací. Správce to může zapnout pomocí ENABLE_BEARER_SESSIONS=true.",
+  "signInNeedsTailscale": "Přihlášení pokračovalo na {host}, kde je potřeba Tailscale. Toto zařízení to v přihlašovacím okně takto otevřít nemůže.",
   "webSignInNotFinished": "Přihlášení nebylo dokončeno. Zkuste to znovu.",
   "earlierSignInNotCleared": "Conduit nemohl z tohoto zařízení odstranit dřívější přihlášení. Zkuste to znovu, nebo Conduit restartujte.",
   "openWebUiPastedTokenRetired": "Tento server už nepřijímá vložené tokeny. Zvolte jiný způsob přihlášení.",
@@ -6955,6 +6956,8 @@
   "hermesUndoLastTurnDone": "Poslední výměna zpráv byla vrácena.",
   "hermesUndoLastTurnFailed": "Poslední výměnu zpráv se nepodařilo vrátit. Zkuste to znovu.",
   "hermesArchivedLoadError": "Archivované chaty se nepodařilo načíst.",
+  "hermesBotsLoadError": "Boty se nepodařilo načíst.",
+  "hermesRoomsLoadError": "Místnosti se nepodařilo načíst.",
   "hermesClarifyProgress": "Vyřízeno {answered} z {total}",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "Odpovědi se nepodařilo odeslat. Zkuste to znovu.",

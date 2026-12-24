@@ -45,6 +45,9 @@ final class QueuedAnswerTests: XCTestCase {
     XCTAssertEqual(unread.title, "Send Failed")
     XCTAssertEqual(
       unread.line, "Couldn't read your settings on the server, so no answer was requested. Try again.")
+    let waiting = words.queued(QueuedCompletionDto(errorType: "settingsUnread"))
+    XCTAssertEqual(waiting.title, "Queued for Sending")
+    XCTAssertEqual(waiting.line, unread.line)
     let unknown = words.queued(QueuedCompletionDto(failed: true, errorType: "laterOn"))
     XCTAssertEqual(unknown.line, "Retry the queued response or cancel it.")
     let offline = words.queued(QueuedCompletionDto(offline: true, error: raw))
@@ -63,6 +66,42 @@ final class QueuedAnswerTests: XCTestCase {
       notInBuild.line, "This server is set to always use Tailscale, which isn't included in this build.")
     let failedAlways = words.queued(QueuedCompletionDto(failed: true, alwaysRefused: "off"))
     XCTAssertEqual(failedAlways.line, "Retry the queued response or cancel it.")
+  }
+
+  /// The core's shared cases for what the card says.
+  func testTheCoresSharedCardCases() throws {
+    let url = TranscriptGroupingTests.fixture.deletingLastPathComponent()
+      .appendingPathComponent("queued_card.json")
+    let file = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
+    let strings = ConduitStrings(languageTag: "en", preferredLanguages: [])
+    let titles = [
+      "failed": strings.chatQueuedFailedTitle, "offline": strings.chatQueuedOfflineTitle,
+      "pending": strings.chatQueuedPendingTitle,
+    ]
+    let lines = [
+      "tailscaleNotInBuild": strings.tailscaleAlwaysNotInBuild,
+      "tailscaleNoRoute": strings.tailscaleAlwaysNoRoute,
+      "tailscaleNotConnected": strings.tailscaleAlwaysNotConnected,
+      "savedServersUnread": strings.savedServersUnread,
+      "settingsUnread": strings.settingsUnread, "failed": strings.chatQueuedFailedMessage,
+      "offline": strings.chatQueuedOfflineMessage, "pending": strings.chatQueuedPendingMessage,
+    ]
+    for testCase in file["cases"] as! [[String: Any]] {
+      let name = testCase["name"] as! String
+      let waits = testCase["waits"] as! [String: Any]
+      let expected = testCase["expected"] as! [String: String]
+      let card = TranscriptWords(strings).queued(
+        QueuedCompletionDto(
+          failed: waits["failed"] as? Bool ?? false, offline: waits["offline"] as? Bool ?? false,
+          errorType: waits["settingsUnread"] as? Bool == true ? "settingsUnread" : nil,
+          parentGone: waits["parentGone"] as? Bool ?? false, alwaysRefused: waits["alwaysRefused"] as? String))
+      XCTAssertEqual(card.title, try XCTUnwrap(titles[expected["title"]!], name), name)
+      if expected["line"] == "none" {
+        XCTAssertNil(card.line, name)
+      } else {
+        XCTAssertEqual(card.line, try XCTUnwrap(lines[expected["line"]!], name), name)
+      }
+    }
   }
 
   func testEachButtonSendsItsCall() async {

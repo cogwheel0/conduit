@@ -2598,6 +2598,7 @@
     "description": "Error message when LDAP is not configured on the server."
   },
   "openWebUiAppSessionsDisabled": "このサーバーはアプリからのサインインを許可していません。管理者が ENABLE_BEARER_SESSIONS=true で有効にできます。",
+  "signInNeedsTailscale": "サインインが {host} に進みましたが、ここには Tailscale が必要です。このデバイスのサインインウィンドウでは、その方法で開けません。",
   "webSignInNotFinished": "サインインが完了しませんでした。もう一度お試しください。",
   "earlierSignInNotCleared": "以前のサインインをこのデバイスから消去できませんでした。もう一度試すか、Conduitを再起動してください。",
   "openWebUiPastedTokenRetired": "このサーバーは貼り付けたトークンを受け付けなくなりました。別のサインイン方法を選んでください。",
@@ -6649,6 +6650,8 @@
   "hermesUndoLastTurnDone": "最後のやり取りを取り消しました。",
   "hermesUndoLastTurnFailed": "最後のやり取りを取り消せませんでした。もう一度お試しください。",
   "hermesArchivedLoadError": "アーカイブ済みのチャットを読み込めませんでした。",
+  "hermesBotsLoadError": "ボットを読み込めませんでした。",
+  "hermesRoomsLoadError": "ルームを読み込めませんでした。",
   "hermesClarifyProgress": "{total} 件中 {answered} 件完了",
   "@hermesClarifyProgress": {"placeholders": {"answered": {"type": "int"}, "total": {"type": "int"}}},
   "hermesClarifySendFailed": "回答を送信できませんでした。もう一度お試しください。",

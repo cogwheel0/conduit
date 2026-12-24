@@ -7701,8 +7701,8 @@ protocol NativeSheetFlutterApiProtocol {
   func onReasoningEffortChanged(event eventArg: PlatformNativeSheetReasoningEffortChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onModelControlChanged(event eventArg: PlatformNativeSheetModelControlChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func commitEditProfile(event eventArg: PlatformNativeEditProfileCommittedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
-  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void)
+  /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
+  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool?, PigeonError>) -> Void)
   /// Whether sign-in [sessionId]'s web view, having loaded [url], should
   /// run its check.
   func webSignInChecksPage(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void)
@@ -7880,8 +7880,8 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
       }
     }
   }
-  /// Whether sign-in [sessionId]'s web view may load [url] in its main frame.
-  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool, PigeonError>) -> Void) {
+  /// Whether sign-in [sessionId]'s main frame may load [url]; null ends it.
+  func webSignInAllowsNavigation(sessionId sessionIdArg: String, url urlArg: String, completion: @escaping (Result<Bool?, PigeonError>) -> Void) {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.webSignInAllowsNavigation\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage([sessionIdArg, urlArg] as [Any?]) { response in
@@ -7894,10 +7894,8 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
         let message: String? = nilOrValue(listResponse[1])
         let details: String? = nilOrValue(listResponse[2])
         completion(.failure(PigeonError(code: code, message: message, details: details)))
-      } else if listResponse[0] == nil {
-        completion(.failure(PigeonError(code: "null-error", message: "Flutter api returned null value for non-null return value.", details: "")))
       } else {
-        let result = listResponse[0] as! Bool
+        let result: Bool? = nilOrValue(listResponse[0])
         completion(.success(result))
       }
     }
@@ -8080,6 +8078,10 @@ protocol PushHostApi {
   func releaseNotification(dedupKey: String, localNotificationId: String) throws
   /// Removes delivered notifications of [scope], or of the thread it names.
   func cancelScope(scope: String) throws
+  /// The thread (iOS) or group (Android) of each one shown now, by its id.
+  func deliveredNotifications(completion: @escaping (Result<[String: String], Error>) -> Void)
+  /// Removes those [deliveredNotifications] named [ids], and no other.
+  func cancelDelivered(ids: [String]) throws
   /// The push notification that launched the app, once.
   func takeLaunchTap() throws -> PlatformPushTap?
   /// Test nonces the extension or receiver decrypted for [sid] since last call.
@@ -8276,6 +8278,38 @@ class PushHostApiSetup {
       }
     } else {
       cancelScopeChannel.setMessageHandler(nil)
+    }
+    /// The thread (iOS) or group (Android) of each one shown now, by its id.
+    let deliveredNotificationsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.deliveredNotifications\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      deliveredNotificationsChannel.setMessageHandler { _, reply in
+        api.deliveredNotifications { result in
+          switch result {
+          case .success(let res):
+            reply(wrapResult(res))
+          case .failure(let error):
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      deliveredNotificationsChannel.setMessageHandler(nil)
+    }
+    /// Removes those [deliveredNotifications] named [ids], and no other.
+    let cancelDeliveredChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.cancelDelivered\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      cancelDeliveredChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let idsArg = args[0] as! [String]
+        do {
+          try api.cancelDelivered(ids: idsArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      cancelDeliveredChannel.setMessageHandler(nil)
     }
     /// The push notification that launched the app, once.
     let takeLaunchTapChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.conduit.PushHostApi.takeLaunchTap\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

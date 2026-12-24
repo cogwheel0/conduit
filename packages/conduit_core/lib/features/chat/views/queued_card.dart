@@ -1,0 +1,55 @@
+import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
+    show TailscaleRefusalReason;
+
+/// The title of a queued answer's card.
+enum QueuedCardTitle { failed, offline, pending }
+
+/// The line under it: why the answer waits, or did not go out.
+enum QueuedCardLine {
+  /// The message it follows is gone, so there is no Retry for a line to name.
+  none,
+  tailscaleNotInBuild,
+  tailscaleNoRoute,
+  tailscaleNotConnected,
+  savedServersUnread,
+  settingsUnread,
+  failed,
+  offline,
+  pending,
+}
+
+/// What a queued answer's card says. The desktop and the native iPhone page
+/// have the same rule over the protocol's `QueuedCompletionDto`; the cases in
+/// `test/fixtures/transcript/queued_card.json` hold all of them to it.
+({QueuedCardTitle title, QueuedCardLine line}) queuedCard({
+  required bool failed,
+  required bool parentGone,
+  required bool offline,
+  required bool settingsUnread,
+  required TailscaleRefusalReason? alwaysRefused,
+}) {
+  if (parentGone) {
+    return (title: QueuedCardTitle.failed, line: QueuedCardLine.none);
+  }
+  if (failed) {
+    return (
+      title: QueuedCardTitle.failed,
+      line: settingsUnread
+          ? QueuedCardLine.settingsUnread
+          : QueuedCardLine.failed,
+    );
+  }
+  return (
+    title: offline ? QueuedCardTitle.offline : QueuedCardTitle.pending,
+    line: switch (alwaysRefused) {
+      TailscaleRefusalReason.notInBuild => QueuedCardLine.tailscaleNotInBuild,
+      TailscaleRefusalReason.noRoute => QueuedCardLine.tailscaleNoRoute,
+      TailscaleRefusalReason.savedServersUnread =>
+        QueuedCardLine.savedServersUnread,
+      _? => QueuedCardLine.tailscaleNotConnected,
+      null when offline => QueuedCardLine.offline,
+      null when settingsUnread => QueuedCardLine.settingsUnread,
+      null => QueuedCardLine.pending,
+    },
+  );
+}
