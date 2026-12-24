@@ -1,7 +1,7 @@
 //! Settings › Chat › Tool Sign-Ins: the tools of the Open WebUI account the
 //! user signed in to themselves, and the way out of each.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use conduit_components::views::kit::{Button, settings_row};
@@ -15,14 +15,20 @@ use gpui_kit::{AsyncApp, Context, ElementId, SharedString, Task, WeakEntity, Win
 use crate::l10n::ActiveL10n as _;
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
-use crate::stores::composer::tool_sign_in::SignedOutHere;
+use crate::stores::composer::tool_sign_in::ToolSignedOut;
 use crate::stores::connection::ConnectionEvent;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SignOut {
+    Pending,
+    Failed,
+}
 
 pub struct ToolSignInsSection {
     stores: Stores,
     tools: Vec<ToolSummary>,
-    pending: HashSet<String>,
-    failed: bool,
+    /// Each sign-out asked for, by tool id, until it is done.
+    asked: HashMap<String, SignOut>,
     _read: Option<Task<()>>,
 }
 
@@ -47,8 +53,7 @@ impl ToolSignInsSection {
         let mut this = Self {
             stores,
             tools: vec![],
-            pending: HashSet::new(),
-            failed: false,
+            asked: HashMap::new(),
             _read: None,
         };
         this.refresh(cx);
@@ -95,12 +100,10 @@ impl ToolSignInsSection {
             }
             // Gone with the account it was drawn for: nothing is asked then.
             let Ok(Some(call)) = this.update(cx, |s, cx| {
-                if !s.pending.insert(id.clone()) {
+                if s.asked.insert(id.clone(), SignOut::Pending) == Some(SignOut::Pending) {
                     return None;
                 }
-                s.failed = false;
                 cx.notify();
-                SignedOutHere::add(&id, cx);
                 let rpc = s.stores.connection.read(cx).rpc();
                 Some(rpc.call::<methods::ComposerSignOutTool>(&ToolSignInStart {
                     tool_id: id.clone(),
@@ -109,13 +112,18 @@ impl ToolSignInsSection {
                 return;
             };
             let answer = call.await;
-            if let Err(e) = &answer {
-                log::warn!("composer.signOutTool: {e}");
-                cx.update(|cx| SignedOutHere::remove(&id, cx));
+            match &answer {
+                Ok(_) => cx.update(|cx| cx.set_global(ToolSignedOut(id.clone()))),
+                Err(e) => log::warn!("composer.signOutTool: {e}"),
             }
             let _ = this.update(cx, |s, cx| {
-                s.pending.remove(&id);
-                s.failed = answer.is_err();
+                if answer.is_ok() {
+                    // The daemon answers once its own list says so.
+                    s.asked.remove(&id);
+                    s.tools.retain(|t| t.id != id);
+                } else {
+                    s.asked.insert(id, SignOut::Failed);
+                }
                 s.refresh(cx);
                 cx.notify();
             });
@@ -134,24 +142,22 @@ impl Render for ToolSignInsSection {
             .map(|(i, tool)| {
                 let view = cx.entity().downgrade();
                 let out = tool.clone();
+                let asked = self.asked.get(&tool.id).copied();
+                let failed = (asked == Some(SignOut::Failed)).then(|| l10n.tool_sign_out_failed());
                 let button = Button::new(
                     ElementId::NamedInteger("tool-sign-out".into(), i as u64),
                     l10n.sign_out(),
                 )
                 .danger()
-                .disabled(self.pending.contains(&tool.id))
+                .disabled(asked == Some(SignOut::Pending))
                 .on_click(Rc::new(move |_, window, cx| {
                     let _ = view.update(cx, |s, cx| s.sign_out(&out, window, cx));
                 }));
-                settings_row(None, tool.name.clone(), None, button, cx).into_any_element()
+                settings_row(None, tool.name.clone(), failed.map(Into::into), button, cx)
+                    .into_any_element()
             })
             .collect::<Vec<_>>();
-        let footer: SharedString = if self.failed {
-            l10n.tool_sign_out_failed()
-        } else {
-            l10n.tool_sign_ins_description()
-        }
-        .into();
+        let footer: SharedString = l10n.tool_sign_ins_description().into();
         settings_section(l10n.tool_sign_ins_title(), Some(footer), rows, cx)
     }
 }
@@ -177,10 +183,17 @@ mod tests {
             signed_in,
         };
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::ComposerOptions>(ComposerOptions {
-            tools: vec![tool("ferry", true), tool("tides", false)],
-            ..Default::default()
-        });
+        let offers = |tools: Vec<ToolSummary>| {
+            daemon.returns::<methods::ComposerOptions>(ComposerOptions {
+                tools,
+                ..Default::default()
+            });
+        };
+        offers(vec![
+            tool("ferry", true),
+            tool("lamp", true),
+            tool("tides", false),
+        ]);
         daemon.returns::<methods::ComposerSignOutTool>(OkResult { ok: true });
         let temp = crate::temp_dir_for_test();
         let scratch = temp.path().to_path_buf();
@@ -190,34 +203,43 @@ mod tests {
         });
         let (view, vcx) = cx.add_window_view(move |_, cx| ToolSignInsSection::new(stores, cx));
         vcx.run_until_parked();
-        let ids = |s: &ToolSignInsSection| s.tools.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
-        view.read_with(vcx, |s, _| assert_eq!(ids(s), ["ferry"]));
+        // The tools listed, each with where its sign-out stands.
+        let rows = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |s, _| {
+                let row = |t: &ToolSummary| (t.id.clone(), s.asked.get(&t.id).copied());
+                s.tools.iter().map(row).collect::<Vec<_>>()
+            })
+        };
+        let row = |id: &str, asked| (id.to_string(), asked);
+        assert_eq!(rows(vcx), [row("ferry", None), row("lamp", None)]);
 
-        let sign_out = |answer: bool, vcx: &mut gpui_kit::VisualTestContext| {
+        let sign_out = |id: &str, answer: bool, vcx: &mut gpui_kit::VisualTestContext| {
             vcx.update(|_, cx| cx.set_global(AutoAnswer(Some(answer))));
-            view.update_in(vcx, |s, window, cx| {
-                s.sign_out(&tool("ferry", true), window, cx)
-            });
+            view.update_in(vcx, |s, window, cx| s.sign_out(&tool(id, true), window, cx));
             vcx.run_until_parked();
         };
-        let known = |vcx: &mut gpui_kit::VisualTestContext| {
-            vcx.update(|_, cx| SignedOutHere::has("ferry", cx))
-        };
-        sign_out(false, vcx);
+        sign_out("ferry", false, vcx);
         assert!(daemon.calls::<methods::ComposerSignOutTool>().is_empty());
 
         daemon.once::<methods::ComposerSignOutTool>(Err(RpcError::new(ErrorCode::SignInFailed)));
-        sign_out(true, vcx);
-        view.read_with(vcx, |s, _| assert!(s.failed && s.pending.is_empty()));
-        assert!(!known(vcx));
+        sign_out("ferry", true, vcx);
+        let failed = row("ferry", Some(SignOut::Failed));
+        assert_eq!(rows(vcx), [failed.clone(), row("lamp", None)]);
+        let said = |cx: &gpui_kit::App| cx.try_global::<ToolSignedOut>().map(|t| t.0.clone());
+        assert_eq!(vcx.update(|_, cx| said(cx)), None);
 
-        daemon.returns::<methods::ComposerOptions>(ComposerOptions {
-            tools: vec![tool("ferry", false)],
-            ..Default::default()
-        });
-        sign_out(true, vcx);
-        view.read_with(vcx, |s, _| assert!(!s.failed && ids(s).is_empty()));
-        assert!(known(vcx));
-        assert_eq!(daemon.calls::<methods::ComposerSignOutTool>().len(), 2);
+        // The other's sign-out leaves what is said of the first. Its row goes
+        // with the answer, also when the tools can't be read again.
+        let held = daemon.hold_one::<methods::ComposerSignOutTool>(0);
+        sign_out("lamp", true, vcx);
+        assert_eq!(
+            rows(vcx),
+            [failed.clone(), row("lamp", Some(SignOut::Pending))]
+        );
+        daemon.once::<methods::ComposerOptions>(Err(RpcError::new(ErrorCode::ConnectionFailed)));
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(rows(vcx), [failed]);
+        assert_eq!(vcx.update(|_, cx| said(cx)), Some("lamp".to_string()));
     }
 }

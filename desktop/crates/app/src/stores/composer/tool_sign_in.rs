@@ -1,13 +1,13 @@
 //! Switching on a tool that wants a sign-in of the user's own: its page
 //! opens, and the tool is on once the user is signed in.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use conduit_daemon::RpcError;
-use conduit_protocol::{ComposerOptions, ErrorCode, ToolSignInStart, WebSignInCallback, methods};
+use conduit_protocol::{ErrorCode, ToolSignInStart, WebSignInCallback, methods};
 use conduit_protocol::{ToolSignInCancel, ToolSignInStarted, ToolSummary};
 use futures::channel::oneshot;
-use gpui_kit::{App, AsyncApp, Context, Global, Subscription, Task, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, Entity, Global, Subscription, Task, WeakEntity};
 
 use super::{ComposerEvent, ComposerStore};
 use crate::l10n::L10n;
@@ -40,30 +40,22 @@ struct Attempt {
     _released: Subscription,
 }
 
-/// The tools the user signed out of in Settings: every window's composer
-/// switches them off.
-#[derive(Default)]
-pub(crate) struct SignedOutHere(HashSet<String>);
+/// The tool the user just signed out of in Settings, set once it is done:
+/// every open message box drops it then.
+pub(crate) struct ToolSignedOut(pub(crate) String);
 
-impl Global for SignedOutHere {}
+impl Global for ToolSignedOut {}
 
-impl SignedOutHere {
-    pub(crate) fn add(id: &str, cx: &mut App) {
-        cx.default_global::<Self>().0.insert(id.into());
-    }
-
-    pub(crate) fn remove(id: &str, cx: &mut App) {
-        cx.default_global::<Self>().0.remove(id);
-    }
-
-    pub(crate) fn has(id: &str, cx: &App) -> bool {
-        cx.try_global::<Self>().is_some_and(|s| s.0.contains(id))
-    }
-
-    /// Another account is in charge.
-    pub(super) fn clear(cx: &mut App) {
-        cx.default_global::<Self>().0.clear();
-    }
+/// Has `composer` drop each tool as it is signed out of.
+pub(crate) fn follow_sign_outs(composer: &Entity<ComposerStore>, cx: &mut App) -> Subscription {
+    let composer = composer.downgrade();
+    cx.observe_global::<ToolSignedOut>(move |cx| {
+        let id = cx.global::<ToolSignedOut>().0.clone();
+        let _ = composer.update(cx, |s, cx| {
+            s.tool_ids.remove(&id);
+            cx.notify();
+        });
+    })
 }
 
 /// What came of a tool's sign-in.
@@ -126,8 +118,6 @@ impl ComposerStore {
         };
         self.end_tool_sign_in(false, cx);
         cx.emit(ComposerEvent::ToolSignInBegun);
-        // From here on, so that a list arriving meanwhile leaves the new pick.
-        SignedOutHere::remove(&tool.id, cx);
         self.tool_ids.insert(tool.id.clone());
         let (page_open, mut stop) = oneshot::channel();
         let composer = cx.weak_entity();
@@ -268,16 +258,6 @@ impl ComposerStore {
         }
     }
 
-    /// Switches off the tools `options` says were signed out of in Settings.
-    /// One whose sign-in ended by itself stays picked ([`Self::tools_on`]).
-    pub(super) fn drop_signed_out(&mut self, options: &ComposerOptions, cx: &App) {
-        for tool in options.tools.iter().filter(|t| t.needs_sign_in) {
-            if SignedOutHere::has(&tool.id, cx) {
-                self.tool_ids.remove(&tool.id);
-            }
-        }
-    }
-
     /// The tools that read as on: picked, and not waiting for a sign-in. A
     /// turn names every tool picked: the server answers without one it can't
     /// reach, and says so in the answer.
@@ -296,8 +276,9 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
 
+    use conduit_protocol::ComposerOptions;
     use futures::FutureExt as _;
-    use gpui_kit::{Entity, TestAppContext};
+    use gpui_kit::TestAppContext;
 
     use super::super::DraftKey;
     use super::super::tests::store;
@@ -615,32 +596,24 @@ mod tests {
         }
     }
 
+    /// Not one whose sign-in ran out: the server says so in the answer.
     #[gpui_kit::test]
-    fn a_tool_signed_out_of_in_settings_is_off_until_its_next_sign_in(cx: &mut TestAppContext) {
-        let (_daemon, store) = setup(cx);
+    fn every_message_box_drops_a_tool_as_it_is_signed_out_of(cx: &mut TestAppContext) {
+        let (daemon, store) = setup(cx);
+        let stores = [store, composer(&daemon, cx)];
+        let _follow = cx.update(|cx| stores.each_ref().map(|s| follow_sign_outs(s, cx)));
         let pick = |cx: &mut TestAppContext| {
-            store.update(cx, |s, _| s.tool_ids.insert(FERRY.into()));
+            for store in &stores {
+                store.update(cx, |s, _| s.tool_ids.insert(FERRY.into()));
+                list(vec![ferry(true)], store, cx);
+                assert!(picked(store, cx));
+            }
         };
-        // Its sign-in ran out: the server says so in the answer.
         pick(cx);
-        list(vec![ferry(true)], &store, cx);
-        assert!(picked(&store, cx));
-
-        cx.update(|cx| SignedOutHere::add(FERRY, cx));
-        list(vec![ferry(true)], &store, cx);
-        assert!(!picked(&store, cx));
-
-        // A list on its way as the sign-in began still says so.
-        choose(&store, cx);
-        list(vec![ferry(true)], &store, cx);
-        assert!(picked(&store, cx));
-        end_page(caught(), cx);
-        assert!(is_on(&store, cx));
-
-        // Another account knows nothing of it.
-        cx.update(|cx| SignedOutHere::add(FERRY, cx));
-        store.update(cx, |s, cx| s.reset(cx));
-        assert!(!cx.update(|cx| SignedOutHere::has(FERRY, cx)));
+        cx.update(|cx| cx.set_global(ToolSignedOut(FERRY.into())));
+        assert!(stores.iter().all(|s| !picked(s, cx)));
+        // Signed in again in the web app, and run out since.
+        pick(cx);
     }
 
     #[gpui_kit::test]

@@ -238,6 +238,7 @@ impl QuickAskView {
                     }
                 },
             ),
+            crate::stores::composer::tool_sign_in::follow_sign_outs(&composer_store, cx),
             cx.subscribe(&composer_store, |this, store, event, cx| {
                 let l10n = cx.l10n().clone();
                 let about = super::chat::composer::composer_notice_about(store.entity_id(), event);

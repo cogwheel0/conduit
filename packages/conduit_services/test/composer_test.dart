@@ -102,6 +102,11 @@ void main() {
     tools.read(needed: false);
     await pumpEventQueue();
     expect(heard, 4);
+
+    // Signed in to it, which Settings lists though nothing needs a sign-in.
+    tools.signIn();
+    await pumpEventQueue();
+    expect(heard, 5);
   });
 
   test('windows hear that the tools could be read after all', () async {
@@ -1159,6 +1164,10 @@ final class _Tools extends ToolsList {
   }
 
   void read({required bool needed}) => state = AsyncData(_list(needed: needed));
+
+  void signIn() => state = AsyncData([
+    for (final tool in _list(needed: false)) tool.copyWith(signedIn: true),
+  ]);
 
   void clear() => state = const AsyncData([]);
 
