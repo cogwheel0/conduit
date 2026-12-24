@@ -31,6 +31,9 @@ final class _RefusingApi extends ApiService {
   final String token;
   final Completer<void> answer = Completer<void>();
 
+  /// Whether a proxy's sign-in page answers, with a 200.
+  bool page = false;
+
   /// Open WebUI's words with the refusal; none is a proxy's in its place.
   String? detail = '401 Unauthorized';
 
@@ -44,6 +47,8 @@ final class _RefusingApi extends ApiService {
     ApiAuthSnapshot? authSnapshot,
   }) async {
     await answer.future;
+    // As the client reads a page in place of the user.
+    if (page) return User.fromJson('<html></html>' as dynamic);
     final request = RequestOptions(path: '/api/v1/auths/');
     throw DioException(
       requestOptions: request,
@@ -131,6 +136,16 @@ void main() {
     container.read(currentApi.notifier).replace(expired);
     final checking = recheckActiveAccountSession(container);
     expired.answer.complete();
+
+    check(await checking).isTrue();
+    check(auth.invalidations).equals(0);
+  });
+
+  test("a proxy's page in place of the answer says nothing against the "
+      'session', () async {
+    asked.page = true;
+    final checking = recheckActiveAccountSession(container);
+    asked.answer.complete();
 
     check(await checking).isTrue();
     check(auth.invalidations).equals(0);
