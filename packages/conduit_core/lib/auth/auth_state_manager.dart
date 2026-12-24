@@ -2884,13 +2884,19 @@ class AuthStateManager extends _$AuthStateManager {
     final attemptRevision = _beginAuthAttempt(replacing: true);
     bool superseded() =>
         _authAttemptSuperseded(attemptRevision) || !_canCommitAuth(canCommit);
-    _update(
-      (current) => current.copyWith(
-        status: AuthStatus.loading,
-        isLoading: true,
-        clearError: true,
-      ),
-    );
+    // Renewed for the account shown signed in, it stays so: loading, the
+    // router would take the page away.
+    if (!currentState.isAuthenticated ||
+        currentState.user?.id != user.id ||
+        ref.read(activeServerProvider).value?.id != serverConfig.id) {
+      _update(
+        (current) => current.copyWith(
+          status: AuthStatus.loading,
+          isLoading: true,
+          clearError: true,
+        ),
+      );
+    }
 
     final storage = ref.read(optimizedStorageServiceProvider);
     // Stopped by the caller rather than by a newer attempt, this one still
