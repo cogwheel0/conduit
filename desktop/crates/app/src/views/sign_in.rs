@@ -96,6 +96,8 @@ pub struct SignInView {
     touched: bool,
     /// The account the fields are for ([`sign_in_scope`]).
     scope: (Option<String>, bool),
+    /// Whether a LibreChat account is in charge of the chats instead.
+    libre_chat: bool,
     /// This account's sign-in, left behind by a switch.
     attempt: Attempt,
     _subscriptions: Vec<Subscription>,
@@ -148,7 +150,10 @@ impl SignInView {
                 window,
                 |this: &mut Self, accounts, window, cx| {
                     let scope = sign_in_scope(accounts.read(cx));
-                    if scope != this.scope {
+                    let libre_chat = accounts.read(cx).libre_chat_in_charge();
+                    // A switch to LibreChat leaves the Open WebUI account be.
+                    let was = std::mem::replace(&mut this.libre_chat, libre_chat);
+                    if scope != this.scope || libre_chat && !was {
                         this.scope = scope;
                         this.leave_attempt(cx);
                         this.clear(window, cx);
@@ -157,8 +162,10 @@ impl SignInView {
             ),
         ];
         let scope = sign_in_scope(stores.accounts.read(cx));
+        let libre_chat = stores.accounts.read(cx).libre_chat_in_charge();
         Self {
             scope,
+            libre_chat,
             stores,
             method: Method::Password,
             email,
@@ -307,6 +314,12 @@ impl SignInView {
         .detach();
     }
 
+    /// The setup window closes by hand. The app keeps its views, so the form
+    /// is not gone, but nobody sees it any more.
+    pub fn window_closes(&mut self, cx: &mut Context<Self>) {
+        self.attempt.form_gone(cx);
+    }
+
     /// Ends the sign-in under way as the form moves on to another account.
     fn leave_attempt(&mut self, cx: &mut Context<Self>) {
         std::mem::take(&mut self.attempt).end(cx);
@@ -387,6 +400,8 @@ impl SignInView {
         self.sso = true;
         cx.notify();
         let rpc = self.stores.connection.read(cx).rpc();
+        // Its own: what the last one came to says nothing of it.
+        self.attempt = Attempt::default();
         let attempt = self.attempt.clone();
         // For the account this form is for: refused once another is in use.
         let begin = rpc.call::<methods::AuthBeginWebSignIn>(&WebSignInStart {
@@ -1083,8 +1098,24 @@ mod scope_tests {
             });
         }
 
-        // The form goes with its window, and hears of no switch.
+        // LibreChat takes over, with the same Open WebUI account behind it.
+        let held = daemon.hold_one::<methods::AuthBeginWebSignIn>(0);
+        view.update_in(vcx, |v, window, cx| v.start_sso(window, cx));
+        vcx.run_until_parked();
+        let mut libre_chat = two(true);
+        libre_chat.primary = conduit_protocol::PrimaryAccount::LibreChat;
+        stores.accounts.update(vcx, |a, cx| a.adopt(libre_chat, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| assert!(!v.busy && !v.sso));
+        held.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |v, _| assert!(v.error.is_none() && v.note.is_none()));
+        to(true, vcx);
+
+        // The form goes with its window, and hears of no switch. The try
+        // before was answered and refused, which says nothing of this one.
         if cfg!(target_os = "macos") {
+            view.update(vcx, |v, _| v.attempt.answered());
             let cancelled = daemon.calls::<methods::AuthCancelWebSignIn>().len();
             let held = daemon.hold_one::<methods::TailscaleWebviewProxy>(0);
             view.update_in(vcx, |v, window, cx| v.start_sso(window, cx));
