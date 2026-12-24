@@ -2946,6 +2946,7 @@ final class TurnsService implements ChatTurns, AddressReplies {
       // Saved into the account that asked, or not at all.
       account.require('the temporary chat was saved');
       _requireOpenWebUi();
+      if (_container.read(temporaryChatEnforcedProvider)) throw _keptTemporary;
       final scope = _actOn(session);
       // The app's composer keeps its own choices.
       if (!session.root) _choose(scope, model, temporary: true);

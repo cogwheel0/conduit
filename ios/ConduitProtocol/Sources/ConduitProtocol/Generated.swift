@@ -9664,6 +9664,10 @@ public struct Capabilities: Codable, Equatable, Sendable {
   public var codeExecution: Bool
   public var imageGeneration: Bool
   public var webSearch: Bool
+  /// The account may only have temporary chats: its Open WebUI server
+  /// keeps no new chat. A new chat is temporary whatever `turns.send` says,
+  /// can't be saved, and takes no comparison. A stored one goes on.
+  public var temporaryChatsOnly: Bool
   public var directConnections: Bool
   public var mcp: Bool
   public var serverStt: Bool
@@ -9708,6 +9712,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     codeExecution: Bool = false,
     imageGeneration: Bool = false,
     webSearch: Bool = false,
+    temporaryChatsOnly: Bool = false,
     directConnections: Bool = false,
     mcp: Bool = false,
     serverStt: Bool = false,
@@ -9746,6 +9751,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.codeExecution = codeExecution
     self.imageGeneration = imageGeneration
     self.webSearch = webSearch
+    self.temporaryChatsOnly = temporaryChatsOnly
     self.directConnections = directConnections
     self.mcp = mcp
     self.serverStt = serverStt
@@ -9786,6 +9792,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     case codeExecution
     case imageGeneration
     case webSearch
+    case temporaryChatsOnly
     case directConnections
     case mcp
     case serverStt
@@ -9827,6 +9834,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     self.codeExecution = try container.decodeIfPresent(Bool.self, forKey: .codeExecution) ?? false
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.webSearch = try container.decodeIfPresent(Bool.self, forKey: .webSearch) ?? false
+    self.temporaryChatsOnly = try container.decodeIfPresent(Bool.self, forKey: .temporaryChatsOnly) ?? false
     self.directConnections = try container.decodeIfPresent(Bool.self, forKey: .directConnections) ?? false
     self.mcp = try container.decodeIfPresent(Bool.self, forKey: .mcp) ?? false
     self.serverStt = try container.decodeIfPresent(Bool.self, forKey: .serverStt) ?? false
@@ -9868,6 +9876,7 @@ public struct Capabilities: Codable, Equatable, Sendable {
     try container.encode(self.codeExecution, forKey: .codeExecution)
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.webSearch, forKey: .webSearch)
+    try container.encode(self.temporaryChatsOnly, forKey: .temporaryChatsOnly)
     try container.encode(self.directConnections, forKey: .directConnections)
     try container.encode(self.mcp, forKey: .mcp)
     try container.encode(self.serverStt, forKey: .serverStt)
@@ -58166,7 +58175,7 @@ let wireEntries: [UInt64] = [
   0xd22d71c37945, // dto CallStart
   0x811b233ad7e3, // dto CallState
   0x6229e530c27d, // dto CancelledResult
-  0xbea2af4c5207, // dto Capabilities
+  0x6302af5462a0, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
   0xcd595ee19c5b, // dto ChannelAppAction
   0x3392a0668035, // dto ChannelAppActionDto

@@ -23,6 +23,7 @@
     "codeExecution": false,
     "imageGeneration": false,
     "webSearch": false,
+    "temporaryChatsOnly": false,
     "directConnections": false,
     "mcp": false,
     "serverStt": false,

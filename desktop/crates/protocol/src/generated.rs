@@ -4410,6 +4410,11 @@ pub struct Capabilities {
     pub image_generation: bool,
     #[serde(default)]
     pub web_search: bool,
+    /// The account may only have temporary chats: its Open WebUI server
+    /// keeps no new chat. A new chat is temporary whatever `turns.send` says,
+    /// can't be saved, and takes no comparison. A stored one goes on.
+    #[serde(default)]
+    pub temporary_chats_only: bool,
     #[serde(default)]
     pub direct_connections: bool,
     #[serde(default)]
@@ -33199,7 +33204,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xd22d71c37945, // dto CallStart
     0x811b233ad7e3, // dto CallState
     0x6229e530c27d, // dto CancelledResult
-    0xbea2af4c5207, // dto Capabilities
+    0x6302af5462a0, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
     0xcd595ee19c5b, // dto ChannelAppAction
     0x3392a0668035, // dto ChannelAppActionDto

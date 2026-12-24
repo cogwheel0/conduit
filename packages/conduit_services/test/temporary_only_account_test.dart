@@ -1,0 +1,157 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:conduit_core/database/app_database.dart' show AppDatabase;
+import 'package:conduit_core/database/database_provider.dart'
+    show appDatabaseProvider;
+import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:test/test.dart';
+
+import 'support/core.dart';
+import 'support/fake_owui_auth_server.dart';
+
+const _temporaryOnly = <String, dynamic>{
+  'chat': {'temporary': true, 'temporary_enforced': true},
+};
+
+/// An account whose administrator lets it have temporary chats only.
+void main() {
+  late CoreRuntime runtime;
+  late ProviderContainer app;
+  late FakeOwuiAuthServer owui;
+  late EventBus events;
+  late TurnsService turns;
+  late ChatsService chats;
+  late AppDatabase store;
+
+  Future<void> start({String role = 'user', bool enforced = true}) async {
+    final temporary = Directory.systemTemp.createTempSync('temporary-only');
+    addTearDown(() => temporary.deleteSync(recursive: true));
+    runtime = await startTestCore(temporary);
+    addTearDown(runtime.dispose);
+    app = runtime.container;
+    owui =
+        await FakeOwuiAuthServer.start(
+            users: const {
+              'ada@example.com': (
+                id: 'user-ada',
+                name: 'Ada',
+                password: 'pw-ada',
+              ),
+            },
+          )
+          ..models = const ['gpt-5', 'gpt-6']
+          ..role = role
+          ..permissions = enforced ? _temporaryOnly : const {};
+    addTearDown(owui.close);
+    events = EventBus();
+    final accounts = AccountsService(app, events: events);
+    addTearDown(accounts.dispose);
+    final auth = AuthService(app);
+    addTearDown(auth.dispose);
+    await accounts.add(
+      AddAccount(
+        server: ServerDraft(name: 'Marsh', url: owui.url),
+        force: true,
+      ),
+    );
+    await auth.loginWithPassword(
+      const PasswordLogin(username: 'ada@example.com', password: 'pw-ada'),
+    );
+    await app.read(activeServerProvider.future);
+    final opened = Completer<AppDatabase>();
+    app.listen(appDatabaseProvider, (_, next) {
+      if (next != null && !opened.isCompleted) opened.complete(next);
+    }, fireImmediately: true);
+    store = await opened.future;
+    final services = ProtocolServices(
+      events: events,
+      system: SystemService(
+        paths: testDaemonPaths,
+        platform: 'macos',
+        daemonVersion: '0.0.0-test',
+        requestStop: (_) {},
+      ),
+      ports: ProtocolHostPorts(window: await WindowPorts.open()),
+    );
+    addTearDown(services.dispose);
+    addTearDown(services.closeTransports);
+    services.attach(app);
+    turns = services.turns;
+    chats = services.chats;
+    await app.read(modelsProvider.future);
+    await app.read(userPermissionsProvider.future);
+  }
+
+  /// Sends as the Mac's window does, and waits until the answer is over.
+  Future<String> say(String text, {String? chatId}) async {
+    final over = Completer<void>();
+    final untap = events.tap((event, _, _) {
+      if (event == ConduitEvents.turnFinished && !over.isCompleted) {
+        over.complete();
+      }
+    });
+    final sent = await turns.send(
+      SendTurn(text: text, model: 'gpt-5', chatId: chatId),
+    );
+    await over.future.timeout(const Duration(seconds: 8));
+    untap();
+    return sent.chatId;
+  }
+
+  Future<List<String>> onDevice() async => [
+    for (final chat in await store.select(store.chats).get()) chat.id,
+  ];
+
+  test('its new chat is temporary though the window asked for a stored one, '
+      'goes on so, and is not saved', () async {
+    await start();
+    final chatId = await say('Herons?');
+    expect(await say('And egrets?', chatId: chatId), chatId);
+
+    final shown = (await chats.get(chatId))!;
+    expect(shown.temporary, isTrue);
+    expect(shown.messages, hasLength(4));
+    expect(shown.abilities.saveTemporary, isFalse);
+    await expectLater(
+      turns.saveTemporary(chatId),
+      throwsA(
+        isA<RpcError>()
+            .having((e) => e.code, 'code', ConduitErrorCodes.unsupported)
+            .having((e) => e.args['reason'], 'reason', 'temporaryChatsOnly'),
+      ),
+    );
+    // Refused, it still answers.
+    expect((await chats.get(chatId))!.messages, hasLength(4));
+    expect(owui.chats.stored, isEmpty);
+    expect(await onDevice(), isEmpty);
+  });
+
+  test('a chat stored before goes on as it is', () async {
+    await start(enforced: false);
+    final chatId = await say('Herons?');
+    expect(owui.chats.stored.keys, [chatId]);
+
+    owui.permissions = _temporaryOnly;
+    app.invalidate(userPermissionsProvider);
+    await app.read(userPermissionsProvider.future);
+    expect(app.read(temporaryChatEnforcedProvider), isTrue);
+    expect(await say('And egrets?', chatId: chatId), chatId);
+    expect((await chats.get(chatId))!.temporary, isFalse);
+    expect(owui.chats.stored.keys, [chatId]);
+    expect(await onDevice(), [chatId]);
+  });
+
+  test("an administrator's chats are stored all the same", () async {
+    await start(role: 'admin');
+    final chatId = await say('Herons?');
+    expect((await chats.get(chatId))!.temporary, isFalse);
+    expect(owui.chats.stored.keys, [chatId]);
+  });
+}

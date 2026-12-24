@@ -381,7 +381,8 @@ Future<ChatActionAvailability> chatActionAvailability(
         isTemporary &&
         conversation.messages.isNotEmpty &&
         api != null &&
-        !isNativeHermesConversation(conversation),
+        !isNativeHermesConversation(conversation) &&
+        ref.read(temporaryChatEnforcedProvider) != true,
     compare:
         advanced &&
         durableOpenWebUi &&
