@@ -275,8 +275,15 @@ class _RecordingNavigator implements NotificationTapNavigator {
   void showError() => calls.add('error');
 
   @override
-  Future<void> openOpenWebUiChat(String chatId) async =>
-      calls.add('chat:$chatId');
+  Future<void> openOpenWebUiChat(
+    String chatId, {
+    bool Function()? stillLatest,
+  }) async {
+    calls.add('chat:$chatId');
+    this.stillLatest = stillLatest;
+  }
+
+  bool Function()? stillLatest;
 
   @override
   void openChannel(String channelId, {String? threadId}) => calls.add(
@@ -497,7 +504,7 @@ void main() {
             tap(NotificationKind.chatCompletion, chatId, scope: 'owui:acct-1'),
           );
       NotificationTapRouter router() => build(
-        results: List.filled(2, OpenWebUiAccountChangeResult.alreadyActive),
+        results: List.filled(3, OpenWebUiAccountChangeResult.alreadyActive),
         chats: db,
       );
 
@@ -512,6 +519,13 @@ void main() {
         open(tapped, 'local:tides'),
       ]);
       check(navigator.calls).deepEquals(['chat:local:tides']);
+
+      // The chat may still be loading when a channel's is tapped.
+      check(navigator.stillLatest!()).isTrue();
+      await tapped.openTap(
+        tap(NotificationKind.channelMessage, 'ch-9', scope: 'owui:acct-1'),
+      );
+      check(navigator.stillLatest!()).isFalse();
     });
 
     test('another account is switched to, then the chat opens', () async {

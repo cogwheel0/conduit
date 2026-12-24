@@ -103,7 +103,10 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
   void showError() => _showMessage(currentAppLocalizations().errorMessage);
 
   @override
-  Future<void> openOpenWebUiChat(String chatId) async {
+  Future<void> openOpenWebUiChat(
+    String chatId, {
+    bool Function()? stillLatest,
+  }) async {
     final active = _ref.read(activeConversationProvider);
     if (active?.id == chatId &&
         isTemporaryChat(chatId) &&
@@ -119,7 +122,11 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       // The server may have given the chat its own id since it was looked up.
       final choice = chatChoice();
       final (id: now, :gone) = await openableChatId(_ref, chatId);
-      if (!_ref.mounted || chatChoice() != choice) return;
+      if (!_ref.mounted ||
+          chatChoice() != choice ||
+          !(stillLatest?.call() ?? true)) {
+        return;
+      }
       if (gone != null) {
         showChatGone(gone);
         return;

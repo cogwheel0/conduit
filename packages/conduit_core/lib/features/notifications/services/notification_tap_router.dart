@@ -147,8 +147,13 @@ abstract interface class NotificationTapNavigator {
   /// Says the notification could not be opened.
   void showError();
 
-  /// Opens chat [chatId] of the active Open WebUI account.
-  Future<void> openOpenWebUiChat(String chatId);
+  /// Opens chat [chatId] of the active Open WebUI account. [stillLatest]
+  /// says whether no other notification was tapped since: one that opened a
+  /// channel changes no [chatChoice].
+  Future<void> openOpenWebUiChat(
+    String chatId, {
+    bool Function()? stillLatest,
+  });
 
   /// Opens channel [channelId] of the active Open WebUI account, at the
   /// thread under message [threadId] when given.
@@ -321,7 +326,10 @@ class NotificationTapRouter {
             _navigator.showChatGone(why);
             return;
           }
-          await _navigator.openOpenWebUiChat(chat.id!);
+          await _navigator.openOpenWebUiChat(
+            chat.id!,
+            stillLatest: () => tapped == _taps,
+          );
         case NotificationDestination.jobs:
           // The jobs page reads whichever connection is in use: another may
           // have taken over while this one was being switched to.

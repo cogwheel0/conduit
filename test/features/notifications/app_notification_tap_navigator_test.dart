@@ -193,7 +193,7 @@ void main() {
       addTearDown(db.close);
       await db.chatsDao.upsertServerChat(rows: storedChatRows('kiln-log'));
       await db.syncMetaDao.setChatRemapTarget('local:kiln', 'kiln-log');
-      for (final thenChosen in [false, true]) {
+      for (final since in ['nothing', 'another chat', 'another tap']) {
         final container = containerAnswering(
           ConversationSelectionResult.failed(
             StateError('not found'),
@@ -202,20 +202,23 @@ void main() {
           chats: db,
         );
 
-        if (thenChosen) {
+        if (since == 'another chat') {
           reads.onRead = container
               .read(conversationSelectionProvider.notifier)
               .cancel;
         }
         await container
             .read(_navigatorProvider)
-            .openOpenWebUiChat('local:kiln');
+            .openOpenWebUiChat(
+              'local:kiln',
+              stillLatest: () => since != 'another tap',
+            );
         reads.onRead = null;
 
-        // Not over another chat chosen since.
+        // Not over another chat chosen, or notification tapped, since.
         check([for (final c in selected) c.id]).deepEquals([
           'local:kiln',
-          if (!thenChosen) 'kiln-log',
+          if (since == 'nothing') 'kiln-log',
         ]);
       }
     });
