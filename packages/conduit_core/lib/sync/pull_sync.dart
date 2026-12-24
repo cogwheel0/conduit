@@ -668,15 +668,15 @@ class PullSync {
     final listed = {...changed.keys};
     final missing = <String, int>{};
 
-    // 3a. A chat held for the server's text that no pull has stored yet is
-    // fetched whatever its date: the watermark may be past it already.
-    for (final held in await _db.chatsDao.chatsAwaitingHeldText()) {
+    // 3a. A chat whose copy on the server was never stored here is fetched
+    // whatever its date: the watermark may be past it already.
+    for (final chat in await _db.chatsDao.chatsAwaitingRead()) {
       changed.putIfAbsent(
-        held.id,
+        chat.id,
         () => _ChangedItem(
-          id: held.id,
-          updatedAt: held.serverUpdatedAt,
-          lastReadAt: listedReadStates[held.id],
+          id: chat.id,
+          updatedAt: chat.serverUpdatedAt,
+          lastReadAt: listedReadStates[chat.id],
         ),
       );
     }
@@ -851,13 +851,19 @@ class PullSync {
   }
 
   /// Reads chat [chatId] when it was joined with no copy of the server's read
-  /// since, to merge what other devices did in it. Throws when that fails.
-  Future<void> readIfUnread(String chatId) async {
-    final chat = await _db.chatsDao.getChat(chatId);
-    if (chat == null || !chat.bodySynced || chat.serverUpdatedAt != null) {
-      return;
+  /// since, to merge what other devices did in it. Whether it did. Throws when
+  /// that fails, or when the copy could not be stored.
+  Future<bool> readIfUnread(String chatId) async {
+    Future<bool> unread() async =>
+        (await _db.chatsDao.getChat(chatId))?.lacksServerCopy ?? false;
+    if (!await unread()) return false;
+    var found = false;
+    await pullChat(chatId, storeIf: (_) => found = true);
+    // One the server no longer has is for whoever asks for it next to meet.
+    if (found && await unread()) {
+      throw StateError('no copy of $chatId was stored');
     }
-    await pullChat(chatId);
+    return true;
   }
 
   /// Full `ChatResponse` fetch; null on 404. Adapter seam.

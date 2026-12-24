@@ -28,7 +28,8 @@ const String kChatPullWatermarkKey = 'pull_watermark';
 /// `sync_entity_adapter.dart`). The drainer routes chat push ops through
 /// [pushOp]; the engine drives chat PULL through [PullSync.run] (not the
 /// generic `runPullFor`) so the archived/folders coupling is preserved.
-class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
+class ChatAdapter
+    implements SyncEntityAdapter, ParkedOpRecovery, ReadsBeforePush {
   ChatAdapter({required PullSync pull, required PushSync push})
     : _pull = pull,
       _push = push;
@@ -72,6 +73,16 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
   Future<bool> rearmRecoverable({required int nowEpochSeconds}) =>
       _push.retryOwnedMessageDeletes();
 
+  /// An update sends the whole history, and a question goes with the words
+  /// before it: what others wrote there comes first.
+  @override
+  Future<bool> readBeforePush(OutboxOp op) async =>
+      switch ((OutboxKind.fromName(op.kind), op.chatId)) {
+        (OutboxKind.updateChat || OutboxKind.requestCompletion, final id?) =>
+          _pull.readIfUnread(id),
+        _ => false,
+      };
+
   @override
   Future<void> pushOp(OutboxOp op) async {
     final kind = OutboxKind.fromName(op.kind);
@@ -82,17 +93,14 @@ class ChatAdapter implements SyncEntityAdapter, ParkedOpRecovery {
           contentHash: op.contentHash,
           seq: op.seq,
         );
-        // Should it fail, the next update or pull reads it.
+        // Should it fail, the next op or pull reads it.
         if (chatId != null) {
-          await _pull.readIfUnread(chatId).catchError((Object _) {});
+          await _pull.readIfUnread(chatId).catchError((Object _) => false);
         }
         break;
       case OutboxKind.updateChat:
-        final chatId = _requiredChatId(op, OutboxKind.updateChat);
-        // It sends the whole history, so what others wrote comes first.
-        await _pull.readIfUnread(chatId);
         await _push.pushUpdateChat(
-          chatId,
+          _requiredChatId(op, OutboxKind.updateChat),
           edits: ChatUpdateEdits.decode(op.payload),
           opSeq: op.seq,
         );

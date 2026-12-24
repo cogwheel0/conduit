@@ -221,41 +221,89 @@ void main() {
     });
   }
 
-  test('a chat found again whose read then fails is read before a change of it '
-      'is sent', () async {
+  // The read after the join fails, or a push lands meanwhile, each time, and
+  // nothing of the copy is stored.
+  for (final fails in [true, false]) {
+    test(
+      'a chat found again whose copy is then ${fails ? 'not read' : 'read but '
+                'not stored'} is read before a change or a question of it is sent',
+      () async {
+        final (app, localId) = await replyLost();
+        final id = server.getChatList().single['id'] as String;
+        final chat = server.getChatById(id)!['chat'] as Map;
+        final history = chat['history'] as Map<String, dynamic>;
+        final question = (history['messages'] as Map).values
+            .cast<Map>()
+            .firstWhere((message) => message['role'] == 'user');
+        question['content'] = 'Any grey herons?';
+        server.saveFromTask(id, {'history': history});
+        await renameOpenWebUiConversation(app.container, localId, 'Waders');
+        client.onRead = fails
+            ? client.failChatIds.add
+            : db.chatsDao.notePushLanded;
+
+        await app.engine.drainOutbox();
+        await due();
+        await app.engine.drainOutbox();
+
+        check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(id);
+        check(client.updates).isEmpty();
+        check(app.runner.asked).isEmpty();
+        check(await waiting())
+            .unorderedEquals(['updateChat', 'requestCompletion']);
+
+        client
+          ..onRead = null
+          ..failChatIds.clear();
+        await due();
+        await app.engine.drainOutbox();
+
+        check(client.createChatCalls).equals(1);
+        await isOne(localId);
+        check(app.runner.asked).length.equals(1);
+        check(server.getChatById(id)!['title']).equals('Waders');
+        check(onServer(id)).deepEquals(['Any grey herons?']);
+        check((await db.messagesDao.getMessage(id, question['id'] as String))!)
+            .has((message) => message.content, 'content')
+            .equals('Any grey herons?');
+      },
+    );
+  }
+
+  test('a chat found again whose read then fails is read by the next sync, '
+      'whatever its date', () async {
     final (app, localId) = await replyLost();
+    // Nothing else of it waits to be sent.
+    await (db.delete(
+      db.outboxOps,
+    )..where((t) => t.kind.equals('requestCompletion'))).go();
     final id = server.getChatList().single['id'] as String;
     final chat = server.getChatById(id)!['chat'] as Map;
     final history = chat['history'] as Map<String, dynamic>;
-    final question = (history['messages'] as Map).values.cast<Map>().firstWhere(
-      (message) => message['role'] == 'user',
-    );
-    question['content'] = 'Any grey herons?';
+    (history['messages'] as Map)['elsewhere'] = {
+      'id': 'elsewhere',
+      'parentId': history['currentId'],
+      'childrenIds': <String>[],
+      'role': 'user',
+      'content': 'And storks?',
+      'timestamp': 7000,
+    };
     server.saveFromTask(id, {'history': history});
-    await renameOpenWebUiConversation(app.container, localId, 'Waders');
     client.onRead = client.failChatIds.add;
-
     await app.engine.drainOutbox();
-    await due();
-    await app.engine.drainOutbox();
-
-    check(await db.syncMetaDao.getChatRemapTarget(localId)).equals(id);
-    check(client.updates).isEmpty();
-    check(await waiting()).contains('updateChat');
-
+    await isOne(localId);
+    check(await db.messagesDao.getMessage(id, 'elsewhere')).isNull();
     client
       ..onRead = null
       ..failChatIds.clear();
-    await due();
-    await app.engine.drainOutbox();
+    await db.syncMetaDao.setPullWatermark(9000);
 
-    check(client.createChatCalls).equals(1);
-    await isOne(localId);
-    check(server.getChatById(id)!['title']).equals('Waders');
-    check(onServer(id)).deepEquals(['Any grey herons?']);
-    check((await db.messagesDao.getMessage(id, question['id'] as String))!)
-        .has((message) => message.content, 'content')
-        .equals('Any grey herons?');
+    await app.pull();
+    check(await db.messagesDao.getMessage(id, 'elsewhere')).isNotNull();
+
+    final reads = client.chatFetchStarts.length;
+    await app.pull();
+    check(client.chatFetchStarts.length).equals(reads);
   });
 
   test(
