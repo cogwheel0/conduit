@@ -241,6 +241,9 @@ class PullFetchMemo {
   /// moment, so each is asked for once more.
   Map<String, int> missing = const {};
 
+  /// The same for notes ([runPullFor]).
+  final Map<String, int> missingNotes = {};
+
   ({int server, int local})? _unsettledArchivedCounts;
 
   /// Whether a complete reading of the archived list left the server's

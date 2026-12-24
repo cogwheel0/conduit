@@ -1351,6 +1351,7 @@ class SyncEngine extends _$SyncEngine implements PrimarySync {
             completed: completed,
             total: total,
           ),
+          missing: _pullFetchMemo.missingNotes,
         );
         DebugLogger.log(
           'note-cycle-done',
